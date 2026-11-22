@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useState, useEffect } from 'react';
 import { 
@@ -25,7 +26,8 @@ import {
   DialogContent,
   DialogActions,
   CircularProgress,
-  Alert
+  Alert,
+  Stack
 } from '@mui/material';
 import type { ChipProps } from '@mui/material';
 import { LocalizationProvider, DatePicker } from '@mui/x-date-pickers';
@@ -39,6 +41,7 @@ import {
 } from '@mui/icons-material';
 import { endOfDay, isAfter, isValid, parseISO, startOfDay } from 'date-fns';
 import zhCN from 'date-fns/locale/zh-CN';
+import { enUS } from 'date-fns/locale';
 
 import { AuditService } from '../../services/audit-service';
 import { AuditLog, AuditLogFilter, AuditAction, AuditResourceType } from '../../types/audit';
@@ -68,6 +71,12 @@ const actionColors: Record<string, NonNullable<ChipProps['color']>> = {
  * 审计日志列表组件
  */
 const AuditLogList: React.FC = () => {
+  const { label: uiLabel, text, preferences } = useInterface();
+  const formatAuditDate = (value: Date | string, dayOnly = false) => {
+    if (preferences.language === 'zh-CN') return formatAppDate(value, dayOnly ? 'yyyy-MM-dd' : 'yyyy-MM-dd HH:mm:ss');
+    const date = value instanceof Date ? value : new Date(value);
+    return Number.isNaN(date.getTime()) ? String(value) : new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: dayOnly ? undefined : 'short' }).format(date);
+  };
   // 状态管理
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(false);
@@ -169,32 +178,54 @@ const AuditLogList: React.FC = () => {
   
   // 渲染日志表格
   const renderLogsTable = () => (
-    <TableContainer component={Paper} sx={{ mt: 2 }}>
+    <>
+    <Box sx={{ display: { xs: 'block', md: 'none' }, mt: 2 }}>
+      {logs.length === 0 ? <Paper variant="outlined" sx={{ p: 2, textAlign: 'center' }}>{loading ? uiLabel('加载中...') : uiLabel('暂无数据')}</Paper> : logs.map(log => (
+        <Card key={log.id} variant="outlined" sx={{ mb: 1.5 }}>
+          <CardContent sx={{ '&:last-child': { pb: 2 } }}>
+            <Box display="flex" justifyContent="space-between" alignItems="flex-start" gap={1}>
+              <Typography variant="subtitle2" sx={{ overflowWrap: 'anywhere' }}>{log.action} · {log.resource_type}</Typography>
+              <Chip size="small" label={log.status} color={statusColors[log.status] || 'default'} />
+            </Box>
+            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+              {formatAuditDate(parseISO(log.created_at))}
+            </Typography>
+            <Typography variant="body2" sx={{ mt: 1, overflowWrap: 'anywhere' }}>{uiLabel('用户ID')}: {log.user_id}</Typography>
+            <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{uiLabel('资源ID')}: {log.resource_id || '-'}</Typography>
+            <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{uiLabel('IP地址')}: {log.ip_address || '-'}</Typography>
+            <Button size="small" startIcon={<VisibilityIcon />} onClick={() => handleViewDetails(log.id)} sx={{ mt: 1 }}>
+              {text('查看详情', 'View details')}
+            </Button>
+          </CardContent>
+        </Card>
+      ))}
+    </Box>
+    <TableContainer component={Paper} sx={{ mt: 2, display: { xs: 'none', md: 'block' } }}>
       <Table size="small">
         <TableHead>
           <TableRow>
-            <TableCell>时间</TableCell>
-            <TableCell>用户ID</TableCell>
-            <TableCell>操作</TableCell>
-            <TableCell>资源类型</TableCell>
-            <TableCell>资源ID</TableCell>
-            <TableCell>状态</TableCell>
-            <TableCell>IP地址</TableCell>
-            <TableCell>操作</TableCell>
+            <TableCell>{uiLabel("时间")}</TableCell>
+            <TableCell>{uiLabel("用户ID")}</TableCell>
+            <TableCell>{uiLabel("操作")}</TableCell>
+            <TableCell>{uiLabel("资源类型")}</TableCell>
+            <TableCell>{uiLabel("资源ID")}</TableCell>
+            <TableCell>{uiLabel("状态")}</TableCell>
+            <TableCell>{uiLabel("IP地址")}</TableCell>
+            <TableCell>{uiLabel("操作")}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
           {logs.length === 0 ? (
             <TableRow>
               <TableCell colSpan={8} align="center">
-                {loading ? '加载中...' : '暂无数据'}
+                {loading ? uiLabel("加载中...") : uiLabel("暂无数据")}
               </TableCell>
             </TableRow>
           ) : (
             logs.map((log) => (
               <TableRow key={log.id}>
                 <TableCell>
-                  {formatAppDate(parseISO(log.created_at), 'yyyy-MM-dd HH:mm:ss')}
+                  {formatAuditDate(parseISO(log.created_at))}
                 </TableCell>
                 <TableCell>{log.user_id}</TableCell>
                 <TableCell>
@@ -216,7 +247,7 @@ const AuditLogList: React.FC = () => {
                 </TableCell>
                 <TableCell>{log.ip_address || '-'}</TableCell>
                 <TableCell>
-                  <Tooltip title="查看详情">
+                  <Tooltip title={uiLabel("查看详情")}>
                     <IconButton size="small" onClick={() => handleViewDetails(log.id)}>
                       <VisibilityIcon fontSize="small" />
                     </IconButton>
@@ -235,10 +266,19 @@ const AuditLogList: React.FC = () => {
         page={page}
         onPageChange={handleChangePage}
         onRowsPerPageChange={handleChangeRowsPerPage}
-        labelRowsPerPage="每页行数:"
+        labelRowsPerPage={text('每页行数:', 'Rows per page:')}
         labelDisplayedRows={({ from, to, count }) => `${from}-${to} / ${count !== -1 ? count : '?'}`}
       />
     </TableContainer>
+    <TablePagination
+      sx={{ display: { xs: 'flex', md: 'none' } }}
+      rowsPerPageOptions={[5, 10, 25, 50]}
+      component="div" count={total} rowsPerPage={rowsPerPage} page={page}
+      onPageChange={handleChangePage} onRowsPerPageChange={handleChangeRowsPerPage}
+      labelRowsPerPage={text('每页行数:', 'Rows per page:')}
+      labelDisplayedRows={({ from, to, count }) => `${from}-${to} / ${count !== -1 ? count : '?'}`}
+    />
+    </>
   );
   
   // 渲染过滤器对话框
@@ -247,7 +287,7 @@ const AuditLogList: React.FC = () => {
       <DialogTitle>
         <Box display="flex" alignItems="center">
           <FilterIcon sx={{ mr: 1 }} />
-          过滤审计日志
+          {uiLabel("过滤审计日志")}
         </Box>
       </DialogTitle>
       <DialogContent dividers>
@@ -255,7 +295,7 @@ const AuditLogList: React.FC = () => {
           <Grid item xs={12} md={6}>
             <TextField
               fullWidth
-              label="用户ID"
+              label={uiLabel("用户ID")}
               value={tempFilter.user_id || ''}
               onChange={(e) => setTempFilter({ ...tempFilter, user_id: e.target.value })}
               variant="outlined"
@@ -266,7 +306,7 @@ const AuditLogList: React.FC = () => {
           <Grid item xs={12} md={6}>
             <TextField
               fullWidth
-              label="操作类型"
+              label={uiLabel("操作类型")}
               select
               value={tempFilter.action || ''}
               onChange={(e) => setTempFilter({ ...tempFilter, action: e.target.value })}
@@ -274,7 +314,7 @@ const AuditLogList: React.FC = () => {
               size="small"
               margin="normal"
             >
-              <MenuItem value="">全部</MenuItem>
+              <MenuItem value="">{uiLabel("全部")}</MenuItem>
               {Object.values(AuditAction).map((action) => (
                 <MenuItem key={action} value={action}>{action}</MenuItem>
               ))}
@@ -283,7 +323,7 @@ const AuditLogList: React.FC = () => {
           <Grid item xs={12} md={6}>
             <TextField
               fullWidth
-              label="资源类型"
+              label={uiLabel("资源类型")}
               select
               value={tempFilter.resource_type || ''}
               onChange={(e) => setTempFilter({ ...tempFilter, resource_type: e.target.value })}
@@ -291,7 +331,7 @@ const AuditLogList: React.FC = () => {
               size="small"
               margin="normal"
             >
-              <MenuItem value="">全部</MenuItem>
+              <MenuItem value="">{uiLabel("全部")}</MenuItem>
               {Object.values(AuditResourceType).map((type) => (
                 <MenuItem key={type} value={type}>{type}</MenuItem>
               ))}
@@ -300,7 +340,7 @@ const AuditLogList: React.FC = () => {
           <Grid item xs={12} md={6}>
             <TextField
               fullWidth
-              label="资源ID"
+              label={uiLabel("资源ID")}
               value={tempFilter.resource_id || ''}
               onChange={(e) => setTempFilter({ ...tempFilter, resource_id: e.target.value })}
               variant="outlined"
@@ -311,7 +351,7 @@ const AuditLogList: React.FC = () => {
           <Grid item xs={12} md={6}>
             <TextField
               fullWidth
-              label="状态"
+              label={uiLabel("状态")}
               select
               value={tempFilter.status || ''}
               onChange={(e) => setTempFilter({ ...tempFilter, status: e.target.value })}
@@ -319,15 +359,15 @@ const AuditLogList: React.FC = () => {
               size="small"
               margin="normal"
             >
-              <MenuItem value="">全部</MenuItem>
-              <MenuItem value="success">成功</MenuItem>
-              <MenuItem value="failure">失败</MenuItem>
+              <MenuItem value="">{uiLabel("全部")}</MenuItem>
+              <MenuItem value="success">{uiLabel("成功")}</MenuItem>
+              <MenuItem value="failure">{uiLabel("失败")}</MenuItem>
             </TextField>
           </Grid>
           <Grid item xs={12} md={6}>
-            <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={zhCN}>
+            <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={preferences.language === 'en-US' ? enUS : zhCN}>
               <DatePicker<Date>
-                label="开始日期"
+                label={uiLabel("开始日期")}
                 format="yyyy-MM-dd"
                 value={startDate}
                 onChange={setStartDate}
@@ -336,9 +376,9 @@ const AuditLogList: React.FC = () => {
             </LocalizationProvider>
           </Grid>
           <Grid item xs={12} md={6}>
-            <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={zhCN}>
+            <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={preferences.language === 'en-US' ? enUS : zhCN}>
               <DatePicker<Date>
-                label="结束日期"
+                label={uiLabel("结束日期")}
                 format="yyyy-MM-dd"
                 value={endDate}
                 onChange={setEndDate}
@@ -349,17 +389,15 @@ const AuditLogList: React.FC = () => {
         </Grid>
         {(invalidDate || reversedRange) && (
           <Alert severity="error" sx={{ mt: 2 }}>
-            {invalidDate ? '请输入有效日期' : '结束日期不能早于开始日期'}
+            {invalidDate ? text('请输入有效日期', 'Enter a valid date.') : text('结束日期不能早于开始日期', 'End date must be on or after the start date.')}
           </Alert>
         )}
       </DialogContent>
       <DialogActions>
         <Button startIcon={<ClearIcon />} onClick={handleClearFilter} color="inherit">
-          清除
-        </Button>
+          {uiLabel("清除")}{' '}</Button>
         <Button startIcon={<SearchIcon />} onClick={handleApplyFilter} disabled={invalidDate || reversedRange} color="primary" variant="contained">
-          应用
-        </Button>
+          {uiLabel("应用")}{' '}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -368,8 +406,7 @@ const AuditLogList: React.FC = () => {
   const renderDetailsDialog = () => (
     <Dialog open={detailsDialogOpen} onClose={() => setDetailsDialogOpen(false)} maxWidth="md" fullWidth>
       <DialogTitle>
-        审计日志详情
-      </DialogTitle>
+        {uiLabel("审计日志详情")}{' '}</DialogTitle>
       <DialogContent dividers>
         {selectedLog && (
           <Grid container spacing={2}>
@@ -378,17 +415,17 @@ const AuditLogList: React.FC = () => {
               <Typography variant="body2">{selectedLog.id}</Typography>
             </Grid>
             <Grid item xs={12} md={6}>
-              <Typography variant="subtitle2" color="text.secondary">时间</Typography>
+              <Typography variant="subtitle2" color="text.secondary">{uiLabel("时间")}</Typography>
               <Typography variant="body2">
-                {formatAppDate(parseISO(selectedLog.created_at), 'yyyy-MM-dd HH:mm:ss')}
+                {formatAuditDate(parseISO(selectedLog.created_at))}
               </Typography>
             </Grid>
             <Grid item xs={12} md={6}>
-              <Typography variant="subtitle2" color="text.secondary">用户ID</Typography>
+              <Typography variant="subtitle2" color="text.secondary">{uiLabel("用户ID")}</Typography>
               <Typography variant="body2">{selectedLog.user_id}</Typography>
             </Grid>
             <Grid item xs={12} md={6}>
-              <Typography variant="subtitle2" color="text.secondary">操作</Typography>
+              <Typography variant="subtitle2" color="text.secondary">{uiLabel("操作")}</Typography>
               <Chip 
                 size="small" 
                 label={selectedLog.action} 
@@ -397,15 +434,15 @@ const AuditLogList: React.FC = () => {
               />
             </Grid>
             <Grid item xs={12} md={6}>
-              <Typography variant="subtitle2" color="text.secondary">资源类型</Typography>
+              <Typography variant="subtitle2" color="text.secondary">{uiLabel("资源类型")}</Typography>
               <Typography variant="body2">{selectedLog.resource_type}</Typography>
             </Grid>
             <Grid item xs={12} md={6}>
-              <Typography variant="subtitle2" color="text.secondary">资源ID</Typography>
+              <Typography variant="subtitle2" color="text.secondary">{uiLabel("资源ID")}</Typography>
               <Typography variant="body2">{selectedLog.resource_id || '-'}</Typography>
             </Grid>
             <Grid item xs={12} md={6}>
-              <Typography variant="subtitle2" color="text.secondary">状态</Typography>
+              <Typography variant="subtitle2" color="text.secondary">{uiLabel("状态")}</Typography>
               <Chip 
                 size="small" 
                 label={selectedLog.status} 
@@ -413,11 +450,11 @@ const AuditLogList: React.FC = () => {
               />
             </Grid>
             <Grid item xs={12} md={6}>
-              <Typography variant="subtitle2" color="text.secondary">IP地址</Typography>
+              <Typography variant="subtitle2" color="text.secondary">{uiLabel("IP地址")}</Typography>
               <Typography variant="body2">{selectedLog.ip_address || '-'}</Typography>
             </Grid>
             <Grid item xs={12}>
-              <Typography variant="subtitle2" color="text.secondary">详细信息</Typography>
+              <Typography variant="subtitle2" color="text.secondary">{uiLabel("详细信息")}</Typography>
               {selectedLog.details ? (
                 <Box 
                   sx={{ 
@@ -432,14 +469,14 @@ const AuditLogList: React.FC = () => {
                   </pre>
                 </Box>
               ) : (
-                <Typography variant="body2">无</Typography>
+                <Typography variant="body2">{text('无', 'None')}</Typography>
               )}
             </Grid>
           </Grid>
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={() => setDetailsDialogOpen(false)}>关闭</Button>
+        <Button onClick={() => setDetailsDialogOpen(false)}>{uiLabel("关闭")}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -450,15 +487,14 @@ const AuditLogList: React.FC = () => {
         <CardContent>
           <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
             <Typography variant="h6" component="h2">
-              审计日志
-            </Typography>
+              {uiLabel("审计日志")}{' '}</Typography>
             <Box>
-              <Tooltip title="刷新">
+              <Tooltip title={uiLabel("刷新")}>
                 <IconButton onClick={handleRefresh} disabled={loading}>
                   {loading ? <CircularProgress size={24} /> : <RefreshIcon />}
                 </IconButton>
               </Tooltip>
-              <Tooltip title="筛选">
+              <Tooltip title={uiLabel("筛选")}>
                 <IconButton onClick={handleOpenFilterDialog}>
                   <FilterIcon />
                 </IconButton>
@@ -470,37 +506,37 @@ const AuditLogList: React.FC = () => {
           {Object.keys(filter).length > 0 && (
             <Box display="flex" flexWrap="wrap" gap={1} mb={2}>
               {filter.user_id && (
-                <Chip size="small" label={`用户ID: ${filter.user_id}`} onDelete={() => setFilter({ ...filter, user_id: undefined })} />
+                <Chip size="small" label={`${text('用户ID', 'User ID')}: ${filter.user_id}`} onDelete={() => setFilter({ ...filter, user_id: undefined })} />
               )}
               {filter.action && (
-                <Chip size="small" label={`操作: ${filter.action}`} onDelete={() => setFilter({ ...filter, action: undefined })} />
+                <Chip size="small" label={`${text('操作', 'Action')}: ${filter.action}`} onDelete={() => setFilter({ ...filter, action: undefined })} />
               )}
               {filter.resource_type && (
-                <Chip size="small" label={`资源类型: ${filter.resource_type}`} onDelete={() => setFilter({ ...filter, resource_type: undefined })} />
+                <Chip size="small" label={`${text('资源类型', 'Resource type')}: ${filter.resource_type}`} onDelete={() => setFilter({ ...filter, resource_type: undefined })} />
               )}
               {filter.resource_id && (
-                <Chip size="small" label={`资源ID: ${filter.resource_id}`} onDelete={() => setFilter({ ...filter, resource_id: undefined })} />
+                <Chip size="small" label={`${text('资源ID', 'Resource ID')}: ${filter.resource_id}`} onDelete={() => setFilter({ ...filter, resource_id: undefined })} />
               )}
               {filter.status && (
-                <Chip size="small" label={`状态: ${filter.status}`} onDelete={() => setFilter({ ...filter, status: undefined })} />
+                <Chip size="small" label={`${text('状态', 'Status')}: ${filter.status}`} onDelete={() => setFilter({ ...filter, status: undefined })} />
               )}
               {filter.start_date && (
                 <Chip 
                   size="small" 
-                  label={`开始日期: ${formatAppDate(parseISO(filter.start_date), 'yyyy-MM-dd')}`}
+                  label={`${text('开始日期', 'Start date')}: ${formatAuditDate(parseISO(filter.start_date), true)}`}
                   onDelete={() => setFilter({ ...filter, start_date: undefined })} 
                 />
               )}
               {filter.end_date && (
                 <Chip 
                   size="small" 
-                  label={`结束日期: ${formatAppDate(parseISO(filter.end_date), 'yyyy-MM-dd')}`}
+                  label={`${text('结束日期', 'End date')}: ${formatAuditDate(parseISO(filter.end_date), true)}`}
                   onDelete={() => setFilter({ ...filter, end_date: undefined })} 
                 />
               )}
               <Chip 
                 size="small" 
-                label="清除全部" 
+                label={uiLabel("清除全部")}
                 onDelete={() => setFilter({})} 
                 color="error" 
               />

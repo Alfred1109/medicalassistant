@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import * as React from 'react';
 import { useState, useEffect } from 'react';
 import {
@@ -95,6 +96,7 @@ const HealthDataForm = ({
   onCancel,
   patientId
 }: HealthDataFormProps) => {
+  const { label: uiLabel } = useInterface();
   // 表单状态
   const [formData, setFormData] = useState<Partial<HealthDataRecord>>({
     patient_id: patientId || initialData.patient_id || '',
@@ -267,7 +269,7 @@ const HealthDataForm = ({
             <Grid item xs={12} sm={6}>
               <TextField
                 fullWidth
-                label="收缩压"
+                label={uiLabel("收缩压")}
                 name="additional_info.systolic"
                 type="number"
                 value={formData.additional_info?.systolic || ''}
@@ -282,7 +284,7 @@ const HealthDataForm = ({
             <Grid item xs={12} sm={6}>
               <TextField
                 fullWidth
-                label="舒张压"
+                label={uiLabel("舒张压")}
                 name="additional_info.diastolic"
                 type="number"
                 value={formData.additional_info?.diastolic || ''}
@@ -302,8 +304,7 @@ const HealthDataForm = ({
           <Grid item xs={12}>
             <FormControl component="fieldset" error={!!errors['additional_info.meal']}>
               <Typography variant="subtitle2" gutterBottom>
-                测量时间
-              </Typography>
+                {uiLabel("测量时间")}{' '}</Typography>
               <Stack direction="row" spacing={2}>
                 <FormControl>
                   <FormHelperText>
@@ -340,13 +341,13 @@ const HealthDataForm = ({
             {/* 数据类型选择 */}
             <Grid item xs={12} sm={6}>
               <FormControl fullWidth error={!!errors.data_type}>
-                <InputLabel id="data-type-label">数据类型</InputLabel>
+                <InputLabel id="data-type-label">{uiLabel("数据类型")}</InputLabel>
                 <Select
                   labelId="data-type-label"
                   name="data_type"
                   value={formData.data_type || ''}
                   onChange={handleSelectChange}
-                  label="数据类型"
+                  label={uiLabel("数据类型")}
                 >
                   {Object.entries(dataTypes).map(([key, { name }]) => (
                     <MenuItem key={key} value={key}>
@@ -362,7 +363,7 @@ const HealthDataForm = ({
             <Grid item xs={12} sm={6}>
               <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={zhCN}>
                 <DateTimePicker
-                  label="测量时间"
+                  label={uiLabel("测量时间")}
                   value={measuredAtValue}
                   onChange={handleDateChange}
                   slotProps={{
@@ -383,7 +384,7 @@ const HealthDataForm = ({
             <Grid item xs={12} sm={6}>
               <TextField
                 fullWidth
-                label="设备"
+                label={uiLabel("设备")}
                 name="device"
                 value={formData.device || ''}
                 onChange={handleChange}
@@ -394,11 +395,11 @@ const HealthDataForm = ({
             <Grid item xs={12}>
               <TextField
                 fullWidth
-                label="标签"
+                label={uiLabel("标签")}
                 name="tags"
                 value={formData.tags?.join(', ') || ''}
                 onChange={handleTagsChange}
-                helperText="用逗号分隔多个标签"
+                helperText={uiLabel("用逗号分隔多个标签")}
               />
             </Grid>
             
@@ -406,7 +407,7 @@ const HealthDataForm = ({
             <Grid item xs={12}>
               <TextField
                 fullWidth
-                label="备注"
+                label={uiLabel("备注")}
                 name="notes"
                 multiline
                 rows={3}
@@ -419,11 +420,9 @@ const HealthDataForm = ({
             <Grid item xs={12}>
               <Stack direction="row" spacing={2} justifyContent="flex-end">
                 <Button variant="outlined" onClick={onCancel}>
-                  取消
-                </Button>
+                  {uiLabel("取消")}{' '}</Button>
                 <Button type="submit" variant="contained" color="primary">
-                  保存
-                </Button>
+                  {uiLabel("保存")}{' '}</Button>
               </Stack>
             </Grid>
           </Grid>

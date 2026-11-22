@@ -1,3 +1,4 @@
+import { useInterface } from '../../../interface/InterfaceProvider';
 import React from 'react';
 import { Box, Typography, CircularProgress } from '@mui/material';
 import {
@@ -50,6 +51,7 @@ const Chart: React.FC<ChartProps> = ({
   emptyMessage = '暂无数据',
   onClickData
 }) => {
+  const { label: uiLabel } = useInterface();
   // 如果没有指定yKeys，尝试从第一个数据点中提取
   const getYKeys = (): string[] => {
     if (yKeys.length > 0) return yKeys;
@@ -91,8 +93,7 @@ const Chart: React.FC<ChartProps> = ({
       >
         <CircularProgress size={40} />
         <Typography variant="body2" color="text.secondary" mt={1}>
-          数据加载中...
-        </Typography>
+          {uiLabel("数据加载中...")}{' '}</Typography>
       </Box>
     );
   }
@@ -138,7 +139,7 @@ const Chart: React.FC<ChartProps> = ({
         }}
       >
         <Typography variant="subtitle1" gutterBottom>
-          {title || '图表'}
+          {title || uiLabel("图表")}
         </Typography>
         <Typography variant="body2" color="text.secondary" align="center">
           {emptyMessage}

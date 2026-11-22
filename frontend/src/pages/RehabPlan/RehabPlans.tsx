@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
@@ -78,6 +79,7 @@ type ViewMode = 'grid' | 'list';
  * 康复计划列表页面组件
  */
 const RehabPlans: React.FC = () => {
+  const { label: uiLabel } = useInterface();
   const dispatch = useDispatch<AppDispatch>();
   const navigate = useNavigate();
   const theme = useTheme();
@@ -312,15 +314,15 @@ const RehabPlans: React.FC = () => {
           <Stack spacing={1}>
             <Typography variant="body2">
               <ScheduleIcon fontSize="small" sx={{ verticalAlign: 'middle', mr: 0.5 }} />
-              开始时间: {formatDate(plan.startDate)}
+              {uiLabel("开始时间:")}{' '}{formatDate(plan.startDate)}
             </Typography>
 
             <Typography variant="body2">
-              练习数量: {plan.exercises?.length || 0}
+              {uiLabel("练习数量:")}{' '}{plan.exercises?.length || 0}
             </Typography>
 
             <Typography variant="body2" color="text.secondary">
-              训练完成情况由患者自报记录
+              {uiLabel("训练完成情况由患者自报记录")}
             </Typography>
           </Stack>
         </CardContent>
@@ -331,15 +333,13 @@ const RehabPlans: React.FC = () => {
             component={Link}
             to={`/app/rehab-plans/${planId}`}
           >
-            查看详情
-          </Button>
+            {uiLabel("查看详情")}{' '}</Button>
           <Button
             size="small"
             component={Link}
             to={`/app/rehab-plans/edit/${planId}`}
           >
-            编辑
-          </Button>
+            {uiLabel("编辑")}{' '}</Button>
         </CardActions>
       </Card>
     );
@@ -387,12 +387,12 @@ const RehabPlans: React.FC = () => {
           </Grid>
           <Grid item xs={2}>
             <Typography variant="body2" color="text.secondary">
-              患者自报
+              {uiLabel("患者自报")}
             </Typography>
           </Grid>
           <Grid item xs={2}>
             <Stack direction="row" spacing={1}>
-              <Tooltip title="查看详情">
+              <Tooltip title={uiLabel("查看详情")}>
                 <IconButton
                   size="small"
                   component={Link}
@@ -401,7 +401,7 @@ const RehabPlans: React.FC = () => {
                   <SearchIcon fontSize="small" />
                 </IconButton>
               </Tooltip>
-              <Tooltip title="编辑">
+              <Tooltip title={uiLabel("编辑")}>
                 <IconButton
                   size="small"
                   component={Link}
@@ -410,7 +410,7 @@ const RehabPlans: React.FC = () => {
                   <EditIcon fontSize="small" />
                 </IconButton>
               </Tooltip>
-              <Tooltip title="更多操作">
+              <Tooltip title={uiLabel("更多操作")}>
                 <IconButton
                   size="small"
                   onClick={(e) => handleMenuOpen(e, planId)}
@@ -430,7 +430,7 @@ const RehabPlans: React.FC = () => {
       {/* 标题和操作按钮区 */}
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
         <Typography variant="h4" component="h1" gutterBottom>
-          康复计划管理
+          {uiLabel("康复计划管理")}
         </Typography>
         <Button
           variant="contained"
@@ -439,8 +439,7 @@ const RehabPlans: React.FC = () => {
           component={Link}
           to="/app/rehab-plans/new"
         >
-          新建计划
-        </Button>
+          {uiLabel("新建计划")}{' '}</Button>
       </Box>
 
       {/* 搜索和筛选区 */}
@@ -449,7 +448,7 @@ const RehabPlans: React.FC = () => {
           <Grid item xs={12} md={6}>
             <TextField
               fullWidth
-              placeholder="搜索康复计划..."
+              placeholder={uiLabel("搜索康复计划...")}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               variant="outlined"
@@ -464,30 +463,30 @@ const RehabPlans: React.FC = () => {
           </Grid>
           <Grid item xs={12} md={3}>
             <FormControl fullWidth variant="outlined">
-              <InputLabel>状态</InputLabel>
+              <InputLabel>{uiLabel("状态")}</InputLabel>
               <Select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as PlanStatus)}
-                label="状态"
+                label={uiLabel("状态")}
               >
-                <MenuItem value="all">所有状态</MenuItem>
-                <MenuItem value="active">进行中</MenuItem>
-                <MenuItem value="completed">已完成</MenuItem>
-                <MenuItem value="archived">已归档</MenuItem>
+                <MenuItem value="all">{uiLabel("所有状态")}</MenuItem>
+                <MenuItem value="active">{uiLabel("进行中")}</MenuItem>
+                <MenuItem value="completed">{uiLabel("已完成")}</MenuItem>
+                <MenuItem value="archived">{uiLabel("已归档")}</MenuItem>
               </Select>
             </FormControl>
           </Grid>
           <Grid item xs={12} md={3}>
             <FormControl fullWidth variant="outlined">
-              <InputLabel>排序方式</InputLabel>
+              <InputLabel>{uiLabel("排序方式")}</InputLabel>
               <Select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value)}
-                label="排序方式"
+                label={uiLabel("排序方式")}
               >
-                <MenuItem value="startDate">按开始日期</MenuItem>
-                <MenuItem value="name">按名称</MenuItem>
-                <MenuItem value="exercises">按练习数量</MenuItem>
+                <MenuItem value="startDate">{uiLabel("按开始日期")}</MenuItem>
+                <MenuItem value="name">{uiLabel("按名称")}</MenuItem>
+                <MenuItem value="exercises">{uiLabel("按练习数量")}</MenuItem>
               </Select>
             </FormControl>
           </Grid>
@@ -499,7 +498,7 @@ const RehabPlans: React.FC = () => {
         <Paper sx={{ p: 2, mb: 3, bgcolor: theme.palette.primary.light }}>
           <Box display="flex" justifyContent="space-between" alignItems="center">
             <Typography variant="subtitle1" color="primary.contrastText">
-              已选择 {selectedPlans.length} 个计划
+              {uiLabel("已选择")}{' '}{selectedPlans.length} {uiLabel("个计划")}
             </Typography>
             <Box>
               <Button
@@ -509,14 +508,14 @@ const RehabPlans: React.FC = () => {
                 startIcon={<DeleteIcon />}
                 sx={{ color: theme.palette.error.main, bgcolor: 'white', mr: 1 }}
               >
-                批量删除
+                {uiLabel("批量删除")}
               </Button>
               <Button
                 size="small"
                 onClick={() => setSelectedPlans([])}
                 sx={{ color: theme.palette.primary.contrastText }}
               >
-                取消选择
+                {uiLabel("取消选择")}
               </Button>
             </Box>
           </Box>
@@ -526,10 +525,10 @@ const RehabPlans: React.FC = () => {
       {/* 视图切换和结果计数 */}
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
         <Typography variant="subtitle1" color="text.secondary">
-          共 {filteredPlans.length} 个康复计划
+          共 {filteredPlans.length} {uiLabel("个康复计划")}
         </Typography>
         <Box>
-          <Tooltip title="网格视图">
+          <Tooltip title={uiLabel("网格视图")}>
             <IconButton
               color={viewMode === 'grid' ? 'primary' : 'default'}
               onClick={() => setViewMode('grid')}
@@ -537,7 +536,7 @@ const RehabPlans: React.FC = () => {
               <GridViewIcon />
             </IconButton>
           </Tooltip>
-          <Tooltip title="列表视图">
+          <Tooltip title={uiLabel("列表视图")}>
             <IconButton
               color={viewMode === 'list' ? 'primary' : 'default'}
               onClick={() => setViewMode('list')}
@@ -609,19 +608,19 @@ const RehabPlans: React.FC = () => {
                         />
                       </Grid>
                       <Grid item xs={3}>
-                        <Typography variant="subtitle2">计划名称</Typography>
+                        <Typography variant="subtitle2">{uiLabel("计划名称")}</Typography>
                       </Grid>
                       <Grid item xs={2}>
-                        <Typography variant="subtitle2">状态</Typography>
+                        <Typography variant="subtitle2">{uiLabel("状态")}</Typography>
                       </Grid>
                       <Grid item xs={2}>
-                        <Typography variant="subtitle2">开始日期</Typography>
+                        <Typography variant="subtitle2">{uiLabel("开始日期")}</Typography>
                       </Grid>
                       <Grid item xs={2}>
-                        <Typography variant="subtitle2">进度</Typography>
+                        <Typography variant="subtitle2">{uiLabel("进度")}</Typography>
                       </Grid>
                       <Grid item xs={2}>
-                        <Typography variant="subtitle2">操作</Typography>
+                        <Typography variant="subtitle2">{uiLabel("操作")}</Typography>
                       </Grid>
                     </Grid>
                   </Paper>
@@ -647,20 +646,19 @@ const RehabPlans: React.FC = () => {
           onClick={handleMenuClose}
         >
           <SearchIcon fontSize="small" sx={{ mr: 1 }} />
-          查看详情
-        </MenuItem>
+          {uiLabel("查看详情")}{' '}</MenuItem>
         <MenuItem
           component={Link}
           to={`/app/rehab-plans/edit/${activePlanId}`}
           onClick={handleMenuClose}
         >
           <EditIcon fontSize="small" sx={{ mr: 1 }} />
-          编辑计划
+          {uiLabel("编辑计划")}
         </MenuItem>
         <Divider />
         <MenuItem onClick={() => activePlanId && handleDeleteClick(activePlanId)}>
           <DeleteIcon fontSize="small" sx={{ mr: 1, color: theme.palette.error.main }} />
-          <Typography color="error">删除计划</Typography>
+          <Typography color="error">{uiLabel("删除计划")}</Typography>
         </MenuItem>
       </Menu>
 
@@ -669,34 +667,32 @@ const RehabPlans: React.FC = () => {
         open={deleteDialogOpen}
         onClose={handleDeleteCancel}
       >
-        <DialogTitle>确认删除</DialogTitle>
+        <DialogTitle>{uiLabel("确认删除")}</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            您确定要删除这个康复计划吗？此操作无法撤销。
+            {uiLabel("您确定要删除这个康复计划吗？此操作无法撤销。")}
           </DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button onClick={handleDeleteCancel}>取消</Button>
+          <Button onClick={handleDeleteCancel}>{uiLabel("取消")}</Button>
           <Button onClick={handleDeleteConfirm} color="error" autoFocus>
-            删除
-          </Button>
+            {uiLabel("删除")}{' '}</Button>
         </DialogActions>
       </Dialog>
 
       {/* 批量删除确认对话框 */}
       <Dialog open={bulkDeleteDialogOpen} onClose={() => !bulkDeleting && setBulkDeleteDialogOpen(false)}>
-        <DialogTitle>确认批量删除</DialogTitle>
+        <DialogTitle>{uiLabel("确认批量删除")}</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            您确定要删除已选的 {selectedPlans.length} 个康复计划吗？此操作无法撤销。
+            {uiLabel("您确定要删除已选的")}{' '}{selectedPlans.length} {uiLabel("个康复计划吗？此操作无法撤销。")}
           </DialogContentText>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setBulkDeleteDialogOpen(false)} disabled={bulkDeleting}>
-            取消
-          </Button>
+            {uiLabel("取消")}{' '}</Button>
           <Button onClick={handleBulkDeleteConfirm} color="error" autoFocus disabled={bulkDeleting}>
-            {bulkDeleting ? '删除中...' : '删除'}
+            {bulkDeleting ? '删除中...' : uiLabel("删除")}
           </Button>
         </DialogActions>
       </Dialog>

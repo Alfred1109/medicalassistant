@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Divider, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, Typography } from '@mui/material';
 import { followupReminders } from '../../services/followupReminders';
@@ -9,20 +10,21 @@ const LIMIT = 20;
 type State = { key: string; loading: boolean; runtime: FollowUpReminderStatus | null; history: FollowUpReminderPage | null; runtimeError: string | null; historyError: string | null };
 
 export function FollowUpReminderSummary({ runtime, history, runtimeError, historyError }: Omit<State, 'key' | 'loading'>) {
+  const { label: uiLabel } = useInterface();
   const info = runtime ? reminderServiceInfo(runtime) : null;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return <Stack spacing={1.5}>
     {runtimeError && <Alert severity="error">{runtimeError}</Alert>}
     {info && <Alert severity={info.severity}>{info.text}</Alert>}
-    {runtime && <Typography variant="body2" color="text.secondary">最近检查：{reminderTime(runtime.last_checked_at)}；最近成功：{reminderTime(runtime.last_success_at)}</Typography>}
-    <Typography variant="body2" color="text.secondary">以下结果仅表示是否已生成站内通知，不代表收件人已收到或阅读。时间按本地时区（{zone}）显示；历史记录可能对应调整前的安排。</Typography>
+    {runtime && <Typography variant="body2" color="text.secondary">{uiLabel("最近检查：")}{reminderTime(runtime.last_checked_at)}{uiLabel("；最近成功：")}{reminderTime(runtime.last_success_at)}</Typography>}
+    <Typography variant="body2" color="text.secondary">{uiLabel("以下结果仅表示是否已生成站内通知，不代表收件人已收到或阅读。时间按本地时区（")}{zone}{uiLabel("）显示；历史记录可能对应调整前的安排。")}</Typography>
     {historyError && <Alert severity="error">{historyError}</Alert>}
-    {history && history.items.length === 0 && <Alert severity="info">本页暂无提醒处理记录，不能据此认定已生成通知。</Alert>}
-    {history && (['patient', 'provider'] as const).filter(slot => !history.items.some(item => item.slot === slot)).map(slot => <Typography key={slot} variant="body2" color="text.secondary">{slot === 'patient' ? '患者' : '责任医护'}：{history.total > history.items.length ? '本页未包含该类收件人的处理记录。' : '暂无处理记录；尚不能确认未生成的具体原因。'}</Typography>)}
-    {history && history.items.length > 0 && <TableContainer><Table size="small" aria-label="随访提醒处理记录" sx={{ minWidth: 650 }}>
-      <TableHead><TableRow><TableCell>收件人类型</TableCell><TableCell>处理结果</TableCell><TableCell>计划时间</TableCell><TableCell>检查时间</TableCell></TableRow></TableHead>
+    {history && history.items.length === 0 && <Alert severity="info">{uiLabel("本页暂无提醒处理记录，不能据此认定已生成通知。")}</Alert>}
+    {history && (['patient', 'provider'] as const).filter(slot => !history.items.some(item => item.slot === slot)).map(slot => <Typography key={slot} variant="body2" color="text.secondary">{slot === 'patient' ? uiLabel("患者") : '责任医护'}：{history.total > history.items.length ? '本页未包含该类收件人的处理记录。' : '暂无处理记录；尚不能确认未生成的具体原因。'}</Typography>)}
+    {history && history.items.length > 0 && <TableContainer><Table size="small" aria-label={uiLabel("随访提醒处理记录")} sx={{ minWidth: 650 }}>
+      <TableHead><TableRow><TableCell>{uiLabel("收件人类型")}</TableCell><TableCell>{uiLabel("处理结果")}</TableCell><TableCell>{uiLabel("计划时间")}</TableCell><TableCell>{uiLabel("检查时间")}</TableCell></TableRow></TableHead>
       <TableBody>{history.items.map((item, index) => <TableRow key={`${item.slot}:${item.planned_at}:${item.checked_at}:${index}`}>
-        <TableCell>{item.slot === 'patient' ? '患者' : item.slot === 'provider' ? '责任医护' : '未识别的收件人类型'}</TableCell>
+        <TableCell>{item.slot === 'patient' ? uiLabel("患者") : item.slot === 'provider' ? '责任医护' : '未识别的收件人类型'}</TableCell>
         <TableCell>{item.status === 'persisted' ? '已生成站内通知' : item.status === 'skipped' || item.status === 'failed' ? <><Typography variant="body2">{item.status === 'failed' ? '生成失败，计划时间前会自动重试' : '未生成通知'}</Typography><Typography variant="caption" color="text.secondary">{reminderReason(item.reason)}</Typography></> : '未识别的处理结果，请核查'}</TableCell>
         <TableCell>{reminderTime(item.planned_at)}</TableCell><TableCell>{reminderTime(item.checked_at)}</TableCell>
       </TableRow>)}</TableBody>
@@ -31,6 +33,7 @@ export function FollowUpReminderSummary({ runtime, history, runtimeError, histor
 }
 
 export default function FollowUpReminderPanel({ followUpId, actor }: { followUpId: string; actor: { id: string; role: string } }) {
+  const { label: uiLabel } = useInterface();
   const [page, setPage] = useState(0);
   const [reload, setReload] = useState(0);
   const identity = `${actor.id}:${actor.role}`;
@@ -63,8 +66,8 @@ export default function FollowUpReminderPanel({ followUpId, actor }: { followUpI
   const visible: State = state.key === key ? state : { key, loading: true, runtime: null, history: null, runtimeError: null, historyError: null };
   return <Box sx={{ minWidth: 0 }}>
     <Divider sx={{ my: 1 }} />
-    <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 1.5 }}><Typography variant="h6">随访提醒</Typography><Button onClick={() => setReload(value => value + 1)} disabled={visible.loading}>重新查询提醒</Button></Stack>
-    {visible.loading ? <CircularProgress size={24} aria-label="正在查询提醒" /> : <FollowUpReminderSummary runtime={visible.runtime} history={visible.history} runtimeError={visible.runtimeError} historyError={visible.historyError} />}
+    <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 1.5 }}><Typography variant="h6">{uiLabel("随访提醒")}</Typography><Button onClick={() => setReload(value => value + 1)} disabled={visible.loading}>{uiLabel("重新查询提醒")}</Button></Stack>
+    {visible.loading ? <CircularProgress size={24} aria-label={uiLabel("正在查询提醒")} /> : <FollowUpReminderSummary runtime={visible.runtime} history={visible.history} runtimeError={visible.runtimeError} historyError={visible.historyError} />}
     {!visible.loading && visible.history && visible.history.total > LIMIT && <TablePagination component="div" count={visible.history.total} page={page} rowsPerPage={LIMIT} rowsPerPageOptions={[]} onPageChange={(_, next) => setPage(next)} labelDisplayedRows={({ from, to, count }) => `${from}-${to} 共 ${count}`} />}
   </Box>;
 }

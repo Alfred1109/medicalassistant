@@ -1,7 +1,9 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React from 'react';
 import { Box, CircularProgress, Typography } from '@mui/material';
 
 const LoadingFallback: React.FC = () => {
+  const { label: uiLabel } = useInterface();
   return (
     <Box
       display="flex"
@@ -13,7 +15,7 @@ const LoadingFallback: React.FC = () => {
     >
       <CircularProgress size={40} />
       <Typography variant="body1" color="text.secondary" sx={{ mt: 2 }}>
-        正在加载...
+        {uiLabel("正在加载...")}
       </Typography>
     </Box>
   );

@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const Module = require('node:module');
 const path = require('node:path');
+const fs = require('node:fs');
 const { buildSync } = require('esbuild');
 const { configureStore } = require('@reduxjs/toolkit');
 const axios = require('axios');
@@ -11,7 +12,7 @@ const compiled = buildSync({
   external: ['axios', '@reduxjs/toolkit'], define: { 'import.meta.env.VITE_API_URL': 'undefined', 'import.meta.env.VITE_API_PREFIX': '"/medical"' }, logLevel: 'silent',
 }).outputFiles[0].text;
 const user = { id: 'actor-1', role: 'doctor', name: 'Doctor', email: 'doctor@example.invalid', createdAt: '', updatedAt: '' };
-function fixture({ mode = 'oidc', session = { authenticated: true, identity_state: 'bound', clinical_access: true, user }, configError = null, postError = null } = {}) {
+function fixture({ mode = 'oidc', session = { authenticated: true, identity_state: 'bound', clinical_access: true, user }, configError = null, postError = null, registrationUrl } = {}) {
   const entries = new Map([['token', 'old-bearer'], ['refresh_token', 'old-refresh'], ['persist:root', '{"auth":"stale"}']]);
   global.localStorage = { getItem: k => entries.get(k) ?? null, setItem: (k,v) => entries.set(k,String(v)), removeItem: k => entries.delete(k) };
   global.window = { location: { origin: 'https://rehab.example.invalid', protocol: 'https:', pathname: '/medical/auth/login', href: '' } };
@@ -24,7 +25,7 @@ function fixture({ mode = 'oidc', session = { authenticated: true, identity_stat
       calls.push({ method: 'get', url, options });
       if (url.endsWith('/auth/config')) {
         if (configError) throw configError;
-        return { data: { mode, login_url: 'https://rehab.example.invalid/medical/api/auth/oidc/start' } };
+        return { data: { mode, login_url: 'https://rehab.example.invalid/medical/api/auth/oidc/start', registration_url: registrationUrl } };
       }
       throw new Error(`Unexpected raw Axios request: ${url}`);
     };
@@ -81,6 +82,31 @@ test('pending binding and absent clinical access never create an authenticated b
     assert.equal(f.store.getState().auth.user, null);
     assert.equal(f.store.getState().auth.token, null);
   }
+});
+
+test('unified registration uses the HTTPS identity provider link before login', async () => {
+  const registrationUrl = 'https://oneid.example.invalid/auth/register/rehabman';
+  for (const [mode, configuredUrl, expectedUrl] of [
+    ['oidc', registrationUrl, registrationUrl],
+    ['oidc', undefined, null],
+    ['oidc', 'javascript:alert(1)', null],
+    ['legacy', registrationUrl, null],
+  ]) {
+    const f = fixture({ mode, registrationUrl: configuredUrl, session: { authenticated: false } });
+    await f.store.dispatch(f.checkAuthStatus()).unwrap();
+    assert.equal(f.store.getState().auth.registrationUrl, expectedUrl);
+  }
+});
+
+test('historical registration route keeps only the OIDC entry and sends legacy visits to login', () => {
+  const register = fs.readFileSync(path.resolve(__dirname, '../src/pages/Auth/Register.tsx'), 'utf8');
+  assert.match(register, /mode !== 'oidc'/);
+  assert.match(register, /<Navigate to="\/auth\/login" replace \/>/);
+  assert.match(register, /href=\{registrationUrl\}/);
+  assert.doesNotMatch(register, /users\/register|createAsyncThunk|password|confirmPassword/);
+  const login = fs.readFileSync(path.resolve(__dirname, '../src/pages/Auth/Login.tsx'), 'utf8');
+  assert.match(login, /href=\{registrationUrl\}/);
+  assert.doesNotMatch(login, /to="\/auth\/register"/);
 });
 
 test('unavailable source and malformed bound identity fail closed', async () => {
@@ -141,10 +167,9 @@ test('OIDC WebSocket uses same-origin Cookie and strips URL token while legacy r
   assert.equal(new URL(await legacy.authenticatedWebSocketUrl('wss://rehab.example.invalid/ws')).searchParams.get('token'), 'old-bearer');
 });
 
-test('OIDC credential thunks never call legacy login or registration', async () => {
+test('OIDC login thunk never calls the legacy credential endpoint', async () => {
   const f = fixture();
   await assert.rejects(f.store.dispatch(f.login({ email: 'a@example.invalid', password: 'never-send' })).unwrap(), /统一登录/);
-  await assert.rejects(f.store.dispatch(f.register({ name: 'a', email: 'a@example.invalid', password: 'never-send' })).unwrap(), /统一登录/);
   assert.equal(f.calls.filter(c => c.method === 'post').length, 0);
   assert.equal(f.httpCalls.length, 0);
 });

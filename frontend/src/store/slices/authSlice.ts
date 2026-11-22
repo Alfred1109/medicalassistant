@@ -1,7 +1,7 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import axios, { AxiosResponse } from 'axios';
 import type { ThunkApiConfig } from '../types';
-import { AuthMode, clearLegacyCredentials, getAuthConfig } from '../../services/authSession';
+import { AuthConfig, AuthMode, clearLegacyCredentials, getAuthConfig } from '../../services/authSession';
 import httpClient from '../../services/httpClient';
 
 // 用户类型单属主在 types/api.types（含 permissions/is_active 等完整后端契约字段），
@@ -14,14 +14,13 @@ export interface AuthState {
   user: User | null;
   mode: AuthMode | null;
   loginUrl: string | null;
+  registrationUrl: string | null;
   identityState: 'bound' | 'pending_binding' | null;
   token: string | null;
   checking: boolean;
   sessionCheckRequestId: string | null;
   sessionCheckToken: string | null;
-  loading: boolean;
-  loginLoading: boolean;  // 专门用于登录操作的loading状态
-  registerLoading: boolean;  // 专门用于注册操作的loading状态
+  loginLoading: boolean;
   profileRequestId: string | null;
   profileLoading: boolean;  // 专门用于个人资料操作的loading状态
   error: string | null;
@@ -32,14 +31,13 @@ const initialState: AuthState = {
   user: null,
   mode: null,
   loginUrl: null,
+  registrationUrl: null,
   identityState: null,
   token: localStorage.getItem('token'),
   checking: true,
   sessionCheckRequestId: null,
   sessionCheckToken: null,
-  loading: false,
   loginLoading: false,
-  registerLoading: false,
   profileRequestId: null,
   profileLoading: false,
   error: null,
@@ -54,33 +52,6 @@ interface LoginSuccessPayload {
   user: User;
   token: string;
 }
-
-// Register user
-export const register = createAsyncThunk<
-  { user: User; token: string }, // Returned
-  { name: string; email: string; password: string }, // ThunkArg
-  ThunkApiConfig // ThunkApiConfig
->(
-  'auth/register',
-  async (userData, { rejectWithValue }) => {
-    try {
-      if ((await getAuthConfig()).mode === 'oidc') return rejectWithValue('请通过统一登录入口注册或登录');
-      const response: AxiosResponse<{ user: User; token: string }> = await httpClient.post(
-        '/users/register',
-        {
-          email: userData.email,
-          password: userData.password,
-          name: userData.name,
-          role: 'patient', // Default role, or get from userData if applicable
-        }
-      );
-      localStorage.setItem('token', response.data.token);
-      return response.data;
-    } catch (error: any) {
-      return rejectWithValue(error.response?.data?.detail || 'Registration failed');
-    }
-  }
-);
 
 // Login user
 export const login = createAsyncThunk<
@@ -263,9 +234,10 @@ const authSlice = createSlice({
       state.identityState = null;
       clearLegacyCredentials();
     },
-    configurationLoaded: (state: AuthState, action: PayloadAction<{ mode: AuthMode; login_url: string | null; requestId: string }>) => {
+    configurationLoaded: (state: AuthState, action: PayloadAction<AuthConfig & { requestId: string }>) => {
       state.mode = action.payload.mode;
       state.loginUrl = action.payload.login_url;
+      state.registrationUrl = action.payload.registration_url;
       if (state.mode === 'oidc') {
         state.token = null;
         if (state.sessionCheckRequestId === action.payload.requestId) state.sessionCheckToken = null;
@@ -283,27 +255,6 @@ const authSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      // Register cases
-      .addCase(register.pending, (state: AuthState) => {
-        state.registerLoading = true;
-        state.loading = false;
-        state.error = null;
-      })
-      .addCase(register.fulfilled, (state: AuthState, action: PayloadAction<{ user: User; token: string }>) => {
-        invalidateSessionCheck(state);
-        state.registerLoading = false;
-        state.loading = false;
-        state.checking = false;
-        state.user = action.payload.user;
-        state.token = action.payload.token;
-      })
-      .addCase(register.rejected, (state: AuthState, action) => {
-        state.registerLoading = false;
-        state.loading = false;
-        state.checking = false;
-        state.error = action.payload as string;
-      })
-
       // Login cases
       .addCase(login.pending, (state: AuthState) => {
         state.loginLoading = true;

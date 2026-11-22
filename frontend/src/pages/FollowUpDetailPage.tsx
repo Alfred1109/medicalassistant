@@ -7,15 +7,21 @@ import type { FollowUpRecord } from '../types/followup';
 import { apiService } from '../services/api';
 import { getFollowUpStatusInfo, getFollowUpTypeLabel } from '../constants/followup';
 import { canReadFollowUp, followUpDetailError, validFollowUpId, formatFollowUpSchedule } from '../utils/notificationTarget';
+import { useInterface } from '../interface/InterfaceProvider';
 
 /** Deliberately projects the patient-facing appointment summary only. */
 export function FollowUpReadOnlySummary({ record }: { record: FollowUpRecord }) {
+  const { text } = useInterface();
+  const type = getFollowUpTypeLabel(record.follow_up_type);
+  const typeEnglish: Record<string, string> = { '电话随访': 'Phone', '线上随访': 'Online', '门诊随访': 'In person', '家庭访视': 'Home visit', '远程监测': 'Remote monitoring', '小组随访': 'Group', '其他': 'Other' };
+  const status = getFollowUpStatusInfo(record.status).label;
+  const statusEnglish: Record<string, string> = { '待安排': 'Pending scheduling', '已计划': 'Scheduled', '待填写': 'Awaiting completion', '待医护审阅': 'Awaiting care-team review', '已完成': 'Completed', '已取消': 'Cancelled', '已错过': 'Missed', '已逾期': 'Overdue', '已失访': 'Lost to follow-up', '已重新安排': 'Rescheduled' };
   return <Stack spacing={2}>
-    <Box><Chip label={getFollowUpStatusInfo(record.status).label} /></Box>
-    <Typography>随访方式：{getFollowUpTypeLabel(record.follow_up_type)}</Typography>
-    <Typography>计划时间：{formatFollowUpSchedule(record.scheduled_date)}</Typography>
-    <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>随访说明：{record.description || '未填写'}</Typography>
-    <Typography variant="body2" color="text.secondary">如需调整随访安排，请联系负责的医护人员。</Typography>
+    <Box><Chip label={text(status, statusEnglish[status] || status)} /></Box>
+    <Typography>{text('随访方式：', 'Type: ')}{text(type, typeEnglish[type] || type)}</Typography>
+    <Typography>{text('计划时间：', 'Scheduled: ')}{formatFollowUpSchedule(record.scheduled_date)}</Typography>
+    <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{text('随访说明：', 'Notes: ')}{record.description || text('未填写', 'Not provided')}</Typography>
+    <Typography variant="body2" color="text.secondary">{text('如需调整随访安排，请联系负责的医护人员。', 'Contact your care team if you need to change this appointment.')}</Typography>
   </Stack>;
 }
 
@@ -29,6 +35,7 @@ export default function FollowUpDetailPage() {
 function FollowUpDetail({ actor, followUpId }: {
   actor: RootState['auth']['user']; followUpId: string | undefined;
 }) {
+  const { text } = useInterface();
   const navigate = useNavigate();
   const [record, setRecord] = useState<FollowUpRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +45,7 @@ function FollowUpDetail({ actor, followUpId }: {
     let cancelled = false;
     setRecord(null); setError(null); setLoading(true);
     if (!canReadFollowUp(actor?.role) || !validFollowUpId(followUpId)) {
-      setError('无法查看此随访。'); setLoading(false);
+      setError(text('无法查看此随访。', 'This follow-up is unavailable.')); setLoading(false);
       return;
     }
     // A notification reference is never an authorization grant. Always read
@@ -49,19 +56,19 @@ function FollowUpDetail({ actor, followUpId }: {
       if (!cancelled) setError(followUpDetailError(loadError));
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [actor?.id, actor?.role, followUpId, reload]);
+  }, [actor?.id, actor?.role, followUpId, reload, text]);
   const workspace = actor?.role === 'doctor' ? '/app/doctor/follow-ups' :
     actor?.role === 'health_manager' ? '/app/health-manager/follow-ups' : null;
   return <Paper sx={{ p: { xs: 2, md: 3 }, maxWidth: 850, mx: 'auto' }}>
     <Stack spacing={3}>
-      <Typography variant="h5" component="h1">随访安排</Typography>
-      {loading && <Box role="status"><CircularProgress size={24} aria-label="正在加载随访" /></Box>}
+      <Typography variant="h5" component="h1">{text('随访安排', 'Follow-up appointment')}</Typography>
+      {loading && <Box role="status"><CircularProgress size={24} aria-label={text('正在加载随访', 'Loading follow-up')} /></Box>}
       {error && <Alert severity="error">{error}</Alert>}
       {record && <FollowUpReadOnlySummary record={record} />}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-        <Button onClick={() => navigate('/app/notifications')}>返回通知中心</Button>
-        <Button disabled={loading} onClick={() => setReload(value => value + 1)}>重新加载</Button>
-        {workspace && <Button onClick={() => navigate(workspace)}>前往随访工作台</Button>}
+        <Button onClick={() => navigate('/app/notifications')}>{text('返回通知中心', 'Back to notifications')}</Button>
+        <Button disabled={loading} onClick={() => setReload(value => value + 1)}>{text('重新加载', 'Reload')}</Button>
+        {workspace && <Button onClick={() => navigate(workspace)}>{text('前往随访工作台', 'Open follow-up workspace')}</Button>}
       </Stack>
     </Stack>
   </Paper>;

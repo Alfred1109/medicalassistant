@@ -15,6 +15,7 @@ import { useSelector } from 'react-redux';
 import api, { apiService } from '../../services/api';
 import { apiErrorMessage } from '../../services/patientErrors';
 import { RootState } from '../../store';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 // 医护工作统计（医生 GET /doctors/statistics；健康管理师 GET /health-managers/statistics，
 // 后端均为真实聚合，见 doctor_router.py / health_manager_router.py）
@@ -31,6 +32,7 @@ interface WorkStatistics {
 }
 
 const Statistics: React.FC = () => {
+  const { text } = useInterface();
   // 医生与健康管理师共用本页面，但统计端点按角色分域（各自后端都有角色守卫）
   const userRole = useSelector((state: RootState) => state.auth.user?.role);
   const isHealthManager = userRole === 'health_manager';
@@ -102,14 +104,14 @@ const Statistics: React.FC = () => {
 
   // 无数据源的指标卡片（后端无疗效评定类数据，如实展示"暂无数据源"）
   const noSourceMetrics = [
-    { label: '平均康复时间', unit: '天', desc: '患者平均康复所需时间' },
-    { label: '康复成功率', unit: '%', desc: '康复治疗的成功比例' },
+    { label: text('平均康复时间', 'Average rehabilitation time'), unit: text('天', 'days'), desc: text('患者平均康复所需时间', 'Average time patients need for rehabilitation') },
+    { label: text('康复成功率', 'Rehabilitation success rate'), unit: '%', desc: text('康复治疗的成功比例', 'Share of successful rehabilitation outcomes') },
   ];
 
   return (
     <Box>
       <Typography variant="h5" component="h1" gutterBottom>
-        康复统计分析
+        {text('康复统计分析', 'Rehabilitation Statistics')}
       </Typography>
 
       {error && (
@@ -118,7 +120,7 @@ const Statistics: React.FC = () => {
           sx={{ mb: 3 }}
           action={
             <Button color="inherit" size="small" onClick={loadStats}>
-              重试
+              {text('重试', 'Retry')}
             </Button>
           }
         >
@@ -132,18 +134,18 @@ const Statistics: React.FC = () => {
           <Card>
             <CardContent>
               <Typography variant="subtitle1">
-                患者总数
+                {text('患者总数', 'Total patients')}
               </Typography>
               {loading ? (
                 <CircularProgress size={24} sx={{ my: 1.5 }} />
               ) : (
                 <Typography variant="h5" color="primary">
-                  {patientCount ?? '-'} 位
+                  {patientCount ?? '-'} {text('位', 'patients')}
                 </Typography>
               )}
               <Divider sx={{ my: 1 }} />
               <Typography variant="body2" color="text.secondary">
-                现有康复治疗中的患者总数（来源：{patientsPath}）
+                {text('现有康复治疗中的患者总数（来源：', 'Patients currently receiving rehabilitation (source: ')}{patientsPath}{text('）', ')')}
               </Typography>
             </CardContent>
           </Card>
@@ -154,7 +156,7 @@ const Statistics: React.FC = () => {
           <Card>
             <CardContent>
               <Typography variant="subtitle1">
-                康复计划（进行中/已完成）
+                {text('康复计划（进行中/已完成）', 'Rehabilitation plans (active/completed)')}
               </Typography>
               {loading ? (
                 <CircularProgress size={24} sx={{ my: 1.5 }} />
@@ -165,8 +167,7 @@ const Statistics: React.FC = () => {
               )}
               <Divider sx={{ my: 1 }} />
               <Typography variant="body2" color="text.secondary">
-                本人负责的康复计划，进行中/已完成（总数 {workStats?.rehabPlans.total ?? 0}，
-                来源：{statisticsPath}）
+                {text('本人负责的康复计划，进行中/已完成（总数 ', 'Plans assigned to you, active/completed (total ')}{workStats?.rehabPlans.total ?? 0}{text('，来源：', ', source: ')}{statisticsPath}）
               </Typography>
             </CardContent>
           </Card>
@@ -177,25 +178,22 @@ const Statistics: React.FC = () => {
           <Card>
             <CardContent>
               <Typography variant="subtitle1">
-                本月患者自报
+                {text('本月患者自报', 'Patient self-reports this month')}
               </Typography>
               {loading ? (
                 <CircularProgress size={24} sx={{ my: 1.5 }} />
               ) : (
                 <Typography variant="h5" color="primary">
-                  {workStats ? `${workStats.patientSelfReportsThisMonth.total} 条` : '--'}
+                  {workStats ? `${workStats.patientSelfReportsThisMonth.total} ${text('条', 'reports')}` : '--'}
                 </Typography>
               )}
               <Divider sx={{ my: 1 }} />
               <Typography variant="body2" color="text.secondary">
-                {workStats ? <>自报完成 {workStats.patientSelfReportsThisMonth.completed}，
-                  部分完成 {workStats.patientSelfReportsThisMonth.partial}，
-                  未完成 {workStats.patientSelfReportsThisMonth.not_done}。按执行时间统计：
-                  {workStats.patientSelfReportsThisMonth.periodStart} 至 {workStats.patientSelfReportsThisMonth.periodEnd}。</>
-                  : '自报统计暂不可用。'}
+                {workStats ? <>{text('自报完成 ', 'Completed ')}{workStats.patientSelfReportsThisMonth.completed}{text('，部分完成 ', ', partially completed ')}{workStats.patientSelfReportsThisMonth.partial}{text('，未完成 ', ', not completed ')}{workStats.patientSelfReportsThisMonth.not_done}{text('。按执行时间统计：', '. Execution dates: ')}{workStats.patientSelfReportsThisMonth.periodStart} {text('至', 'to')} {workStats.patientSelfReportsThisMonth.periodEnd}。</>
+                  : text('自报统计暂不可用。', 'Self-report statistics are unavailable.')}
               </Typography>
               <Typography variant="caption" color="text.secondary" component="div">
-                来源：{statisticsPath}；计数代表患者自述，不代表已核验训练场次。
+                {text('来源：', 'Source: ')}{statisticsPath}{text('；计数代表患者自述，不代表已核验训练场次。', '; counts reflect patient reports, not verified training sessions.')}
               </Typography>
             </CardContent>
           </Card>
@@ -207,7 +205,7 @@ const Statistics: React.FC = () => {
             <Card>
               <CardContent>
                 <Typography variant="subtitle1">
-                  随访（已完成/待完成）
+                  {text('随访（已完成/待完成）', 'Follow-ups (completed/pending)')}
                 </Typography>
                 {loading ? (
                   <CircularProgress size={24} sx={{ my: 1.5 }} />
@@ -220,8 +218,7 @@ const Statistics: React.FC = () => {
                 )}
                 <Divider sx={{ my: 1 }} />
                 <Typography variant="body2" color="text.secondary">
-                  本人负责患者的随访记录，已完成/待完成（总数 {workStats?.followUps?.total ?? 0}，
-                  来源：{statisticsPath}）
+                  {text('本人负责患者的随访记录，已完成/待完成（总数 ', 'Follow-ups for your patients, completed/pending (total ')}{workStats?.followUps?.total ?? 0}{text('，来源：', ', source: ')}{statisticsPath}）
                 </Typography>
               </CardContent>
             </Card>
@@ -243,7 +240,7 @@ const Statistics: React.FC = () => {
                   {metric.desc}
                 </Typography>
                 <Typography variant="caption" color="warning.main" component="div" sx={{ mt: 1 }}>
-                  暂无数据源：后端尚无经确认的训练场次统计口径。
+                  {text('暂无数据源：后端尚无经确认的训练场次统计口径。', 'No data source: the backend has no confirmed definition for training-session statistics.')}
                 </Typography>
               </CardContent>
             </Card>
@@ -253,15 +250,14 @@ const Statistics: React.FC = () => {
         <Grid item xs={12}>
           <Paper sx={{ p: 3 }}>
             <Typography variant="h6" gutterBottom>
-              详细统计数据
+              {text('详细统计数据', 'Detailed statistics')}
             </Typography>
             <Typography variant="body1">
-              此页面计划展示康复治疗的详细统计数据和图表，包括治疗成功率、按疾病类型分类的患者数量、治疗时长分布等。
+              {text('此页面计划展示康复治疗的详细统计数据和图表，包括治疗成功率、按疾病类型分类的患者数量、治疗时长分布等。', 'This page is planned to show detailed rehabilitation statistics and charts, including success rates, patient counts by condition, and treatment duration.')}
             </Typography>
             <Box sx={{ mt: 2 }}>
               <Alert severity="info">
-                患者总数、康复计划数、本月患者自报数已接入真实统计端点（{statisticsPath}），自报不等同于已核验训练场次；
-                平均康复时间、康复成功率等指标依赖疗效评定类数据，后端补齐前保持"暂无数据源"，不展示演示数据。
+                {text('患者总数、康复计划数、本月患者自报数已接入真实统计端点（', 'Patient totals, rehabilitation plan counts, and monthly self-reports use live statistics (')}{statisticsPath}{text('），自报不等同于已核验训练场次；平均康复时间、康复成功率等指标依赖疗效评定类数据，后端补齐前保持"暂无数据源"，不展示演示数据。', '). Self-reports are not verified training sessions. Metrics such as average rehabilitation time and success rate require outcome data, so no demo values are shown.')}
               </Alert>
             </Box>
           </Paper>

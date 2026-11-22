@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useState } from 'react';
 import {
   Alert, Box, Button, MenuItem, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
@@ -13,6 +14,7 @@ const ROLE_LABELS: Record<ImportedRole, string> = {
 };
 
 export default function ProjectPeoplePanel({ project }: { project: CatalogProject | null }) {
+  const { label: uiLabel } = useInterface();
   const [people, setPeople] = useState<ImportedPerson[]>([]);
   const [evidence, setEvidence] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -90,23 +92,23 @@ export default function ProjectPeoplePanel({ project }: { project: CatalogProjec
 
   const clinicians = people.filter(person => person.role === 'doctor' || person.role === 'health_manager');
 
-  if (!project) return <Alert severity="info">先选择一个已授权的来源项目。</Alert>;
+  if (!project) return <Alert severity="info">{uiLabel("先选择一个已授权的来源项目。")}</Alert>;
   return <Box>
     <Typography color="text.secondary" sx={{ mb: 2 }}>
-      受试者导入为患者。其他项目成员先不指定角色，之后可以改成医生、健康管理师或患者。同名人员不会自动合并。
+      {uiLabel("受试者导入为患者。其他项目成员先不指定角色，之后可以改成医生、健康管理师或患者。同名人员不会自动合并。")}
     </Typography>
-    <Button variant="contained" onClick={importPeople} disabled={busy}>导入本项目人员</Button>
+    <Button variant="contained" onClick={importPeople} disabled={busy}>{uiLabel("导入本项目人员")}</Button>
     {notice && <Alert severity="success" sx={{ mt: 2 }}>{notice}</Alert>}
     {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
     <TableContainer component={Paper} sx={{ mt: 2 }}><Table>
       <TableHead>
         <TableRow>
-          <TableCell>本地编号</TableCell>
-          <TableCell>姓名</TableCell>
-          <TableCell>来源</TableCell>
-          <TableCell>角色</TableCell>
-          <TableCell>负责人</TableCell>
-          <TableCell>核实依据</TableCell>
+          <TableCell>{uiLabel("本地编号")}</TableCell>
+          <TableCell>{uiLabel("姓名")}</TableCell>
+          <TableCell>{uiLabel("来源")}</TableCell>
+          <TableCell>{uiLabel("角色")}</TableCell>
+          <TableCell>{uiLabel("负责人")}</TableCell>
+          <TableCell>{uiLabel("核实依据")}</TableCell>
         </TableRow>
       </TableHead>
       <TableBody>
@@ -135,11 +137,11 @@ export default function ProjectPeoplePanel({ project }: { project: CatalogProjec
             </TextField> : '—'}
           </TableCell>
           <TableCell>
-            <TextField size="small" value={evidence[person.id] || ''} placeholder="变更时必填"
+            <TextField size="small" value={evidence[person.id] || ''} placeholder={uiLabel("变更时必填")}
               onChange={event => setEvidence(current => ({ ...current, [person.id]: event.target.value }))} />
           </TableCell>
         </TableRow>)}
-        {people.length === 0 && <TableRow><TableCell colSpan={6}>这个项目还没有导入人员。</TableCell></TableRow>}
+        {people.length === 0 && <TableRow><TableCell colSpan={6}>{uiLabel("这个项目还没有导入人员。")}</TableCell></TableRow>}
       </TableBody>
     </Table></TableContainer>
   </Box>;

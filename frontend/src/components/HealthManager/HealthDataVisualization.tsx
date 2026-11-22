@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import { healthObservations, healthDataValueText, healthDataTimestamp, isTrendObservation, type HealthDataFact, type HealthObservation } from '../../utils/healthDataFacts';
 import HealthDataQualityNotice from '../common/HealthDataQualityNotice';
 import { formatAppDate } from '../../utils/dateTime';
@@ -124,6 +125,7 @@ const HealthDataVisualization: FC<HealthDataVisualizationProps> = ({
   height = 400,
   onTimeRangeChange
 }) => {
+  const { label: uiLabel } = useInterface();
   // 状态
   const [timeRange, setTimeRange] = useState<number>(14);
   const [chartType, setChartType] = useState<string>('line');
@@ -264,8 +266,7 @@ const HealthDataVisualization: FC<HealthDataVisualizationProps> = ({
       return (
         <Box display="flex" justifyContent="center" alignItems="center" height={height * 0.8}>
           <Typography color="text.secondary">
-            暂无数据可显示
-          </Typography>
+            {uiLabel("暂无数据可显示")}{' '}</Typography>
         </Box>
       );
     }
@@ -297,8 +298,7 @@ const HealthDataVisualization: FC<HealthDataVisualizationProps> = ({
       return (
         <Box display="flex" justifyContent="center" alignItems="center" height={height * 0.8}>
           <Typography color="text.secondary">
-            暂无数据可显示
-          </Typography>
+            {uiLabel("暂无数据可显示")}{' '}</Typography>
         </Box>
       );
     }
@@ -334,8 +334,7 @@ const HealthDataVisualization: FC<HealthDataVisualizationProps> = ({
       return (
         <Box display="flex" justifyContent="center" alignItems="center" height={height * 0.8}>
           <Typography color="text.secondary">
-            暂无数据可显示
-          </Typography>
+            {uiLabel("暂无数据可显示")}{' '}</Typography>
         </Box>
       );
     }
@@ -345,8 +344,8 @@ const HealthDataVisualization: FC<HealthDataVisualizationProps> = ({
         <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'center' }}>
           <thead>
             <tr style={{ backgroundColor: '#f5f5f5' }}>
-              <th style={{ padding: '8px', border: '1px solid #ddd' }}>日期</th>
-              <th style={{ padding: '8px', border: '1px solid #ddd' }}>质量标记</th>
+              <th style={{ padding: '8px', border: '1px solid #ddd' }}>{uiLabel("日期")}</th>
+              <th style={{ padding: '8px', border: '1px solid #ddd' }}>{uiLabel("质量标记")}</th>
               {selectedDataTypes.map(type => (
                 <th key={type} style={{ padding: '8px', border: '1px solid #ddd' }}>
                   {getDataTypeLabel(type)} ({availableDataTypes.find(t => t.type === type)?.unit || ''})
@@ -378,8 +377,7 @@ const HealthDataVisualization: FC<HealthDataVisualizationProps> = ({
       return (
         <Box display="flex" justifyContent="center" alignItems="center" height={height * 0.8}>
           <Typography color="text.secondary">
-            暂无数据可显示
-          </Typography>
+            {uiLabel("暂无数据可显示")}{' '}</Typography>
         </Box>
       );
     }
@@ -412,11 +410,11 @@ const HealthDataVisualization: FC<HealthDataVisualizationProps> = ({
         <Grid container spacing={2} sx={{ mb: 2 }}>
           <Grid item xs={12} sm={4}>
             <FormControl fullWidth size="small">
-              <InputLabel id="time-range-label">时间范围</InputLabel>
+              <InputLabel id="time-range-label">{uiLabel("时间范围")}</InputLabel>
               <Select
                 labelId="time-range-label"
                 value={String(timeRange)}
-                label="时间范围"
+                label={uiLabel("时间范围")}
                 onChange={handleTimeRangeChange}
               >
                 {timeRangeOptions.map(option => (
@@ -429,15 +427,15 @@ const HealthDataVisualization: FC<HealthDataVisualizationProps> = ({
           </Grid>
           <Grid item xs={12} sm={4}>
             <FormControl fullWidth size="small">
-              <InputLabel id="chart-type-label">图表类型</InputLabel>
+              <InputLabel id="chart-type-label">{uiLabel("图表类型")}</InputLabel>
               <Select
                 labelId="chart-type-label"
                 value={chartType}
-                label="图表类型"
+                label={uiLabel("图表类型")}
                 onChange={handleChartTypeChange}
               >
-                <MenuItem value="line">折线图</MenuItem>
-                <MenuItem value="bar">柱状图</MenuItem>
+                <MenuItem value="line">{uiLabel("折线图")}</MenuItem>
+                <MenuItem value="bar">{uiLabel("柱状图")}</MenuItem>
               </Select>
             </FormControl>
           </Grid>
@@ -449,19 +447,17 @@ const HealthDataVisualization: FC<HealthDataVisualizationProps> = ({
               size="small"
               fullWidth
             >
-              <ToggleButton value="line" aria-label="图表">
-                图表
-              </ToggleButton>
-              <ToggleButton value="table" aria-label="表格">
-                表格
-              </ToggleButton>
+              <ToggleButton value="line" aria-label={uiLabel("图表")}>
+                {uiLabel("图表")}{' '}</ToggleButton>
+              <ToggleButton value="table" aria-label={uiLabel("表格")}>
+                {uiLabel("表格")}{' '}</ToggleButton>
             </ToggleButtonGroup>
           </Grid>
         </Grid>
         
         <Box sx={{ mb: 2 }}>
           <Typography variant="subtitle2" gutterBottom>
-            数据选择:
+            {uiLabel("数据选择:")}
           </Typography>
           <Stack direction="row" spacing={1} flexWrap="wrap">
             {availableDataTypes.map(({ type, label }) => (

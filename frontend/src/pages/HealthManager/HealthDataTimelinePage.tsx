@@ -26,6 +26,7 @@ import HealthDataTimeline from '../../components/HealthManager/HealthDataTimelin
 import { apiService } from '../../services/api';
 import api from '../../services/api';
 import * as XLSX from 'xlsx';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 // 健康数据类型（对应后端 HealthDataResponse：data_content 承载具体数值）
 interface HealthData {
@@ -141,6 +142,7 @@ function jpegPagesToPdf(pages: Array<{ jpeg: Uint8Array; width: number; height: 
 
 // 健康数据时间线页面组件
 const HealthDataTimelinePage: React.FC = () => {
+  const { text } = useInterface();
   // 状态
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -307,11 +309,11 @@ const HealthDataTimelinePage: React.FC = () => {
     return (
       <Box>
         <Typography variant="h5" gutterBottom>
-          健康数据时间线
+          {text('健康数据时间线', 'Health Data Timeline')}
         </Typography>
         <Divider sx={{ mb: 3 }} />
         <Alert severity="info">
-          请先指定患者（通过患者列表进入，或在地址后附加 ?patientId=患者ID）后查看健康数据时间线。本页面不预设默认患者。
+          {text('请先指定患者（通过患者列表进入，或在地址后附加 ?patientId=患者ID）后查看健康数据时间线。本页面不预设默认患者。', 'Select a patient first, either from the patient list or by adding ?patientId=PATIENT_ID to the URL. This page does not choose a default patient.')}
         </Alert>
       </Box>
     );
@@ -320,7 +322,7 @@ const HealthDataTimelinePage: React.FC = () => {
   return (
     <Box>
       <Typography variant="h5" gutterBottom>
-        健康数据时间线
+        {text('健康数据时间线', 'Health Data Timeline')}
         {alerts.length > 0 && (
           <Badge
             badgeContent={alerts.length}
@@ -332,7 +334,7 @@ const HealthDataTimelinePage: React.FC = () => {
         )}
       </Typography>
       <Typography variant="body2" color="text.secondary" paragraph>
-        查看患者（ID: {patientId}）健康数据的时间线视图，了解健康指标的变化趋势和关键时间点。实时监测异常数据并提供预警通知。
+        {text('查看患者（ID: ', 'View the health data timeline for patient (ID: ')}{patientId}{text('）健康数据的时间线视图，了解健康指标的变化趋势和关键时间点。实时监测异常数据并提供预警通知。', ') to review trends and key events. Abnormal readings are monitored and may trigger alerts.')}
       </Typography>
       <Divider sx={{ mb: 3 }} />
 
@@ -345,7 +347,7 @@ const HealthDataTimelinePage: React.FC = () => {
             onClick={loadHealthData}
             disabled={loading}
           >
-            刷新数据
+            {text('刷新数据', 'Refresh data')}
           </Button>
           <Button
             variant={showAlertsOnly ? "contained" : "outlined"}
@@ -354,7 +356,7 @@ const HealthDataTimelinePage: React.FC = () => {
             onClick={toggleAlertsOnly}
             disabled={loading || alerts.length === 0}
           >
-            {showAlertsOnly ? "显示全部数据" : "仅显示异常数据"}
+            {showAlertsOnly ? text('显示全部数据', 'Show all data') : text('仅显示异常数据', 'Show alerts only')}
           </Button>
         </Stack>
         <Stack direction="row" spacing={2}>
@@ -362,7 +364,7 @@ const HealthDataTimelinePage: React.FC = () => {
             color="primary"
             onClick={() => navigate(`/app/health-manager/health-records/${patientId}`)}
           >
-            查看健康档案
+            {text('查看健康档案', 'View health record')}
           </Button>
         </Stack>
       </Box>
@@ -378,11 +380,11 @@ const HealthDataTimelinePage: React.FC = () => {
           sx={{ mb: 3 }}
           action={
             <Button color="inherit" size="small" onClick={toggleAlertsOnly}>
-              查看详情
+              {text('查看详情', 'View details')}
             </Button>
           }
         >
-          发现 {alerts.length} 条健康数据异常，请及时查看并处理
+          {text(`发现 ${alerts.length} 条健康数据异常，请及时查看并处理`, `${alerts.length} abnormal health readings found. Review them promptly.`)}
         </Alert>
       )}
 
@@ -391,7 +393,7 @@ const HealthDataTimelinePage: React.FC = () => {
         data={timelineData}
         loading={loading}
         error={error || undefined}
-        title={showAlertsOnly ? "健康数据异常时间线" : "健康数据时间线"}
+        title={showAlertsOnly ? text('健康数据异常时间线', 'Health Data Alerts Timeline') : text('健康数据时间线', 'Health Data Timeline')}
         maxHeight={600}
         onItemClick={handleTimelineItemClick}
         onExport={handleExport}
@@ -404,53 +406,53 @@ const HealthDataTimelinePage: React.FC = () => {
           {detailItem
             ? dataTypeLabelMap[healthDataType(detailItem)] ||
               `${detailItem.data_type}记录`
-            : '数据详情'}
+            : text('数据详情', 'Data details')}
         </DialogTitle>
         <DialogContent>
           {detailItem && (
             <Paper variant="outlined" sx={{ p: 2 }}>
               <Typography variant="body1" sx={{ mb: 1 }}>
-                <strong>数值：</strong>
+                <strong>{text('数值：', 'Value: ')}</strong>
                 {getDisplayValue(detailItem)}
                 {detailItem.data_content?.unit ? ` ${detailItem.data_content.unit}` : ''}
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                <strong>数据类型：</strong>{detailItem.data_type}
+                <strong>{text('数据类型：', 'Data type: ')}</strong>{detailItem.data_type}
                 {detailItem.data_content?.type ? `（${detailItem.data_content.type}）` : ''}
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                <strong>测量时间：</strong>
+                <strong>{text('测量时间：', 'Recorded: ')}</strong>
                 {detailItem.recorded_at ? formatAppDate(detailItem.recorded_at, 'localeZh', { invalid: 'Invalid Date' }) : '-'}
               </Typography>
               {detailItem.source && (
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                  <strong>来源：</strong>{detailItem.source}
+                  <strong>{text('来源：', 'Source: ')}</strong>{detailItem.source}
                 </Typography>
               )}
               {detailItem.recorded_by && (
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                  <strong>记录人ID：</strong>{detailItem.recorded_by}
+                  <strong>{text('记录人ID：', 'Recorded by ID: ')}</strong>{detailItem.recorded_by}
                 </Typography>
               )}
               {healthDataQualityFlags(detailItem).length > 0 && <Alert severity="warning" sx={{ my: 1 }}>
-                质量待核查：{healthDataQualityFlags(detailItem).join('、')}。原始数值保留，此标记不代表临床诊断。
+                {text('质量待核查：', 'Quality requires review: ')}{healthDataQualityFlags(detailItem).join('、')}{text('。原始数值保留，此标记不代表临床诊断。', '. The original value is preserved; this flag is not a clinical diagnosis.')}
               </Alert>}
               {detailItem.alert_level && (
                 <Typography variant="body2" color="error" sx={{ mb: 1 }}>
-                  <strong>预警级别：</strong>{detailItem.alert_level}
+                  <strong>{text('预警级别：', 'Alert level: ')}</strong>{detailItem.alert_level}
                   {detailItem.alert_message ? `（${detailItem.alert_message}）` : ''}
                 </Typography>
               )}
               {detailItem.data_content?.notes && (
                 <Typography variant="body2" sx={{ mb: 1 }}>
-                  <strong>备注：</strong>{detailItem.data_content.notes}
+                  <strong>{text('备注：', 'Notes: ')}</strong>{detailItem.data_content.notes}
                 </Typography>
               )}
             </Paper>
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDetailItem(null)}>关闭</Button>
+          <Button onClick={() => setDetailItem(null)}>{text('关闭', 'Close')}</Button>
         </DialogActions>
       </Dialog>
 

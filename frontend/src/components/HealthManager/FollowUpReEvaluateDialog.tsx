@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
 import { apiService } from '../../services/api';
@@ -10,6 +11,7 @@ export default function FollowUpReEvaluateDialog({ followUpId, actor, onClose, o
   followUpId: string | null; actor: { id: string; role: string } | null;
   onClose: () => void; onCreated: (record: FollowUpRecord) => void | Promise<void>;
 }) {
+  const { label: uiLabel } = useInterface();
   const [record, setRecord] = useState<FollowUpRecord | null>(null);
   const [date, setDate] = useState('');
   const [reason, setReason] = useState('');
@@ -46,26 +48,26 @@ export default function FollowUpReEvaluateDialog({ followUpId, actor, onClose, o
     } finally { setSubmitting(false); }
   };
   return <Dialog open={!!followUpId} onClose={submitting ? undefined : onClose} fullWidth maxWidth="sm">
-    <DialogTitle>发起复评</DialogTitle>
+    <DialogTitle>{uiLabel("发起复评")}</DialogTitle>
     <DialogContent dividers><Stack spacing={2}>
       {loading && <CircularProgress size={24} />}
       {error && <Alert severity="error">{error}</Alert>}
       {record && <>
-        <Typography>患者：{record.patient_name || record.patient_id}</Typography>
-        <Typography>原节点状态：{getFollowUpStatusInfo(record.status).label}</Typography>
-        <Typography>原随访说明：{record.description || '未提供'}</Typography>
+        <Typography>{uiLabel("患者：")}{record.patient_name || record.patient_id}</Typography>
+        <Typography>{uiLabel("原节点状态：")}{getFollowUpStatusInfo(record.status).label}</Typography>
+        <Typography>{uiLabel("原随访说明：")}{record.description || uiLabel("未提供")}</Typography>
         <FollowUpVisitLinks record={record} />
       </>}
-      {record && !allowed && <Alert severity="warning">当前账号、节点状态或已有后继关联不允许再次发起复评。</Alert>}
-      {stale && <Alert severity="warning">节点已变化，请重新加载并核查后继关联后继续。输入已保留。</Alert>}
-      <TextField label="复评计划日期" type="datetime-local" required value={date} onChange={event => setDate(event.target.value)} InputLabelProps={{ shrink: true }} disabled={submitting || loading} />
-      <TextField label="复评说明" multiline minRows={3} value={reason} onChange={event => setReason(event.target.value)} disabled={submitting || loading} />
-      <Alert severity="info">将新建随访节点，继承原节点的责任人、类型和既有表单配置。原节点结果与历史将保留。</Alert>
+      {record && !allowed && <Alert severity="warning">{uiLabel("当前账号、节点状态或已有后继关联不允许再次发起复评。")}</Alert>}
+      {stale && <Alert severity="warning">{uiLabel("节点已变化，请重新加载并核查后继关联后继续。输入已保留。")}</Alert>}
+      <TextField label={uiLabel("复评计划日期")} type="datetime-local" required value={date} onChange={event => setDate(event.target.value)} InputLabelProps={{ shrink: true }} disabled={submitting || loading} />
+      <TextField label={uiLabel("复评说明")} multiline minRows={3} value={reason} onChange={event => setReason(event.target.value)} disabled={submitting || loading} />
+      <Alert severity="info">{uiLabel("将新建随访节点，继承原节点的责任人、类型和既有表单配置。原节点结果与历史将保留。")}</Alert>
     </Stack></DialogContent>
     <DialogActions>
-      <Button disabled={loading || submitting} onClick={() => setReload(value => value + 1)}>重新加载</Button>
-      <Button disabled={submitting} onClick={onClose}>取消</Button>
-      <Button variant="contained" disabled={!allowed || stale || loading || submitting} onClick={() => void submit()}>创建复评节点</Button>
+      <Button disabled={loading || submitting} onClick={() => setReload(value => value + 1)}>{uiLabel("重新加载")}</Button>
+      <Button disabled={submitting} onClick={onClose}>{uiLabel("取消")}</Button>
+      <Button variant="contained" disabled={!allowed || stale || loading || submitting} onClick={() => void submit()}>{uiLabel("创建复评节点")}</Button>
     </DialogActions>
   </Dialog>;
 }

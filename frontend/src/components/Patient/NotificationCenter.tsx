@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Box, Paper, Typography, List, ListItem, ListItemAvatar, 
@@ -100,6 +101,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
   onNotificationClick,
   onSettingsClick
 }) => {
+  const { label: uiLabel } = useInterface();
   const [currentTab, setCurrentTab] = useState<string>('all');
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [filterMenuAnchorEl, setFilterMenuAnchorEl] = useState<null | HTMLElement>(null);
@@ -334,15 +336,15 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
           <Badge badgeContent={unreadCount} color="error" sx={{ mr: 1 }}>
             <NotificationsIcon />
           </Badge>
-          <Typography variant="h6">通知中心</Typography>
+          <Typography variant="h6">{uiLabel("通知中心")}</Typography>
         </Box>
         <Box>
-          <Tooltip title="过滤">
+          <Tooltip title={uiLabel("过滤")}>
             <IconButton onClick={handleFilterMenuOpen} size="small">
               <FilterListIcon />
             </IconButton>
           </Tooltip>
-          <Tooltip title="更多选项">
+          <Tooltip title={uiLabel("更多选项")}>
             <IconButton onClick={handleMenuOpen} size="small">
               <MoreVertIcon />
             </IconButton>
@@ -366,7 +368,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
               <ListItemIcon>
                 <NotificationsIcon fontSize="small" />
               </ListItemIcon>
-              <ListItemText>所有通知</ListItemText>
+              <ListItemText>{uiLabel("所有通知")}</ListItemText>
               <Chip 
                 label={notifications.length} 
                 size="small" 
@@ -380,7 +382,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
                   <NotificationsIcon fontSize="small" />
                 </Badge>
               </ListItemIcon>
-              <ListItemText>未读通知</ListItemText>
+              <ListItemText>{uiLabel("未读通知")}</ListItemText>
               <Chip 
                 label={unreadCount} 
                 size="small" 
@@ -393,7 +395,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
               <ListItemIcon>
                 <MessageIcon fontSize="small" />
               </ListItemIcon>
-              <ListItemText>消息</ListItemText>
+              <ListItemText>{uiLabel("消息")}</ListItemText>
               <Chip 
                 label={typeCounts['message'] || 0} 
                 size="small" 
@@ -405,7 +407,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
               <ListItemIcon>
                 <CalendarTodayIcon fontSize="small" />
               </ListItemIcon>
-              <ListItemText>预约</ListItemText>
+              <ListItemText>{uiLabel("预约")}</ListItemText>
               <Chip 
                 label={typeCounts['appointment'] || 0} 
                 size="small" 
@@ -417,7 +419,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
               <ListItemIcon>
                 <AssignmentIcon fontSize="small" />
               </ListItemIcon>
-              <ListItemText>任务</ListItemText>
+              <ListItemText>{uiLabel("任务")}</ListItemText>
               <Chip 
                 label={typeCounts['task'] || 0} 
                 size="small" 
@@ -429,7 +431,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
               <ListItemIcon>
                 <HealthAndSafetyIcon fontSize="small" />
               </ListItemIcon>
-              <ListItemText>健康预警</ListItemText>
+              <ListItemText>{uiLabel("健康预警")}</ListItemText>
               <Chip 
                 label={typeCounts['health_alert'] || 0} 
                 size="small" 
@@ -441,7 +443,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
               <ListItemIcon>
                 <NotificationsActiveIcon fontSize="small" />
               </ListItemIcon>
-              <ListItemText>随访提醒</ListItemText>
+              <ListItemText>{uiLabel("随访提醒")}</ListItemText>
               <Chip 
                 label={typeCounts['followup'] || 0} 
                 size="small" 
@@ -469,26 +471,26 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
               <ListItemIcon>
                 <CheckCircleIcon fontSize="small" />
               </ListItemIcon>
-              <ListItemText>全部标记为已读</ListItemText>
+              <ListItemText>{uiLabel("全部标记为已读")}</ListItemText>
             </MenuItem>
             <MenuItem onClick={handleClearAll}>
               <ListItemIcon>
                 <DeleteIcon fontSize="small" />
               </ListItemIcon>
-              <ListItemText>清空所有通知</ListItemText>
+              <ListItemText>{uiLabel("清空所有通知")}</ListItemText>
             </MenuItem>
             <MenuItem onClick={handleRefresh}>
               <ListItemIcon>
                 <RefreshIcon fontSize="small" />
               </ListItemIcon>
-              <ListItemText>刷新</ListItemText>
+              <ListItemText>{uiLabel("刷新")}</ListItemText>
             </MenuItem>
             <Divider />
             <MenuItem onClick={handleSettingsClick}>
               <ListItemIcon>
                 <SettingsIcon fontSize="small" />
               </ListItemIcon>
-              <ListItemText>通知设置</ListItemText>
+              <ListItemText>{uiLabel("通知设置")}</ListItemText>
             </MenuItem>
           </Menu>
         </Box>
@@ -507,37 +509,37 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
         <Tab
           icon={<Badge badgeContent={unreadCount} color="error"><NotificationsIcon /></Badge>}
           iconPosition="start"
-          label="全部"
+          label={uiLabel("全部")}
           value="all"
         />
         <Tab
           icon={<Badge badgeContent={unreadTypeCounts['message'] || 0} color="primary"><MessageIcon /></Badge>}
           iconPosition="start"
-          label="消息"
+          label={uiLabel("消息")}
           value="message"
         />
         <Tab
           icon={<Badge badgeContent={unreadTypeCounts['appointment'] || 0} color="secondary"><CalendarTodayIcon /></Badge>}
           iconPosition="start"
-          label="预约"
+          label={uiLabel("预约")}
           value="appointment"
         />
         <Tab
           icon={<Badge badgeContent={unreadTypeCounts['task'] || 0} color="success"><AssignmentIcon /></Badge>}
           iconPosition="start"
-          label="任务"
+          label={uiLabel("任务")}
           value="task"
         />
         <Tab
           icon={<Badge badgeContent={unreadTypeCounts['health_alert'] || 0} color="error"><HealthAndSafetyIcon /></Badge>}
           iconPosition="start"
-          label="健康预警"
+          label={uiLabel("健康预警")}
           value="health_alert"
         />
         <Tab
           icon={<Badge badgeContent={unreadTypeCounts['followup'] || 0} color="info"><NotificationsActiveIcon /></Badge>}
           iconPosition="start"
-          label="随访提醒"
+          label={uiLabel("随访提醒")}
           value="followup"
         />
       </Tabs>
@@ -552,7 +554,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
           {areAllGroupsEmpty() ? (
             <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', p: 3 }}>
               <Typography variant="body1" color="textSecondary" align="center">
-                暂无通知
+                {uiLabel("暂无通知")}
               </Typography>
               <Button
                 variant="outlined"
@@ -560,8 +562,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
                 onClick={handleRefresh}
                 sx={{ mt: 2 }}
               >
-                刷新
-              </Button>
+                {uiLabel("刷新")}{' '}</Button>
             </Box>
           ) : (
             <>
@@ -570,7 +571,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
                 <>
                   <Box sx={{ px: 2, py: 1, bgcolor: 'background.default' }}>
                     <Typography variant="subtitle2" color="textSecondary">
-                      今天
+                      {uiLabel("今天")}
                     </Typography>
                   </Box>
                   {filteredGroupedNotifications.today.map((notification, index) => (
@@ -591,7 +592,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
                 <>
                   <Box sx={{ px: 2, py: 1, bgcolor: 'background.default' }}>
                     <Typography variant="subtitle2" color="textSecondary">
-                      昨天
+                      {uiLabel("昨天")}
                     </Typography>
                   </Box>
                   {filteredGroupedNotifications.yesterday.map((notification, index) => (
@@ -612,7 +613,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
                 <>
                   <Box sx={{ px: 2, py: 1, bgcolor: 'background.default' }}>
                     <Typography variant="subtitle2" color="textSecondary">
-                      更早
+                      {uiLabel("更早")}
                     </Typography>
                   </Box>
                   {filteredGroupedNotifications.older.map((notification, index) => (
@@ -651,6 +652,7 @@ const NotificationItem: React.FC<NotificationItemProps> = ({
   onDelete,
   isLast
 }) => {
+  const { label: uiLabel } = useInterface();
   const { title, content, notification_type: type, time, read, priority = 'normal' } = notification;
 
   return (
@@ -705,7 +707,7 @@ const NotificationItem: React.FC<NotificationItemProps> = ({
               >
                 {title}
                 {priority === 'urgent' && (
-                  <Tooltip title="紧急">
+                  <Tooltip title={uiLabel("紧急")}>
                     <WarningIcon
                       fontSize="small"
                       color="error"
@@ -744,7 +746,7 @@ const NotificationItem: React.FC<NotificationItemProps> = ({
                 />
                 <Box>
                   {!read && (
-                    <Tooltip title="标记为已读">
+                    <Tooltip title={uiLabel("标记为已读")}>
                       <IconButton
                         onClick={onMarkAsRead}
                         size="small"
@@ -754,7 +756,7 @@ const NotificationItem: React.FC<NotificationItemProps> = ({
                       </IconButton>
                     </Tooltip>
                   )}
-                  <Tooltip title="删除">
+                  <Tooltip title={uiLabel("删除")}>
                     <IconButton
                       onClick={onDelete}
                       size="small"

@@ -10,25 +10,33 @@ import type { RootState } from '../../store';
 import { formatAppDate } from '../../utils/dateTime';
 import { patientQuestionnairePath, patientQuestionnaireStatus, patientQuestionnaireTitle, patientSelfBridgeUrl,
   validQuestionnaireTaskId } from '../../utils/patientSelfQuestionnaire';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 const PAGE_SIZE = 20;
 
 function TaskInfo({ task }: { task: PatientSelfTask }) {
+  const { text } = useInterface();
+  const englishStatus: Record<string, string> = {
+    pending_plan_publication: 'Awaiting plan publication', assigned: 'Assigned', active: 'In progress',
+    submitted: 'Submitted · awaiting care team review', confirmed: 'Confirmed', revoking: 'Cancelling',
+    revoked: 'Cancelled', cancelled: 'Cancelled', revoke_failed: 'Cancellation pending', expired: 'Expired',
+  };
   return <Stack spacing={1}>
     <Typography variant="h6">{patientQuestionnaireTitle(task)}</Typography>
     <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
-      <Chip size="small" label={patientQuestionnaireStatus[task.status] || task.status} />
+      <Chip size="small" label={text(patientQuestionnaireStatus[task.status] || task.status, englishStatus[task.status] || task.status)} />
       {task.submittedAt && <Typography variant="body2" color="text.secondary">
-        提交时间 {formatAppDate(task.submittedAt, 'minute')}
+        {text('提交时间', 'Submitted')} {formatAppDate(task.submittedAt, 'minute')}
       </Typography>}
       {task.createdAt && !task.submittedAt && <Typography variant="body2" color="text.secondary">
-        分配时间 {formatAppDate(task.createdAt, 'minute')}
+        {text('分配时间', 'Assigned')} {formatAppDate(task.createdAt, 'minute')}
       </Typography>}
     </Stack>
   </Stack>;
 }
 
 function QuestionnaireList() {
+  const { text } = useInterface();
   const [page, setPage] = useState(0);
   const load = useCallback(async (signal: AbortSignal) => {
     const skip = page * PAGE_SIZE;
@@ -42,24 +50,25 @@ function QuestionnaireList() {
   }, [page]);
   const { data, error, loading, reload } = useAsyncResource(load);
   return <Stack spacing={2}>
-    {loading && <CircularProgress size={24} aria-label="正在读取问卷" />}
-    {!!error && <Alert severity="error" action={<Button onClick={reload}>重试</Button>}>
-      {apiErrorMessage(error, '无法读取本人问卷任务。')}
+    {loading && <CircularProgress size={24} aria-label={text('正在读取问卷', 'Loading questionnaires')} />}
+    {!!error && <Alert severity="error" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>
+      {apiErrorMessage(error, text('无法读取本人问卷任务。', 'Could not load your questionnaire tasks.'))}
     </Alert>}
-    {data && data.items.length === 0 && <Alert severity="info">{page ? '当前页暂无问卷任务。' : '医护尚未分配问卷任务。'}</Alert>}
+    {data && data.items.length === 0 && <Alert severity="info">{page ? text('当前页暂无问卷任务。', 'No questionnaire tasks on this page.') : text('医护尚未分配问卷任务。', 'Your care team has not assigned any questionnaire tasks.')}</Alert>}
     {data?.items.map(task => <Card key={task.id} variant="outlined"><CardContent>
       <TaskInfo task={task} />
-      <Button component={Link} sx={{ mt: 1 }} to={`${patientQuestionnairePath}/${task.id}`}>查看任务</Button>
+      <Button component={Link} sx={{ mt: 1 }} to={`${patientQuestionnairePath}/${task.id}`}>{text('查看任务', 'View task')}</Button>
     </CardContent></Card>)}
     {(page > 0 || (data && data.total > PAGE_SIZE)) && <Stack direction="row" spacing={2} alignItems="center">
-      <Button onClick={() => setPage(value => value - 1)} disabled={loading || page === 0}>上一页</Button>
-      <Typography variant="body2">第 {page + 1} 页</Typography>
-      <Button onClick={() => setPage(value => value + 1)} disabled={loading || !data || (page + 1) * PAGE_SIZE >= data.total}>下一页</Button>
+      <Button onClick={() => setPage(value => value - 1)} disabled={loading || page === 0}>{text('上一页', 'Previous')}</Button>
+      <Typography variant="body2">{text(`第 ${page + 1} 页`, `Page ${page + 1}`)}</Typography>
+      <Button onClick={() => setPage(value => value + 1)} disabled={loading || !data || (page + 1) * PAGE_SIZE >= data.total}>{text('下一页', 'Next')}</Button>
     </Stack>}
   </Stack>;
 }
 
 function QuestionnaireDetail({ taskId }: { taskId: string }) {
+  const { text } = useInterface();
   const [launching, setLaunching] = useState(false);
   const [opened, setOpened] = useState(false);
   const [launchError, setLaunchError] = useState('');
@@ -86,7 +95,7 @@ function QuestionnaireDetail({ taskId }: { taskId: string }) {
   const launch = async () => {
     if (!canLaunch || activeLaunch.current) return;
     const tab = window.open('about:blank', '_blank');
-    if (!tab) { setLaunchError('浏览器拦截了新标签页，请允许本站弹出窗口后重试。'); return; }
+    if (!tab) { setLaunchError(text('浏览器拦截了新标签页，请允许本站弹出窗口后重试。', 'The browser blocked the new tab. Allow pop-ups for this site and try again.')); return; }
     tab.opener = null;
     const controller = new AbortController();
     activeLaunch.current = controller;
@@ -100,7 +109,7 @@ function QuestionnaireDetail({ taskId }: { taskId: string }) {
       setOpened(true);
     } catch (failure) {
       tab.close();
-      if (!controller.signal.aborted) setLaunchError(apiErrorMessage(failure, '暂时无法打开问卷。'));
+      if (!controller.signal.aborted) setLaunchError(apiErrorMessage(failure, text('暂时无法打开问卷。', 'The questionnaire cannot be opened right now.')));
     } finally {
       activeLaunch.current = null;
       if (!controller.signal.aborted) setLaunching(false);
@@ -108,32 +117,33 @@ function QuestionnaireDetail({ taskId }: { taskId: string }) {
   };
 
   return <Stack spacing={2} alignItems="flex-start">
-    <Button component={Link} to={patientQuestionnairePath}>返回我的问卷</Button>
-    {loading && <CircularProgress size={24} aria-label="正在读取问卷任务" />}
-    {!!error && <Alert severity="error" action={<Button onClick={reload}>重试</Button>}>
-      {apiErrorMessage(error, '无法读取这项问卷任务。')}
+    <Button component={Link} to={patientQuestionnairePath}>{text('返回我的问卷', 'Back to my questionnaires')}</Button>
+    {loading && <CircularProgress size={24} aria-label={text('正在读取问卷任务', 'Loading questionnaire task')} />}
+    {!!error && <Alert severity="error" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>
+      {apiErrorMessage(error, text('无法读取这项问卷任务。', 'Could not load this questionnaire task.'))}
     </Alert>}
     {data && <TaskInfo task={data} />}
     {launchError && <Alert severity="error">{launchError}</Alert>}
-    {opened && canLaunch && <Alert severity="info">已在新标签页打开问卷。提交后返回这里查看状态。</Alert>}
+    {opened && canLaunch && <Alert severity="info">{text('已在新标签页打开问卷。提交后返回这里查看状态。', 'The questionnaire opened in a new tab. Return here after submitting to check its status.')}</Alert>}
     <Stack direction="row" spacing={2}>
       {canLaunch && <Button variant="contained" disabled={launching} onClick={() => void launch()}>
-        {launching ? '正在打开' : data.status === 'active' ? '继续填写' : '开始填写'}
+        {launching ? text('正在打开', 'Opening...') : data.status === 'active' ? text('继续填写', 'Continue') : text('开始填写', 'Start')}
       </Button>}
-      {data && <Button onClick={reload} disabled={launching}>刷新提交状态</Button>}
+      {data && <Button onClick={reload} disabled={launching}>{text('刷新提交状态', 'Refresh submission status')}</Button>}
     </Stack>
   </Stack>;
 }
 
 export default function Questionnaires() {
+  const { text } = useInterface();
   const actor = useSelector((state: RootState) => state.auth.user);
   const mode = useSelector((state: RootState) => state.auth.mode);
   const { taskId } = useParams();
   return <Container maxWidth="md"><Stack spacing={2}>
-    <Typography variant="h5" component="h1">我的问卷</Typography>
-    {mode !== 'oidc' ? <Alert severity="info">请使用患者本人的 OneID 登录后填写问卷。</Alert> :
+    <Typography variant="h5" component="h1">{text('我的问卷', 'My questionnaires')}</Typography>
+    {mode !== 'oidc' ? <Alert severity="info">{text('请使用患者本人的 OneID 登录后填写问卷。', 'Sign in with the patient’s own OneID account to complete questionnaires.')}</Alert> :
       taskId ? validQuestionnaireTaskId(taskId) ? <QuestionnaireDetail key={`${actor?.id}:${taskId}`} taskId={taskId.toLowerCase()} />
-        : <Alert severity="error" action={<Button component={Link} to={patientQuestionnairePath}>返回问卷</Button>}>问卷任务标识无效。</Alert>
+        : <Alert severity="error" action={<Button component={Link} to={patientQuestionnairePath}>{text('返回问卷', 'Back to questionnaires')}</Button>}>{text('问卷任务标识无效。', 'Invalid questionnaire task ID.')}</Alert>
       : <QuestionnaireList key={actor?.id} />}
   </Stack></Container>;
 }

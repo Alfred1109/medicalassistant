@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState, useEffect } from 'react';
 import {
   Box,
@@ -73,6 +74,7 @@ const FollowUpForm: React.FC<FollowUpFormProps> = ({
   loading = false,
   healthRecords = []
 }) => {
+  const { label: uiLabel } = useInterface();
   // 表单状态
   const [formData, setFormData] = useState({
     follow_up_type: 'phone',
@@ -284,14 +286,14 @@ const FollowUpForm: React.FC<FollowUpFormProps> = ({
       <Grid container spacing={3}>
         <Grid item xs={12} sm={6}>
           <FormControl fullWidth required error={!!formErrors.follow_up_type}>
-            <InputLabel id="follow-up-type-label">随访类型</InputLabel>
+            <InputLabel id="follow-up-type-label">{uiLabel("随访类型")}</InputLabel>
             <Select
               labelId="follow-up-type-label"
               id="follow-up-type"
               name="follow_up_type"
               value={formData.follow_up_type}
               onChange={handleSelectChange}
-              label="随访类型"
+              label={uiLabel("随访类型")}
               disabled={loading}
             >
               {followUpTypes.map((type) => (
@@ -308,14 +310,14 @@ const FollowUpForm: React.FC<FollowUpFormProps> = ({
         
         <Grid item xs={12} sm={6}>
           <FormControl fullWidth required>
-            <InputLabel id="status-label">状态</InputLabel>
+            <InputLabel id="status-label">{uiLabel("状态")}</InputLabel>
             <Select
               labelId="status-label"
               id="status"
               name="status"
               value={formData.status}
               onChange={handleSelectChange}
-              label="状态"
+              label={uiLabel("状态")}
               disabled={loading || !followUp}
             >
               {followUpStatusOptions.map((option) => (
@@ -330,7 +332,7 @@ const FollowUpForm: React.FC<FollowUpFormProps> = ({
         <Grid item xs={12} sm={6}>
           <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={zhCN}>
             <DateTimePicker
-              label="计划日期 *"
+              label={uiLabel("计划日期 *")}
               value={formData.scheduled_date}
               onChange={(date) => handleDateChange('scheduled_date', date)}
               disabled={loading}
@@ -349,7 +351,7 @@ const FollowUpForm: React.FC<FollowUpFormProps> = ({
         <Grid item xs={12} sm={6}>
           <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={zhCN}>
             <DateTimePicker
-              label="实际日期"
+              label={uiLabel("实际日期")}
               value={formData.actual_date}
               onChange={(date) => handleDateChange('actual_date', date)}
               disabled={loading || formData.status !== 'completed'}
@@ -365,7 +367,7 @@ const FollowUpForm: React.FC<FollowUpFormProps> = ({
         <Grid item xs={12}>
           <TextField
             fullWidth
-            label="备注"
+            label={uiLabel("备注")}
             name="notes"
             value={formData.notes}
             onChange={handleInputChange}
@@ -377,7 +379,7 @@ const FollowUpForm: React.FC<FollowUpFormProps> = ({
         
         <Grid item xs={12}>
           <Typography variant="subtitle1" gutterBottom>
-            随访问题
+            {uiLabel("随访问题")}
           </Typography>
           <Divider sx={{ mb: 2 }} />
           
@@ -385,7 +387,7 @@ const FollowUpForm: React.FC<FollowUpFormProps> = ({
             <Grid item xs={12} sm={5}>
               <TextField
                 fullWidth
-                label="问题内容"
+                label={uiLabel("问题内容")}
                 value={newQuestion}
                 onChange={(e) => setNewQuestion(e.target.value)}
                 disabled={loading}
@@ -393,12 +395,12 @@ const FollowUpForm: React.FC<FollowUpFormProps> = ({
             </Grid>
             <Grid item xs={12} sm={3}>
               <FormControl fullWidth>
-                <InputLabel id="question-type-label">问题类型</InputLabel>
+                <InputLabel id="question-type-label">{uiLabel("问题类型")}</InputLabel>
                 <Select
                   labelId="question-type-label"
                   value={newQuestionType}
                   onChange={(e) => setNewQuestionType(e.target.value)}
-                  label="问题类型"
+                  label={uiLabel("问题类型")}
                   disabled={loading}
                 >
                   {questionTypes.map((type) => (
@@ -411,12 +413,12 @@ const FollowUpForm: React.FC<FollowUpFormProps> = ({
             </Grid>
             <Grid item xs={12} sm={2}>
               <FormControl fullWidth>
-                <InputLabel id="required-label">是否必填</InputLabel>
+                <InputLabel id="required-label">{uiLabel("是否必填")}</InputLabel>
                 <Select
                   labelId="required-label"
                   value={newQuestionRequired ? 'true' : 'false'}
                   onChange={(e) => setNewQuestionRequired(e.target.value === 'true')}
-                  label="是否必填"
+                  label={uiLabel("是否必填")}
                   disabled={loading}
                 >
                   <MenuItem value="true">是</MenuItem>
@@ -432,17 +434,17 @@ const FollowUpForm: React.FC<FollowUpFormProps> = ({
                 disabled={!newQuestion.trim() || loading}
                 sx={{ height: '100%' }}
               >
-                添加问题
+                {uiLabel("添加问题")}
               </Button>
             </Grid>
             {newQuestionType === 'option' && (
               <Grid item xs={12}>
                 <TextField
                   fullWidth
-                  label="选项（用逗号分隔）"
+                  label={uiLabel("选项（用逗号分隔）")}
                   value={newQuestionOptions}
                   onChange={(e) => setNewQuestionOptions(e.target.value)}
-                  placeholder="选项1,选项2,选项3"
+                  placeholder={uiLabel("选项1,选项2,选项3")}
                   disabled={loading}
                 />
               </Grid>
@@ -459,7 +461,7 @@ const FollowUpForm: React.FC<FollowUpFormProps> = ({
                         {`${index + 1}. ${question.question}`}
                       </Typography>
                       {question.required && (
-                        <Chip size="small" label="必填" color="primary" sx={{ ml: 1 }} />
+                        <Chip size="small" label={uiLabel("必填")} color="primary" sx={{ ml: 1 }} />
                       )}
                     </Box>
                   }
@@ -479,7 +481,7 @@ const FollowUpForm: React.FC<FollowUpFormProps> = ({
             ))}
             {formData.questions.length === 0 && (
               <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
-                还没有添加任何问题
+                {uiLabel("还没有添加任何问题")}
               </Typography>
             )}
           </List>
@@ -487,20 +489,20 @@ const FollowUpForm: React.FC<FollowUpFormProps> = ({
         
         <Grid item xs={12}>
           <Typography variant="subtitle1" gutterBottom>
-            关联健康档案
+            {uiLabel("关联健康档案")}
           </Typography>
           <Divider sx={{ mb: 2 }} />
           
           <FormControl fullWidth sx={{ mb: 2 }}>
-            <InputLabel id="health-record-label">选择健康档案</InputLabel>
+            <InputLabel id="health-record-label">{uiLabel("选择健康档案")}</InputLabel>
             <Select
               labelId="health-record-label"
               value=""
               onChange={(e) => handleAddHealthRecord(e.target.value as string)}
-              label="选择健康档案"
+              label={uiLabel("选择健康档案")}
               disabled={loading || healthRecords.length === 0}
             >
-              <MenuItem value="" disabled>选择要关联的健康档案</MenuItem>
+              <MenuItem value="" disabled>{uiLabel("选择要关联的健康档案")}</MenuItem>
               {healthRecords.map((record) => (
                 <MenuItem key={record.id} value={record.id} disabled={formData.health_record_ids.includes(record.id)}>
                   {record.title}
@@ -522,7 +524,7 @@ const FollowUpForm: React.FC<FollowUpFormProps> = ({
             ))}
             {formData.health_record_ids.length === 0 && (
               <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
-                还没有关联任何健康档案
+                {uiLabel("还没有关联任何健康档案")}
               </Typography>
             )}
           </List>
@@ -534,8 +536,7 @@ const FollowUpForm: React.FC<FollowUpFormProps> = ({
               onClick={onCancel}
               disabled={loading}
             >
-              取消
-            </Button>
+              {uiLabel("取消")}{' '}</Button>
             <Button 
               type="submit" 
               variant="contained" 

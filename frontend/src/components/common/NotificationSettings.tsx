@@ -1,129 +1,98 @@
-import React, { useEffect, useState } from 'react';
-import {
-  Box, Typography, Switch, FormGroup, FormControlLabel,
-  Divider, Button, Alert,
-  Card, CardContent
-} from '@mui/material';
-import { NotificationSettings as NotificationSettingsType } from '../../services/notificationService';
+import { useEffect, useState } from 'react';
+import { Alert, Button, Card, CardContent, FormControlLabel, FormGroup, Stack, Switch, Typography } from '@mui/material';
+import type { NotificationSettings as Preferences } from '../../services/notificationService';
 import httpClient from '../../services/httpClient';
+import { useInterface } from '../../interface/InterfaceProvider';
 
-/**
- * 通知偏好设置面板。
- *
- * 后端 /api/notifications 目前没有 GET/PUT /notifications/settings 端点，
- * 偏好设置的读取与保存为后端能力待建设：本面板仅保留本地演示状态，
- * 保存按钮禁用，不再发起注定 404 的请求。
- */
-const NotificationSettings: React.FC = () => {
-  const [message, setMessage] = useState('');
-  const [settings, setSettings] = useState<NotificationSettingsType>({
-    enableEmail: true,
-    enablePush: true,
-    enableSystem: true,
-    notifyOnMessage: true,
-    notifyOnAppointment: true,
-    notifyOnTask: true,
-    notifyOnHealthAlert: true,
-    notifyOnFollowUp: true,
-    dailySummary: false
-  });
-
-  useEffect(() => {
-    httpClient.get('/notifications/settings').then(({ data }) => {
-      if (data && typeof data === 'object') setSettings(current => ({ ...current, ...data }));
-    }).catch(() => setMessage('已保存的通知偏好没有加载出来。'));
-  }, []);
-
-  // 处理设置变更，保存后才会写入服务器。
-  const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    setSettings({
-      ...settings,
-      [event.target.name]: event.target.checked
-    });
-  };
-
-  return (
-    <Card>
-      <CardContent>
-        <Box mb={3}>
-          <Typography variant="h6" gutterBottom>通知设置</Typography>
-          <Divider />
-        </Box>
-
-        <Alert severity="info" sx={{ mb: 3 }}>
-          这些开关会按当前账号保存。打开邮件后，新通知会发到账号邮箱（使用本机已配置的发信账号）。打开浏览器通知后，页面开着时会弹出系统通知。
-        </Alert>
-        {message && <Alert severity="warning" sx={{ mb: 2 }}>{message}</Alert>}
-
-        <Box mb={4}>
-          <Typography variant="subtitle1" gutterBottom>通知方式</Typography>
-          <FormGroup>
-            <FormControlLabel
-              control={<Switch checked={settings.enableSystem} onChange={handleChange} name="enableSystem" />}
-              label="系统通知"
-            />
-            <FormControlLabel
-              control={<Switch checked={settings.enablePush} onChange={handleChange} name="enablePush" />}
-              label="浏览器推送通知"
-            />
-            <FormControlLabel
-              control={<Switch checked={settings.enableEmail} onChange={handleChange} name="enableEmail" />}
-              label="邮件通知"
-            />
-          </FormGroup>
-        </Box>
-
-        <Box mb={4}>
-          <Typography variant="subtitle1" gutterBottom>通知类型</Typography>
-          <FormGroup>
-            <FormControlLabel
-              control={<Switch checked={settings.notifyOnMessage} onChange={handleChange} name="notifyOnMessage" />}
-              label="新消息通知"
-            />
-            <FormControlLabel
-              control={<Switch checked={settings.notifyOnAppointment} onChange={handleChange} name="notifyOnAppointment" />}
-              label="预约通知"
-            />
-            <FormControlLabel
-              control={<Switch checked={settings.notifyOnTask} onChange={handleChange} name="notifyOnTask" />}
-              label="任务通知"
-            />
-            <FormControlLabel
-              control={<Switch checked={settings.notifyOnHealthAlert} onChange={handleChange} name="notifyOnHealthAlert" />}
-              label="健康预警通知"
-            />
-            <FormControlLabel
-              control={<Switch checked={settings.notifyOnFollowUp} onChange={handleChange} name="notifyOnFollowUp" />}
-              label="随访提醒通知"
-            />
-          </FormGroup>
-        </Box>
-
-        <Box mb={4}>
-          <Typography variant="subtitle1" gutterBottom>其他设置</Typography>
-          <FormGroup>
-            <FormControlLabel
-              control={<Switch checked={settings.dailySummary} onChange={handleChange} name="dailySummary" />}
-              label="每日通知摘要（每天收到一次汇总通知，而不是多次单独通知）"
-            />
-          </FormGroup>
-        </Box>
-
-        <Box display="flex" justifyContent="flex-end">
-          <Button variant="contained" color="primary" onClick={async () => {
-            try {
-              if (settings.enablePush && 'Notification' in window) await Notification.requestPermission();
-              await httpClient.put('/notifications/settings', settings);
-              setMessage('通知偏好已保存。');
-            }
-            catch { setMessage('通知偏好没有保存。'); }
-          }}>
-            保存设置
-          </Button>
-        </Box>
-      </CardContent>
-    </Card>
-  );
+const defaults: Omit<Preferences, 'dailySummary'> = {
+  enableEmail: false,
+  enablePush: false,
+  enableSystem: true,
+  notifyOnMessage: true,
+  notifyOnAppointment: true,
+  notifyOnTask: true,
+  notifyOnHealthAlert: true,
+  notifyOnFollowUp: true,
 };
 
-export default NotificationSettings;
+const channels = [
+  ['enableSystem', '站内弹窗', 'In-app pop-ups'],
+  ['enablePush', '浏览器通知（页面开启时）', 'Browser notifications while RehabAssist is open'],
+  ['enableEmail', '邮件通知', 'Email notifications'],
+] as const;
+const events = [
+  ['notifyOnMessage', '新消息', 'New messages'],
+  ['notifyOnAppointment', '预约', 'Appointments'],
+  ['notifyOnTask', '任务', 'Tasks'],
+  ['notifyOnHealthAlert', '健康预警', 'Health alerts'],
+  ['notifyOnFollowUp', '随访提醒', 'Follow-up reminders'],
+] as const;
+
+export default function NotificationSettings() {
+  const { text } = useInterface();
+  const [settings, setSettings] = useState(defaults);
+  const [result, setResult] = useState<'load-error' | 'save-error' | 'saved' | 'permission'>();
+  const [ready, setReady] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    httpClient.get('/notifications/settings', { signal: controller.signal }).then(({ data }) => {
+      if (!controller.signal.aborted) {
+        setSettings({ ...defaults, ...data });
+        setReady(true);
+      }
+    }).catch(() => { if (!controller.signal.aborted) setResult('load-error'); });
+    return () => controller.abort();
+  }, []);
+
+  const save = async () => {
+    if (!ready || saving) return;
+    setSaving(true);
+    setResult(undefined);
+    try {
+      let browserPermission = true;
+      if (settings.enablePush) {
+        browserPermission = 'Notification' in window && await Notification.requestPermission() === 'granted';
+      }
+      const next = { ...settings, enablePush: settings.enablePush && browserPermission };
+      await httpClient.put('/notifications/settings', next);
+      setSettings(next);
+      setResult(browserPermission ? 'saved' : 'permission');
+    } catch {
+      setResult('save-error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const group = (items: typeof channels | typeof events) => items.map(([key, zh, en]) =>
+    <FormControlLabel key={key} label={text(zh, en)}
+      control={<Switch checked={settings[key]} disabled={!ready || saving}
+        onChange={event => setSettings(current => ({ ...current, [key]: event.target.checked }))} />} />);
+
+  const feedback = {
+    'load-error': text('读取通知偏好失败，请重新打开页面后重试。', 'Could not load notifications. Reopen this page and try again.'),
+    'save-error': text('通知偏好保存失败，请重试。', 'Could not save notification preferences. Try again.'),
+    'saved': text('通知偏好已保存。', 'Notification preferences saved.'),
+    'permission': text('其他偏好已保存。浏览器未授权通知，浏览器通知仍关闭。', 'Preferences saved. Browser notifications stay off until permission is granted.'),
+  };
+
+  return <Card><CardContent><Stack spacing={2}>
+    <Typography variant="h6">{text('通知设置', 'Notification settings')}</Typography>
+    <Alert severity="info">{text('通知中心保留全部记录。以下开关控制哪些事件通过所选方式提醒。邮件需要管理员已配置发信账号。',
+      'Your inbox keeps all notifications. Choose which events alert you through the channels below. Email requires a configured mail account.')}</Alert>
+    {result && <Alert severity={result === 'saved' ? 'success' : result === 'permission' ? 'warning' : 'error'}>{feedback[result]}</Alert>}
+    <FormGroup>
+      <Typography variant="subtitle1">{text('提醒方式', 'Delivery channels')}</Typography>
+      {group(channels)}
+    </FormGroup>
+    <FormGroup>
+      <Typography variant="subtitle1">{text('提醒类型', 'Event types')}</Typography>
+      {group(events)}
+    </FormGroup>
+    <Button variant="contained" onClick={save} disabled={!ready || saving} sx={{ alignSelf: 'flex-start' }}>
+      {text('保存设置', 'Save settings')}
+    </Button>
+  </Stack></CardContent></Card>;
+}

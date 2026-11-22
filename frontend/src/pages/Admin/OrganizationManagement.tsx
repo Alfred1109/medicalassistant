@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Box,
@@ -41,6 +42,7 @@ interface OrganizationRow {
 }
 
 const OrganizationManagement: React.FC = () => {
+  const { label: uiLabel } = useInterface();
   const [isLoading, setIsLoading] = useState(true);
   const [organizations, setOrganizations] = useState<OrganizationRow[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -116,7 +118,7 @@ const OrganizationManagement: React.FC = () => {
       <Box display="flex" justifyContent="center" alignItems="center" height="300px">
         <CircularProgress />
         <Typography variant="body1" sx={{ ml: 2 }}>
-          组织机构数据加载中...
+          {uiLabel("组织机构数据加载中...")}
         </Typography>
       </Box>
     );
@@ -130,8 +132,7 @@ const OrganizationManagement: React.FC = () => {
           {error}
         </Typography>
         <Button variant="outlined" onClick={() => setReloadKey(key => key + 1)}>
-          重试
-        </Button>
+          {uiLabel("重试")}{' '}</Button>
       </Box>
     );
   }
@@ -140,12 +141,11 @@ const OrganizationManagement: React.FC = () => {
     <Box>
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
         <Typography variant="h5" component="h2">
-          组织机构管理
+          {uiLabel("组织机构管理")}
         </Typography>
         <Box textAlign="right">
           <Button variant="contained" color="primary" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
-            添加机构
-          </Button>
+            {uiLabel("添加机构")}{' '}</Button>
         </Box>
       </Box>
 
@@ -155,7 +155,7 @@ const OrganizationManagement: React.FC = () => {
         {isLoading && <CircularProgress size={20} sx={{ mb: 1 }} />}
         <TextField
           fullWidth
-          placeholder="搜索机构名称或类型..."
+          placeholder={uiLabel("搜索机构名称或类型...")}
           variant="outlined"
           value={searchTerm}
           onChange={handleSearchChange}
@@ -173,12 +173,12 @@ const OrganizationManagement: React.FC = () => {
         <Table>
           <TableHead>
             <TableRow>
-              <TableCell>机构名称</TableCell>
-              <TableCell>类型</TableCell>
-              <TableCell>地址</TableCell>
-              <TableCell>联系人</TableCell>
-              <TableCell>联系电话</TableCell>
-              <TableCell>状态</TableCell>
+              <TableCell>{uiLabel("机构名称")}</TableCell>
+              <TableCell>{uiLabel("类型")}</TableCell>
+              <TableCell>{uiLabel("地址")}</TableCell>
+              <TableCell>{uiLabel("联系人")}</TableCell>
+              <TableCell>{uiLabel("联系电话")}</TableCell>
+              <TableCell>{uiLabel("状态")}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -187,7 +187,7 @@ const OrganizationManagement: React.FC = () => {
                 <TableCell colSpan={6}>
                   <Box sx={{ p: 4, textAlign: 'center' }}>
                     <Typography variant="body1" color="text.secondary">
-                      暂无组织机构数据
+                      {uiLabel("暂无组织机构数据")}
                     </Typography>
                     <Typography variant="caption" color="text.disabled" display="block" sx={{ mt: 1 }}>
                       {searchTerm ? '没有符合搜索条件的机构' : '添加机构后会显示在这里'}
@@ -206,7 +206,7 @@ const OrganizationManagement: React.FC = () => {
                   <TableCell>
                     {org.status ? (
                       <Chip
-                        label={org.status === 'active' ? '正常' : '停用'}
+                        label={org.status === 'active' ? '正常' : uiLabel("停用")}
                         color={org.status === 'active' ? 'success' : 'default'}
                         size="small"
                       />
@@ -221,7 +221,7 @@ const OrganizationManagement: React.FC = () => {
                       } catch (failure: any) {
                         setActionError(apiErrorMessage(failure, '机构状态更新失败，请重试。'));
                       }
-                    }}>{org.status === 'active' ? '停用' : '恢复'}</Button>
+                    }}>{org.status === 'active' ? uiLabel("停用") : '恢复'}</Button>
                   </TableCell>
                 </TableRow>
               ))
@@ -230,22 +230,22 @@ const OrganizationManagement: React.FC = () => {
         </Table>
       </TableContainer>
       <Dialog open={createOpen} onClose={() => setCreateOpen(false)}>
-        <DialogTitle>添加机构</DialogTitle>
+        <DialogTitle>{uiLabel("添加机构")}</DialogTitle>
         <DialogContent>
           {actionError && <Alert severity="error" sx={{ mb: 1 }}>{actionError}</Alert>}
-          <TextField autoFocus required fullWidth margin="dense" label="机构名称" value={orgName} onChange={event => setOrgName(event.target.value)} />
+          <TextField autoFocus required fullWidth margin="dense" label={uiLabel("机构名称")} value={orgName} onChange={event => setOrgName(event.target.value)} />
           <FormControl fullWidth margin="dense">
-            <InputLabel id="organization-type-label">机构类型</InputLabel>
-            <Select labelId="organization-type-label" label="机构类型" value={orgType} onChange={event => setOrgType(event.target.value)}>
-              <MenuItem value="hospital">医院</MenuItem><MenuItem value="clinic">诊所</MenuItem><MenuItem value="research">研究机构</MenuItem><MenuItem value="other">其他</MenuItem>
+            <InputLabel id="organization-type-label">{uiLabel("机构类型")}</InputLabel>
+            <Select labelId="organization-type-label" label={uiLabel("机构类型")} value={orgType} onChange={event => setOrgType(event.target.value)}>
+              <MenuItem value="hospital">{uiLabel("医院")}</MenuItem><MenuItem value="clinic">{uiLabel("诊所")}</MenuItem><MenuItem value="research">{uiLabel("研究机构")}</MenuItem><MenuItem value="other">{uiLabel("其他")}</MenuItem>
             </Select>
           </FormControl>
-          <TextField fullWidth margin="dense" label="地址" value={orgAddress} onChange={event => setOrgAddress(event.target.value)} />
-          <TextField fullWidth margin="dense" label="联系人" value={contactPerson} onChange={event => setContactPerson(event.target.value)} />
-          <TextField fullWidth margin="dense" label="联系电话" value={contactPhone} onChange={event => setContactPhone(event.target.value)} />
+          <TextField fullWidth margin="dense" label={uiLabel("地址")} value={orgAddress} onChange={event => setOrgAddress(event.target.value)} />
+          <TextField fullWidth margin="dense" label={uiLabel("联系人")} value={contactPerson} onChange={event => setContactPerson(event.target.value)} />
+          <TextField fullWidth margin="dense" label={uiLabel("联系电话")} value={contactPhone} onChange={event => setContactPhone(event.target.value)} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setCreateOpen(false)}>取消</Button>
+          <Button onClick={() => setCreateOpen(false)}>{uiLabel("取消")}</Button>
           <Button variant="contained" disabled={!orgName.trim()} onClick={async () => {
             setActionError('');
             try {
@@ -259,7 +259,7 @@ const OrganizationManagement: React.FC = () => {
             } catch (failure: any) {
               setActionError(apiErrorMessage(failure, '机构保存失败，请检查信息后重试。'));
             }
-          }}>保存</Button>
+          }}>{uiLabel("保存")}</Button>
         </DialogActions>
       </Dialog>
     </Box>

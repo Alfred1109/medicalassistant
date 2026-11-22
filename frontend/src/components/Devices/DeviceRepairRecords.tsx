@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -54,6 +55,7 @@ const renderValue = (value: unknown): string => {
 const DETAIL_SKIP_KEYS = new Set(['_id']);
 
 function RepairDetailDialog({ record, onClose }: { record: DeviceRepairRecord | null; onClose: () => void }) {
+  const { label: uiLabel } = useInterface();
   const [detail, setDetail] = useState<DeviceRepairRecord | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -75,9 +77,9 @@ function RepairDetailDialog({ record, onClose }: { record: DeviceRepairRecord | 
   const shown = detail || record;
   return (
     <Dialog open={!!record} fullWidth maxWidth="sm" onClose={onClose}>
-      <DialogTitle>维修记录详情</DialogTitle>
+      <DialogTitle>{uiLabel("维修记录详情")}</DialogTitle>
       <DialogContent dividers>
-        {loading && <CircularProgress size={24} aria-label="正在加载维修记录详情" />}
+        {loading && <CircularProgress size={24} aria-label={uiLabel("正在加载维修记录详情")} />}
         {error && <Alert severity="error">{error}</Alert>}
         {shown && !loading && !error && (
           <Stack spacing={1}>
@@ -92,12 +94,13 @@ function RepairDetailDialog({ record, onClose }: { record: DeviceRepairRecord | 
           </Stack>
         )}
       </DialogContent>
-      <DialogActions><Button onClick={onClose}>关闭</Button></DialogActions>
+      <DialogActions><Button onClick={onClose}>{uiLabel("关闭")}</Button></DialogActions>
     </Dialog>
   );
 }
 
 function DeviceSummaryCard({ deviceId, days }: { deviceId: string; days: number }) {
+  const { label: uiLabel } = useInterface();
   const [summary, setSummary] = useState<DeviceRepairSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -115,19 +118,19 @@ function DeviceSummaryCard({ deviceId, days }: { deviceId: string; days: number 
     return () => controller.abort();
   }, [deviceId, days]);
 
-  if (loading) return <CircularProgress size={22} aria-label="正在加载修复统计" />;
+  if (loading) return <CircularProgress size={22} aria-label={uiLabel("正在加载修复统计")} />;
   if (error) return <Alert severity="warning">{error}</Alert>;
   if (!summary) return null;
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
-      <Typography variant="subtitle2" sx={{ mb: 1 }}>修复统计（最近 {summary.days_analyzed} 天）</Typography>
+      <Typography variant="subtitle2" sx={{ mb: 1 }}>{uiLabel("修复统计（最近")}{' '}{summary.days_analyzed} {uiLabel("天）")}</Typography>
       <Typography variant="body2">
-        共 {summary.total_repairs} 次 · 成功 {summary.successful_repairs} 次 · 失败 {summary.failed_repairs} 次 ·
-        成功率 {summary.success_rate}% · 最近修复：{dateText(summary.latest_repair_time)}
+        共 {summary.total_repairs} {uiLabel("次 · 成功")}{' '}{summary.successful_repairs} {uiLabel("次 · 失败")}{' '}{summary.failed_repairs} 次 ·
+        成功率 {summary.success_rate}{uiLabel("% · 最近修复：")}{dateText(summary.latest_repair_time)}
       </Typography>
       {summary.common_issues.length > 0 && (
         <Typography variant="body2" color="text.secondary">
-          常见修复动作：{summary.common_issues.map((issue) => `${issue.action}（${issue.count}）`).join('、')}
+          {uiLabel("常见修复动作：")}{summary.common_issues.map((issue) => `${issue.action}（${issue.count}）`).join('、')}
         </Typography>
       )}
     </Paper>
@@ -135,6 +138,7 @@ function DeviceSummaryCard({ deviceId, days }: { deviceId: string; days: number 
 }
 
 const DeviceRepairRecords: React.FC<{ devices: DeviceOption[] }> = ({ devices }) => {
+  const { label: uiLabel } = useInterface();
   const [deviceId, setDeviceId] = useState('');
   const [successFilter, setSuccessFilter] = useState('');
   const [days, setDays] = useState('30');
@@ -178,52 +182,52 @@ const DeviceRepairRecords: React.FC<{ devices: DeviceOption[] }> = ({ devices })
       </Alert>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
         <TextField
-          select size="small" label="按设备筛选" sx={{ minWidth: 220 }} value={deviceId}
+          select size="small" label={uiLabel("按设备筛选")} sx={{ minWidth: 220 }} value={deviceId}
           onChange={(event) => setDeviceId(event.target.value)}
         >
-          <MenuItem value="">全部设备</MenuItem>
+          <MenuItem value="">{uiLabel("全部设备")}</MenuItem>
           {devices.map((device) => (
             <MenuItem key={device.id} value={device.id}>{device.name}</MenuItem>
           ))}
         </TextField>
         <TextField
-          select size="small" label="修复结果" sx={{ minWidth: 160 }} value={successFilter}
+          select size="small" label={uiLabel("修复结果")} sx={{ minWidth: 160 }} value={successFilter}
           onChange={(event) => setSuccessFilter(event.target.value)}
         >
-          <MenuItem value="">全部</MenuItem>
-          <MenuItem value="true">成功</MenuItem>
-          <MenuItem value="false">失败</MenuItem>
+          <MenuItem value="">{uiLabel("全部")}</MenuItem>
+          <MenuItem value="true">{uiLabel("成功")}</MenuItem>
+          <MenuItem value="false">{uiLabel("失败")}</MenuItem>
         </TextField>
         <TextField
-          size="small" type="number" label="最近天数" sx={{ maxWidth: 140 }} value={days}
+          size="small" type="number" label={uiLabel("最近天数")} sx={{ maxWidth: 140 }} value={days}
           inputProps={{ min: 1 }} onChange={(event) => setDays(event.target.value)}
         />
         <Box alignSelf="center">
-          <Button onClick={() => setReloadKey((key) => key + 1)} disabled={loading}>刷新</Button>
+          <Button onClick={() => setReloadKey((key) => key + 1)} disabled={loading}>{uiLabel("刷新")}</Button>
         </Box>
       </Stack>
 
       {deviceId && <Box sx={{ mb: 2 }}><DeviceSummaryCard deviceId={deviceId} days={daysNumber || 90} /></Box>}
 
-      {loading && <CircularProgress size={24} aria-label="正在加载维修记录" />}
+      {loading && <CircularProgress size={24} aria-label={uiLabel("正在加载维修记录")} />}
       {error && (
-        <Alert severity="error" action={<Button onClick={() => setReloadKey((key) => key + 1)}>重试</Button>}>
+        <Alert severity="error" action={<Button onClick={() => setReloadKey((key) => key + 1)}>{uiLabel("重试")}</Button>}>
           {error}
         </Alert>
       )}
       {!loading && !error && records.length === 0 && (
-        <Alert severity="info">所选范围内没有维修记录。</Alert>
+        <Alert severity="info">{uiLabel("所选范围内没有维修记录。")}</Alert>
       )}
       {!loading && !error && records.length > 0 && (
         <TableContainer component={Paper} variant="outlined">
           <Table size="small">
             <TableHead>
               <TableRow>
-                <TableCell>修复时间</TableCell>
-                <TableCell>设备</TableCell>
-                <TableCell>修复动作</TableCell>
-                <TableCell>结果</TableCell>
-                <TableCell>详情</TableCell>
+                <TableCell>{uiLabel("修复时间")}</TableCell>
+                <TableCell>{uiLabel("设备")}</TableCell>
+                <TableCell>{uiLabel("修复动作")}</TableCell>
+                <TableCell>{uiLabel("结果")}</TableCell>
+                <TableCell>{uiLabel("详情")}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -238,11 +242,11 @@ const DeviceRepairRecords: React.FC<{ devices: DeviceOption[] }> = ({ devices })
                     <Chip
                       size="small"
                       color={record.overall_success === true ? 'success' : record.overall_success === false ? 'error' : 'default'}
-                      label={record.overall_success === true ? '成功' : record.overall_success === false ? '失败' : '未标记'}
+                      label={record.overall_success === true ? uiLabel("成功") : record.overall_success === false ? uiLabel("失败") : '未标记'}
                     />
                   </TableCell>
                   <TableCell>
-                    <Button size="small" onClick={() => setSelected(record)}>详情</Button>
+                    <Button size="small" onClick={() => setSelected(record)}>{uiLabel("详情")}</Button>
                   </TableCell>
                 </TableRow>
               ))}

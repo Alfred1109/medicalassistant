@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
@@ -73,6 +74,7 @@ const isDetailObject = (details: unknown): details is object =>
  * 专注于显示与权限相关的审计日志记录
  */
 const PermissionAuditLog: React.FC = () => {
+  const { label: uiLabel } = useInterface();
   // 状态管理
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(false);
@@ -203,13 +205,13 @@ const PermissionAuditLog: React.FC = () => {
       <Table size="small">
         <TableHead>
           <TableRow>
-            <TableCell>时间</TableCell>
-            <TableCell>操作者</TableCell>
-            <TableCell>操作</TableCell>
-            <TableCell>权限</TableCell>
-            <TableCell>目标用户</TableCell>
-            <TableCell>角色</TableCell>
-            <TableCell>操作</TableCell>
+            <TableCell>{uiLabel("时间")}</TableCell>
+            <TableCell>{uiLabel("操作者")}</TableCell>
+            <TableCell>{uiLabel("操作")}</TableCell>
+            <TableCell>{uiLabel("权限")}</TableCell>
+            <TableCell>{uiLabel("目标用户")}</TableCell>
+            <TableCell>{uiLabel("角色")}</TableCell>
+            <TableCell>{uiLabel("操作")}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -218,15 +220,14 @@ const PermissionAuditLog: React.FC = () => {
               <TableCell colSpan={7} align="center">
                 <CircularProgress size={24} />
                 <Typography variant="body2" sx={{ ml: 2 }}>
-                  加载中...
-                </Typography>
+                  {uiLabel("加载中...")}{' '}</Typography>
               </TableCell>
             </TableRow>
           ) : logs.length === 0 ? (
             <TableRow>
               <TableCell colSpan={7} align="center">
                 <Typography variant="body2">
-                  暂无权限操作记录
+                  {uiLabel("暂无权限操作记录")}
                 </Typography>
               </TableCell>
             </TableRow>
@@ -250,7 +251,7 @@ const PermissionAuditLog: React.FC = () => {
                 <TableCell>{getUserName(detailText(log.details, 'target_user_id'))}</TableCell>
                 <TableCell>{detailText(log.details, 'role')}</TableCell>
                 <TableCell>
-                  <Tooltip title="查看详情">
+                  <Tooltip title={uiLabel("查看详情")}>
                     <IconButton size="small" onClick={() => handleViewDetails(log.id)}>
                       <VisibilityIcon fontSize="small" />
                     </IconButton>
@@ -284,7 +285,7 @@ const PermissionAuditLog: React.FC = () => {
             <Grid item xs={12} md={6}>
               <Typography variant="h6" component="h2">
                 <VerifiedUserIcon sx={{ mr: 1, verticalAlign: 'middle' }} />
-                权限操作审计日志
+                {uiLabel("权限操作审计日志")}
               </Typography>
             </Grid>
             <Grid item xs={12} md={6}>
@@ -295,16 +296,14 @@ const PermissionAuditLog: React.FC = () => {
                   startIcon={<FilterIcon />}
                   onClick={handleOpenFilterDialog}
                 >
-                  过滤
-                </Button>
+                  {uiLabel("过滤")}{' '}</Button>
                 <Button
                   variant="outlined"
                   size="small"
                   startIcon={<RefreshIcon />}
                   onClick={handleRefresh}
                 >
-                  刷新
-                </Button>
+                  {uiLabel("刷新")}{' '}</Button>
               </Stack>
             </Grid>
           </Grid>
@@ -319,7 +318,7 @@ const PermissionAuditLog: React.FC = () => {
       <DialogTitle>
         <Box display="flex" alignItems="center">
           <FilterIcon sx={{ mr: 1 }} />
-          过滤权限审计日志
+          {uiLabel("过滤权限审计日志")}
         </Box>
       </DialogTitle>
       <DialogContent dividers>
@@ -327,7 +326,7 @@ const PermissionAuditLog: React.FC = () => {
           <Grid item xs={12} md={6}>
             <TextField
               fullWidth
-              label="操作者ID"
+              label={uiLabel("操作者ID")}
               value={tempFilter.user_id || ''}
               onChange={(e) => setTempFilter({ ...tempFilter, user_id: e.target.value })}
               variant="outlined"
@@ -338,7 +337,7 @@ const PermissionAuditLog: React.FC = () => {
           <Grid item xs={12} md={6}>
             <TextField
               fullWidth
-              label="操作类型"
+              label={uiLabel("操作类型")}
               select
               value={tempFilter.action || ''}
               onChange={(e) => setTempFilter({ ...tempFilter, action: e.target.value })}
@@ -346,30 +345,30 @@ const PermissionAuditLog: React.FC = () => {
               size="small"
               margin="normal"
             >
-              <MenuItem value="">全部操作</MenuItem>
-              <MenuItem value="grant">授予权限</MenuItem>
-              <MenuItem value="revoke">撤销权限</MenuItem>
-              <MenuItem value="access">权限检查</MenuItem>
-              <MenuItem value="assign">分配角色</MenuItem>
-              <MenuItem value="remove">移除角色</MenuItem>
+              <MenuItem value="">{uiLabel("全部操作")}</MenuItem>
+              <MenuItem value="grant">{uiLabel("授予权限")}</MenuItem>
+              <MenuItem value="revoke">{uiLabel("撤销权限")}</MenuItem>
+              <MenuItem value="access">{uiLabel("权限检查")}</MenuItem>
+              <MenuItem value="assign">{uiLabel("分配角色")}</MenuItem>
+              <MenuItem value="remove">{uiLabel("移除角色")}</MenuItem>
             </TextField>
           </Grid>
           <Grid item xs={12} md={12}>
             <TextField
               fullWidth
-              label="目标用户ID"
+              label={uiLabel("目标用户ID")}
               value={tempFilter.resource_id || ''}
               onChange={(e) => setTempFilter({ ...tempFilter, resource_id: e.target.value })}
               variant="outlined"
               size="small"
               margin="normal"
-              helperText="权限变更影响的用户ID"
+              helperText={uiLabel("权限变更影响的用户ID")}
             />
           </Grid>
           <Grid item xs={12} md={6}>
             <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={zhCN}>
               <DatePicker<Date>
-                label="开始日期"
+                label={uiLabel("开始日期")}
                 format="yyyy-MM-dd"
                 value={startDate}
                 onChange={setStartDate}
@@ -380,7 +379,7 @@ const PermissionAuditLog: React.FC = () => {
           <Grid item xs={12} md={6}>
             <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={zhCN}>
               <DatePicker<Date>
-                label="结束日期"
+                label={uiLabel("结束日期")}
                 format="yyyy-MM-dd"
                 value={endDate}
                 onChange={setEndDate}
@@ -397,14 +396,11 @@ const PermissionAuditLog: React.FC = () => {
       </DialogContent>
       <DialogActions>
         <Button onClick={handleClearFilter} startIcon={<ClearIcon />}>
-          清除
-        </Button>
+          {uiLabel("清除")}{' '}</Button>
         <Button onClick={() => setFilterDialogOpen(false)}>
-          取消
-        </Button>
+          {uiLabel("取消")}{' '}</Button>
         <Button onClick={handleApplyFilter} disabled={invalidDate || reversedRange} variant="contained" color="primary">
-          应用
-        </Button>
+          {uiLabel("应用")}{' '}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -420,20 +416,19 @@ const PermissionAuditLog: React.FC = () => {
       <DialogTitle>
         <Box display="flex" alignItems="center">
           <InfoIcon sx={{ mr: 1 }} />
-          审计日志详情
-        </Box>
+          {uiLabel("审计日志详情")}{' '}</Box>
       </DialogTitle>
       <DialogContent dividers>
         {selectedLog && (
           <Grid container spacing={2}>
             <Grid item xs={12} md={6}>
-              <Typography variant="subtitle2">操作时间</Typography>
+              <Typography variant="subtitle2">{uiLabel("操作时间")}</Typography>
               <Typography variant="body2">
                 {formatAppDate(parseISO(selectedLog.created_at), 'yyyy-MM-dd HH:mm:ss')}
               </Typography>
             </Grid>
             <Grid item xs={12} md={6}>
-              <Typography variant="subtitle2">操作者</Typography>
+              <Typography variant="subtitle2">{uiLabel("操作者")}</Typography>
               <Typography variant="body2" component="div">
                 <Stack direction="row" alignItems="center" spacing={1}>
                   <PersonIcon fontSize="small" />
@@ -442,7 +437,7 @@ const PermissionAuditLog: React.FC = () => {
               </Typography>
             </Grid>
             <Grid item xs={12} md={6}>
-              <Typography variant="subtitle2">操作类型</Typography>
+              <Typography variant="subtitle2">{uiLabel("操作类型")}</Typography>
               <Typography variant="body2" component="div">
                 <Chip
                   size="small"
@@ -452,19 +447,19 @@ const PermissionAuditLog: React.FC = () => {
               </Typography>
             </Grid>
             <Grid item xs={12} md={6}>
-              <Typography variant="subtitle2">资源类型</Typography>
+              <Typography variant="subtitle2">{uiLabel("资源类型")}</Typography>
               <Typography variant="body2">{selectedLog.resource_type}</Typography>
             </Grid>
             <Grid item xs={12} md={6}>
-              <Typography variant="subtitle2">资源ID</Typography>
+              <Typography variant="subtitle2">{uiLabel("资源ID")}</Typography>
               <Typography variant="body2">{selectedLog.resource_id || '-'}</Typography>
             </Grid>
             <Grid item xs={12} md={6}>
-              <Typography variant="subtitle2">IP地址</Typography>
+              <Typography variant="subtitle2">{uiLabel("IP地址")}</Typography>
               <Typography variant="body2">{selectedLog.ip_address || '-'}</Typography>
             </Grid>
             <Grid item xs={12}>
-              <Typography variant="subtitle2">详细信息</Typography>
+              <Typography variant="subtitle2">{uiLabel("详细信息")}</Typography>
               <Paper sx={{ p: 2, mt: 1, maxHeight: '300px', overflow: 'auto' }}>
                 {isDetailObject(selectedLog.details) ? (
                   <ReactJson
@@ -476,7 +471,7 @@ const PermissionAuditLog: React.FC = () => {
                     style={{ backgroundColor: 'transparent' }}
                   />
                 ) : (
-                  <Typography variant="body2">无详细信息</Typography>
+                  <Typography variant="body2">{uiLabel("无详细信息")}</Typography>
                 )}
               </Paper>
             </Grid>
@@ -485,8 +480,7 @@ const PermissionAuditLog: React.FC = () => {
       </DialogContent>
       <DialogActions>
         <Button onClick={() => setDetailsDialogOpen(false)}>
-          关闭
-        </Button>
+          {uiLabel("关闭")}{' '}</Button>
       </DialogActions>
     </Dialog>
   );

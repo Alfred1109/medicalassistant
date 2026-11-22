@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React from 'react';
 import { 
   Container, 
@@ -71,6 +72,7 @@ const FeatureUnderDevelopment: React.FC<FeatureUnderDevelopmentProps> = ({
   showProgress = false,
   progressValue = 60
 }) => {
+  const { label: uiLabel } = useInterface();
   const navigate = useNavigate();
   
   // 随机选择一个图标
@@ -110,7 +112,7 @@ const FeatureUnderDevelopment: React.FC<FeatureUnderDevelopmentProps> = ({
               color: '#333'
             }}
           >
-            功能开发中
+            {uiLabel("功能开发中")}
           </Typography>
           
           <Typography 
@@ -149,7 +151,7 @@ const FeatureUnderDevelopment: React.FC<FeatureUnderDevelopmentProps> = ({
             >
               <AccessTimeIcon sx={{ mr: 1, color: '#0288d1' }} />
               <Typography variant="body2" color="text.secondary">
-                预计完成时间: <Box component="span" sx={{ fontWeight: 'medium', color: '#0288d1' }}>{estimatedCompletion}</Box>
+                {uiLabel("预计完成时间:")}<Box component="span" sx={{ fontWeight: 'medium', color: '#0288d1' }}>{estimatedCompletion}</Box>
               </Typography>
             </Box>
           )}

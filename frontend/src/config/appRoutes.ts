@@ -85,6 +85,17 @@ const DOCTOR_ROLES = ['doctor'];
 const HEALTH_MANAGER_ROLES = ['health_manager'];
 const PATIENT_ROLES = ['patient'];
 
+/** Canonical landing page for each authenticated role. */
+export const ROLE_HOME_PATHS: Record<string, string> = {
+  admin: '/app/admin',
+  doctor: '/app/doctor',
+  health_manager: '/app/health-manager',
+  patient: '/app/patient/main-dashboard',
+};
+
+export const getRoleHomePath = (role?: string): string =>
+  (role && ROLE_HOME_PATHS[role]) || '/app/unknown-role';
+
 export const APP_ROUTES: AppRouteNode[] = [
   { id: 'index', index: true, hidden: true },
   { id: 'dashboard', path: 'dashboard', menu: { name: '首页', icon: 'home' } },
@@ -211,6 +222,7 @@ export const APP_ROUTES: AppRouteNode[] = [
       { id: 'patient.daily-records', path: 'daily-records', menu: { name: '日常记录', icon: 'eventNote' } },
       { id: 'patient.devices', path: 'devices', menu: { name: '设备绑定', icon: 'devices' } },
       { id: 'patient.communications', path: 'communications', menu: { name: '医患沟通', icon: 'chat' } },
+      { id: 'patient.contact-doctor', path: 'contact-doctor', menu: { name: '转人工联系医生', icon: 'chat', roles: PATIENT_ROLES } },
       { id: 'patient.statistics', path: 'statistics', menu: { name: '数据统计', icon: 'queryStats' } },
       { id: 'patient.education', path: 'education', menu: { name: '宣教材料', icon: 'menuBook' } },
       { id: 'patient.follow-ups', path: 'follow-ups', menu: { name: '我的随访', icon: 'eventNote' } },
@@ -292,6 +304,7 @@ export const NAV_BASE: NavEntry[] = [
     children: [
       { routeId: 'agents' },
       { routeId: 'exercise-recommendations' },
+      { routeId: 'patient.contact-doctor', roles: PATIENT_ROLES },
     ],
   },
 ];

@@ -18,8 +18,6 @@ import {
   Alert,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
-import AddIcon from '@mui/icons-material/Add';
-import EditIcon from '@mui/icons-material/Edit';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -35,9 +33,11 @@ import {
 import { useApi } from '../../hooks/useApi';
 import { RootState } from '../../store';
 import { Patient } from '../../types/patient.types';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 const PatientManagement: React.FC = () => {
   const navigate = useNavigate();
+  const { text } = useInterface();
   const role = useSelector((state: RootState) => state.auth.user?.role);
   const basePath = role === 'health_manager' ? '/app/health-manager' : '/app/doctor';
   const [searchTerm, setSearchTerm] = useState('');
@@ -105,7 +105,7 @@ const PatientManagement: React.FC = () => {
       if (patientBatchComplete(batch.length)) setAllLoaded(true);
     } catch (err) {
       // 患者域错误（含 503 INVALID_PATIENT_PAGINATION）走统一文案映射
-      setMoreError(patientDomainErrorCopy(err) ?? '加载更多患者失败，请重试。');
+      setMoreError(patientDomainErrorCopy(err) ?? text('加载更多患者失败，请重试。', 'Could not load more patients. Please retry.'));
     } finally {
       setLoadingMore(false);
     }
@@ -133,12 +133,12 @@ const PatientManagement: React.FC = () => {
   return (
     <Box p={3}>
       <Typography variant="h4" gutterBottom>
-        患者管理
+        {text('患者管理', 'Patient management')}
       </Typography>
       
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
         <TextField
-          placeholder="搜索患者"
+          placeholder={text('搜索患者', 'Search patients')}
           variant="outlined"
           size="small"
           value={searchTerm}
@@ -152,15 +152,11 @@ const PatientManagement: React.FC = () => {
           }}
           sx={{ width: '300px' }}
         />
-        <Button
-          variant="contained"
-          color="primary"
-          startIcon={<AddIcon />}
-          onClick={() => navigate(`${basePath}/patients/add`)}
-        >
-          添加患者
-        </Button>
       </Box>
+
+      <Alert severity="info" sx={{ mb: 2 }}>
+        {text('患者由管理员关联后显示在此列表中。', 'Patients appear here after an administrator links them to your account.')}
+      </Alert>
 
       {error && (
         <Alert 
@@ -168,7 +164,7 @@ const PatientManagement: React.FC = () => {
           sx={{ mb: 3 }}
           action={
             <Button color="inherit" size="small" onClick={handleRetry}>
-              重试
+              {text('重试', 'Retry')}
             </Button>
           }
         >
@@ -180,12 +176,12 @@ const PatientManagement: React.FC = () => {
         <Table>
           <TableHead>
             <TableRow>
-              <TableCell>患者姓名</TableCell>
-              <TableCell>年龄</TableCell>
-              <TableCell>性别</TableCell>
-              <TableCell>诊断</TableCell>
-              <TableCell>状态</TableCell>
-              <TableCell align="right">操作</TableCell>
+              <TableCell>{text('患者姓名', 'Name')}</TableCell>
+              <TableCell>{text('年龄', 'Age')}</TableCell>
+              <TableCell>{text('性别', 'Gender')}</TableCell>
+              <TableCell>{text('诊断', 'Diagnosis')}</TableCell>
+              <TableCell>{text('状态', 'Status')}</TableCell>
+              <TableCell align="right">{text('操作', 'Actions')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -194,7 +190,7 @@ const PatientManagement: React.FC = () => {
                 <TableCell colSpan={6} align="center">
                   <CircularProgress size={24} />
                   <Typography variant="body2" sx={{ ml: 1 }}>
-                    加载中...
+                    {text('加载中...', 'Loading...')}
                   </Typography>
                 </TableCell>
               </TableRow>
@@ -207,7 +203,7 @@ const PatientManagement: React.FC = () => {
                   <TableCell>{patient.diagnosis}</TableCell>
                   <TableCell>
                     <Chip
-                      label={patient.status || '未知'}
+                      label={patient.status || text('未知', 'Unknown')}
                       color={getStatusChipColor(patient.status || '')}
                       size="small"
                     />
@@ -215,15 +211,10 @@ const PatientManagement: React.FC = () => {
                   <TableCell align="right">
                     <IconButton
                       color="primary"
-                      onClick={() => navigate(`${basePath}/patients/${patient.id}`)}
+                      aria-label={text('查看健康档案', 'View health record')}
+                      onClick={() => navigate(`${basePath}/health-records/${patient.id}`)}
                     >
                       <VisibilityIcon />
-                    </IconButton>
-                    <IconButton
-                      color="secondary"
-                      onClick={() => navigate(`${basePath}/patients/${patient.id}/edit`)}
-                    >
-                      <EditIcon />
                     </IconButton>
                   </TableCell>
                 </TableRow>
@@ -231,7 +222,7 @@ const PatientManagement: React.FC = () => {
             ) : (
               <TableRow>
                 <TableCell colSpan={6} align="center">
-                  {error ? '加载数据失败，请点击重试按钮' : '没有找到匹配的患者'}
+                  {error ? text('加载数据失败，请点击重试按钮', 'Unable to load patients. Select Retry to try again.') : text('没有找到匹配的患者', 'No matching patients found')}
                 </TableCell>
               </TableRow>
             )}
@@ -245,7 +236,7 @@ const PatientManagement: React.FC = () => {
           sx={{ mt: 2 }}
           action={
             <Button color="inherit" size="small" onClick={handleLoadMore}>
-              重试
+              {text('重试', 'Retry')}
             </Button>
           }
         >
@@ -255,24 +246,24 @@ const PatientManagement: React.FC = () => {
       {showLoadMore && (
         <Box display="flex" flexDirection="column" alignItems="center" mt={2}>
           <Typography variant="body2" color="text.secondary" gutterBottom>
-            已加载 {totalLoaded} 名患者，可能还有更多
+            {text(`已加载 ${totalLoaded} 名患者，可能还有更多`, `${totalLoaded} patients loaded; more may be available`)}
           </Typography>
           <Button
             variant="outlined"
             onClick={handleLoadMore}
             disabled={loadingMore}
           >
-            {loadingMore ? '加载中...' : '加载更多患者'}
+            {loadingMore ? text('加载中...', 'Loading...') : text('加载更多患者', 'Load more patients')}
           </Button>
         </Box>
       )}
       {!showLoadMore && allLoaded && totalLoaded >= PATIENT_LIST_ONE_SHOT_CAP && (
         <Typography variant="body2" color="text.secondary" align="center" mt={2}>
-          已加载全部患者
+          {text('已加载全部患者', 'All patients loaded')}
         </Typography>
       )}
     </Box>
   );
 };
 
-export default PatientManagement; 
+export default PatientManagement;

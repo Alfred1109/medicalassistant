@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -67,14 +68,15 @@ const interventionLabel = (type?: string) => {
 };
 
 function SnapshotDiffTable({ diffs }: { diffs: SnapshotFieldDiff[] }) {
+  const { label: uiLabel } = useInterface();
   return (
     <TableContainer component={Paper} variant="outlined">
       <Table size="small">
         <TableHead>
           <TableRow>
-            <TableCell>字段</TableCell>
-            <TableCell>基准版本</TableCell>
-            <TableCell>选中版本</TableCell>
+            <TableCell>{uiLabel("字段")}</TableCell>
+            <TableCell>{uiLabel("基准版本")}</TableCell>
+            <TableCell>{uiLabel("选中版本")}</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -98,6 +100,7 @@ function ItemDiffSection({ planId, baseVersion, targetVersion }: {
   baseVersion: PlanVersionSummary | null;
   targetVersion: PlanVersionSummary;
 }) {
+  const { label: uiLabel } = useInterface();
   const [diff, setDiff] = useState<PrescriptionItemDiff | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -122,8 +125,8 @@ function ItemDiffSection({ planId, baseVersion, targetVersion }: {
   const changedCount = diff ? diff.added.length + diff.removed.length + diff.changed.length : 0;
   return (
     <Stack spacing={1}>
-      <Typography variant="subtitle2">处方项差异（item_id 跨版本稳定）</Typography>
-      {loading && <CircularProgress size={22} aria-label="正在对比处方项" />}
+      <Typography variant="subtitle2">{uiLabel("处方项差异（item_id 跨版本稳定）")}</Typography>
+      {loading && <CircularProgress size={22} aria-label={uiLabel("正在对比处方项")} />}
       {error && <Alert severity="error">{error}</Alert>}
       {diff && !loading && !error && (
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
@@ -131,12 +134,12 @@ function ItemDiffSection({ planId, baseVersion, targetVersion }: {
           <Chip size="small" color="error" label={`移除 ${diff.removed.length}`} />
           <Chip size="small" color="warning" label={`变更 ${diff.changed.length}`} />
           <Chip size="small" label={`未变 ${diff.unchangedCount}`} />
-          {changedCount === 0 && <Typography variant="body2" color="text.secondary">两个版本的处方项完全一致。</Typography>}
+          {changedCount === 0 && <Typography variant="body2" color="text.secondary">{uiLabel("两个版本的处方项完全一致。")}</Typography>}
         </Stack>
       )}
       {diff && diff.added.length > 0 && (
         <Paper variant="outlined" sx={{ p: 1.5 }}>
-          <Typography variant="body2" sx={{ mb: 1 }}>选中版本新增：</Typography>
+          <Typography variant="body2" sx={{ mb: 1 }}>{uiLabel("选中版本新增：")}</Typography>
           {diff.added.map((entry) => (
             <Typography key={entry.item_id} variant="body2" color="text.primary">
               · {itemName(entry.target)}（{interventionLabel(entry.target?.intervention_type)} · item_id {entry.item_id}）
@@ -146,7 +149,7 @@ function ItemDiffSection({ planId, baseVersion, targetVersion }: {
       )}
       {diff && diff.removed.length > 0 && (
         <Paper variant="outlined" sx={{ p: 1.5 }}>
-          <Typography variant="body2" sx={{ mb: 1 }}>选中版本移除（基准版本仍存在）：</Typography>
+          <Typography variant="body2" sx={{ mb: 1 }}>{uiLabel("选中版本移除（基准版本仍存在）：")}</Typography>
           {diff.removed.map((entry) => (
             <Typography key={entry.item_id} variant="body2" color="text.secondary">
               · {itemName(entry.base)}（{interventionLabel(entry.base?.intervention_type)} · item_id {entry.item_id}）
@@ -156,7 +159,7 @@ function ItemDiffSection({ planId, baseVersion, targetVersion }: {
       )}
       {diff && diff.changed.length > 0 && (
         <Paper variant="outlined" sx={{ p: 1.5 }}>
-          <Typography variant="body2" sx={{ mb: 1 }}>内容有变更：</Typography>
+          <Typography variant="body2" sx={{ mb: 1 }}>{uiLabel("内容有变更：")}</Typography>
           {diff.changed.map((entry) => (
             <Typography key={entry.item_id} variant="body2">
               · {itemName(entry.target)}（item_id {entry.item_id}）：
@@ -175,6 +178,7 @@ const PlanVersionHistoryDialog: React.FC<{ planId: string; open: boolean; onClos
   open,
   onClose,
 }) => {
+  const { label: uiLabel } = useInterface();
   const [versions, setVersions] = useState<PlanVersionDetail[]>([]);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState('');
@@ -231,28 +235,28 @@ const PlanVersionHistoryDialog: React.FC<{ planId: string; open: boolean; onClos
 
   return (
     <Dialog open={open} fullWidth maxWidth="md" onClose={onClose}>
-      <DialogTitle>方案版本历史</DialogTitle>
+      <DialogTitle>{uiLabel("方案版本历史")}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
-          {listLoading && <CircularProgress size={24} aria-label="正在加载版本列表" />}
+          {listLoading && <CircularProgress size={24} aria-label={uiLabel("正在加载版本列表")} />}
           {listError && (
-            <Alert severity="error" action={<Button onClick={() => setReloadKey(key => key + 1)}>重试</Button>}>
+            <Alert severity="error" action={<Button onClick={() => setReloadKey(key => key + 1)}>{uiLabel("重试")}</Button>}>
               {listError}
             </Alert>
           )}
           {!listLoading && !listError && versions.length === 0 && (
-            <Alert severity="info">该方案还没有版本快照。在工作台保存或发布方案时会形成版本记录。</Alert>
+            <Alert severity="info">{uiLabel("该方案还没有版本快照。在工作台保存或发布方案时会形成版本记录。")}</Alert>
           )}
           {versions.length > 0 && (
             <TableContainer component={Paper} variant="outlined">
               <Table size="small">
                 <TableHead>
                   <TableRow>
-                    <TableCell>版本号</TableCell>
-                    <TableCell>创建时间</TableCell>
-                    <TableCell>变更摘要</TableCell>
-                    <TableCell>状态</TableCell>
-                    <TableCell>查看</TableCell>
+                    <TableCell>{uiLabel("版本号")}</TableCell>
+                    <TableCell>{uiLabel("创建时间")}</TableCell>
+                    <TableCell>{uiLabel("变更摘要")}</TableCell>
+                    <TableCell>{uiLabel("状态")}</TableCell>
+                    <TableCell>{uiLabel("查看")}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -265,7 +269,7 @@ const PlanVersionHistoryDialog: React.FC<{ planId: string; open: boolean; onClos
                       </TableCell>
                       <TableCell>{row.status || '—'}</TableCell>
                       <TableCell>
-                        <Button size="small" onClick={() => setSelectedId(row._id)}>查看详情</Button>
+                        <Button size="small" onClick={() => setSelectedId(row._id)}>{uiLabel("查看详情")}</Button>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -274,7 +278,7 @@ const PlanVersionHistoryDialog: React.FC<{ planId: string; open: boolean; onClos
             </TableContainer>
           )}
 
-          {detailLoading && <CircularProgress size={24} aria-label="正在加载版本详情" />}
+          {detailLoading && <CircularProgress size={24} aria-label={uiLabel("正在加载版本详情")} />}
           {detailError && <Alert severity="error">{detailError}</Alert>}
 
           {selected && !detailLoading && !detailError && (
@@ -282,19 +286,19 @@ const PlanVersionHistoryDialog: React.FC<{ planId: string; open: boolean; onClos
               <Divider />
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
                 <TextField
-                  select size="small" label="对比基准版本" sx={{ minWidth: 240 }}
+                  select size="small" label={uiLabel("对比基准版本")} sx={{ minWidth: 240 }}
                   value={baseId}
                   onChange={(event) => setBaseId(event.target.value)}
-                  helperText="与选中版本做快照和处方项差异对比"
+                  helperText={uiLabel("与选中版本做快照和处方项差异对比")}
                 >
-                  <MenuItem value="" disabled>请选择基准版本</MenuItem>
+                  <MenuItem value="" disabled>{uiLabel("请选择基准版本")}</MenuItem>
                   {versions.filter((row) => row._id !== selectedId).map((row) => (
-                    <MenuItem key={row._id} value={row._id}>第 {row.version_no} 版（{dateText(row.created_at)}）</MenuItem>
+                    <MenuItem key={row._id} value={row._id}>第 {row.version_no} {uiLabel("版（")}{dateText(row.created_at)}）</MenuItem>
                   ))}
                 </TextField>
                 {versions.length < 2 && (
                   <Typography variant="body2" color="text.secondary" alignSelf="center">
-                    仅有一个版本时无法对比，选择版本可查看快照内容。
+                    {uiLabel("仅有一个版本时无法对比，选择版本可查看快照内容。")}
                   </Typography>
                 )}
               </Stack>
@@ -302,7 +306,7 @@ const PlanVersionHistoryDialog: React.FC<{ planId: string; open: boolean; onClos
               {base && (
                 <Stack spacing={1}>
                   <Typography variant="subtitle2">
-                    内容快照对比：基准「第 {base.version_no} 版」→ 选中「第 {selected.version_no} 版」
+                    {uiLabel("内容快照对比：基准「第")}{' '}{base.version_no} {uiLabel("版」→ 选中「第")}{' '}{selected.version_no} {uiLabel("版」")}
                   </Typography>
                   <SnapshotDiffTable diffs={snapshotDiffs} />
                 </Stack>
@@ -314,7 +318,7 @@ const PlanVersionHistoryDialog: React.FC<{ planId: string; open: boolean; onClos
 
               {detail?.snapshot && !base && (
                 <Paper variant="outlined" sx={{ p: 1.5 }}>
-                  <Typography variant="subtitle2" sx={{ mb: 1 }}>选中版本快照内容</Typography>
+                  <Typography variant="subtitle2" sx={{ mb: 1 }}>{uiLabel("选中版本快照内容")}</Typography>
                   {diffSnapshotFields(null, detail.snapshot as Record<string, unknown>, SNAPSHOT_FIELDS).map((row) => (
                     <Typography key={row.field} variant="body2">
                       {FIELD_LABELS[row.field] || row.field}：{row.targetValue}
@@ -324,7 +328,7 @@ const PlanVersionHistoryDialog: React.FC<{ planId: string; open: boolean; onClos
               )}
 
               <Typography variant="caption" color="text.secondary">
-                版本由系统在保存/发布时对方案内容做白名单快照；本页为只读历史，修改请在方案工作台进行。
+                {uiLabel("版本由系统在保存/发布时对方案内容做白名单快照；本页为只读历史，修改请在方案工作台进行。")}
               </Typography>
             </Stack>
           )}
@@ -335,9 +339,8 @@ const PlanVersionHistoryDialog: React.FC<{ planId: string; open: boolean; onClos
           disabled={listLoading || !!listError}
           onClick={() => setReloadKey(key => key + 1)}
         >
-          刷新列表
-        </Button>
-        <Button onClick={onClose}>关闭</Button>
+          {uiLabel("刷新列表")}{' '}</Button>
+        <Button onClick={onClose}>{uiLabel("关闭")}</Button>
       </DialogActions>
     </Dialog>
   );

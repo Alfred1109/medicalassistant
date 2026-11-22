@@ -6,10 +6,11 @@ import { CircularProgress, Box } from '@mui/material';
 
 // Layout
 import Layout from './components/Layout/Layout';
-import { APP_ROUTES, AppRouteNode } from './config/appRoutes';
+import { APP_ROUTES, AppRouteNode, getRoleHomePath } from './config/appRoutes';
 
 // IndexPage - 新添加的入口页面
 import IndexPage from './pages/IndexPage';
+import HomePage from './pages/HomePage';
 
 // Auth Pages
 import AuthPage from './pages/Auth/AuthPage';
@@ -52,6 +53,7 @@ import ExerciseForm from './pages/Exercise/ExerciseForm';
 
 // 新增角色页面
 import DoctorDashboard from './pages/Doctor/DoctorDashboard';
+import ClinicianHome from './pages/Clinical/ClinicianHome';
 import PatientManagement from './pages/Doctor/PatientManagement';
 import HealthRecords from './pages/Doctor/HealthRecords';
 import FollowUpManagement from './pages/Doctor/FollowUpManagement';
@@ -79,6 +81,8 @@ import PatientStatistics from './pages/Patient/Statistics';
 import PatientEducation from './pages/Patient/Education';
 import PatientHealthStatus from './pages/Patient/HealthStatus';
 import PatientMyFollowUps from './pages/Patient/MyFollowUps';
+import DoctorContact from './pages/Patient/DoctorContact';
+import PatientAssistantRecommendations from './pages/Patient/PatientAssistantRecommendations';
 
 // 知情同意文档相关页面
 import ConsentDocumentList from './pages/Patient/ConsentDocumentList';
@@ -88,7 +92,7 @@ import TodoCenter from './pages/Patient/TodoCenter';
 import ReportSchedules from './pages/Admin/ReportSchedules';
 import ConsentTemplateList from './pages/Patient/ConsentTemplateList';
 
-import AdminDashboard from './pages/Admin/AdminDashboard';
+import AdminDashboard, { AdminHome } from './pages/Admin/AdminDashboard';
 import DoctorManagement from './pages/Admin/DoctorManagement';
 import AdminPatientManagement from './pages/Admin/PatientManagement';
 import PatientLinks from './pages/Admin/PatientLinks';
@@ -195,8 +199,7 @@ export const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children 
   const isAuthenticated = Boolean(user && (mode === 'oidc' || token));
   
   if (isAuthenticated && !new URLSearchParams(window.location.search).has('error')) {
-    // Redirect to dashboard if already authenticated
-    return <Navigate to="/app/dashboard" replace />;
+    return <Navigate to={getRoleHomePath(user?.role)} replace />;
   }
   
   return <>{children}</>;
@@ -213,7 +216,7 @@ export const RoleRoute: React.FC<{ children: React.ReactNode, allowedRoles: stri
   }
   
   if (!user || !allowedRoles.includes(user.role)) {
-    return <Navigate to="/app/dashboard" replace />;
+    return <Navigate to={getRoleHomePath(user?.role)} replace />;
   }
   
   return <>{children}</>;
@@ -247,14 +250,14 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'agents.edit': <AgentForm />,
   'agents.detail': <AgentDetail />,
   agents: <Agents />,
-  'exercise-recommendations': <ExerciseRecommendations />,
+  'exercise-recommendations': <PatientAssistantRecommendations />,
   'rehab-assessment': <RehabAssessment />,
   'rehab-progress': <RehabProgress />,
   profile: <Profile />,
   settings: <SystemSettings />,
   'app.not-found': <NotFound />,
   doctor: <DoctorDashboard />,
-  'doctor.index': <Navigate to="/app/doctor/patients" replace />,
+  'doctor.index': <ClinicianHome />,
   'doctor.patients': <PatientManagement />,
   'doctor.health-records': <HealthRecords />,
   'doctor.follow-ups': <FollowUpManagement />,
@@ -271,7 +274,7 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'doctor.documents.detail': <ConsentDocumentView />,
   'doctor.form-fill.detail': <FormFillEmbedPage />,
   'health-manager': <HealthManagerDashboard />,
-  'health-manager.index': <Navigate to="/app/health-manager/patients" replace />,
+  'health-manager.index': <ClinicianHome />,
   'health-manager.patients': <PatientManagement />,
   'health-manager.health-records': <HealthRecords />,
   'health-manager.health-data-timeline': <HealthDataTimelinePage />,
@@ -299,6 +302,7 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'patient.daily-records': <DailyRecords />,
   'patient.devices': <DeviceBinding />,
   'patient.communications': <PatientCommunication />,
+  'patient.contact-doctor': <DoctorContact />,
   'patient.statistics': <PatientStatistics />,
   'patient.education': <PatientEducation />,
   'patient.follow-ups': <PatientMyFollowUps />,
@@ -308,7 +312,7 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'patient.documents.sign': <ConsentDocumentView />,
   'patient.documents.detail': <ConsentDocumentView />,
   admin: <AdminDashboard />,
-  'admin.index': <Navigate to="/app/admin/doctors" replace />,
+  'admin.index': <AdminHome />,
   'admin.doctors': <DoctorManagement />,
   'admin.patients': <AdminPatientManagement />,
   'admin.patient-links': <PatientLinks />,
@@ -351,8 +355,7 @@ function renderConfiguredRoutes(nodes: AppRouteNode[]): React.ReactNode {
 // 创建应用路由组件
 const AppRoutes: React.FC = () => (
   <Routes>
-    {/* 主入口页面 - 重定向到登录页面 */}
-    <Route path="/" element={<Navigate to="/auth/login" replace />} />
+    <Route path="/" element={<HomePage />} />
 
     {/* 兼容线上历史链接，目标仍受 /app 身份和角色检查。 */}
     <Route path="/rehab-plans/*" element={<LegacyRedirect to="/app/rehab-plans" />} />

@@ -5,13 +5,11 @@ import { Provider } from 'react-redux';
 import { Alert, Box, CssBaseline } from '@mui/material';
 import App from './App';
 import { API_PREFIX } from './config/constants';
-import { ThemeProvider } from '@mui/material/styles';
+import { useInterface } from './interface/InterfaceProvider';
+import InterfaceRoot from './interface/InterfaceRoot';
 import store from './store';
 import { PersistGate } from 'redux-persist/integration/react';
 import { persistor } from './store';
-
-// 导入自定义主题
-import theme from './theme';
 
 // 导入路由配置和工具函数
 import {
@@ -23,6 +21,13 @@ import {
 import './index.css';
 // 导入highlight.js样式用于代码高亮
 import 'highlight.js/styles/github.css';
+
+function AppLoadError() {
+  const { text } = useInterface();
+  return <Box sx={{ p: 3 }}>
+    <Alert severity="error">{text('页面加载失败，请刷新页面后重试。', 'This page could not load. Refresh and try again.')}</Alert>
+  </Box>;
+}
 
 console.log('🚀 开始启动医疗助手应用...');
 console.log('🔧 调试: 检查是否到达了主文件入口');
@@ -43,18 +48,14 @@ const startApp = () => {
   const ApplicationRoot = () => (
     <Provider store={store}>
       <PersistGate loading={<LoadingFallback />} persistor={persistor}>
-        <ThemeProvider theme={theme}>
+        <InterfaceRoot>
           <CssBaseline />
           <BrowserRouter basename={API_PREFIX || undefined}>
-            <ErrorBoundary fallback={
-              <Box sx={{ p: 3 }}>
-                <Alert severity="error">页面加载失败，请刷新页面后重试。</Alert>
-              </Box>
-            }>
+            <ErrorBoundary fallback={<AppLoadError />}>
               <App />
             </ErrorBoundary>
           </BrowserRouter>
-        </ThemeProvider>
+        </InterfaceRoot>
       </PersistGate>
     </Provider>
   );

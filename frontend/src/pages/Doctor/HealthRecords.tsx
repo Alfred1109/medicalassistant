@@ -35,6 +35,7 @@ import { RootState } from '../../store';
 import { PatientHealthRecord } from '../../types/patient.types';
 import { healthDataPayload, healthDataQualityFlags, healthDataType, healthDataValueText } from '../../utils/healthDataFacts';
 import { formatAppDate } from '../../utils/dateTime';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -76,6 +77,7 @@ const emptyHealthRecord: PatientHealthRecord = {
 };
 
 const HealthRecords: React.FC = () => {
+  const { text } = useInterface();
   const { patientId } = useParams<{ patientId: string }>();
   const navigate = useNavigate();
   const [tabValue, setTabValue] = useState(0);
@@ -95,14 +97,14 @@ const HealthRecords: React.FC = () => {
   if (!patientId) {
     return (
       <Box p={3}>
-        <Typography color="error">错误：未提供患者ID</Typography>
+        <Typography color="error">{text('错误：未提供患者ID', 'Error: no patient ID was provided')}</Typography>
         <Button 
           variant="contained" 
           startIcon={<ArrowBackIcon />}
           onClick={() => navigate(patientsPath)}
           sx={{ mt: 2 }}
         >
-          返回患者列表
+          {text('返回患者列表', 'Back to patients')}
         </Button>
       </Box>
     );
@@ -126,7 +128,7 @@ const HealthRecords: React.FC = () => {
         <IconButton onClick={() => navigate(patientsPath)} sx={{ mr: 1 }}>
           <ArrowBackIcon />
         </IconButton>
-        <Typography variant="h4">患者健康档案</Typography>
+        <Typography variant="h4">{text('患者健康档案', 'Patient Health Record')}</Typography>
         
         {error && (
           <Button 
@@ -136,7 +138,7 @@ const HealthRecords: React.FC = () => {
             sx={{ ml: 2 }}
             onClick={handleRetry}
           >
-            重新加载
+            {text('重新加载', 'Reload')}
           </Button>
         )}
       </Box>
@@ -224,11 +226,11 @@ const HealthRecords: React.FC = () => {
 
           <Grid item xs={12} md={8}>
             <Paper sx={{ width: '100%' }}>
-              <Tabs value={tabValue} onChange={handleTabChange} aria-label="health record tabs">
-                <Tab label="病史记录" />
-                <Tab label="康复记录" />
-                <Tab label="用药记录" />
-                <Tab label="生命体征" />
+              <Tabs value={tabValue} onChange={handleTabChange} aria-label={text('健康档案标签', 'Health record sections')}>
+                <Tab label={text('病史记录', 'Medical history')} />
+                <Tab label={text('康复记录', 'Rehabilitation history')} />
+                <Tab label={text('用药记录', 'Medications')} />
+                <Tab label={text('生命体征', 'Vital signs')} />
               </Tabs>
 
               <TabPanel value={tabValue} index={0}>

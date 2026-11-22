@@ -37,6 +37,7 @@ import { useSelector } from 'react-redux';
 import { apiService, assignedPatientsApi } from '../../services/api';
 import AnalyticsChart from '../../components/Analytics/AnalyticsChart';
 import { RootState } from '../../store';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 // 选项卡面板属性接口
 interface TabPanelProps {
@@ -155,6 +156,7 @@ const patientLabel = (p: PatientOption): string => {
 };
 
 const DataMonitoring: React.FC = () => {
+  const { text } = useInterface();
   const actor = useSelector((state: RootState) => state.auth.user);
   const role = actor?.role;
   const recordsBase = role === 'health_manager' ? '/app/health-manager' : '/app/doctor';
@@ -351,13 +353,13 @@ const DataMonitoring: React.FC = () => {
   return (
     <Box>
       <Typography variant="h5" component="h1" gutterBottom>
-        患者数据监测
+        {text('患者数据监测', 'Patient Data Monitoring')}
       </Typography>
 
       <Paper sx={{ p: 3, mb: 3 }}>
         <Grid container spacing={2} alignItems="center">
           <Grid item xs={12} sm={6} md={4}>
-            <PatientSelect fullWidth label="选择患者" value={selectedPatient} onChange={setSelectedPatient}
+            <PatientSelect fullWidth label={text('选择患者', 'Select a patient')} value={selectedPatient} onChange={setSelectedPatient}
               patients={patients.map(patient => ({ ...patient, name: patientLabel(patient) }))} loading={patientsLoading} />
           </Grid>
           <Grid item xs={12} sm={6} md={8} textAlign="right">
@@ -369,7 +371,7 @@ const DataMonitoring: React.FC = () => {
               disabled={patientsLoading}
               sx={{ mr: 1 }}
             >
-              刷新患者
+              {text('刷新患者', 'Refresh patients')}
             </Button>
             <Button
               variant="contained"
@@ -379,7 +381,7 @@ const DataMonitoring: React.FC = () => {
               disabled={!selectedPatient || loading}
               sx={{ mr: 1 }}
             >
-              刷新数据
+              {text('刷新数据', 'Refresh data')}
             </Button>
             {selectedPatient && (
               <Button
@@ -388,7 +390,7 @@ const DataMonitoring: React.FC = () => {
                 variant="outlined"
                 startIcon={<TimelineIcon />}
               >
-                查看时间线
+                {text('查看时间线', 'View timeline')}
               </Button>
             )}
           </Grid>
@@ -401,7 +403,7 @@ const DataMonitoring: React.FC = () => {
       </Paper>
 
       {!selectedPatient ? (
-        <Alert severity="info" sx={{ mt: 2 }}>请选择一位患者以查看其健康数据监测信息</Alert>
+        <Alert severity="info" sx={{ mt: 2 }}>{text('请选择一位患者以查看其健康数据监测信息', 'Select a patient to view health data.')}</Alert>
       ) : loading ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
           <CircularProgress />
@@ -414,14 +416,14 @@ const DataMonitoring: React.FC = () => {
             <Tabs
               value={tabValue}
               onChange={handleTabChange}
-              aria-label="health data tabs"
+              aria-label={text('健康数据标签', 'Health data tabs')}
               variant="scrollable"
               scrollButtons="auto"
             >
-              <Tab icon={<FavoriteIcon />} iconPosition="start" label="生命体征" />
-              <Tab icon={<OpacityIcon />} iconPosition="start" label="血压/血糖" />
-              <Tab icon={<LocalHospitalIcon />} iconPosition="start" label="用药情况" />
-              <Tab icon={<MonitorWeightIcon />} iconPosition="start" label="康复进度" />
+              <Tab icon={<FavoriteIcon />} iconPosition="start" label={text('生命体征', 'Vital signs')} />
+              <Tab icon={<OpacityIcon />} iconPosition="start" label={text('血压/血糖', 'Blood pressure / glucose')} />
+              <Tab icon={<LocalHospitalIcon />} iconPosition="start" label={text('用药情况', 'Medications')} />
+              <Tab icon={<MonitorWeightIcon />} iconPosition="start" label={text('康复进度', 'Rehabilitation progress')} />
             </Tabs>
           </Box>
 

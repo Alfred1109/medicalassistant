@@ -8,6 +8,7 @@ import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
 import dashboardService from '../../services/dashboardService';
 import { formatAppDate } from '../../utils/dateTime';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 const sourceMessage: Record<string, string> = {
   questionnaires_unavailable: '问卷任务暂时无法读取。',
@@ -16,6 +17,7 @@ const sourceMessage: Record<string, string> = {
 };
 
 function PatientTodos() {
+  const { text } = useInterface();
   const load = React.useCallback(async (signal: AbortSignal) => {
     const data = await dashboardService.getTodoCenter(signal);
     if (!Array.isArray(data?.items) || !Array.isArray(data?.source_errors)) {
@@ -28,17 +30,20 @@ function PatientTodos() {
   return <Paper sx={{ p: { xs: 2, md: 3 }, maxWidth: 900, mx: 'auto' }}>
     <Stack spacing={2}>
       <Box>
-        <Typography variant="h5" component="h1">待办中心</Typography>
+        <Typography variant="h5" component="h1">{text('待办中心', 'To-do center')}</Typography>
         <Typography color="text.secondary" variant="body2" sx={{ mt: 0.5 }}>
-          这里汇总当前需要你处理的问卷和知情同意文档。状态以各业务记录为准。
+          {text('这里汇总当前需要你处理的问卷和知情同意文档。状态以各业务记录为准。', 'Questionnaires and consent documents that need your attention appear here. Statuses come from their source records.')}
         </Typography>
       </Box>
-      {loading && <Box role="status"><CircularProgress size={24} aria-label="正在加载待办事项" /></Box>}
-      {!!error && <Alert severity="error" action={<Button onClick={reload}>重试</Button>}>待办事项加载失败，请稍后重试。</Alert>}
+      {loading && <Box role="status"><CircularProgress size={24} aria-label={text('正在加载待办事项', 'Loading to-do items')} /></Box>}
+      {!!error && <Alert severity="error" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>{text('待办事项加载失败，请稍后重试。', 'Could not load to-do items. Please try again.')}</Alert>}
       {data?.source_errors.length ? <Alert severity="warning">
-        {data.source_errors.map(code => sourceMessage[code] || '部分待办来源暂时不可用。').join(' ')} 当前列表可能不完整。
+        {data.source_errors.map(code => text(
+          sourceMessage[code] || '部分待办来源暂时不可用。',
+          ({ questionnaires_unavailable: 'Questionnaire tasks are temporarily unavailable.', questionnaires_incomplete: 'There are too many questionnaire tasks to load them all right now.', consents_unavailable: 'Consent documents are temporarily unavailable.' } as Record<string, string>)[code] || 'Some to-do sources are temporarily unavailable.'
+        )).join(' ')} {text('当前列表可能不完整。', 'This list may be incomplete.')}
       </Alert> : null}
-      {data?.items.length === 0 && data.source_errors.length === 0 && <Alert severity="info">目前没有待处理事项。</Alert>}
+      {data?.items.length === 0 && data.source_errors.length === 0 && <Alert severity="info">{text('目前没有待处理事项。', 'There are no pending items right now.')}</Alert>}
       {data?.items.map(item => {
         const Icon = item.type === 'questionnaire' ? AssignmentTurnedInOutlinedIcon : FactCheckOutlinedIcon;
         return <Box key={item.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}>
@@ -48,10 +53,10 @@ function PatientTodos() {
               <Typography fontWeight={600}>{item.title}</Typography>
               <Typography variant="body2" color="text.secondary">{item.description}</Typography>
               {item.created_at && <Typography variant="caption" color="text.secondary">
-                创建时间：{formatAppDate(item.created_at, 'minute', { invalid: '时间无效' })}
+                {text('创建时间：', 'Created: ')}{formatAppDate(item.created_at, 'minute', { invalid: text('时间无效', 'Invalid time') })}
               </Typography>}
             </Box>
-            <Button component={Link} to={item.href} size="small" aria-label={`处理：${item.title}`}>去处理</Button>
+            <Button component={Link} to={item.href} size="small" aria-label={`${text('处理：', 'Handle: ')}${item.title}`}>{text('去处理', 'Open')}</Button>
           </Stack>
         </Box>;
       })}

@@ -3,7 +3,11 @@ import { API_BASE_URL } from '../config/api';
 import { API_PREFIX } from '../config/constants';
 
 export type AuthMode = 'legacy' | 'oidc';
-export interface AuthConfig { mode: AuthMode; login_url: string | null; }
+export interface AuthConfig {
+  mode: AuthMode;
+  login_url: string | null;
+  registration_url: string | null;
+}
 export const CSRF_COOKIE = '__Host-rehab_csrf';
 export const CSRF_HEADER = 'X-CSRF-Token';
 let configuration: Promise<AuthConfig> | null = null;
@@ -37,10 +41,12 @@ export function getAuthConfig(): Promise<AuthConfig> {
         if (window.location.protocol !== 'https:' || login.protocol !== 'https:' || !login.pathname.endsWith('/auth/oidc/start')) {
           throw new Error('统一登录需要有效的 HTTPS 登录入口');
         }
+        const registrationUrl = typeof data.registration_url === 'string' && data.registration_url.startsWith('https://')
+          ? data.registration_url : null;
         clearLegacyCredentials();
-        return { mode: 'oidc' as const, login_url: login.href };
+        return { mode: 'oidc' as const, login_url: login.href, registration_url: registrationUrl };
       }
-      return { mode: 'legacy' as const, login_url: null };
+      return { mode: 'legacy' as const, login_url: null, registration_url: null };
     }).catch((error) => { configuration = null; throw error; });
   }
   return configuration;

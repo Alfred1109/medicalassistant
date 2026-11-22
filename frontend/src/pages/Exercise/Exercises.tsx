@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
@@ -62,6 +63,7 @@ const difficultyLevels = [
 ];
 
 const Exercises: React.FC = () => {
+  const { label: uiLabel } = useInterface();
   const dispatch = useDispatch<AppDispatch>();
   const exercises = useSelector(selectExercises);
   const { loading, error } = useReduxSelector((state: RootState) => state.rehab);
@@ -120,7 +122,7 @@ const Exercises: React.FC = () => {
     <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
         <Typography variant="h4" component="h1" gutterBottom>
-          康复练习库
+          {uiLabel("康复练习库")}
         </Typography>
         {/* 只有医生和管理员可以创建新练习 */}
         {user?.role === 'doctor' || user?.role === 'admin' ? (
@@ -131,7 +133,7 @@ const Exercises: React.FC = () => {
             component={Link}
             to="/app/exercises/new"
           >
-            新建练习
+            {uiLabel("新建练习")}
           </Button>
         ) : null}
       </Box>
@@ -142,7 +144,7 @@ const Exercises: React.FC = () => {
           <Grid item xs={12} sm={4}>
             <TextField
               fullWidth
-              placeholder="搜索康复练习..."
+              placeholder={uiLabel("搜索康复练习...")}
               value={searchTerm}
               onChange={handleSearchChange}
               InputProps={{
@@ -158,12 +160,12 @@ const Exercises: React.FC = () => {
           </Grid>
           <Grid item xs={12} sm={4}>
             <FormControl fullWidth size="small">
-              <InputLabel id="body-part-filter-label">身体部位</InputLabel>
+              <InputLabel id="body-part-filter-label">{uiLabel("身体部位")}</InputLabel>
               <Select
                 labelId="body-part-filter-label"
                 id="body-part-filter"
                 value={bodyPartFilter}
-                label="身体部位"
+                label={uiLabel("身体部位")}
                 onChange={handleBodyPartChange}
               >
                 {bodyParts.map((part) => (
@@ -176,12 +178,12 @@ const Exercises: React.FC = () => {
           </Grid>
           <Grid item xs={12} sm={4}>
             <FormControl fullWidth size="small">
-              <InputLabel id="difficulty-filter-label">难度级别</InputLabel>
+              <InputLabel id="difficulty-filter-label">{uiLabel("难度级别")}</InputLabel>
               <Select
                 labelId="difficulty-filter-label"
                 id="difficulty-filter"
                 value={difficultyFilter}
-                label="难度级别"
+                label={uiLabel("难度级别")}
                 onChange={handleDifficultyChange}
               >
                 {difficultyLevels.map((level) => (
@@ -213,7 +215,7 @@ const Exercises: React.FC = () => {
       {!loading && filteredExercises.length === 0 && (
         <Paper sx={{ p: 4, textAlign: 'center' }}>
           <Typography variant="body1" gutterBottom>
-            没有找到符合条件的康复练习。
+            {uiLabel("没有找到符合条件的康复练习。")}
           </Typography>
           {searchTerm || bodyPartFilter !== 'all' || difficultyFilter !== 'all' ? (
             <Button 
@@ -225,7 +227,7 @@ const Exercises: React.FC = () => {
               }}
               sx={{ mt: 1 }}
             >
-              清除过滤条件
+              {uiLabel("清除过滤条件")}
             </Button>
           ) : (
             user?.role === 'doctor' || user?.role === 'admin' ? (
@@ -237,7 +239,7 @@ const Exercises: React.FC = () => {
                 to="/app/exercises/new"
                 sx={{ mt: 1 }}
               >
-                创建第一个练习
+                {uiLabel("创建第一个练习")}
               </Button>
             ) : null
           )}
@@ -277,8 +279,8 @@ const Exercises: React.FC = () => {
                     </Typography>
                     <Chip 
                       label={
-                        exercise.difficulty === 'easy' ? '简单' :
-                        exercise.difficulty === 'medium' ? '中等' : '困难'
+                        exercise.difficulty === 'easy' ? uiLabel("简单") :
+                        exercise.difficulty === 'medium' ? uiLabel("中等") : uiLabel("困难")
                       }
                       color={getDifficultyColor(exercise.difficulty) as any}
                       size="small"
@@ -306,16 +308,14 @@ const Exercises: React.FC = () => {
                     component={Link} 
                     to={`/app/exercises/${exercise._id || exercise.id}`}
                   >
-                    查看详情
-                  </Button>
+                    {uiLabel("查看详情")}{' '}</Button>
                   {user?.role === 'doctor' || user?.role === 'admin' ? (
                     <Button 
                       size="small"
                       component={Link}
                       to={`/app/exercises/edit/${exercise._id || exercise.id}`}
                     >
-                      编辑
-                    </Button>
+                      {uiLabel("编辑")}{' '}</Button>
                   ) : null}
                 </CardActions>
               </Card>

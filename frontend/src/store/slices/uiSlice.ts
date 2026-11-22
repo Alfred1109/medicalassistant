@@ -17,7 +17,6 @@ export interface ModalState {
 export interface UIState {
   snackbar: SnackbarMessage;
   modal: ModalState;
-  sidebarOpen: boolean;
   darkMode: boolean;
 }
 
@@ -34,7 +33,6 @@ const initialState: UIState = {
     title: '',
     maxWidth: 'sm',
   },
-  sidebarOpen: true,
   darkMode: false,
 };
 
@@ -61,9 +59,6 @@ const uiSlice = createSlice({
     closeModal: (state) => {
       state.modal.open = false;
     },
-    toggleSidebar: (state) => {
-      state.sidebarOpen = !state.sidebarOpen;
-    },
     toggleDarkMode: (state) => {
       state.darkMode = !state.darkMode;
     },
@@ -75,7 +70,6 @@ export const {
   closeSnackbar,
   openModal,
   closeModal,
-  toggleSidebar,
   toggleDarkMode,
 } = uiSlice.actions;
 

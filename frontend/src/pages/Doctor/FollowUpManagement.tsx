@@ -1,6 +1,7 @@
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useState, useEffect } from 'react';
 import { useSelector } from 'react-redux';
+import { useSearchParams } from 'react-router-dom';
 import {
   Box,
   Typography,
@@ -23,7 +24,8 @@ import {
 } from '@mui/material';
 import { LocalizationProvider, DateTimePicker } from '@mui/x-date-pickers';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
-import { zhCN } from 'date-fns/locale';
+import { enUS, zhCN } from 'date-fns/locale';
+import { useInterface } from '../../interface/InterfaceProvider';
 import type { RootState } from '../../store';
 import { apiService } from '../../services/api';
 import { apiErrorMessage } from '../../services/patientErrors';
@@ -38,7 +40,7 @@ import FollowUpReEvaluateDialog from '../../components/HealthManager/FollowUpReE
 import FollowUpDetailsDialog from '../../components/HealthManager/FollowUpDetailsDialog';
 
 import type { FollowUpFilters, FollowUpRecord } from '../../types/followup';
-import { followUpTypes, getFollowUpStatusInfo, manualEntryText } from '../../constants/followup';
+import { followUpStatuses, followUpTypes, getFollowUpStatusInfo, manualEntryText } from '../../constants/followup';
 import { canReEvaluateFollowUp, canReviewFollowUp } from '../../utils/followupReview';
 import { useFollowUpWorkbench } from '../../hooks/useFollowUpWorkbench';
 
@@ -46,22 +48,32 @@ const ALL_PATIENTS = 'all';
 
 const FollowUpManagement: React.FC = () => {
   const currentUser = useSelector((state: RootState) => state.auth.user);
-  // A different account receives a fresh workspace, including all dialogs and
-  // patient choices; no prior identity's content is rendered during effects.
-  return <FollowUpWorkspace key={currentUser ? `${currentUser.id}:${currentUser.role}` : 'anonymous'} currentUser={currentUser} />;
+  const [searchParams] = useSearchParams();
+  const status = followUpStatuses.find(item => item.value === searchParams.get('status'))?.value;
+  // Reset the workspace before a different account or a dashboard filter can load records.
+  return <FollowUpWorkspace key={`${currentUser?.id}:${currentUser?.role}:${status}`} currentUser={currentUser} initialStatus={status} />;
 };
 
-const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = ({ currentUser }) => {
+const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user']; initialStatus?: string }> = ({ currentUser, initialStatus }) => {
+  const { text, preferences } = useInterface();
+  const followupLabel = (zh: string) => text(zh, ({
+    '电话随访': 'Phone follow-up', '线上随访': 'Online follow-up', '门诊随访': 'Clinic visit', '家庭访视': 'Home visit',
+    '远程监测': 'Remote monitoring', '小组随访': 'Group follow-up', '其他': 'Other', '待安排': 'Needs scheduling',
+    '已计划': 'Scheduled', '待填写': 'Awaiting completion', '待医护审阅': 'Awaiting clinical review', '已完成': 'Completed',
+    '已取消': 'Cancelled', '已错过': 'Missed', '已逾期': 'Overdue', '已失访': 'Lost to follow-up', '已重新安排': 'Rescheduled',
+    '已逾期（系统自动）': 'Overdue (automatic)', '已逾期（手工标记）': 'Overdue (manual)',
+    '已失访（系统自动认定）': 'Lost to follow-up (automatic)', '已失访（人工认定）': 'Lost to follow-up (manual)',
+  } as Record<string, string>)[zh] ?? zh);
 
   // 患者列表状态
   const { patients, loading: patientsLoading, error: patientFailure } = usePatientOptions(currentUser?.role, currentUser?.id);
-  const patientsError = patientFailure ? apiErrorMessage(patientFailure, '加载患者列表失败') : null;
+  const patientsError = patientFailure ? apiErrorMessage(patientFailure, text('加载患者列表失败', 'Could not load patients.')) : null;
   const [selectedPatientId, setSelectedPatientId] = useState<string>(ALL_PATIENTS);
 
   // 随访列表状态
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
-  const [filters, setFilters] = useState<FollowUpFilters>({});
+  const [filters, setFilters] = useState<FollowUpFilters>(() => initialStatus ? { status: initialStatus } : {});
   const today = formatAppDate(new Date(), 'yyyy-MM-dd');
   const hasFilters = Object.values(filters).some(value => Boolean(value));
   const identity = currentUser ? `${currentUser.id}:${currentUser.role}` : '';
@@ -150,11 +162,11 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
 
   const handleCreateSubmit = async () => {
     if (!createForm.patient_id) {
-      setCreateError('请选择患者');
+      setCreateError(text('请选择患者', 'Select a patient.'));
       return;
     }
     if (!createForm.description.trim()) {
-      setCreateError('请填写随访说明');
+      setCreateError(text('请填写随访说明', 'Enter a follow-up description.'));
       return;
     }
     try {
@@ -168,10 +180,10 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         created_by: currentUser?.id
       });
       setCreateOpen(false);
-      showSnackbar('随访创建成功', 'success');
+      showSnackbar(text('随访创建成功', 'Follow-up created.'), 'success');
       await loadFollowUps();
     } catch (err) {
-      showSnackbar(apiErrorMessage(err, '创建随访失败'), 'error');
+      showSnackbar(apiErrorMessage(err, text('创建随访失败', 'Could not create follow-up.')), 'error');
     } finally {
       setSubmitting(false);
     }
@@ -199,10 +211,10 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         description: editForm.description.trim()
       });
       setEditTarget(null);
-      showSnackbar('随访更新成功', 'success');
+      showSnackbar(text('随访更新成功', 'Follow-up updated.'), 'success');
       await loadFollowUps();
     } catch (err) {
-      showSnackbar(apiErrorMessage(err, '更新随访失败'), 'error');
+      showSnackbar(apiErrorMessage(err, text('更新随访失败', 'Could not update follow-up.')), 'error');
     } finally {
       setSubmitting(false);
     }
@@ -221,7 +233,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
   const handleCancelSubmit = async () => {
     if (!cancelTarget) return;
     if (!cancelReason.trim()) {
-      showSnackbar('请填写取消原因', 'warning');
+      showSnackbar(text('请填写取消原因', 'Enter a cancellation reason.'), 'warning');
       return;
     }
     try {
@@ -230,10 +242,10 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         cancel_reason: cancelReason.trim()
       });
       setCancelTarget(null);
-      showSnackbar('随访已取消', 'success');
+      showSnackbar(text('随访已取消', 'Follow-up cancelled.'), 'success');
       await loadFollowUps();
     } catch (err) {
-      showSnackbar(apiErrorMessage(err, '操作失败'), 'error');
+      showSnackbar(apiErrorMessage(err, text('操作失败', 'Action failed.')), 'error');
     } finally {
       setSubmitting(false);
     }
@@ -249,7 +261,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
   const handleRescheduleSubmit = async () => {
     if (!rescheduleTarget) return;
     if (!rescheduleForm.reason.trim()) {
-      showSnackbar('请填写重新安排的原因', 'warning');
+      showSnackbar(text('请填写重新安排的原因', 'Enter a reason for rescheduling.'), 'warning');
       return;
     }
     try {
@@ -259,10 +271,10 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         reason: rescheduleForm.reason.trim()
       });
       setRescheduleTarget(null);
-      showSnackbar('随访已重新安排', 'success');
+      showSnackbar(text('随访已重新安排', 'Follow-up rescheduled.'), 'success');
       await loadFollowUps();
     } catch (err) {
-      showSnackbar(apiErrorMessage(err, '操作失败'), 'error');
+      showSnackbar(apiErrorMessage(err, text('操作失败', 'Action failed.')), 'error');
     } finally {
       setSubmitting(false);
     }
@@ -270,7 +282,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
 
   const submitDisposition = async () => {
     if (!disposition || !dispositionReason.trim()) {
-      showSnackbar('请填写原因', 'warning');
+      showSnackbar(text('请填写原因', 'Enter a reason.'), 'warning');
       return;
     }
     try {
@@ -281,12 +293,12 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
       else await apiService.restoreFollowUpLost(disposition.id, payload);
       setDisposition(null);
       showSnackbar(
-        disposition.kind === 'overdue' ? '随访已标记为逾期'
-          : disposition.kind === 'lost' ? '随访已认定为失访' : '失访随访已恢复为待填写',
+        disposition.kind === 'overdue' ? text('随访已标记为逾期', 'Follow-up marked overdue.')
+          : disposition.kind === 'lost' ? text('随访已认定为失访', 'Follow-up marked as lost to follow-up.') : text('失访随访已恢复为待填写', 'Follow-up restored to awaiting completion.'),
         'success');
       await loadFollowUps();
     } catch (err) {
-      showSnackbar(apiErrorMessage(err, '操作失败'), 'error');
+      showSnackbar(apiErrorMessage(err, text('操作失败', 'Action failed.')), 'error');
     } finally {
       setSubmitting(false);
     }
@@ -310,32 +322,30 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
   };
 
   const renderPatientOption = (patient: PatientOption) =>
-    `${patient.name || '未命名患者'}${patient.diagnosis ? `（${patient.diagnosis}）` : ''}`;
+    `${patient.name || text('未命名患者', 'Unnamed patient')}${patient.diagnosis ? ` (${patient.diagnosis})` : ''}`;
 
   return (
     <Box>
       <Typography variant="h5" gutterBottom>
-        随访管理
+        {text('随访管理', 'Follow-up management')}
       </Typography>
       <Typography variant="body2" color="text.secondary" paragraph>
-        查看并管理患者的随访计划。手工录入后进入待审阅，责任医护审阅通过后完成随访。
-        系统会按后台规则自动标记逾期并在满足失访判定条件时自动认定失访（阈值口径待临床确认）；
-        医护仍可写明原因手工标记逾期、认定失访，或恢复已失访的随访。
+        {text('查看并管理患者的随访计划。手工录入后进入待审阅，责任医护审阅通过后完成随访。系统会按后台规则自动标记逾期并在满足失访判定条件时自动认定失访（阈值口径待临床确认）；医护仍可写明原因手工标记逾期、认定失访，或恢复已失访的随访。', 'View and manage patient follow-up plans. Manual entries await review and are complete after clinical approval. The system marks overdue follow-ups and identifies loss to follow-up using backend rules (thresholds require clinical confirmation). Clinicians can also record reasons to mark a follow-up overdue or lost, or restore a lost follow-up.')}
       </Typography>
       {statusCounts && Object.keys(statusCounts).length > 0 && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-          当前范围统计：
-          {['in_review', 'overdue', 'lost'].map(status => statusCounts[status] ? ` ${getFollowUpStatusInfo(status).label} ${statusCounts[status]}` : '').filter(Boolean).join(' ·') || ' 无逾期/失访/待审阅随访'}
+          {text('当前范围统计：', 'Current scope: ')}
+          {['in_review', 'overdue', 'lost'].map(status => statusCounts[status] ? ` ${followupLabel(getFollowUpStatusInfo(status).label)} ${statusCounts[status]}` : '').filter(Boolean).join(' ·') || text(' 无逾期/失访/待审阅随访', ' No overdue, lost, or awaiting-review follow-ups')}
         </Typography>
       )}
       <Divider sx={{ mb: 2 }} />
 
       {/* 患者选项只用于筛选和创建；列表由工作台接口统一授权并分页。 */}
       <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 2 }}>
-        <PatientSelect size="small" sx={{ minWidth: 280 }} label="患者范围" value={selectedPatientId}
+        <PatientSelect size="small" sx={{ minWidth: { xs: '100%', sm: 280 } }} label={text('患者范围', 'Patient scope')} value={selectedPatientId}
           onChange={handlePatientChange} loading={patientsLoading} disabled={!patients.length}
           patients={patients.map(patient => ({ ...patient, name: renderPatientOption(patient) }))}
-          emptyValue={ALL_PATIENTS} emptyLabel="全部患者" />
+          emptyValue={ALL_PATIENTS} emptyLabel={text('全部患者', 'All patients')} />
         {patientsLoading && <CircularProgress size={20} />}
       </Stack>
 
@@ -346,11 +356,12 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
       )}
 
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
-        <Button variant={!hasFilters ? 'contained' : 'outlined'} onClick={() => applyFilters({})}>全部随访</Button>
-        <Button variant={filters.status === 'in_review' ? 'contained' : 'outlined'} onClick={() => applyFilters({ status: 'in_review' })}>待医护审阅</Button>
-        <Button variant={filters.status === 'overdue' ? 'contained' : 'outlined'} onClick={() => applyFilters({ status: 'overdue' })}>已逾期</Button>
-        <Button variant={filters.status === 'lost' ? 'contained' : 'outlined'} onClick={() => applyFilters({ status: 'lost' })}>已失访</Button>
-        <Button variant={!filters.status && filters.start_date === today && filters.end_date === today ? 'contained' : 'outlined'} onClick={() => { const day = formatAppDate(new Date(), 'yyyy-MM-dd'); applyFilters({ start_date: day, end_date: day }); }}>今日安排</Button>
+        <Button variant={!hasFilters ? 'contained' : 'outlined'} onClick={() => applyFilters({})}>{text('全部随访', 'All follow-ups')}</Button>
+        <Button variant={filters.status === 'awaiting_fill' ? 'contained' : 'outlined'} onClick={() => applyFilters({ status: 'awaiting_fill' })}>{text('待填写', 'Awaiting completion')}</Button>
+        <Button variant={filters.status === 'in_review' ? 'contained' : 'outlined'} onClick={() => applyFilters({ status: 'in_review' })}>{text('待医护审阅', 'Awaiting clinical review')}</Button>
+        <Button variant={filters.status === 'overdue' ? 'contained' : 'outlined'} onClick={() => applyFilters({ status: 'overdue' })}>{text('已逾期', 'Overdue')}</Button>
+        <Button variant={filters.status === 'lost' ? 'contained' : 'outlined'} onClick={() => applyFilters({ status: 'lost' })}>{text('已失访', 'Lost to follow-up')}</Button>
+        <Button variant={!filters.status && filters.start_date === today && filters.end_date === today ? 'contained' : 'outlined'} onClick={() => { const day = formatAppDate(new Date(), 'yyyy-MM-dd'); applyFilters({ start_date: day, end_date: day }); }}>{text('今日安排', 'Today')}</Button>
       </Stack>
 
       <FollowUpList
@@ -391,39 +402,39 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         followUpId={reEvaluateId}
         actor={currentUser ? { id: currentUser.id, role: currentUser.role } : null}
         onClose={() => setReEvaluateId(null)}
-        onCreated={async record => { setReEvaluateId(null); setDetailsId(record.id); showSnackbar('复评节点已创建', 'success'); await loadFollowUps(); }}
+        onCreated={async record => { setReEvaluateId(null); setDetailsId(record.id); showSnackbar(text('复评节点已创建', 'Reassessment follow-up created.'), 'success'); await loadFollowUps(); }}
       />
 
       <FollowUpManualEntryDialog
         followUpId={manualEntryId}
         onClose={() => setManualEntryId(null)}
-        onSaved={async () => { setManualEntryId(null); showSnackbar(manualEntryText.success, 'success'); await loadFollowUps(); }}
+        onSaved={async () => { setManualEntryId(null); showSnackbar(text(manualEntryText.success, 'Manual entry submitted and awaiting review.'), 'success'); await loadFollowUps(); }}
       />
 
       <FollowUpReviewDialog
         followUpId={reviewId}
         actor={currentUser ? { id: currentUser.id, role: currentUser.role } : null}
         onClose={() => setReviewId(null)}
-        onReviewed={async () => { setReviewId(null); showSnackbar('审阅结果已保存', 'success'); await loadFollowUps(); }}
+        onReviewed={async () => { setReviewId(null); showSnackbar(text('审阅结果已保存', 'Review saved.'), 'success'); await loadFollowUps(); }}
       />
       <Dialog open={!!disposition} onClose={() => setDisposition(null)} fullWidth maxWidth="sm">
         <DialogTitle>
-          {disposition?.kind === 'lost' ? '认定失访'
-            : disposition?.kind === 'restore' ? '恢复失访随访' : '标记逾期'}
+          {disposition?.kind === 'lost' ? text('认定失访', 'Mark lost to follow-up')
+            : disposition?.kind === 'restore' ? text('恢复失访随访', 'Restore lost follow-up') : text('标记逾期', 'Mark overdue')}
         </DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             {disposition?.kind === 'lost'
-              ? '只有已经逾期的随访可以认定失访。认定后不能再复评，但可人工恢复。系统也会按后台规则自动认定（口径待临床确认）。'
+              ? text('只有已经逾期的随访可以认定失访。认定后不能再复评，但可人工恢复。系统也会按后台规则自动认定（口径待临床确认）。', 'Only overdue follow-ups can be marked as lost. They cannot be reassessed after this action, but can be restored manually. The system may also identify lost follow-ups using backend rules (criteria require clinical confirmation).')
               : disposition?.kind === 'restore'
-                ? '恢复后随访回到待填写状态，可继续补填或催办；若患者继续无响应，将按后台规则再次进入逾期/失访流转。'
-                : '用于仍待填写、且医护确认已经超过应访时间的随访。系统也会按后台规则自动标记逾期（口径待临床确认）。'}
+                ? text('恢复后随访回到待填写状态，可继续补填或催办；若患者继续无响应，将按后台规则再次进入逾期/失访流转。', 'Restored follow-ups return to awaiting completion and can be completed or reminded. If the patient remains unresponsive, backend rules may mark them overdue or lost again.')
+                : text('用于仍待填写、且医护确认已经超过应访时间的随访。系统也会按后台规则自动标记逾期（口径待临床确认）。', 'Use for follow-ups awaiting completion that clinicians confirm are past due. Backend rules may also mark follow-ups overdue (criteria require clinical confirmation).')}
           </Typography>
-          <TextField fullWidth required label="原因（入审计）" value={dispositionReason} onChange={event => setDispositionReason(event.target.value)} />
+          <TextField fullWidth required label={text('原因（入审计）', 'Reason (recorded in audit log)')} value={dispositionReason} onChange={event => setDispositionReason(event.target.value)} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDisposition(null)}>取消</Button>
-          <Button variant="contained" disabled={submitting} onClick={submitDisposition}>确认</Button>
+          <Button onClick={() => setDisposition(null)}>{text('取消', 'Cancel')}</Button>
+          <Button variant="contained" disabled={submitting} onClick={submitDisposition}>{text('确认', 'Confirm')}</Button>
         </DialogActions>
       </Dialog>
 
@@ -434,15 +445,15 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         fullWidth
         maxWidth="sm"
       >
-        <DialogTitle>新建随访</DialogTitle>
+        <DialogTitle>{text('新建随访', 'New follow-up')}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <FormControl fullWidth required error={!!createError && !createForm.patient_id}>
-              <InputLabel id="create-followup-patient-label">患者</InputLabel>
+              <InputLabel id="create-followup-patient-label">{text('患者', 'Patient')}</InputLabel>
               <Select
                 labelId="create-followup-patient-label"
                 value={createForm.patient_id}
-                label="患者"
+                label={text('患者', 'Patient')}
                 onChange={(e) => handleCreateFormChange('patient_id', e.target.value)}
                 disabled={submitting || patients.length === 0}
               >
@@ -455,23 +466,23 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
             </FormControl>
 
             <FormControl fullWidth required>
-              <InputLabel id="create-followup-type-label">随访类型</InputLabel>
+              <InputLabel id="create-followup-type-label">{text('随访类型', 'Follow-up type')}</InputLabel>
               <Select
                 labelId="create-followup-type-label"
                 value={createForm.follow_up_type}
-                label="随访类型"
+                label={text('随访类型', 'Follow-up type')}
                 onChange={(e) => handleCreateFormChange('follow_up_type', e.target.value)}
                 disabled={submitting}
               >
                 {followUpTypes.map(type => (
-                  <MenuItem key={type.value} value={type.value}>{type.label}</MenuItem>
+                  <MenuItem key={type.value} value={type.value}>{followupLabel(type.label)}</MenuItem>
                 ))}
               </Select>
             </FormControl>
 
-            <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={zhCN}>
+            <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={preferences.language === 'en-US' ? enUS : zhCN}>
               <DateTimePicker
-                label="计划日期"
+                label={text('计划日期', 'Scheduled date')}
                 value={createForm.scheduled_date}
                 onChange={(date) => {
                   if (date) {
@@ -488,7 +499,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
               required
               multiline
               rows={3}
-              label="随访说明"
+              label={text('随访说明', 'Follow-up description')}
               value={createForm.description}
               onChange={(e) => handleCreateFormChange('description', e.target.value)}
               disabled={submitting}
@@ -497,19 +508,19 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
             {createError && <FormHelperText error>{createError}</FormHelperText>}
             {!currentUser?.id && (
               <FormHelperText error>
-                未获取到当前医生身份，创建时后端将以登录用户作为随访负责人
+                {text('未获取到当前医生身份，创建时后端将以登录用户作为随访负责人', 'The current clinician identity is unavailable; the signed-in user will be assigned as the follow-up owner.')}
               </FormHelperText>
             )}
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setCreateOpen(false)} disabled={submitting}>取消</Button>
+          <Button onClick={() => setCreateOpen(false)} disabled={submitting}>{text('取消', 'Cancel')}</Button>
           <Button
             onClick={handleCreateSubmit}
             variant="contained"
             disabled={submitting || patients.length === 0}
           >
-            {submitting ? <CircularProgress size={22} /> : '创建'}
+            {submitting ? <CircularProgress size={22} /> : text('创建', 'Create')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -521,34 +532,34 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         fullWidth
         maxWidth="sm"
       >
-        <DialogTitle>编辑随访</DialogTitle>
+        <DialogTitle>{text('编辑随访', 'Edit follow-up')}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <FormControl fullWidth required>
-              <InputLabel id="edit-followup-type-label">随访类型</InputLabel>
+              <InputLabel id="edit-followup-type-label">{text('随访类型', 'Follow-up type')}</InputLabel>
               <Select
                 labelId="edit-followup-type-label"
                 value={editForm.follow_up_type}
-                label="随访类型"
+                label={text('随访类型', 'Follow-up type')}
                 onChange={(e) => setEditForm(prev => ({ ...prev, follow_up_type: e.target.value }))}
                 disabled={submitting}
               >
                 {followUpTypes.map(type => (
-                  <MenuItem key={type.value} value={type.value}>{type.label}</MenuItem>
+                  <MenuItem key={type.value} value={type.value}>{followupLabel(type.label)}</MenuItem>
                 ))}
               </Select>
             </FormControl>
 
             <TextField
-              label="状态"
-              value={getFollowUpStatusInfo(editTarget?.status ?? '').label}
+              label={text('状态', 'Status')}
+              value={followupLabel(getFollowUpStatusInfo(editTarget?.status ?? '').label)}
               InputProps={{ readOnly: true }}
-              helperText="状态由对应的随访业务操作更新"
+              helperText={text('状态由对应的随访业务操作更新', 'Status changes through the corresponding follow-up action.')}
             />
 
-            <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={zhCN}>
+            <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={preferences.language === 'en-US' ? enUS : zhCN}>
               <DateTimePicker
-                label="计划日期"
+                label={text('计划日期', 'Scheduled date')}
                 value={editForm.scheduled_date}
                 onChange={(date) => {
                   if (date) {
@@ -565,7 +576,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
               required
               multiline
               rows={3}
-              label="随访说明"
+              label={text('随访说明', 'Follow-up description')}
               value={editForm.description}
               onChange={(e) => setEditForm(prev => ({ ...prev, description: e.target.value }))}
               disabled={submitting}
@@ -573,9 +584,9 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setEditTarget(null)} disabled={submitting}>取消</Button>
+          <Button onClick={() => setEditTarget(null)} disabled={submitting}>{text('取消', 'Cancel')}</Button>
           <Button onClick={handleEditSubmit} variant="contained" disabled={submitting}>
-            {submitting ? <CircularProgress size={22} /> : '保存'}
+            {submitting ? <CircularProgress size={22} /> : text('保存', 'Save')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -587,7 +598,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         fullWidth
         maxWidth="xs"
       >
-        <DialogTitle>取消随访</DialogTitle>
+        <DialogTitle>{text('取消随访', 'Cancel follow-up')}</DialogTitle>
         <DialogContent>
           <TextField
             autoFocus
@@ -595,7 +606,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
             required
             multiline
             rows={2}
-            label="取消原因"
+            label={text('取消原因', 'Cancellation reason')}
             value={cancelReason}
             onChange={(e) => setCancelReason(e.target.value)}
             disabled={submitting}
@@ -603,9 +614,9 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
           />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setCancelTarget(null)} disabled={submitting}>返回</Button>
+          <Button onClick={() => setCancelTarget(null)} disabled={submitting}>{text('返回', 'Back')}</Button>
           <Button onClick={handleCancelSubmit} color="error" disabled={submitting}>
-            {submitting ? <CircularProgress size={22} /> : '确认取消随访'}
+            {submitting ? <CircularProgress size={22} /> : text('确认取消随访', 'Confirm cancellation')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -617,12 +628,12 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         fullWidth
         maxWidth="xs"
       >
-        <DialogTitle>重新安排随访</DialogTitle>
+        <DialogTitle>{text('重新安排随访', 'Reschedule follow-up')}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={zhCN}>
+            <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={preferences.language === 'en-US' ? enUS : zhCN}>
               <DateTimePicker
-                label="新的计划日期"
+                label={text('新的计划日期', 'New scheduled date')}
                 value={rescheduleForm.new_date}
                 onChange={(date) => {
                   if (date) {
@@ -638,7 +649,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
               required
               multiline
               rows={2}
-              label="原因"
+              label={text('原因', 'Reason')}
               value={rescheduleForm.reason}
               onChange={(e) => setRescheduleForm(prev => ({ ...prev, reason: e.target.value }))}
               disabled={submitting}
@@ -646,9 +657,9 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setRescheduleTarget(null)} disabled={submitting}>取消</Button>
+          <Button onClick={() => setRescheduleTarget(null)} disabled={submitting}>{text('取消', 'Cancel')}</Button>
           <Button onClick={handleRescheduleSubmit} variant="contained" disabled={submitting}>
-            {submitting ? <CircularProgress size={22} /> : '确认'}
+            {submitting ? <CircularProgress size={22} /> : text('确认', 'Confirm')}
           </Button>
         </DialogActions>
       </Dialog>

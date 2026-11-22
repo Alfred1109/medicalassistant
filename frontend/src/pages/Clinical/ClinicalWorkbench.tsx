@@ -6,6 +6,7 @@ import { useSelector } from 'react-redux';
 import httpClient from '../../services/httpClient';
 import { patientDomainErrorCopy } from '../../services/patientErrors';
 import type { RootState } from '../../store';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 interface Portrait {
   recorded_at: string;
@@ -43,6 +44,7 @@ async function sendFile(url: string, body: FormData) {
 }
 
 export default function ClinicalWorkbench() {
+  const { text } = useInterface();
   const actor = useSelector((state: RootState) => state.auth.user);
   const { patients, loading: patientsLoading, error: patientFailure } = usePatientOptions(actor?.role, actor?.id);
   const [patientId, setPatientId] = useState('');
@@ -109,18 +111,18 @@ export default function ClinicalWorkbench() {
   const selected = patientId;
 
   return <Box>
-    <Typography variant="h5" gutterBottom>患者记录</Typography>
-    <Alert severity="info" sx={{ mb: 2 }}>带文字的报告会抽出原文里的数字，扫描页在配置了视觉模型时才摘录。抽出的数字要人工审核后才参与对照。浏览器能识别语音时会给出待确认文字，听原声保存后才算人工转写。</Alert>
-    {clinical && actor.role !== 'admin' && <PatientSelect size="small" label="患者" value={selected} sx={{ mb: 2, minWidth: 240 }}
-      patients={patients} loading={patientsLoading} onChange={setPatientId} emptyLabel="选择患者" />}
+    <Typography variant="h5" gutterBottom>{text('患者记录', 'Clinical Records')}</Typography>
+    <Alert severity="info" sx={{ mb: 2 }}>{text('带文字的报告会抽出原文里的数字，扫描页在配置了视觉模型时才摘录。抽出的数字要人工审核后才参与对照。浏览器能识别语音时会给出待确认文字，听原声保存后才算人工转写。', 'Numbers are extracted from text reports. Scanned pages are extracted only when a vision model is configured. Extracted values require human review before comparison. Browser speech recognition is only a suggestion; transcription is final only after a person reviews the audio and saves it.')}</Alert>
+    {clinical && actor.role !== 'admin' && <PatientSelect size="small" label={text('患者', 'Patient')} value={selected} sx={{ mb: 2, minWidth: 240 }}
+      patients={patients} loading={patientsLoading} onChange={setPatientId} emptyLabel={text('选择患者', 'Select a patient')} />}
     {Boolean(patientFailure) && <Alert severity="warning" sx={{ mb: 2 }}>{patientDomainErrorCopy(patientFailure) ?? '患者名单没有加载出来。'}</Alert>}
     {actor.role === 'admin' && <TextField size="small" label="患者编号" value={patientId} sx={{ mb: 2 }}
       onChange={event => setPatientId(event.target.value)} />}
     {error && <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert>}
     <Tabs value={tab} onChange={(_, value) => setTab(value)} sx={{ mb: 2 }}>
-      <Tab value="portrait" label="画像" /><Tab value="education" label="宣教" />
-      <Tab value="reports" label="报告" /><Tab value="voice" label="语音" />
-      <Tab value="indicators" label="指标" /><Tab value="scope" label="项目范围" />
+      <Tab value="portrait" label={text('画像', 'Overview')} /><Tab value="education" label={text('宣教', 'Education')} />
+      <Tab value="reports" label={text('报告', 'Reports')} /><Tab value="voice" label={text('语音', 'Voice')} />
+      <Tab value="indicators" label={text('指标', 'Indicators')} /><Tab value="scope" label={text('项目范围', 'Project scope')} />
     </Tabs>
     {tab === 'portrait' && portrait && <Stack spacing={1}>
       <Typography>{portrait.patient.name}，来源项目 {portrait.patient.source_project_id ?? '未标记'}，读取时间 {portrait.recorded_at}</Typography>

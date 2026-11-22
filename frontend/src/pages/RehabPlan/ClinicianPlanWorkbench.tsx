@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Card, CardContent, Checkbox, Chip, CircularProgress, Container, Dialog,
@@ -14,6 +15,9 @@ import { contentForm, contentPayload, emptyContent, findingLines, interventionLa
   nextOperationAttempt, workbenchError, type FormContent, type OperationAttempt } from '../../utils/rehabClinicalWorkbench';
 import { FeedbackAttachments } from './PatientPlans';
 import PlanVersionHistoryDialog from '../../components/Rehabilitation/PlanVersionHistoryDialog';
+import PatientSelfTaskCreateDialog from './PatientSelfTaskCreateDialog';
+import { formIntegrationService, type PatientSelfTask } from '../../services/formIntegrationService';
+import { patientQuestionnaireStatus, patientQuestionnaireTitle, validQuestionnaireTaskId } from '../../utils/patientSelfQuestionnaire';
 
 type Actor = { id: string; role: string };
 const LIMIT = 20;
@@ -24,8 +28,9 @@ const dateText = (value: string) => {
 export function ClinicalContentFields({ value, onChange, disabled = false, includePatientInstructions = true }: {
   value: FormContent; onChange: (value: FormContent) => void; disabled?: boolean; includePatientInstructions?: boolean;
 }) {
+  const { label: uiLabel } = useInterface();
   const field = (key: keyof FormContent, label: string, multiline = false, required = false) => <TextField
-    key={key} label={label} value={value[key]} disabled={disabled} required={required} fullWidth
+    key={key} label={uiLabel(label)} value={value[key]} disabled={disabled} required={required} fullWidth
     multiline={multiline} minRows={multiline ? 2 : undefined}
     inputProps={{ maxLength: key === 'name' ? 200 : key === 'goal' ? 2000 : key === 'frequency' ? 500 : 5000 }}
     onChange={event => onChange({ ...value, [key]: event.target.value })} />;
@@ -33,9 +38,9 @@ export function ClinicalContentFields({ value, onChange, disabled = false, inclu
     {field('name', '方案名称', false, true)}{field('description', '方案说明', true, true)}
     {field('goal', '康复目标', true, true)}
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-      <TextField fullWidth label="开始时间" type="datetime-local" required value={value.start_date} disabled={disabled}
+      <TextField fullWidth label={uiLabel("开始时间")} type="datetime-local" required value={value.start_date} disabled={disabled}
         InputLabelProps={{ shrink: true }} inputProps={{ step: '0.001' }} onChange={event => onChange({ ...value, start_date: event.target.value })} />
-      <TextField fullWidth label="结束时间（选填）" type="datetime-local" value={value.end_date} disabled={disabled}
+      <TextField fullWidth label={uiLabel("结束时间（选填）")} type="datetime-local" value={value.end_date} disabled={disabled}
         InputLabelProps={{ shrink: true }} inputProps={{ step: '0.001' }} onChange={event => onChange({ ...value, end_date: event.target.value })} />
     </Stack>
     {field('frequency', '总体安排（选填）')}{includePatientInstructions && field('patient_instructions', '患者注意事项（选填）', true)}
@@ -47,10 +52,12 @@ function safeGuidanceVideo(url?: string | null): string {
   return /^(https?:\/\/\S+|\/api\/rehabilitation\/exercises\/media\/[a-f\d]{32}\.(mp4|webm))$/i.test(value) ? value : '';
 }
 
-function InterventionEditor({ item, index, disabled, change, remove, library }: {
+function InterventionEditor({ item, index, disabled, change, remove, library, questionnaireTasks, questionnaireTasksLoading, onCreateQuestionnaire }: {
   item: DraftItem; index: number; disabled: boolean; change: (next: DraftItem) => void; remove: () => void;
   library: { id: string; name: string; video_url: string }[];
+  questionnaireTasks: PatientSelfTask[]; questionnaireTasksLoading: boolean; onCreateQuestionnaire: (index: number) => void;
 }) {
+  const { label: uiLabel } = useInterface();
   const [videoError, setVideoError] = useState('');
   const video = safeGuidanceVideo(item.guidance_video_url);
   const lines = (value?: string[] | null) => (value || []).join('\n');
@@ -62,24 +69,57 @@ function InterventionEditor({ item, index, disabled, change, remove, library }: 
   const detail = (value: unknown): string => value === null || value === undefined ? '' : Array.isArray(value) ?
     value.map(detail).filter(Boolean).join('；') : typeof value === 'object' ? Object.entries(value as Record<string, unknown>)
       .filter(([, itemValue]) => detail(itemValue)).map(([key, itemValue]) => `${labels[key] || key}：${detail(itemValue)}`).join('；') : String(value);
+  if (item.intervention_type === 'questionnaire') {
+    const selected = questionnaireTasks.find(task => task.id === item.questionnaire_task_id);
+    const currentTaskId = validQuestionnaireTaskId(item.questionnaire_task_id || '') ? item.questionnaire_task_id! : '';
+    return <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={1.5}>
+      <Stack direction="row" justifyContent="space-between" alignItems="center">
+        <Typography variant="subtitle1">{uiLabel("患者自填问卷")}{' '}{index + 1}</Typography>
+        <Button color="error" disabled={disabled} onClick={remove}>{uiLabel("移除此项")}</Button>
+      </Stack>
+      <TextField label={uiLabel("处方中显示名称")} required value={item.name} disabled={disabled} inputProps={{ maxLength: 200 }}
+        onChange={event => change({ ...item, name: event.target.value })} />
+      <TextField label={uiLabel("问卷说明（选填）")} multiline minRows={2} value={item.description || ''} disabled={disabled}
+        inputProps={{ maxLength: 2000 }} onChange={event => change({ ...item, description: event.target.value })} />
+      <TextField select label={uiLabel("患者自填问卷任务")} required value={currentTaskId} disabled={disabled || questionnaireTasksLoading}
+        onChange={event => {
+          const task = questionnaireTasks.find(entry => entry.id === event.target.value);
+          change({ ...item, questionnaire_task_id: event.target.value,
+            questionnaire_status: task?.status || item.questionnaire_status,
+            name: task ? patientQuestionnaireTitle(task) : item.name });
+        }}>
+        {currentTaskId && !selected && <MenuItem value={currentTaskId}>{`历史任务 ${currentTaskId} · ${patientQuestionnaireStatus[item.questionnaire_status || ''] || item.questionnaire_status || '历史状态'}`}</MenuItem>}
+        {questionnaireTasks.map(task => <MenuItem key={task.id} value={task.id}>
+          {patientQuestionnaireTitle(task)} · {uiLabel(patientQuestionnaireStatus[task.status] || task.status)} · {task.id}
+        </MenuItem>)}
+      </TextField>
+      <Box><Button size="small" disabled={disabled} onClick={() => onCreateQuestionnaire(index)}>{uiLabel("为此患者新建自填问卷任务")}</Button></Box>
+      {!questionnaireTasks.length && !questionnaireTasksLoading && <Alert severity="info">{uiLabel("当前患者暂无可选择的自填问卷任务。可在上方新建。")}</Alert>}
+      <TextField select label={uiLabel("放入训练阶段（选填）")} value={item.questionnaire_phase || ''} disabled={disabled}
+        onChange={event => change({ ...item, questionnaire_phase: (event.target.value || null) as DraftItem['questionnaire_phase'] })}>
+        <MenuItem value="">{uiLabel("独立问卷")}</MenuItem><MenuItem value="before_training">{uiLabel("训练前填写")}</MenuItem><MenuItem value="after_training">{uiLabel("训练后填写")}</MenuItem>
+      </TextField>
+      {selected && <Typography variant="caption" color="text.secondary">{uiLabel("任务状态：")}{uiLabel(patientQuestionnaireStatus[selected.status] || selected.status)}</Typography>}
+    </Stack></Paper>;
+  }
   return <Paper variant="outlined" sx={{ p: 2 }}>
     <Stack spacing={1.5}>
       <Stack direction="row" justifyContent="space-between" alignItems="center">
-        <Typography variant="subtitle1">{interventionLabels[item.intervention_type]}干预 {index + 1}</Typography>
-        <Button color="error" disabled={disabled} onClick={remove}>移除此项</Button>
+        <Typography variant="subtitle1">{interventionLabels[item.intervention_type]}{uiLabel("干预")}{' '}{index + 1}</Typography>
+        <Button color="error" disabled={disabled} onClick={remove}>{uiLabel("移除此项")}</Button>
       </Stack>
-      <TextField label="干预名称" required value={item.name} disabled={disabled} inputProps={{ maxLength: 200 }}
+      <TextField label={uiLabel("干预名称")} required value={item.name} disabled={disabled} inputProps={{ maxLength: 200 }}
         onChange={event => change({ ...item, name: event.target.value })} />
-      <TextField label="具体内容" multiline minRows={2} value={item.description || ''} disabled={disabled}
+      <TextField label={uiLabel("具体内容")} multiline minRows={2} value={item.description || ''} disabled={disabled}
         inputProps={{ maxLength: 5000 }} onChange={event => change({ ...item, description: event.target.value })} />
       {([['饮食详细要求', item.diet_fields], ['用药详细要求', item.medication_fields], ['心理详细要求', item.psychology_fields]] as const)
         .filter(([, value]) => detail(value)).map(([label, value]) => <Alert key={label} severity="info">
           <Typography variant="body2">{label}：{detail(value)}</Typography>
-          <Typography variant="caption">以上已记录要求将随草稿保留；请核对其与具体内容是否一致。</Typography>
+          <Typography variant="caption">{uiLabel("以上已记录要求将随草稿保留；请核对其与具体内容是否一致。")}</Typography>
         </Alert>)}
-      <TextField label="执行频率或安排（选填）" value={String(item.schedule?.frequency || '')} disabled={disabled}
+      <TextField label={uiLabel("执行频率或安排（选填）")} value={String(item.schedule?.frequency || '')} disabled={disabled}
         onChange={event => change({ ...item, schedule: { ...item.schedule, frequency: event.target.value } })} />
-      <TextField label="执行时段（选填）" value={String(item.schedule?.time_of_day || '')} disabled={disabled}
+      <TextField label={uiLabel("执行时段（选填）")} value={String(item.schedule?.time_of_day || '')} disabled={disabled}
         onChange={event => change({ ...item, schedule: { ...item.schedule, time_of_day: event.target.value } })} />
       {item.intervention_type === 'exercise' && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
         {(['days_per_week', 'sets', 'reps', 'duration_minutes'] as const).map((key, position) => <TextField key={key}
@@ -89,27 +129,26 @@ function InterventionEditor({ item, index, disabled, change, remove, library }: 
             if (key === 'reps') delete schedule.repetitions;
             change({ ...item, schedule }); }} />)}
       </Stack>}
-      <Typography variant="body2">疗程（选填，发布后随处方展示给患者）</Typography>
+      <Typography variant="body2">{uiLabel("疗程（选填，发布后随处方展示给患者）")}</Typography>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
         {(['duration_days', 'sessions_total'] as const).map((key, position) => <TextField key={key}
           label={['疗程天数（选填）', '疗程总次数（选填）'][position]} type="number" value={item.course?.[key] ?? ''}
           disabled={disabled} inputProps={{ min: 0, step: 1 }}
           onChange={event => change({ ...item, course: { ...item.course, [key]: event.target.value === '' ? null : Number(event.target.value) } })} />)}
       </Stack>
-      <TextField label="疗程说明（选填）" value={item.course?.note || ''} disabled={disabled}
+      <TextField label={uiLabel("疗程说明（选填）")} value={item.course?.note || ''} disabled={disabled}
         inputProps={{ maxLength: 2000 }} onChange={event => change({ ...item, course: { ...item.course, note: event.target.value } })} />
-      <TextField label="执行要求（选填，每行一条）" multiline minRows={2} value={lines(item.execution_requirements)}
+      <TextField label={uiLabel("执行要求（选填，每行一条）")} multiline minRows={2} value={lines(item.execution_requirements)}
         disabled={disabled} onChange={event => change({ ...item, execution_requirements: parseLines(event.target.value) })} />
-      <TextField label="适用条件（选填，每行一条）" multiline minRows={2} value={lines(item.applicability_conditions)}
+      <TextField label={uiLabel("适用条件（选填，每行一条）")} multiline minRows={2} value={lines(item.applicability_conditions)}
         disabled={disabled} onChange={event => change({ ...item, applicability_conditions: parseLines(event.target.value) })} />
-      <TextField label="禁忌与注意事项（选填，每行一条）" multiline minRows={2} value={lines(item.contraindications)}
+      <TextField label={uiLabel("禁忌与注意事项（选填，每行一条）")} multiline minRows={2} value={lines(item.contraindications)}
         disabled={disabled} onChange={event => change({ ...item, contraindications: parseLines(event.target.value) })} />
-      <TextField label="给患者的执行说明（选填）" multiline minRows={2} value={item.patient_instructions || ''} disabled={disabled}
+      <TextField label={uiLabel("给患者的执行说明（选填）")} multiline minRows={2} value={item.patient_instructions || ''} disabled={disabled}
         inputProps={{ maxLength: 5000 }} onChange={event => change({ ...item, patient_instructions: event.target.value })} />
-      <Typography variant="body2">指导动作视频（选填，只属于本项任务，发布后随这项任务给患者看）</Typography>
+      <Typography variant="body2">{uiLabel("指导动作视频（选填，只属于本项任务，发布后随这项任务给患者看）")}</Typography>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-        <Button component="label" disabled={disabled}>上传本项视频
-          <input hidden type="file" accept="video/mp4,video/webm" onChange={async event => {
+        <Button component="label" disabled={disabled}>{uiLabel("上传本项视频")}{' '}<input hidden type="file" accept="video/mp4,video/webm" onChange={async event => {
             const file = event.target.files?.[0];
             event.target.value = '';
             if (!file) return;
@@ -123,13 +162,13 @@ function InterventionEditor({ item, index, disabled, change, remove, library }: 
             } catch { setVideoError('视频没有上传。'); }
           }} />
         </Button>
-        <TextField select size="small" label="或选用运动库里的动作视频" disabled={disabled} sx={{ minWidth: 240 }}
+        <TextField select size="small" label={uiLabel("或选用运动库里的动作视频")} disabled={disabled} sx={{ minWidth: 240 }}
           value={library.some(entry => entry.video_url === video) ? video : ''}
           onChange={event => change({ ...item, guidance_video_url: event.target.value || null })}>
-          <MenuItem value="">不从运动库选择</MenuItem>
+          <MenuItem value="">{uiLabel("不从运动库选择")}</MenuItem>
           {library.map(entry => <MenuItem key={entry.id} value={entry.video_url}>{entry.name}</MenuItem>)}
         </TextField>
-        {video && <Button color="error" disabled={disabled} onClick={() => change({ ...item, guidance_video_url: null })}>移除本项视频</Button>}
+        {video && <Button color="error" disabled={disabled} onClick={() => change({ ...item, guidance_video_url: null })}>{uiLabel("移除本项视频")}</Button>}
       </Stack>
       {videoError && <Alert severity="error">{videoError}</Alert>}
       {video && <video src={video} controls style={{ width: '100%', maxHeight: 280 }} />}
@@ -139,29 +178,32 @@ function InterventionEditor({ item, index, disabled, change, remove, library }: 
 
 // T72 禁忌规则核对结果（warn 提示、block 阻断；规则口径待临床确认）
 function ContraindicationNotice({ report }: { report: ContraindicationReport | null | undefined }) {
+  const { label: uiLabel } = useInterface();
   const lines = findingLines(report);
   if (!lines.length) return null;
   const blocked = (report?.blocks || []).length > 0;
   return <Alert severity={blocked ? 'error' : 'warning'}>
     <Typography variant="body2">{blocked
       ? '禁忌规则核对存在阻断项，发布将被系统拒绝；请调整处方后重试。'
-      : '禁忌规则核对产生以下提示，请核实后再发布。'}（规则口径待临床确认）</Typography>
+      : '禁忌规则核对产生以下提示，请核实后再发布。'}{uiLabel("（规则口径待临床确认）")}</Typography>
     {lines.map(line => <Typography key={line} variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{line}</Typography>)}
   </Alert>;
 }
 
 // T72 发布签署记录（医护侧展示；患者视图不受影响）
 function SignatureRecord({ signature }: { signature: PublicationSignature }) {
+  const { label: uiLabel } = useInterface();
   return <Paper variant="outlined" sx={{ p: 2 }}>
-    <Typography variant="subtitle2">发布签署记录</Typography>
-    <Typography variant="body2">签署人：{signature.signed_by}{signature.signed_by_role ? `（${signature.signed_by_role}）` : ''} · 签署时间：{dateText(signature.signed_at)}</Typography>
+    <Typography variant="subtitle2">{uiLabel("发布签署记录")}</Typography>
+    <Typography variant="body2">{uiLabel("签署人：")}{signature.signed_by}{signature.signed_by_role ? `（${signature.signed_by_role}）` : ''} {uiLabel("· 签署时间：")}{dateText(signature.signed_at)}</Typography>
     {signature.declaration && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-      签署声明{signature.declaration_status ? `（${signature.declaration_status}）` : ''}：{signature.declaration}</Typography>}
-    <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>内容快照哈希：{signature.snapshot_hash}</Typography>
+      {uiLabel("签署声明")}{signature.declaration_status ? `（${signature.declaration_status}）` : ''}：{signature.declaration}</Typography>}
+    <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{uiLabel("内容快照哈希：")}{signature.snapshot_hash}</Typography>
   </Paper>;
 }
 
 function TrainingCycles({ planId, refreshToken }: { planId: string; refreshToken: number }) {
+  const { label: uiLabel } = useInterface();
   const [cycles, setCycles] = useState<TrainingCycle[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -223,43 +265,44 @@ function TrainingCycles({ planId, refreshToken }: { planId: string; refreshToken
   };
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
   return <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={1.5}>
-    <Typography variant="h6">训练周期与统一验收</Typography>
-      <Typography variant="body2" color="text.secondary">训练周期由医护单独设置，按北京时间自然日计算。最后一天结束后，且周期内所有需核验的训练视频均已通过，才能提交统一验收记录。</Typography>
-    {error && <Alert severity="error">{error}</Alert>}{loading && <CircularProgress size={22} aria-label="正在读取训练周期" />}
-    {!loading && !cycles.length && <Typography color="text.secondary">尚未设置训练周期。</Typography>}
+    <Typography variant="h6">{uiLabel("训练周期与统一验收")}</Typography>
+      <Typography variant="body2" color="text.secondary">{uiLabel("训练周期由医护单独设置，按北京时间自然日计算。最后一天结束后，且周期内所有需核验的训练视频均已通过，才能提交统一验收记录。")}</Typography>
+    {error && <Alert severity="error">{error}</Alert>}{loading && <CircularProgress size={22} aria-label={uiLabel("正在读取训练周期")} />}
+    {!loading && !cycles.length && <Typography color="text.secondary">{uiLabel("尚未设置训练周期。")}</Typography>}
     {cycles.map(cycle => {
       const ended = cycle.end_date < today;
       const pendingReviews = cycle.pending_reviews_count;
       const mayAccept = !loading && !error && cycle.status === 'open' && ended && pendingReviews === 0;
       return <Paper variant="outlined" key={cycle.id} sx={{ p: 1.5 }}><Stack spacing={1}>
         <Stack direction="row" spacing={1} alignItems="center"><Typography fontWeight="medium">{cycle.title}</Typography>
-          <Chip size="small" label={cycle.status === 'accepted' ? '已验收' : ended ? '周期已结束' : '进行中'} color={cycle.status === 'accepted' ? 'success' : 'default'} /></Stack>
-        <Typography variant="body2">周期：{cycle.start_date} 至 {cycle.end_date}</Typography>
+          <Chip size="small" label={cycle.status === 'accepted' ? '已验收' : ended ? '周期已结束' : uiLabel("进行中")} color={cycle.status === 'accepted' ? 'success' : 'default'} /></Stack>
+        <Typography variant="body2">{uiLabel("周期：")}{cycle.start_date} 至 {cycle.end_date}</Typography>
         {cycle.status === 'open' && cycle.start_date > today && cycle.feedback_count === 0 &&
-          <Box><Button size="small" disabled={pending} onClick={() => { cycleAttempt.current = null; setEditingCycle(cycle); setTitle(cycle.title); setStart(cycle.start_date); setEnd(cycle.end_date); }}>调整周期</Button></Box>}
-        {typeof cycle.feedback_count === 'number' && <Typography variant="body2">训练反馈 {cycle.feedback_count} 条 · 已核验 {cycle.verified_count ?? 0} 条 · 待核验 {pendingReviews ?? '—'} 条</Typography>}
-        {cycle.acceptance && <><Typography variant="body2">验收时间：{dateText(cycle.acceptance.accepted_at)}</Typography>
-          <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>验收记录：{cycle.acceptance.note}</Typography></>}
-        {cycle.status === 'open' && <><TextField label="周期验收记录" multiline minRows={2} value={note[cycle.id] || ''} disabled={pending || !ended}
+          <Box><Button size="small" disabled={pending} onClick={() => { cycleAttempt.current = null; setEditingCycle(cycle); setTitle(cycle.title); setStart(cycle.start_date); setEnd(cycle.end_date); }}>{uiLabel("调整周期")}</Button></Box>}
+        {typeof cycle.feedback_count === 'number' && <Typography variant="body2">{uiLabel("训练反馈")}{' '}{cycle.feedback_count} {uiLabel("条 · 已核验")}{' '}{cycle.verified_count ?? 0} {uiLabel("条 · 待核验")}{' '}{pendingReviews ?? '—'} 条</Typography>}
+        {cycle.acceptance && <><Typography variant="body2">{uiLabel("验收时间：")}{dateText(cycle.acceptance.accepted_at)}</Typography>
+          <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{uiLabel("验收记录：")}{cycle.acceptance.note}</Typography></>}
+        {cycle.status === 'open' && <><TextField label={uiLabel("周期验收记录")} multiline minRows={2} value={note[cycle.id] || ''} disabled={pending || !ended}
           inputProps={{ maxLength: 2000 }} onChange={event => { cycleAttempt.current = null; setNote(value => ({ ...value, [cycle.id]: event.target.value })); }} />
-          {!ended && <Typography variant="caption" color="text.secondary">周期最后一天结束后，才能进行统一验收。</Typography>}
-          {pendingReviews !== undefined && pendingReviews > 0 && <Alert severity="info">还有 {pendingReviews} 条训练反馈待核验，请完成核验后再验收。</Alert>}
-          <Box><Button variant="contained" disabled={pending || !mayAccept || !(note[cycle.id] || '').trim()} onClick={() => accept(cycle)}>完成本周期验收</Button></Box></>}
+          {!ended && <Typography variant="caption" color="text.secondary">{uiLabel("周期最后一天结束后，才能进行统一验收。")}</Typography>}
+          {pendingReviews !== undefined && pendingReviews > 0 && <Alert severity="info">{uiLabel("还有")}{' '}{pendingReviews} {uiLabel("条训练反馈待核验，请完成核验后再验收。")}</Alert>}
+          <Box><Button variant="contained" disabled={pending || !mayAccept || !(note[cycle.id] || '').trim()} onClick={() => accept(cycle)}>{uiLabel("完成本周期验收")}</Button></Box></>}
       </Stack></Paper>;
     })}
     <Divider /><Typography variant="subtitle1">{editingCycle ? '调整训练周期' : '设置训练周期'}</Typography>
-    <TextField label="周期名称" value={title} disabled={pending} inputProps={{ maxLength: 120 }} onChange={event => { cycleAttempt.current = null; setTitle(event.target.value); }} />
+    <TextField label={uiLabel("周期名称")} value={title} disabled={pending} inputProps={{ maxLength: 120 }} onChange={event => { cycleAttempt.current = null; setTitle(event.target.value); }} />
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-      <TextField label="开始日期" type="date" value={start} disabled={pending} InputLabelProps={{ shrink: true }} onChange={event => { cycleAttempt.current = null; setStart(event.target.value); }} />
-      <TextField label="结束日期" type="date" value={end} disabled={pending} InputLabelProps={{ shrink: true }} onChange={event => { cycleAttempt.current = null; setEnd(event.target.value); }} />
+      <TextField label={uiLabel("开始日期")} type="date" value={start} disabled={pending} InputLabelProps={{ shrink: true }} onChange={event => { cycleAttempt.current = null; setStart(event.target.value); }} />
+      <TextField label={uiLabel("结束日期")} type="date" value={end} disabled={pending} InputLabelProps={{ shrink: true }} onChange={event => { cycleAttempt.current = null; setEnd(event.target.value); }} />
     </Stack>
     <Box><Button variant="outlined" disabled={pending || !title.trim() || !start || !end || end < start}
       onClick={editingCycle ? update : create}>{editingCycle ? '保存周期调整' : '保存训练周期'}</Button>
-      {editingCycle && <Button disabled={pending} onClick={() => { cycleAttempt.current = null; setEditingCycle(null); setTitle(''); setStart(''); setEnd(''); }}>取消调整</Button>}</Box>
+      {editingCycle && <Button disabled={pending} onClick={() => { cycleAttempt.current = null; setEditingCycle(null); setTitle(''); setStart(''); setEnd(''); }}>{uiLabel("取消调整")}</Button>}</Box>
   </Stack></Paper>;
 }
 
 function FeedbackList({ planId, publication, refreshCycles }: { planId: string; publication: DraftState['published']; refreshCycles: () => void }) {
+  const { label: uiLabel } = useInterface();
   const [rows, setRows] = useState<ClinicalFeedback[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
@@ -300,11 +343,11 @@ function FeedbackList({ planId, publication, refreshCycles }: { planId: string; 
     finally { setReviewing(false); }
   };
   return <Stack spacing={1.5}>
-    <Stack direction="row" justifyContent="space-between"><Typography variant="h6">患者执行反馈</Typography>
-      <Button onClick={refreshFeedback} disabled={loading}>刷新反馈</Button></Stack>
-    <Typography color="text.secondary" variant="body2">反馈为患者自述，可能对应调整前的方案，不替代医护评估。</Typography>
-    {loading && <CircularProgress size={24} aria-label="正在加载患者反馈" />}{error && <Alert severity="error">{error}</Alert>}
-    {!loading && !error && rows.length === 0 && <Typography>暂无患者反馈。</Typography>}
+    <Stack direction="row" justifyContent="space-between"><Typography variant="h6">{uiLabel("患者执行反馈")}</Typography>
+      <Button onClick={refreshFeedback} disabled={loading}>{uiLabel("刷新反馈")}</Button></Stack>
+    <Typography color="text.secondary" variant="body2">{uiLabel("反馈为患者自述，可能对应调整前的方案，不替代医护评估。")}</Typography>
+    {loading && <CircularProgress size={24} aria-label={uiLabel("正在加载患者反馈")} />}{error && <Alert severity="error">{error}</Alert>}
+    {!loading && !error && rows.length === 0 && <Typography>{uiLabel("暂无患者反馈。")}</Typography>}
     {rows.map(row => <Paper variant="outlined" sx={{ p: 2 }} key={row.id}>
       <Typography fontWeight="medium">{publication?.version_id === row.version_id
         ? publication.items.find(item => item.item_id === row.prescription_item_id)?.name || '当前方案干预反馈'
@@ -312,16 +355,16 @@ function FeedbackList({ planId, publication, refreshCycles }: { planId: string; 
       <Typography>{labels[row.execution_status] || '执行情况未识别'} · {dateText(row.performed_at)}</Typography>
       <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.feelings}</Typography>
       <FeedbackAttachments planId={planId} items={row.attachments} />
-      {row.supplements?.map(supplement => <Box key={supplement.id}><Typography variant="body2">患者补充：{supplement.note}</Typography>
+      {row.supplements?.map(supplement => <Box key={supplement.id}><Typography variant="body2">{uiLabel("患者补充：")}{supplement.note}</Typography>
         <FeedbackAttachments planId={planId} items={supplement.attachments} /></Box>)}
       {row.intervention_type === 'exercise' && row.execution_status !== 'not_done' && <Stack spacing={1} sx={{ mt: 1 }}>
-        <Typography variant="subtitle2">训练视频人工核验：{row.clinical_review?.status === 'verified' ? '已通过' : row.clinical_review?.status === 'return_for_supplement' ? '已退回补充' : '待核验'}</Typography>
-        {row.clinical_review?.reviewed_at && <Typography variant="body2">最近核验：{dateText(row.clinical_review.reviewed_at)}</Typography>}
-        {row.clinical_review?.note && <Typography variant="body2">核验意见：{row.clinical_review.note}</Typography>}
-        {row.clinical_review?.status === 'pending' && <><TextField label="本次核验意见" multiline minRows={2} value={reviewNotes[row.id] || ''} disabled={reviewing}
+        <Typography variant="subtitle2">{uiLabel("训练视频人工核验：")}{row.clinical_review?.status === 'verified' ? '已通过' : row.clinical_review?.status === 'return_for_supplement' ? '已退回补充' : uiLabel("待核验")}</Typography>
+        {row.clinical_review?.reviewed_at && <Typography variant="body2">{uiLabel("最近核验：")}{dateText(row.clinical_review.reviewed_at)}</Typography>}
+        {row.clinical_review?.note && <Typography variant="body2">{uiLabel("核验意见：")}{row.clinical_review.note}</Typography>}
+        {row.clinical_review?.status === 'pending' && <><TextField label={uiLabel("本次核验意见")} multiline minRows={2} value={reviewNotes[row.id] || ''} disabled={reviewing}
           inputProps={{ maxLength: 2000 }} onChange={event => setReviewNotes(value => ({ ...value, [row.id]: event.target.value }))} />
-          <Stack direction="row" spacing={1}><Button disabled={reviewing || !(reviewNotes[row.id] || '').trim()} onClick={() => review(row, 'verified')}>核验通过</Button>
-            <Button color="warning" disabled={reviewing || !(reviewNotes[row.id] || '').trim()} onClick={() => review(row, 'return_for_supplement')}>退回补充</Button></Stack></>}
+          <Stack direction="row" spacing={1}><Button disabled={reviewing || !(reviewNotes[row.id] || '').trim()} onClick={() => review(row, 'verified')}>{uiLabel("核验通过")}</Button>
+            <Button color="warning" disabled={reviewing || !(reviewNotes[row.id] || '').trim()} onClick={() => review(row, 'return_for_supplement')}>{uiLabel("退回补充")}</Button></Stack></>}
       </Stack>}
     </Paper>)}
     {total > LIMIT && <TablePagination component="div" count={total} page={page} rowsPerPage={LIMIT} rowsPerPageOptions={[]}
@@ -332,10 +375,18 @@ function FeedbackList({ planId, publication, refreshCycles }: { planId: string; 
 function PlanEditor({ plan, onClose, onChanged, progress = false }: {
   plan: ClinicalPlan; onClose: () => void; onChanged: () => void; progress?: boolean;
 }) {
+  const { label: uiLabel } = useInterface();
   const [snapshot, setSnapshot] = useState<DraftState | null>(null);
   const [form, setForm] = useState(emptyContent);
   const [items, setItems] = useState<DraftItem[]>([]);
   const [library, setLibrary] = useState<{ id: string; name: string; video_url: string }[]>([]);
+  const [questionnaireTasks, setQuestionnaireTasks] = useState<PatientSelfTask[]>([]);
+  const [questionnaireTasksLoading, setQuestionnaireTasksLoading] = useState(false);
+  const [questionnaireDialogOpen, setQuestionnaireDialogOpen] = useState(false);
+  const [questionnaireTasksError, setQuestionnaireTasksError] = useState('');
+  const [questionnaireTasksRevision, setQuestionnaireTasksRevision] = useState(0);
+  const [questionnaireTargetIndex, setQuestionnaireTargetIndex] = useState<number | null>(null);
+  const hasQuestionnaireItems = items.some(item => item.intervention_type === 'questionnaire');
   useEffect(() => {
     if (progress) return;
     const controller = new AbortController();
@@ -352,6 +403,29 @@ function PlanEditor({ plan, onClose, onChanged, progress = false }: {
     }).catch(() => { if (!controller.signal.aborted) setLibrary([]); });
     return () => controller.abort();
   }, [progress]);
+  useEffect(() => {
+    if (progress || !hasQuestionnaireItems) { setQuestionnaireTasksLoading(false); return; }
+    const controller = new AbortController();
+    setQuestionnaireTasksLoading(true); setQuestionnaireTasksError(''); setQuestionnaireTasks([]);
+    void (async () => {
+      try {
+        const all: PatientSelfTask[] = [];
+        let skip = 0;
+        let total = 0;
+        do {
+          const page = await formIntegrationService.listPatientSelfTasks(skip, 100, controller.signal, plan.patient_id, plan._id);
+          if (!Array.isArray(page.items) || !Number.isSafeInteger(page.total) || page.total < 0) throw new Error('问卷任务列表格式无效');
+          all.push(...page.items.filter(task => validQuestionnaireTaskId(task.id) && task.patientId === plan.patient_id));
+          total = page.total;
+          skip += page.limit || 100;
+        } while (skip < total && skip <= 10_000 && !controller.signal.aborted);
+        if (!controller.signal.aborted) setQuestionnaireTasks(all);
+      } catch {
+        if (!controller.signal.aborted) setQuestionnaireTasksError('患者自填问卷任务读取失败；仍可保留历史处方项或重试加载方案。');
+      } finally { if (!controller.signal.aborted) setQuestionnaireTasksLoading(false); }
+    })();
+    return () => controller.abort();
+  }, [plan.patient_id, plan._id, progress, hasQuestionnaireItems, questionnaireTasksRevision]);
   const [editing, setEditing] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -447,52 +521,59 @@ function PlanEditor({ plan, onClose, onChanged, progress = false }: {
   return <Dialog open fullWidth maxWidth="md" onClose={() => { if (!pending) onClose(); }}>
     <DialogTitle>{progress ? '训练进度' : '方案管理'} · {plan.name}</DialogTitle>
     <DialogContent dividers><Stack spacing={2.5}>
-      {loading && <CircularProgress size={24} aria-label="正在读取方案" />}{error && <Alert severity="error">{error}</Alert>}
+      {loading && <CircularProgress size={24} aria-label={uiLabel("正在读取方案")} />}{error && <Alert severity="error">{error}</Alert>}
       {message && <Alert severity="success">{message}</Alert>}
-      <Box><Button disabled={pending || loading} onClick={() => setReload(value => value + 1)}>重新加载方案</Button>
-        {!progress && <Button disabled={loading} onClick={() => setHistoryOpen(true)}>版本历史</Button>}</Box>
+      <Box><Button disabled={pending || loading} onClick={() => setReload(value => value + 1)}>{uiLabel("重新加载方案")}</Button>
+        {!progress && <Button disabled={loading} onClick={() => setHistoryOpen(true)}>{uiLabel("版本历史")}</Button>}</Box>
       {snapshot && <>
         {!progress && <>
         <Stack direction="row" spacing={1} flexWrap="wrap"><Chip label={snapshot.published_version_id ? '已发布 · 患者可见' : '未发布 · 患者不可见'} color={snapshot.published_version_id ? 'success' : 'default'} />
-          {snapshot.draft && <Chip label={`草稿第 ${snapshot.draft.version_no} 版`} />}{dirty && <Chip label="有未保存修改" color="warning" />}</Stack>
+          {snapshot.draft && <Chip label={`草稿第 ${snapshot.draft.version_no} 版`} />}{dirty && <Chip label={uiLabel("有未保存修改")} color="warning" />}</Stack>
         {snapshot.draft && <ContraindicationNotice report={snapshot.draft.contraindication_findings} />}
         {snapshot.signature && <SignatureRecord signature={snapshot.signature} />}
         {!editing && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-          {snapshot.published && <Button disabled={pending} onClick={() => { setForm(contentForm(snapshot.published!.content)); setItems(snapshot.published!.items); setEditing(true); changed(); }}>以当前发布内容起草</Button>}
-          <Button disabled={pending} onClick={() => { setForm(emptyContent()); setItems([]); setEditing(true); changed(); }}>建立空白草稿</Button>
+          {snapshot.published && <Button disabled={pending} onClick={() => { setForm(contentForm(snapshot.published!.content)); setItems(snapshot.published!.items); setEditing(true); changed(); }}>{uiLabel("以当前发布内容起草")}</Button>}
+          <Button disabled={pending} onClick={() => { setForm(emptyContent()); setItems([]); setEditing(true); changed(); }}>{uiLabel("建立空白草稿")}</Button>
         </Stack>}
         {editing && <>
-          <Typography variant="h6">医护草稿</Typography>
+          <Typography variant="h6">{uiLabel("医护草稿")}</Typography>
           <ClinicalContentFields value={form} disabled={pending || needsReload} onChange={next => { setForm(next); changed(); }} />
-          <Typography variant="h6">干预内容</Typography>
-          <Typography variant="body2" color="text.secondary">逐项填写经核实的内容和执行说明；未配置的干预不会自动生成。</Typography>
-          <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">{Object.entries(interventionLabels).map(([type, label]) => <Button key={type} variant="outlined" disabled={pending || needsReload || items.length >= 200}
-            onClick={() => { setItems(value => [...value, { intervention_type: type as DraftItem['intervention_type'], name: '' }]); changed(); }}>添加{label}干预</Button>)}</Stack>
-          {items.map((item, index) => <InterventionEditor key={item.item_id || `new-${index}`} item={item} index={index} library={library} disabled={pending || needsReload}
+          <Typography variant="h6">{uiLabel("干预内容")}</Typography>
+          <Typography variant="body2" color="text.secondary">{uiLabel("逐项填写经核实的内容和执行说明；未配置的干预不会自动生成。")}</Typography>
+          <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">{Object.entries(interventionLabels).filter(([type]) => type !== 'questionnaire').map(([type, label]) => <Button key={type} variant="outlined" disabled={pending || needsReload || items.length >= 200}
+            onClick={() => { setItems(value => [...value, { intervention_type: type as DraftItem['intervention_type'], name: '' }]); changed(); }}>{uiLabel("添加")}{label}{uiLabel("干预")}</Button>)}</Stack>
+          <Button variant="outlined" disabled={pending || needsReload || items.length >= 200} onClick={() => {
+            setItems(value => [...value, { intervention_type: 'questionnaire', name: '患者自填问卷', questionnaire_phase: null }]); changed();
+          }}>{uiLabel("添加问卷练习")}</Button>
+          {questionnaireTasksError && <Alert severity="warning">{questionnaireTasksError}</Alert>}
+          {items.map((item, index) => <InterventionEditor key={item.item_id || `new-${index}`} item={item} index={index} library={library}
+            questionnaireTasks={questionnaireTasks} questionnaireTasksLoading={questionnaireTasksLoading} onCreateQuestionnaire={targetIndex => {
+              setQuestionnaireTargetIndex(targetIndex); setQuestionnaireDialogOpen(true);
+            }} disabled={pending || needsReload}
             change={next => { setItems(value => value.map((entry, position) => position === index ? next : entry)); changed(); }}
             remove={() => { setItems(value => value.filter((_, position) => position !== index)); changed(); }} />)}
-          <Box><Button variant="contained" disabled={pending || needsReload} onClick={save}>保存医护草稿</Button></Box>
-          <Divider /><Typography variant="h6">确认发布给患者（医护签署）</Typography>
+          <Box><Button variant="contained" disabled={pending || needsReload} onClick={save}>{uiLabel("保存医护草稿")}</Button></Box>
+          <Divider /><Typography variant="h6">{uiLabel("确认发布给患者（医护签署）")}</Typography>
           <FormControlLabel control={<Checkbox checked={confirmed} disabled={pending || dirty || !snapshot.draft || needsReload}
-            onChange={event => setConfirmed(event.target.checked)} />} label="我已核对以上完整方案和干预内容，确认发布给患者" />
-          <TextField label="确认说明" multiline minRows={2} value={note} disabled={pending || needsReload} inputProps={{ maxLength: 2000 }} onChange={event => setNote(event.target.value)} />
+            onChange={event => setConfirmed(event.target.checked)} />} label={uiLabel("我已核对以上完整方案和干预内容，确认发布给患者")} />
+          <TextField label={uiLabel("确认说明")} multiline minRows={2} value={note} disabled={pending || needsReload} inputProps={{ maxLength: 2000 }} onChange={event => setNote(event.target.value)} />
           {declaration?.declaration && <Paper variant="outlined" sx={{ p: 2 }}>
             <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-              签署声明{declaration.status ? `（${declaration.status}）` : ''}：{declaration.declaration}</Typography>
+              {uiLabel("签署声明")}{declaration.status ? `（${declaration.status}）` : ''}：{declaration.declaration}</Typography>
           </Paper>}
           <FormControlLabel control={<Checkbox checked={declarationAcknowledged} disabled={pending || dirty || !snapshot.draft || needsReload}
             onChange={event => setDeclarationAcknowledged(event.target.checked)} />}
             label={declaration?.declaration ? '我已阅读并同意以上签署声明' : '我确认本次发布并同意随版本保存签署声明'} />
-          <Box><Button variant="contained" disabled={pending || needsReload || dirty || !snapshot.draft || !items.length || !confirmed || !declarationAcknowledged || !note.trim()} onClick={publish}>确认并签署发布方案</Button></Box>
+          <Box><Button variant="contained" disabled={pending || needsReload || dirty || !snapshot.draft || !items.length || !confirmed || !declarationAcknowledged || !note.trim()} onClick={publish}>{uiLabel("确认并签署发布方案")}</Button></Box>
         </>}
         {snapshot.published_version_id && <>
-          <Divider /><Typography variant="h6">停止患者查看</Typography>
-          <Typography variant="body2">撤回、取消或归档后，患者立即不能查看该方案，历史记录仍保留。</Typography>
-          <TextField select label="处理方式" value={withdrawAction} disabled={pending || needsReload} onChange={event => setWithdrawAction(event.target.value as typeof withdrawAction)}>
-            <MenuItem value="withdraw">撤回发布</MenuItem><MenuItem value="cancel">取消方案</MenuItem><MenuItem value="archive">归档方案</MenuItem>
+          <Divider /><Typography variant="h6">{uiLabel("停止患者查看")}</Typography>
+          <Typography variant="body2">{uiLabel("撤回、取消或归档后，患者立即不能查看该方案，历史记录仍保留。")}</Typography>
+          <TextField select label={uiLabel("处理方式")} value={withdrawAction} disabled={pending || needsReload} onChange={event => setWithdrawAction(event.target.value as typeof withdrawAction)}>
+            <MenuItem value="withdraw">{uiLabel("撤回发布")}</MenuItem><MenuItem value="cancel">{uiLabel("取消方案")}</MenuItem><MenuItem value="archive">{uiLabel("归档方案")}</MenuItem>
           </TextField>
-          <TextField label="处理原因" multiline minRows={2} value={reason} disabled={pending || needsReload} inputProps={{ maxLength: 2000 }} onChange={event => setReason(event.target.value)} />
-          <Box><Button color="error" disabled={pending || needsReload || !reason.trim()} onClick={withdraw}>确认停止患者查看</Button></Box>
+          <TextField label={uiLabel("处理原因")} multiline minRows={2} value={reason} disabled={pending || needsReload} inputProps={{ maxLength: 2000 }} onChange={event => setReason(event.target.value)} />
+          <Box><Button color="error" disabled={pending || needsReload || !reason.trim()} onClick={withdraw}>{uiLabel("确认停止患者查看")}</Button></Box>
         </>}
         </>}
         <Divider /><TrainingCycles key={`${plan._id}:training-cycles`} planId={plan._id} refreshToken={cycleRefresh} />
@@ -500,7 +581,16 @@ function PlanEditor({ plan, onClose, onChanged, progress = false }: {
           refreshCycles={() => setCycleRefresh(value => value + 1)} />
       </>}
     </Stack></DialogContent>
-    <DialogActions><Button disabled={pending} onClick={onClose}>关闭</Button></DialogActions>
+    <DialogActions><Button disabled={pending} onClick={onClose}>{uiLabel("关闭")}</Button></DialogActions>
+    <PatientSelfTaskCreateDialog open={questionnaireDialogOpen} patientId={plan.patient_id} planId={plan._id} onClose={() => setQuestionnaireDialogOpen(false)} onCreated={task => {
+      setQuestionnaireTasks(value => [...value.filter(entry => entry.id !== task.id), task]);
+      setItems(value => value.map((entry, index) => index === questionnaireTargetIndex ? {
+        ...entry, intervention_type: 'questionnaire', name: patientQuestionnaireTitle(task),
+        questionnaire_task_id: task.id, questionnaire_phase: entry.questionnaire_phase || null,
+        questionnaire_status: task.status,
+      } : entry));
+      setQuestionnaireDialogOpen(false); setQuestionnaireTasksRevision(value => value + 1); changed(); setMessage('问卷任务已加入编辑中的方案，发布后才会分配给患者。');
+    }} />
     {historyOpen && (
       <PlanVersionHistoryDialog planId={plan._id} open={historyOpen} onClose={() => setHistoryOpen(false)} />
     )}
@@ -508,6 +598,7 @@ function PlanEditor({ plan, onClose, onChanged, progress = false }: {
 }
 
 function PatientWorkspace({ actor, patient, progress }: { actor: Actor; patient: PatientOption; progress: boolean }) {
+  const { label: uiLabel } = useInterface();
   const [plans, setPlans] = useState<ClinicalPlan[]>([]);
   const [page, setPage] = useState(0);
   const [reload, setReload] = useState(0);
@@ -553,21 +644,21 @@ function PatientWorkspace({ actor, patient, progress }: { actor: Actor; patient:
   };
   return <Stack spacing={2}>
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
-      <Typography variant="h6">{patient.name}的康复方案</Typography>
-      <Stack direction="row" spacing={1}><Button onClick={() => setReload(value => value + 1)} disabled={loading}>刷新列表</Button>
-        {!progress && <Button variant="contained" onClick={() => { setForm(emptyContent()); setSourceNote(''); setUncertain(false); setCreateError(''); setCreating(true); }}>新建方案草稿</Button>}</Stack>
+      <Typography variant="h6">{uiLabel('康复方案')} · {patient.name}</Typography>
+      <Stack direction="row" spacing={1}><Button onClick={() => setReload(value => value + 1)} disabled={loading}>{uiLabel("刷新列表")}</Button>
+        {!progress && <Button variant="contained" onClick={() => { setForm(emptyContent()); setSourceNote(''); setUncertain(false); setCreateError(''); setCreating(true); }}>{uiLabel("新建方案草稿")}</Button>}</Stack>
     </Stack>
-    {loading && <CircularProgress size={24} aria-label="正在加载方案列表" />}{error && <Alert severity="error">{error}</Alert>}
-    {!loading && !error && !plans.length && <Alert severity="info">该患者暂无康复方案。</Alert>}
+    {loading && <CircularProgress size={24} aria-label={uiLabel("正在加载方案列表")} />}{error && <Alert severity="error">{error}</Alert>}
+    {!loading && !error && !plans.length && <Alert severity="info">{uiLabel("该患者暂无康复方案。")}</Alert>}
     {plans.map(plan => <Card variant="outlined" key={plan._id}><CardContent><Stack spacing={1}>
       <Typography variant="h6">{plan.name}</Typography><Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{plan.description}</Typography>
-      <Typography variant="body2" color="text.secondary">目标：{plan.goal || '未填写'}；发布情况以管理页核验结果为准。</Typography>
-      <Box><Button onClick={() => setSelected(plan)}>{progress ? '查看训练反馈与周期' : '管理内容、发布与患者反馈'}</Button>
-        {!progress && <Button onClick={() => setVersionHistoryPlan(plan)}>版本历史</Button>}</Box>
+      <Typography variant="body2" color="text.secondary">{uiLabel("目标：")}{plan.goal || uiLabel("未填写")}{uiLabel("；发布情况以管理页核验结果为准。")}</Typography>
+      <Box><Button onClick={() => setSelected(plan)}>{progress ? uiLabel("查看训练反馈与周期") : uiLabel("管理内容、发布与患者反馈")}</Button>
+        {!progress && <Button onClick={() => setVersionHistoryPlan(plan)}>{uiLabel("版本历史")}</Button>}</Box>
     </Stack></CardContent></Card>)}
     <Stack direction="row" spacing={2} alignItems="center" justifyContent="flex-end">
-      <Button disabled={loading || !page} onClick={() => setPage(value => value - 1)}>上一页</Button><Typography>第 {page + 1} 页</Typography>
-      <Button disabled={loading || plans.length < LIMIT} onClick={() => setPage(value => value + 1)}>下一页</Button>
+      <Button disabled={loading || !page} onClick={() => setPage(value => value - 1)}>{uiLabel("上一页")}</Button><Typography>第 {page + 1} 页</Typography>
+      <Button disabled={loading || plans.length < LIMIT} onClick={() => setPage(value => value + 1)}>{uiLabel("下一页")}</Button>
     </Stack>
     {selected && <PlanEditor key={`${actor.id}:${selected._id}`} plan={selected} progress={progress} onClose={() => setSelected(null)} onChanged={() => setReload(value => value + 1)} />}
     {versionHistoryPlan && (
@@ -578,38 +669,40 @@ function PatientWorkspace({ actor, patient, progress }: { actor: Actor; patient:
       />
     )}
     <Dialog open={creating} fullWidth maxWidth="sm" onClose={() => { if (!pending) setCreating(false); }}>
-      <DialogTitle>为{patient.name}新建方案草稿</DialogTitle><DialogContent dividers>
-        <Stack spacing={2}><Typography variant="body2">填写经核实的方案基本信息，保存后继续配置四类干预。草稿不会直接展示给患者。</Typography>
+      <DialogTitle>{uiLabel("新建方案草稿")} · {patient.name}</DialogTitle><DialogContent dividers>
+        <Stack spacing={2}><Typography variant="body2">{uiLabel("填写经核实的方案基本信息，保存后继续配置四类干预。草稿不会直接展示给患者。")}</Typography>
           <Button disabled={pending || uncertain} onClick={async () => {
             const { data } = await httpClient.get<{ name: string; description: string; goal: string; missing: string[]; published: boolean }>(`/clinical/patients/${patient.id}/recorded-plan`);
             if (data.published) { setCreateError('已记录资料不能直接发布。'); return; }
             setForm(current => ({ ...current, name: data.name || current.name, description: data.description || current.description, goal: data.goal || current.goal }));
             setSourceNote(data.missing?.length ? `没有写入：${data.missing.join('、')}。这些项留空，需要医护另行核实后再填。` : '已填入档案和已审核报告里的文字。发布前仍需逐项核对。');
-          }}>填入已保存的病情和记录</Button>
+          }}>{uiLabel("填入已保存的病情和记录")}</Button>
           {sourceNote && <Alert severity="info">{sourceNote}</Alert>}
           <ClinicalContentFields value={form} onChange={setForm} disabled={pending || uncertain} includePatientInstructions={false} />{createError && <Alert severity="error">{createError}</Alert>}</Stack>
-      </DialogContent><DialogActions><Button disabled={pending} onClick={() => setCreating(false)}>关闭</Button>
-        <Button disabled={pending || uncertain} variant="contained" onClick={create}>创建草稿并继续配置</Button></DialogActions>
+      </DialogContent><DialogActions><Button disabled={pending} onClick={() => setCreating(false)}>{uiLabel("关闭")}</Button>
+        <Button disabled={pending || uncertain} variant="contained" onClick={create}>{uiLabel("创建草稿并继续配置")}</Button></DialogActions>
     </Dialog>
   </Stack>;
 }
 
 export default function ClinicianPlanWorkbench({ progress = false }: { progress?: boolean }) {
+  const { label: uiLabel } = useInterface();
   const actor = useSelector((state: RootState) => state.auth.user);
-  if (!actor || !['doctor', 'health_manager'].includes(actor.role)) return <Alert severity="error">医护方案工作台需要医生或健康管理师权限。</Alert>;
+  if (!actor || !['doctor', 'health_manager'].includes(actor.role)) return <Alert severity="error">{uiLabel("医护方案工作台需要医生或健康管理师权限。")}</Alert>;
   return <Workspace key={`${actor.id}:${actor.role}:${progress}`} actor={actor} progress={progress} />;
 }
 function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
+  const { label: uiLabel } = useInterface();
   const [patientId, setPatientId] = useState('');
   const { patients, loading, error: patientFailure, reload } = usePatientOptions(actor.role, actor.id);
   const error = patientFailure ? workbenchError(patientFailure, '患者列表加载失败，请重试。') : '';
   const patient = patients.find(item => item.id === patientId);
   return <Container maxWidth="lg" sx={{ py: 3 }}><Stack spacing={2.5}>
-    <Typography variant="h4" component="h1">{progress ? '康复进度报告' : '康复方案工作台'}</Typography>
-    <Typography color="text.secondary">{progress ? '选择患者和方案，查看训练反馈、视频核验与周期验收。' : '选择患者，填写并确认方案内容后发布。患者只能查看已发布内容，草稿调整不会直接改变患者看到的安排。'}</Typography>
-    {loading && <CircularProgress size={24} aria-label="正在加载患者" />}{error && <Alert severity="error" action={<Button onClick={() => { setPatientId(''); reload(); }}>重试</Button>}>{error}</Alert>}
-    {!loading && !error && !patients.length && <Alert severity="info">当前没有分配给您的患者。</Alert>}
-    <PatientSelect label="选择已授权患者" value={patientId} patients={patients} loading={loading}
+    <Typography variant="h4" component="h1">{progress ? uiLabel("康复进度报告") : uiLabel("康复方案工作台")}</Typography>
+    <Typography color="text.secondary">{progress ? uiLabel("选择患者和方案，查看训练反馈、视频核验与周期验收。") : uiLabel("选择患者，填写并确认方案内容后发布。患者只能查看已发布内容，草稿调整不会直接改变患者看到的安排。")}</Typography>
+    {loading && <CircularProgress size={24} aria-label={uiLabel("正在加载患者")} />}{error && <Alert severity="error" action={<Button onClick={() => { setPatientId(''); reload(); }}>{uiLabel("重试")}</Button>}>{error}</Alert>}
+    {!loading && !error && !patients.length && <Alert severity="info">{uiLabel("当前没有分配给您的患者。")}</Alert>}
+    <PatientSelect label={uiLabel("选择已授权患者")} value={patientId} patients={patients} loading={loading}
       disabled={!patients.length} onChange={setPatientId} sx={{ maxWidth: 450 }} />
     {patient && <PatientWorkspace key={`${actor.id}:${patient.id}`} actor={actor} patient={patient} progress={progress} />}
   </Stack></Container>;

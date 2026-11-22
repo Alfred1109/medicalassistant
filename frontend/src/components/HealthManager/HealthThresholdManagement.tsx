@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import httpClient from '../../services/httpClient';
 import * as React from 'react';
 import Box from '@mui/material/Box';
@@ -139,6 +140,7 @@ interface HealthThresholdManagementProps {
 
 // 健康数据阈值管理组件
 const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps) => {
+  const { label: uiLabel } = useInterface();
   // 阈值列表
   const [thresholds, setThresholds] = React.useState<HealthDataThreshold[]>([]);
   // 加载状态
@@ -489,7 +491,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
             <TextField
               fullWidth
               required
-              label="阈值名称"
+              label={uiLabel("阈值名称")}
               name="name"
               value={formData.name}
               onChange={handleInputChange}
@@ -502,7 +504,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
           <Grid item xs={12}>
             <TextField
               fullWidth
-              label="描述"
+              label={uiLabel("描述")}
               name="description"
               value={formData.description}
               onChange={handleInputChange}
@@ -514,12 +516,12 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
           
           <Grid item xs={12} sm={6}>
             <FormControl fullWidth required error={!!formErrors.data_type}>
-              <InputLabel>数据类型</InputLabel>
+              <InputLabel>{uiLabel("数据类型")}</InputLabel>
               <Select
                 name="data_type"
                 value={formData.data_type}
                 onChange={handleDataTypeChange}
-                label="数据类型"
+                label={uiLabel("数据类型")}
                 disabled={loading}
               >
                 {dataTypeOptions.map((option) => (
@@ -537,12 +539,12 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
           {formData.data_type === 'vital_signs' ? (
             <Grid item xs={12} sm={6}>
               <FormControl fullWidth required error={!!formErrors.vital_type}>
-                <InputLabel>生命体征类型</InputLabel>
+                <InputLabel>{uiLabel("生命体征类型")}</InputLabel>
                 <Select
                   name="vital_type"
                   value={formData.vital_type}
                   onChange={handleInputChange}
-                  label="生命体征类型"
+                  label={uiLabel("生命体征类型")}
                   disabled={loading}
                 >
                   {vitalTypeOptions.map((option) => (
@@ -561,7 +563,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
               <TextField
                 fullWidth
                 required
-                label="检测名称"
+                label={uiLabel("检测名称")}
                 name="test_name"
                 value={formData.test_name}
                 onChange={handleInputChange}
@@ -576,11 +578,11 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
             <Grid item xs={12}>
               <TextField
                 fullWidth
-                label="患者ID"
+                label={uiLabel("患者ID")}
                 name="patient_id"
                 value={formData.patient_id}
                 onChange={handleInputChange}
-                helperText="留空表示适用于所有患者的通用阈值"
+                helperText={uiLabel("留空表示适用于所有患者的通用阈值")}
                 disabled={loading}
               />
             </Grid>
@@ -590,7 +592,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
             <TextField
               fullWidth
               required
-              label="单位"
+              label={uiLabel("单位")}
               name="unit"
               value={formData.unit}
               onChange={handleInputChange}
@@ -602,7 +604,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
           
           <Grid item xs={12}>
             <Typography variant="subtitle1" gutterBottom>
-              阈值范围设置
+              {uiLabel("阈值范围设置")}
             </Typography>
             {formErrors.ranges && (
               <Alert severity="error" sx={{ mb: 2 }}>
@@ -614,13 +616,12 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
           <Grid item xs={12}>
             <Paper sx={{ p: 2, bgcolor: 'success.light', color: 'success.contrastText' }}>
               <Typography variant="subtitle2" gutterBottom>
-                正常范围
-              </Typography>
+                {uiLabel("正常范围")}{' '}</Typography>
               <Grid container spacing={2}>
                 <Grid item xs={6}>
                   <TextField
                     fullWidth
-                    label="最小值"
+                    label={uiLabel("最小值")}
                     name="normal_range.min"
                     type="number"
                     value={formData.normal_range.min}
@@ -632,7 +633,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
                 <Grid item xs={6}>
                   <TextField
                     fullWidth
-                    label="最大值"
+                    label={uiLabel("最大值")}
                     name="normal_range.max"
                     type="number"
                     value={formData.normal_range.max}
@@ -648,13 +649,12 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
           <Grid item xs={12}>
             <Paper sx={{ p: 2, bgcolor: 'warning.light', color: 'warning.contrastText' }}>
               <Typography variant="subtitle2" gutterBottom>
-                警告范围
-              </Typography>
+                {uiLabel("警告范围")}{' '}</Typography>
               <Grid container spacing={2}>
                 <Grid item xs={6}>
                   <TextField
                     fullWidth
-                    label="最小值"
+                    label={uiLabel("最小值")}
                     name="warning_range.min"
                     type="number"
                     value={formData.warning_range.min}
@@ -666,7 +666,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
                 <Grid item xs={6}>
                   <TextField
                     fullWidth
-                    label="最大值"
+                    label={uiLabel("最大值")}
                     name="warning_range.max"
                     type="number"
                     value={formData.warning_range.max}
@@ -682,13 +682,12 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
           <Grid item xs={12}>
             <Paper sx={{ p: 2, bgcolor: 'error.light', color: 'error.contrastText' }}>
               <Typography variant="subtitle2" gutterBottom>
-                严重范围
-              </Typography>
+                {uiLabel("严重范围")}{' '}</Typography>
               <Grid container spacing={2}>
                 <Grid item xs={6}>
                   <TextField
                     fullWidth
-                    label="最小值"
+                    label={uiLabel("最小值")}
                     name="critical_range.min"
                     type="number"
                     value={formData.critical_range.min}
@@ -700,7 +699,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
                 <Grid item xs={6}>
                   <TextField
                     fullWidth
-                    label="最大值"
+                    label={uiLabel("最大值")}
                     name="critical_range.max"
                     type="number"
                     value={formData.critical_range.max}
@@ -720,7 +719,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
   return (
     <Box>
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-        <Typography variant="h6">健康数据阈值管理</Typography>
+        <Typography variant="h6">{uiLabel("健康数据阈值管理")}</Typography>
         <Button
           variant="contained"
           color="primary"
@@ -728,7 +727,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
           onClick={handleAddThreshold}
           disabled={loading}
         >
-          添加阈值
+          {uiLabel("添加阈值")}
         </Button>
       </Box>
       
@@ -739,18 +738,18 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
       )}
       
       <TableContainer component={Paper}>
-        <Table aria-label="健康数据阈值表格">
+        <Table aria-label={uiLabel("健康数据阈值表格")}>
           <TableHead>
             <TableRow>
-              <TableCell>名称</TableCell>
-              <TableCell>数据类型</TableCell>
-              <TableCell>具体类型</TableCell>
-              <TableCell>正常范围</TableCell>
-              <TableCell>警告范围</TableCell>
-              <TableCell>严重范围</TableCell>
-              <TableCell>单位</TableCell>
-              <TableCell>状态</TableCell>
-              <TableCell align="center">操作</TableCell>
+              <TableCell>{uiLabel("名称")}</TableCell>
+              <TableCell>{uiLabel("数据类型")}</TableCell>
+              <TableCell>{uiLabel("具体类型")}</TableCell>
+              <TableCell>{uiLabel("正常范围")}</TableCell>
+              <TableCell>{uiLabel("警告范围")}</TableCell>
+              <TableCell>{uiLabel("严重范围")}</TableCell>
+              <TableCell>{uiLabel("单位")}</TableCell>
+              <TableCell>{uiLabel("状态")}</TableCell>
+              <TableCell align="center">{uiLabel("操作")}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -763,7 +762,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
             ) : thresholds.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={9} align="center">
-                  没有找到健康数据阈值
+                  {uiLabel("没有找到健康数据阈值")}
                 </TableCell>
               </TableRow>
             ) : (
@@ -808,13 +807,13 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
                     <TableCell>{threshold.unit}</TableCell>
                     <TableCell>
                       <Chip
-                        label={threshold.is_active ? '激活' : '停用'}
+                        label={threshold.is_active ? '激活' : uiLabel("停用")}
                         color={threshold.is_active ? 'success' : 'default'}
                         size="small"
                       />
                     </TableCell>
                     <TableCell align="center">
-                      <Tooltip title="编辑">
+                      <Tooltip title={uiLabel("编辑")}>
                         <IconButton
                           size="small"
                           color="primary"
@@ -863,20 +862,18 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
               onClick={handleDeleteConfirm}
               disabled={loading}
             >
-              删除
-            </Button>
+              {uiLabel("删除")}{' '}</Button>
           )}
           <Box sx={{ flexGrow: 1 }} />
           <Button onClick={() => setDialogOpen(false)} disabled={loading}>
-            取消
-          </Button>
+            {uiLabel("取消")}{' '}</Button>
           <Button
             variant="contained"
             color="primary"
             onClick={handleSubmit}
             disabled={loading}
           >
-            {loading ? <CircularProgress size={24} /> : '保存'}
+            {loading ? <CircularProgress size={24} /> : uiLabel("保存")}
           </Button>
         </DialogActions>
       </Dialog>
@@ -886,22 +883,21 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
         open={deleteDialogOpen}
         onClose={() => !loading && setDeleteDialogOpen(false)}
       >
-        <DialogTitle>删除确认</DialogTitle>
+        <DialogTitle>{uiLabel("删除确认")}</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            确定要删除这个健康数据阈值吗？此操作不可撤销。
+            {uiLabel("确定要删除这个健康数据阈值吗？此操作不可撤销。")}
           </DialogContentText>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setDeleteDialogOpen(false)} disabled={loading}>
-            取消
-          </Button>
+            {uiLabel("取消")}{' '}</Button>
           <Button
             color="error"
             onClick={handleDeleteThreshold}
             disabled={loading}
           >
-            {loading ? <CircularProgress size={24} /> : '确认删除'}
+            {loading ? <CircularProgress size={24} /> : uiLabel("确认删除")}
           </Button>
         </DialogActions>
       </Dialog>

@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { qualityApi } from '../../services/quality';
 import type { QualityAssignee, QualityFact, QualityIssueDetail as Issue } from '../../types/quality';
 import { evidenceReferences, issueStatusLabels, qualityError, qualityOperationId, qualitySourcePath, qualityTime } from '../../utils/quality';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 type Actor = { id: string; role: string };
 const validIssue = (value: Issue, id?: string) => Boolean(value && /^[a-f\d]{24}$/i.test(value.id) && (!id || value.id === id)
@@ -14,6 +15,7 @@ const validIssue = (value: Issue, id?: string) => Boolean(value && /^[a-f\d]{24}
 export function CreateQualityIssueDialog({ fact, onClose, onCreated }: {
   fact: QualityFact; onClose: () => void; onCreated: (id: string) => void;
 }) {
+  const { text } = useInterface();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [evidence, setEvidence] = useState('');
@@ -40,20 +42,21 @@ export function CreateQualityIssueDialog({ fact, onClose, onCreated }: {
     finally { if (alive.current) setPending(false); }
   };
   return <Dialog open onClose={pending ? undefined : onClose} maxWidth="sm" fullWidth>
-    <DialogTitle>人工登记过程问题</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
-      <Alert severity="info">请根据已核实的来源登记问题。页面统计不会自动判定临床异常。</Alert>
-      <Typography variant="body2">来源：{fact.source_type === 'followup' ? '随访记录' : '康复方案'} · {fact.source_id}</Typography>
-      <TextField label="问题标题" required value={title} disabled={pending} inputProps={{ maxLength: 200 }} onChange={event => setTitle(event.target.value)} />
-      <TextField label="核实情况与问题说明" required multiline minRows={3} value={description} disabled={pending} inputProps={{ maxLength: 5000 }} onChange={event => setDescription(event.target.value)} />
-      <TextField label="证据引用（每行一条）" required helperText="填写 1 至 20 条可追溯的记录或材料编号，每条不超过 256 字。" multiline minRows={2} value={evidence} disabled={pending} onChange={event => setEvidence(event.target.value)} />
+    <DialogTitle>{text('人工登记过程问题', 'Register a process issue')}</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
+      <Alert severity="info">{text('请根据已核实的来源登记问题。页面统计不会自动判定临床异常。', 'Register issues from verified sources. Page statistics do not automatically determine clinical abnormalities.')}</Alert>
+      <Typography variant="body2">{text('来源：', 'Source: ')}{fact.source_type === 'followup' ? text('随访记录', 'Follow-up') : text('康复方案', 'Rehabilitation plan')} · {fact.source_id}</Typography>
+      <TextField label={text('问题标题', 'Issue title')} required value={title} disabled={pending} inputProps={{ maxLength: 200 }} onChange={event => setTitle(event.target.value)} />
+      <TextField label={text('核实情况与问题说明', 'Verified details and issue description')} required multiline minRows={3} value={description} disabled={pending} inputProps={{ maxLength: 5000 }} onChange={event => setDescription(event.target.value)} />
+      <TextField label={text('证据引用（每行一条）', 'Evidence references (one per line)')} required helperText={text('填写 1 至 20 条可追溯的记录或材料编号，每条不超过 256 字。', 'Enter 1–20 traceable record or material IDs, up to 256 characters each.')} multiline minRows={2} value={evidence} disabled={pending} onChange={event => setEvidence(event.target.value)} />
       {error && <Alert severity="error">{error}</Alert>}
-    </Stack></DialogContent><DialogActions><Button disabled={pending} onClick={onClose}>取消</Button><Button variant="contained" disabled={pending} onClick={submit}>登记问题</Button></DialogActions>
+    </Stack></DialogContent><DialogActions><Button disabled={pending} onClick={onClose}>{text('取消', 'Cancel')}</Button><Button variant="contained" disabled={pending} onClick={submit}>{text('登记问题', 'Register issue')}</Button></DialogActions>
   </Dialog>;
 }
 
 export default function QualityIssueDetailDialog({ issueId, actor, onClose, onChanged }: {
   issueId: string; actor: Actor; onClose: () => void; onChanged: () => void;
 }) {
+  const { text } = useInterface();
   const navigate = useNavigate();
   const [issue, setIssue] = useState<Issue | null>(null);
   const [assignees, setAssignees] = useState<QualityAssignee[]>([]);
@@ -131,51 +134,51 @@ export default function QualityIssueDetailDialog({ issueId, actor, onClose, onCh
   };
   const actionLabel: Record<string, string> = { create: '登记问题', assign: '分派责任人', confirm: '确认处理', resolve: '提交整改', review: '复核' };
   return <Dialog open onClose={pending ? undefined : onClose} maxWidth="md" fullWidth>
-    <DialogTitle>过程问题处置</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
-      <Box><Button disabled={loading || pending} onClick={() => setReload(value => value + 1)}>重新加载问题</Button></Box>
+    <DialogTitle>{text('过程问题处置', 'Process issue')}</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
+      <Box><Button disabled={loading || pending} onClick={() => setReload(value => value + 1)}>{text('重新加载问题', 'Reload issue')}</Button></Box>
       {loading && <CircularProgress size={24} aria-label="正在加载问题详情" />}{error && <Alert severity="error">{error}</Alert>}{message && <Alert severity="success">{message}</Alert>}
       {issue && <>
-        <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{issue.title}</Typography><Typography>状态：{issueStatusLabels[issue.status]}</Typography>
+        <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{issue.title}</Typography><Typography>{text('状态：', 'Status: ')}{issueStatusLabels[issue.status]}</Typography>
         <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{issue.description}</Typography>
-        <Typography variant="body2">责任人：{assignees.find(person => person.id === issue.assignee_id)?.name || issue.assignee_id || '尚未分派'}</Typography>
+        <Typography variant="body2">{text('责任人：', 'Assignee: ')}{assignees.find(person => person.id === issue.assignee_id)?.name || issue.assignee_id || text('尚未分派', 'Unassigned')}</Typography>
         {issue.evidence_refs.length > 0 && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>登记证据引用：{issue.evidence_refs.join('；')}</Typography>}
         {issue.resolution && <Paper variant="outlined" sx={{ p: 2 }}><Typography variant="subtitle2">最近整改说明</Typography><Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{issue.resolution}</Typography></Paper>}
-        <Box><Button disabled={!qualitySourcePath(issue.source_type, issue.source_id)} onClick={() => { const path = qualitySourcePath(issue.source_type, issue.source_id); if (path) navigate(path); }}>查看当前来源</Button></Box>
+        <Box><Button disabled={!qualitySourcePath(issue.source_type, issue.source_id)} onClick={() => { const path = qualitySourcePath(issue.source_type, issue.source_id); if (path) navigate(path); }}>{text('查看当前来源', 'View source')}</Button></Box>
         {medical && !needsReload && <>
           {['open', 'in_progress'].includes(issue.status) && <>
-            <Divider /><Typography variant="h6">分派责任人</Typography>
+            <Divider /><Typography variant="h6">{text('分派责任人', 'Assign an owner')}</Typography>
             {directoryError && <Alert severity="error">{directoryError}</Alert>}
-            <TextField select label="当前获授权的责任医护" value={assigneeId} disabled={pending || !assignees.length} onChange={event => setAssigneeId(event.target.value)}>
-              <MenuItem value="">请选择</MenuItem>{assignees.map(person => <MenuItem key={person.id} value={person.id}>{person.name}（{person.role === 'doctor' ? '医生' : '健康管理师'}）</MenuItem>)}
+            <TextField select label={text('当前获授权的责任医护', 'Authorized care-team assignee')} value={assigneeId} disabled={pending || !assignees.length} onChange={event => setAssigneeId(event.target.value)}>
+              <MenuItem value="">{text('请选择', 'Select')}</MenuItem>{assignees.map(person => <MenuItem key={person.id} value={person.id}>{person.name}（{person.role === 'doctor' ? text('医生', 'Doctor') : text('健康管理师', 'Care manager')}）</MenuItem>)}
             </TextField>
-            <TextField label="分派或确认说明" multiline minRows={2} value={note} disabled={pending} inputProps={{ maxLength: 2000 }} onChange={event => setNote(event.target.value)} />
-            <Box><Button disabled={pending || !assigneeId || !note.trim()} onClick={() => mutate('assign')}>确认分派</Button></Box>
+            <TextField label={text('分派或确认说明', 'Assignment or confirmation notes')} multiline minRows={2} value={note} disabled={pending} inputProps={{ maxLength: 2000 }} onChange={event => setNote(event.target.value)} />
+            <Box><Button disabled={pending || !assigneeId || !note.trim()} onClick={() => mutate('assign')}>{text('确认分派', 'Confirm assignment')}</Button></Box>
           </>}
-          {issue.status === 'open' && issue.assignee_id === actor.id && <Box><Button variant="contained" disabled={pending || !note.trim()} onClick={() => mutate('confirm')}>责任人确认处理</Button></Box>}
+          {issue.status === 'open' && issue.assignee_id === actor.id && <Box><Button variant="contained" disabled={pending || !note.trim()} onClick={() => mutate('confirm')}>{text('责任人确认处理', 'Confirm handling')}</Button></Box>}
           {issue.status === 'in_progress' && issue.assignee_id === actor.id && <>
-            <Divider /><Typography variant="h6">提交整改</Typography>
-            <TextField label="整改情况与结果" multiline minRows={3} value={resolution} disabled={pending} inputProps={{ maxLength: 5000 }} onChange={event => setResolution(event.target.value)} />
-            <TextField label="整改证据引用（每行一条）" required helperText="1 至 20 条，每条不超过 256 字。" multiline minRows={2} value={evidence} disabled={pending} onChange={event => setEvidence(event.target.value)} />
-            <Box><Button variant="contained" disabled={pending || !resolution.trim()} onClick={() => mutate('resolve')}>提交整改待复核</Button></Box>
+            <Divider /><Typography variant="h6">{text('提交整改', 'Submit remediation')}</Typography>
+            <TextField label={text('整改情况与结果', 'Remediation details and outcome')} multiline minRows={3} value={resolution} disabled={pending} inputProps={{ maxLength: 5000 }} onChange={event => setResolution(event.target.value)} />
+            <TextField label={text('整改证据引用（每行一条）', 'Remediation evidence (one per line)')} required helperText={text('1 至 20 条，每条不超过 256 字。', 'Enter 1–20 items, up to 256 characters each.')} multiline minRows={2} value={evidence} disabled={pending} onChange={event => setEvidence(event.target.value)} />
+            <Box><Button variant="contained" disabled={pending || !resolution.trim()} onClick={() => mutate('resolve')}>{text('提交整改待复核', 'Submit for review')}</Button></Box>
           </>}
           {issue.status === 'pending_review' && <>
-            <Divider /><Typography variant="h6">人工复核</Typography>
-            <TextField select label="复核结论" value={decision} disabled={pending} onChange={event => setDecision(event.target.value as 'approve' | 'return')}><MenuItem value="approve">通过并关闭</MenuItem><MenuItem value="return">退回继续整改</MenuItem></TextField>
-            <TextField label="复核说明" multiline minRows={2} value={note} disabled={pending} inputProps={{ maxLength: 2000 }} onChange={event => setNote(event.target.value)} />
-            <TextField label="复核证据引用（每行一条）" required helperText="1 至 20 条，每条不超过 256 字。" multiline minRows={2} value={evidence} disabled={pending} onChange={event => setEvidence(event.target.value)} />
-            <Box><Button variant="contained" disabled={pending || !note.trim()} onClick={() => mutate('review')}>提交复核结论</Button></Box>
+            <Divider /><Typography variant="h6">{text('人工复核', 'Review')}</Typography>
+            <TextField select label={text('复核结论', 'Review decision')} value={decision} disabled={pending} onChange={event => setDecision(event.target.value as 'approve' | 'return')}><MenuItem value="approve">{text('通过并关闭', 'Approve and close')}</MenuItem><MenuItem value="return">{text('退回继续整改', 'Return for more work')}</MenuItem></TextField>
+            <TextField label={text('复核说明', 'Review notes')} multiline minRows={2} value={note} disabled={pending} inputProps={{ maxLength: 2000 }} onChange={event => setNote(event.target.value)} />
+            <TextField label={text('复核证据引用（每行一条）', 'Review evidence (one per line)')} required helperText={text('1 至 20 条，每条不超过 256 字。', 'Enter 1–20 items, up to 256 characters each.')} multiline minRows={2} value={evidence} disabled={pending} onChange={event => setEvidence(event.target.value)} />
+            <Box><Button variant="contained" disabled={pending || !note.trim()} onClick={() => mutate('review')}>{text('提交复核结论', 'Submit review')}</Button></Box>
           </>}
         </>}
-        {!medical && <Alert severity="info">当前角色仅可查看处置记录，处理操作由获授权的医护完成。</Alert>}
-        <Divider /><Typography variant="h6">处置历史</Typography>
-        {issue.timeline.length === 0 && <Typography>暂无历史记录。</Typography>}
+        {!medical && <Alert severity="info">{text('当前角色仅可查看处置记录，处理操作由获授权的医护完成。', 'Your role can view the issue history. Authorized care staff handle it.')}</Alert>}
+        <Divider /><Typography variant="h6">{text('处置历史', 'Handling history')}</Typography>
+        {issue.timeline.length === 0 && <Typography>{text('暂无历史记录。', 'No history yet.')}</Typography>}
         {issue.timeline.map((entry, index) => <Paper variant="outlined" key={`${entry.version}:${index}`} sx={{ p: 2 }}>
-          <Typography variant="subtitle2">{actionLabel[entry.action] || entry.action} · {qualityTime(entry.at)}</Typography>
-          <Typography variant="body2">操作者：{entry.actor_id}</Typography><Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{entry.note}</Typography>
-          {entry.decision && <Typography variant="body2">结论：{entry.decision === 'approve' ? '通过' : entry.decision === 'return' ? '退回' : entry.decision}</Typography>}
-          {entry.evidence_refs?.length ? <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>证据：{entry.evidence_refs.join('；')}</Typography> : null}
+          <Typography variant="subtitle2">{text(actionLabel[entry.action] || entry.action, ({ '登记问题': 'Issue registered', '分派责任人': 'Owner assigned', '确认处理': 'Handling confirmed', '提交整改': 'Remediation submitted', '复核通过': 'Review approved', '退回整改': 'Returned for remediation' } as Record<string, string>)[actionLabel[entry.action]] || actionLabel[entry.action] || entry.action)} · {qualityTime(entry.at)}</Typography>
+          <Typography variant="body2">{text('操作者：', 'Actor: ')}{entry.actor_id}</Typography><Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{entry.note}</Typography>
+          {entry.decision && <Typography variant="body2">{text('结论：', 'Decision: ')}{entry.decision === 'approve' ? text('通过', 'Approved') : entry.decision === 'return' ? text('退回', 'Returned') : entry.decision}</Typography>}
+          {entry.evidence_refs?.length ? <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{text('证据：', 'Evidence: ')}{entry.evidence_refs.join('；')}</Typography> : null}
         </Paper>)}
       </>}
-    </Stack></DialogContent><DialogActions><Button disabled={pending} onClick={onClose}>关闭</Button></DialogActions>
+    </Stack></DialogContent><DialogActions><Button disabled={pending} onClick={onClose}>{text('关闭', 'Close')}</Button></DialogActions>
   </Dialog>;
 }

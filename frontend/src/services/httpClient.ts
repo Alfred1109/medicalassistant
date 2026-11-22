@@ -13,7 +13,7 @@ const httpClient = axios.create({
 
 let pendingRefresh: { token: string; refreshToken: string; promise: Promise<string> } | null = null;
 
-const isCredentialRequest = (url = '') => /\/users\/(login|register|refresh-token)(?:[/?]|$)/.test(url);
+const isCredentialRequest = (url = '') => /\/users\/(login|refresh-token)(?:[/?]|$)/.test(url);
 
 const isCurrentSession = (token: string, refreshToken: string) =>
   localStorage.getItem(STORAGE_KEYS.TOKEN) === token &&

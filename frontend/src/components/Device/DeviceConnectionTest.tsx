@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useState } from 'react';
 import {
@@ -78,6 +79,7 @@ const DeviceConnectionTest: React.FC<DeviceConnectionTestProps> = ({
   onComplete,
   autoStart = false
 }) => {
+  const { label: uiLabel } = useInterface();
   // 状态
   const [testInProgress, setTestInProgress] = useState(false);
   const [currentTestIndex, setCurrentTestIndex] = useState(-1);
@@ -263,7 +265,7 @@ const DeviceConnectionTest: React.FC<DeviceConnectionTestProps> = ({
     <Box>
       <Paper sx={{ p: 3, mb: 3 }}>
         <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-          <Typography variant="h6">设备连接测试</Typography>
+          <Typography variant="h6">{uiLabel("设备连接测试")}</Typography>
           <Chip
             label={deviceId ? `设备ID: ${deviceId}` : '未指定设备'}
             color="primary"
@@ -273,7 +275,7 @@ const DeviceConnectionTest: React.FC<DeviceConnectionTestProps> = ({
 
         {!deviceId && (
           <Alert severity="warning" sx={{ mb: 2 }}>
-            未指定设备，无法执行连接测试。
+            {uiLabel("未指定设备，无法执行连接测试。")}
           </Alert>
         )}
 
@@ -288,7 +290,7 @@ const DeviceConnectionTest: React.FC<DeviceConnectionTestProps> = ({
           <Box mb={3}>
             <Box display="flex" justifyContent="space-between" alignItems="center" mb={1}>
               <Typography variant="body2">
-                测试进度: {Math.round(getOverallProgress())}%
+                {uiLabel("测试进度:")}{' '}{Math.round(getOverallProgress())}%
               </Typography>
               <Typography variant="body2">
                 {currentTestIndex + 1} / {testResults.length}
@@ -335,7 +337,7 @@ const DeviceConnectionTest: React.FC<DeviceConnectionTestProps> = ({
                     <Box display="flex" alignItems="center">
                       <Typography variant="body1">{test.name}</Typography>
                       {test.status === 'running' && (
-                        <Chip label="检查中" size="small" color="primary" sx={{ ml: 1 }} />
+                        <Chip label={uiLabel("检查中")} size="small" color="primary" sx={{ ml: 1 }} />
                       )}
                     </Box>
                   }
@@ -375,7 +377,7 @@ const DeviceConnectionTest: React.FC<DeviceConnectionTestProps> = ({
                     </ListItemIcon>
                     <ListItemText
                       primary={r.action}
-                      secondary={r.success ? (r.message || '已执行') : (r.reason || r.message || '执行失败')}
+                      secondary={r.success ? (r.message || uiLabel("已执行")) : (r.reason || r.message || '执行失败')}
                     />
                   </ListItem>
                 ))}
@@ -385,7 +387,7 @@ const DeviceConnectionTest: React.FC<DeviceConnectionTestProps> = ({
         )}
 
         {repairError && (
-          <Alert severity="error" sx={{ mt: 2 }}>修复失败: {repairError}</Alert>
+          <Alert severity="error" sx={{ mt: 2 }}>{uiLabel("修复失败:")}{' '}{repairError}</Alert>
         )}
 
         <Stack direction="row" spacing={2} mt={3} justifyContent="center">

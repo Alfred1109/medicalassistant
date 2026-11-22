@@ -9,9 +9,11 @@ import {
   useTheme,
 } from '@mui/material';
 import { Home as HomeIcon } from '@mui/icons-material';
+import { useInterface } from '../interface/InterfaceProvider';
 
 const NotFound: React.FC = () => {
   const theme = useTheme();
+  const { text } = useInterface();
 
   return (
     <Container maxWidth="md" sx={{ mt: 8, mb: 8 }}>
@@ -42,7 +44,7 @@ const NotFound: React.FC = () => {
           gutterBottom
           sx={{ mb: 3 }}
         >
-          页面未找到
+          {text('页面未找到', 'Page not found')}
         </Typography>
         
         <Typography 
@@ -50,7 +52,7 @@ const NotFound: React.FC = () => {
           color="textSecondary"
           sx={{ mb: 4, maxWidth: '80%' }}
         >
-          您访问的页面可能已被移除、名称已更改或暂时不可用。
+          {text('您访问的页面可能已被移除、名称已更改或暂时不可用。', 'The page may have been removed, renamed, or is temporarily unavailable.')}
         </Typography>
         
         <Box sx={{ mt: 2 }}>
@@ -62,7 +64,7 @@ const NotFound: React.FC = () => {
             to="/"
             startIcon={<HomeIcon />}
           >
-            返回主页
+            {text('返回主页', 'Return home')}
           </Button>
         </Box>
       </Paper>
@@ -70,4 +72,4 @@ const NotFound: React.FC = () => {
   );
 };
 
-export default NotFound; 
+export default NotFound;

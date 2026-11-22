@@ -20,16 +20,19 @@ import {
   icfApi, type IcfAssessment, type IcfMetricConfig, type IcfMetricsResult,
   type IcfReport,
 } from '../../services/icfService';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 export default function IcfWorkbenchPage() {
+  const { text } = useInterface();
   const actor = useSelector((state: RootState) => state.auth.user);
   if (!actor || !['doctor', 'health_manager', 'admin'].includes(actor.role)) {
-    return <Alert severity="error">当前账号无权访问 ICF 工作台。</Alert>;
+    return <Alert severity="error">{text('当前账号无权访问 ICF 工作台。', 'Your account cannot access the ICF workbench.')}</Alert>;
   }
   return <IcfWorkspace key={`${actor.id}:${actor.role}`} role={actor.role} actorId={actor.id} />;
 }
 
 function IcfWorkspace({ role, actorId }: { role: string; actorId: string }) {
+  const { text } = useInterface();
   const { patients, error: patientFailure, loading: patientsLoading } = usePatientOptions(role, actorId);
   const patientError = patientFailure ? icfError(patientFailure, '患者目录加载失败。') : '';
   const [patientId, setPatientId] = useState('');
@@ -52,12 +55,12 @@ function IcfWorkspace({ role, actorId }: { role: string; actorId: string }) {
   return (
     <Container maxWidth="xl">
       <Stack spacing={2}>
-        <Typography variant="h4" component="h1">ICF 评估工作台</Typography>
-        <Alert severity="info">{ICF_PENDING_CONFIRMATION_NOTE}指标阈值与判定结论亦为可配置默认口径。</Alert>
+        <Typography variant="h4" component="h1">{text('ICF 评估工作台', 'ICF Assessment Workbench')}</Typography>
+        <Alert severity="info">{ICF_PENDING_CONFIRMATION_NOTE}{text('指标阈值与判定结论亦为可配置默认口径。', ' Indicator thresholds and decisions also use configurable defaults.')}</Alert>
         {medical && (
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }}>
-              <PatientSelect label="选择患者" size="small" sx={{ minWidth: 240 }}
+              <PatientSelect label={text('选择患者', 'Select a patient')} size="small" sx={{ minWidth: 240 }}
                 value={patientId} patients={patients} loading={patientsLoading}
                 onChange={value => { setPatientId(value); setError(''); setMessage(''); }} />
               {patientError && <Typography color="error" variant="body2">{patientError}</Typography>}
@@ -66,16 +69,16 @@ function IcfWorkspace({ role, actorId }: { role: string; actorId: string }) {
         )}
         {role === 'admin' && (
           <Alert severity="warning">
-            管理员可在患者编号框中显式输入患者 ID 进行查看；评估录入、审核与预警评估由获授权医护操作。
+            {text('管理员可在患者编号框中显式输入患者 ID 进行查看；评估录入、审核与预警评估由获授权医护操作。', 'Administrators can enter a patient ID to view records. Authorized care staff enter and review assessments and alerts.')}
           </Alert>
         )}
         {error && <Alert severity="error">{error}</Alert>}
         {message && <Alert severity="success">{message}</Alert>}
         <Paper variant="outlined">
           <Tabs value={tab} onChange={(_, next) => setTab(next)}>
-            <Tab label="ICF 评估" />
-            <Tab label="指标与预警" />
-            <Tab label="正式报告" />
+            <Tab label={text('ICF 评估', 'ICF assessment')} />
+            <Tab label={text('指标与预警', 'Indicators and alerts')} />
+            <Tab label={text('正式报告', 'Reports')} />
           </Tabs>
           <Divider />
           <Box sx={{ p: 2 }}>
@@ -95,6 +98,7 @@ function AssessmentTab({ patientId, medical, run, onMessage }: {
   patientId: string; medical: boolean;
   run: (action: () => Promise<void>) => Promise<void>; onMessage: (text: string) => void;
 }) {
+  const { text } = useInterface();
   const [categories, setCategories] = useState<IcfCategory[]>([]);
   const [assessments, setAssessments] = useState<IcfAssessment[]>([]);
   const [loadedPatient, setLoadedPatient] = useState('');
@@ -153,16 +157,16 @@ function AssessmentTab({ patientId, medical, run, onMessage }: {
   return (
     <Stack spacing={2}>
       <Typography variant="body2" color="text.secondary">
-        限定值口径：0 无问题 / 1 轻度 / 2 中度 / 3 重度 / 4 完全；也可录入定性描述（1-20 字）。{ICF_PENDING_CONFIRMATION_NOTE}
+          {text('限定值口径：0 无问题 / 1 轻度 / 2 中度 / 3 重度 / 4 完全；也可录入定性描述（1-20 字）。', 'Qualifier scale: 0 none / 1 mild / 2 moderate / 3 severe / 4 complete; a 1–20 character description is also allowed. ')}{ICF_PENDING_CONFIRMATION_NOTE}
       </Typography>
       {medical && (
         <Paper variant="outlined" sx={{ p: 2 }}>
-          <Typography variant="subtitle2">新增评估</Typography>
-          <TextField select size="small" label="评估来源" value={draftSource}
+          <Typography variant="subtitle2">{text('新增评估', 'New assessment')}</Typography>
+          <TextField select size="small" label={text('评估来源', 'Assessment source')} value={draftSource}
             onChange={event => setDraftSource(event.target.value)} sx={{ mt: 1, minWidth: 200 }}>
-            <MenuItem value="manual">手工评估</MenuItem>
-            <MenuItem value="followup">随访结果</MenuItem>
-            <MenuItem value="plan">康复方案</MenuItem>
+            <MenuItem value="manual">{text('手工评估', 'Manual assessment')}</MenuItem>
+            <MenuItem value="followup">{text('随访结果', 'Follow-up')}</MenuItem>
+            <MenuItem value="plan">{text('康复方案', 'Rehabilitation plan')}</MenuItem>
           </TextField>
           {ICF_DOMAINS.map(domain => {
             const rows = enabledCategories.filter(category => category.domain === domain);
@@ -176,7 +180,7 @@ function AssessmentTab({ patientId, medical, run, onMessage }: {
                       label={`${category.code} ${category.name}`}
                       size="small" sx={{ width: 260 }}
                       value={draft[category.code] ?? ''}
-                      placeholder="0-4 或定性"
+                      placeholder={text('0-4 或定性', '0–4 or text')}
                       onChange={event => setDraft(previous => ({ ...previous, [category.code]: event.target.value }))}
                     />
                   ))}
@@ -184,20 +188,20 @@ function AssessmentTab({ patientId, medical, run, onMessage }: {
               </Box>
             );
           })}
-          <Button variant="contained" sx={{ mt: 2 }} onClick={submit}>保存评估</Button>
+          <Button variant="contained" sx={{ mt: 2 }} onClick={submit}>{text('保存评估', 'Save assessment')}</Button>
         </Paper>
       )}
-      <Typography variant="subtitle2">评估记录{loadedPatient ? '' : '（请先选择患者）'}</Typography>
+      <Typography variant="subtitle2">{text('评估记录', 'Assessment records')}{loadedPatient ? '' : text('（请先选择患者）', '(select a patient first)')}</Typography>
       {assessments.map(assessment => (
         <Paper key={assessment.id} variant="outlined" sx={{ p: 2 }}>
           <Stack direction="row" spacing={1} alignItems="center">
             <Chip size="small" label={
-              assessment.review_status === 'reviewed' ? '已审核'
-                : assessment.review_status === 'rejected' ? '已驳回' : '待审核'} />
+              assessment.review_status === 'reviewed' ? text('已审核', 'Reviewed')
+                : assessment.review_status === 'rejected' ? text('已驳回', 'Rejected') : text('待审核', 'Pending review')} />
             <Typography variant="body2">
-              {assessment.source === 'followup' ? '随访结果' : assessment.source === 'plan' ? '康复方案' : '手工评估'}
-              ｜评估时间 {assessment.assessed_at?.slice(0, 16).replace('T', ' ')}
-              ｜版本 v{assessment.content_revision}
+              {assessment.source === 'followup' ? text('随访结果', 'Follow-up') : assessment.source === 'plan' ? text('康复方案', 'Rehabilitation plan') : text('手工评估', 'Manual assessment')}
+              ｜{text('评估时间 ', 'Assessed ')}{assessment.assessed_at?.slice(0, 16).replace('T', ' ')}
+              ｜{text('版本', 'Version')} v{assessment.content_revision}
             </Typography>
           </Stack>
           <Stack direction="row" spacing={1} sx={{ mt: 1 }} useFlexGap flexWrap="wrap">
@@ -208,14 +212,14 @@ function AssessmentTab({ patientId, medical, run, onMessage }: {
           </Stack>
           {medical && assessment.review_status === 'pending' && (
             <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} sx={{ mt: 1 }}>
-              <TextField size="small" label="审核意见（必填）"
+              <TextField size="small" label={text('审核意见（必填）', 'Review notes (required)')}
                 value={reviewNotes[assessment.id] ?? ''}
                 onChange={event => setReviewNotes(previous => ({ ...previous, [assessment.id]: event.target.value }))}
                 sx={{ flexGrow: 1 }} />
               <Button size="small" variant="contained"
-                onClick={() => review(assessment, true)}>通过</Button>
+                onClick={() => review(assessment, true)}>{text('通过', 'Approve')}</Button>
               <Button size="small" color="error"
-                onClick={() => review(assessment, false)}>驳回</Button>
+                onClick={() => review(assessment, false)}>{text('驳回', 'Reject')}</Button>
             </Stack>
           )}
         </Paper>
@@ -229,6 +233,7 @@ function AssessmentTab({ patientId, medical, run, onMessage }: {
 function MetricsTab({ patientId, run, onMessage }: {
   patientId: string; run: (action: () => Promise<void>) => Promise<void>; onMessage: (text: string) => void;
 }) {
+  const { text } = useInterface();
   const [metrics, setMetrics] = useState<IcfMetricsResult | null>(null);
   const [configs, setConfigs] = useState<IcfMetricConfig[]>([]);
   const [includeDisabled, setIncludeDisabled] = useState(false);
@@ -331,6 +336,7 @@ function ReportTab({ patientId, medical, run, onMessage }: {
   patientId: string; medical: boolean;
   run: (action: () => Promise<void>) => Promise<void>; onMessage: (text: string) => void;
 }) {
+  const { text } = useInterface();
   const [reports, setReports] = useState<IcfReport[]>([]);
   const [loadedPatient, setLoadedPatient] = useState('');
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
@@ -387,22 +393,22 @@ function ReportTab({ patientId, medical, run, onMessage }: {
             <Typography variant="subtitle1">{report.title}</Typography>
           </Stack>
           <Typography variant="body2" color="text.secondary">
-            生成时间 {report.generated_at?.slice(0, 16).replace('T', ' ')} ｜ 版本 v{report.content_revision}
+            {text('生成时间 ', 'Generated ')}{report.generated_at?.slice(0, 16).replace('T', ' ')} ｜ {text('版本', 'Version')} v{report.content_revision}
           </Typography>
           {medical && report.review_status === 'pending' && (
             <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} sx={{ mt: 1 }}>
-              <TextField size="small" label="审核意见（必填）"
+              <TextField size="small" label={text('审核意见（必填）', 'Review notes (required)')}
                 value={reviewNotes[report.id] ?? ''}
                 onChange={event => setReviewNotes(previous => ({ ...previous, [report.id]: event.target.value }))}
                 sx={{ flexGrow: 1 }} />
-              <Button size="small" variant="contained" onClick={() => review(report, true)}>通过</Button>
-              <Button size="small" color="error" onClick={() => review(report, false)}>驳回</Button>
+              <Button size="small" variant="contained" onClick={() => review(report, true)}>{text('通过', 'Approve')}</Button>
+              <Button size="small" color="error" onClick={() => review(report, false)}>{text('驳回', 'Reject')}</Button>
             </Stack>
           )}
           {report.exportable && (
             <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-              <Button size="small" variant="outlined" onClick={() => exportJson(report)}>导出 JSON</Button>
-              <Button size="small" variant="outlined" onClick={() => openHtml(report)}>打印 / HTML</Button>
+              <Button size="small" variant="outlined" onClick={() => exportJson(report)}>{text('导出 JSON', 'Export JSON')}</Button>
+              <Button size="small" variant="outlined" onClick={() => openHtml(report)}>{text('打印 / HTML', 'Print / HTML')}</Button>
             </Stack>
           )}
         </Paper>

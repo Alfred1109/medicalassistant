@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import httpClient from '../../services/httpClient';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -125,6 +126,7 @@ function TabPanel(props: TabPanelProps) {
 }
 
 const RehabPlanForm: React.FC = () => {
+  const { label: uiLabel } = useInterface();
   const navigate = useNavigate();
   const dispatch = useDispatch<AppDispatch>();
   const { id } = useParams<{ id: string }>();
@@ -378,8 +380,7 @@ const RehabPlanForm: React.FC = () => {
           onClick={() => navigate(-1)}
           sx={{ mr: 2 }}
         >
-          返回
-        </Button>
+          {uiLabel("返回")}{' '}</Button>
         <Typography variant="h4" component="h1">
           {isEditMode ? '编辑康复计划' : '创建康复计划'}
         </Typography>
@@ -401,12 +402,12 @@ const RehabPlanForm: React.FC = () => {
         >
           <Tab 
             icon={<AIIcon />} 
-            label="AI生成" 
+            label={uiLabel("AI生成")}
             iconPosition="start"
           />
           <Tab 
             icon={<EditIcon />} 
-            label="手动创建" 
+            label={uiLabel("手动创建")}
             iconPosition="start"
           />
         </Tabs>
@@ -415,21 +416,20 @@ const RehabPlanForm: React.FC = () => {
           {/* AI生成模式 */}
           <Stepper activeStep={activeStep} sx={{ mb: 4 }}>
             <Step>
-              <StepLabel>填写患者信息</StepLabel>
+              <StepLabel>{uiLabel("填写患者信息")}</StepLabel>
             </Step>
             <Step>
-              <StepLabel>AI生成计划</StepLabel>
+              <StepLabel>{uiLabel("AI生成计划")}</StepLabel>
             </Step>
             <Step>
-              <StepLabel>审核与确认</StepLabel>
+              <StepLabel>{uiLabel("审核与确认")}</StepLabel>
             </Step>
           </Stepper>
           
           {activeStep === 0 && (
             <Box>
               <Typography variant="h6" gutterBottom>
-                请提供患者信息
-              </Typography>
+                {uiLabel("请提供患者信息")}{' '}</Typography>
               <Grid container spacing={3}>
                 <Grid item xs={12} md={6}>
                   <TextField
@@ -437,7 +437,7 @@ const RehabPlanForm: React.FC = () => {
                     fullWidth
                     id="patient_id"
                     name="patient_id"
-                    label="患者ID"
+                    label={uiLabel("患者ID")}
                     value={patientInfo.patient_id}
                     onChange={handlePatientInfoChange}
                   />
@@ -448,7 +448,7 @@ const RehabPlanForm: React.FC = () => {
                     fullWidth
                     id="patient_name"
                     name="patient_name"
-                    label="患者姓名"
+                    label={uiLabel("患者姓名")}
                     value={patientInfo.patient_name}
                     onChange={handlePatientInfoChange}
                   />
@@ -459,8 +459,8 @@ const RehabPlanForm: React.FC = () => {
                     fullWidth
                     id="condition"
                     name="condition"
-                    label="康复需求/诊断"
-                    helperText="例如：颈椎病、腰椎间盘突出、肩周炎等"
+                    label={uiLabel("康复需求/诊断")}
+                    helperText={uiLabel("例如：颈椎病、腰椎间盘突出、肩周炎等")}
                     value={patientInfo.condition}
                     onChange={handlePatientInfoChange}
                   />
@@ -471,10 +471,10 @@ const RehabPlanForm: React.FC = () => {
                     fullWidth
                     id="goal"
                     name="goal"
-                    label="康复目标"
+                    label={uiLabel("康复目标")}
                     multiline
                     rows={2}
-                    helperText="例如：缓解疼痛、增加关节活动度、提高生活质量等"
+                    helperText={uiLabel("例如：缓解疼痛、增加关节活动度、提高生活质量等")}
                     value={patientInfo.goal}
                     onChange={handlePatientInfoChange}
                   />
@@ -487,8 +487,7 @@ const RehabPlanForm: React.FC = () => {
                   disabled={loading}
                   startIcon={loading ? <CircularProgress size={20} /> : <AIIcon />}
                 >
-                  生成康复计划
-                </Button>
+                  {uiLabel("生成康复计划")}{' '}</Button>
               </Box>
             </Box>
           )}
@@ -496,10 +495,9 @@ const RehabPlanForm: React.FC = () => {
           {activeStep === 1 && generatedPlan && (
             <Box>
               <Typography variant="h6" gutterBottom>
-                AI已生成康复计划
-              </Typography>
+                {uiLabel("AI已生成康复计划")}{' '}</Typography>
               <Alert severity="info" sx={{ mb: 3 }}>
-                请查看以下由AI生成的康复计划。您可以继续前进审核并修改，或返回修改患者信息。
+                {uiLabel("请查看以下由AI生成的康复计划。您可以继续前进审核并修改，或返回修改患者信息。")}
               </Alert>
               
               <Card sx={{ mb: 3 }}>
@@ -512,22 +510,22 @@ const RehabPlanForm: React.FC = () => {
                   <Grid container spacing={2} sx={{ mt: 1 }}>
                     <Grid item xs={12} md={4}>
                       <Typography variant="body2">
-                        <strong>患者:</strong> {generatedPlan.patient_name}
+                        <strong>{uiLabel("患者:")}</strong> {generatedPlan.patient_name}
                       </Typography>
                     </Grid>
                     <Grid item xs={12} md={4}>
                       <Typography variant="body2">
-                        <strong>康复需求:</strong> {generatedPlan.condition}
+                        <strong>{uiLabel("康复需求:")}</strong> {generatedPlan.condition}
                       </Typography>
                     </Grid>
                     <Grid item xs={12} md={4}>
                       <Typography variant="body2">
-                        <strong>频率:</strong> {generatedPlan.frequency}
+                        <strong>{uiLabel("频率:")}</strong> {generatedPlan.frequency}
                       </Typography>
                     </Grid>
                     <Grid item xs={12} md={4}>
                       <Typography variant="body2">
-                        <strong>康复周期:</strong> {generatedPlan.duration_weeks} 周
+                        <strong>{uiLabel("康复周期:")}</strong> {generatedPlan.duration_weeks} 周
                       </Typography>
                     </Grid>
                   </Grid>
@@ -535,7 +533,7 @@ const RehabPlanForm: React.FC = () => {
               </Card>
               
               <Typography variant="h6" gutterBottom>
-                推荐运动 ({generatedPlan.exercises.length})
+                {uiLabel("推荐运动 (")}{generatedPlan.exercises.length})
               </Typography>
               {generatedPlan.exercises.map((exercise, index) => (
                 <Card key={index} sx={{ mb: 2 }}>
@@ -555,23 +553,22 @@ const RehabPlanForm: React.FC = () => {
                     
                     <Box display="flex" flexWrap="wrap" mt={1}>
                       <Typography variant="body2" sx={{ mr: 2 }}>
-                        <strong>部位:</strong> {exercise.body_part}
+                        <strong>{uiLabel("部位:")}</strong> {exercise.body_part}
                       </Typography>
                       <Typography variant="body2" sx={{ mr: 2 }}>
-                        <strong>难度:</strong> {exercise.difficulty}
+                        <strong>{uiLabel("难度:")}</strong> {exercise.difficulty}
                       </Typography>
                       <Typography variant="body2" sx={{ mr: 2 }}>
-                        <strong>时间:</strong> {exercise.duration_minutes}分钟
-                      </Typography>
+                        <strong>{uiLabel("时间:")}</strong> {exercise.duration_minutes}{uiLabel("分钟")}{' '}</Typography>
                       <Typography variant="body2">
-                        <strong>组数/次数:</strong> {exercise.sets}组 x {exercise.repetitions}次
+                        <strong>{uiLabel("组数/次数:")}</strong> {exercise.sets}组 x {exercise.repetitions}次
                       </Typography>
                     </Box>
                     
                     <Collapse in={expandedExercise === index}>
                       <Box mt={2}>
                         <Typography variant="subtitle2" gutterBottom>
-                          执行指南:
+                          {uiLabel("执行指南:")}
                         </Typography>
                         <List dense>
                           {exercise.instructions.map((step, i) => (
@@ -584,7 +581,7 @@ const RehabPlanForm: React.FC = () => {
                         {exercise.contraindications.length > 0 && (
                           <>
                             <Typography variant="subtitle2" gutterBottom sx={{ mt: 1 }}>
-                              禁忌症:
+                              {uiLabel("禁忌症:")}
                             </Typography>
                             <List dense>
                               {exercise.contraindications.map((item, i) => (
@@ -599,7 +596,7 @@ const RehabPlanForm: React.FC = () => {
                         {exercise.benefits.length > 0 && (
                           <>
                             <Typography variant="subtitle2" gutterBottom sx={{ mt: 1 }}>
-                              益处:
+                              {uiLabel("益处:")}
                             </Typography>
                             <List dense>
                               {exercise.benefits.map((item, i) => (
@@ -619,8 +616,7 @@ const RehabPlanForm: React.FC = () => {
               {generatedPlan.notes && (
                 <Box mt={3}>
                   <Typography variant="h6" gutterBottom>
-                    注意事项
-                  </Typography>
+                    {uiLabel("注意事项")}{' '}</Typography>
                   <Alert severity="info">
                     {generatedPlan.notes}
                   </Alert>
@@ -632,14 +628,14 @@ const RehabPlanForm: React.FC = () => {
                   onClick={handleBack}
                   disabled={loading}
                 >
-                  返回修改
+                  {uiLabel("返回修改")}
                 </Button>
                 <Button
                   variant="contained"
                   onClick={handleNext}
                   disabled={loading}
                 >
-                  继续审核
+                  {uiLabel("继续审核")}
                 </Button>
               </Box>
             </Box>
@@ -648,17 +644,17 @@ const RehabPlanForm: React.FC = () => {
           {activeStep === 2 && modifiedPlan && (
             <Box>
               <Typography variant="h6" gutterBottom>
-                审核与修改
+                {uiLabel("审核与修改")}
               </Typography>
               <Alert severity="info" sx={{ mb: 3 }}>
-                请审核并修改计划内容，确认无误后保存。
+                {uiLabel("请审核并修改计划内容，确认无误后保存。")}
               </Alert>
               
               <Grid container spacing={3}>
                 <Grid item xs={12}>
                   <TextField
                     fullWidth
-                    label="计划名称"
+                    label={uiLabel("计划名称")}
                     value={modifiedPlan.name}
                     onChange={(e) => handleModifyPlan('name', e.target.value)}
                   />
@@ -666,7 +662,7 @@ const RehabPlanForm: React.FC = () => {
                 <Grid item xs={12}>
                   <TextField
                     fullWidth
-                    label="计划描述"
+                    label={uiLabel("计划描述")}
                     multiline
                     rows={3}
                     value={modifiedPlan.description}
@@ -676,7 +672,7 @@ const RehabPlanForm: React.FC = () => {
                 <Grid item xs={12} md={6}>
                   <TextField
                     fullWidth
-                    label="康复周期(周)"
+                    label={uiLabel("康复周期(周)")}
                     type="number"
                     value={modifiedPlan.duration_weeks}
                     onChange={(e) => handleModifyPlan('duration_weeks', parseInt(e.target.value))}
@@ -685,7 +681,7 @@ const RehabPlanForm: React.FC = () => {
                 <Grid item xs={12} md={6}>
                   <TextField
                     fullWidth
-                    label="频率"
+                    label={uiLabel("频率")}
                     value={modifiedPlan.frequency}
                     onChange={(e) => handleModifyPlan('frequency', e.target.value)}
                   />
@@ -693,7 +689,7 @@ const RehabPlanForm: React.FC = () => {
                 <Grid item xs={12}>
                   <TextField
                     fullWidth
-                    label="注意事项"
+                    label={uiLabel("注意事项")}
                     multiline
                     rows={2}
                     value={modifiedPlan.notes}
@@ -703,7 +699,7 @@ const RehabPlanForm: React.FC = () => {
               </Grid>
               
               <Typography variant="h6" gutterBottom sx={{ mt: 4 }}>
-                运动项目
+                {uiLabel("运动项目")}
               </Typography>
               {modifiedPlan.exercises.map((exercise, index) => (
                 <Card key={index} sx={{ mb: 2 }}>
@@ -712,7 +708,7 @@ const RehabPlanForm: React.FC = () => {
                       <Grid item xs={12}>
                         <TextField
                           fullWidth
-                          label="运动名称"
+                          label={uiLabel("运动名称")}
                           value={exercise.name}
                           onChange={(e) => handleModifyExercise(index, 'name', e.target.value)}
                         />
@@ -720,7 +716,7 @@ const RehabPlanForm: React.FC = () => {
                       <Grid item xs={12}>
                         <TextField
                           fullWidth
-                          label="描述"
+                          label={uiLabel("描述")}
                           multiline
                           rows={2}
                           value={exercise.description}
@@ -730,29 +726,29 @@ const RehabPlanForm: React.FC = () => {
                       <Grid item xs={12} md={4}>
                         <TextField
                           fullWidth
-                          label="身体部位"
+                          label={uiLabel("身体部位")}
                           value={exercise.body_part}
                           onChange={(e) => handleModifyExercise(index, 'body_part', e.target.value)}
                         />
                       </Grid>
                       <Grid item xs={12} md={4}>
                         <FormControl fullWidth>
-                          <InputLabel>难度</InputLabel>
+                          <InputLabel>{uiLabel("难度")}</InputLabel>
                           <Select
                             value={exercise.difficulty}
-                            label="难度"
+                            label={uiLabel("难度")}
                             onChange={(e) => handleModifyExercise(index, 'difficulty', e.target.value)}
                           >
-                            <MenuItem value="简单">简单</MenuItem>
-                            <MenuItem value="中等">中等</MenuItem>
-                            <MenuItem value="困难">困难</MenuItem>
+                            <MenuItem value="简单">{uiLabel("简单")}</MenuItem>
+                            <MenuItem value="中等">{uiLabel("中等")}</MenuItem>
+                            <MenuItem value="困难">{uiLabel("困难")}</MenuItem>
                           </Select>
                         </FormControl>
                       </Grid>
                       <Grid item xs={12} md={4}>
                         <TextField
                           fullWidth
-                          label="持续时间(分钟)"
+                          label={uiLabel("持续时间(分钟)")}
                           type="number"
                           value={exercise.duration_minutes}
                           onChange={(e) => handleModifyExercise(index, 'duration_minutes', parseInt(e.target.value))}
@@ -761,7 +757,7 @@ const RehabPlanForm: React.FC = () => {
                       <Grid item xs={6} md={3}>
                         <TextField
                           fullWidth
-                          label="组数"
+                          label={uiLabel("组数")}
                           type="number"
                           value={exercise.sets}
                           onChange={(e) => handleModifyExercise(index, 'sets', parseInt(e.target.value))}
@@ -770,7 +766,7 @@ const RehabPlanForm: React.FC = () => {
                       <Grid item xs={6} md={3}>
                         <TextField
                           fullWidth
-                          label="次数"
+                          label={uiLabel("次数")}
                           type="number"
                           value={exercise.repetitions}
                           onChange={(e) => handleModifyExercise(index, 'repetitions', parseInt(e.target.value))}
@@ -786,7 +782,7 @@ const RehabPlanForm: React.FC = () => {
                   onClick={handleBack}
                   disabled={loading}
                 >
-                  返回查看
+                  {uiLabel("返回查看")}
                 </Button>
                 <Button
                   variant="contained"
@@ -795,8 +791,7 @@ const RehabPlanForm: React.FC = () => {
                   disabled={loading}
                   startIcon={<CheckIcon />}
                 >
-                  确认保存
-                </Button>
+                  {uiLabel("确认保存")}{' '}</Button>
               </Box>
               
               {/* 确认对话框 */}
@@ -804,23 +799,22 @@ const RehabPlanForm: React.FC = () => {
                 open={confirmDialogOpen}
                 onClose={handleCloseConfirmDialog}
               >
-                <DialogTitle>确认保存</DialogTitle>
+                <DialogTitle>{uiLabel("确认保存")}</DialogTitle>
                 <DialogContent>
                   <Typography>
-                    您确定要保存这个康复计划吗？保存后将创建正式的康复计划，并可分配给患者。
+                    {uiLabel("您确定要保存这个康复计划吗？保存后将创建正式的康复计划，并可分配给患者。")}
                   </Typography>
                 </DialogContent>
                 <DialogActions>
                   <Button onClick={handleCloseConfirmDialog}>
-                    取消
-                  </Button>
+                    {uiLabel("取消")}{' '}</Button>
                   <Button 
                     variant="contained" 
                     color="primary"
                     onClick={handleConfirmPlan}
                     disabled={loading}
                   >
-                    {loading ? <CircularProgress size={24} /> : '确认保存'}
+                    {loading ? <CircularProgress size={24} /> : uiLabel("确认保存")}
                   </Button>
                 </DialogActions>
               </Dialog>
@@ -838,7 +832,7 @@ const RehabPlanForm: React.FC = () => {
                   fullWidth
                   id="title"
                   name="title"
-                  label="标题"
+                  label={uiLabel("标题")}
                   value={formData.title}
                   onChange={handleFormChange}
                 />
@@ -849,7 +843,7 @@ const RehabPlanForm: React.FC = () => {
                   fullWidth
                   id="description"
                   name="description"
-                  label="描述"
+                  label={uiLabel("描述")}
                   multiline
                   rows={4}
                   value={formData.description}
@@ -863,7 +857,7 @@ const RehabPlanForm: React.FC = () => {
                   fullWidth
                   id="patientName"
                   name="patientName"
-                  label="患者姓名"
+                  label={uiLabel("患者姓名")}
                   value={formData.patientName}
                   onChange={handleFormChange}
                 />
@@ -875,7 +869,7 @@ const RehabPlanForm: React.FC = () => {
                   fullWidth
                   id="condition"
                   name="condition"
-                  label="病症/康复需求"
+                  label={uiLabel("病症/康复需求")}
                   value={formData.condition}
                   onChange={handleFormChange}
                 />
@@ -887,7 +881,7 @@ const RehabPlanForm: React.FC = () => {
                   fullWidth
                   id="duration"
                   name="duration"
-                  label="计划持续时间（天）"
+                  label={uiLabel("计划持续时间（天）")}
                   type="number"
                   value={formData.duration}
                   onChange={handleFormChange}
@@ -897,18 +891,18 @@ const RehabPlanForm: React.FC = () => {
               
               <Grid item xs={12} md={6}>
                 <FormControl fullWidth>
-                  <InputLabel id="status-label">状态</InputLabel>
+                  <InputLabel id="status-label">{uiLabel("状态")}</InputLabel>
                   <Select
                     labelId="status-label"
                     id="status"
                     name="status"
                     value={formData.status}
-                    label="状态"
+                    label={uiLabel("状态")}
                     onChange={handleFormChange}
                   >
-                    <MenuItem value="active">活跃</MenuItem>
-                    <MenuItem value="completed">已完成</MenuItem>
-                    <MenuItem value="paused">已暂停</MenuItem>
+                    <MenuItem value="active">{uiLabel("活跃")}</MenuItem>
+                    <MenuItem value="completed">{uiLabel("已完成")}</MenuItem>
+                    <MenuItem value="paused">{uiLabel("已暂停")}</MenuItem>
                   </Select>
                 </FormControl>
               </Grid>

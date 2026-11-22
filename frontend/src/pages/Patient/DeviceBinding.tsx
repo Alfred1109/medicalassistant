@@ -47,6 +47,7 @@ import DeviceDataDisplay from '../../components/Device/DeviceDataDisplay';
 import DeviceConnectionTest from '../../components/Device/DeviceConnectionTest';
 import { deviceService, Device, DeviceCreatePayload, DeviceStatus } from '../../services/deviceService';
 import { apiErrorMessage } from '../../services/patientErrors';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 // 绑定表单状态接口
 interface BindFormState {
@@ -91,18 +92,18 @@ function TabPanel(props: TabPanelProps) {
 }
 
 // 时间格式化
-const formatDateTime = (value?: string | null): string =>
-  formatAppDate(value, 'locale', { empty: '未知', invalid: value ? String(value) : '未知' });
+const formatDateTime = (value?: string | null, text: (zh: string, en: string) => string = zh => zh): string =>
+  formatAppDate(value, 'locale', { empty: text('未知', 'Unknown'), invalid: value ? String(value) : text('未知', 'Unknown') });
 
 // 设备状态映射为展示文案与颜色
-const getStatusLabel = (status?: string | null): string => {
+const getStatusLabel = (status?: string | null, text: (zh: string, en: string) => string = zh => zh): string => {
   switch ((status || '').toLowerCase()) {
-    case 'active': return '已登记';
-    case 'online': return '在线';
-    case 'offline': return '离线';
-    case 'error': return '异常';
-    case 'syncing': return '同步中';
-    default: return status || '未知';
+    case 'active': return text('已登记', 'Registered');
+    case 'online': return text('在线', 'Online');
+    case 'offline': return text('离线', 'Offline');
+    case 'error': return text('异常', 'Error');
+    case 'syncing': return text('同步中', 'Syncing');
+    default: return status || text('未知', 'Unknown');
   }
 };
 
@@ -122,6 +123,7 @@ interface DeviceBindingProps {
 }
 
 const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, onManagingChange }) => {
+  const { text } = useInterface();
   // 设备列表（真实数据：GET /api/devices）
   const [devices, setDevices] = React.useState<Device[]>([]);
   const [dataDeviceId, setDataDeviceId] = React.useState('');
@@ -182,7 +184,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
       setDevices(list);
     } catch (err: any) {
       if (generation !== listRequest.current) return;
-      setLoadError(apiErrorMessage(err, '获取设备列表失败，请稍后再试'));
+      setLoadError(apiErrorMessage(err, text('获取设备列表失败，请稍后再试', 'Could not load devices. Please retry.')));
     } finally {
       if (generation === listRequest.current) setLoading(false);
     }
@@ -228,14 +230,14 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
       setBindForm(prev => ({ ...prev, open: false }));
       setSnackbar({
         open: true,
-        message: `设备「${created?.name || name}」绑定成功`,
+        message: text(`设备「${created?.name || name}」绑定成功`, `Device “${created?.name || name}” was bound`),
         severity: 'success'
       });
       await loadDevices();
     } catch (err: any) {
       setSnackbar({
         open: true,
-        message: `绑定失败: ${apiErrorMessage(err, '请检查设备信息后重试')}`,
+        message: `${text('绑定失败:', 'Binding failed:')} ${apiErrorMessage(err, text('请检查设备信息后重试', 'Check the device details and try again'))}`,
         severity: 'error'
       });
     } finally {
@@ -278,7 +280,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
       const ok = result?.success !== false;
       setSnackbar({
         open: true,
-        message: result?.message || `设备 ${selectedDevice.name} 数据同步完成`,
+        message: result?.message || text(`设备 ${selectedDevice.name} 数据同步完成`, `Data sync completed for ${selectedDevice.name}`),
         severity: ok ? 'success' : 'error'
       });
       // 同步后刷新列表与实时状态
@@ -291,7 +293,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
     } catch (err: any) {
       setSnackbar({
         open: true,
-        message: `数据同步失败: ${apiErrorMessage(err, '请稍后再试')}`,
+        message: `${text('数据同步失败:', 'Data sync failed:')} ${apiErrorMessage(err, text('请稍后再试', 'Please try again'))}`,
         severity: 'error'
       });
     } finally {
@@ -310,14 +312,14 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
       setConfirmUnbind(false);
       setSnackbar({
         open: true,
-        message: `设备「${selectedDevice.name}」已解绑`,
+        message: text(`设备「${selectedDevice.name}」已解绑`, `Device “${selectedDevice.name}” was unbound`),
         severity: 'info'
       });
       await loadDevices();
     } catch (err: any) {
       setSnackbar({
         open: true,
-        message: `解绑失败: ${apiErrorMessage(err, '请稍后再试')}`,
+        message: `${text('解绑失败:', 'Unbind failed:')} ${apiErrorMessage(err, text('请稍后再试', 'Please try again'))}`,
         severity: 'error'
       });
     } finally {
@@ -358,9 +360,9 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
   return (
     <Box>
       <Typography variant="h5" component="h1" gutterBottom>
-        {patientId ? `${patientName || '当前患者'}的设备` : '设备绑定与管理'}
+        {patientId ? text(`${patientName || '当前患者'}的设备`, `Devices for ${patientName || 'current patient'}`) : text('设备绑定与管理', 'Device binding and management')}
       </Typography>
-      <Alert severity="info" sx={{ mb: 2 }}>设备登记不代表已经连接。F300 读数可由已配置的采集小程序上传；其他设备请以实际接入情况为准。</Alert>
+      <Alert severity="info" sx={{ mb: 2 }}>{text('设备登记不代表已经连接。F300 读数可由已配置的采集小程序上传；其他设备请以实际接入情况为准。', 'Registering a device does not mean it is connected. F300 readings can be uploaded by a configured collection mini program; other devices depend on their actual integrations.')}</Alert>
 
       {/* 主标签页切换 */}
       <Paper sx={{ mb: 3 }}>
@@ -371,8 +373,8 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
           textColor="primary"
           centered
         >
-          <Tab icon={<DevicesIcon />} iconPosition="start" label="设备管理" />
-          <Tab icon={<TimelineIcon />} iconPosition="start" label="设备数据" />
+          <Tab icon={<DevicesIcon />} iconPosition="start" label={text('设备管理', 'Manage devices')} />
+          <Tab icon={<TimelineIcon />} iconPosition="start" label={text('设备数据', 'Device data')} />
         </Tabs>
       </Paper>
 
@@ -382,14 +384,14 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
           <Grid item xs={12} md={7}>
             <Paper sx={{ p: 3, mb: 3 }}>
               <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-                <Typography variant="h6">已绑定设备</Typography>
+                <Typography variant="h6">{text('已绑定设备', 'Bound devices')}</Typography>
                 <Button
                   variant="contained"
                   color="primary"
                   startIcon={<AddIcon />}
                   onClick={handleOpenBindForm}
                 >
-                  添加设备
+                  {text('添加设备', 'Add device')}
                 </Button>
               </Box>
 
@@ -397,7 +399,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                 <Box textAlign="center" my={4}>
                   <CircularProgress size={28} />
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                    正在加载设备列表...
+                    {text('正在加载设备列表...', 'Loading devices...')}
                   </Typography>
                 </Box>
               ) : loadError ? (
@@ -405,7 +407,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                   severity="error"
                   action={
                     <Button color="inherit" size="small" onClick={loadDevices}>
-                      重试
+                      {text('重试', 'Retry')}
                     </Button>
                   }
                 >
@@ -425,20 +427,20 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                               {device.name}
                               <Chip
                                 size="small"
-                                label={getStatusLabel(device.status)}
+                                label={getStatusLabel(device.status, text)}
                                 color={getStatusChipColor(device.status)}
                                 variant="outlined"
                               />
                             </Box>
                           }
-                          secondary={`类型: ${device.device_type || '未知'} | 最后连接: ${formatDateTime(device.last_connected)}${device.battery_level != null ? ` | 电量: ${device.battery_level}%` : ''}`}
+                          secondary={text(`类型: ${device.device_type || '未知'} | 最后连接: ${formatDateTime(device.last_connected, text)}${device.battery_level != null ? ` | 电量: ${device.battery_level}%` : ''}`, `Type: ${device.device_type || 'Unknown'} | Last connection: ${formatDateTime(device.last_connected, text)}${device.battery_level != null ? ` | Battery: ${device.battery_level}%` : ''}`)}
                         />
                         <Button
                           variant="outlined"
                           size="small"
                           onClick={() => handleOpenDeviceDetail(device)}
                         >
-                          管理
+                          {text('管理', 'Manage')}
                         </Button>
                       </ListItem>
                       <Divider />
@@ -447,7 +449,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                 </List>
               ) : (
                 <Alert severity="info">
-                  暂无已绑定的设备。点击"添加设备"填写设备信息完成绑定。
+                  {text('暂无已绑定的设备。点击"添加设备"填写设备信息完成绑定。', 'No devices are bound. Select “Add device” and enter its details to bind one.')}
                 </Alert>
               )}
             </Paper>
@@ -457,13 +459,13 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
             <Card>
               <CardContent>
                 <Typography gutterBottom variant="h6" component="div">
-                  康复监测设备说明
+                  {text('康复监测设备说明', 'About rehabilitation monitoring devices')}
                 </Typography>
                 <Typography variant="body2" color="text.secondary" paragraph>
-                  {patientId ? '设备绑定到当前选择的患者；医护可以查看记录并管理绑定。' : '设备绑定到您的患者档案；已有真实数据会在这里展示。'}
+                  {patientId ? text('设备绑定到当前选择的患者；医护可以查看记录并管理绑定。', 'Devices are bound to the selected patient. Care team members can view records and manage bindings.') : text('设备绑定到您的患者档案；已有真实数据会在这里展示。', 'Devices are bound to your patient record. Available readings appear here.')}
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
-                  设备类型:
+                  {text('设备类型:', 'Device types:')}
                 </Typography>
                 <List dense>
                   <ListItem>
@@ -471,8 +473,8 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                       <WatchIcon fontSize="small" />
                     </ListItemIcon>
                     <ListItemText
-                      primary="康复手环"
-                      secondary="记录日常活动和训练数据"
+                      primary={text('康复手环', 'Rehabilitation wristband')}
+                      secondary={text('记录日常活动和训练数据', 'Records daily activity and exercise data')}
                     />
                   </ListItem>
                   <ListItem>
@@ -480,8 +482,8 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                       <SettingsRemoteIcon fontSize="small" />
                     </ListItemIcon>
                     <ListItemText
-                      primary="康复监测器"
-                      secondary="提供专业的康复训练监测与指导"
+                      primary={text('康复监测器', 'Rehabilitation monitor')}
+                      secondary={text('提供专业的康复训练监测与指导', 'Provides rehabilitation exercise monitoring and guidance')}
                     />
                   </ListItem>
                   <ListItem>
@@ -489,8 +491,8 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                       <SmartphoneIcon fontSize="small" />
                     </ListItemIcon>
                     <ListItemText
-                      primary="手机应用"
-                      secondary="与其他设备配合使用，随时查看康复数据"
+                      primary={text('手机应用', 'Mobile app')}
+                      secondary={text('与其他设备配合使用，随时查看康复数据', 'Works with other devices to view rehabilitation data')}
                     />
                   </ListItem>
                 </List>
@@ -503,12 +505,12 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
       {/* 设备数据标签页内容 */}
       {mainTabValue === 1 && (
         <Paper sx={{ p: 3 }}>
-          <Typography variant="h6" gutterBottom>设备健康数据</Typography>
+          <Typography variant="h6" gutterBottom>{text('设备健康数据', 'Device health data')}</Typography>
           <Divider sx={{ mb: 3 }} />
 
           {dataDevice ? (
             <>
-              <TextField select label="选择设备" value={dataDevice.id} onChange={event => setDataDeviceId(event.target.value)} size="small" sx={{ mb: 3, minWidth: 200 }}>
+              <TextField select label={text('选择设备', 'Select device')} value={dataDevice.id} onChange={event => setDataDeviceId(event.target.value)} size="small" sx={{ mb: 3, minWidth: 200 }}>
                 {devices.map(device => <MenuItem key={device.id} value={device.id}>{device.name}</MenuItem>)}
               </TextField>
               <DeviceDataDisplay
@@ -519,7 +521,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                 onError={(error) => {
                   setSnackbar({
                     open: true,
-                    message: `数据加载错误: ${error}`,
+                    message: `${text('数据加载错误:', 'Data loading error:')} ${error}`,
                     severity: 'error'
                   });
                 }}
@@ -534,8 +536,8 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                     setSnackbar({
                       open: true,
                       message: success
-                        ? '设备检查完成：状态与数据链路正常'
-                        : '设备检查完成：发现问题，可尝试修复',
+                        ? text('设备检查完成：状态与数据链路正常', 'Device check complete: status and data connection are working')
+                        : text('设备检查完成：发现问题，可尝试修复', 'Device check complete: an issue was found; try repairing it'),
                       severity: success ? 'success' : 'warning'
                     });
                   }}
@@ -545,8 +547,8 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
           ) : (
             <Alert severity="info" sx={{ mb: 2 }}>
               {loading
-                ? '正在加载设备列表...'
-                : '您还没有绑定任何设备。请先在设备管理标签页中绑定设备，然后查看设备数据。'}
+                ? text('正在加载设备列表...', 'Loading devices...')
+                : text('您还没有绑定任何设备。请先在设备管理标签页中绑定设备，然后查看设备数据。', 'No devices are bound yet. Bind a device in the Manage devices tab to view its data.')}
             </Alert>
           )}
         </Paper>
@@ -580,8 +582,8 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                 onChange={handleTabChange}
                 variant="fullWidth"
               >
-                <Tab label="设备信息" icon={<InfoIcon />} iconPosition="start" />
-                <Tab label="数据同步" icon={<SyncIcon />} iconPosition="start" />
+                <Tab label={text('设备信息', 'Device information')} icon={<InfoIcon />} iconPosition="start" />
+                <Tab label={text('数据同步', 'Data sync')} icon={<SyncIcon />} iconPosition="start" />
               </Tabs>
 
               <TabPanel value={dialogTabValue} index={0}>
@@ -590,42 +592,42 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                     <Card variant="outlined">
                       <CardContent>
                         <Typography variant="subtitle1" gutterBottom>
-                          基本信息
+                          {text('基本信息', 'Basic information')}
                         </Typography>
                         <Divider sx={{ mb: 2 }} />
 
                         <Box sx={{ mb: 1 }}>
-                          <Typography variant="body2" color="text.secondary">设备类型</Typography>
+                          <Typography variant="body2" color="text.secondary">{text('设备类型', 'Device type')}</Typography>
                           <Typography variant="body1">
-                            {selectedDevice.device_type || '未知'}
+                            {selectedDevice.device_type || text('未知', 'Unknown')}
                           </Typography>
                         </Box>
 
                         <Box sx={{ mb: 1 }}>
-                          <Typography variant="body2" color="text.secondary">设备型号</Typography>
+                          <Typography variant="body2" color="text.secondary">{text('设备型号', 'Model')}</Typography>
                           <Typography variant="body1">
-                            {selectedDevice.model || '未知'}
+                            {selectedDevice.model || text('未知', 'Unknown')}
                           </Typography>
                         </Box>
 
                         <Box sx={{ mb: 1 }}>
-                          <Typography variant="body2" color="text.secondary">制造商</Typography>
+                          <Typography variant="body2" color="text.secondary">{text('制造商', 'Manufacturer')}</Typography>
                           <Typography variant="body1">
-                            {selectedDevice.manufacturer || '未知'}
+                            {selectedDevice.manufacturer || text('未知', 'Unknown')}
                           </Typography>
                         </Box>
 
                         <Box sx={{ mb: 1 }}>
-                          <Typography variant="body2" color="text.secondary">连接类型</Typography>
+                          <Typography variant="body2" color="text.secondary">{text('连接类型', 'Connection type')}</Typography>
                           <Typography variant="body1">
-                            {selectedDevice.connection_type || '未知'}
+                            {selectedDevice.connection_type || text('未知', 'Unknown')}
                           </Typography>
                         </Box>
 
                         <Box>
-                          <Typography variant="body2" color="text.secondary">固件版本</Typography>
+                          <Typography variant="body2" color="text.secondary">{text('固件版本', 'Firmware version')}</Typography>
                           <Typography variant="body1">
-                            {selectedDevice.firmware_version || '未知'}
+                            {selectedDevice.firmware_version || text('未知', 'Unknown')}
                           </Typography>
                         </Box>
                       </CardContent>
@@ -636,7 +638,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                     <Card variant="outlined">
                       <CardContent>
                         <Typography variant="subtitle1" gutterBottom>
-                          状态信息
+                          {text('状态信息', 'Status information')}
                           {dialogStatusLoading && (
                             <CircularProgress size={14} sx={{ ml: 1, verticalAlign: 'middle' }} />
                           )}
@@ -647,7 +649,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                           <BatteryFullIcon sx={{ mr: 1, color: getBatteryColor(displayBattery) }} />
                           <Box sx={{ flex: 1 }}>
                             <Typography variant="body2" color="text.secondary">
-                              电池电量
+                              {text('电池电量', 'Battery level')}
                             </Typography>
                             {displayBattery != null ? (
                               <>
@@ -668,13 +670,13 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                                 </Typography>
                               </>
                             ) : (
-                              <Typography variant="body1">未知</Typography>
+                          <Typography variant="body1">{text('未知', 'Unknown')}</Typography>
                             )}
                           </Box>
                         </Box>
 
                         <Box sx={{ mb: 1 }}>
-                          <Typography variant="body2" color="text.secondary">连接状态</Typography>
+                          <Typography variant="body2" color="text.secondary">{text('连接状态', 'Connection status')}</Typography>
                           <Box display="flex" alignItems="center">
                             <Chip
                               size="small"
@@ -683,23 +685,23 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                             />
                             {dialogStatus?.signal_strength != null && (
                               <Typography variant="body2" color="text.secondary" sx={{ ml: 1 }}>
-                                信号强度: {dialogStatus.signal_strength}/5
+                                {text('信号强度:', 'Signal strength:')} {dialogStatus.signal_strength}/5
                               </Typography>
                             )}
                           </Box>
                         </Box>
 
                         <Box sx={{ mb: 1 }}>
-                          <Typography variant="body2" color="text.secondary">最后连接时间</Typography>
+                          <Typography variant="body2" color="text.secondary">{text('最后连接时间', 'Last connection')}</Typography>
                           <Typography variant="body1">
-                            {formatDateTime(selectedDevice.last_connected)}
+                            {formatDateTime(selectedDevice.last_connected, text)}
                           </Typography>
                         </Box>
 
                         <Box>
-                          <Typography variant="body2" color="text.secondary">最后同步时间</Typography>
+                          <Typography variant="body2" color="text.secondary">{text('最后同步时间', 'Last sync')}</Typography>
                           <Typography variant="body1">
-                            {displayLastSync ? formatDateTime(displayLastSync) : '从未同步'}
+                            {displayLastSync ? formatDateTime(displayLastSync, text) : text('从未同步', 'Never synced')}
                           </Typography>
                         </Box>
                       </CardContent>
@@ -711,17 +713,17 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
               <TabPanel value={dialogTabValue} index={1}>
                 <Box textAlign="center" my={2}>
                   <Typography variant="h6" gutterBottom>
-                    设备数据
+                    {text('设备数据', 'Device data')}
                   </Typography>
                   <Alert severity="info" sx={{ textAlign: 'left', mb: 2 }}>
                     {selectedDevice?.model?.toUpperCase() === 'F300'
-                      ? '请在小程序中连接 F300 并上传读数，然后在这里查看。也可以手工登记实际看到的读数。'
-                      : '设备采集需先完成对应厂商接入。下面可以登记实际看到的读数，记录会标明“手工登记”。'}
+                      ? text('请在小程序中连接 F300 并上传读数，然后在这里查看。也可以手工登记实际看到的读数。', 'Connect F300 in the mini program and upload readings to view them here. You can also enter a reading you observed manually.')
+                      : text('设备采集需先完成对应厂商接入。下面可以登记实际看到的读数，记录会标明“手工登记”。', 'Device collection requires an integration with its manufacturer. You can enter an observed reading below; it will be marked as manually recorded.')}
                   </Alert>
                   <Stack direction="row" spacing={1} justifyContent="center" sx={{ mb: 2 }}>
-                    <TextField size="small" label="类型" value={readingType} onChange={event => setReadingType(event.target.value)} />
-                    <TextField size="small" label="数值" value={readingValue} onChange={event => setReadingValue(event.target.value)} />
-                    <TextField size="small" label="单位" value={readingUnit} onChange={event => setReadingUnit(event.target.value)} />
+                    <TextField size="small" label={text('类型', 'Type')} value={readingType} onChange={event => setReadingType(event.target.value)} />
+                    <TextField size="small" label={text('数值', 'Value')} value={readingValue} onChange={event => setReadingValue(event.target.value)} />
+                    <TextField size="small" label={text('单位', 'Unit')} value={readingUnit} onChange={event => setReadingUnit(event.target.value)} />
                     <Button variant="outlined" disabled={!selectedDevice || !readingType.trim() || !readingValue.trim()} onClick={async () => {
                       if (!selectedDevice) return;
                       try {
@@ -731,18 +733,18 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                         });
                         setReadingValue('');
                         setReadingVersion(value => value + 1);
-                        setSnackbar({ open: true, message: '已保存手工登记的读数', severity: 'success' });
+                        setSnackbar({ open: true, message: text('已保存手工登记的读数', 'Manual reading saved'), severity: 'success' });
                       } catch (err: any) {
-                        setSnackbar({ open: true, message: apiErrorMessage(err, '读数没有保存'), severity: 'error' });
+                        setSnackbar({ open: true, message: apiErrorMessage(err, text('读数没有保存', 'Reading was not saved')), severity: 'error' });
                       }
-                    }}>登记读数</Button>
+                    }}>{text('登记读数', 'Record reading')}</Button>
                   </Stack>
 
                   {selectedDevice?.model?.toUpperCase() === 'F300' ? null : syncing ? (
                     <Box sx={{ width: '100%', mt: 3 }}>
                       <LinearProgress />
                       <Typography variant="body2" sx={{ mt: 2 }}>
-                        正在同步数据，请稍候...
+                        {text('正在同步数据，请稍候...', 'Syncing data…')}
                       </Typography>
                     </Box>
                   ) : (
@@ -753,13 +755,13 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                       onClick={handleSyncDevice}
                       sx={{ mt: 2 }}
                     >
-                      开始同步
+                      {text('开始同步', 'Start sync')}
                     </Button>
                   )}
 
                   <Box sx={{ mt: 4 }}>
                     <Typography variant="subtitle2" gutterBottom>
-                      最后同步: {displayLastSync ? formatDateTime(displayLastSync) : '从未同步'}
+                      {text('最后同步:', 'Last sync:')} {displayLastSync ? formatDateTime(displayLastSync, text) : text('从未同步', 'Never synced')}
                     </Typography>
                   </Box>
 
@@ -773,7 +775,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                       onError={(error) => {
                         setSnackbar({
                           open: true,
-                          message: `数据加载错误: ${error}`,
+                          message: `${text('数据加载错误:', 'Data loading error:')} ${error}`,
                           severity: 'error'
                         });
                       }}
@@ -789,10 +791,10 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                 onClick={() => setConfirmUnbind(true)}
                 disabled={deleting}
               >
-                解除绑定
+                {text('解除绑定', 'Unbind')}
               </Button>
               <Button onClick={handleCloseDeviceDetail} color="primary">
-                关闭
+                {text('关闭', 'Close')}
               </Button>
             </DialogActions>
           </>
@@ -801,14 +803,14 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
 
       {/* 解绑确认对话框 */}
       <Dialog open={confirmUnbind} onClose={() => !deleting && setConfirmUnbind(false)} maxWidth="xs" fullWidth>
-        <DialogTitle>确认解除绑定？</DialogTitle>
+        <DialogTitle>{text('确认解除绑定？', 'Unbind this device?')}</DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary">
-            解除设备「{selectedDevice?.name}」与{patientName || '您的患者档案'}的绑定后，已有记录仍保留。
+            {text(`解除设备「${selectedDevice?.name}」与${patientName || '您的患者档案'}的绑定后，已有记录仍保留。`, `Unbinding “${selectedDevice?.name}” from ${patientName || 'your patient record'} will keep existing records.`)}
           </Typography>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setConfirmUnbind(false)} disabled={deleting}>取消</Button>
+          <Button onClick={() => setConfirmUnbind(false)} disabled={deleting}>{text('取消', 'Cancel')}</Button>
           <Button
             onClick={handleUnbindDevice}
             color="error"
@@ -816,7 +818,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
             disabled={deleting}
             startIcon={deleting ? <CircularProgress size={16} /> : <DeleteIcon />}
           >
-            {deleting ? '解绑中...' : '确认解绑'}
+            {deleting ? text('解绑中...', 'Unbinding...') : text('确认解绑', 'Confirm unbind')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -830,7 +832,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
       >
         <DialogTitle>
           <Box display="flex" justifyContent="space-between" alignItems="center">
-            <Typography variant="h6">绑定新设备</Typography>
+            <Typography variant="h6">{text('绑定新设备', 'Bind a new device')}</Typography>
             {!binding && (
               <IconButton onClick={handleCloseBindForm}>
                 <CloseIcon />
@@ -841,7 +843,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
 
         <DialogContent dividers>
           <Typography variant="body2" color="text.secondary" paragraph>
-            请填写设备的真实信息，设备将绑定到{patientName || '您的患者档案'}。
+            {text(`请填写设备的真实信息，设备将绑定到${patientName || '您的患者档案'}。`, `Enter the device’s actual details. It will be bound to ${patientName || 'your patient record'}.`)}
           </Typography>
 
           <Grid container spacing={3} sx={{ mt: 0 }}>
@@ -850,13 +852,13 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                 fullWidth
                 required
                 select
-                label="设备类型"
+                label={text('设备类型', 'Device type')}
                 variant="outlined"
                 value={bindForm.deviceType}
                 onChange={(e) => handleBindFieldChange('deviceType', e.target.value)}
               >
                 {DEVICE_TYPE_OPTIONS.map((option) => (
-                  <MenuItem key={option} value={option}>{option}</MenuItem>
+                  <MenuItem key={option} value={option}>{text(option, ({ '手环': 'Wristband', '血压计': 'Blood pressure monitor', '血糖仪': 'Blood glucose meter', '体重秤': 'Scale', '体温计': 'Thermometer', '其他': 'Other' } as Record<string, string>)[option])}</MenuItem>
                 ))}
               </TextField>
             </Grid>
@@ -864,17 +866,17 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
               <TextField
                 fullWidth
                 required
-                label="设备名称"
+                label={text('设备名称', 'Device name')}
                 variant="outlined"
                 value={bindForm.name}
                 onChange={(e) => handleBindFieldChange('name', e.target.value)}
-                helperText="给设备起个名字，方便识别"
+                helperText={text('给设备起个名字，方便识别', 'Choose a name that helps you identify this device')}
               />
             </Grid>
             <Grid item xs={12} sm={6}>
               <TextField
                 fullWidth
-                label="设备型号（选填）"
+                label={text('设备型号（选填）', 'Model (optional)')}
                 variant="outlined"
                 value={bindForm.model}
                 onChange={(e) => handleBindFieldChange('model', e.target.value)}
@@ -883,7 +885,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
             <Grid item xs={12} sm={6}>
               <TextField
                 fullWidth
-                label="制造商（选填）"
+                label={text('制造商（选填）', 'Manufacturer (optional)')}
                 variant="outlined"
                 value={bindForm.manufacturer}
                 onChange={(e) => handleBindFieldChange('manufacturer', e.target.value)}
@@ -892,17 +894,17 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
             <Grid item xs={12} sm={6}>
               <TextField
                 fullWidth
-                label="连接类型（选填）"
+                label={text('连接类型（选填）', 'Connection type (optional)')}
                 variant="outlined"
                 value={bindForm.connectionType}
                 onChange={(e) => handleBindFieldChange('connectionType', e.target.value)}
-                helperText="如 bluetooth / wifi"
+                helperText={text('如 bluetooth / wifi', 'For example, Bluetooth or Wi-Fi')}
               />
             </Grid>
             <Grid item xs={12} sm={6}>
               <TextField
                 fullWidth
-                label="固件版本（选填）"
+                label={text('固件版本（选填）', 'Firmware version (optional)')}
                 variant="outlined"
                 value={bindForm.firmwareVersion}
                 onChange={(e) => handleBindFieldChange('firmwareVersion', e.target.value)}
@@ -913,7 +915,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
 
         <DialogActions>
           <Button onClick={handleCloseBindForm} disabled={binding}>
-            取消
+            {text('取消', 'Cancel')}
           </Button>
           <Button
             onClick={handleBindSubmit}
@@ -922,7 +924,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
             disabled={!bindForm.deviceType || !bindForm.name.trim() || binding}
             startIcon={binding ? <CircularProgress size={16} /> : <AddIcon />}
           >
-            {binding ? '绑定中...' : '确认绑定'}
+            {binding ? text('绑定中...', 'Binding...') : text('确认绑定', 'Confirm binding')}
           </Button>
         </DialogActions>
       </Dialog>

@@ -26,13 +26,17 @@ import {
   Stack,
   Grid,
   CircularProgress,
-  Alert
+  Alert,
+  Card,
+  CardContent,
 } from '@mui/material';
 import { isValid, parseISO } from 'date-fns';
 import { formatAppDate } from '../../utils/dateTime';
 import { zhCN } from 'date-fns/locale';
 import { LocalizationProvider, DatePicker } from '@mui/x-date-pickers';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
+import { enUS } from 'date-fns/locale';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 // 图标
 import AddIcon from '@mui/icons-material/Add';
@@ -79,6 +83,15 @@ interface FollowUpListProps {
 }
 
 const EMPTY_FILTERS: FollowUpFilters = {};
+const FOLLOW_UP_EN: Record<string, string> = {
+  '电话随访': 'Phone follow-up', '线上随访': 'Online follow-up', '门诊随访': 'Clinic visit', '家庭访视': 'Home visit',
+  '远程监测': 'Remote monitoring', '小组随访': 'Group follow-up', '其他': 'Other', '待安排': 'Needs scheduling',
+  '已计划': 'Scheduled', '待填写': 'Awaiting completion', '待医护审阅': 'Awaiting clinical review', '已完成': 'Completed',
+  '已取消': 'Cancelled', '已错过': 'Missed', '已逾期': 'Overdue', '已失访': 'Lost to follow-up', '已重新安排': 'Rescheduled',
+  '已逾期（系统自动）': 'Overdue (automatic)', '已逾期（手工标记）': 'Overdue (manual)',
+  '已失访（系统自动认定）': 'Lost to follow-up (automatic)', '已失访（人工认定）': 'Lost to follow-up (manual)',
+  '提交手工录入': 'Submit manual entry',
+};
 
 const FollowUpList: React.FC<FollowUpListProps> = ({
   records,
@@ -106,6 +119,8 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
   onRefresh,
   currentFilters = EMPTY_FILTERS
 }) => {
+  const { text, preferences } = useInterface();
+  const localized = (zh: string) => text(zh, FOLLOW_UP_EN[zh] ?? zh);
   // 状态
   const [showFilters, setShowFilters] = useState(false);
   const [filters, setFilters] = useState(currentFilters);
@@ -181,14 +196,17 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
   };
   
   // 格式化日期
-  const formatDate = (dateString: string) =>
-    formatAppDate(dateString, 'minuteZh', { invalid: dateString });
+  const formatDate = (dateString: string) => {
+    if (preferences.language !== 'en-US') return formatAppDate(dateString, 'minuteZh', { invalid: dateString });
+    const date = new Date(dateString);
+    return Number.isNaN(date.getTime()) ? dateString : new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+  };
   
   // 渲染操作按钮
   const renderActions = (record: FollowUpRecord) => {
     switch (record.status) {
       case 'in_review':
-        return onReview ? <Button size="small" disabled={canReview ? !canReview(record) : false} onClick={() => onReview(record.id)}>审阅随访</Button> : null;
+        return onReview ? <Button size="small" disabled={canReview ? !canReview(record) : false} onClick={() => onReview(record.id)}>{text('审阅随访', 'Review follow-up')}</Button> : null;
       case 'scheduled':
       case 'awaiting_fill':
       case 'rescheduled':
@@ -206,7 +224,7 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
               size="small" 
               color="primary" 
               onClick={() => handleActionClick(record.id, 'reschedule')}
-              title="重新安排"
+              title={text('重新安排', 'Reschedule')}
             >
               <EventIcon fontSize="small" />
             </IconButton>
@@ -214,18 +232,18 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
               size="small" 
               color="error" 
               onClick={() => handleActionClick(record.id, 'cancel')}
-              title="取消随访"
+              title={text('取消随访', 'Cancel follow-up')}
             >
               <CancelIcon fontSize="small" />
             </IconButton>
-            {onMarkOverdue && <Button size="small" onClick={() => onMarkOverdue(record.id)}>标记逾期</Button>}
+            {onMarkOverdue && <Button size="small" onClick={() => onMarkOverdue(record.id)}>{text('标记逾期', 'Mark overdue')}</Button>}
           </Stack>
         );
       case 'overdue':
-        return onMarkLost ? <Button size="small" color="warning" onClick={() => onMarkLost(record.id)}>认定失访</Button> : null;
+        return onMarkLost ? <Button size="small" color="warning" onClick={() => onMarkLost(record.id)}>{text('认定失访', 'Mark lost to follow-up')}</Button> : null;
       case 'lost':
         // T73 失访人工恢复出口：恢复原因在确认对话框填写（原因入审计）
-        return onRestoreLost ? <Button size="small" onClick={() => onRestoreLost(record.id)}>恢复随访</Button> : null;
+        return onRestoreLost ? <Button size="small" onClick={() => onRestoreLost(record.id)}>{text('恢复随访', 'Restore follow-up')}</Button> : null;
       case 'completed':
       case 'canceled':
       case 'missed':
@@ -236,7 +254,7 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
               size="small" 
               color="primary" 
               onClick={() => onEdit && onEdit(record.id)}
-              title="查看详情"
+              title={text('查看详情', 'View details')}
             >
               <MoreHorizIcon fontSize="small" />
             </IconButton>
@@ -249,7 +267,7 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
               size="small" 
               color="primary" 
               onClick={() => onEdit && onEdit(record.id)}
-              title="编辑"
+              title={text('编辑', 'Edit')}
             >
               <EditIcon fontSize="small" />
             </IconButton>
@@ -262,14 +280,14 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
     <Paper elevation={2}>
       <Box sx={{ p: { xs: 2, sm: 3 }, minWidth: 0 }}>
         <Box display="flex" justifyContent="space-between" mb={2} sx={{ flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'flex-start', sm: 'center' }, gap: 1 }}>
-          <Typography variant="h6">随访管理</Typography>
+          <Typography variant="h6">{text('随访管理', 'Follow-up management')}</Typography>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
             <Button 
               startIcon={<RefreshIcon />} 
               onClick={onRefresh} 
               sx={{ mr: 1 }}
             >
-              刷新
+              {text('刷新', 'Refresh')}
             </Button>
             <Button 
               startIcon={<FilterListIcon />} 
@@ -278,7 +296,7 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
               color={Object.keys(filters).length > 0 ? 'primary' : 'inherit'}
               variant={Object.keys(filters).length > 0 ? 'contained' : 'outlined'}
             >
-              筛选
+              {text('筛选', 'Filter')}
             </Button>
             <Button 
               startIcon={<AddIcon />} 
@@ -286,7 +304,7 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
               color="primary"
               onClick={onAdd}
             >
-              新建随访
+              {text('新建随访', 'New follow-up')}
             </Button>
           </Box>
         </Box>
@@ -299,38 +317,38 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
             <Grid container spacing={2} alignItems="center">
               <Grid item xs={12} sm={6} md={3}>
                 <FormControl fullWidth size="small">
-                  <InputLabel>随访类型</InputLabel>
+                  <InputLabel>{text('随访类型', 'Follow-up type')}</InputLabel>
                   <Select
                     value={filters.follow_up_type || ''}
-                    label="随访类型"
+                    label={text('随访类型', 'Follow-up type')}
                     onChange={(e) => handleFilterChange('follow_up_type', e.target.value)}
                   >
-                    <MenuItem value="">全部</MenuItem>
+                    <MenuItem value="">{text('全部', 'All')}</MenuItem>
                     {followUpTypes.map(type => (
-                      <MenuItem key={type.value} value={type.value}>{type.label}</MenuItem>
+                    <MenuItem key={type.value} value={type.value}>{localized(type.label)}</MenuItem>
                     ))}
                   </Select>
                 </FormControl>
               </Grid>
               <Grid item xs={12} sm={6} md={3}>
                 <FormControl fullWidth size="small">
-                  <InputLabel>状态</InputLabel>
+                  <InputLabel>{text('状态', 'Status')}</InputLabel>
                   <Select
                     value={filters.status || ''}
-                    label="状态"
+                    label={text('状态', 'Status')}
                     onChange={(e) => handleFilterChange('status', e.target.value)}
                   >
-                    <MenuItem value="">全部</MenuItem>
+                    <MenuItem value="">{text('全部', 'All')}</MenuItem>
                     {followUpStatuses.map(status => (
-                      <MenuItem key={status.value} value={status.value}>{status.label}</MenuItem>
+                    <MenuItem key={status.value} value={status.value}>{localized(status.label)}</MenuItem>
                     ))}
                   </Select>
                 </FormControl>
               </Grid>
               <Grid item xs={12} sm={6} md={3}>
-                <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={zhCN}>
+                <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={preferences.language === 'en-US' ? enUS : zhCN}>
                   <DatePicker<Date>
-                    label="开始日期"
+                    label={text('开始日期', 'Start date')}
                     format="yyyy-MM-dd"
                     value={filters.start_date ? parseISO(filters.start_date) : null}
                     onChange={(date) => {
@@ -343,9 +361,9 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
                 </LocalizationProvider>
               </Grid>
               <Grid item xs={12} sm={6} md={3}>
-                <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={zhCN}>
+                <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={preferences.language === 'en-US' ? enUS : zhCN}>
                   <DatePicker<Date>
-                    label="结束日期"
+                    label={text('结束日期', 'End date')}
                     format="yyyy-MM-dd"
                     value={filters.end_date ? parseISO(filters.end_date) : null}
                     onChange={(date) => {
@@ -361,7 +379,7 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
                 <TextField
                   fullWidth
                   size="small"
-                  label="搜索患者"
+                  label={text('搜索患者', 'Search patients')}
                   value={filters.patient_name || ''}
                   onChange={(e) => handleFilterChange('patient_name', e.target.value)}
                   InputProps={{
@@ -377,13 +395,13 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
                     onClick={applyFilters}
                     sx={{ mr: 1 }}
                   >
-                    应用筛选
+                    {text('应用筛选', 'Apply filters')}
                   </Button>
                   <Button 
                     variant="outlined" 
                     onClick={resetFilters}
                   >
-                    重置
+                    {text('重置', 'Reset')}
                   </Button>
                 </Box>
               </Grid>
@@ -406,22 +424,60 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
         ) : records.length === 0 ? (
           <Box display="flex" justifyContent="center" alignItems="center" height={200}>
             <Typography color="text.secondary">
-              {error ? '随访记录未能加载，请点击刷新重试。' : '暂无随访记录'}
+              {error ? text('随访记录未能加载，请点击刷新重试。', 'Follow-up records could not be loaded. Refresh to retry.') : text('暂无随访记录', 'No follow-up records yet')}
             </Typography>
           </Box>
         ) : (
           <>
-            <TableContainer>
-              <Table aria-label="随访记录表格" sx={{ minWidth: 880 }}>
+            <Box sx={{ display: { xs: 'block', md: 'none' } }}>
+              <Stack spacing={1.5}>
+                {records.map((record) => {
+                  const statusInfo = getFollowUpStatusBadge(record);
+                  return (
+                    <Card key={record.id} variant="outlined">
+                      <CardContent sx={{ '&:last-child': { pb: 2 } }}>
+                        <Stack spacing={1}>
+                          <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1}>
+                            <Typography variant="subtitle1" fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>
+                              {record.patient_name || record.patient_id}
+                            </Typography>
+                            <Chip label={localized(statusInfo.label)} size="small" color={statusInfo.color} />
+                          </Stack>
+                          <Typography variant="body2" color="text.secondary">
+                            {localized(getFollowUpTypeLabel(record.follow_up_type))} · {formatDate(record.scheduled_date)}
+                          </Typography>
+                          {record.actual_date && (
+                            <Typography variant="body2" color="text.secondary">{text('实际日期：', 'Actual date: ')}{formatDate(record.actual_date)}</Typography>
+                          )}
+                          {record.notes && (
+                            <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{record.notes}</Typography>
+                          )}
+                          {(record.next_visit_id || record.next_follow_up_id) && (
+                            <Typography variant="caption" color="text.secondary">{text('已有后继节点', 'A follow-up is already linked')}</Typography>
+                          )}
+                          <Stack direction="row" flexWrap="wrap" gap={0.5} alignItems="center">
+                            {onView && <Button size="small" onClick={() => onView(record.id)}>{text('查看详情', 'View details')}</Button>}
+                            {renderActions(record)}
+                            {onReEvaluate && canReEvaluate?.(record) && <Button size="small" onClick={() => onReEvaluate(record.id)}>{text('发起复评', 'Start reassessment')}</Button>}
+                          </Stack>
+                        </Stack>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </Stack>
+            </Box>
+            <TableContainer sx={{ display: { xs: 'none', md: 'block' } }}>
+              <Table aria-label={text('随访记录表格', 'Follow-up records table')} sx={{ minWidth: 880 }}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>患者</TableCell>
-                    <TableCell>随访类型</TableCell>
-                    <TableCell>计划日期</TableCell>
-                    <TableCell>实际日期</TableCell>
-                    <TableCell>状态</TableCell>
-                    <TableCell>备注</TableCell>
-                    <TableCell>操作</TableCell>
+                    <TableCell>{text('患者', 'Patient')}</TableCell>
+                    <TableCell>{text('随访类型', 'Follow-up type')}</TableCell>
+                    <TableCell>{text('计划日期', 'Scheduled date')}</TableCell>
+                    <TableCell>{text('实际日期', 'Actual date')}</TableCell>
+                    <TableCell>{text('状态', 'Status')}</TableCell>
+                    <TableCell>{text('备注', 'Notes')}</TableCell>
+                    <TableCell>{text('操作', 'Actions')}</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -431,7 +487,7 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
                     return (
                       <TableRow key={record.id}>
                         <TableCell>{record.patient_name || record.patient_id}</TableCell>
-                        <TableCell>{getFollowUpTypeLabel(record.follow_up_type)}</TableCell>
+                        <TableCell>{localized(getFollowUpTypeLabel(record.follow_up_type))}</TableCell>
                         <TableCell>
                           {formatDate(record.scheduled_date)}
                         </TableCell>
@@ -440,7 +496,7 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
                         </TableCell>
                         <TableCell>
                           <Chip 
-                            label={statusInfo.label} 
+                            label={localized(statusInfo.label)}
                             size="small" 
                             color={statusInfo.color}
                           />
@@ -460,10 +516,10 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
                         </TableCell>
                         <TableCell>
                           <Stack spacing={0.5}>
-                            {onView && <Button size="small" onClick={() => onView(record.id)}>查看详情</Button>}
+                            {onView && <Button size="small" onClick={() => onView(record.id)}>{text('查看详情', 'View details')}</Button>}
                             {renderActions(record)}
-                            {onReEvaluate && canReEvaluate?.(record) && <Button size="small" onClick={() => onReEvaluate(record.id)}>发起复评</Button>}
-                            {(record.next_visit_id || record.next_follow_up_id) && <Typography variant="caption" color="text.secondary">已有后继节点</Typography>}
+                            {onReEvaluate && canReEvaluate?.(record) && <Button size="small" onClick={() => onReEvaluate(record.id)}>{text('发起复评', 'Start reassessment')}</Button>}
+                            {(record.next_visit_id || record.next_follow_up_id) && <Typography variant="caption" color="text.secondary">{text('已有后继节点', 'A follow-up is already linked')}</Typography>}
                           </Stack>
                         </TableCell>
                       </TableRow>
@@ -481,8 +537,8 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
               page={page}
               onPageChange={handleChangePage}
               onRowsPerPageChange={handleChangeRowsPerPage}
-              labelRowsPerPage="每页行数:"
-              labelDisplayedRows={({ from, to, count }) => `${from}-${to} 共 ${count}`}
+              labelRowsPerPage={text('每页行数:', 'Rows per page:')}
+              labelDisplayedRows={({ from, to, count }) => text(`${from}-${to} 共 ${count}`, `${from}-${to} of ${count}`)}
             />
           </>
         )}
@@ -494,19 +550,19 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
         onClose={() => setActionDialogOpen(false)}
       >
         <DialogTitle>
-          {actionType === 'complete' ? manualEntryText.action :
-           actionType === 'cancel' ? '取消随访' :
-           actionType === 'reschedule' ? '重新安排随访' : ''}
+          {actionType === 'complete' ? localized(manualEntryText.action) :
+           actionType === 'cancel' ? text('取消随访', 'Cancel follow-up') :
+           actionType === 'reschedule' ? text('重新安排随访', 'Reschedule follow-up') : ''}
         </DialogTitle>
         <DialogContent>
           <Typography>
-            {actionType === 'complete' ? manualEntryText.confirmation :
-             actionType === 'cancel' ? '您确定要取消此随访吗？' :
-             actionType === 'reschedule' ? '您确定要重新安排此随访吗？' : ''}
+            {actionType === 'complete' ? text(manualEntryText.confirmation, 'After submission, this follow-up awaits clinical review. It is complete only after approval.') :
+             actionType === 'cancel' ? text('您确定要取消此随访吗？', 'Are you sure you want to cancel this follow-up?') :
+             actionType === 'reschedule' ? text('您确定要重新安排此随访吗？', 'Are you sure you want to reschedule this follow-up?') : ''}
           </Typography>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setActionDialogOpen(false)}>取消</Button>
+          <Button onClick={() => setActionDialogOpen(false)}>{text('取消', 'Cancel')}</Button>
           <Button 
             onClick={handleActionConfirm} 
             color={
@@ -516,7 +572,7 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
             } 
             autoFocus
           >
-            确认
+            {text('确认', 'Confirm')}
           </Button>
         </DialogActions>
       </Dialog>

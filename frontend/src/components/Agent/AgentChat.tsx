@@ -20,6 +20,7 @@ import { Send as SendIcon, SmartToy as AgentIcon, Person as UserIcon } from '@mu
 import { RootState } from '../../store';
 import { queryAgent, clearQueryResponse } from '../../store/slices/agentSlice';
 import { AppDispatch } from '../../store';
+import PatientDoctorHandoff from '../Communication/PatientDoctorHandoff';
 
 interface AgentChatProps {
   agentId: string;
@@ -40,6 +41,7 @@ const AgentChat: React.FC<AgentChatProps> = ({ agentId, patientId, contextData, 
   const { selectedAgent, queryResponse, queryMetadata, loading, error } = useSelector(
     (state: RootState) => state.agents
   );
+  const currentUser = useSelector((state: RootState) => state.auth.user);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const [input, setInput] = useState('');
@@ -124,6 +126,8 @@ const AgentChat: React.FC<AgentChatProps> = ({ agentId, patientId, contextData, 
       <Typography variant="body2" color="text.secondary" gutterBottom>
         {selectedAgent?.description || 'Interact with the rehabilitation assistant'}
       </Typography>
+
+      {currentUser?.role === 'patient' && <PatientDoctorHandoff />}
       
       <Divider sx={{ mb: 2 }} />
       
@@ -196,8 +200,9 @@ const AgentChat: React.FC<AgentChatProps> = ({ agentId, patientId, contextData, 
           Error: {error}
         </Typography>
       )}
+
     </Paper>
   );
 };
 
-export default AgentChat; 
+export default AgentChat;

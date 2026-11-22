@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useState } from 'react';
 import {
@@ -37,25 +38,27 @@ const STATUS_COLOR = (status?: string): 'success' | 'default' =>
   status === 'verified' ? 'success' : 'default';
 
 function BindingResultCard({ result, title }: { result: AccountBinding | null; title: string }) {
+  const { label: uiLabel } = useInterface();
   if (!result) return null;
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
       <Typography variant="subtitle2" gutterBottom>
-        {title}结果（后端响应回显）
+        {title}{uiLabel("结果（后端响应回显）")}
       </Typography>
       <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
         <Chip size="small" color={STATUS_COLOR(result.status)} label={result.status || '未知状态'} />
         <Typography variant="caption" color="text.secondary">origin：{result.source}</Typography>
       </Stack>
-      <Typography variant="body2">患者：{result.patient_id}</Typography>
-      <Typography variant="body2">账号：{result.account_id}</Typography>
-      <Typography variant="body2">审核人：{result.reviewer || '—'} · 凭证：{result.evidence_reference || '—'}</Typography>
-      <Typography variant="body2">绑定时间：{dateText(result.bound_at)} · 停用时间：{dateText(result.disabled_at)}</Typography>
+      <Typography variant="body2">{uiLabel("患者：")}{result.patient_id}</Typography>
+      <Typography variant="body2">{uiLabel("账号：")}{result.account_id}</Typography>
+      <Typography variant="body2">{uiLabel("审核人：")}{result.reviewer || '—'} {uiLabel("· 凭证：")}{result.evidence_reference || '—'}</Typography>
+      <Typography variant="body2">{uiLabel("绑定时间：")}{dateText(result.bound_at)} {uiLabel("· 停用时间：")}{dateText(result.disabled_at)}</Typography>
     </Paper>
   );
 }
 
 const AccountBindings: React.FC = () => {
+  const { label: uiLabel } = useInterface();
   // 创建绑定表单
   const [createPatientId, setCreatePatientId] = useState('');
   const [createAccountId, setCreateAccountId] = useState('');
@@ -117,9 +120,9 @@ const AccountBindings: React.FC = () => {
 
   return (
     <Box>
-      <Typography variant="h5" component="h1" gutterBottom>账号绑定管理</Typography>
+      <Typography variant="h5" component="h1" gutterBottom>{uiLabel("账号绑定管理")}</Typography>
       <Typography color="text.secondary" sx={{ mb: 2 }}>
-        为「无账号临床患者」人工核实后绑定登录账号；患者以该账号登录后即可使用自助通路。
+        {uiLabel("为「无账号临床患者」人工核实后绑定登录账号；患者以该账号登录后即可使用自助通路。")}
       </Typography>
       <Alert severity="info" sx={{ mb: 2 }}>
         后端当前仅提供创建与停用两个 admin-only 端点，没有绑定关系查询端点——操作结果由响应回显，请在执行前核对患者与账号 ID。
@@ -130,69 +133,69 @@ const AccountBindings: React.FC = () => {
       <Grid container spacing={3}>
         <Grid item xs={12} md={6}>
           <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, height: '100%' }}>
-            <Typography variant="h6" gutterBottom>创建绑定</Typography>
+            <Typography variant="h6" gutterBottom>{uiLabel("创建绑定")}</Typography>
             <Stack spacing={2}>
               <TextField
-                label="患者 ID（clinical patient）" required value={createPatientId}
+                label={uiLabel("患者 ID（clinical patient）")} required value={createPatientId}
                 onChange={(event) => setCreatePatientId(event.target.value)}
               />
               <TextField
-                label="登录账号 ID（24 位）" required value={createAccountId}
+                label={uiLabel("登录账号 ID（24 位）")} required value={createAccountId}
                 inputProps={{ maxLength: 24 }}
-                helperText="账号侧 ObjectId，长度固定 24 位"
+                helperText={uiLabel("账号侧 ObjectId，长度固定 24 位")}
                 onChange={(event) => setCreateAccountId(event.target.value)}
               />
               <TextField
-                label="审核人（人工核实人）" required value={createReviewer}
+                label={uiLabel("审核人（人工核实人）")} required value={createReviewer}
                 inputProps={{ maxLength: 200 }}
                 onChange={(event) => setCreateReviewer(event.target.value)}
               />
               <TextField
-                label="凭证引用（对账材料编号等）" required value={createEvidence}
+                label={uiLabel("凭证引用（对账材料编号等）")} required value={createEvidence}
                 inputProps={{ maxLength: 1024 }}
                 onChange={(event) => setCreateEvidence(event.target.value)}
               />
               {createError && <Alert severity="error">{createError}</Alert>}
               <Box>
                 <Button variant="contained" disabled={creating} onClick={submitCreate}>
-                  {creating ? '提交中…' : '创建绑定'}
+                  {creating ? '提交中…' : uiLabel("创建绑定")}
                 </Button>
               </Box>
               <Divider />
-              <BindingResultCard result={createResult} title="创建" />
+              <BindingResultCard result={createResult} title={uiLabel("创建")} />
             </Stack>
           </Paper>
         </Grid>
 
         <Grid item xs={12} md={6}>
           <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, height: '100%' }}>
-            <Typography variant="h6" gutterBottom>停用绑定</Typography>
+            <Typography variant="h6" gutterBottom>{uiLabel("停用绑定")}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              按患者停用其显式账号链接（verified → disabled）；不删除历史，也不可复活。
+              {uiLabel("按患者停用其显式账号链接（verified → disabled）；不删除历史，也不可复活。")}
             </Typography>
             <Stack spacing={2}>
               <TextField
-                label="患者 ID" required value={disablePatientId}
+                label={uiLabel("患者 ID")} required value={disablePatientId}
                 onChange={(event) => setDisablePatientId(event.target.value)}
               />
               <TextField
-                label="审核人（停用操作人）" required value={disableReviewer}
+                label={uiLabel("审核人（停用操作人）")} required value={disableReviewer}
                 inputProps={{ maxLength: 200 }}
                 onChange={(event) => setDisableReviewer(event.target.value)}
               />
               <TextField
-                label="凭证引用（停用依据）" required value={disableEvidence}
+                label={uiLabel("凭证引用（停用依据）")} required value={disableEvidence}
                 inputProps={{ maxLength: 1024 }}
                 onChange={(event) => setDisableEvidence(event.target.value)}
               />
               {disableError && <Alert severity="error">{disableError}</Alert>}
               <Box>
                 <Button color="error" variant="contained" disabled={disabling} onClick={submitDisable}>
-                  {disabling ? '提交中…' : '停用绑定'}
+                  {disabling ? '提交中…' : uiLabel("停用绑定")}
                 </Button>
               </Box>
               <Divider />
-              <BindingResultCard result={disableResult} title="停用" />
+              <BindingResultCard result={disableResult} title={uiLabel("停用")} />
             </Stack>
           </Paper>
         </Grid>

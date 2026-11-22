@@ -1,3 +1,4 @@
+import { useInterface } from '../interface/InterfaceProvider';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Box, Typography, Container, Paper, Alert, Button, Stack } from '@mui/material';
 import { useSelector } from 'react-redux';
@@ -20,6 +21,7 @@ const NotificationsPage: React.FC = () => {
 };
 
 const NotificationWorkspace: React.FC<{ role?: string }> = ({ role }) => {
+  const { label: uiLabel } = useInterface();
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -128,11 +130,10 @@ const NotificationWorkspace: React.FC<{ role?: string }> = ({ role }) => {
     <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
       <Paper elevation={3} sx={{ p: 3 }}>
         <Typography variant="h4" component="h1" gutterBottom>
-          通知中心
-        </Typography>
+          {uiLabel("通知中心")}{' '}</Typography>
         
         {error && (
-          <Alert severity="error" sx={{ mb: 2 }} action={<Button onClick={fetchNotifications}>重试</Button>}>
+          <Alert severity="error" sx={{ mb: 2 }} action={<Button onClick={fetchNotifications}>{uiLabel("重试")}</Button>}>
             {error}
           </Alert>
         )}
@@ -151,9 +152,9 @@ const NotificationWorkspace: React.FC<{ role?: string }> = ({ role }) => {
           />
         </Box>
         <Stack direction="row" spacing={2} justifyContent="flex-end" alignItems="center" sx={{ mt: 2 }}>
-          <Button disabled={loading || page === 0} onClick={() => setPage(value => value - 1)}>上一页</Button>
+          <Button disabled={loading || page === 0} onClick={() => setPage(value => value - 1)}>{uiLabel("上一页")}</Button>
           <Typography variant="body2">第 {page + 1} 页</Typography>
-          <Button disabled={loading || notifications.length < PAGE_SIZE} onClick={() => setPage(value => value + 1)}>下一页</Button>
+          <Button disabled={loading || notifications.length < PAGE_SIZE} onClick={() => setPage(value => value + 1)}>{uiLabel("下一页")}</Button>
         </Stack>
       </Paper>
     </Container>

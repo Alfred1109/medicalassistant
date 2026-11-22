@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
@@ -15,6 +16,7 @@ const selectAgents = createSelector(
 );
 
 const Agents = () => {
+  const { label: uiLabel } = useInterface();
   const dispatch = useDispatch<AppDispatch>();
   
   // 使用记忆化选择器
@@ -29,8 +31,7 @@ const Agents = () => {
     <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={4}>
         <Typography variant="h4" component="h1">
-          智能助手
-        </Typography>
+          {uiLabel("智能助手")}{' '}</Typography>
         <Button
           variant="contained"
           color="primary"
@@ -38,14 +39,14 @@ const Agents = () => {
           component={Link}
           to="/app/agents/new"
         >
-          新建助手
+          {uiLabel("新建助手")}
         </Button>
       </Box>
 
       {agents.length === 0 ? (
         <Paper sx={{ p: 4, textAlign: 'center' }}>
           <Typography variant="body1">
-            您目前还没有智能助手。点击"新建助手"按钮开始创建。
+            {uiLabel("您目前还没有智能助手。点击\"新建助手\"按钮开始创建。")}
           </Typography>
         </Paper>
       ) : (
@@ -64,8 +65,7 @@ const Agents = () => {
                     variant="outlined" 
                     size="small"
                   >
-                    查看详情
-                  </Button>
+                    {uiLabel("查看详情")}{' '}</Button>
                 </Box>
               </Paper>
             </Grid>

@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import { API_COLLECTION_PATHS } from '../../config/apiPaths';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -41,6 +42,7 @@ interface DeviceRow {
 }
 
 const DeviceManagement: React.FC = () => {
+  const { label: uiLabel } = useInterface();
   const [isLoading, setIsLoading] = useState(true);
   const [devices, setDevices] = useState<DeviceRow[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -138,7 +140,7 @@ const DeviceManagement: React.FC = () => {
       <Box display="flex" justifyContent="center" alignItems="center" height="300px">
         <CircularProgress />
         <Typography variant="body1" sx={{ ml: 2 }}>
-          设备数据加载中...
+          {uiLabel("设备数据加载中...")}
         </Typography>
       </Box>
     );
@@ -152,8 +154,7 @@ const DeviceManagement: React.FC = () => {
           {error}
         </Typography>
         <Button variant="outlined" onClick={() => setReloadKey(key => key + 1)}>
-          重试
-        </Button>
+          {uiLabel("重试")}{' '}</Button>
       </Box>
     );
   }
@@ -162,17 +163,17 @@ const DeviceManagement: React.FC = () => {
     <Box>
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
         <Typography variant="h5" component="h1">
-          设备管理
+          {uiLabel("设备管理")}
         </Typography>
         <Typography variant="caption" color="text.secondary">
-          设备通过患者端绑定/解绑流程管理，后端无管理员侧设备增删接口
+          {uiLabel("设备通过患者端绑定/解绑流程管理，后端无管理员侧设备增删接口")}
         </Typography>
       </Box>
 
       {/* T77：设备列表 / 维修记录两个视图（维修记录为后端只读端点消费） */}
       <Tabs value={tabValue} onChange={(_, next: number) => setTabValue(next)} sx={{ mb: 2 }}>
-        <Tab label="设备列表" />
-        <Tab label="维修记录" />
+        <Tab label={uiLabel("设备列表")} />
+        <Tab label={uiLabel("维修记录")} />
       </Tabs>
 
       {tabValue === 1 && <DeviceRepairRecords devices={devices.map(d => ({ id: d.id, name: d.name }))} />}
@@ -180,7 +181,7 @@ const DeviceManagement: React.FC = () => {
       {tabValue === 0 && <>
       <Box mb={3}>
         <TextField
-          placeholder="搜索设备名称、类型或型号..."
+          placeholder={uiLabel("搜索设备名称、类型或型号...")}
           variant="outlined"
           size="small"
           value={searchTerm}
@@ -200,15 +201,15 @@ const DeviceManagement: React.FC = () => {
         <Table>
           <TableHead>
             <TableRow>
-              <TableCell>设备名称</TableCell>
-              <TableCell>类型</TableCell>
-              <TableCell>型号</TableCell>
-              <TableCell>制造商</TableCell>
-              <TableCell>绑定患者</TableCell>
-              <TableCell>电量</TableCell>
-              <TableCell>最后连接时间</TableCell>
-              <TableCell>状态</TableCell>
-              <TableCell>自动采集</TableCell>
+              <TableCell>{uiLabel("设备名称")}</TableCell>
+              <TableCell>{uiLabel("类型")}</TableCell>
+              <TableCell>{uiLabel("型号")}</TableCell>
+              <TableCell>{uiLabel("制造商")}</TableCell>
+              <TableCell>{uiLabel("绑定患者")}</TableCell>
+              <TableCell>{uiLabel("电量")}</TableCell>
+              <TableCell>{uiLabel("最后连接时间")}</TableCell>
+              <TableCell>{uiLabel("状态")}</TableCell>
+              <TableCell>{uiLabel("自动采集")}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -217,7 +218,7 @@ const DeviceManagement: React.FC = () => {
                 <TableCell colSpan={9}>
                   <Box sx={{ p: 4, textAlign: 'center' }}>
                     <Typography variant="body1" color="text.secondary">
-                      暂无设备数据
+                      {uiLabel("暂无设备数据")}
                     </Typography>
                   </Box>
                 </TableCell>
@@ -238,7 +239,7 @@ const DeviceManagement: React.FC = () => {
                   <TableCell>{formatDateTime(device.last_connected)}</TableCell>
                   <TableCell>
                     <Chip
-                      label={device.status || '未知'}
+                      label={device.status || uiLabel("未知")}
                       color={getStatusColor(device.status)}
                       size="small"
                     />
@@ -248,8 +249,7 @@ const DeviceManagement: React.FC = () => {
                       size="small"
                       onClick={() => setPanelDevice(device)}
                     >
-                      详情
-                    </Button>
+                      {uiLabel("详情")}{' '}</Button>
                   </TableCell>
                 </TableRow>
               ))

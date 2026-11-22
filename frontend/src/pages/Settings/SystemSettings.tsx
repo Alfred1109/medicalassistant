@@ -51,6 +51,7 @@ import {
 // 导入通知设置组件
 import NotificationSettings from '../../components/common/NotificationSettings';
 import httpClient from '../../services/httpClient';
+import { defaultInterfacePreferences, useInterface, type InterfacePreferences } from '../../interface/InterfaceProvider';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -97,19 +98,14 @@ const SystemSettings: React.FC = () => {
   // 获取用户角色
   const userRole = useSelector((state: RootState) => state.auth.user?.role);
 
-  // 界面设置状态
-  const [uiSettings, setUiSettings] = useState({
-    theme: 'light',
-    language: 'zh-CN',
-    compactMode: false,
-    enableAnimations: true,
-    showAdvancedFeatures: false
-  });
+  const { preferences, ready, saving, save, text, label: uiLabel } = useInterface();
+  const [uiSettings, setUiSettings] = useState(preferences);
+  useEffect(() => setUiSettings(preferences), [preferences]);
 
   // 安全设置状态
   const [securitySettings, setSecuritySettings] = useState({
     twoFactorAuth: false,
-    sessionTimeout: '30',
+    sessionTimeout: '480',
     autoLogout: true,
     loginNotifications: true,
     deviceTrust: false
@@ -118,7 +114,6 @@ const SystemSettings: React.FC = () => {
   // 系统设置状态（仅管理员可见）
   const [systemSettings, setSystemSettings] = useState({
     maintenanceMode: false,
-    allowRegistration: true,
     dataRetentionDays: '365',
     backupFrequency: 'daily',
     logLevel: 'info'
@@ -131,14 +126,10 @@ const SystemSettings: React.FC = () => {
   const [lastBackup, setLastBackup] = useState('');
 
   useEffect(() => {
-    httpClient.get('/settings/me').then(({ data }) => {
-      if (data?.ui) setUiSettings(current => ({ ...current, ...data.ui }));
-    }).catch(() => undefined);
     if (userRole !== 'admin') return;
     httpClient.get('/admin/settings/operations').then(({ data }) => {
       setSystemSettings({
         maintenanceMode: Boolean(data.maintenance_mode),
-        allowRegistration: data.allow_registration !== false,
         dataRetentionDays: String(data.data_retention_days ?? 365),
         backupFrequency: data.backup_frequency || 'daily',
         logLevel: data.log_level || 'info',
@@ -157,7 +148,7 @@ const SystemSettings: React.FC = () => {
   };
 
   // 处理界面设置变更
-  const handleUiSettingChange = (setting: string, value: any) => {
+  const handleUiSettingChange = <Field extends keyof InterfacePreferences>(setting: Field, value: InterfacePreferences[Field]) => {
     setUiSettings(prev => ({
       ...prev,
       [setting]: value
@@ -183,7 +174,6 @@ const SystemSettings: React.FC = () => {
   const saveOperations = async () => {
     try {
       await httpClient.put('/admin/settings/operations', {
-        allow_registration: systemSettings.allowRegistration,
         maintenance_mode: systemSettings.maintenanceMode,
         session_timeout_minutes: Number(securitySettings.sessionTimeout),
         data_retention_days: Number(systemSettings.dataRetentionDays),
@@ -207,7 +197,7 @@ const SystemSettings: React.FC = () => {
       anchor.click();
       URL.revokeObjectURL(url);
     } catch {
-      setNotification({ open: true, message: '业务数据导出没有下载。', severity: 'error' });
+      setNotification({ open: true, message: uiLabel('业务数据导出没有下载。'), severity: 'error' });
     }
   };
 
@@ -215,18 +205,12 @@ const SystemSettings: React.FC = () => {
   const handleResetSettings = (category: string) => {
     switch (category) {
       case 'ui':
-        setUiSettings({
-          theme: 'light',
-          language: 'zh-CN',
-          compactMode: false,
-          enableAnimations: true,
-          showAdvancedFeatures: false
-        });
+        setUiSettings(defaultInterfacePreferences);
         break;
       case 'security':
         setSecuritySettings({
           twoFactorAuth: false,
-          sessionTimeout: '30',
+          sessionTimeout: '480',
           autoLogout: true,
           loginNotifications: true,
           deviceTrust: false
@@ -235,7 +219,6 @@ const SystemSettings: React.FC = () => {
       case 'system':
         setSystemSettings({
           maintenanceMode: false,
-          allowRegistration: true,
           dataRetentionDays: '365',
           backupFrequency: 'daily',
           logLevel: 'info'
@@ -245,7 +228,7 @@ const SystemSettings: React.FC = () => {
     
     setNotification({
       open: true,
-      message: `${category}设置已在本页重置为默认值（后端未接入，不会保存到服务器）`,
+      message: text('已恢复表单默认值。保存后生效。', 'Defaults restored in the form. Save to apply.'),
       severity: 'info'
     });
   };
@@ -254,25 +237,19 @@ const SystemSettings: React.FC = () => {
   const handleClearData = async () => {
     setLoading(true);
     try {
-      // 清理本地存储的缓存数据
-      const keysToKeep = ['token', 'userRole', 'userInfo'];
-      const allKeys = Object.keys(localStorage);
-      
-      allKeys.forEach(key => {
-        if (!keysToKeep.includes(key)) {
-          localStorage.removeItem(key);
-        }
-      });
+      // OneID shares this origin in the test deployment. Clear only Rehabman navigation cache.
+      localStorage.removeItem('recentPages');
+      localStorage.removeItem('openMenus');
 
       setNotification({
         open: true,
-        message: '缓存数据已清理',
+        message: uiLabel('缓存数据已清理'),
         severity: 'success'
       });
     } catch (error) {
       setNotification({
         open: true,
-        message: '清理缓存数据失败',
+        message: uiLabel('清理缓存数据失败'),
         severity: 'error'
       });
     } finally {
@@ -289,24 +266,23 @@ const SystemSettings: React.FC = () => {
   return (
     <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
       <Typography variant="h4" component="h1" gutterBottom>
-        系统设置
-      </Typography>
+        {uiLabel("系统设置")}{' '}</Typography>
       
       <Card>
         <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
           <Tabs
             value={tabValue}
             onChange={handleTabChange}
-            aria-label="系统设置选项卡"
+            aria-label={uiLabel("系统设置选项卡")}
             variant="scrollable"
             scrollButtons="auto"
           >
-            <Tab icon={<NotificationsIcon />} label="通知设置" {...a11yProps(0)} />
-            <Tab icon={<PaletteIcon />} label="界面设置" {...a11yProps(1)} />
-            <Tab icon={<SecurityIcon />} label="安全设置" {...a11yProps(2)} />
-            <Tab icon={<StorageIcon />} label="数据管理" {...a11yProps(3)} />
+            <Tab icon={<NotificationsIcon />} label={uiLabel("通知设置")} {...a11yProps(0)} />
+            <Tab icon={<PaletteIcon />} label={uiLabel("界面设置")} {...a11yProps(1)} />
+            <Tab icon={<SecurityIcon />} label={uiLabel("安全设置")} {...a11yProps(2)} />
+            <Tab icon={<StorageIcon />} label={uiLabel("数据管理")} {...a11yProps(3)} />
             {userRole === 'admin' && (
-              <Tab icon={<AdminIcon />} label="系统管理" {...a11yProps(4)} />
+              <Tab icon={<AdminIcon />} label={uiLabel("系统管理")} {...a11yProps(4)} />
             )}
           </Tabs>
         </Box>
@@ -320,34 +296,32 @@ const SystemSettings: React.FC = () => {
         <TabPanel value={tabValue} index={1}>
           <Box>
             <Typography variant="h6" gutterBottom>
-              界面外观设置
-            </Typography>
+              {uiLabel("界面外观设置")}{' '}</Typography>
             <Grid container spacing={3}>
               <Grid item xs={12} md={6}>
                 <FormControl fullWidth margin="normal">
-                  <InputLabel>主题模式</InputLabel>
+                  <InputLabel>{uiLabel("主题模式")}</InputLabel>
                   <Select
                     value={uiSettings.theme}
-                    label="主题模式"
-                    onChange={(e) => handleUiSettingChange('theme', e.target.value)}
+                    label={uiLabel("主题模式")}
+                    onChange={(e) => handleUiSettingChange('theme', e.target.value as InterfacePreferences['theme'])}
                   >
-                    <MenuItem value="light">浅色主题</MenuItem>
-                    <MenuItem value="dark">深色主题</MenuItem>
-                    <MenuItem value="auto">跟随系统</MenuItem>
+                    <MenuItem value="light">{uiLabel("浅色主题")}</MenuItem>
+                    <MenuItem value="dark">{uiLabel("深色主题")}</MenuItem>
+                    <MenuItem value="auto">{uiLabel("跟随系统")}</MenuItem>
                   </Select>
                 </FormControl>
               </Grid>
               
               <Grid item xs={12} md={6}>
                 <FormControl fullWidth margin="normal">
-                  <InputLabel>语言</InputLabel>
+                  <InputLabel>{uiLabel("语言")}</InputLabel>
                   <Select
                     value={uiSettings.language}
-                    label="语言"
-                    onChange={(e) => handleUiSettingChange('language', e.target.value)}
+                    label={uiLabel("语言")}
+                    onChange={(e) => handleUiSettingChange('language', e.target.value as InterfacePreferences['language'])}
                   >
-                    <MenuItem value="zh-CN">简体中文</MenuItem>
-                    <MenuItem value="zh-TW">繁体中文</MenuItem>
+                    <MenuItem value="zh-CN">{uiLabel("简体中文")}</MenuItem>
                     <MenuItem value="en-US">English</MenuItem>
                   </Select>
                 </FormControl>
@@ -357,8 +331,7 @@ const SystemSettings: React.FC = () => {
             <Divider sx={{ my: 3 }} />
 
             <Typography variant="h6" gutterBottom>
-              界面行为设置
-            </Typography>
+              {uiLabel("界面行为设置")}{' '}</Typography>
             <FormGroup>
               <FormControlLabel
                 control={
@@ -367,7 +340,7 @@ const SystemSettings: React.FC = () => {
                     onChange={(e) => handleUiSettingChange('compactMode', e.target.checked)}
                   />
                 }
-                label="紧凑模式（减少界面间距，显示更多内容）"
+                label={uiLabel("紧凑模式（减少界面间距，显示更多内容）")}
               />
               <FormControlLabel
                 control={
@@ -376,44 +349,33 @@ const SystemSettings: React.FC = () => {
                     onChange={(e) => handleUiSettingChange('enableAnimations', e.target.checked)}
                   />
                 }
-                label="启用动画效果"
-              />
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={uiSettings.showAdvancedFeatures}
-                    onChange={(e) => handleUiSettingChange('showAdvancedFeatures', e.target.checked)}
-                  />
-                }
-                label="显示高级功能选项"
+                label={uiLabel("启用动画效果")}
               />
             </FormGroup>
 
             <Alert severity="info" sx={{ mt: 3, mb: 2 }}>
-              界面偏好会按当前账号保存。
-            </Alert>
+              {uiLabel("界面偏好会按当前账号保存。")}{' '}</Alert>
             <Box sx={{ display: 'flex', gap: 2 }}>
               <Button
                 variant="contained"
                 startIcon={<SaveIcon />}
+                disabled={!ready || saving}
                 onClick={async () => {
                   try {
-                    await httpClient.put('/settings/me', { ui: uiSettings });
-                    setNotification({ open: true, message: '界面设置已保存', severity: 'success' });
+                    await save(uiSettings);
+                    setNotification({ open: true, message: text('界面设置已保存', 'Interface preferences saved'), severity: 'success' });
                   } catch {
-                    setNotification({ open: true, message: '界面设置没有保存', severity: 'error' });
+                    setNotification({ open: true, message: text('界面设置没有保存', 'Interface preferences could not be saved'), severity: 'error' });
                   }
                 }}
               >
-                保存界面设置
-              </Button>
+                {uiLabel("保存界面设置")}{' '}</Button>
               <Button
                 variant="outlined"
                 startIcon={<RefreshIcon />}
                 onClick={() => handleResetSettings('ui')}
               >
-                重置为默认
-              </Button>
+                {uiLabel("重置为默认")}{' '}</Button>
             </Box>
           </Box>
         </TabPanel>
@@ -422,10 +384,9 @@ const SystemSettings: React.FC = () => {
         <TabPanel value={tabValue} index={2}>
           <Box>
             <Typography variant="h6" gutterBottom>
-              账户安全
-            </Typography>
+              {uiLabel("账户安全")}{' '}</Typography>
             <Alert severity="info" sx={{ mb: 2 }}>
-              双重验证和信任设备由问卷系统账号负责，本系统不另发一套验证码。本地密码在个人资料里修改。
+              {uiLabel("双重验证和信任设备由问卷系统账号负责，本系统不另发一套验证码。本地密码在个人资料里修改。")}
             </Alert>
             <FormGroup>
               <FormControlLabel
@@ -436,37 +397,36 @@ const SystemSettings: React.FC = () => {
                     disabled={userRole !== 'admin'}
                   />
                 }
-                label="登录后写入一条站内通知"
+                label={uiLabel("登录后写入一条站内通知")}
               />
             </FormGroup>
 
             <Divider sx={{ my: 3 }} />
 
             <Typography variant="h6" gutterBottom>
-              会话管理
+              {uiLabel("会话管理")}
             </Typography>
             <FormControl margin="normal" sx={{ minWidth: 200 }}>
-              <InputLabel>会话超时时间</InputLabel>
+              <InputLabel>{uiLabel("会话超时时间")}</InputLabel>
               <Select
                 value={securitySettings.sessionTimeout}
-                label="会话超时时间"
+                label={uiLabel("会话超时时间")}
                 onChange={(e) => handleSecuritySettingChange('sessionTimeout', e.target.value)}
               >
-                <MenuItem value="15">15分钟</MenuItem>
-                <MenuItem value="30">30分钟</MenuItem>
-                <MenuItem value="60">1小时</MenuItem>
-                <MenuItem value="120">2小时</MenuItem>
-                <MenuItem value="480">8小时</MenuItem>
+                <MenuItem value="15">{uiLabel("15分钟")}</MenuItem>
+                <MenuItem value="30">{uiLabel("30分钟")}</MenuItem>
+                <MenuItem value="60">{uiLabel("1小时")}</MenuItem>
+                <MenuItem value="120">{uiLabel("2小时")}</MenuItem>
+                <MenuItem value="480">{uiLabel("8小时")}</MenuItem>
               </Select>
             </FormControl>
 
             <Alert severity="info" sx={{ mt: 3, mb: 2 }}>
-              会话时长作用于新的登录。统一登录会按这里的上限缩短本系统会话；问卷系统自己的会话不在这里改。
+              {uiLabel("会话时长作用于新的登录。统一登录会按这里的上限缩短本系统会话；问卷系统自己的会话不在这里改。")}
             </Alert>
             <Box sx={{ display: 'flex', gap: 2 }}>
               <Button variant="contained" startIcon={<SaveIcon />} disabled={userRole !== 'admin'} onClick={saveOperations}>
-                保存安全设置
-              </Button>
+                {uiLabel("保存安全设置")}{' '}</Button>
             </Box>
           </Box>
         </TabPanel>
@@ -475,14 +435,14 @@ const SystemSettings: React.FC = () => {
         <TabPanel value={tabValue} index={3}>
           <Box>
             <Typography variant="h6" gutterBottom>
-              数据存储设置
+              {uiLabel("数据存储设置")}
             </Typography>
             
             <List>
               <ListItem>
                 <ListItemText
-                  primary="缓存数据"
-                  secondary="清理本地缓存数据可以释放存储空间，但可能需要重新加载某些内容"
+                  primary={uiLabel("缓存数据")}
+                  secondary={uiLabel("清理本地缓存数据可以释放存储空间，但可能需要重新加载某些内容")}
                 />
                 <ListItemSecondaryAction>
                   <Button
@@ -491,7 +451,7 @@ const SystemSettings: React.FC = () => {
                     startIcon={<DeleteIcon />}
                     onClick={() => setClearDataDialog(true)}
                   >
-                    清理缓存
+                    {uiLabel("清理缓存")}
                   </Button>
                 </ListItemSecondaryAction>
               </ListItem>
@@ -500,11 +460,11 @@ const SystemSettings: React.FC = () => {
               
               <ListItem>
                 <ListItemText
-                  primary="人员同步"
+                  primary={uiLabel("人员同步")}
                   secondary={syncSummary}
                 />
                 <ListItemSecondaryAction>
-                  <Chip label="导入记录" size="small" />
+                  <Chip label={uiLabel("导入记录")} size="small" />
                 </ListItemSecondaryAction>
               </ListItem>
 
@@ -512,11 +472,11 @@ const SystemSettings: React.FC = () => {
 
               <ListItem>
                 <ListItemText
-                  primary="离线数据"
-                  secondary="临床记录不保存离线副本，避免把过期内容当成当前记录。"
+                  primary={uiLabel("离线数据")}
+                  secondary={uiLabel("临床记录不保存离线副本，避免把过期内容当成当前记录。")}
                 />
                 <ListItemSecondaryAction>
-                  <Chip label="不离线" size="small" />
+                  <Chip label={uiLabel("不离线")} size="small" />
                 </ListItemSecondaryAction>
               </ListItem>
             </List>
@@ -528,11 +488,11 @@ const SystemSettings: React.FC = () => {
           <TabPanel value={tabValue} index={4}>
             <Box>
               <Typography variant="h6" gutterBottom>
-                系统管理设置
+                {uiLabel("系统管理设置")}
               </Typography>
               
               <Alert severity="warning" sx={{ mb: 3 }}>
-                <strong>警告：</strong> 以下设置将影响整个系统的运行，请谨慎操作。
+                <strong>{uiLabel("警告：")}</strong> {uiLabel("以下设置将影响整个系统的运行，请谨慎操作。")}
               </Alert>
 
               <FormGroup>
@@ -543,16 +503,7 @@ const SystemSettings: React.FC = () => {
                       onChange={(e) => handleSystemSettingChange('maintenanceMode', e.target.checked)}
                     />
                   }
-                  label="维护模式（启用后其他用户将无法访问系统）"
-                />
-                <FormControlLabel
-                  control={
-                    <Switch
-                      checked={systemSettings.allowRegistration}
-                      onChange={(e) => handleSystemSettingChange('allowRegistration', e.target.checked)}
-                    />
-                  }
-                  label="允许新用户注册"
+                  label={uiLabel("维护模式（启用后其他用户将无法访问系统）")}
                 />
               </FormGroup>
 
@@ -562,36 +513,36 @@ const SystemSettings: React.FC = () => {
                 <Grid item xs={12} md={6}>
                   <TextField
                     fullWidth
-                    label="数据保留天数"
+                    label={uiLabel("数据保留天数")}
                     type="number"
                     value={systemSettings.dataRetentionDays}
                     onChange={(e) => handleSystemSettingChange('dataRetentionDays', e.target.value)}
-                    helperText="保存时清理早于这个天数的审计日志和通知，不删除临床记录。"
+                    helperText={uiLabel("保存时清理早于这个天数的审计日志和通知，不删除临床记录。")}
                   />
                 </Grid>
                 
                 <Grid item xs={12} md={6}>
                   <FormControl fullWidth>
-                    <InputLabel>业务导出频率</InputLabel>
+                    <InputLabel>{uiLabel("业务导出频率")}</InputLabel>
                     <Select
                       value={systemSettings.backupFrequency}
-                      label="业务导出频率"
+                      label={uiLabel("业务导出频率")}
                       onChange={(e) => handleSystemSettingChange('backupFrequency', e.target.value)}
                     >
-                      <MenuItem value="hourly">每小时</MenuItem>
-                      <MenuItem value="daily">每天</MenuItem>
-                      <MenuItem value="weekly">每周</MenuItem>
-                      <MenuItem value="monthly">每月</MenuItem>
+                      <MenuItem value="hourly">{uiLabel("每小时")}</MenuItem>
+                      <MenuItem value="daily">{uiLabel("每天")}</MenuItem>
+                      <MenuItem value="weekly">{uiLabel("每周")}</MenuItem>
+                      <MenuItem value="monthly">{uiLabel("每月")}</MenuItem>
                     </Select>
                   </FormControl>
                 </Grid>
                 
                 <Grid item xs={12} md={6}>
                   <FormControl fullWidth>
-                    <InputLabel>日志级别</InputLabel>
+                    <InputLabel>{uiLabel("日志级别")}</InputLabel>
                     <Select
                       value={systemSettings.logLevel}
-                      label="日志级别"
+                      label={uiLabel("日志级别")}
                       onChange={(e) => handleSystemSettingChange('logLevel', e.target.value)}
                     >
                       <MenuItem value="debug">Debug</MenuItem>
@@ -604,11 +555,12 @@ const SystemSettings: React.FC = () => {
               </Grid>
 
               <Alert severity="info" sx={{ mt: 3, mb: 2 }}>
-                业务导出仅移除部分凭据字段，仍含患者可识别信息，请按患者资料保管。每个指定集合最多 2000 条，不包含完整数据、索引或文件，不能用于数据库恢复。服务运行时按所选频率生成同类文件。上次定时导出：{lastBackup || '还没有'}。
+                {text('业务导出仍含患者可识别信息，请按患者资料保管。每个指定集合最多 2000 条。导出仅供查看，数据库恢复需使用完整备份。', 'Business exports contain identifiable patient information. Store them as patient records. Each selected collection has up to 2,000 entries. Use a full backup for database recovery.')}
+              {' '}{text('上次定时导出', 'Last scheduled export')}{' · '}{lastBackup || text('还没有', 'None yet')}
               </Alert>
               <Box sx={{ display: 'flex', gap: 2 }}>
-                <Button variant="contained" startIcon={<SaveIcon />} onClick={saveOperations}>保存系统设置</Button>
-                <Button variant="outlined" startIcon={<BackupIcon />} color="info" onClick={downloadBackup}>导出业务数据</Button>
+                <Button variant="contained" startIcon={<SaveIcon />} onClick={saveOperations}>{uiLabel("保存系统设置")}</Button>
+                <Button variant="outlined" startIcon={<BackupIcon />} color="info" onClick={downloadBackup}>{uiLabel("导出业务数据")}</Button>
               </Box>
             </Box>
           </TabPanel>
@@ -620,19 +572,18 @@ const SystemSettings: React.FC = () => {
         open={clearDataDialog}
         onClose={() => setClearDataDialog(false)}
       >
-        <DialogTitle>确认清理缓存数据</DialogTitle>
+        <DialogTitle>{uiLabel("确认清理缓存数据")}</DialogTitle>
         <DialogContent>
           <DialogContentText>
             此操作将清理本地缓存的数据，包括临时文件和缓存内容。
             您的登录状态和个人设置不会受到影响。
             <br /><br />
-            是否确定要继续？
+            {uiLabel("是否确定要继续？")}
           </DialogContentText>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setClearDataDialog(false)}>
-            取消
-          </Button>
+            {uiLabel("取消")}{' '}</Button>
           <Button
             onClick={handleClearData}
             color="warning"
@@ -640,7 +591,7 @@ const SystemSettings: React.FC = () => {
             disabled={loading}
             startIcon={loading ? <CircularProgress size={20} /> : <DeleteIcon />}
           >
-            {loading ? '清理中...' : '确认清理'}
+            {loading ? uiLabel("清理中...") : uiLabel("确认清理")}
           </Button>
         </DialogActions>
       </Dialog>

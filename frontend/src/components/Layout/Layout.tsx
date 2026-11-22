@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import {
@@ -71,11 +71,13 @@ import {
   Search as SearchIcon,
   Notifications as NotificationsIcon
 } from '@mui/icons-material';
-import { MenuIconKey, NAV_BASE, NAV_SECTIONS, ResolvedNavItem, resolveNavEntry } from '../../config/appRoutes';
+import { MenuIconKey, NAV_BASE, NAV_SECTIONS, ResolvedNavItem, getRoleHomePath, resolveNavEntry } from '../../config/appRoutes';
 import { AppDispatch, RootState } from '../../store';
 import { signOut } from '../../store/slices/authSlice';
-import { showSnackbar, toggleSidebar } from '../../store/slices/uiSlice';
+import { showSnackbar } from '../../store/slices/uiSlice';
 import NotificationPusher from '../common/NotificationPusher';
+import { useInterface } from '../../interface/InterfaceProvider';
+import LanguageSwitch from '../../interface/LanguageSwitch';
 
 const MENU_ICONS: Record<MenuIconKey, React.ReactElement> = {
   home: <HomeIcon />,
@@ -129,7 +131,6 @@ const ROLE_MENU_ITEMS: MenuItem[] = NAV_SECTIONS.map(entry => toMenuItem(resolve
 const DRAWER_WIDTH = 260;
 
 // 移动端抽屉与菜单过渡延迟时间
-const DRAWER_TRANSITION_DELAY = 225;
 const MENU_TRANSITION_DELAY = 100;
 
 // 菜单项接口
@@ -154,6 +155,7 @@ const MenuItemComponent: React.FC<{
 }> = React.memo(({ item, isNested = false, onNavigate }) => {
   const location = useLocation();
   const theme = useTheme();
+  const { label } = useInterface();
   
   const isSelected = location.pathname === item.path || 
                      (item.path !== '/app' && location.pathname.startsWith(item.path + '/'));
@@ -187,7 +189,7 @@ const MenuItemComponent: React.FC<{
           )}
         </ListItemIcon>
         <ListItemText 
-          primary={item.name} 
+          primary={label(item.name)}
           primaryTypographyProps={{
             fontSize: isNested ? '0.875rem' : 'inherit',
             fontWeight: isSelected ? 500 : 400
@@ -195,7 +197,7 @@ const MenuItemComponent: React.FC<{
         />
         {item.chip && (
           <Chip 
-            label={item.chip.text} 
+            label={label(item.chip.text)}
             color={item.chip.color} 
             size="small" 
             sx={{ 
@@ -219,6 +221,7 @@ const SubmenuItemComponent: React.FC<{
 }> = React.memo(({ item, isOpen, onToggle, onNavigate }) => {
   const location = useLocation();
   const theme = useTheme();
+  const { label } = useInterface();
   
   const isActive = location.pathname.startsWith(item.path);
   
@@ -248,14 +251,14 @@ const SubmenuItemComponent: React.FC<{
             )}
           </ListItemIcon>
           <ListItemText 
-            primary={item.name} 
+            primary={label(item.name)}
             primaryTypographyProps={{
               fontWeight: isActive ? 500 : 400
             }}
           />
           {item.chip && (
             <Chip 
-              label={item.chip.text} 
+              label={label(item.chip.text)}
               color={item.chip.color} 
               size="small" 
               sx={{ ml: 1, height: 20, fontSize: '0.625rem' }}
@@ -288,79 +291,58 @@ const Layout: React.FC = () => {
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   
   const { user } = useSelector((state: RootState) => state.auth);
-  const { sidebarOpen } = useSelector((state: RootState) => state.ui);
+  const { label, text } = useInterface();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [openSubmenu, setOpenSubmenu] = useState<string | null>(null);
   const userRole = user?.role || '';
   
-  // 新增：记录最近访问页面历史
-  const [recentPages, setRecentPages] = useState<MenuItem[]>(() => {
-    const saved = localStorage.getItem('recentPages');
-    return saved ? JSON.parse(saved) : [];
+  const [recentPaths, setRecentPaths] = useState<string[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem('recentPages') || '[]');
+      if (!Array.isArray(saved)) return [];
+      return saved.map(item => typeof item === 'string' ? item : item?.path)
+        .filter((path): path is string => typeof path === 'string').slice(0, 5);
+    } catch {
+      return [];
+    }
   });
-  
-  // 新增：搜索菜单功能
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
-  
-  // 基础菜单与角色菜单都从 config/appRoutes.ts 派生（与路由表同一份声明）。
-  const baseMenuItems = BASE_MENU_ITEMS;
 
-  // 基础菜单按当前角色过滤子项：无 roles 的子项对所有角色可见。
-  const visibleBaseMenuItems: MenuItem[] = baseMenuItems.map(item => ({
-    ...item,
-    children: item.children?.filter(child => !child.roles || child.roles.includes(userRole)),
-  }));
-  
-  const roleMenuItems = ROLE_MENU_ITEMS;
-  
-  // Calculate filteredRoleMenuItems BEFORE it's used in useCallback
-  const filteredRoleMenuItems = roleMenuItems.filter(item => 
-    !item.roles || item.roles.includes(userRole)
-  );
+  const { visibleBaseMenuItems, filteredRoleMenuItems, navigationLinks } = useMemo(() => {
+    const visible = (item: MenuItem) => !item.roles || item.roles.includes(userRole);
+    const withVisibleChildren = (item: MenuItem) => ({ ...item, children: item.children?.filter(visible) });
+    const base = BASE_MENU_ITEMS.filter(visible).map(withVisibleChildren).map(item =>
+      item.path === '/app/dashboard' ? { ...item, path: getRoleHomePath(userRole) } : item);
+    const role = ROLE_MENU_ITEMS.filter(visible).map(withVisibleChildren);
+    return { visibleBaseMenuItems: base, filteredRoleMenuItems: role,
+      navigationLinks: [...base, ...role].flatMap(item => item.children ?? [item]) };
+  }, [userRole]);
+  const recentPages = recentPaths.map(path => navigationLinks.find(item => item.path === path))
+    .filter((item): item is MenuItem => Boolean(item));
 
-  // 新增：记忆菜单展开状态
   useEffect(() => {
-    const savedOpenMenus = localStorage.getItem('openMenus');
-    if (savedOpenMenus) {
-      setOpenSubmenu(JSON.parse(savedOpenMenus));
-    }
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem('openMenus') || 'null');
+      if (typeof stored === 'string') setOpenSubmenu(stored);
+    } catch { /* Navigation works with storage disabled. */ }
   }, []);
-  
-  // 新增：更新最近访问页面
-  const updateRecentPages = useCallback((path: string) => {
-    // Use functional update for setRecentPages to avoid dependency on recentPages state
-    setRecentPages(prevPages => {
-      // 所有菜单项平铺 (Calculation moved inside functional update)
-      const allMenuItems: MenuItem[] = [
-        ...visibleBaseMenuItems,
-        ...visibleBaseMenuItems.flatMap(item => item.children || []),
-        ...filteredRoleMenuItems,
-        ...filteredRoleMenuItems.flatMap(item => item.children || [])
-      ];
-      
-      const currentPage = allMenuItems.find(item => item.path === path);
-      if (currentPage) {
-        const newRecentPages = [
-          currentPage,
-          ...prevPages.filter(page => page.path !== currentPage.path) // Use prevPages here
-        ].slice(0, 5); // 只保留最近5个
-        
-        // Only update localStorage if pages actually changed
-        if (JSON.stringify(newRecentPages) !== JSON.stringify(prevPages)) {
-          localStorage.setItem('recentPages', JSON.stringify(newRecentPages));
-        }
-        return newRecentPages;
-      } else {
-        // If current page not found, return previous pages unchanged
-        return prevPages;
-      }
-    });
-  }, [visibleBaseMenuItems, filteredRoleMenuItems]); 
-  
+
+  useEffect(() => {
+    const path = location.pathname;
+    if (!navigationLinks.some(item => item.path === path)) return;
+    setRecentPaths(current => current[0] === path ? current : [path, ...current.filter(item => item !== path)].slice(0, 5));
+  }, [location.pathname, navigationLinks]);
+
+  useEffect(() => {
+    if (!recentPaths.length) return;
+    try { localStorage.setItem('recentPages', JSON.stringify(recentPaths)); } catch { /* Optional cache. */ }
+  }, [recentPaths]);
+
   const handleDrawerToggle = () => {
-    dispatch(toggleSidebar());
+    setSidebarOpen(open => !open);
   };
   
   const handleMenuOpen = (event: React.MouseEvent<HTMLElement>) => {
@@ -377,21 +359,19 @@ const Layout: React.FC = () => {
       await dispatch(signOut()).unwrap();
       navigate('/auth');
     } catch {
-      dispatch(showSnackbar({ message: '退出失败，请重试；当前会话尚未确认退出', severity: 'error' }));
+      dispatch(showSnackbar({ message: text('退出失败，请重试。', 'Could not sign out. Try again.'), severity: 'error' }));
     }
   };
   
   const handleNavigate = (path: string) => {
     navigate(path);
-    if (isMobile) {
-      dispatch(toggleSidebar());
-    }
+    setSidebarOpen(false);
   };
   
   const handleSubmenuToggle = (menuId: string) => {
     const newOpenSubmenu = openSubmenu === menuId ? null : menuId;
     setOpenSubmenu(newOpenSubmenu);
-    localStorage.setItem('openMenus', JSON.stringify(newOpenSubmenu));
+    try { localStorage.setItem('openMenus', JSON.stringify(newOpenSubmenu)); } catch { /* Optional cache. */ }
   };
   
   // 新增：搜索菜单处理
@@ -399,82 +379,36 @@ const Layout: React.FC = () => {
     setSearchQuery(event.target.value);
   };
   
-  // Define getSearchResults which also depends on filteredRoleMenuItems
-  const getSearchResults = useCallback(() => {
-    if (!searchQuery.trim()) return [];
-    
-    const query = searchQuery.toLowerCase();
-    const allMenuItems: MenuItem[] = [
-      ...baseMenuItems,
-      ...baseMenuItems.flatMap(item => item.children || []),
-      ...filteredRoleMenuItems,
-      ...filteredRoleMenuItems.flatMap(item => item.children || [])
-    ];
-    
-    return allMenuItems.filter(item => 
-      item.name.toLowerCase().includes(query)
-    ).slice(0, 5);
-  }, [searchQuery, visibleBaseMenuItems, filteredRoleMenuItems]);
-  
+  const query = searchQuery.trim().toLowerCase();
+  const searchResults = query ? navigationLinks.filter(item =>
+    item.name.toLowerCase().includes(query) || label(item.name).toLowerCase().includes(query)).slice(0, 5) : [];
+
   // 新增：角色个性化配置
   const roleConfig = {
     admin: {
       color: theme.palette.error.main,
       icon: <AdminIcon />,
-      defaultPath: '/app/admin',
       label: '系统管理员'
     },
     doctor: {
       color: theme.palette.primary.main,
       icon: <DoctorIcon />,
-      defaultPath: '/app/doctor',
       label: '医生'
     },
     patient: {
       color: theme.palette.success.main,
       icon: <PatientIcon />,
-      defaultPath: '/app/patient',
       label: '患者'
     },
     health_manager: {
       color: theme.palette.warning.main,
       icon: <HealthManagerIcon />,
-      defaultPath: '/app/health-manager',
       label: '健康管理师'
     }
   };
   
   // 获取当前用户角色配置
   const currentRoleConfig = userRole ? roleConfig[userRole as keyof typeof roleConfig] : null;
-  
-  // 使用角色默认路径
-  useEffect(() => {
-    // 如果用户访问的是根路径，重定向到角色默认页面
-    if (location.pathname === '/app' && currentRoleConfig) {
-      navigate(currentRoleConfig.defaultPath);
-    }
-  }, [location.pathname, currentRoleConfig, navigate]);
-  
-  // 新增：控制移动端抽屉开关动画
-  const [drawerIsOpen, setDrawerIsOpen] = useState(false);
-  
-  // 优化：处理抽屉开关动画
-  useEffect(() => {
-    if (isMobile) {
-      if (sidebarOpen) {
-        setDrawerIsOpen(true);
-      } else {
-        // 延迟关闭抽屉，让动画有时间完成
-        const timer = setTimeout(() => {
-          setDrawerIsOpen(false);
-        }, DRAWER_TRANSITION_DELAY);
-        
-        return () => clearTimeout(timer);
-      }
-    } else {
-      setDrawerIsOpen(true);
-    }
-  }, [sidebarOpen, isMobile]);
   
   // 优化：当菜单项渲染数量较多时，采用懒加载
   const renderMenuItems = useCallback((items: MenuItem[]) => {
@@ -562,10 +496,10 @@ const Layout: React.FC = () => {
           WebkitBackgroundClip: 'text',
           WebkitTextFillColor: 'transparent',
         }}>
-          医疗康复智能助手
+          {text('医疗康复智能助手', 'RehabAssist')}
         </Typography>
         {isMobile && (
-          <IconButton onClick={handleDrawerToggle} size="small">
+          <IconButton onClick={() => setSidebarOpen(false)} size="small" aria-label={text('关闭菜单', 'Close menu')}>
             <ChevronLeftIcon />
           </IconButton>
         )}
@@ -574,7 +508,7 @@ const Layout: React.FC = () => {
       <Box sx={{ mb: 2, px: 2, pt: 2 }}>
         <TextField
           fullWidth
-          placeholder="搜索菜单..."
+          placeholder={text('搜索菜单…', 'Search menu…')}
           size="small"
           variant="outlined"
           value={searchQuery}
@@ -608,7 +542,7 @@ const Layout: React.FC = () => {
             }}
           >
             <List dense>
-              {getSearchResults().map(item => (
+              {searchResults.map(item => (
                 <ListItem key={item.path} disablePadding>
                   <ListItemButton 
                     onClick={() => {
@@ -621,16 +555,16 @@ const Layout: React.FC = () => {
                       {item.icon}
                     </ListItemIcon>
                     <ListItemText 
-                      primary={item.name} 
+                      primary={label(item.name)}
                       primaryTypographyProps={{ fontSize: '0.875rem' }}
                     />
                   </ListItemButton>
                 </ListItem>
               ))}
-              {getSearchResults().length === 0 && (
+              {searchResults.length === 0 && (
                 <ListItem sx={{ py: 1 }}>
                   <ListItemText 
-                    primary="无匹配结果" 
+                    primary={text('无匹配结果', 'No matching results')}
                     primaryTypographyProps={{ 
                       fontSize: '0.875rem',
                       fontStyle: 'italic',
@@ -660,7 +594,7 @@ const Layout: React.FC = () => {
               letterSpacing: '0.5px'
             }}
           >
-            最近访问
+            {text('最近访问', 'Recently visited')}
           </Typography>
           <List dense>
             {recentPages.map(page => (
@@ -683,7 +617,7 @@ const Layout: React.FC = () => {
                     <HistoryIcon fontSize="small" />
                   </ListItemIcon>
                   <ListItemText 
-                    primary={page.name} 
+                    primary={label(page.name)}
                     primaryTypographyProps={{ 
                       fontSize: '0.8125rem',
                       fontWeight: location.pathname === page.path ? 'medium' : 'normal'
@@ -714,7 +648,7 @@ const Layout: React.FC = () => {
           }
         }}
       >
-        <List component="nav" aria-label="main navigation menu" sx={{ py: 1 }}>
+        <List component="nav" aria-label={text('主导航', 'Main navigation')} sx={{ py: 1 }}>
           {renderMenuItems(visibleBaseMenuItems)}
         
           {filteredRoleMenuItems.length > 0 && (
@@ -722,7 +656,7 @@ const Layout: React.FC = () => {
               <Divider sx={{ mx: 2, my: 1.5 }} />
               <ListItem sx={{ mt: 1, mb: 0.5 }}>
                  <ListItemText
-                   primary="角色功能"
+                   primary={text('角色功能', 'Role tools')}
                    primaryTypographyProps={{
                      variant: 'caption',
                      sx: {
@@ -759,7 +693,7 @@ const Layout: React.FC = () => {
             <ListItemIcon sx={{ color: location.pathname === '/app/profile' ? 'primary.main' : 'inherit' }}>
               <PersonIcon />
             </ListItemIcon>
-            <ListItemText primary="个人资料" />
+            <ListItemText primary={label('个人资料')} />
           </ListItemButton>
         </ListItem>
         <ListItem disablePadding>
@@ -778,7 +712,7 @@ const Layout: React.FC = () => {
             <ListItemIcon sx={{ color: location.pathname === '/app/settings' ? 'primary.main' : 'inherit' }}>
               <SettingsIcon />
             </ListItemIcon>
-            <ListItemText primary="系统设置" />
+            <ListItemText primary={label('系统设置')} />
           </ListItemButton>
         </ListItem>
       </List>
@@ -786,14 +720,14 @@ const Layout: React.FC = () => {
   );
   
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: '#f9fafc' }}>
+    <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default' }}>
       <AppBar 
         position="fixed" 
         elevation={0}
         sx={{ 
           zIndex: (theme) => theme.zIndex.drawer + 1,
           borderBottom: `1px solid ${theme.palette.divider}`,
-          backgroundColor: 'white',
+          backgroundColor: 'background.paper',
           color: 'text.primary',
           transition: theme.transitions.create(['width', 'margin'], {
             easing: theme.transitions.easing.sharp,
@@ -804,10 +738,12 @@ const Layout: React.FC = () => {
         <Toolbar>
           <IconButton
             color="inherit"
-            aria-label="open drawer"
+            aria-label={text('打开菜单', 'Open menu')}
+            aria-expanded={isMobile ? sidebarOpen : undefined}
             edge="start"
             onClick={handleDrawerToggle}
             sx={{ 
+              display: { xs: 'inline-flex', md: 'none' },
               mr: 2,
               ...(currentRoleConfig && {
                 color: currentRoleConfig.color
@@ -827,7 +763,7 @@ const Layout: React.FC = () => {
               WebkitBackgroundClip: 'text',
               WebkitTextFillColor: 'transparent',
             }}>
-              医疗康复智能助手
+              {text('医疗康复智能助手', 'RehabAssist')}
             </Typography>
           </Box>
           
@@ -840,7 +776,7 @@ const Layout: React.FC = () => {
                 style: { color: 'inherit' },
                 fontSize: "small"
               })}
-              label={currentRoleConfig.label}
+              label={label(currentRoleConfig.label)}
               size="small"
               sx={{ 
                 mr: 2, 
@@ -855,15 +791,16 @@ const Layout: React.FC = () => {
           )}
           
           <Box sx={{ display: 'flex', alignItems: 'center' }}>
+            <LanguageSwitch />
             {/* 全局通知 WS 推送：内部带 token 判空（未登录不渲染）与断连静默降级，
                 未读数来自后端真实接口 + /ws/notifications 的 notification_count 推送 */}
-            <Tooltip title="通知中心">
+            <Tooltip title={label('通知中心')}>
               <Box sx={{ mr: 1 }}>
                 <NotificationPusher onNotificationClick={() => navigate('/app/notifications')} />
               </Box>
             </Tooltip>
             
-            <Tooltip title="个人中心">
+            <Tooltip title={text('个人中心', 'Account menu')}>
               <IconButton
                 onClick={handleMenuOpen}
                 size="small"
@@ -920,7 +857,7 @@ const Layout: React.FC = () => {
           >
             <Box sx={{ px: 2, py: 1.5 }}>
               <Typography variant="subtitle1" sx={{ fontWeight: 'medium' }}>
-                {user?.name || 'User'}
+                {user?.name || text('用户', 'User')}
               </Typography>
               <Typography 
                 variant="body2" 
@@ -932,7 +869,7 @@ const Layout: React.FC = () => {
                 }}
               >
                 {currentRoleConfig?.icon}
-                {currentRoleConfig?.label || '用户'}
+                {currentRoleConfig ? label(currentRoleConfig.label) : text('用户', 'User')}
               </Typography>
             </Box>
             <Divider />
@@ -940,26 +877,26 @@ const Layout: React.FC = () => {
               <ListItemIcon>
                 <PersonIcon fontSize="small" />
               </ListItemIcon>
-              个人资料
+              {text('个人资料', 'Profile')}
             </MenuItem>
             <MenuItem onClick={() => { handleMenuClose(); navigate('/app/notifications'); }}>
               <ListItemIcon>
                 <NotificationsIcon fontSize="small" />
               </ListItemIcon>
-              通知中心
+              {text('通知中心', 'Notifications')}
             </MenuItem>
             <MenuItem onClick={() => { handleMenuClose(); navigate('/app/settings'); }}>
               <ListItemIcon>
                 <SettingsIcon fontSize="small" />
               </ListItemIcon>
-              设置
+              {text('设置', 'Settings')}
             </MenuItem>
             <Divider />
             <MenuItem onClick={handleLogout}>
               <ListItemIcon>
                 <LogoutIcon fontSize="small" />
               </ListItemIcon>
-              退出登录
+              {text('退出登录', 'Sign out')}
             </MenuItem>
           </Menu>
         </Toolbar>
@@ -968,7 +905,7 @@ const Layout: React.FC = () => {
       <Drawer
         variant={isMobile ? 'temporary' : 'permanent'}
         open={isMobile ? sidebarOpen : true}
-        onClose={isMobile ? handleDrawerToggle : undefined}
+        onClose={isMobile ? () => setSidebarOpen(false) : undefined}
         sx={{
           width: DRAWER_WIDTH,
           flexShrink: 0,
@@ -977,8 +914,8 @@ const Layout: React.FC = () => {
             boxSizing: 'border-box',
             border: 'none',
             boxShadow: isMobile ? '0px 4px 20px rgba(0,0,0,0.05)' : 'none',
-            bgcolor: 'white',
-            display: drawerIsOpen ? 'flex' : 'none', // 控制抽屉动画
+            bgcolor: 'background.paper',
+            display: 'flex',
             flexDirection: 'column',
             ...(currentRoleConfig && {
               borderRight: `3px solid ${alpha(currentRoleConfig.color, 0.2)}`
@@ -987,8 +924,8 @@ const Layout: React.FC = () => {
         }}
         // 为抽屉添加过渡动画
         transitionDuration={{
-          enter: DRAWER_TRANSITION_DELAY,
-          exit: DRAWER_TRANSITION_DELAY
+          enter: theme.transitions.duration.enteringScreen,
+          exit: theme.transitions.duration.leavingScreen
         }}
       >
         {drawerContent}
@@ -1000,7 +937,8 @@ const Layout: React.FC = () => {
           flexGrow: 1,
           p: { xs: 2, md: 3 },
           pt: { xs: 9, md: 10 },
-          width: { sm: `calc(100% - ${DRAWER_WIDTH}px)` },
+          width: { xs: '100%', md: `calc(100% - ${DRAWER_WIDTH}px)` },
+          minWidth: 0,
           maxWidth: '100%',
           transition: theme.transitions.create(['width', 'margin'], {
             easing: theme.transitions.easing.sharp,

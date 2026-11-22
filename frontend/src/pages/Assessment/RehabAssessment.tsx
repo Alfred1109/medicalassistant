@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState, useCallback } from 'react';
 import { useSelector } from 'react-redux';
 import { useSearchParams } from 'react-router-dom';
@@ -74,6 +75,7 @@ interface ReviewedReport {
 }
 
 function PatientReports() {
+  const { label: uiLabel } = useInterface();
   const load = useCallback(async (signal: AbortSignal) => {
     const patientId = await patientClinical.selfId(signal);
     const { data } = await api.get<{ reports: ReviewedReport[] }>(
@@ -84,16 +86,16 @@ function PatientReports() {
   }, []);
   const { data, error, loading, reload } = useAsyncResource(load);
   return <Container maxWidth="lg"><Stack spacing={2}>
-    <Typography variant="h5" component="h1">康复评估报告</Typography>
-    <Typography color="text.secondary">查看当前已通过医护审核的本人报告和确认结果。</Typography>
-    {loading && <CircularProgress size={24} aria-label="正在读取报告" />}
-    {!!error && <Alert severity="error" action={<Button onClick={reload}>重试</Button>}>
+    <Typography variant="h5" component="h1">{uiLabel("康复评估报告")}</Typography>
+    <Typography color="text.secondary">{uiLabel("查看当前已通过医护审核的本人报告和确认结果。")}</Typography>
+    {loading && <CircularProgress size={24} aria-label={uiLabel("正在读取报告")} />}
+    {!!error && <Alert severity="error" action={<Button onClick={reload}>{uiLabel("重试")}</Button>}>
       {apiErrorMessage(error, '无法读取报告')}
     </Alert>}
-    {data?.length === 0 && <Alert severity="info">目前没有已通过审核的报告。</Alert>}
+    {data?.length === 0 && <Alert severity="info">{uiLabel("目前没有已通过审核的报告。")}</Alert>}
     {data?.map(report => <Paper key={report.id} variant="outlined" sx={{ p: 2 }}><Stack spacing={1}>
       <Typography variant="h6">{report.filename}</Typography>
-      <Typography color="text.secondary">报告日期：{formatAppDate(report.report_date, 'day')}</Typography>
+      <Typography color="text.secondary">{uiLabel("报告日期：")}{formatAppDate(report.report_date, 'day')}</Typography>
       {report.findings?.map((finding, index) => <Typography key={`${finding.label}:${index}`}>
         {finding.label}：{finding.value}{finding.unit ? ` ${finding.unit}` : ''}
       </Typography>)}
@@ -102,6 +104,7 @@ function PatientReports() {
 }
 
 function AssessmentWorkspace({ role, accountId }: { role: string; accountId: string }) {
+  const { label: uiLabel } = useInterface();
   const [searchParams, setSearchParams] = useSearchParams();
   const patients = usePatientOptions(role, accountId, true);
   const requested = searchParams.get('patientId') || '';
@@ -113,16 +116,16 @@ function AssessmentWorkspace({ role, accountId }: { role: string; accountId: str
     <Paper sx={{ p: 3, mb: 3 }}>
       <Stack direction="row" alignItems="center" spacing={2}>
         <AssessmentIcon color="primary" />
-        <Typography variant="h5" component="h1">康复评估报告</Typography>
+        <Typography variant="h5" component="h1">{uiLabel("康复评估报告")}</Typography>
       </Stack>
       <Box sx={{ maxWidth: 420, mt: 2 }}>
-        <PatientSelect fullWidth label="选择患者" value={requested} patients={patients.patients}
+        <PatientSelect fullWidth label={uiLabel("选择患者")} value={requested} patients={patients.patients}
           loading={patients.loading} onChange={changePatient} />
-        {!!patients.error && <Alert severity="error" sx={{ mt: 1 }} action={<Button onClick={patients.reload}>重试</Button>}>
+        {!!patients.error && <Alert severity="error" sx={{ mt: 1 }} action={<Button onClick={patients.reload}>{uiLabel("重试")}</Button>}>
           {apiErrorMessage(patients.error, '获取患者列表失败')}
         </Alert>}
         {!patients.loading && !patients.error && !patients.patients.length && !requested &&
-          <Alert severity="info" sx={{ mt: 1 }}>暂无可选患者。</Alert>}
+          <Alert severity="info" sx={{ mt: 1 }}>{uiLabel("暂无可选患者。")}</Alert>}
       </Box>
     </Paper>
     {requested && <AssessmentRecords key={requested} patientId={requested} />}
@@ -130,6 +133,7 @@ function AssessmentWorkspace({ role, accountId }: { role: string; accountId: str
 }
 
 function AssessmentRecords({ patientId }: { patientId: string }) {
+  const { label: uiLabel } = useInterface();
   const [page, setPage] = useState(0);
   const [assessmentId, setAssessmentId] = useState('');
   const loadAssessments = useCallback(async (signal: AbortSignal) => {
@@ -162,8 +166,7 @@ function AssessmentRecords({ patientId }: { patientId: string }) {
         <Card>
           <CardContent>
             <Typography variant="h6" gutterBottom>
-              评估记录
-            </Typography>
+              {uiLabel("评估记录")}{' '}</Typography>
 
             {/* 加载状态 */}
             {loading && (
@@ -173,14 +176,14 @@ function AssessmentRecords({ patientId }: { patientId: string }) {
             )}
 
             {/* 错误状态 */}
-            {!!error && <Alert severity="error" sx={{ mb: 2 }} action={<Button onClick={reload}>重试</Button>}>
+            {!!error && <Alert severity="error" sx={{ mb: 2 }} action={<Button onClick={reload}>{uiLabel("重试")}</Button>}>
               {apiErrorMessage(error, '获取评估记录失败')}
             </Alert>}
 
             {/* 空状态 */}
             {!loading && !error && assessments.length === 0 && (
               <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>
-                该患者暂无评估记录
+                {uiLabel("该患者暂无评估记录")}
               </Typography>
             )}
 
@@ -200,12 +203,11 @@ function AssessmentRecords({ patientId }: { patientId: string }) {
                           onClick={() => setAssessmentId(assessmentId)}
                           disabled={!assessmentId}
                         >
-                          查看详情
-                        </Button>
+                          {uiLabel("查看详情")}{' '}</Button>
                       }
                     >
                       <ListItemText
-                        primary={assessmentTypeLabels[item.assessment_type || ''] || item.assessment_type || '评估记录'}
+                        primary={assessmentTypeLabels[item.assessment_type || ''] || item.assessment_type || uiLabel("评估记录")}
                         secondary={formatTime(item.created_at)}
                       />
                     </ListItem>
@@ -214,32 +216,32 @@ function AssessmentRecords({ patientId }: { patientId: string }) {
               </List>
             )}
             {(page > 0 || data?.hasNext) && <Stack direction="row" spacing={2} alignItems="center" justifyContent="center">
-              <Button disabled={loading || page === 0} onClick={() => setPage(page - 1)}>上一页</Button>
+              <Button disabled={loading || page === 0} onClick={() => setPage(page - 1)}>{uiLabel("上一页")}</Button>
               <Typography variant="body2">第 {page + 1} 页</Typography>
-              <Button disabled={loading || !data?.hasNext} onClick={() => setPage(page + 1)}>下一页</Button>
+              <Button disabled={loading || !data?.hasNext} onClick={() => setPage(page + 1)}>{uiLabel("下一页")}</Button>
             </Stack>}
           </CardContent>
         </Card>
 
       {/* 评估详情对话框 */}
       <Dialog open={Boolean(assessmentId)} onClose={() => setAssessmentId('')} maxWidth="sm" fullWidth>
-        <DialogTitle>评估详情</DialogTitle>
+        <DialogTitle>{uiLabel("评估详情")}</DialogTitle>
         <DialogContent>
           {detailLoading && (
             <Box display="flex" justifyContent="center" my={3}>
               <CircularProgress />
             </Box>
           )}
-          {!!detailError && <Alert severity="error" action={<Button onClick={retryDetail}>重试</Button>}>
+          {!!detailError && <Alert severity="error" action={<Button onClick={retryDetail}>{uiLabel("重试")}</Button>}>
             {apiErrorMessage(detailError, '获取评估详情失败')}
           </Alert>}
           {!detailLoading && detail && (
             <List dense>
               <ListItem>
-                <ListItemText primary="评估类型" secondary={assessmentTypeLabels[detail.assessment_type || ''] || detail.assessment_type || '未知'} />
+                <ListItemText primary={uiLabel("评估类型")} secondary={assessmentTypeLabels[detail.assessment_type || ''] || detail.assessment_type || uiLabel("未知")} />
               </ListItem>
               <ListItem>
-                <ListItemText primary="评估时间" secondary={formatTime(detail.created_at)} />
+                <ListItemText primary={uiLabel("评估时间")} secondary={formatTime(detail.created_at)} />
               </ListItem>
               {(() => {
                 // 指标字典逐项如实展示，缺失即为"暂无数据"，不做填充
@@ -256,7 +258,7 @@ function AssessmentRecords({ patientId }: { patientId: string }) {
                     <ListItem>
                       <ListItemText
                         primary={g.title}
-                        secondary={g.lines.length > 0 ? g.lines.join('；') : '暂无数据'}
+                        secondary={g.lines.length > 0 ? g.lines.join('；') : uiLabel("暂无数据")}
                       />
                     </ListItem>
                   </React.Fragment>
@@ -264,13 +266,13 @@ function AssessmentRecords({ patientId }: { patientId: string }) {
               })()}
               <Divider />
               <ListItem>
-                <ListItemText primary="备注" secondary={detail.notes || '暂无备注'} />
+                <ListItemText primary={uiLabel("备注")} secondary={detail.notes || '暂无备注'} />
               </ListItem>
             </List>
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setAssessmentId('')}>关闭</Button>
+          <Button onClick={() => setAssessmentId('')}>{uiLabel("关闭")}</Button>
         </DialogActions>
       </Dialog>
     </>

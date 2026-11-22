@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useState } from 'react';
 import {
   Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent,
@@ -14,6 +15,7 @@ const PAGE_SIZE = 50;
 type Props = { open: boolean; onClose: () => void; onCreated: (id: string) => void };
 
 export default function FillTaskCreateDialog({ open, onClose, onCreated }: Props) {
+  const { label: uiLabel } = useInterface();
   const [page, setPage] = useState<FillCandidatesPage | null>(null);
   const [skip, setSkip] = useState(0);
   const [patientId, setPatientId] = useState('');
@@ -78,34 +80,34 @@ export default function FillTaskCreateDialog({ open, onClose, onCreated }: Props
 
   return (
     <Dialog open={open} onClose={close} fullWidth maxWidth="sm">
-      <DialogTitle>新建问卷填报任务</DialogTitle>
+      <DialogTitle>{uiLabel("新建问卷填报任务")}</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          请选择已核实来源的患者和问卷。创建时系统会再次核验当前权限和问卷版本。
+          {uiLabel("请选择已核实来源的患者和问卷。创建时系统会再次核验当前权限和问卷版本。")}
         </Typography>
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
         {loading ? <Box display="flex" justifyContent="center"><CircularProgress size={28} /></Box> : (
           <>
             {page && page.total === 0 && <Alert severity="info">暂无可填报的患者和问卷，请联系管理员核实关联与授权。</Alert>}
-            <TextField select fullWidth margin="normal" label="患者" value={patientId} disabled={saving || !page?.patients.length}
+            <TextField select fullWidth margin="normal" label={uiLabel("患者")} value={patientId} disabled={saving || !page?.patients.length}
               onChange={event => { setPatientId(event.target.value); setReferenceIndex(''); setFormId(''); setFollowupSkip(0); }}>
               {(page?.patients ?? []).map(item => <MenuItem key={item.patient_id} value={item.patient_id}>{item.name || item.patient_id}</MenuItem>)}
             </TextField>
             {page && page.total > PAGE_SIZE && <Box display="flex" alignItems="center" gap={1}>
-              <Button size="small" disabled={saving || skip === 0} onClick={() => setSkip(Math.max(0, skip - PAGE_SIZE))}>上一页</Button>
+              <Button size="small" disabled={saving || skip === 0} onClick={() => setSkip(Math.max(0, skip - PAGE_SIZE))}>{uiLabel("上一页")}</Button>
               <Typography variant="caption">第 {Math.floor(skip / PAGE_SIZE) + 1} 页，共 {page.total} 位患者</Typography>
-              <Button size="small" disabled={saving || skip + PAGE_SIZE >= page.total} onClick={() => setSkip(skip + PAGE_SIZE)}>下一页</Button>
+              <Button size="small" disabled={saving || skip + PAGE_SIZE >= page.total} onClick={() => setSkip(skip + PAGE_SIZE)}>{uiLabel("下一页")}</Button>
             </Box>}
             <TextField select fullWidth margin="normal" label="患者来源" value={referenceIndex} disabled={saving || !patient}
               onChange={event => { setReferenceIndex(event.target.value); setFormId(''); }}>
               {(patient?.references ?? []).map((item, index) => <MenuItem key={`${item.project_id}-${item.center_id}-${item.subject_id}`} value={String(index)}>
-                项目 {item.project_id} · 中心 {item.center_id} · 受试者 {item.subject_id}
+                {uiLabel("项目")}{' '}{item.project_id} {uiLabel("· 中心")}{' '}{item.center_id} {uiLabel("· 受试者")}{' '}{item.subject_id}
               </MenuItem>)}
             </TextField>
             <TextField select fullWidth margin="normal" label="问卷及用途" value={formId} disabled={saving || !reference}
               onChange={event => setFormId(event.target.value)}>
               {(reference?.forms ?? []).map(item => <MenuItem key={item.binding_id} value={item.binding_id}>
-                {item.title} · {PURPOSE[item.purpose] ?? item.purpose} · 版本 {item.version}
+                {item.title} · {PURPOSE[item.purpose] ?? item.purpose} {uiLabel("· 版本")}{' '}{item.version}
               </MenuItem>)}
             </TextField>
             {reference && reference.forms.length === 0 && <Alert severity="info">该来源尚无已审核的问卷用途。</Alert>}
@@ -118,16 +120,16 @@ export default function FillTaskCreateDialog({ open, onClose, onCreated }: Props
                   <MenuItem key={item.id} value={item.id}>{item.description || '随访'} · {item.scheduled_date}</MenuItem>)}
               </TextField>
               {followups && followups.total > PAGE_SIZE && <Box display="flex" alignItems="center" gap={1}>
-                <Button size="small" disabled={saving || followupSkip === 0} onClick={() => setFollowupSkip(Math.max(0, followupSkip - PAGE_SIZE))}>上一页</Button>
+                <Button size="small" disabled={saving || followupSkip === 0} onClick={() => setFollowupSkip(Math.max(0, followupSkip - PAGE_SIZE))}>{uiLabel("上一页")}</Button>
                 <Typography variant="caption">随访第 {Math.floor(followupSkip / PAGE_SIZE) + 1} 页，共 {followups.total} 条</Typography>
-                <Button size="small" disabled={saving || followupSkip + PAGE_SIZE >= followups.total} onClick={() => setFollowupSkip(followupSkip + PAGE_SIZE)}>下一页</Button>
+                <Button size="small" disabled={saving || followupSkip + PAGE_SIZE >= followups.total} onClick={() => setFollowupSkip(followupSkip + PAGE_SIZE)}>{uiLabel("下一页")}</Button>
               </Box>}
             </>}
           </>
         )}
       </DialogContent>
-      <DialogActions><Button onClick={close} disabled={saving}>取消</Button>
-        <Button variant="contained" onClick={() => void create()} disabled={!form || loading || saving}>{saving ? '创建中…' : '创建并打开'}</Button>
+      <DialogActions><Button onClick={close} disabled={saving}>{uiLabel("取消")}</Button>
+        <Button variant="contained" onClick={() => void create()} disabled={!form || loading || saving}>{saving ? uiLabel("创建中…") : '创建并打开'}</Button>
       </DialogActions>
     </Dialog>
   );

@@ -1,6 +1,6 @@
 import api from './httpClient';
 
-export type RehabInterventionType = 'diet' | 'exercise' | 'medication' | 'psychology';
+export type RehabInterventionType = 'diet' | 'exercise' | 'medication' | 'psychology' | 'questionnaire';
 
 // T72 结构化处方增量字段（疗程 / 执行要求）；历史快照可能没有这两个字段
 export interface PublishedRehabCourse {
@@ -23,6 +23,9 @@ export interface PublishedRehabItem {
   diet_fields?: Record<string, unknown> | null;
   medication_fields?: Record<string, unknown> | null;
   psychology_fields?: Record<string, unknown> | null;
+  questionnaire_task_id?: string;
+  questionnaire_phase?: 'before_training' | 'after_training' | null;
+  questionnaire_status?: string | null;
 }
 
 export interface PublishedRehabPlan {

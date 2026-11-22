@@ -82,4 +82,13 @@ a {
   opacity: 0;
   transform: translateY(-10px);
   transition: opacity 300ms, transform 300ms;
-} 
+}
+
+:root[data-motion="disabled"] *,
+:root[data-motion="disabled"] *::before,
+:root[data-motion="disabled"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

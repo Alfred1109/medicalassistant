@@ -93,6 +93,18 @@ export interface PatientSelfTaskPage {
   limit: number;
 }
 
+export interface CreatePatientSelfTaskPayload {
+  patientId: string;
+  rehabPlanId?: string;
+  remoteProjectId: number;
+  remoteCenterId: number;
+  remoteSubjectId: number;
+  remoteQuestionnaireId: number;
+  formBindingId: string;
+  formPurpose: CreateFillTaskPayload['formPurpose'];
+  allowedOrigin: string;
+}
+
 export interface PatientSelfLaunch {
   taskId: string;
   allowedOrigin: string;
@@ -251,8 +263,10 @@ const buildCreatePayload = (payload: CreateFillTaskPayload): Record<string, unkn
 });
 
 export const formIntegrationService = {
-  async listFillCandidates(skip = 0, limit = 50): Promise<FillCandidatesPage> {
-    return apiClient.get<FillCandidatesPage>('/integrations/forms/fill-candidates', { params: { skip, limit } });
+  async listFillCandidates(skip = 0, limit = 50, signal?: AbortSignal, patientId?: string): Promise<FillCandidatesPage> {
+    return apiClient.get<FillCandidatesPage>('/integrations/forms/fill-candidates', {
+      params: { skip, limit, ...(patientId ? { patient_id: patientId } : {}) }, signal,
+    });
   },
 
   async listPatientFollowups(patientId: string, skip = 0, limit = 50): Promise<FollowUpWorkbenchPage> {
@@ -311,8 +325,24 @@ export const formIntegrationService = {
     return apiClient.get<FillTask>(`/integrations/forms/fill-tasks/${taskId}`);
   },
 
-  async listPatientSelfTasks(skip: number, limit: number, signal?: AbortSignal): Promise<PatientSelfTaskPage> {
-    return apiClient.get<PatientSelfTaskPage>('/integrations/forms/patient-self/tasks', { params: { skip, limit }, signal });
+  async listPatientSelfTasks(skip: number, limit: number, signal?: AbortSignal, patientId?: string, rehabPlanId?: string): Promise<PatientSelfTaskPage> {
+    return apiClient.get<PatientSelfTaskPage>('/integrations/forms/patient-self/tasks', {
+      params: { skip, limit, ...(patientId ? { patient_id: patientId } : {}), ...(rehabPlanId ? { rehab_plan_id: rehabPlanId } : {}) }, signal,
+    });
+  },
+
+  async createPatientSelfTask(payload: CreatePatientSelfTaskPayload): Promise<PatientSelfTask> {
+    return apiClient.post<PatientSelfTask>('/integrations/forms/patient-self/tasks', {
+      patient_id: payload.patientId,
+      ...(payload.rehabPlanId ? { rehab_plan_id: payload.rehabPlanId } : {}),
+      remote_project_id: payload.remoteProjectId,
+      remote_center_id: payload.remoteCenterId,
+      remote_subject_id: payload.remoteSubjectId,
+      remote_questionnaire_id: payload.remoteQuestionnaireId,
+      form_binding_id: payload.formBindingId,
+      form_purpose: payload.formPurpose,
+      allowed_origin: payload.allowedOrigin,
+    });
   },
 
   async getPatientSelfTask(taskId: string, signal?: AbortSignal): Promise<PatientSelfTask> {

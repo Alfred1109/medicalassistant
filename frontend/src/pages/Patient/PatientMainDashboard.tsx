@@ -4,6 +4,7 @@ import dashboardService, { type ActionableTodo } from '../../services/dashboardS
 import { deviceService, Device as DeviceInfo } from '../../services/deviceService';
 import { notificationApi, Notification } from '../../services/notificationService';
 import { rehabPublications, PublishedRehabPlan, PatientRehabFeedback } from '../../services/rehabPublications';
+import { useInterface } from '../../interface/InterfaceProvider';
 import {
   Box,
   Typography,
@@ -20,20 +21,17 @@ import {
   ListItemAvatar,
   Avatar,
   Chip,
-  IconButton,
   Stack,
   CircularProgress
 } from '@mui/material';
-
-// 图标可能需要根据实际项目调整导入方式
-const DoctorIcon = () => <span>👨‍⚕️</span>;
-const NotificationsIcon = () => <span>🔔</span>;
-const ArrowForwardIcon = () => <span>➡️</span>;
-const CheckCircleIcon = () => <span>✅</span>;
-const DeviceIcon = () => <span>📱</span>;
-const NoteIcon = () => <span>📝</span>;
-const ChatIcon = () => <span>💬</span>;
-
+import {
+  ArrowForward as ArrowForwardIcon,
+  ChatBubbleOutline as ChatIcon,
+  CheckCircleOutline as CheckCircleIcon,
+  DevicesOutlined as DeviceIcon,
+  MedicalServicesOutlined as DoctorIcon,
+  DescriptionOutlined as NoteIcon
+} from '@mui/icons-material';
 import { Link } from 'react-router-dom';
 
 // 后端 health_metrics 为 MongoDB 原始文档，字段形状可能不固定，渲染时防御性取值
@@ -74,18 +72,12 @@ const getDeviceStatusColor = (status?: string) => {
   }
 };
 
-// 时间显示：无效或缺失时间返回 null，避免渲染出 NaN/Invalid Date
-const formatDateTime = (value?: string | null) => {
-  if (!value) return null;
-  return formatAppDate(value, 'minute', { invalid: '' }) || null;
-};
-
 // 面板内通用的加载中提示
-const PanelLoading = () => (
+const PanelLoading = ({ label }: { label: string }) => (
   <Box display="flex" justifyContent="center" alignItems="center" py={4}>
     <CircularProgress size={24} sx={{ mr: 1 }} />
     <Typography variant="body2" color="text.secondary">
-      加载中...
+      {label}
     </Typography>
   </Box>
 );
@@ -101,7 +93,7 @@ const PanelError = ({ text }: { text: string }) => (
 
 // 面板内通用的空数据提示
 const PanelEmpty = ({ text }: { text: string }) => (
-  <Box textAlign="center" py={4}>
+  <Box textAlign="center" py={{ xs: 1.5, md: 4 }}>
     <Typography variant="body2" color="text.secondary">
       {text}
     </Typography>
@@ -109,9 +101,19 @@ const PanelEmpty = ({ text }: { text: string }) => (
 );
 
 const PatientMainDashboard: React.FC = () => {
+  const { text, preferences } = useInterface();
+  const formatDateTime = (value?: string | null) => {
+    if (!value) return null;
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return null;
+    return preferences.language === 'en-US'
+      ? new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+      : formatAppDate(date, 'minute');
+  };
   const [loading, setLoading] = React.useState(true);
   const [notifications, setNotifications] = React.useState<Notification[]>([]);
   const [notificationsLoading, setNotificationsLoading] = React.useState(true);
+  const [notificationsError, setNotificationsError] = React.useState(false);
 
   // 主面板各区块的真实数据状态
   const [healthMetrics, setHealthMetrics] = React.useState<RawHealthMetric[]>([]);
@@ -138,28 +140,19 @@ const PatientMainDashboard: React.FC = () => {
 
         console.log('通知数据API响应:', response);
 
-        if (response) {
-          // 转换时间格式为更友好的显示形式
-          const notificationsWithFormattedTime = response.map((notification: any) => {
-            const formattedTime = formatAppDate(notification.time, 'notification', { invalid: 'NaN-NaN-NaN' });
-
-            return {
-              ...notification,
-              time: formattedTime
-            };
-          });
-
-          console.log('转换后的通知数据:', notificationsWithFormattedTime);
-          setNotifications(notificationsWithFormattedTime);
+        if (Array.isArray(response)) {
+          setNotifications(response);
+          setNotificationsError(false);
         } else {
           // 如果API返回为空，使用空数组
           console.log('API返回数据为空');
           setNotifications([]);
+          setNotificationsError(false);
         }
       } catch (error) {
         console.error('获取通知失败:', error);
-        // 发生错误时设置为空数组
         setNotifications([]);
+        setNotificationsError(true);
       } finally {
         setNotificationsLoading(false);
       }
@@ -242,48 +235,223 @@ const PatientMainDashboard: React.FC = () => {
   return (
     <Box>
       {/* 页面标题 */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-        <Typography variant="h5" component="h1">
-          患者主面板
-        </Typography>
-        <Stack direction="row" spacing={1}>
-          <IconButton color="primary" component={Link} to="/app/patient/communications">
-            <ChatIcon />
-          </IconButton>
-          <IconButton color="primary">
-            <NotificationsIcon />
-          </IconButton>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: { xs: 'stretch', sm: 'center' }, flexDirection: { xs: 'column', sm: 'row' }, gap: 2, mb: 3 }}>
+        <Box>
+          <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }}>
+            {text('患者首页', 'Patient home')}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            {text('查看待办、康复方案和最近更新', 'Your tasks, care plans, and latest updates')}
+          </Typography>
+        </Box>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+          <Button variant="contained" component={Link} to="/app/patient/todos" endIcon={<ArrowForwardIcon />}>
+            {text('去完成待办', 'Open tasks')}
+          </Button>
+          <Button variant="outlined" component={Link} to="/app/patient/communications" startIcon={<ChatIcon />}>
+            {text('联系医护', 'Contact care team')}
+          </Button>
         </Stack>
       </Box>
 
       <Grid container spacing={3}>
+        {/* 待办事项 */}
+        <Grid item xs={12} md={6}>
+          <Paper sx={{ p: 2, height: '100%' }}>
+            <Typography component="h2" variant="h6" sx={{ mb: 2 }}>
+              {text('待办事项', 'To-do items')}
+            </Typography>
+
+            {loading ? (
+              <PanelLoading label={text('加载中...', 'Loading…')} />
+            ) : todoError ? (
+              <PanelError text={text('待办事项加载失败，请稍后重试', 'To-do items failed to load. Please retry.')} />
+            ) : todoItems.length === 0 ? (
+              todoSourceErrors.length > 0
+                ? <PanelError text={text('部分待办来源暂时不可用，当前列表可能不完整。', 'Some to-do sources are temporarily unavailable, so this list may be incomplete.')} />
+                : <PanelEmpty text={text('暂无待处理事项', 'No pending items')} />
+            ) : (
+              <>
+                {todoSourceErrors.length > 0 && <Typography variant="body2" color="warning.main" mb={1}>{text('部分待办来源暂时不可用，当前列表可能不完整。', 'Some to-do sources are temporarily unavailable, so this list may be incomplete.')}</Typography>}
+                <List sx={{ width: '100%' }}>
+                  {todoItems.slice(0, 3).map((item, index) => (
+                    <React.Fragment key={item.id}>
+                      <ListItem component={Link} to={item.href} sx={{ borderRadius: 1, color: 'inherit', textDecoration: 'none' }}>
+                        <ListItemIcon>
+                          {item.type === 'questionnaire' ? <NoteIcon /> : <CheckCircleIcon />}
+                        </ListItemIcon>
+                        <ListItemText
+                          primary={item.title ?? text('未命名待办', 'Untitled task')}
+                          secondary={item.description}
+                        />
+                      </ListItem>
+                      {index < Math.min(todoItems.length, 3) - 1 && <Divider component="li" />}
+                    </React.Fragment>
+                  ))}
+                </List>
+
+                <Box textAlign="center" mt={2}>
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    component={Link}
+                    to="/app/patient/todos"
+                  >
+                    {text(`查看全部待办 (${todoItems.length})`, `View all tasks (${todoItems.length})`)}
+                  </Button>
+                </Box>
+              </>
+            )}
+          </Paper>
+        </Grid>
+
+        {/* 已发布方案与患者本人提交的执行自述 */}
+        <Grid item xs={12} md={6}>
+          <Paper sx={{ p: 2, height: '100%' }}>
+            <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
+              <Typography component="h2" variant="h6">
+                {text('我的康复方案与执行反馈', 'My rehabilitation plans and progress')}
+              </Typography>
+              <Button size="small" component={Link} to="/app/rehab-plans" sx={{ flexShrink: 0 }}>{text('查看全部方案', 'View all plans')}</Button>
+            </Box>
+
+            {loading ? (
+              <PanelLoading label={text('加载中...', 'Loading…')} />
+            ) : rehabPlansError ? (
+              <PanelError text={text('康复方案加载失败，请稍后重试', 'Rehabilitation plans failed to load. Please retry.')} />
+            ) : (
+              <>
+                {rehabPlans.length === 0 ? <PanelEmpty text={text('暂无医护发布的康复方案', 'No care plans have been published yet')} /> : <List dense>
+                  {rehabPlans.map(plan => <ListItem key={plan.id} alignItems="flex-start" divider>
+                    <ListItemText primary={plan.content.name || text('康复方案', 'Rehabilitation plan')}
+                      secondary={text(`发布时间：${formatDateTime(plan.published_at) ?? '未提供'}`, `Published: ${formatDateTime(plan.published_at) ?? 'Not provided'}`)} />
+                    <Button size="small" component={Link} to={`/app/rehab-plans/${plan.id}`}>{text('查看方案与反馈', 'View plan and progress')}</Button>
+                  </ListItem>)}
+                </List>}
+                <Typography component="h3" variant="subtitle2" sx={{ mt: 2 }}>{text('最近的执行自述', 'Recent self-reported progress')}</Typography>
+                {feedbackError && <Typography variant="body2" color="error.main" sx={{ mt: 1 }}>{text('部分自述记录暂时无法加载，请到方案详情重试。', 'Some progress entries could not be loaded. Retry from the plan details.')}</Typography>}
+                {recentFeedback.length === 0 && !feedbackError ? <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                  {text('暂无患者自述记录。可在方案详情页提交执行情况。', 'No self-reported progress yet. Submit an update from the plan details.')}
+                </Typography> : recentFeedback.length > 0 ? <List dense>{recentFeedback.map(({ plan, feedback }) => <ListItem key={`${plan.id}:${feedback.id}`} divider>
+                  <ListItemText primary={`${plan.content.name || text('康复方案', 'Rehabilitation plan')} · ${feedback.execution_status === 'completed' ? text('自述已执行', 'Reported as completed') : feedback.execution_status === 'partial' ? text('自述部分执行', 'Reported as partially completed') : text('自述未执行', 'Reported as not completed')}`}
+                    secondary={`${formatDateTime(feedback.performed_at) ?? text('时间未提供', 'Time not provided')}${feedback.feelings ? ` · ${feedback.feelings}` : ''}`} />
+                </ListItem>)}</List> : null}
+              </>
+            )}
+          </Paper>
+        </Grid>
+
+        {/* 医护通知 */}
+        <Grid item xs={12} md={6}>
+          <Paper sx={{ p: 2, height: '100%' }}>
+            <Typography component="h2" variant="h6" sx={{ mb: 2 }}>
+              {text('医护通知', 'Clinician notifications')}
+            </Typography>
+
+            {notificationsLoading ? (
+              <Box display="flex" justifyContent="center" alignItems="center" py={4}>
+                <CircularProgress size={24} sx={{ mr: 1 }} />
+                <Typography variant="body2" color="text.secondary">
+                  {text('加载通知中...', 'Loading notifications…')}
+                </Typography>
+              </Box>
+            ) : notificationsError ? (
+              <PanelError text={text('通知加载失败，请稍后重试。', 'Notifications failed to load. Please retry.')} />
+            ) : notifications.length > 0 ? (
+              <List sx={{ width: '100%' }}>
+                {notifications.map((notification, index) => (
+                  <React.Fragment key={notification.id}>
+                    <ListItem
+                      alignItems="flex-start"
+                      sx={{
+                        bgcolor: notification.read ? 'transparent' : 'rgba(0, 128, 255, 0.05)',
+                        py: 1,
+                      }}
+                    >
+                      <ListItemAvatar>
+                        <Avatar sx={{ bgcolor: 'primary.main' }}>
+                          <DoctorIcon />
+                        </Avatar>
+                      </ListItemAvatar>
+                      <ListItemText
+                        primary={
+                          <Box display="flex" justifyContent="space-between" alignItems="flex-start" gap={1}>
+                            <Typography variant="subtitle2" component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                              {notification.title}
+                              {!notification.read && (
+                                <Chip
+                                  label={text('新', 'New')}
+                                  size="small"
+                                  color="primary"
+                                  sx={{ ml: 1, height: 16, '& .MuiChip-label': { px: 0.5, py: 0 } }}
+                                />
+                              )}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>
+                              {formatDateTime(notification.time) ?? ''}
+                            </Typography>
+                          </Box>
+                        }
+                        secondary={
+                          <Typography variant="body2" color="text.secondary">
+                            {notification.sender_name}
+                          </Typography>
+                        }
+                      />
+                    </ListItem>
+                    {index < notifications.length - 1 && <Divider component="li" variant="inset" />}
+                  </React.Fragment>
+                ))}
+              </List>
+            ) : (
+              <Box textAlign="center" py={4}>
+                <Typography variant="body2" color="text.secondary">
+                  {text('暂无通知', 'No notifications yet')}
+                </Typography>
+              </Box>
+            )}
+
+            <Box textAlign="center" mt={2}>
+              <Button
+                variant="outlined"
+                size="small"
+                component={Link}
+                to="/app/patient/communications"
+              >
+                {text('查看全部通知', 'View all notifications')}
+              </Button>
+            </Box>
+          </Paper>
+
+        </Grid>
+
         {/* 健康状态概览 */}
-        <Grid item xs={12}>
-          <Paper sx={{ p: 2, mb: 2 }}>
-            <Typography variant="h6" gutterBottom>
-              健康状态概览
+        <Grid item xs={12} md={6}>
+          <Paper sx={{ p: 2, height: '100%' }}>
+            <Typography component="h2" variant="h6" gutterBottom>
+              {text('健康状态概览', 'Health overview')}
             </Typography>
             <Grid container spacing={2}>
               {loading ? (
                 <Grid item xs={12}>
-                  <PanelLoading />
+                  <PanelLoading label={text('加载中...', 'Loading…')} />
                 </Grid>
               ) : healthMetricsError ? (
                 <Grid item xs={12}>
-                  <PanelError text="健康指标加载失败，请稍后重试" />
+                  <PanelError text={text('健康指标加载失败，请稍后重试', 'Health indicators failed to load. Please retry.')} />
                 </Grid>
               ) : healthMetrics.length === 0 ? (
                 <Grid item xs={12}>
-                  <PanelEmpty text="暂无健康指标数据" />
+                  <PanelEmpty text={text('暂无健康指标数据', 'No health indicator data yet')} />
                 </Grid>
               ) : (
                 healthMetrics.map((metric, index) => (
-                  <Grid item xs={6} sm={3} key={metric.id ?? `metric-${index}`}>
+                  <Grid item xs={6} key={metric.id ?? `metric-${index}`}>
                     <Card variant="outlined">
                       <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
                         <Box display="flex" justifyContent="space-between">
                           <Typography variant="subtitle2">
-                            {metric.name ?? metric.type ?? '未命名指标'}
+                            {metric.name ?? metric.type ?? text('未命名指标', 'Unnamed indicator')}
                           </Typography>
                           {metric.trend && (
                             <Chip
@@ -306,7 +474,7 @@ const PatientMainDashboard: React.FC = () => {
                         </Box>
                         {!!metric.quality_flags?.length && (
                           <Typography variant="caption" color="warning.main">
-                            数据质量标记：{metric.quality_flags.join('、')}
+                            {text('数据质量标记：', 'Data quality flags: ')}{metric.quality_flags.join(', ')}
                           </Typography>
                         )}
                         {formatDateTime(metric.timestamp) && (
@@ -327,199 +495,18 @@ const PatientMainDashboard: React.FC = () => {
                 to="/app/patient/statistics"
                 size="small"
               >
-                查看详细数据
+                {text('查看详细数据', 'View detailed data')}
               </Button>
             </Box>
           </Paper>
         </Grid>
 
-        {/* 左侧内容 - 待办和康复进度 */}
-        <Grid item xs={12} md={6}>
-          {/* 待办事项 */}
-          <Paper sx={{ p: 2, mb: 3, height: '100%' }}>
-            <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-              <Typography variant="h6">
-                待办事项
-              </Typography>
-              <IconButton size="small" component={Link} to="/app/patient/todos" aria-label="查看全部待办">
-                <ArrowForwardIcon />
-              </IconButton>
-            </Box>
-
-            {loading ? (
-              <PanelLoading />
-            ) : todoError ? (
-              <PanelError text="待办事项加载失败，请稍后重试" />
-            ) : todoItems.length === 0 ? (
-              <>
-                {todoSourceErrors.length > 0 && <PanelError text="部分待办来源暂时不可用，当前列表可能不完整。" />}
-                {todoSourceErrors.length === 0 && <PanelEmpty text="暂无待处理事项" />}
-                <Box textAlign="center" mt={2}>
-                  <Button component={Link} to="/app/patient/todos" size="small">查看待办中心</Button>
-                </Box>
-              </>
-            ) : (
-              <>
-                {todoSourceErrors.length > 0 && <Typography variant="body2" color="warning.main" mb={1}>部分待办来源暂时不可用，当前列表可能不完整。</Typography>}
-                <List sx={{ width: '100%' }}>
-                  {todoItems.slice(0, 3).map((item, index) => (
-                    <React.Fragment key={item.id}>
-                      <ListItem component={Link} to={item.href} sx={{ borderRadius: 1, color: 'inherit', textDecoration: 'none' }}>
-                        <ListItemIcon>
-                          {item.type === 'questionnaire' ? <NoteIcon /> : <CheckCircleIcon />}
-                        </ListItemIcon>
-                        <ListItemText
-                          primary={item.title ?? '未命名待办'}
-                          secondary={item.description}
-                        />
-                      </ListItem>
-                      {index < Math.min(todoItems.length, 3) - 1 && <Divider component="li" />}
-                    </React.Fragment>
-                  ))}
-                </List>
-
-                <Box textAlign="center" mt={2}>
-                  <Button
-                    variant="outlined"
-                    size="small"
-                    component={Link}
-                    to="/app/patient/todos"
-                  >
-                    查看全部待办 ({todoItems.length})
-                  </Button>
-                </Box>
-              </>
-            )}
-          </Paper>
-        </Grid>
-
-        {/* 右侧内容 - 通知和设备 */}
-        <Grid item xs={12} md={6}>
-          {/* 医生通知 */}
-          <Paper sx={{ p: 2, mb: 3 }}>
-            <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-              <Typography variant="h6">
-                医生通知
-              </Typography>
-              <IconButton size="small" component={Link} to="/app/patient/communications">
-                <ArrowForwardIcon />
-              </IconButton>
-            </Box>
-
-            {notificationsLoading ? (
-              <Box display="flex" justifyContent="center" alignItems="center" py={4}>
-                <CircularProgress size={24} sx={{ mr: 1 }} />
-                <Typography variant="body2" color="text.secondary">
-                  加载通知中...
-                </Typography>
-              </Box>
-            ) : notifications.length > 0 ? (
-              <List sx={{ width: '100%' }}>
-                {notifications.map((notification, index) => (
-                  <React.Fragment key={notification.id}>
-                    <ListItem
-                      alignItems="flex-start"
-                      sx={{
-                        bgcolor: notification.read ? 'transparent' : 'rgba(0, 128, 255, 0.05)',
-                        py: 1,
-                      }}
-                    >
-                      <ListItemAvatar>
-                        <Avatar sx={{ bgcolor: 'primary.main' }}>
-                          <DoctorIcon />
-                        </Avatar>
-                      </ListItemAvatar>
-                      <ListItemText
-                        primary={
-                          <Box display="flex" justifyContent="space-between">
-                            <Typography variant="subtitle2" component="span">
-                              {notification.title}
-                              {!notification.read && (
-                                <Chip
-                                  label="新"
-                                  size="small"
-                                  color="primary"
-                                  sx={{ ml: 1, height: 16, '& .MuiChip-label': { px: 0.5, py: 0 } }}
-                                />
-                              )}
-                            </Typography>
-                            <Typography variant="caption" color="text.secondary">
-                              {notification.time}
-                            </Typography>
-                          </Box>
-                        }
-                        secondary={
-                          <Typography variant="body2" color="text.secondary">
-                            {notification.sender_name}
-                          </Typography>
-                        }
-                      />
-                    </ListItem>
-                    {index < notifications.length - 1 && <Divider component="li" variant="inset" />}
-                  </React.Fragment>
-                ))}
-              </List>
-            ) : (
-              <Box textAlign="center" py={4}>
-                <Typography variant="body2" color="text.secondary">
-                  暂无通知
-                </Typography>
-              </Box>
-            )}
-
-            <Box textAlign="center" mt={2}>
-              <Button
-                variant="outlined"
-                size="small"
-                component={Link}
-                to="/app/patient/communications"
-              >
-                查看全部通知
-              </Button>
-            </Box>
-          </Paper>
-
-          {/* 已发布方案与患者本人提交的执行自述 */}
-          <Paper sx={{ p: 2 }}>
-            <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-              <Typography variant="h6">
-                我的康复方案与执行反馈
-              </Typography>
-              <Button size="small" component={Link} to="/app/rehab-plans">查看全部方案</Button>
-            </Box>
-
-            {loading ? (
-              <PanelLoading />
-            ) : rehabPlansError ? (
-              <PanelError text="康复方案加载失败，请稍后重试" />
-            ) : (
-              <>
-                {rehabPlans.length === 0 ? <PanelEmpty text="暂无医护发布的康复方案" /> : <List dense>
-                  {rehabPlans.map(plan => <ListItem key={plan.id} alignItems="flex-start" divider>
-                    <ListItemText primary={plan.content.name || '康复方案'}
-                      secondary={`发布时间：${formatDateTime(plan.published_at) ?? '未提供'}`} />
-                    <Button size="small" component={Link} to={`/app/rehab-plans/${plan.id}`}>查看方案与反馈</Button>
-                  </ListItem>)}
-                </List>}
-                <Typography variant="subtitle2" sx={{ mt: 2 }}>最近的执行自述</Typography>
-                {feedbackError && <Typography variant="body2" color="error.main" sx={{ mt: 1 }}>部分自述记录暂时无法加载，请到方案详情重试。</Typography>}
-                {recentFeedback.length === 0 && !feedbackError ? <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                  暂无患者自述记录。方案详情页可提交执行情况；这里不推算训练完成率。
-                </Typography> : recentFeedback.length > 0 ? <List dense>{recentFeedback.map(({ plan, feedback }) => <ListItem key={`${plan.id}:${feedback.id}`} divider>
-                  <ListItemText primary={`${plan.content.name || '康复方案'} · ${feedback.execution_status === 'completed' ? '自述已执行' : feedback.execution_status === 'partial' ? '自述部分执行' : '自述未执行'}`}
-                    secondary={`${formatDateTime(feedback.performed_at) ?? '时间未提供'}${feedback.feelings ? ` · ${feedback.feelings}` : ''}`} />
-                </ListItem>)}</List> : null}
-              </>
-            )}
-          </Paper>
-        </Grid>
-
-        {/* 设备连接状态 */}
+        {/* 已绑定设备 */}
         <Grid item xs={12}>
           <Paper sx={{ p: 2 }}>
             <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-              <Typography variant="h6">
-                设备连接状态
+              <Typography component="h2" variant="h6">
+                {text('已绑定设备', 'Linked devices')}
               </Typography>
               <Button
                 startIcon={<DeviceIcon />}
@@ -527,22 +514,22 @@ const PatientMainDashboard: React.FC = () => {
                 component={Link}
                 to="/app/patient/devices"
               >
-                管理设备
+                {text('管理设备', 'Manage devices')}
               </Button>
             </Box>
 
             <Grid container spacing={2}>
               {loading ? (
                 <Grid item xs={12}>
-                  <PanelLoading />
+                  <PanelLoading label={text('加载中...', 'Loading…')} />
                 </Grid>
               ) : devicesError ? (
                 <Grid item xs={12}>
-                  <PanelError text="设备列表加载失败，请稍后重试" />
+                  <PanelError text={text('设备列表加载失败，请稍后重试', 'Devices failed to load. Please retry.')} />
                 </Grid>
               ) : devices.length === 0 ? (
                 <Grid item xs={12}>
-                  <PanelEmpty text="暂无绑定设备" />
+                  <PanelEmpty text={text('暂无绑定设备', 'No linked devices yet')} />
                 </Grid>
               ) : (
                 devices.map((device, index) => (
@@ -554,18 +541,21 @@ const PatientMainDashboard: React.FC = () => {
                         </Avatar>
                         <Box>
                           <Typography variant="subtitle1">
-                            {device.name ?? device.device_type ?? '未命名设备'}
+                            {device.name ?? device.device_type ?? text('未命名设备', 'Unnamed device')}
                           </Typography>
                           <Typography variant="body2" color="text.secondary">
                             {[
                               device.device_type,
-                              device.status ? `状态: ${device.status}` : null,
-                              typeof device.battery_level === 'number' ? `电量 ${device.battery_level}%` : null,
-                            ].filter(Boolean).join(' · ') || '暂无状态信息'}
+                              device.status ? text(
+                                `上报状态: ${{ online: '已连接', offline: '未连接', error: '异常' }[device.status] ?? device.status}`,
+                                `Reported status: ${{ online: 'Connected', offline: 'Disconnected', error: 'Error' }[device.status] ?? device.status}`
+                              ) : null,
+                              typeof device.battery_level === 'number' ? text(`电量 ${device.battery_level}%`, `Battery ${device.battery_level}%`) : null,
+                            ].filter(Boolean).join(' · ') || text('暂无状态信息', 'No status information')}
                           </Typography>
                           {formatDateTime(device.last_connected) && (
                             <Typography variant="caption" color="text.secondary">
-                              最近连接: {formatDateTime(device.last_connected)}
+                              {text('最近连接: ', 'Last connected: ')}{formatDateTime(device.last_connected)}
                             </Typography>
                           )}
                         </Box>

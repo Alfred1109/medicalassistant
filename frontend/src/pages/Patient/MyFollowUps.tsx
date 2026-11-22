@@ -20,6 +20,7 @@ import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { patientClinical } from '../../services/patientClinical';
 import { apiErrorMessage } from '../../services/patientErrors';
 import { formatAppDate } from '../../utils/dateTime';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 // 与通知中心跳转的 /app/follow-ups/:id 共享详情页同一条只读链路：
 // 详情由该页面经 GET /health-records/followups/{id} 读取，后端做患者 self 授权。
@@ -39,12 +40,13 @@ export function sortFollowUpsByScheduled(records: FollowUpRecord[]): FollowUpRec
 const PAGE_SIZE = 20;
 
 function FollowUpHistory({ accountId }: { accountId: string }) {
+  const { text } = useInterface();
   const navigate = useNavigate();
   const [page, setPage] = React.useState(0);
   const load = React.useCallback(async (signal: AbortSignal) => {
     const patientId = await patientClinical.selfId(signal);
     const { data } = await apiService.getFollowUps(patientId, { skip: page * PAGE_SIZE, limit: PAGE_SIZE + 1 }, signal);
-    if (!Array.isArray(data)) throw new Error('随访接口返回的数据格式无效');
+    if (!Array.isArray(data)) throw new Error('invalid follow-up response');
     return { records: sortFollowUpsByScheduled(data.slice(0, PAGE_SIZE)), hasNext: data.length > PAGE_SIZE };
   }, [page]);
   const { data, error, loading, reload } = useAsyncResource(load, Boolean(accountId));
@@ -55,44 +57,46 @@ function FollowUpHistory({ accountId }: { accountId: string }) {
       <Stack spacing={2}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <EventNoteIcon color="primary" />
-          <Typography variant="h5" component="h1">我的随访</Typography>
+          <Typography variant="h5" component="h1">{text('我的随访', 'My follow-ups')}</Typography>
         </Box>
         <Typography variant="body2" color="text.secondary">
-          查看医护为你安排的随访。如需调整时间或补填信息，请联系负责的医护人员。
+          {text('查看医护为你安排的随访。如需调整时间或补填信息，请联系负责的医护人员。', 'View follow-ups arranged by your care team. Contact them to change an appointment or complete missing information.')}
         </Typography>
-        {loading && <Box role="status"><CircularProgress size={24} aria-label="正在加载随访记录" /></Box>}
-        {!!error && <Alert severity="error" action={<Button onClick={reload}>重试</Button>}>{apiErrorMessage(error, '随访记录加载失败')}</Alert>}
+        {loading && <Box role="status"><CircularProgress size={24} aria-label={text('正在加载随访记录', 'Loading follow-ups')} /></Box>}
+        {!!error && <Alert severity="error" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>{apiErrorMessage(error, text('随访记录加载失败', 'Could not load follow-ups'))}</Alert>}
         {data && records.length === 0 && (
-          <Alert severity="info">{page > 0 ? '本页没有随访记录。' : '目前没有你的随访记录。'}</Alert>
+          <Alert severity="info">{page > 0 ? text('本页没有随访记录。', 'No follow-ups on this page.') : text('目前没有你的随访记录。', 'You have no follow-up records yet.')}</Alert>
         )}
         {records.map(record => {
           const status = getFollowUpStatusInfo(record.status);
+          const statusEnglish: Record<string, string> = { '待安排': 'Pending scheduling', '已计划': 'Scheduled', '待填写': 'Awaiting completion', '待医护审阅': 'Awaiting care-team review', '已完成': 'Completed', '已取消': 'Cancelled', '已错过': 'Missed', '已逾期': 'Overdue', '已失访': 'Lost to follow-up', '已重新安排': 'Rescheduled' };
+          const typeEnglish: Record<string, string> = { '电话随访': 'Phone', '线上随访': 'Online', '门诊随访': 'In person', '家庭访视': 'Home visit', '远程监测': 'Remote monitoring', '小组随访': 'Group', '其他': 'Other' };
           return (
             <Box key={record.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}>
               <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap' }}>
-                <Chip size="small" color={status.color} label={status.label} />
-                <Typography sx={{ flexGrow: 1 }}>{getFollowUpTypeLabel(record.follow_up_type)}</Typography>
+                <Chip size="small" color={status.color} label={text(status.label, statusEnglish[status.label] || status.label)} />
+                <Typography sx={{ flexGrow: 1 }}>{text(getFollowUpTypeLabel(record.follow_up_type), typeEnglish[getFollowUpTypeLabel(record.follow_up_type)] || getFollowUpTypeLabel(record.follow_up_type))}</Typography>
                 {canOpenFollowUpDetail(record) && (
                   <Button size="small" onClick={() => navigate(`/app/follow-ups/${record.id}`)}>
-                    查看详情
+                    {text('查看详情', 'View details')}
                   </Button>
                 )}
               </Stack>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                计划时间：{formatAppDate(record.scheduled_date, 'minute', { empty: '待定', invalid: '待定' })}
+                {text('计划时间：', 'Scheduled: ')}{formatAppDate(record.scheduled_date, 'minute', { empty: text('待定', 'Not scheduled'), invalid: text('待定', 'Not scheduled'), assumeUtc: true })}
               </Typography>
               {record.description && (
                 <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', mt: 0.5 }}>
-                  说明：{record.description}
+                  {text('说明：', 'Notes: ')}{record.description}
                 </Typography>
               )}
             </Box>
           );
         })}
         {(page > 0 || data?.hasNext) && <Stack direction="row" spacing={2} alignItems="center" justifyContent="center">
-          <Button disabled={loading || page === 0} onClick={() => setPage(page - 1)}>上一页</Button>
-          <Typography variant="body2">第 {page + 1} 页</Typography>
-          <Button disabled={loading || !data?.hasNext} onClick={() => setPage(page + 1)}>下一页</Button>
+          <Button disabled={loading || page === 0} onClick={() => setPage(page - 1)}>{text('上一页', 'Previous')}</Button>
+          <Typography variant="body2">{text(`第 ${page + 1} 页`, `Page ${page + 1}`)}</Typography>
+          <Button disabled={loading || !data?.hasNext} onClick={() => setPage(page + 1)}>{text('下一页', 'Next')}</Button>
         </Stack>}
       </Stack>
     </Paper>

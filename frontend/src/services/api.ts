@@ -53,9 +53,6 @@ export const apiService = {
     login: (credentials: LoginCredentials): Promise<AxiosResponse<TokenResponse>> => 
       api.post('/users/login', credentials),
     
-    register: (userData: Partial<User>): Promise<AxiosResponse<User>> => 
-      api.post('/users/register', userData),
-    
     getCurrentUser: (): Promise<AxiosResponse<User>> => 
       api.get('/users/me'),
     

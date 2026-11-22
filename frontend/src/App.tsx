@@ -1,13 +1,17 @@
 import React from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { useLocation } from 'react-router-dom';
 import { RootState, AppDispatch } from './store';
 import { checkAuthStatus } from './store/slices/authSlice';
 import { closeSnackbar } from './store/slices/uiSlice';
 import { Snackbar, Alert, Box, Button } from '@mui/material';
 import AppRoutes, { LoadingFallback } from './routes';
+import { useInterface } from './interface/InterfaceProvider';
 
 const App: React.FC = () => {
+  const { text } = useInterface();
   const dispatch = useDispatch<AppDispatch>();
+  const isHome = useLocation().pathname === '/';
   const { checking, token, mode, error } = useSelector((state: RootState) => state.auth);
   const { snackbar } = useSelector((state: RootState) => state.ui);
 
@@ -15,10 +19,10 @@ const App: React.FC = () => {
     dispatch(checkAuthStatus());
   }, [dispatch, token]);
 
-  if (checking) return <LoadingFallback />;
-  if (!mode) {
-    return <Box sx={{ p: 3 }}><Alert severity="error">{error || '登录配置加载失败'}</Alert>
-      <Button onClick={() => dispatch(checkAuthStatus())}>重新连接</Button></Box>;
+  if (checking && !isHome) return <LoadingFallback />;
+  if (!mode && !isHome) {
+    return <Box sx={{ p: 3 }}><Alert severity="error">{error || text('登录配置加载失败', 'Sign-in configuration could not load')}</Alert>
+      <Button onClick={() => dispatch(checkAuthStatus())}>{text('重新连接', 'Reconnect')}</Button></Box>;
   }
 
   return (

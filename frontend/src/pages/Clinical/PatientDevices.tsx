@@ -13,10 +13,12 @@ import {
   PATIENT_LIST_PAGE_SIZE,
 } from '../../services/patientList';
 import DeviceBinding from '../Patient/DeviceBinding';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 type PatientChoice = { id: string; name: string };
 
 const PatientDevices: React.FC = () => {
+  const { text } = useInterface();
   const actor = useSelector((state: RootState) => state.auth.user);
   const [patients, setPatients] = useState<PatientChoice[]>([]);
   // T59 分页预适配：缺省仍为一次性全量拉取；「加载更多」为可选追加路径，
@@ -83,32 +85,32 @@ const PatientDevices: React.FC = () => {
     }
   };
 
-  if (!medical) return <Alert severity="warning">请从医护工作站进入患者设备管理。</Alert>;
+  if (!medical) return <Alert severity="warning">{text('请从医护工作站进入患者设备管理。', 'Open patient device management from a clinical workspace.')}</Alert>;
   const selected = choices.find(patient => patient.id === selectedId);
   // 分页追加仅面向医生端点：/health-managers/patients 尚未提供分页参数
   // （本任务范围仅覆盖 doctor find_assigned_patients 路径）。
   const doctorPaged = actor?.role === 'doctor';
   const showLoadMore = doctorPaged && patientLoadMoreAvailable(choices.length, allLoaded);
   return <Box>
-    <Typography variant="h5" gutterBottom>患者设备管理</Typography>
+    <Typography variant="h5" gutterBottom>{text('患者设备管理', 'Patient devices')}</Typography>
     <Stack spacing={2} sx={{ mb: 3 }}>
-      <Typography color="text.secondary">请选择您负责的患者，查看或管理该患者的设备绑定。</Typography>
+      <Typography color="text.secondary">{text('请选择您负责的患者，查看或管理该患者的设备绑定。', 'Select an assigned patient to view or manage their linked devices.')}</Typography>
       {loading && <CircularProgress size={24} />}
-      {error && <Alert severity="error" action={<Button color="inherit" onClick={() => setRetry(value => value + 1)}>重试</Button>}>{error}</Alert>}
-      {!loading && !error && choices.length === 0 && <Alert severity="info">当前没有已分配的患者。</Alert>}
-      {choices.length > 0 && <PatientSelect label="患者" value={selectedId} disabled={managing}
-        onChange={setSelectedId} patients={choices} emptyLabel="选择患者" sx={{ maxWidth: 400 }} />}
-      {moreError && <Alert severity="error" action={<Button color="inherit" onClick={handleLoadMore}>重试</Button>}>{moreError}</Alert>}
+      {error && <Alert severity="error" action={<Button color="inherit" onClick={() => setRetry(value => value + 1)}>{text('重试', 'Retry')}</Button>}>{error}</Alert>}
+      {!loading && !error && choices.length === 0 && <Alert severity="info">{text('当前没有已分配的患者。', 'No assigned patients are available.')}</Alert>}
+      {choices.length > 0 && <PatientSelect label={text('患者', 'Patient')} value={selectedId} disabled={managing}
+        onChange={setSelectedId} patients={choices} emptyLabel={text('选择患者', 'Select a patient')} sx={{ maxWidth: 400 }} />}
+      {moreError && <Alert severity="error" action={<Button color="inherit" onClick={handleLoadMore}>{text('重试', 'Retry')}</Button>}>{moreError}</Alert>}
       {showLoadMore && <Button variant="outlined" onClick={handleLoadMore}
         disabled={loadingMore || managing} sx={{ alignSelf: 'flex-start' }}>
-        {loadingMore ? '加载中...' : '加载更多患者'}
+        {loadingMore ? text('加载中...', 'Loading…') : text('加载更多患者', 'Load more patients')}
       </Button>}
       {!showLoadMore && allLoaded && choices.length >= PATIENT_LIST_ONE_SHOT_CAP
-        && <Typography variant="body2" color="text.secondary">已加载全部患者</Typography>}
+        && <Typography variant="body2" color="text.secondary">{text('已加载全部患者', 'All patients loaded')}</Typography>}
     </Stack>
     {selected ? <DeviceBinding key={`${actor.id}:${selected.id}`} patientId={selected.id}
       patientName={selected.name} onManagingChange={setManaging} /> :
-      !loading && !error && choices.length > 0 && <Alert severity="info">选择患者后显示该患者的设备。</Alert>}
+      !loading && !error && choices.length > 0 && <Alert severity="info">{text('选择患者后显示该患者的设备。', 'Select a patient to view their devices.')}</Alert>}
   </Box>;
 };
 

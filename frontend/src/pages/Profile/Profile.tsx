@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import {
@@ -14,6 +15,7 @@ const roleNames: Record<string, string> = {
 };
 
 const Profile = () => {
+  const { label: uiLabel } = useInterface();
   const dispatch = useDispatch<AppDispatch>();
   const user = useSelector((state: RootState) => state.auth.user);
   const [editing, setEditing] = useState(false);
@@ -90,7 +92,7 @@ const Profile = () => {
 
   return (
     <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
-      <Typography variant="h4" component="h1" gutterBottom>个人资料</Typography>
+      <Typography variant="h4" component="h1" gutterBottom>{uiLabel("个人资料")}</Typography>
       {message && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setMessage('')}>{message}</Alert>}
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
       <Alert severity="info" sx={{ mb: 3 }}>
@@ -100,53 +102,53 @@ const Profile = () => {
         <Grid item xs={12} md={4}>
           <Paper sx={{ p: 3, textAlign: 'center' }}>
             <Avatar src={avatarUrl} alt={user.name} sx={{ width: 150, height: 150, mb: 2, mx: 'auto' }}>{user.name?.trim().slice(0, 1)}</Avatar>
-            <Button component="label" startIcon={<CloudUpload />}>修改头像
+            <Button component="label" startIcon={<CloudUpload />}>{uiLabel("修改头像")}
               <input hidden accept="image/jpeg,image/png" type="file" onChange={event => uploadAvatar(event.target.files?.[0])} />
             </Button>
             <Typography variant="h5" gutterBottom>{user.name}</Typography>
             <Typography color="text.secondary">{roleNames[user.role] || user.role}</Typography>
             <Divider sx={{ my: 2 }} />
             <Typography variant="body2" gutterBottom><strong>邮箱：</strong>{user.email}</Typography>
-            <Button variant="outlined" startIcon={<Key />} fullWidth sx={{ mt: 2 }} onClick={() => setPasswordOpen(true)}>修改密码</Button>
+            <Button variant="outlined" startIcon={<Key />} fullWidth sx={{ mt: 2 }} onClick={() => setPasswordOpen(true)}>{uiLabel("修改密码")}</Button>
           </Paper>
         </Grid>
         <Grid item xs={12} md={8}>
           <Paper sx={{ p: 3 }}>
             <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-              <Typography variant="h6">个人资料</Typography>
-              <Button variant="outlined" startIcon={<Edit />} onClick={() => setEditing(true)}>编辑资料</Button>
+              <Typography variant="h6">{uiLabel("个人资料")}</Typography>
+              <Button variant="outlined" startIcon={<Edit />} onClick={() => setEditing(true)}>{uiLabel("编辑资料")}</Button>
             </Box>
             <Grid container spacing={2}>
-              <Grid item xs={12} sm={6}><TextField fullWidth label="姓名" value={user.name} InputProps={{ readOnly: true }} /></Grid>
-              <Grid item xs={12} sm={6}><TextField fullWidth label="邮箱" value={user.email} InputProps={{ readOnly: true }} /></Grid>
-              <Grid item xs={12} sm={6}><TextField fullWidth label="电话" value={user.phone || '未提供'} InputProps={{ readOnly: true }} /></Grid>
-              <Grid item xs={12}><TextField fullWidth label="个人简介" value={user.bio || '未提供'} InputProps={{ readOnly: true }} multiline rows={4} /></Grid>
+              <Grid item xs={12} sm={6}><TextField fullWidth label={uiLabel("姓名")} value={user.name} InputProps={{ readOnly: true }} /></Grid>
+              <Grid item xs={12} sm={6}><TextField fullWidth label={uiLabel("邮箱")} value={user.email} InputProps={{ readOnly: true }} /></Grid>
+              <Grid item xs={12} sm={6}><TextField fullWidth label={uiLabel("电话")} value={user.phone || '未提供'} InputProps={{ readOnly: true }} /></Grid>
+              <Grid item xs={12}><TextField fullWidth label={uiLabel("个人简介")} value={user.bio || '未提供'} InputProps={{ readOnly: true }} multiline rows={4} /></Grid>
             </Grid>
           </Paper>
         </Grid>
       </Grid>
       <Dialog open={editing} onClose={() => setEditing(false)} fullWidth>
-        <DialogTitle>编辑资料</DialogTitle>
+        <DialogTitle>{uiLabel("编辑资料")}</DialogTitle>
         <DialogContent>
-          <TextField fullWidth margin="normal" label="姓名" value={name} onChange={event => setName(event.target.value)} />
-          <TextField fullWidth margin="normal" label="电话" value={phone} onChange={event => setPhone(event.target.value)} />
-          <TextField fullWidth margin="normal" label="个人简介" value={bio} onChange={event => setBio(event.target.value)} multiline rows={4} />
+          <TextField fullWidth margin="normal" label={uiLabel("姓名")} value={name} onChange={event => setName(event.target.value)} />
+          <TextField fullWidth margin="normal" label={uiLabel("电话")} value={phone} onChange={event => setPhone(event.target.value)} />
+          <TextField fullWidth margin="normal" label={uiLabel("个人简介")} value={bio} onChange={event => setBio(event.target.value)} multiline rows={4} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setEditing(false)}>取消</Button>
-          <Button variant="contained" disabled={!name.trim()} onClick={saveProfile}>保存</Button>
+          <Button onClick={() => setEditing(false)}>{uiLabel("取消")}</Button>
+          <Button variant="contained" disabled={!name.trim()} onClick={saveProfile}>{uiLabel("保存")}</Button>
         </DialogActions>
       </Dialog>
       <Dialog open={passwordOpen} onClose={() => setPasswordOpen(false)} fullWidth>
-        <DialogTitle>修改密码</DialogTitle>
+        <DialogTitle>{uiLabel("修改密码")}</DialogTitle>
         <DialogContent>
           <Alert severity="info" sx={{ mt: 1 }}>只修改本系统保存的本地密码。问卷系统账号请到问卷系统修改。</Alert>
           <TextField fullWidth margin="normal" type="password" label="当前密码" value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} />
           <TextField fullWidth margin="normal" type="password" label="新密码" value={newPassword} onChange={event => setNewPassword(event.target.value)} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setPasswordOpen(false)}>取消</Button>
-          <Button variant="contained" disabled={currentPassword.length < 1 || newPassword.length < 8} onClick={savePassword}>保存</Button>
+          <Button onClick={() => setPasswordOpen(false)}>{uiLabel("取消")}</Button>
+          <Button variant="contained" disabled={currentPassword.length < 1 || newPassword.length < 8} onClick={savePassword}>{uiLabel("保存")}</Button>
         </DialogActions>
       </Dialog>
     </Container>

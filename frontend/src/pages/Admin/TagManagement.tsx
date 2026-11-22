@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Box,
@@ -33,6 +34,7 @@ interface TagRow {
 }
 
 const TagManagement: React.FC = () => {
+  const { label: uiLabel } = useInterface();
   const [isLoading, setIsLoading] = useState(true);
   const [tags, setTags] = useState<TagRow[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -100,7 +102,7 @@ const TagManagement: React.FC = () => {
       <Box display="flex" justifyContent="center" alignItems="center" height="300px">
         <CircularProgress />
         <Typography variant="body1" sx={{ ml: 2 }}>
-          标签数据加载中...
+          {uiLabel("标签数据加载中...")}
         </Typography>
       </Box>
     );
@@ -114,8 +116,7 @@ const TagManagement: React.FC = () => {
           {error}
         </Typography>
         <Button variant="outlined" onClick={() => setReloadKey(key => key + 1)}>
-          重试
-        </Button>
+          {uiLabel("重试")}{' '}</Button>
       </Box>
     );
   }
@@ -124,12 +125,10 @@ const TagManagement: React.FC = () => {
     <Box>
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
         <Typography variant="h5" component="h1">
-          标签管理
-        </Typography>
+          {uiLabel("标签管理")}{' '}</Typography>
         <Box textAlign="right">
           <Button variant="contained" color="primary" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
-            添加标签
-          </Button>
+            {uiLabel("添加标签")}{' '}</Button>
         </Box>
       </Box>
 
@@ -139,7 +138,7 @@ const TagManagement: React.FC = () => {
         {isLoading && <CircularProgress size={20} sx={{ mb: 1 }} />}
         <Box display="flex" alignItems="center" mb={3}>
           <Typography variant="subtitle1" sx={{ mr: 2 }}>
-            按类别筛选:
+            {uiLabel("按类别筛选:")}
           </Typography>
           <FormControl variant="outlined" size="small" sx={{ minWidth: 200 }}>
             <Select value={currentCategory} onChange={handleCategoryChange}>
@@ -153,14 +152,14 @@ const TagManagement: React.FC = () => {
         </Box>
 
         <Typography variant="h6" gutterBottom>
-          {currentCategory === '全部' ? '所有标签' : `${currentCategory} 标签`}
+          {currentCategory === '全部' ? uiLabel("所有标签") : `${currentCategory} 标签`}
         </Typography>
         <Divider sx={{ mb: 2 }} />
 
         {filteredTags.length === 0 ? (
           <Box sx={{ p: 4, textAlign: 'center' }}>
             <Typography variant="body1" color="text.secondary">
-              暂无标签数据
+              {uiLabel("暂无标签数据")}
             </Typography>
             <Typography variant="caption" color="text.disabled" display="block" sx={{ mt: 1 }}>
               {currentCategory === '全部' ? '添加标签后会显示在这里' : '该类别暂时没有标签'}
@@ -197,7 +196,7 @@ const TagManagement: React.FC = () => {
                     setActionError('');
                     try { await apiClient.delete(`/admin/tags/${tag.id}`); setReloadKey(key => key + 1); }
                     catch (failure: any) { setActionError(apiErrorMessage(failure, '标签删除失败，请重试。')); }
-                  }}>删除</Button>}
+                  }}>{uiLabel("删除")}</Button>}
                 </Box>
               </Grid>
             ))}
@@ -205,14 +204,14 @@ const TagManagement: React.FC = () => {
         )}
       </Paper>
       <Dialog open={createOpen} onClose={() => setCreateOpen(false)}>
-        <DialogTitle>添加标签</DialogTitle>
+        <DialogTitle>{uiLabel("添加标签")}</DialogTitle>
         <DialogContent>
           {actionError && <Typography color="error" role="alert" sx={{ mb: 1 }}>{actionError}</Typography>}
-          <TextField required autoFocus inputProps={{ maxLength: 40 }} fullWidth margin="dense" label="名称" value={tagName} onChange={event => setTagName(event.target.value)} />
-          <TextField required inputProps={{ maxLength: 40 }} fullWidth margin="dense" label="类别" value={tagCategory} onChange={event => setTagCategory(event.target.value)} />
+          <TextField required autoFocus inputProps={{ maxLength: 40 }} fullWidth margin="dense" label={uiLabel("名称")} value={tagName} onChange={event => setTagName(event.target.value)} />
+          <TextField required inputProps={{ maxLength: 40 }} fullWidth margin="dense" label={uiLabel("类别")} value={tagCategory} onChange={event => setTagCategory(event.target.value)} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setCreateOpen(false)}>取消</Button>
+          <Button onClick={() => setCreateOpen(false)}>{uiLabel("取消")}</Button>
           <Button variant="contained" disabled={!tagName.trim() || !tagCategory.trim()} onClick={async () => {
             setActionError('');
             try {
@@ -222,7 +221,7 @@ const TagManagement: React.FC = () => {
               const duplicate = failure.response?.data?.detail?.code === 'TAG_EXISTS';
               setActionError(duplicate ? '该类别下已有同名标签。' : apiErrorMessage(failure, '标签保存失败，请检查名称和类别后重试。'));
             }
-          }}>保存</Button>
+          }}>{uiLabel("保存")}</Button>
         </DialogActions>
       </Dialog>
     </Box>

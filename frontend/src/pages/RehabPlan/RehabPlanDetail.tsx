@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React from 'react';
 import { useDispatch, useSelector } from 'react-redux';
@@ -36,6 +37,7 @@ import { Exercise } from '../../types/rehab';
 import ExerciseRecommendation from '../../components/Rehabilitation/ExerciseRecommendation';
 
 const RehabPlanDetail: React.FC = () => {
+  const { label: uiLabel } = useInterface();
   const { id } = useParams<{ id: string }>();
   const dispatch = useDispatch<AppDispatch>();
   const navigate = useNavigate();
@@ -105,8 +107,7 @@ const RehabPlanDetail: React.FC = () => {
           onClick={() => navigate('/app/rehab-plans')}
           sx={{ mb: 2 }}
         >
-          返回康复计划列表
-        </Button>
+          {uiLabel("返回康复计划列表")}{' '}</Button>
 
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <Typography variant="h4" component="h1" gutterBottom>
@@ -127,17 +128,17 @@ const RehabPlanDetail: React.FC = () => {
         </Box>
 
         <Chip
-          label={selectedPlan.status === 'active' ? '进行中' : '已完成'}
+          label={selectedPlan.status === 'active' ? uiLabel("进行中") : uiLabel("已完成")}
           color={selectedPlan.status === 'active' ? 'success' : 'default'}
           size="small"
         />
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          创建时间: {formatDate(selectedPlan.createdAt)}
+          {uiLabel("创建时间:")}{' '}{formatDate(selectedPlan.createdAt)}
         </Typography>
       </Box>
 
-      <Alert severity="info" sx={{ my: 2 }} action={<Button color="inherit" component={Link} to="/app/rehab-plans">打开新版方案工作台</Button>}>
-        旧方案不再由医护人员登记训练完成。患者执行情况只记录在新版已发布方案的患者自述中。
+      <Alert severity="info" sx={{ my: 2 }} action={<Button color="inherit" component={Link} to="/app/rehab-plans">{uiLabel("打开新版方案工作台")}</Button>}>
+        {uiLabel("旧方案不再由医护人员登记训练完成。患者执行情况只记录在新版已发布方案的患者自述中。")}
       </Alert>
       <Box sx={{ pt: 2 }}>
         <Grid container spacing={3}>
@@ -145,8 +146,7 @@ const RehabPlanDetail: React.FC = () => {
             <Card sx={{ mb: 3, borderRadius: 2 }}>
               <CardContent>
                 <Typography variant="h6" component="h2" gutterBottom>
-                  计划详情
-                </Typography>
+                  {uiLabel("计划详情")}{' '}</Typography>
                 <Divider sx={{ mb: 2 }} />
 
                 <Typography variant="body1" paragraph>
@@ -164,8 +164,7 @@ const RehabPlanDetail: React.FC = () => {
               onClick={handleAddExercisesClick}
               sx={{ mb: 3 }}
             >
-              添加训练
-            </Button>
+              {uiLabel("添加训练")}{' '}</Button>
           </Grid>
 
           <Grid item xs={12} md={8}>
@@ -173,16 +172,14 @@ const RehabPlanDetail: React.FC = () => {
               <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
                 <FitnessCenterIcon color="primary" sx={{ mr: 1 }} />
                 <Typography variant="h6" component="h2">
-                  训练内容
-                </Typography>
+                  {uiLabel("训练内容")}{' '}</Typography>
               </Box>
               <Divider sx={{ mb: 2 }} />
 
               {selectedPlan.exercises.length === 0 ? (
                 <Box sx={{ py: 4, textAlign: 'center' }}>
                   <Typography variant="body1" color="text.secondary">
-                    该计划暂无训练内容。
-                  </Typography>
+                    {uiLabel("该计划暂无训练内容。")}{' '}</Typography>
                   <Button
                     variant="outlined"
                     color="primary"
@@ -190,8 +187,7 @@ const RehabPlanDetail: React.FC = () => {
                     onClick={handleAddExercisesClick}
                     sx={{ mt: 2 }}
                   >
-                    添加训练
-                  </Button>
+                    {uiLabel("添加训练")}{' '}</Button>
                 </Box>
               ) : (
                 <Box>
@@ -256,7 +252,7 @@ const RehabPlanDetail: React.FC = () => {
 
                           {(exercise.sets && exercise.sets > 0) && (exercise.repetitions && exercise.repetitions > 0) && (
                             <Typography variant="body2" color="text.primary" sx={{ mt: 1 }}>
-                              {exercise.sets} 组 × {exercise.repetitions} 次
+                              {exercise.sets} {uiLabel("组 ×")}{' '}{exercise.repetitions} 次
                             </Typography>
                           )}
                         </Box>
@@ -275,17 +271,16 @@ const RehabPlanDetail: React.FC = () => {
         open={deleteDialogOpen}
         onClose={handleDeleteCancel}
       >
-        <DialogTitle>删除康复计划</DialogTitle>
+        <DialogTitle>{uiLabel("删除康复计划")}</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            确定要删除"{selectedPlan.name}"康复计划吗？此操作无法撤销。
+            {uiLabel("确定要删除\"")}{selectedPlan.name}{uiLabel("\"康复计划吗？此操作无法撤销。")}
           </DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button onClick={handleDeleteCancel}>取消</Button>
+          <Button onClick={handleDeleteCancel}>{uiLabel("取消")}</Button>
           <Button onClick={handleDeleteConfirm} color="error" autoFocus>
-            删除
-          </Button>
+            {uiLabel("删除")}{' '}</Button>
         </DialogActions>
       </Dialog>
 
@@ -297,13 +292,12 @@ const RehabPlanDetail: React.FC = () => {
         maxWidth="md"
       >
         <DialogTitle>
-          添加训练到计划
-        </DialogTitle>
+          {uiLabel("添加训练到计划")}{' '}</DialogTitle>
         <DialogContent dividers>
           <ExerciseRecommendation planId={id} onClose={handleRecommendationsClose} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={handleRecommendationsClose}>完成</Button>
+          <Button onClick={handleRecommendationsClose}>{uiLabel("完成")}</Button>
         </DialogActions>
       </Dialog>
     </Container>

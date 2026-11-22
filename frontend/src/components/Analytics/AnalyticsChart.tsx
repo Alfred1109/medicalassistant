@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React from 'react';
 import { Box, Typography, CircularProgress } from '@mui/material';
 import {
@@ -46,6 +47,7 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
   valueKey = 'value',
   tooltipFormatter
 }) => {
+  const { label: uiLabel } = useInterface();
   // 如果没有指定yKeys，则尝试从第一个数据点中提取
   const getYKeys = (): string[] => {
     if (yKeys.length > 0) return yKeys;
@@ -90,8 +92,7 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
       >
         <CircularProgress size={40} />
         <Typography variant="body2" color="text.secondary" mt={1}>
-          数据加载中...
-        </Typography>
+          {uiLabel("数据加载中...")}{' '}</Typography>
       </Box>
     );
   }
@@ -112,11 +113,10 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
         }}
       >
         <Typography variant="subtitle1" gutterBottom>
-          {title || '图表'}
+          {title || uiLabel("图表")}
         </Typography>
         <Typography variant="body2" color="text.secondary" align="center">
-          暂无数据
-        </Typography>
+          {uiLabel("暂无数据")}{' '}</Typography>
       </Box>
     );
   }
@@ -251,7 +251,7 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
             }}
           >
             <Typography variant="body2" color="text.secondary">
-              不支持的图表类型: {type}
+              {uiLabel("不支持的图表类型:")}{' '}{type}
             </Typography>
           </Box>
         );

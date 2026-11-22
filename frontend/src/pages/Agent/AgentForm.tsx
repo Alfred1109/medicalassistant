@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import httpClient from '../../services/httpClient';
 import React from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -48,6 +49,7 @@ const MODEL_OPTIONS = [
 ];
 
 const AgentForm = () => {
+  const { label: uiLabel } = useInterface();
   const navigate = useNavigate();
   const dispatch = useDispatch<AppDispatch>();
   const { id } = useParams<{ id: string }>();
@@ -213,8 +215,7 @@ const AgentForm = () => {
           onClick={() => navigate('/app/agents')}
           sx={{ mr: 2 }}
         >
-          返回
-        </Button>
+          {uiLabel("返回")}{' '}</Button>
         <Typography variant="h4" component="h1">
           {isEditMode ? '编辑助手' : '创建助手'}
         </Typography>
@@ -251,7 +252,7 @@ const AgentForm = () => {
                   fullWidth
                   id="name"
                   name="name"
-                  label="助手名称"
+                  label={uiLabel("助手名称")}
                   value={formData.name}
                   onChange={handleChange}
                   disabled={loading}
@@ -263,7 +264,7 @@ const AgentForm = () => {
                   fullWidth
                   id="description"
                   name="description"
-                  label="描述"
+                  label={uiLabel("描述")}
                   multiline
                   rows={3}
                   value={formData.description}
@@ -274,13 +275,13 @@ const AgentForm = () => {
               
               <Grid item xs={12} md={6}>
                 <FormControl fullWidth disabled={loading}>
-                  <InputLabel id="type-label">助手类型</InputLabel>
+                  <InputLabel id="type-label">{uiLabel("助手类型")}</InputLabel>
                   <Select
                     labelId="type-label"
                     id="type"
                     name="type"
                     value={formData.type}
-                    label="助手类型"
+                    label={uiLabel("助手类型")}
                     onChange={handleChange}
                   >
                     {AGENT_TYPES.map((type) => (
@@ -294,13 +295,13 @@ const AgentForm = () => {
               
               <Grid item xs={12} md={6}>
                 <FormControl fullWidth disabled={loading} required>
-                  <InputLabel id="model-label">模型</InputLabel>
+                  <InputLabel id="model-label">{uiLabel("模型")}</InputLabel>
                   <Select
                     labelId="model-label"
                     id="model"
                     name="model"
                     value={formData.model}
-                    label="模型"
+                    label={uiLabel("模型")}
                     onChange={handleChange}
                   >
                     {MODEL_OPTIONS.map((model) => (
@@ -318,13 +319,13 @@ const AgentForm = () => {
                   fullWidth
                   id="system_prompt"
                   name="system_prompt"
-                  label="系统提示词"
+                  label={uiLabel("系统提示词")}
                   multiline
                   rows={3}
                   value={formData.system_prompt}
                   onChange={handleChange}
                   disabled={loading}
-                  helperText="定义助手的行为、角色和能力范围"
+                  helperText={uiLabel("定义助手的行为、角色和能力范围")}
                 />
               </Grid>
               
@@ -334,7 +335,7 @@ const AgentForm = () => {
                     fullWidth
                     id="parameters"
                     name="parameters"
-                    label="参数配置（JSON格式）"
+                    label={uiLabel("参数配置（JSON格式）")}
                     multiline
                     rows={8}
                     value={parametersJson}
@@ -344,7 +345,7 @@ const AgentForm = () => {
                     disabled={loading || generatingParameters}
                     sx={{ fontFamily: 'monospace' }}
                   />
-                  <Tooltip title="使用AI自动生成最佳参数配置">
+                  <Tooltip title={uiLabel("使用AI自动生成最佳参数配置")}>
                     <Button
                       variant="contained"
                       color="secondary"
@@ -371,7 +372,7 @@ const AgentForm = () => {
                     {loading ? (
                       <>
                         <CircularProgress size={24} sx={{ mr: 1 }} />
-                        保存中...
+                        {uiLabel("保存中...")}
                       </>
                     ) : (
                       isEditMode ? '保存修改' : '创建助手'

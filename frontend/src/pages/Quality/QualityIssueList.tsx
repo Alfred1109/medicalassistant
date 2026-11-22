@@ -4,11 +4,13 @@ import { Alert, Button, Checkbox, CircularProgress, FormControlLabel, MenuItem, 
 import { qualityApi } from '../../services/quality';
 import type { QualityIssue, QualityPage } from '../../types/quality';
 import { issueStatusLabels, qualityError, qualityTime } from '../../utils/quality';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 export default function QualityIssueList({ patientId, actor, patientNames, onOpen, refresh }: {
   patientId?: string; actor: {id: string; role: string}; patientNames: Map<string, string>;
   onOpen: (id: string) => void; refresh: number;
 }) {
+  const { text } = useInterface();
   const [status, setStatus] = useState('');
   const [mine, setMine] = useState(false);
   const [page, setPage] = useState(0);
@@ -40,26 +42,26 @@ export default function QualityIssueList({ patientId, actor, patientNames, onOpe
   const visible = responseKey === key ? response : null;
   return <Stack spacing={2}>
     <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} spacing={2}>
-      <TextField select label="问题状态" size="small" value={status} onChange={event => { setStatus(event.target.value); setPage(0); }} sx={{ minWidth: 160 }}>
-        <MenuItem value="">全部状态</MenuItem>{Object.entries(issueStatusLabels).map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
+      <TextField select label={text('问题状态', 'Issue status')} size="small" value={status} onChange={event => { setStatus(event.target.value); setPage(0); }} sx={{ minWidth: 160 }}>
+        <MenuItem value="">{text('全部状态', 'All statuses')}</MenuItem>{Object.entries(issueStatusLabels).map(([value, label]) => <MenuItem key={value} value={value}>{text(label, ({ '待处理': 'Open', '处理中': 'In progress', '待复核': 'Awaiting review', '已关闭': 'Closed', '已退回': 'Returned' } as Record<string, string>)[label] || label)}</MenuItem>)}
       </TextField>
-      {actor.role !== 'admin' && <FormControlLabel control={<Checkbox checked={mine} onChange={event => { setMine(event.target.checked); setPage(0); }} />} label="只看分派给我" />}
-      <Button disabled={loading} onClick={() => setReload(value => value + 1)}>刷新问题列表</Button>
+      {actor.role !== 'admin' && <FormControlLabel control={<Checkbox checked={mine} onChange={event => { setMine(event.target.checked); setPage(0); }} />} label={text('只看分派给我', 'Assigned to me')} />}
+      <Button disabled={loading} onClick={() => setReload(value => value + 1)}>{text('刷新问题列表', 'Refresh issues')}</Button>
     </Stack>
-    <Typography variant="body2" color="text.secondary">问题均由医护人工核实登记。此列表使用患者与状态筛选，过程统计的日期筛选不限制问题历史。</Typography>
-    {loading && <CircularProgress size={24} aria-label="正在加载过程问题" />}{error && <Alert severity="error" action={<Button onClick={() => setReload(value => value + 1)}>重试</Button>}>{error}</Alert>}
+    <Typography variant="body2" color="text.secondary">{text('问题均由医护人工核实登记。此列表使用患者与状态筛选，过程统计的日期筛选不限制问题历史。', 'Issues are verified and registered by care staff. This list filters by patient and status; date filters in process reports do not limit issue history.')}</Typography>
+    {loading && <CircularProgress size={24} aria-label={text('正在加载过程问题', 'Loading issues')} />}{error && <Alert severity="error" action={<Button onClick={() => setReload(value => value + 1)}>{text('重试', 'Retry')}</Button>}>{error}</Alert>}
     {visible && <>
-      {visible.items.length === 0 ? <Alert severity="info">当前范围暂无可查看问题，不能据此判定没有历史问题或过程已达标。</Alert> : <TableContainer component={Paper} variant="outlined"><Table sx={{ minWidth: 650 }} size="small" aria-label="人工问题处置列表">
-        <TableHead><TableRow><TableCell>问题</TableCell><TableCell>患者</TableCell><TableCell>状态</TableCell><TableCell>更新时间</TableCell><TableCell>操作</TableCell></TableRow></TableHead>
+      {visible.items.length === 0 ? <Alert severity="info">{text('当前范围暂无可查看问题，不能据此判定没有历史问题或过程已达标。', 'No issues are available in this scope. This does not establish that there is no history or that the process met its target.')}</Alert> : <TableContainer component={Paper} variant="outlined"><Table sx={{ minWidth: 650 }} size="small" aria-label={text('人工问题处置列表', 'Issue handling list')}>
+        <TableHead><TableRow><TableCell>{text('问题', 'Issue')}</TableCell><TableCell>{text('患者', 'Patient')}</TableCell><TableCell>{text('状态', 'Status')}</TableCell><TableCell>{text('更新时间', 'Updated')}</TableCell><TableCell>{text('操作', 'Actions')}</TableCell></TableRow></TableHead>
         <TableBody>{visible.items.map(issue => <TableRow key={issue.id}>
           <TableCell sx={{ maxWidth: 280, overflowWrap: 'anywhere' }}>{issue.title}</TableCell><TableCell sx={{ maxWidth: 220, overflowWrap: 'anywhere' }}>{patientNames.get(issue.patient_id) || issue.patient_id}</TableCell>
           <TableCell>{issueStatusLabels[issue.status]}</TableCell><TableCell>{qualityTime(issue.updated_at)}</TableCell>
-          <TableCell><Button size="small" onClick={() => onOpen(issue.id)}>查看处置</Button></TableCell>
+          <TableCell><Button size="small" onClick={() => onOpen(issue.id)}>{text('查看处置', 'View handling')}</Button></TableCell>
         </TableRow>)}</TableBody>
       </Table></TableContainer>}
       <TablePagination component="div" count={visible.total} page={page} rowsPerPage={limit} rowsPerPageOptions={[20, 50, 100]}
         onPageChange={(_, next) => setPage(next)} onRowsPerPageChange={event => { setLimit(Number(event.target.value)); setPage(0); }}
-        labelRowsPerPage="每页行数" labelDisplayedRows={({ from, to, count }) => `${from}-${to} 共 ${count}`} />
+        labelRowsPerPage={text('每页行数', 'Rows per page')} labelDisplayedRows={({ from, to, count }) => text(`${from}-${to} 共 ${count}`, `${from}-${to} of ${count}`)} />
     </>}
   </Stack>;
 }

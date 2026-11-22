@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
@@ -78,6 +79,7 @@ const difficultyLevels = [
 ];
 
 const ExerciseForm: React.FC = () => {
+  const { label: uiLabel } = useInterface();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const dispatch = useDispatch<AppDispatch>();
@@ -386,8 +388,7 @@ const ExerciseForm: React.FC = () => {
           onClick={() => navigate('/app/exercises')}
           sx={{ mb: 2 }}
         >
-          返回练习列表
-        </Button>
+          {uiLabel("返回练习列表")}{' '}</Button>
         
         <Typography variant="h4" component="h1" gutterBottom>
           {isEditMode ? '编辑练习' : '创建新练习'}
@@ -408,8 +409,7 @@ const ExerciseForm: React.FC = () => {
         <Box component="form" onSubmit={handleSubmit}>
           <Paper sx={{ p: 3, mb: 3 }}>
             <Typography variant="h6" gutterBottom>
-              基本信息
-            </Typography>
+              {uiLabel("基本信息")}{' '}</Typography>
             <Divider sx={{ mb: 3 }} />
             
             <Grid container spacing={3}>
@@ -417,7 +417,7 @@ const ExerciseForm: React.FC = () => {
                 <TextField
                   required
                   fullWidth
-                  label="练习名称"
+                  label={uiLabel("练习名称")}
                   name="name"
                   value={formData.name}
                   onChange={handleInputChange}
@@ -430,7 +430,7 @@ const ExerciseForm: React.FC = () => {
                 <TextField
                   required
                   fullWidth
-                  label="描述"
+                  label={uiLabel("描述")}
                   name="description"
                   value={formData.description}
                   onChange={handleInputChange}
@@ -443,13 +443,13 @@ const ExerciseForm: React.FC = () => {
               
               <Grid item xs={12} sm={6}>
                 <FormControl fullWidth required error={!!formErrors.body_part}>
-                  <InputLabel id="body-part-label">身体部位</InputLabel>
+                  <InputLabel id="body-part-label">{uiLabel("身体部位")}</InputLabel>
                   <Select
                     labelId="body-part-label"
                     id="body-part"
                     name="body_part"
                     value={formData.body_part}
-                    label="身体部位"
+                    label={uiLabel("身体部位")}
                     onChange={handleInputChange}
                   >
                     {bodyParts.map((part) => (
@@ -466,13 +466,13 @@ const ExerciseForm: React.FC = () => {
               
               <Grid item xs={12} sm={6}>
                 <FormControl fullWidth required error={!!formErrors.difficulty}>
-                  <InputLabel id="difficulty-label">难度级别</InputLabel>
+                  <InputLabel id="difficulty-label">{uiLabel("难度级别")}</InputLabel>
                   <Select
                     labelId="difficulty-label"
                     id="difficulty"
                     name="difficulty"
                     value={formData.difficulty}
-                    label="难度级别"
+                    label={uiLabel("难度级别")}
                     onChange={handleInputChange}
                   >
                     {difficultyLevels.map((level) => (
@@ -491,7 +491,7 @@ const ExerciseForm: React.FC = () => {
                 <TextField
                   required
                   fullWidth
-                  label="持续时间（分钟）"
+                  label={uiLabel("持续时间（分钟）")}
                   name="duration_minutes"
                   type="number"
                   value={formData.duration_minutes}
@@ -506,7 +506,7 @@ const ExerciseForm: React.FC = () => {
                 <TextField
                   required
                   fullWidth
-                  label="重复次数"
+                  label={uiLabel("重复次数")}
                   name="repetitions"
                   type="number"
                   value={formData.repetitions}
@@ -521,7 +521,7 @@ const ExerciseForm: React.FC = () => {
                 <TextField
                   required
                   fullWidth
-                  label="组数"
+                  label={uiLabel("组数")}
                   name="sets"
                   type="number"
                   value={formData.sets}
@@ -538,14 +538,14 @@ const ExerciseForm: React.FC = () => {
             <Grid item xs={12} md={6}>
               <Paper sx={{ p: 3, mb: 3 }}>
                 <Typography variant="h6" gutterBottom>
-                  图片链接
+                  {uiLabel("图片链接")}
                 </Typography>
                 <Divider sx={{ mb: 2 }} />
 
                 <Alert severity="info" sx={{ mb: 2 }}>
-                  可以上传 JPG、PNG，或继续粘贴已有的 http/https 链接。
+                  {uiLabel("可以上传 JPG、PNG，或继续粘贴已有的 http/https 链接。")}
                 </Alert>
-                <Button component="label" sx={{ mb: 2 }}>上传图片
+                <Button component="label" sx={{ mb: 2 }}>{uiLabel("上传图片")}
                   <input hidden accept="image/jpeg,image/png" type="file" onChange={async event => {
                     const file = event.target.files?.[0];
                     if (!file) return;
@@ -562,7 +562,7 @@ const ExerciseForm: React.FC = () => {
 
                 <TextField
                   fullWidth
-                  label="图片 URL"
+                  label={uiLabel("图片 URL")}
                   name="image_url"
                   placeholder="https://example.com/exercise.jpg"
                   value={formData.image_url}
@@ -576,7 +576,7 @@ const ExerciseForm: React.FC = () => {
                   <Box mt={2} textAlign="center">
                     <img
                       src={formData.image_url.trim()}
-                      alt="练习图片预览"
+                      alt={uiLabel("练习图片预览")}
                       style={{ maxWidth: '100%', maxHeight: '200px' }}
                       onError={(e) => {
                         (e.target as HTMLImageElement).style.display = 'none';
@@ -590,14 +590,14 @@ const ExerciseForm: React.FC = () => {
             <Grid item xs={12} md={6}>
               <Paper sx={{ p: 3, mb: 3 }}>
                 <Typography variant="h6" gutterBottom>
-                  视频链接
+                  {uiLabel("视频链接")}
                 </Typography>
                 <Divider sx={{ mb: 2 }} />
 
                 <Alert severity="info" sx={{ mb: 2 }}>
-                  可以上传 MP4、WebM，或继续粘贴已有的 http/https 链接。
+                  {uiLabel("可以上传 MP4、WebM，或继续粘贴已有的 http/https 链接。")}
                 </Alert>
-                <Button component="label" sx={{ mb: 2 }}>上传视频
+                <Button component="label" sx={{ mb: 2 }}>{uiLabel("上传视频")}
                   <input hidden accept="video/mp4,video/webm" type="file" onChange={async event => {
                     const file = event.target.files?.[0];
                     if (!file) return;
@@ -614,7 +614,7 @@ const ExerciseForm: React.FC = () => {
 
                 <TextField
                   fullWidth
-                  label="视频 URL"
+                  label={uiLabel("视频 URL")}
                   name="video_url"
                   placeholder="https://example.com/exercise.mp4"
                   value={formData.video_url}
@@ -630,14 +630,13 @@ const ExerciseForm: React.FC = () => {
             <Grid item xs={12} md={4}>
               <Paper sx={{ p: 3, mb: 3 }}>
                 <Typography variant="h6" gutterBottom>
-                  执行步骤
-                </Typography>
+                  {uiLabel("执行步骤")}{' '}</Typography>
                 <Divider sx={{ mb: 2 }} />
                 
                 <Box sx={{ mb: 2 }}>
                   <TextField
                     fullWidth
-                    label="添加执行步骤"
+                    label={uiLabel("添加执行步骤")}
                     value={newInstruction}
                     onChange={(e) => setNewInstruction(e.target.value)}
                     multiline
@@ -651,7 +650,7 @@ const ExerciseForm: React.FC = () => {
                     disabled={!newInstruction.trim()}
                     fullWidth
                   >
-                    添加步骤
+                    {uiLabel("添加步骤")}
                   </Button>
                 </Box>
                 
@@ -674,7 +673,7 @@ const ExerciseForm: React.FC = () => {
                   ))}
                   {formData.instructions.length === 0 && (
                     <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
-                      暂无执行步骤
+                      {uiLabel("暂无执行步骤")}
                     </Typography>
                   )}
                 </List>
@@ -684,14 +683,13 @@ const ExerciseForm: React.FC = () => {
             <Grid item xs={12} md={4}>
               <Paper sx={{ p: 3, mb: 3 }}>
                 <Typography variant="h6" gutterBottom>
-                  禁忌症
-                </Typography>
+                  {uiLabel("禁忌症")}{' '}</Typography>
                 <Divider sx={{ mb: 2 }} />
                 
                 <Box sx={{ mb: 2 }}>
                   <TextField
                     fullWidth
-                    label="添加禁忌症"
+                    label={uiLabel("添加禁忌症")}
                     value={newContraindication}
                     onChange={(e) => setNewContraindication(e.target.value)}
                     multiline
@@ -705,8 +703,7 @@ const ExerciseForm: React.FC = () => {
                     disabled={!newContraindication.trim()}
                     fullWidth
                   >
-                    添加禁忌症
-                  </Button>
+                    {uiLabel("添加禁忌症")}{' '}</Button>
                 </Box>
                 
                 <List>
@@ -728,7 +725,7 @@ const ExerciseForm: React.FC = () => {
                   ))}
                   {formData.contraindications.length === 0 && (
                     <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
-                      暂无禁忌症
+                      {uiLabel("暂无禁忌症")}
                     </Typography>
                   )}
                 </List>
@@ -738,14 +735,13 @@ const ExerciseForm: React.FC = () => {
             <Grid item xs={12} md={4}>
               <Paper sx={{ p: 3, mb: 3 }}>
                 <Typography variant="h6" gutterBottom>
-                  康复获益
-                </Typography>
+                  {uiLabel("康复获益")}{' '}</Typography>
                 <Divider sx={{ mb: 2 }} />
                 
                 <Box sx={{ mb: 2 }}>
                   <TextField
                     fullWidth
-                    label="添加康复获益"
+                    label={uiLabel("添加康复获益")}
                     value={newBenefit}
                     onChange={(e) => setNewBenefit(e.target.value)}
                     multiline
@@ -759,7 +755,7 @@ const ExerciseForm: React.FC = () => {
                     disabled={!newBenefit.trim()}
                     fullWidth
                   >
-                    添加获益
+                    {uiLabel("添加获益")}
                   </Button>
                 </Box>
                 
@@ -782,7 +778,7 @@ const ExerciseForm: React.FC = () => {
                   ))}
                   {formData.benefits.length === 0 && (
                     <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
-                      暂无康复获益
+                      {uiLabel("暂无康复获益")}
                     </Typography>
                   )}
                 </List>
@@ -796,8 +792,7 @@ const ExerciseForm: React.FC = () => {
               onClick={() => navigate('/app/exercises')}
               sx={{ mr: 2 }}
             >
-              取消
-            </Button>
+              {uiLabel("取消")}{' '}</Button>
             <Button
               type="submit"
               variant="contained"
@@ -805,7 +800,7 @@ const ExerciseForm: React.FC = () => {
               startIcon={isSubmitting ? <CircularProgress size={24} /> : <SaveIcon />}
               disabled={isSubmitting}
             >
-              {isSubmitting ? '保存中...' : '保存练习'}
+              {isSubmitting ? uiLabel("保存中...") : '保存练习'}
             </Button>
           </Box>
         </Box>

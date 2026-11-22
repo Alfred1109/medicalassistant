@@ -1,6 +1,8 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
 import { apiService } from '../../services/api';
+import { formatAppDate } from '../../utils/dateTime';
 import type { FollowUpRecord, FollowUpSummaryPayload } from '../../types/followup';
 import { canReEvaluateFollowUp, followUpError } from '../../utils/followupReview';
 import { getFollowUpStatusBadge, getFollowUpTypeLabel, getFollowUpSummaryRows, getOverdueMarker, getLostMarker } from '../../constants/followup';
@@ -21,6 +23,7 @@ export default function FollowUpDetailsDialog(props: Props) {
 function FollowUpSummaryEditor({ record, actor, onSaved }: {
   record: FollowUpRecord; actor: { id: string; role: string } | null; onSaved: () => void;
 }) {
+  const { label: uiLabel } = useInterface();
   const summary = record.followup_summary;
   const [open, setOpen] = useState(false);
   const [conclusion, setConclusion] = useState(summary?.conclusion ?? '');
@@ -49,27 +52,28 @@ function FollowUpSummaryEditor({ record, actor, onSaved }: {
   return <>
     <Button size="small" onClick={() => setOpen(true)}>{summary ? '修改随访小结' : '填写随访小结'}</Button>
     <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm">
-      <DialogTitle>随访小结</DialogTitle>
+      <DialogTitle>{uiLabel("随访小结")}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField fullWidth required multiline rows={3} label="结论"
+          <TextField fullWidth required multiline rows={3} label={uiLabel("结论")}
             value={conclusion} onChange={event => setConclusion(event.target.value)} />
-          <TextField fullWidth multiline rows={2} label="下次计划建议（可选）"
+          <TextField fullWidth multiline rows={2} label={uiLabel("下次计划建议（可选）")}
             value={nextPlan} onChange={event => setNextPlan(event.target.value)} />
-          <TextField fullWidth multiline rows={2} label="异常记录（可选）"
+          <TextField fullWidth multiline rows={2} label={uiLabel("异常记录（可选）")}
             value={abnormal} onChange={event => setAbnormal(event.target.value)} />
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={() => setOpen(false)}>取消</Button>
-        <Button variant="contained" disabled={saving} onClick={save}>保存</Button>
+        <Button onClick={() => setOpen(false)}>{uiLabel("取消")}</Button>
+        <Button variant="contained" disabled={saving} onClick={save}>{uiLabel("保存")}</Button>
       </DialogActions>
     </Dialog>
   </>;
 }
 
 function FollowUpDetailsContent({ followUpId, actor, onClose, onOpen, onReEvaluate }: Props) {
+  const { label: uiLabel } = useInterface();
   const [record, setRecord] = useState<FollowUpRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -86,29 +90,29 @@ function FollowUpDetailsContent({ followUpId, actor, onClose, onOpen, onReEvalua
   }, [followUpId, reload]);
   const summaryRows = record ? getFollowUpSummaryRows(record.followup_summary) : [];
   return <Dialog open={!!followUpId} onClose={onClose} fullWidth maxWidth="md">
-    <DialogTitle>随访详情</DialogTitle>
+    <DialogTitle>{uiLabel("随访详情")}</DialogTitle>
     <DialogContent dividers><Stack spacing={2}>
       {loading && <CircularProgress size={24} />}
       {error && <Alert severity="error">{error}</Alert>}
       {record && <>
-        <Typography>患者：{record.patient_name || record.patient_id}</Typography>
-        <Typography>类型：{getFollowUpTypeLabel(record.follow_up_type)} · 状态：{getFollowUpStatusBadge(record).label}</Typography>
+        <Typography>{uiLabel("患者：")}{record.patient_name || record.patient_id}</Typography>
+        <Typography>{uiLabel("类型：")}{getFollowUpTypeLabel(record.follow_up_type)} {uiLabel("· 状态：")}{getFollowUpStatusBadge(record).label}</Typography>
         {record.status === 'overdue' && (() => {
           const marker = getOverdueMarker(record.metadata);
-          if (marker?.source === 'automated') return <Typography variant="body2" color="text.secondary">逾期来源：系统按后台规则自动标记（阈值口径待临床确认）</Typography>;
-          if (marker?.operator_id) return <Typography variant="body2" color="text.secondary">逾期来源：医护手工标记</Typography>;
+          if (marker?.source === 'automated') return <Typography variant="body2" color="text.secondary">{uiLabel("逾期来源：系统按后台规则自动标记（阈值口径待临床确认）")}</Typography>;
+          if (marker?.operator_id) return <Typography variant="body2" color="text.secondary">{uiLabel("逾期来源：医护手工标记")}</Typography>;
           return null;
         })()}
         {record.status === 'lost' && (() => {
           const marker = getLostMarker(record.metadata);
-          if (marker?.restored_at) return <Typography variant="body2" color="text.secondary">该随访曾被人工恢复（恢复人 {marker.restored_by ?? '未知'}）</Typography>;
+          if (marker?.restored_at) return <Typography variant="body2" color="text.secondary">{uiLabel("该随访曾被人工恢复（恢复人")}{' '}{marker.restored_by ?? uiLabel("未知")}）</Typography>;
           return null;
         })()}
-        <Typography>计划日期：{record.scheduled_date}</Typography>
-        <Typography sx={{ whiteSpace: 'pre-wrap' }}>说明：{record.description || '未提供'}</Typography>
+        <Typography>{uiLabel("计划日期：")}{record.scheduled_date}</Typography>
+        <Typography sx={{ whiteSpace: 'pre-wrap' }}>{uiLabel("说明：")}{record.description || uiLabel("未提供")}</Typography>
         {summaryRows.length > 0 && (
           <Box>
-            <Typography variant="subtitle2" sx={{ mb: 0.5 }}>随访小结</Typography>
+            <Typography variant="subtitle2" sx={{ mb: 0.5 }}>{uiLabel("随访小结")}</Typography>
             {summaryRows.map(row => (
               <Typography key={row.label} variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
                 {row.label}：{row.value}
@@ -116,7 +120,7 @@ function FollowUpDetailsContent({ followUpId, actor, onClose, onOpen, onReEvalua
             ))}
             {record.followup_summary?.recorded_at && (
               <Typography variant="caption" color="text.secondary">
-                记录于 {record.followup_summary.recorded_at}
+                {uiLabel("记录于")}{' '}{record.followup_summary.recorded_at}
                 {record.followup_summary.recorded_by ? ` · 记录人 ${record.followup_summary.recorded_by}` : ''}
               </Typography>
             )}
@@ -131,9 +135,9 @@ function FollowUpDetailsContent({ followUpId, actor, onClose, onOpen, onReEvalua
       </>}
     </Stack></DialogContent>
     <DialogActions>
-      <Button onClick={() => setReload(value => value + 1)} disabled={loading}>重新加载</Button>
-      <Button onClick={onClose}>关闭</Button>
-      {record && canReEvaluateFollowUp(record, actor) && <Button variant="contained" onClick={() => onReEvaluate(record.id)}>发起复评</Button>}
+      <Button onClick={() => setReload(value => value + 1)} disabled={loading}>{uiLabel("重新加载")}</Button>
+      <Button onClick={onClose}>{uiLabel("关闭")}</Button>
+      {record && canReEvaluateFollowUp(record, actor) && <Button variant="contained" onClick={() => onReEvaluate(record.id)}>{uiLabel("发起复评")}</Button>}
     </DialogActions>
   </Dialog>;
 }

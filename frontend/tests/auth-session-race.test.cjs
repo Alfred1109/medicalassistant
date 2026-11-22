@@ -192,24 +192,6 @@ test('session checks cannot mutate a replacement or logged-out session', async t
     assert.equal(f.entries.get('userRole'), 'doctor');
   });
 
-  await t.test('registration result invalidates validation of the old session', async () => {
-    const f = fixture();
-    const pending = deferred();
-    f.request = () => pending.promise;
-    const check = f.store.dispatch(f.actions.checkAuthStatus());
-    await new Promise(r => setImmediate(r));
-    const registered = user('registered-patient');
-    f.entries.set('token', 'registered-token');
-    f.store.dispatch(f.actions.register.fulfilled(
-      { token: 'registered-token', user: registered }, 'fixture-register',
-      { name: registered.name, email: registered.email, password: 'fixture-only' },
-    ));
-    pending.resolve({ data: user('previous-user', 'admin') });
-    await check;
-    assert.equal(f.store.getState().auth.token, 'registered-token');
-    assert.deepEqual(f.store.getState().auth.user, registered);
-    assert.equal(f.entries.get('token'), 'registered-token');
-  });
 });
 
 test('all identity requests share the configured API root', async t => {
@@ -235,19 +217,14 @@ test('all identity requests share the configured API root', async t => {
         return {
           status: 200, statusText: 'OK', headers: {}, config,
           data: config.method === 'post'
-            ? url.endsWith('/register')
-              ? { user: nextUser, token: 'registered-token' }
-              : { user: nextUser, access_token: 'login-token' }
+            ? { user: nextUser, access_token: 'login-token' }
             : nextUser,
         };
       };
-      await f.store.dispatch(f.actions.register({
-        name: nextUser.name, email: nextUser.email, password: 'fixture-only',
-      })).unwrap();
       await f.store.dispatch(f.actions.login({ email: nextUser.email, password: 'fixture-only' })).unwrap();
       await f.store.dispatch(f.actions.checkAuthStatus()).unwrap();
       await f.store.dispatch(f.actions.updateUserProfile({ name: nextUser.name })).unwrap();
-      assert.deepEqual(calls, ['register', 'login', 'me', 'me'].map(endpoint => `${expected}/users/${endpoint}`));
+      assert.deepEqual(calls, ['login', 'me', 'me'].map(endpoint => `${expected}/users/${endpoint}`));
       assert.equal(f.store.getState().auth.token, 'login-token');
       assert.deepEqual(f.store.getState().auth.user, nextUser);
     });

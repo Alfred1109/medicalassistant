@@ -15,6 +15,8 @@ import {
   Alert,
   Box,
   Button,
+  Card,
+  CardContent,
   Chip,
   CircularProgress,
   MenuItem,
@@ -29,6 +31,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 import { RootState } from '../../store';
 import FillTaskCreateDialog from './FillTaskCreateDialog';
@@ -46,6 +49,10 @@ const STATUS_LABELS: Record<string, string> = {
   cancelled: '已取消',
   failed: '失败',
 };
+const STATUS_LABELS_EN: Record<string, string> = {
+  session_created: 'Session created', waiting_fill: 'Waiting for completion', submitted: 'Submitted',
+  confirmed: 'Awaiting review (verified)', cancelled: 'Cancelled', failed: 'Failed',
+};
 
 const STATUS_COLORS: Record<string, 'default' | 'primary' | 'info' | 'warning' | 'success' | 'error'> = {
   session_created: 'default',
@@ -60,6 +67,8 @@ const STATUS_OPTIONS = Object.keys(STATUS_LABELS);
 
 const FormFillTasksPage: React.FC = () => {
   const navigate = useNavigate();
+  const { text } = useInterface();
+  const statusLabel = (status: string) => text(STATUS_LABELS[status] ?? status, STATUS_LABELS_EN[status] ?? status);
   const user = useSelector((state: RootState) => state.auth.user);
   const [tasks, setTasks] = useState<FillTask[]>([]);
   const [total, setTotal] = useState(0);
@@ -90,11 +99,11 @@ const FormFillTasksPage: React.FC = () => {
       setQuery(currentQuery);
     } catch (err) {
       if (currentRequest !== requestId.current) return;
-      setError(err instanceof Error && err.message ? err.message : '加载填报任务列表失败');
+      setError(err instanceof Error && err.message ? err.message : text('加载填报任务列表失败', 'Could not load form tasks.'));
     } finally {
       if (currentRequest === requestId.current) setLoading(false);
     }
-  }, []);
+  }, [text]);
 
   useEffect(() => {
     void load(queryRef.current);
@@ -112,21 +121,21 @@ const FormFillTasksPage: React.FC = () => {
       await formIntegrationService.confirmFillTask(task.id);
       await load(queryRef.current);
     } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : '确认失败：远端状态核验未通过');
+      setError(err instanceof Error && err.message ? err.message : text('确认失败：远端状态核验未通过', 'Confirmation failed: remote status verification did not pass.'));
     } finally {
       setBusyTaskId(null);
     }
   };
 
   const handleCancel = async (task: FillTask) => {
-    if (!window.confirm('确认取消该填报任务？远端会话将一并作废。')) return;
+    if (!window.confirm(text('确认取消该填报任务？远端会话将一并作废。', 'Cancel this task? Its remote session will also be invalidated.'))) return;
     setBusyTaskId(task.id);
     setError(null);
     try {
       await formIntegrationService.cancelFillTask(task.id);
       await load(queryRef.current);
     } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : '取消失败');
+      setError(err instanceof Error && err.message ? err.message : text('取消失败', 'Cancellation failed.'));
     } finally {
       setBusyTaskId(null);
     }
@@ -136,12 +145,12 @@ const FormFillTasksPage: React.FC = () => {
     task.status === 'session_created' || task.status === 'waiting_fill';
 
   return (
-    <Box sx={{ p: 3 }}>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-        <Typography variant="h5">问卷填报任务</Typography>
-        <Box display="flex" gap={1}>
-          <Button variant="outlined" onClick={() => void load(queryRef.current)} disabled={loading || busyTaskId !== null}>刷新</Button>
-          <Button variant="contained" onClick={() => setCreating(true)}>新建任务</Button>
+    <Box sx={{ p: { xs: 1.5, sm: 3 }, minWidth: 0 }}>
+      <Box display="flex" justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} mb={2} gap={1} flexDirection={{ xs: 'column', sm: 'row' }}>
+        <Typography variant="h5">{text('问卷填报任务', 'Form filling tasks')}</Typography>
+        <Box display="flex" gap={1} flexWrap="wrap">
+          <Button variant="outlined" onClick={() => void load(queryRef.current)} disabled={loading || busyTaskId !== null}>{text('刷新', 'Refresh')}</Button>
+          <Button variant="contained" onClick={() => setCreating(true)}>{text('新建任务', 'New task')}</Button>
         </Box>
       </Box>
       <FillTaskCreateDialog open={creating} onClose={() => setCreating(false)} onCreated={id => {
@@ -149,25 +158,25 @@ const FormFillTasksPage: React.FC = () => {
         navigate(`/app/${rolePrefix}/form-fill/${id}`);
       }} />
 
-      <Box display="flex" gap={2} mb={2} alignItems="center">
+      <Box display="flex" gap={2} mb={2} alignItems={{ xs: 'stretch', sm: 'center' }} flexDirection={{ xs: 'column', sm: 'row' }}>
         <TextField
           select
-          label="状态过滤"
+          label={text('状态过滤', 'Filter by status')}
           size="small"
-          sx={{ width: 200 }}
+          sx={{ width: { xs: '100%', sm: 200 }, maxWidth: '100%' }}
           value={query.status}
           disabled={busyTaskId !== null}
           onChange={(e) => void load({ ...queryRef.current, status: e.target.value, page: 0 })}
         >
-          <MenuItem value="">全部</MenuItem>
+          <MenuItem value="">{text('全部', 'All')}</MenuItem>
           {STATUS_OPTIONS.map((status) => (
             <MenuItem key={status} value={status}>
-              {STATUS_LABELS[status]}
+              {statusLabel(status)}
             </MenuItem>
           ))}
         </TextField>
         <Typography variant="body2" color="text.secondary">
-          共 {total} 条任务
+          {text(`共 ${total} 条任务`, `${total} tasks`)}
         </Typography>
       </Box>
 
@@ -182,17 +191,56 @@ const FormFillTasksPage: React.FC = () => {
           <CircularProgress />
         </Box>
       ) : (
-        <TableContainer component={Paper} aria-busy={loading}>
+        <>
+        <Box sx={{ display: { xs: 'block', md: 'none' } }}>
+          {tasks.length === 0 ? (
+            <Paper variant="outlined" sx={{ p: 3, textAlign: 'center' }}>
+              <Typography variant="body2" color="text.secondary">
+                {text(error ? '任务加载失败，请重试。' : '暂无填报任务，可选择“新建任务”开始填报。', error ? 'Tasks failed to load. Please retry.' : 'No tasks yet. Create a task to begin.')}
+              </Typography>
+            </Paper>
+          ) : (
+            <Box display="flex" flexDirection="column" gap={1.5}>
+              {tasks.map((task) => (
+                <Card key={task.id} variant="outlined">
+                  <CardContent sx={{ '&:last-child': { pb: 2 } }}>
+                    <Box display="flex" justifyContent="space-between" gap={1} alignItems="flex-start">
+                      <Typography variant="subtitle1" fontWeight={600}>{text('任务', 'Task')} · {task.visitCode ?? '—'}</Typography>
+                      <Chip size="small" label={statusLabel(task.status)} color={STATUS_COLORS[task.status] ?? 'default'} />
+                    </Box>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontFamily: 'monospace', overflowWrap: 'anywhere', mt: 0.5 }}>{task.id}</Typography>
+                    <Box mt={1} display="grid" gridTemplateColumns="auto minmax(0,1fr)" columnGap={1} rowGap={0.5}>
+                      <Typography variant="body2" color="text.secondary">{text('患者', 'Patient')}</Typography>
+                      <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{task.patientId}</Typography>
+                      <Typography variant="body2" color="text.secondary">{text('远端引用', 'Remote refs')}</Typography>
+                      <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: 12, overflowWrap: 'anywhere' }}>
+                        {task.remoteRefs.project_id} / {task.remoteRefs.center_id} / {task.remoteRefs.subject_id} / {task.remoteRefs.questionnaire_id}
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">{text('创建时间', 'Created')}</Typography>
+                      <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{task.createdAt ?? '—'}</Typography>
+                    </Box>
+                    <Box display="flex" gap={0.5} flexWrap="wrap" mt={1.5}>
+                      {canOpen(task) && <Button size="small" variant="contained" onClick={() => handleOpen(task)}>{text('打开填报', 'Open form')}</Button>}
+                      {(task.status === 'submitted' || task.status === 'waiting_fill') && <Button size="small" onClick={() => void handleConfirm(task)} disabled={busyTaskId === task.id}>{text('确认提交', 'Confirm submission')}</Button>}
+                      {(task.status === 'session_created' || task.status === 'waiting_fill') && <Button size="small" color="error" onClick={() => void handleCancel(task)} disabled={busyTaskId === task.id}>{text('取消', 'Cancel')}</Button>}
+                    </Box>
+                  </CardContent>
+                </Card>
+              ))}
+            </Box>
+          )}
+        </Box>
+        <TableContainer component={Paper} aria-busy={loading} sx={{ display: { xs: 'none', md: 'block' } }}>
           <Table size="small">
             <TableHead>
               <TableRow>
-                <TableCell>任务标识</TableCell>
-                <TableCell>患者</TableCell>
-                <TableCell>访视</TableCell>
-                <TableCell>远端引用（项目/中心/受试者/表单）</TableCell>
-                <TableCell>状态</TableCell>
-                <TableCell>创建时间</TableCell>
-                <TableCell align="right">操作</TableCell>
+                <TableCell>{text('任务标识', 'Task ID')}</TableCell>
+                <TableCell>{text('患者', 'Patient')}</TableCell>
+                <TableCell>{text('访视', 'Visit')}</TableCell>
+                <TableCell>{text('远端引用（项目/中心/受试者/表单）', 'Remote refs (project/center/subject/form)')}</TableCell>
+                <TableCell>{text('状态', 'Status')}</TableCell>
+                <TableCell>{text('创建时间', 'Created at')}</TableCell>
+                <TableCell align="right">{text('操作', 'Actions')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -200,7 +248,7 @@ const FormFillTasksPage: React.FC = () => {
                 <TableRow>
                   <TableCell colSpan={7} align="center">
                     <Typography variant="body2" color="text.secondary" py={2}>
-                      {error ? '任务加载失败，请重试。' : '暂无填报任务，可选择“新建任务”开始填报。'}
+                      {text(error ? '任务加载失败，请重试。' : '暂无填报任务，可选择“新建任务”开始填报。', error ? 'Tasks failed to load. Please retry.' : 'No tasks yet. Select “New task” to begin.')}
                     </Typography>
                   </TableCell>
                 </TableRow>
@@ -234,7 +282,7 @@ const FormFillTasksPage: React.FC = () => {
                           variant="contained"
                           onClick={() => handleOpen(task)}
                         >
-                          打开填报
+                          {text('打开填报', 'Open form')}
                         </Button>
                       )}
                       {(task.status === 'submitted' || task.status === 'waiting_fill') && (
@@ -243,7 +291,7 @@ const FormFillTasksPage: React.FC = () => {
                           onClick={() => void handleConfirm(task)}
                           disabled={busyTaskId === task.id}
                         >
-                          确认提交
+                          {text('确认提交', 'Confirm submission')}
                         </Button>
                       )}
                       {(task.status === 'session_created' ||
@@ -254,7 +302,7 @@ const FormFillTasksPage: React.FC = () => {
                           onClick={() => void handleCancel(task)}
                           disabled={busyTaskId === task.id}
                         >
-                          取消
+                          {text('取消', 'Cancel')}
                         </Button>
                       )}
                     </Box>
@@ -264,6 +312,7 @@ const FormFillTasksPage: React.FC = () => {
             </TableBody>
           </Table>
         </TableContainer>
+        </>
       )}
 
       <TablePagination
@@ -272,9 +321,9 @@ const FormFillTasksPage: React.FC = () => {
         page={loading ? Math.min(query.page, Math.max(0, Math.ceil(total / query.pageSize) - 1)) : query.page}
         rowsPerPage={query.pageSize}
         rowsPerPageOptions={[10, 20, 50, 100]}
-        labelRowsPerPage="每页任务数"
-        labelDisplayedRows={({ from, to, count }) => `${from}–${to}，共 ${count} 条`}
-        getItemAriaLabel={(type) => type === 'next' ? '下一页' : type === 'previous' ? '上一页' : type === 'first' ? '第一页' : '最后一页'}
+        labelRowsPerPage={text('每页任务数', 'Tasks per page')}
+        labelDisplayedRows={({ from, to, count }) => text(`${from}–${to}，共 ${count} 条`, `${from}–${to} of ${count}`)}
+        getItemAriaLabel={(type) => type === 'next' ? text('下一页', 'Next page') : type === 'previous' ? text('上一页', 'Previous page') : type === 'first' ? text('第一页', 'First page') : text('最后一页', 'Last page')}
         backIconButtonProps={{ disabled: loading || busyTaskId !== null || query.page === 0 }}
         nextIconButtonProps={{ disabled: loading || busyTaskId !== null || (query.page + 1) * query.pageSize >= total }}
         SelectProps={{ disabled: loading || busyTaskId !== null }}
@@ -283,7 +332,7 @@ const FormFillTasksPage: React.FC = () => {
       />
 
       <Typography sx={{ mt: 2 }} variant="caption" color="text.secondary">
-        返回填报页面可继续同一任务的草稿；“待审阅（已核实）”表示后端已向问卷系统核实答卷真实提交。
+        {text('返回填报页面可继续同一任务的草稿；“待审阅（已核实）”表示后端已向问卷系统核实答卷真实提交。', 'Reopen a task to continue its draft. “Awaiting review (verified)” means the backend confirmed that the response was submitted to the questionnaire system.')}
       </Typography>
     </Box>
   );

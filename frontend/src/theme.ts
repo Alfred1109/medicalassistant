@@ -1,5 +1,6 @@
 import { createTheme } from '@mui/material/styles';
-import { Theme, PaletteOptions } from '@mui/material/styles';
+import { Theme } from '@mui/material/styles';
+import { zhCN } from '@mui/material/locale';
 
 // 声明模块扩展MUI的主题类型
 declare module '@mui/material/styles' {
@@ -58,9 +59,11 @@ declare module '@mui/material/styles' {
 
 // 主题配色方案
 // 创建医疗主题配色
-const createMedicalTheme = () => {
+export function createMedicalTheme({ dark = false, compactMode = false, animate = true, language = 'zh-CN' } = {}) {
   return createTheme({
+    spacing: compactMode ? 6 : 8,
     palette: {
+      mode: dark ? 'dark' : 'light',
       primary: {
         main: '#2563EB', // 医疗蓝色
         light: '#60A5FA',
@@ -110,13 +113,13 @@ const createMedicalTheme = () => {
         contrastText: '#FFFFFF',
       },
       background: {
-        default: '#F9FAFB',
-        paper: '#FFFFFF',
+        default: dark ? '#111827' : '#F9FAFB',
+        paper: dark ? '#1F2937' : '#FFFFFF',
       },
       text: {
-        primary: '#111827',
-        secondary: '#6B7280',
-        disabled: '#9CA3AF',
+        primary: dark ? '#F3F4F6' : '#111827',
+        secondary: dark ? '#C4CBD6' : '#6B7280',
+        disabled: dark ? '#8A96A8' : '#9CA3AF',
       },
     },
     typography: {
@@ -243,13 +246,13 @@ const createMedicalTheme = () => {
       MuiTableCell: {
         styleOverrides: {
           root: {
-            padding: '12px 16px',
+            padding: compactMode ? '8px 12px' : '12px 16px',
             borderBottom: '1px solid rgba(0, 0, 0, 0.05)',
           },
           head: {
-            backgroundColor: '#F9FAFB',
+            backgroundColor: dark ? '#263448' : '#F9FAFB',
             fontWeight: 600,
-            color: '#111827',
+            color: dark ? '#F3F4F6' : '#111827',
           },
         },
       },
@@ -260,7 +263,7 @@ const createMedicalTheme = () => {
           },
           filled: {
             '&.MuiChip-colorDefault': {
-              backgroundColor: '#F3F4F6',
+              backgroundColor: dark ? '#384659' : '#F3F4F6',
             },
             '&.MuiChip-colorPrimary': {
               backgroundColor: '#DBEAFE',
@@ -294,16 +297,16 @@ const createMedicalTheme = () => {
           body: {
             margin: 0,
             padding: 0,
-            scrollBehavior: 'smooth',
+            scrollBehavior: animate ? 'smooth' : 'auto',
             '&::-webkit-scrollbar': {
               width: '8px',
               height: '8px',
             },
             '&::-webkit-scrollbar-track': {
-              background: '#F1F1F1',
+              background: dark ? '#233044' : '#F1F1F1',
             },
             '&::-webkit-scrollbar-thumb': {
-              background: '#C1C1C1',
+              background: dark ? '#5F6F89' : '#C1C1C1',
               borderRadius: '4px',
             },
             '&::-webkit-scrollbar-thumb:hover': {
@@ -357,17 +360,17 @@ const createMedicalTheme = () => {
         sharp: 'cubic-bezier(0.4, 0, 0.6, 1)',
       },
       duration: {
-        shortest: 150,
-        shorter: 200,
-        short: 250,
-        standard: 300,
-        complex: 375,
-        enteringScreen: 225,
-        leavingScreen: 195,
+        shortest: animate ? 150 : 0,
+        shorter: animate ? 200 : 0,
+        short: animate ? 250 : 0,
+        standard: animate ? 300 : 0,
+        complex: animate ? 375 : 0,
+        enteringScreen: animate ? 225 : 0,
+        leavingScreen: animate ? 195 : 0,
       },
     },
-  });
-};
+  }, language === 'zh-CN' ? zhCN : {});
+}
 
 const theme = createMedicalTheme();
 

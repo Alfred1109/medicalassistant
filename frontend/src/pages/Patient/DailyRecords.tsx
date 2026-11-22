@@ -1,4 +1,5 @@
 import { formatAppDate } from '../../utils/dateTime';
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, Card, CardContent, CircularProgress, Divider, Grid, IconButton,
   List, ListItem, ListItemText, Paper, TextField, Typography } from '@mui/material';
@@ -51,6 +52,7 @@ const parseRecord = (value: unknown): DailyRecord => {
 };
 
 const DailyRecords: React.FC = () => {
+  const { text } = useInterface();
   const [selectedDate, setSelectedDate] = useState<Date | null>(new Date());
   const [records, setRecords] = useState<DailyRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -72,7 +74,7 @@ const DailyRecords: React.FC = () => {
       setLoaded(true);
     } catch {
       setLoaded(false);
-      setError('获取日常记录失败，请重试；当前无法确认记录情况。');
+      setError(text('获取日常记录失败，请重试；当前无法确认记录情况。', 'Could not load daily records. Retry to check your record status.'));
     } finally { setLoading(false); }
   };
   useEffect(() => { void fetchRecords(); }, []);
@@ -106,7 +108,7 @@ const DailyRecords: React.FC = () => {
       setIsAdding(false);
       setEditingId(null);
       setForm(freshForm());
-    } catch { setError('保存记录失败，尚未确认保存成功，请保留内容并重试。'); }
+    } catch { setError(text('保存记录失败，尚未确认保存成功，请保留内容并重试。', 'The record was not confirmed as saved. Keep your entries and retry.')); }
     finally { setBusy(false); }
   };
   const handleDeleteRecord = async (id: string) => {
@@ -118,7 +120,7 @@ const DailyRecords: React.FC = () => {
       if (response.status !== 204) throw new Error('删除未确认');
       setRecords(previous => previous.filter(record => record.id !== id));
       if (editingId === id) { setIsAdding(false); setEditingId(null); }
-    } catch { setError('删除记录失败，尚未确认删除成功，请重试。'); }
+    } catch { setError(text('删除记录失败，尚未确认删除成功，请重试。', 'The record was not confirmed as deleted. Please retry.')); }
     finally { setBusy(false); }
   };
   const filterValid = selectedDate === null || validDate(selectedDate);
@@ -150,68 +152,68 @@ const DailyRecords: React.FC = () => {
 
   return <LocalizationProvider dateAdapter={AdapterDateFns}>
     <Box>
-      <Typography variant="h5" component="h1" gutterBottom>日常康复记录</Typography>
+      <Typography variant="h5" component="h1" gutterBottom>{text('日常康复记录', 'Daily rehabilitation records')}</Typography>
       {error && <Alert severity="error" sx={{ mb: 3 }}>{error}</Alert>}
       <Grid container spacing={3}>
         <Grid item xs={12} md={8}>
           <Paper sx={{ p: 3, mb: 3 }}>
             <Box display="flex" alignItems="center" gap={2} mb={2} flexWrap="wrap">
-              <Typography variant="h6">我的记录</Typography>
-              <DatePicker<Date> label="选择日期" value={selectedDate} onChange={setSelectedDate}
-                slotProps={{ textField: { error: !filterValid, helperText: !filterValid ? '日期无效' : undefined } }} />
-              <Button onClick={() => setSelectedDate(null)}>全部记录</Button>
-              <Button variant="contained" startIcon={<AddIcon />} onClick={() => openForm()} disabled={busy || !loaded}>添加记录</Button>
-              <Button onClick={() => void fetchRecords()} disabled={busy || loading}>刷新记录</Button>
+              <Typography variant="h6">{text('我的记录', 'My records')}</Typography>
+              <DatePicker<Date> label={text('选择日期', 'Select date')} value={selectedDate} onChange={setSelectedDate}
+                slotProps={{ textField: { error: !filterValid, helperText: !filterValid ? text('日期无效', 'Invalid date') : undefined } }} />
+              <Button onClick={() => setSelectedDate(null)}>{text('全部记录', 'All records')}</Button>
+              <Button variant="contained" startIcon={<AddIcon />} onClick={() => openForm()} disabled={busy || !loaded}>{text('添加记录', 'Add record')}</Button>
+              <Button onClick={() => void fetchRecords()} disabled={busy || loading}>{text('刷新记录', 'Refresh records')}</Button>
             </Box>
-            {loading ? <Box display="flex" alignItems="center" gap={2}><CircularProgress /><Typography>加载日常记录...</Typography></Box>
-              : !loaded ? <Typography>记录未加载，请刷新重试。</Typography>
-              : !filterValid ? <Typography>请选择有效日期。</Typography>
-              : filteredRecords.length === 0 ? <Typography>{selectedDate ? '该日期没有记录' : '暂无日常记录'}</Typography>
+            {loading ? <Box display="flex" alignItems="center" gap={2}><CircularProgress /><Typography>{text('加载日常记录...', 'Loading daily records...')}</Typography></Box>
+              : !loaded ? <Typography>{text('记录未加载，请刷新重试。', 'Records have not loaded. Refresh to retry.')}</Typography>
+              : !filterValid ? <Typography>{text('请选择有效日期。', 'Select a valid date.')}</Typography>
+              : filteredRecords.length === 0 ? <Typography>{selectedDate ? text('该日期没有记录', 'No records for this date') : text('暂无日常记录', 'No daily records yet')}</Typography>
               : <List>{filteredRecords.map(record => <React.Fragment key={record.id}>
                 <ListItem secondaryAction={<Box>
-                  <IconButton aria-label="编辑记录" onClick={() => openForm(record)} disabled={busy}><EditIcon /></IconButton>
-                  <IconButton aria-label="删除记录" onClick={() => void handleDeleteRecord(record.id)} disabled={busy}><DeleteIcon /></IconButton>
+                  <IconButton aria-label={text('编辑记录', 'Edit record')} onClick={() => openForm(record)} disabled={busy}><EditIcon /></IconButton>
+                  <IconButton aria-label={text('删除记录', 'Delete record')} onClick={() => void handleDeleteRecord(record.id)} disabled={busy}><DeleteIcon /></IconButton>
                 </Box>}>
                   <ListItemText secondaryTypographyProps={{ component: 'div' }}
-                    primary={`${formatAppDate(recordDate(record.date), 'localeDay', { empty: `日期无效（${record.date}）` })} 记录`}
+                    primary={`${formatAppDate(recordDate(record.date), 'localeDay', { empty: text(`日期无效（${record.date}）`, `Invalid date (${record.date})`) })} ${text('记录', 'record')}`}
                     secondary={<Box>
-                      <Typography component="span" variant="body2">疼痛程度: {record.pain_level === undefined ? '未记录' : `${record.pain_level}/10`} | 心情: {record.mood ?? '未记录'} | 睡眠: {record.sleep ?? '未记录'} | 完成训练: {record.exercise_completed === undefined ? '未记录' : record.exercise_completed ? '是' : '否'}</Typography>
-                      <Typography component="p" variant="body2" sx={{ mt: 1 }}>{record.note ?? '未记录备注'}</Typography>
+                      <Typography component="span" variant="body2">{text('疼痛程度:', 'Pain:')} {record.pain_level === undefined ? text('未记录', 'Not recorded') : `${record.pain_level}/10`} | {text('心情:', 'Mood:')} {record.mood ?? text('未记录', 'Not recorded')} | {text('睡眠:', 'Sleep:')} {record.sleep ?? text('未记录', 'Not recorded')} | {text('完成训练:', 'Exercise completed:')} {record.exercise_completed === undefined ? text('未记录', 'Not recorded') : record.exercise_completed ? text('是', 'Yes') : text('否', 'No')}</Typography>
+                      <Typography component="p" variant="body2" sx={{ mt: 1 }}>{record.note ?? text('未记录备注', 'No note recorded')}</Typography>
                     </Box>} />
                 </ListItem><Divider />
               </React.Fragment>)}</List>}
           </Paper>
         </Grid>
         <Grid item xs={12} md={4}><Card><CardContent>
-          <Typography variant="h6" gutterBottom>记录情况</Typography>
-          <Typography variant="body2">本月已记录: {loaded ? `${monthDays.size} 天` : '未加载'}</Typography>
-          <Typography variant="body2">连续记录（截至今天或昨天）: {loaded ? `${streak} 天` : '未加载'}</Typography>
-          <Typography variant="body2">记录总数: {loaded ? `${records.length} 条` : '未加载'}</Typography>
-          <Typography variant="body2">完成训练天数: {loaded ? `${trainingDays.size} 天` : '未加载'}</Typography>
+          <Typography variant="h6" gutterBottom>{text('记录情况', 'Record summary')}</Typography>
+          <Typography variant="body2">{text('本月已记录:', 'Days recorded this month:')} {loaded ? text(`${monthDays.size} 天`, `${monthDays.size} days`) : text('未加载', 'Not loaded')}</Typography>
+          <Typography variant="body2">{text('连续记录（截至今天或昨天）:', 'Current streak (through today or yesterday):')} {loaded ? text(`${streak} 天`, `${streak} days`) : text('未加载', 'Not loaded')}</Typography>
+          <Typography variant="body2">{text('记录总数:', 'Total records:')} {loaded ? text(`${records.length} 条`, `${records.length}`) : text('未加载', 'Not loaded')}</Typography>
+          <Typography variant="body2">{text('完成训练天数:', 'Days with exercise completed:')} {loaded ? text(`${trainingDays.size} 天`, `${trainingDays.size} days`) : text('未加载', 'Not loaded')}</Typography>
         </CardContent></Card></Grid>
       </Grid>
       {isAdding && <Paper sx={{ p: 3, mb: 3 }}>
-        <Typography variant="h6" gutterBottom>{editingId ? '编辑记录' : '添加新记录'}</Typography>
+        <Typography variant="h6" gutterBottom>{editingId ? text('编辑记录', 'Edit record') : text('添加新记录', 'Add a record')}</Typography>
         <Grid container spacing={3}>
-          <Grid item xs={12} md={6}><DatePicker<Date> label="日期" value={form.date}
+          <Grid item xs={12} md={6}><DatePicker<Date> label={text('日期', 'Date')} value={form.date}
             onChange={date => setForm(previous => ({ ...previous, date }))} disabled={busy}
             slotProps={{ textField: { fullWidth: true, required: true, error: !validDate(form.date) } }} /></Grid>
-          <Grid item xs={12} md={6}><TextField label="疼痛程度 (0-10)" type="number" fullWidth required
+          <Grid item xs={12} md={6}><TextField label={text('疼痛程度 (0-10)', 'Pain level (0–10)')} type="number" fullWidth required
             inputProps={{ min: 0, max: 10, step: 1 }} value={form.painLevel} disabled={busy}
             onChange={event => setForm({ ...form, painLevel: event.target.value })} /></Grid>
-          <Grid item xs={12} md={6}><TextField label="心情" fullWidth required value={form.mood} disabled={busy}
+          <Grid item xs={12} md={6}><TextField label={text('心情', 'Mood')} fullWidth required value={form.mood} disabled={busy}
             onChange={event => setForm({ ...form, mood: event.target.value })} /></Grid>
-          <Grid item xs={12} md={6}><TextField label="睡眠时间" fullWidth required value={form.sleep} disabled={busy}
+          <Grid item xs={12} md={6}><TextField label={text('睡眠时间', 'Sleep duration')} fullWidth required value={form.sleep} disabled={busy}
             onChange={event => setForm({ ...form, sleep: event.target.value })} /></Grid>
-          <Grid item xs={12}><TextField label="是否完成训练" select fullWidth value={String(form.exerciseCompleted)}
+          <Grid item xs={12}><TextField label={text('是否完成训练', 'Did you complete your exercises?')} select fullWidth value={String(form.exerciseCompleted)}
             disabled={busy} SelectProps={{ native: true }} onChange={event => setForm({ ...form, exerciseCompleted: event.target.value === 'true' })}>
-            <option value="true">是</option><option value="false">否</option>
+            <option value="true">{text('是', 'Yes')}</option><option value="false">{text('否', 'No')}</option>
           </TextField></Grid>
-          <Grid item xs={12}><TextField label="备注" multiline rows={4} fullWidth required value={form.note} disabled={busy}
+          <Grid item xs={12}><TextField label={text('备注', 'Notes')} multiline rows={4} fullWidth required value={form.note} disabled={busy}
             onChange={event => setForm({ ...form, note: event.target.value })} /></Grid>
           <Grid item xs={12}><Box display="flex" justifyContent="flex-end" gap={2}>
-            <Button variant="outlined" disabled={busy} onClick={() => setIsAdding(false)}>取消</Button>
-            <Button variant="contained" disabled={!formValid || busy} onClick={() => void handleSaveRecord()}>{busy ? '处理中...' : '保存记录'}</Button>
+            <Button variant="outlined" disabled={busy} onClick={() => setIsAdding(false)}>{text('取消', 'Cancel')}</Button>
+            <Button variant="contained" disabled={!formValid || busy} onClick={() => void handleSaveRecord()}>{busy ? text('处理中...', 'Processing...') : text('保存记录', 'Save record')}</Button>
           </Box></Grid>
         </Grid>
       </Paper>}

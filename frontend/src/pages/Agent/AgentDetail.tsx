@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
@@ -33,6 +34,7 @@ import { RootState, AppDispatch } from '../../store';
 import { fetchAgentById, deleteAgent, queryAgent } from '../../store/slices/agentSlice';
 
 const AgentDetail = () => {
+  const { label: uiLabel } = useInterface();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const dispatch = useDispatch<AppDispatch>();
@@ -89,8 +91,7 @@ const AgentDetail = () => {
             onClick={() => navigate('/app/agents')} 
             sx={{ mt: 2 }}
           >
-            返回助手列表
-          </Button>
+            {uiLabel("返回助手列表")}{' '}</Button>
         </Paper>
       </Container>
     );
@@ -100,14 +101,13 @@ const AgentDetail = () => {
     return (
       <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
         <Paper sx={{ p: 4, textAlign: 'center' }}>
-          <Typography>未找到助手信息</Typography>
+          <Typography>{uiLabel("未找到助手信息")}</Typography>
           <Button 
             variant="contained" 
             onClick={() => navigate('/app/agents')} 
             sx={{ mt: 2 }}
           >
-            返回助手列表
-          </Button>
+            {uiLabel("返回助手列表")}{' '}</Button>
         </Paper>
       </Container>
     );
@@ -121,8 +121,7 @@ const AgentDetail = () => {
           onClick={() => navigate('/app/agents')}
           sx={{ mr: 2 }}
         >
-          返回
-        </Button>
+          {uiLabel("返回")}{' '}</Button>
         <Typography variant="h4" component="h1" sx={{ flexGrow: 1 }}>
           {selectedAgent.name}
         </Typography>
@@ -134,44 +133,42 @@ const AgentDetail = () => {
           to={`/app/agents/edit/${selectedAgent._id}`}
           sx={{ mr: 1 }}
         >
-          编辑
-        </Button>
+          {uiLabel("编辑")}{' '}</Button>
         <Button
           variant="outlined"
           color="error"
           startIcon={<DeleteIcon />}
           onClick={handleDelete}
         >
-          删除
-        </Button>
+          {uiLabel("删除")}{' '}</Button>
       </Box>
       
       <Grid container spacing={3}>
         <Grid item xs={12} md={6}>
           <Paper sx={{ p: 3, mb: 3 }}>
-            <Typography variant="h6" gutterBottom>助手信息</Typography>
+            <Typography variant="h6" gutterBottom>{uiLabel("助手信息")}</Typography>
             <Divider sx={{ mb: 2 }} />
             
             <Typography variant="body1" gutterBottom>
-              <strong>类型：</strong> {selectedAgent.type}
+              <strong>{uiLabel("类型：")}</strong> {selectedAgent.type}
             </Typography>
             
             <Typography variant="body1" gutterBottom>
-              <strong>描述：</strong> {selectedAgent.description}
+              <strong>{uiLabel("描述：")}</strong> {selectedAgent.description}
             </Typography>
             
             <Typography variant="body1" gutterBottom>
-              <strong>创建时间：</strong> {formatAppDate(selectedAgent.created_at, 'locale', { invalid: 'Invalid Date' })}
+              <strong>{uiLabel("创建时间：")}</strong> {formatAppDate(selectedAgent.created_at, 'locale', { invalid: 'Invalid Date' })}
             </Typography>
             
             <Typography variant="body1" gutterBottom>
-              <strong>更新时间：</strong> {formatAppDate(selectedAgent.updated_at, 'locale', { invalid: 'Invalid Date' })}
+              <strong>{uiLabel("更新时间：")}</strong> {formatAppDate(selectedAgent.updated_at, 'locale', { invalid: 'Invalid Date' })}
             </Typography>
           </Paper>
           
           {selectedAgent.parameters && Object.keys(selectedAgent.parameters).length > 0 && (
             <Paper sx={{ p: 3 }}>
-              <Typography variant="h6" gutterBottom>参数配置</Typography>
+              <Typography variant="h6" gutterBottom>{uiLabel("参数配置")}</Typography>
               <Divider sx={{ mb: 2 }} />
               
               <List>
@@ -190,7 +187,7 @@ const AgentDetail = () => {
         
         <Grid item xs={12} md={6}>
           <Paper sx={{ p: 3 }}>
-            <Typography variant="h6" gutterBottom>与助手对话</Typography>
+            <Typography variant="h6" gutterBottom>{uiLabel("与助手对话")}</Typography>
             <Divider sx={{ mb: 2 }} />
             
             <Box 
@@ -204,7 +201,7 @@ const AgentDetail = () => {
               <TextField
                 fullWidth
                 variant="outlined"
-                placeholder="输入您的问题..."
+                placeholder={uiLabel("输入您的问题...")}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 disabled={loading}
@@ -217,7 +214,7 @@ const AgentDetail = () => {
                 disabled={loading || !query.trim()}
                 startIcon={<SendIcon />}
               >
-                发送
+                {uiLabel("发送")}
               </Button>
             </Box>
             

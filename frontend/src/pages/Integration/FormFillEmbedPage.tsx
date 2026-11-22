@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -8,6 +9,7 @@ import { formIntegrationService, isTrustedFormPlatformFillStatusEvent, submitFil
 type Phase = 'loading' | 'idle' | 'launching' | 'ready' | 'confirming' | 'confirmed' | 'error';
 
 const FormFillEmbedPage: React.FC = () => {
+  const { label: uiLabel } = useInterface();
   const { taskId } = useParams<{ taskId: string }>();
   const navigate = useNavigate();
   const actorId = useSelector((state: RootState) => state.auth.user?.id);
@@ -105,7 +107,7 @@ const FormFillEmbedPage: React.FC = () => {
   if (phase === 'confirmed') return <Paper sx={{ p: 4, maxWidth: 720, mx: 'auto', mt: 4 }}>
     <Alert severity="success">答卷已核实提交，等待医护审阅。</Alert>
     {task?.confirmation && <Typography sx={{ mt: 2 }}>答卷标识 {task.confirmation.response_id}</Typography>}
-    <Button sx={{ mt: 3 }} onClick={() => navigate(-1)}>返回任务列表</Button>
+    <Button sx={{ mt: 3 }} onClick={() => navigate(-1)}>{uiLabel("返回任务列表")}</Button>
   </Paper>;
 
   const available = task && ['session_created', 'waiting_fill'].includes(task.status);
@@ -117,7 +119,7 @@ const FormFillEmbedPage: React.FC = () => {
       <Stack direction="row" spacing={2}>
         {available && <Button variant="contained" disabled={busy.current} onClick={launch}>打开或继续填写</Button>}
         {task && <Button disabled={busy.current} onClick={confirm}>核实提交状态</Button>}
-        <Button onClick={() => navigate(-1)}>返回任务列表</Button>
+        <Button onClick={() => navigate(-1)}>{uiLabel("返回任务列表")}</Button>
       </Stack>
     </Stack>
     <Box sx={{ mt: 2, display: opened ? 'block' : 'none', height: '72vh', border: '1px solid', borderColor: 'divider' }}>

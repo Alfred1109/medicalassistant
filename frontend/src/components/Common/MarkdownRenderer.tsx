@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -108,10 +109,11 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   content, 
   variant = 'default' 
 }) => {
+  const { label: uiLabel } = useInterface();
   if (!content) {
     return (
       <Typography variant="body2" color="text.secondary">
-        暂无内容
+        {uiLabel("暂无内容")}
       </Typography>
     );
   }

@@ -21,6 +21,7 @@ import { apiService } from '../../services/api';
 import apiClient from '../../services/apiClient';
 import type { FollowUpRecord } from '../../types/followup';
 import { getFollowUpStatusBadge, getFollowUpSummaryRows, getFollowUpTypeLabel } from '../../constants/followup';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 // GET /api/health-records 返回的 HealthRecordResponse 关键字段
 // （见 backend/app/schemas/health_record.py，content 为字符串，tags / attachments 为数组）
@@ -47,7 +48,7 @@ interface HealthTimelineItem {
 }
 
 // 患者端随访只读呈现（T73）：状态与小结均为后端 FollowUpRecordResponse 投影
-const formatFollowUpDate = (value?: string | null) => formatDateTime(value) ?? '时间未知';
+const formatFollowUpDate = (value: string | null | undefined, text: (zh: string, en: string) => string) => formatDateTime(value) ?? text('时间未知', 'Time unknown');
 
 // 时间显示：无效或缺失时间返回 null，避免渲染出 NaN/Invalid Date
 const formatDateTime = (value?: string | null) => {
@@ -56,14 +57,17 @@ const formatDateTime = (value?: string | null) => {
 };
 
 // 面板内通用的加载中提示
-const PanelLoading = () => (
+const PanelLoading = () => {
+  const { text } = useInterface();
+  return (
   <Box display="flex" justifyContent="center" alignItems="center" py={4}>
     <CircularProgress size={24} sx={{ mr: 1 }} />
     <Typography variant="body2" color="text.secondary">
-      加载中...
+      {text('加载中...', 'Loading...')}
     </Typography>
   </Box>
-);
+  );
+};
 
 // 面板内通用的错误提示
 const PanelError = ({ text }: { text: string }) => (
@@ -84,6 +88,7 @@ const PanelEmpty = ({ text }: { text: string }) => (
 );
 
 const HealthRecords: React.FC = () => {
+  const { text } = useInterface();
   const [tabValue, setTabValue] = useState(0);
   const currentUser = useSelector((state: RootState) => state.auth.user);
 
@@ -173,13 +178,13 @@ const HealthRecords: React.FC = () => {
   return (
     <Box>
       <Typography variant="h5" gutterBottom>
-        健康档案
+        {text('健康档案', 'Health records')}
       </Typography>
 
       {!patientId ? (
         // 用户信息未就绪时统一提示，不渲染任何假数据
         <Paper sx={{ mt: 2 }}>
-          <PanelEmpty text="未登录或用户信息加载中，暂时无法获取健康档案" />
+          <PanelEmpty text={text('未登录或用户信息加载中，暂时无法获取健康档案', 'You are signed out or your account is still loading. Health records are not available yet.')} />
         </Paper>
       ) : (
         <Paper sx={{ width: '100%', mt: 2 }}>
@@ -190,30 +195,30 @@ const HealthRecords: React.FC = () => {
             textColor="primary"
             variant="fullWidth"
           >
-            <Tab label="健康档案" />
-            <Tab label="健康时间线" />
-            <Tab label="随访安排" />
+            <Tab label={text('健康档案', 'Health records')} />
+            <Tab label={text('健康时间线', 'Health timeline')} />
+            <Tab label={text('随访安排', 'Follow-up schedule')} />
           </Tabs>
 
           <Box sx={{ p: 3 }}>
             {tabValue === 1 && <Box sx={{ mb: 2 }}>
-              <Button disabled={loading || timelineView === 'current'} onClick={() => { setTimelineView('current'); setTimelinePage(0); }}>当前事实</Button>
-              <Button disabled={loading || timelineView === 'history'} onClick={() => { setTimelineView('history'); setTimelinePage(0); }}>只读历史快照</Button>
+              <Button disabled={loading || timelineView === 'current'} onClick={() => { setTimelineView('current'); setTimelinePage(0); }}>{text('当前事实', 'Current records')}</Button>
+              <Button disabled={loading || timelineView === 'history'} onClick={() => { setTimelineView('history'); setTimelinePage(0); }}>{text('只读历史快照', 'Read-only history snapshots')}</Button>
               <Typography variant="body2" color="text.secondary">{timelineView === 'history'
-                ? '历史快照保留当时记录，可能与当前事实不同；包含已删除来源的原快照。'
-                : '实时读取健康数据、随访与评估；无法核实来源的历史条目单独标识。健康记录按最近更新时间排列，原始时间保留在来源数据中。'}</Typography>
-              <Button disabled={loading || timelinePage === 0} onClick={() => setTimelinePage(page => page - 1)}>上一页</Button>
-              <Typography component="span" variant="body2">第 {timelinePage + 1} 页</Typography>
-              <Button disabled={loading || timeline.length < 50} onClick={() => setTimelinePage(page => page + 1)}>下一页</Button>
+                ? text('历史快照保留当时记录，可能与当前事实不同；包含已删除来源的原快照。', 'History snapshots preserve records as they were and may differ from current records. They include original snapshots from deleted sources.')
+                : text('实时读取健康数据、随访与评估；无法核实来源的历史条目单独标识。健康记录按最近更新时间排列，原始时间保留在来源数据中。', 'Shows current health data, follow-ups, and assessments. Historical items with unverified sources are marked separately. Records are sorted by last update; original timestamps remain in source data.')}</Typography>
+              <Button disabled={loading || timelinePage === 0} onClick={() => setTimelinePage(page => page - 1)}>{text('上一页', 'Previous')}</Button>
+              <Typography component="span" variant="body2">{text(`第 ${timelinePage + 1} 页`, `Page ${timelinePage + 1}`)}</Typography>
+              <Button disabled={loading || timeline.length < 50} onClick={() => setTimelinePage(page => page + 1)}>{text('下一页', 'Next')}</Button>
             </Box>}
             {loading ? (
               <PanelLoading />
             ) : error ? (
-              <PanelError text="健康档案数据加载失败，请稍后重试" />
+              <PanelError text={text('健康档案数据加载失败，请稍后重试', 'Could not load health records. Please try again later.')} />
             ) : tabValue === 2 ? (
               // 随访安排（只读，T73）：状态徽章区分系统自动/手工来源，含随访小结
               followUps.length === 0 ? (
-                <PanelEmpty text="暂无随访安排" />
+                <PanelEmpty text={text('暂无随访安排', 'No follow-ups are scheduled.')} />
               ) : (
                 <List>
                   {followUps.map((item, index) => {
@@ -234,8 +239,8 @@ const HealthRecords: React.FC = () => {
                                   />
                                 </Box>
                                 <Typography variant="body2" color="text.secondary">
-                                  计划：{formatFollowUpDate(item.scheduled_date)}
-                                  {item.actual_date ? ` · 完成：${formatFollowUpDate(item.actual_date)}` : ''}
+                                  {text('计划：', 'Scheduled: ')}{formatFollowUpDate(item.scheduled_date, text)}
+                                  {item.actual_date ? ` · ${text('完成：', 'Completed: ')}${formatFollowUpDate(item.actual_date, text)}` : ''}
                                 </Typography>
                               </Box>
                             }
@@ -248,7 +253,7 @@ const HealthRecords: React.FC = () => {
                                 )}
                                 {summaryRows.length > 0 && (
                                   <Box mt={1}>
-                                    <Typography variant="caption" color="text.secondary">随访小结</Typography>
+                                    <Typography variant="caption" color="text.secondary">{text('随访小结', 'Follow-up summary')}</Typography>
                                     {summaryRows.map(row => (
                                       <Typography key={row.label} variant="body2" component="span" color="text.primary" sx={{ display: 'block', whiteSpace: 'pre-wrap' }}>
                                         {row.label}：{row.value}
@@ -269,7 +274,7 @@ const HealthRecords: React.FC = () => {
             ) : tabValue === 0 ? (
               // 健康档案列表（真实数据）
               records.length === 0 ? (
-                <PanelEmpty text="暂无健康档案记录" />
+                <PanelEmpty text={text('暂无健康档案记录', 'No health record entries yet.')} />
               ) : (
                 <List>
                   {records.map((record, index) => (
@@ -291,7 +296,7 @@ const HealthRecords: React.FC = () => {
                                 )}
                               </Box>
                               <Typography variant="body2" color="text.secondary">
-                                {formatDateTime(record.created_at) ?? '时间未知'}
+                                {formatDateTime(record.created_at) ?? text('时间未知', 'Time unknown')}
                               </Typography>
                             </Box>
                           }
@@ -326,7 +331,7 @@ const HealthRecords: React.FC = () => {
             ) : (
               // 健康时间线（真实数据）
               timeline.length === 0 ? (
-                <PanelEmpty text="暂无健康时间线数据" />
+                <PanelEmpty text={text('暂无健康时间线数据', 'No health timeline data yet.')} />
               ) : (
                 <List>
                   {timeline.map((item, index) => (
@@ -348,18 +353,18 @@ const HealthRecords: React.FC = () => {
                                 )}
                               </Box>
                               <Typography variant="body2" color="text.secondary">
-                                {formatDateTime(item.timestamp) ?? '时间未知'}
+                                {formatDateTime(item.timestamp) ?? text('时间未知', 'Time unknown')}
                               </Typography>
                             </Box>
                           }
                           secondary={
                             <>
                               <Typography variant="body2" component="span" color="text.primary">
-                                {item.data?.source?.view === 'history' ? `${item.data.source.ambiguous ? '来源关联有歧义的历史快照' : item.data.source.orphan ? '孤儿历史快照' : '历史快照'}：` : ''}{timelineMeasurement(item.data?.metadata?.values) ?? item.description}
+                                {item.data?.source?.view === 'history' ? `${item.data.source.ambiguous ? text('来源关联有歧义的历史快照', 'Historical snapshot with ambiguous source links') : item.data.source.orphan ? text('孤儿历史快照', 'Orphaned historical snapshot') : text('历史快照', 'Historical snapshot')}: ` : ''}{timelineMeasurement(item.data?.metadata?.values) ?? item.description}
                               </Typography>
-                              {item.data?.metadata?.source && <Typography variant="caption" component="span" display="block">来源：{item.data.metadata.source}</Typography>}
-                              {Array.isArray(item.data?.metadata?.quality_flags) && item.data.metadata.quality_flags.length > 0 && <Typography variant="body2" component="span" display="block" color="warning.main">读数质量待核实：{item.data.metadata.quality_flags.map(String).join('、')}</Typography>}
-                              {item.data?.metadata?.quality_flags != null && !Array.isArray(item.data.metadata.quality_flags) && <Typography variant="body2" component="span" display="block" color="warning.main">读数质量标志格式异常，请核实原始记录。</Typography>}
+                              {item.data?.metadata?.source && <Typography variant="caption" component="span" display="block">{text('来源：', 'Source: ')}{item.data.metadata.source}</Typography>}
+                              {Array.isArray(item.data?.metadata?.quality_flags) && item.data.metadata.quality_flags.length > 0 && <Typography variant="body2" component="span" display="block" color="warning.main">{text('读数质量待核实：', 'Reading quality needs review: ')}{item.data.metadata.quality_flags.map(String).join('、')}</Typography>}
+                              {item.data?.metadata?.quality_flags != null && !Array.isArray(item.data.metadata.quality_flags) && <Typography variant="body2" component="span" display="block" color="warning.main">{text('读数质量标志格式异常，请核实原始记录。', 'Reading quality flags have an invalid format. Check the original record.')}</Typography>}
                             </>
                           }
                         />

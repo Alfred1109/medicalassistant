@@ -2,7 +2,7 @@ import { formatAppDate } from './dateTime';
 import type { ClinicalPlan, ContraindicationFinding, ContraindicationReport, DraftContent, DraftItem } from '../services/rehabClinicalWorkbench';
 import { patientDomainErrorCopy } from '../services/patientErrors';
 
-export const interventionLabels = { diet: '饮食', exercise: '运动', medication: '用药', psychology: '心理' } as const;
+export const interventionLabels = { diet: '饮食', exercise: '运动', medication: '用药', psychology: '心理', questionnaire: '问卷' } as const;
 export type FormContent = { name: string; description: string; goal: string; start_date: string;
   end_date: string; frequency: string; patient_instructions: string };
 export const emptyContent = (): FormContent => ({ name: '', description: '', goal: '', start_date: '',
@@ -30,7 +30,19 @@ export function contentPayload(value: FormContent): DraftContent {
 }
 export function validateItems(items: DraftItem[]): DraftItem[] {
   if (items.some(item => !item.name.trim())) throw new Error('请为每条干预填写名称。');
+  if (items.some(item => item.intervention_type === 'questionnaire'
+    && !/^[a-f\d]{24}$/i.test(item.questionnaire_task_id || ''))) {
+    throw new Error('请选择有效的患者自填问卷任务。');
+  }
   return items.map(item => {
+    if (item.intervention_type === 'questionnaire') return {
+      item_id: item.item_id,
+      intervention_type: item.intervention_type,
+      name: item.name.trim(),
+      description: item.description?.trim() || null,
+      questionnaire_task_id: item.questionnaire_task_id,
+      questionnaire_phase: item.questionnaire_phase || null,
+    };
     const requirements = item.execution_requirements?.map(line => line.trim()).filter(Boolean);
     const requirementLines = requirements && requirements.length ? requirements : null;
     const course = item.course && (item.course.duration_days || item.course.sessions_total || item.course.note?.trim())

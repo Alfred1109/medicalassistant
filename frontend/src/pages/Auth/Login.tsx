@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   Box,
   Button,
@@ -30,6 +30,8 @@ import InfoIcon from '@mui/icons-material/Info';
 import httpClient from '../../services/httpClient';
 import { AppDispatch, RootState } from '../../store';
 import { login, clearAuthError, checkAuthStatus, signOut, User } from '../../store/slices/authSlice';
+import { useInterface } from '../../interface/InterfaceProvider';
+import { getRoleHomePath } from '../../config/appRoutes';
 
 // 演示登录入口仅限本地开发，需同时满足两个条件：
 // 1. dev 构建（import.meta.env.DEV 在生产构建中被 Vite 静态替换为 false，
@@ -85,15 +87,15 @@ const debounce = (func: Function, wait: number) => {
 
 const Login: React.FC = () => {
   const navigate = useNavigate();
+  const { text } = useInterface();
   const dispatch = useDispatch<AppDispatch>();
-  const { loading, loginLoading, error, user, token, mode, loginUrl, identityState } = useSelector((state: RootState) => state.auth);
+  const { loginLoading, error, user, token, mode, loginUrl, registrationUrl, identityState } = useSelector((state: RootState) => state.auth);
 
   // 添加上一次用户状态的引用，用于比较
   const prevUserRef = useRef<User | null>(null);
   const prevTokenRef = useRef<string | null>(null);
 
-  // 使用loginLoading状态，如果不存在则回退到通用loading状态
-  const isLoading = loginLoading !== undefined ? loginLoading : loading;
+  const isLoading = loginLoading;
 
   const [formData, setFormData] = useState({
     email: DEMO_LOGIN_ENABLED ? ADMIN_CREDENTIALS.email : '',
@@ -177,22 +179,7 @@ const Login: React.FC = () => {
 
   // 根据用户角色进行跳转，使用useCallback避免无限重渲染
   const redirectBasedOnRole = useCallback((role: string) => {
-    let targetPath = '/app/dashboard'; // 默认路径
-
-    switch (role) {
-      case 'admin':
-        targetPath = '/app/admin/doctors';
-        break;
-      case 'doctor':
-        targetPath = '/app/doctor';
-        break;
-      case 'health_manager':
-        targetPath = '/app/health-manager';
-        break;
-      case 'patient':
-        targetPath = '/app/patient/main-dashboard';
-        break;
-    }
+    const targetPath = getRoleHomePath(role);
 
     // 避免重复导航到相同路径
     if (window.location.pathname !== targetPath) {
@@ -274,36 +261,41 @@ const Login: React.FC = () => {
   if (mode === 'oidc') {
     const callbackFailed = new URLSearchParams(window.location.search).has('error');
     return <Box sx={{ textAlign: 'center' }}>
-      <Typography component="h1" variant="h5" gutterBottom>统一登录</Typography>
-      <Typography color="text.secondary" sx={{ mb: 3 }}>使用问卷系统账号登录康复系统</Typography>
-      {(error || callbackFailed) && <Alert severity="error" sx={{ mb: 2 }}>{error || '登录验证未完成，请重新尝试'}</Alert>}
-      {identityState === 'pending_binding' && <Alert severity="info" sx={{ mb: 2 }}>身份已验证，账号尚待关联或重新审核。完成关联前无法访问业务资料。</Alert>}
+      <Typography component="h1" variant="h5" gutterBottom>{text('统一登录', 'Single sign-on')}</Typography>
+      <Typography color="text.secondary" sx={{ mb: 3 }}>{text('使用 OneID 统一账号登录康复系统', 'Sign in to Rehabman with your OneID account')}</Typography>
+      {(error || callbackFailed) && <Alert severity="error" sx={{ mb: 2 }}>{error || text('登录验证未完成，请重新尝试', 'Sign-in verification did not complete. Please try again.')}</Alert>}
+      {identityState === 'pending_binding' && <Alert severity="info" sx={{ mb: 2 }}>{text('身份已验证，账号尚待关联或重新审核。完成关联前无法访问业务资料。', 'Your identity is verified, but your account is awaiting linkage or review. Business records are unavailable until it is linked.')}</Alert>}
       {identityState === 'pending_binding' && <Box component="form" sx={{ mb: 2, textAlign: 'left' }} onSubmit={async event => {
         event.preventDefault();
         setApplicationError('');
         try {
           const { data } = await httpClient.post('/auth/access-applications', { requested_role: requestedRole, note: applicationNote });
-          setApplicationStatus(data.status === 'pending' ? '申请已提交，等待管理员关联到已有人员。' : '申请已处理。');
+          setApplicationStatus(data.status === 'pending' ? text('申请已提交，等待管理员关联到已有人员。', 'Request submitted. An administrator will link it to an existing person.') : text('申请已处理。', 'Request processed.'));
         } catch {
-          setApplicationError('申请没有提交成功。请确认当前登录仍待关联。');
+          setApplicationError(text('申请没有提交成功。请确认当前登录仍待关联。', 'The request could not be submitted. Confirm this account is still awaiting linkage.'));
         }
       }}>
-        <TextField select fullWidth size="small" label="申请角色" value={requestedRole} sx={{ mb: 1 }}
+        <TextField select fullWidth size="small" label={text('申请角色', 'Requested role')} value={requestedRole} sx={{ mb: 1 }}
           onChange={event => setRequestedRole(event.target.value)}>
-          <MenuItem value="patient">患者</MenuItem>
-          <MenuItem value="doctor">医生</MenuItem>
-          <MenuItem value="health_manager">健管师</MenuItem>
+          <MenuItem value="patient">{text('患者', 'Patient')}</MenuItem>
+          <MenuItem value="doctor">{text('医生', 'Doctor')}</MenuItem>
+          <MenuItem value="health_manager">{text('健管师', 'Health manager')}</MenuItem>
         </TextField>
-        <TextField fullWidth size="small" label="补充说明" value={applicationNote} sx={{ mb: 1 }}
+        <TextField fullWidth size="small" label={text('补充说明', 'Additional details')} value={applicationNote} sx={{ mb: 1 }}
           onChange={event => setApplicationNote(event.target.value)} />
         {applicationStatus && <Alert severity="success" sx={{ mb: 1 }}>{applicationStatus}</Alert>}
         {applicationError && <Alert severity="error" sx={{ mb: 1 }}>{applicationError}</Alert>}
-        <Button type="submit" variant="outlined" fullWidth>提交接入申请</Button>
+        <Button type="submit" variant="outlined" fullWidth>{text('提交接入申请', 'Submit access request')}</Button>
       </Box>}
-      <Button variant="contained" fullWidth disabled={!loginUrl} onClick={() => { if (loginUrl) window.location.assign(loginUrl); }}>前往统一登录</Button>
+      <Button variant="contained" fullWidth disabled={!loginUrl} onClick={() => { if (loginUrl) window.location.assign(loginUrl); }}>{text('前往统一登录', 'Continue to sign in')}</Button>
+      {registrationUrl && identityState !== 'pending_binding' && (
+        <Button href={registrationUrl} target="_blank" rel="noopener noreferrer" fullWidth sx={{ mt: 1 }}>
+          {text('注册统一账号', 'Register a OneID account')}
+        </Button>
+      )}
       {identityState === 'pending_binding' && <Box sx={{ mt: 2 }}>
-        <Button onClick={() => dispatch(checkAuthStatus())}>重新检查关联状态</Button>
-        <Button onClick={() => dispatch(signOut())}>退出当前身份</Button>
+        <Button onClick={() => dispatch(checkAuthStatus())}>{text('重新检查关联状态', 'Check linkage status')}</Button>
+        <Button onClick={() => dispatch(signOut())}>{text('退出当前身份', 'Sign out')}</Button>
       </Box>}
     </Box>;
   }
@@ -312,10 +304,10 @@ const Login: React.FC = () => {
     <Box component="form" onSubmit={handleSubmit} noValidate>
       <Box sx={{ mb: 3, textAlign: 'center' }}>
         <Typography component="h1" variant="h5" fontWeight="medium" gutterBottom>
-          登录
+          {text('登录', 'Sign in')}
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          欢迎回来！请输入您的登录信息
+          {text('欢迎回来！请输入您的登录信息', 'Welcome back. Enter your sign-in details.')}
         </Typography>
       </Box>
 
@@ -329,7 +321,7 @@ const Login: React.FC = () => {
       {/* 快速演示登录按钮组 */}
       <Box sx={{ mb: 3 }}>
         <Typography variant="subtitle2" gutterBottom>
-          快速演示登录（后端认证）:
+          {text('快速演示登录（后端认证）:', 'Quick demo sign-in (backend authenticated):')}
         </Typography>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
           <Button
@@ -339,7 +331,7 @@ const Login: React.FC = () => {
             onClick={() => handleQuickLogin('admin')}
             disabled={isLoading}
           >
-            管理员登录
+            {text('管理员登录', 'Admin sign-in')}
           </Button>
           <Button
             variant="contained"
@@ -348,7 +340,7 @@ const Login: React.FC = () => {
             onClick={() => handleQuickLogin('doctor')}
             disabled={isLoading}
           >
-            医生登录
+            {text('医生登录', 'Doctor sign-in')}
           </Button>
           <Button
             variant="contained"
@@ -357,7 +349,7 @@ const Login: React.FC = () => {
             onClick={() => handleQuickLogin('health_manager')}
             disabled={isLoading}
           >
-            健康管理师登录
+            {text('健康管理师登录', 'Health manager sign-in')}
           </Button>
           <Button
             variant="contained"
@@ -366,7 +358,7 @@ const Login: React.FC = () => {
             onClick={() => handleQuickLogin('patient')}
             disabled={isLoading}
           >
-            患者登录
+            {text('患者登录', 'Patient sign-in')}
           </Button>
         </Box>
       </Box>
@@ -385,13 +377,13 @@ const Login: React.FC = () => {
           <Box display="flex" alignItems="center">
             <InfoIcon color="primary" sx={{ mr: 1 }} />
             <Typography variant="body2" fontWeight="medium" color="primary.main">
-              演示账号
+              {text('演示账号', 'Demo accounts')}
             </Typography>
           </Box>
 
           <Box sx={{ mt: 1 }}>
             <Typography variant="subtitle2" color="text.primary">
-              管理员账号:
+              {text('管理员账号:', 'Admin account:')}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>
               邮箱: {ADMIN_CREDENTIALS.email} <br />
@@ -412,7 +404,7 @@ const Login: React.FC = () => {
 
           <Box>
             <Typography variant="subtitle2" color="text.primary">
-              医生账号:
+              {text('医生账号:', 'Doctor account:')}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>
               邮箱: {DOCTOR_CREDENTIALS.email} <br />
@@ -433,7 +425,7 @@ const Login: React.FC = () => {
 
           <Box>
             <Typography variant="subtitle2" color="text.primary">
-              健康管理师账号:
+              {text('健康管理师账号:', 'Health manager account:')}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>
               邮箱: {HEALTH_MANAGER_CREDENTIALS.email} <br />
@@ -454,7 +446,7 @@ const Login: React.FC = () => {
 
           <Box>
             <Typography variant="subtitle2" color="text.primary">
-              患者账号:
+              {text('患者账号:', 'Patient account:')}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>
               邮箱: {PATIENT_CREDENTIALS.email} <br />
@@ -480,7 +472,7 @@ const Login: React.FC = () => {
             required
             fullWidth
             id="email"
-            label="邮箱地址"
+            label={text('邮箱地址', 'Email address')}
             name="email"
             autoComplete="email"
             autoFocus
@@ -499,7 +491,7 @@ const Login: React.FC = () => {
         </Grid>
         <Grid item xs={12}>
           <FormControl variant="outlined" fullWidth required error={!!formErrors.password}>
-            <InputLabel htmlFor="password">密码</InputLabel>
+            <InputLabel htmlFor="password">{text('密码', 'Password')}</InputLabel>
             <OutlinedInput
               id="password"
               name="password"
@@ -515,7 +507,7 @@ const Login: React.FC = () => {
               endAdornment={
                 <InputAdornment position="end">
                   <IconButton
-                    aria-label="toggle password visibility"
+                    aria-label={text('切换密码可见性', 'Toggle password visibility')}
                     onClick={handleClickShowPassword}
                     edge="end"
                   >
@@ -523,7 +515,7 @@ const Login: React.FC = () => {
                   </IconButton>
                 </InputAdornment>
               }
-              label="密码"
+              label={text('密码', 'Password')}
             />
             {formErrors.password && (
               <Typography variant="caption" color="error" sx={{ mt: 0.5, ml: 2 }}>
@@ -557,28 +549,14 @@ const Login: React.FC = () => {
           {isLoading ? (
             <Box sx={{ display: 'flex', alignItems: 'center' }}>
               <CircularProgress size={24} sx={{ mr: 1, color: 'grey.400' }} />
-              <span>登录中...</span>
+              <span>{text('登录中...', 'Signing in...')}</span>
             </Box>
           ) : (
-            '登录'
+            text('登录', 'Sign in')
           )}
         </Button>
       </Box>
 
-      <Divider sx={{ my: 2 }}>
-        <Typography variant="body2" color="text.secondary">
-          或者
-        </Typography>
-      </Divider>
-
-      <Box sx={{ textAlign: 'center' }}>
-        <Typography variant="body2">
-          还没有账号？{' '}
-          <Link to="/auth/register" style={{ color: '#1976d2', fontWeight: 500 }}>
-            注册
-          </Link>
-        </Typography>
-      </Box>
     </Box>
   );
 };

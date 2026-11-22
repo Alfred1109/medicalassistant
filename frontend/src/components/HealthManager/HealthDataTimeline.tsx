@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useState, useEffect } from 'react';
 import {
@@ -174,6 +175,7 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
   onShare,
   onDataFilterChange
 }) => {
+  const { label: uiLabel } = useInterface();
   // 状态
   const [timelineData, setTimelineData] = useState<HealthDataTimelineItem[]>([]);
   const [timeRange, setTimeRange] = useState<string>('last30');
@@ -502,7 +504,7 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
               )}
               {item.metadata.notes && (
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                  备注: {item.metadata.notes}
+                  {uiLabel("备注:")}{' '}{item.metadata.notes}
                 </Typography>
               )}
             </Box>
@@ -518,7 +520,7 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
       return (
         <Box display="flex" justifyContent="center" alignItems="center" height={200}>
           <Typography color="text.secondary">
-            暂无符合条件的健康数据记录
+            {uiLabel("暂无符合条件的健康数据记录")}
           </Typography>
         </Box>
       );
@@ -550,7 +552,7 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
         <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
           <Typography variant="h6">{title}</Typography>
           <Box>
-            <IconButton onClick={handleMenuClick} aria-label="更多选项">
+            <IconButton onClick={handleMenuClick} aria-label={uiLabel("更多选项")}>
               <MoreVertIcon />
             </IconButton>
             <Menu
@@ -562,31 +564,31 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
                 <ListItemIcon>
                   <FileDownloadIcon fontSize="small" />
                 </ListItemIcon>
-                <ListItemText>导出CSV</ListItemText>
+                <ListItemText>{uiLabel("导出CSV")}</ListItemText>
               </MenuItem>
               <MenuItem onClick={() => handleExport('excel')}>
                 <ListItemIcon>
                   <FileDownloadIcon fontSize="small" />
                 </ListItemIcon>
-                <ListItemText>导出Excel</ListItemText>
+                <ListItemText>{uiLabel("导出Excel")}</ListItemText>
               </MenuItem>
               <MenuItem onClick={() => handleExport('pdf')}>
                 <ListItemIcon>
                   <FileDownloadIcon fontSize="small" />
                 </ListItemIcon>
-                <ListItemText>导出PDF</ListItemText>
+                <ListItemText>{uiLabel("导出PDF")}</ListItemText>
               </MenuItem>
               <MenuItem onClick={handleShare}>
                 <ListItemIcon>
                   <ShareIcon fontSize="small" />
                 </ListItemIcon>
-                <ListItemText>分享</ListItemText>
+                <ListItemText>{uiLabel("分享")}</ListItemText>
               </MenuItem>
               <MenuItem onClick={handlePrint}>
                 <ListItemIcon>
                   <LocalPrintshopIcon fontSize="small" />
                 </ListItemIcon>
-                <ListItemText>打印</ListItemText>
+                <ListItemText>{uiLabel("打印")}</ListItemText>
               </MenuItem>
             </Menu>
           </Box>
@@ -599,10 +601,10 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
           <Grid container spacing={2}>
             <Grid item xs={12} sm={4}>
               <FormControl fullWidth size="small">
-                <InputLabel>时间范围</InputLabel>
+                <InputLabel>{uiLabel("时间范围")}</InputLabel>
                 <Select
                   value={timeRange}
-                  label="时间范围"
+                  label={uiLabel("时间范围")}
                   onChange={handleTimeRangeChange as any}
                 >
                   {timeRangeOptions.map(option => (
@@ -615,10 +617,10 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
             </Grid>
             <Grid item xs={12} sm={4}>
               <FormControl fullWidth size="small">
-                <InputLabel>分组方式</InputLabel>
+                <InputLabel>{uiLabel("分组方式")}</InputLabel>
                 <Select
                   value={groupBy}
-                  label="分组方式"
+                  label={uiLabel("分组方式")}
                   onChange={handleGroupByChange as any}
                   startAdornment={
                     <GroupWorkIcon color="action" sx={{ mr: 1 }} />
@@ -636,7 +638,7 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
               <TextField
                 fullWidth
                 size="small"
-                label="搜索"
+                label={uiLabel("搜索")}
                 variant="outlined"
                 value={searchTerm}
                 onChange={handleSearchChange}
@@ -647,7 +649,7 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
         
         {/* 数据类型选择器 */}
         <Box mb={3}>
-          <Typography variant="subtitle2" gutterBottom>数据类型:</Typography>
+          <Typography variant="subtitle2" gutterBottom>{uiLabel("数据类型:")}</Typography>
           <Stack direction="row" spacing={1} flexWrap="wrap">
             {availableTypes.map(type => (
               <Chip

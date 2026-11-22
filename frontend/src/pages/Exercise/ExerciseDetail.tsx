@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useParams, useNavigate, Link } from 'react-router-dom';
@@ -58,6 +59,7 @@ const difficultyMap: Record<string, string> = {
 };
 
 const ExerciseDetail: React.FC = () => {
+  const { label: uiLabel } = useInterface();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const dispatch = useDispatch<AppDispatch>();
@@ -136,8 +138,7 @@ const ExerciseDetail: React.FC = () => {
           startIcon={<ArrowBackIcon />}
           onClick={() => navigate('/app/exercises')}
         >
-          返回练习列表
-        </Button>
+          {uiLabel("返回练习列表")}{' '}</Button>
       </Container>
     );
   }
@@ -146,14 +147,13 @@ const ExerciseDetail: React.FC = () => {
     return (
       <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
         <Alert severity="info" sx={{ mb: 3 }}>
-          未找到练习信息
+          {uiLabel("未找到练习信息")}
         </Alert>
         <Button 
           startIcon={<ArrowBackIcon />}
           onClick={() => navigate('/app/exercises')}
         >
-          返回练习列表
-        </Button>
+          {uiLabel("返回练习列表")}{' '}</Button>
       </Container>
     );
   }
@@ -166,8 +166,7 @@ const ExerciseDetail: React.FC = () => {
           onClick={() => navigate('/app/exercises')}
           sx={{ mb: 2 }}
         >
-          返回练习列表
-        </Button>
+          {uiLabel("返回练习列表")}{' '}</Button>
         
         <Box display="flex" justifyContent="space-between" alignItems="center">
           <Typography variant="h4" component="h1" gutterBottom>
@@ -184,16 +183,14 @@ const ExerciseDetail: React.FC = () => {
                 to={`/app/exercises/edit/${id}`}
                 sx={{ mr: 1 }}
               >
-                编辑
-              </Button>
+                {uiLabel("编辑")}{' '}</Button>
               <Button
                 variant="outlined"
                 color="error"
                 startIcon={<DeleteIcon />}
                 onClick={handleOpenDeleteDialog}
               >
-                删除
-              </Button>
+                {uiLabel("删除")}{' '}</Button>
             </Box>
           )}
         </Box>
@@ -231,7 +228,7 @@ const ExerciseDetail: React.FC = () => {
                   startIcon={<PlayArrowIcon />}
                   onClick={handleOpenVideoDialog}
                 >
-                  观看演示视频
+                  {uiLabel("观看演示视频")}
                 </Button>
               </Box>
             )}
@@ -239,14 +236,13 @@ const ExerciseDetail: React.FC = () => {
           
           <Paper sx={{ p: 3, mt: 3 }}>
             <Typography variant="h6" gutterBottom>
-              基本信息
-            </Typography>
+              {uiLabel("基本信息")}{' '}</Typography>
             <Divider sx={{ mb: 2 }} />
             
             <Grid container spacing={2}>
               <Grid item xs={6}>
                 <Typography variant="subtitle2" color="text.secondary">
-                  身体部位
+                  {uiLabel("身体部位")}
                 </Typography>
                 <Chip 
                   label={bodyPartMap[selectedExercise.body_part ?? ''] || selectedExercise.body_part}
@@ -258,7 +254,7 @@ const ExerciseDetail: React.FC = () => {
               </Grid>
               <Grid item xs={6}>
                 <Typography variant="subtitle2" color="text.secondary">
-                  难度级别
+                  {uiLabel("难度级别")}
                 </Typography>
                 <Chip 
                   label={difficultyMap[(selectedExercise.difficulty ?? '').toLowerCase()] || selectedExercise.difficulty}
@@ -269,15 +265,14 @@ const ExerciseDetail: React.FC = () => {
               </Grid>
               <Grid item xs={6}>
                 <Typography variant="subtitle2" color="text.secondary">
-                  持续时间
+                  {uiLabel("持续时间")}
                 </Typography>
                 <Typography variant="body1">
-                  {selectedExercise.duration_minutes} 分钟
-                </Typography>
+                  {selectedExercise.duration_minutes} {uiLabel("分钟")}{' '}</Typography>
               </Grid>
               <Grid item xs={6}>
                 <Typography variant="subtitle2" color="text.secondary">
-                  组数 x 重复次数
+                  {uiLabel("组数 x 重复次数")}
                 </Typography>
                 <Typography variant="body1">
                   {selectedExercise.sets} 组 x {selectedExercise.repetitions} 次
@@ -290,7 +285,7 @@ const ExerciseDetail: React.FC = () => {
         <Grid item xs={12} md={7}>
           <Paper sx={{ p: 3, mb: 3 }}>
             <Typography variant="h6" gutterBottom>
-              详细描述
+              {uiLabel("详细描述")}
             </Typography>
             <Divider sx={{ mb: 2 }} />
             <Typography variant="body1" paragraph>
@@ -300,8 +295,7 @@ const ExerciseDetail: React.FC = () => {
           
           <Paper sx={{ p: 3, mb: 3 }}>
             <Typography variant="h6" gutterBottom>
-              执行步骤
-            </Typography>
+              {uiLabel("执行步骤")}{' '}</Typography>
             <Divider sx={{ mb: 2 }} />
             {(selectedExercise.instructions ?? []).length > 0 ? (
               <List>
@@ -318,7 +312,7 @@ const ExerciseDetail: React.FC = () => {
               </List>
             ) : (
               <Typography variant="body2" color="text.secondary">
-                暂无详细执行步骤
+                {uiLabel("暂无详细执行步骤")}
               </Typography>
             )}
           </Paper>
@@ -328,8 +322,7 @@ const ExerciseDetail: React.FC = () => {
               <Paper sx={{ p: 3 }}>
                 <Typography variant="h6" gutterBottom color="success.main" sx={{ display: 'flex', alignItems: 'center' }}>
                   <CheckCircleIcon sx={{ mr: 1 }} />
-                  康复获益
-                </Typography>
+                  {uiLabel("康复获益")}{' '}</Typography>
                 <Divider sx={{ mb: 2 }} />
                 {(selectedExercise.benefits ?? []).length > 0 ? (
                   <List dense>
@@ -344,7 +337,7 @@ const ExerciseDetail: React.FC = () => {
                   </List>
                 ) : (
                   <Typography variant="body2" color="text.secondary">
-                    暂无康复获益信息
+                    {uiLabel("暂无康复获益信息")}
                   </Typography>
                 )}
               </Paper>
@@ -353,8 +346,7 @@ const ExerciseDetail: React.FC = () => {
               <Paper sx={{ p: 3 }}>
                 <Typography variant="h6" gutterBottom color="error.main" sx={{ display: 'flex', alignItems: 'center' }}>
                   <WarningIcon sx={{ mr: 1 }} />
-                  禁忌症
-                </Typography>
+                  {uiLabel("禁忌症")}{' '}</Typography>
                 <Divider sx={{ mb: 2 }} />
                 {(selectedExercise.contraindications ?? []).length > 0 ? (
                   <List dense>
@@ -369,7 +361,7 @@ const ExerciseDetail: React.FC = () => {
                   </List>
                 ) : (
                   <Typography variant="body2" color="text.secondary">
-                    暂无禁忌症信息
+                    {uiLabel("暂无禁忌症信息")}
                   </Typography>
                 )}
               </Paper>
@@ -387,7 +379,7 @@ const ExerciseDetail: React.FC = () => {
       >
         <DialogTitle>
           <Box display="flex" justifyContent="space-between" alignItems="center">
-            <Typography variant="h6">{selectedExercise.name} - 演示视频</Typography>
+            <Typography variant="h6">{selectedExercise.name} {uiLabel("- 演示视频")}</Typography>
             <IconButton onClick={handleCloseVideoDialog} size="small">
               <CloseIcon />
             </IconButton>
@@ -419,21 +411,20 @@ const ExerciseDetail: React.FC = () => {
         open={deleteDialogOpen}
         onClose={handleCloseDeleteDialog}
       >
-        <DialogTitle>确认删除</DialogTitle>
+        <DialogTitle>{uiLabel("确认删除")}</DialogTitle>
         <DialogContent>
           <Typography variant="body1">
-            您确定要删除练习"{selectedExercise.name}"吗？该操作无法撤销。
+            {uiLabel("您确定要删除练习\"")}{selectedExercise.name}{uiLabel("\"吗？该操作无法撤销。")}
           </Typography>
         </DialogContent>
         <Box p={2} display="flex" justifyContent="flex-end" gap={1}>
-          <Button onClick={handleCloseDeleteDialog}>取消</Button>
+          <Button onClick={handleCloseDeleteDialog}>{uiLabel("取消")}</Button>
           <Button 
             variant="contained" 
             color="error" 
             onClick={handleDeleteExercise}
           >
-            删除
-          </Button>
+            {uiLabel("删除")}{' '}</Button>
         </Box>
       </Dialog>
     </Container>

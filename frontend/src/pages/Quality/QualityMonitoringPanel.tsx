@@ -6,6 +6,7 @@ import { qualityApi } from '../../services/quality';
 import type { QualityFact, QualityFactPage, QualityFilters, QualityOverview, QualitySource } from '../../types/quality';
 import { getFollowUpStatusInfo } from '../../constants/followup';
 import { publicationLabels, qualityError, qualitySourcePath, qualityTime, specialStatusLabels, validQualityFactPage, validQualityOverview } from '../../utils/quality';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 const knownPlanStatus: Record<string, string> = { draft: '草稿', active: '进行中', completed: '已完成', cancelled: '已取消', canceled: '已取消', archived: '已归档' };
 const statusText = (source: QualitySource, status: string) => specialStatusLabels[status] ||
@@ -15,6 +16,7 @@ export default function QualityMonitoringPanel({ filters, source, patientNames, 
   filters: QualityFilters; source: QualitySource; patientNames: Map<string, string>;
   canCreate: boolean; onCreate: (fact: QualityFact) => void;
 }) {
+  const { text } = useInterface();
   const navigate = useNavigate();
   const [overview, setOverview] = useState<QualityOverview | null>(null);
   const [result, setResult] = useState<QualityFactPage | null>(null);
@@ -72,52 +74,52 @@ export default function QualityMonitoringPanel({ filters, source, patientNames, 
   const summary = source === 'followup' ? visibleOverview?.followups : visibleOverview?.plans;
   return <Stack spacing={2}>
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between">
-      <Typography variant="h6">{source === 'followup' ? '随访过程事实' : '康复方案过程事实'}</Typography>
-      <Stack direction="row" spacing={1}><Button disabled={loading} onClick={() => setReload(value => value + 1)}>刷新过程数据</Button>
-        <Button disabled={exporting} onClick={exportReport}>导出过程统计报告</Button></Stack>
+      <Typography variant="h6">{source === 'followup' ? text('随访过程事实', 'Follow-up process facts') : text('康复方案过程事实', 'Rehabilitation plan process facts')}</Typography>
+      <Stack direction="row" spacing={1}><Button disabled={loading} onClick={() => setReload(value => value + 1)}>{text('刷新过程数据', 'Refresh process data')}</Button>
+        <Button disabled={exporting} onClick={exportReport}>{text('导出过程统计报告', 'Export process report')}</Button></Stack>
     </Stack>
     {exportError && <Alert severity="error">{exportError}</Alert>}
-    <Typography variant="body2" color="text.secondary">随访按计划时间统计；方案按创建时间统计，发布情况表示这些方案当前的状态。页面不据此判定临床达标、疗效、逾期或失访。</Typography>
-    {loading && <CircularProgress size={24} aria-label="正在加载过程监测" />}
-    {error && <Alert severity="error" action={<Button onClick={() => setReload(value => value + 1)}>重试</Button>}>{error}</Alert>}
+    <Typography variant="body2" color="text.secondary">{text('随访按计划时间统计；方案按创建时间统计，发布情况表示这些方案当前的状态。页面不据此判定临床达标、疗效、逾期或失访。', 'Follow-ups are grouped by scheduled time; plans by creation time. Publication reflects their current state. This page does not determine clinical outcomes, overdue status, or loss to follow-up.')}</Typography>
+    {loading && <CircularProgress size={24} aria-label={text('正在加载过程监测', 'Loading process monitoring')} />}
+    {error && <Alert severity="error" action={<Button onClick={() => setReload(value => value + 1)}>{text('重试', 'Retry')}</Button>}>{error}</Alert>}
     {summary && visibleOverview && <>
-      <Typography variant="body2" color="text.secondary">统计生成时间：{qualityTime(visibleOverview.generated_at)}（本地时区：{Intl.DateTimeFormat().resolvedOptions().timeZone}）</Typography>
-      <Typography variant="body2" color="text.secondary">{visibleOverview.scope_kind === 'all_source_records' ? '管理员范围包含全部来源记录，也包含无法核实患者引用的记录。' : visibleOverview.scope_kind === 'selected_patient' ? '统计范围为指定患者。' : '统计范围为当前启用且分配给您的患者。'}两类来源分别实时读取，结果可能有时间差，并非同一时刻的数据库快照。</Typography>
+      <Typography variant="body2" color="text.secondary">{text('统计生成时间：', 'Generated: ')}{qualityTime(visibleOverview.generated_at)}{text('（本地时区：', ' (local time zone: ')}{Intl.DateTimeFormat().resolvedOptions().timeZone}）</Typography>
+      <Typography variant="body2" color="text.secondary">{visibleOverview.scope_kind === 'all_source_records' ? text('管理员范围包含全部来源记录，也包含无法核实患者引用的记录。', 'The administrator scope includes all source records, including records with unresolved patient references.') : visibleOverview.scope_kind === 'selected_patient' ? text('统计范围为指定患者。', 'Scope: selected patient.') : text('统计范围为当前启用且分配给您的患者。', 'Scope: active patients assigned to you.')}{text('两类来源分别实时读取，结果可能有时间差，并非同一时刻的数据库快照。', ' The two sources are read separately, so results may differ in time and are not a single database snapshot.')}</Typography>
       <Grid container spacing={1.5}>{[
-        ['筛选范围内记录', summary.selected_total], ['当前完整读取范围记录', summary.scope_total],
-        ['缺失时间', summary.missing_date_count], ['时间格式异常', summary.invalid_date_count], ['患者引用待核实', summary.unresolved_patient_count],
+        [text('筛选范围内记录', 'Filtered records'), summary.selected_total], [text('当前完整读取范围记录', 'All records in current scope'), summary.scope_total],
+        [text('缺失时间', 'Missing dates'), summary.missing_date_count], [text('时间格式异常', 'Invalid dates'), summary.invalid_date_count], [text('患者引用待核实', 'Unresolved patient references'), summary.unresolved_patient_count],
       ].map(([label, count]) => <Grid item xs={6} md={3} key={String(label)}><Paper variant="outlined" sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">{label}</Typography><Typography variant="h5">{count}</Typography></Paper></Grid>)}</Grid>
-      <Alert severity="info">缺失时间、时间格式异常及患者引用待核实数量覆盖当前完整读取范围，不受日期筛选限制；无有效日期的记录不能被放进具体日期窗口。</Alert>
+      <Alert severity="info">{text('缺失时间、时间格式异常及患者引用待核实数量覆盖当前完整读取范围，不受日期筛选限制；无有效日期的记录不能被放进具体日期窗口。', 'Missing or invalid timestamps and unresolved patient references are counted across the full available scope, regardless of date filters. Records without valid dates cannot be assigned to a date window.')}</Alert>
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">{summary.by_status.map(item => <Chip key={item.status} label={`${statusText(source, item.status)}：${item.count}`} />)}</Stack>
-      {source === 'followup' && <Typography>待医护审阅：{visibleOverview.followups.in_review_count}</Typography>}
+      {source === 'followup' && <Typography>{text('待医护审阅：', 'Awaiting care-team review: ')}{visibleOverview.followups.in_review_count}</Typography>}
       {source === 'followup' && visibleOverview.followups.completion && <Alert severity="info">
-        随访完成率：{visibleOverview.followups.completion.value === null ? '无法计算' : `${(visibleOverview.followups.completion.value * 100).toFixed(1)}%`}
-        （已完成 {visibleOverview.followups.completion.completed} / 非作废 {visibleOverview.followups.completion.total}；
-        排除作废 {visibleOverview.followups.completion.excluded}）。{visibleOverview.followups.completion.note}
-        当前筛选范围的过程统计与 ICF 按计划时间升序前 500 条取样范围可能不同。
+        {text('随访完成率：', 'Follow-up completion: ')}{visibleOverview.followups.completion.value === null ? text('无法计算', 'Unavailable') : `${(visibleOverview.followups.completion.value * 100).toFixed(1)}%`}
+        {text('（已完成 ', ' (completed ')}{visibleOverview.followups.completion.completed} / {text('非作废 ', 'not voided ')}{visibleOverview.followups.completion.total}；
+        {text('排除作废 ', 'voided excluded ')}{visibleOverview.followups.completion.excluded}）。{visibleOverview.followups.completion.note}
+        {text('当前筛选范围的过程统计与 ICF 按计划时间升序前 500 条取样范围可能不同。', 'The filtered process counts may differ from the ICF sample of the first 500 items ordered by scheduled time.')}
       </Alert>}
       {source === 'rehab_plan' && <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">{visibleOverview.plans.publication_states.map(item => <Chip key={item.state} label={`${publicationLabels[item.state] || item.state}：${item.count}`} />)}</Stack>}
-      {source === 'rehab_plan' && <Typography variant="body2" color="text.secondary">发布统计核对发布引用及必要结构，不替代完整内容核验或临床审核。</Typography>}
+      {source === 'rehab_plan' && <Typography variant="body2" color="text.secondary">{text('发布统计核对发布引用及必要结构，不替代完整内容核验或临床审核。', 'Publication counts check references and required structure; they do not replace full content verification or clinical review.')}</Typography>}
     </>}
     {visibleResult && <>
-      {visibleResult.items.length === 0 ? <Alert severity="info">当前筛选没有过程记录。此结果不代表患者没有风险。</Alert> : <TableContainer component={Paper} variant="outlined"><Table size="small" sx={{ minWidth: 720 }} aria-label="质控过程事实明细">
-        <TableHead><TableRow><TableCell>患者</TableCell><TableCell>当前状态</TableCell><TableCell>{source === 'followup' ? '计划时间' : '方案创建时间'}</TableCell><TableCell>操作</TableCell></TableRow></TableHead>
+      {visibleResult.items.length === 0 ? <Alert severity="info">{text('当前筛选没有过程记录。此结果不代表患者没有风险。', 'No process records match these filters. This does not indicate that the patient has no risks.')}</Alert> : <TableContainer component={Paper} variant="outlined"><Table size="small" sx={{ minWidth: 720 }} aria-label={text('质控过程事实明细', 'Quality process details')}>
+        <TableHead><TableRow><TableCell>{text('患者', 'Patient')}</TableCell><TableCell>{text('当前状态', 'Current status')}</TableCell><TableCell>{source === 'followup' ? text('计划时间', 'Scheduled') : text('方案创建时间', 'Plan created')}</TableCell><TableCell>{text('操作', 'Actions')}</TableCell></TableRow></TableHead>
         <TableBody>{visibleResult.items.map((row, index) => <TableRow key={`${row.source_type}:${row.source_reference_state}:${row.source_id}:${index}`}>
-          <TableCell sx={{ maxWidth: 260, overflowWrap: 'anywhere' }}>{row.patient_id ? patientNames.get(row.patient_id) || row.patient_id : '患者引用缺失'}
-            <Typography variant="caption" display="block" sx={{ overflowWrap: 'anywhere' }}>来源编号：{row.source_id}</Typography>
+          <TableCell sx={{ maxWidth: 260, overflowWrap: 'anywhere' }}>{row.patient_id ? patientNames.get(row.patient_id) || row.patient_id : text('患者引用缺失', 'Patient reference missing')}
+            <Typography variant="caption" display="block" sx={{ overflowWrap: 'anywhere' }}>{text('来源编号：', 'Source ID: ')}{row.source_id}</Typography>
           </TableCell>
           <TableCell>{statusText(source, row.status)}{row.publication_state && <Typography variant="caption" display="block">{publicationLabels[row.publication_state] || row.publication_state}</Typography>}</TableCell>
-          <TableCell>{row.date_quality === 'valid' ? qualityTime(row.date) : row.date_quality === 'missing' ? '缺失时间' : '时间格式异常'}</TableCell>
+          <TableCell>{row.date_quality === 'valid' ? qualityTime(row.date) : row.date_quality === 'missing' ? text('缺失时间', 'Missing date') : text('时间格式异常', 'Invalid date')}</TableCell>
           <TableCell><Stack direction="row" spacing={1}>
-            <Stack spacing={0.5}><Button size="small" disabled={row.source_reference_state !== 'valid' || !qualitySourcePath(row.source_type, row.source_id)} onClick={() => { const path = qualitySourcePath(row.source_type, row.source_id); if (row.source_reference_state === 'valid' && path) navigate(path); }}>查看来源</Button>
-              {row.source_reference_state !== 'valid' && <Typography variant="caption" color="text.secondary">来源暂不能直接定位</Typography>}</Stack>
-            {canCreate && <Stack spacing={0.5}><Button size="small" disabled={!row.issue_eligible || row.source_reference_state !== 'valid' || !row.patient_id || !/^[a-f\d]{24}$/i.test(row.source_id)} onClick={() => onCreate(row)}>登记问题</Button>
-              {!row.issue_eligible && <Typography variant="caption" color="text.secondary">患者或来源暂不满足登记条件</Typography>}</Stack>}
+            <Stack spacing={0.5}><Button size="small" disabled={row.source_reference_state !== 'valid' || !qualitySourcePath(row.source_type, row.source_id)} onClick={() => { const path = qualitySourcePath(row.source_type, row.source_id); if (row.source_reference_state === 'valid' && path) navigate(path); }}>{text('查看来源', 'View source')}</Button>
+              {row.source_reference_state !== 'valid' && <Typography variant="caption" color="text.secondary">{text('来源暂不能直接定位', 'Source cannot be opened directly')}</Typography>}</Stack>
+            {canCreate && <Stack spacing={0.5}><Button size="small" disabled={!row.issue_eligible || row.source_reference_state !== 'valid' || !row.patient_id || !/^[a-f\d]{24}$/i.test(row.source_id)} onClick={() => onCreate(row)}>{text('登记问题', 'Register issue')}</Button>
+              {!row.issue_eligible && <Typography variant="caption" color="text.secondary">{text('患者或来源暂不满足登记条件', 'Patient or source does not meet registration requirements')}</Typography>}</Stack>}
           </Stack></TableCell>
         </TableRow>)}</TableBody></Table></TableContainer>}
       <TablePagination component="div" count={visibleResult.total} page={page} rowsPerPage={limit} rowsPerPageOptions={[20, 50, 100]}
         onPageChange={(_, next) => setPage(next)} onRowsPerPageChange={event => { setLimit(Number(event.target.value)); setPage(0); }}
-        labelRowsPerPage="每页行数" labelDisplayedRows={({ from, to, count }) => `${from}-${to} 共 ${count}`} />
+        labelRowsPerPage={text('每页行数', 'Rows per page')} labelDisplayedRows={({ from, to, count }) => text(`${from}-${to} 共 ${count}`, `${from}-${to} of ${count}`)} />
     </>}
   </Stack>;
 }

@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import { useState, useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -46,6 +47,7 @@ const difficultyLabels: Record<string, string> = {
 };
 
 function StaffRecommendations({ role, accountId }: { role: string; accountId: string }) {
+  const { label: uiLabel } = useInterface();
   const dispatch = useDispatch<AppDispatch>();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -90,8 +92,7 @@ function StaffRecommendations({ role, accountId }: { role: string; accountId: st
         <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
           <RecommendIcon color="primary" sx={{ mr: 2, fontSize: 32 }} />
           <Typography variant="h5" component="h1">
-            训练推荐
-          </Typography>
+            {uiLabel("训练推荐")}{' '}</Typography>
         </Box>
         <Typography variant="body1" color="text.secondary" paragraph>
           按病症和目标询问本机已配置的文本模型。结果是参考建议，不是已签署的训练处方。
@@ -100,13 +101,13 @@ function StaffRecommendations({ role, accountId }: { role: string; accountId: st
         {/* 查询控件：患者（必填，后端 patient_id 必填） + 病症/目标（可选过滤） */}
         <Grid container spacing={2} alignItems="center">
           <Grid item xs={12} sm={4}>
-            <PatientSelect fullWidth label="选择患者" value={patientId} patients={patients}
+            <PatientSelect fullWidth label={uiLabel("选择患者")} value={patientId} patients={patients}
               loading={patientsLoading} onChange={handlePatientChange} />
           </Grid>
           <Grid item xs={12} sm={3}>
             <TextField
               fullWidth
-              label="病症（可选）"
+              label={uiLabel("病症（可选）")}
               value={condition}
               onChange={(e) => setCondition(e.target.value)}
             />
@@ -114,7 +115,7 @@ function StaffRecommendations({ role, accountId }: { role: string; accountId: st
           <Grid item xs={12} sm={3}>
             <TextField
               fullWidth
-              label="康复目标（可选）"
+              label={uiLabel("康复目标（可选）")}
               value={goal}
               onChange={(e) => setGoal(e.target.value)}
             />
@@ -126,7 +127,7 @@ function StaffRecommendations({ role, accountId }: { role: string; accountId: st
               disabled={!hasPatient || loading}
               onClick={submitCriteria}
             >
-              查询推荐
+              {uiLabel("查询推荐")}
             </Button>
           </Grid>
         </Grid>
@@ -190,7 +191,7 @@ function StaffRecommendations({ role, accountId }: { role: string; accountId: st
 
                         <Box sx={{ display: 'flex', gap: 2, mb: 2, flexWrap: 'wrap' }}>
                           <Typography variant="body2">
-                            <strong>难度:</strong>{' '}
+                            <strong>{uiLabel("难度:")}</strong>{' '}
                             {exercise.difficulty
                               ? difficultyLabels[exercise.difficulty] || exercise.difficulty
                               : '未标注'}
@@ -201,7 +202,7 @@ function StaffRecommendations({ role, accountId }: { role: string; accountId: st
                           </Typography>
                           {exercise.body_part && (
                             <Typography variant="body2">
-                              <strong>部位:</strong> {exercise.body_part}
+                              <strong>{uiLabel("部位:")}</strong> {exercise.body_part}
                             </Typography>
                           )}
                         </Box>
@@ -256,8 +257,7 @@ function StaffRecommendations({ role, accountId }: { role: string; accountId: st
                             to={`/app/exercises/${exerciseId}`}
                             disabled={!exerciseId}
                           >
-                            查看详情
-                          </Button>
+                            {uiLabel("查看详情")}{' '}</Button>
                         </Box>
                       </CardContent>
                     </Card>

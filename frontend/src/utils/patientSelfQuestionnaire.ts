@@ -4,7 +4,7 @@ export const patientQuestionnairePath = '/app/patient/questionnaires';
 export const validQuestionnaireTaskId = (id: string) => /^[a-f0-9]{24}$/i.test(id);
 
 export const patientQuestionnaireStatus: Record<string, string> = {
-  assigned: '待填写', active: '填写中', submitted: '已提交 · 待医护核实', confirmed: '已核实',
+  pending_plan_publication: '待方案发布', assigned: '待填写', active: '填写中', submitted: '已提交 · 待医护核实', confirmed: '已核实',
   revoking: '正在取消', revoked: '已取消', cancelled: '已取消', revoke_failed: '取消处理中', expired: '已过期',
 };
 

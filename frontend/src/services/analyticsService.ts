@@ -64,8 +64,8 @@ export const analyticsService = {
   /**
    * 获取统计数据概览
    */
-  async getStatsOverview(): Promise<StatsOverview> {
-    const response = await api.get(`system/visualization/overview`);
+  async getStatsOverview(signal?: AbortSignal): Promise<StatsOverview> {
+    const response = await api.get(`system/visualization/overview`, { signal });
 
     if (response.data.status === 'error') {
       throw new Error(response.data.message || '获取统计数据失败');

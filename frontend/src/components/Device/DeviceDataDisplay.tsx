@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -68,6 +69,7 @@ const DeviceDataDisplay: React.FC<DeviceDataDisplayProps> = ({
   timeRange = 'day',
   onError
 }) => {
+  const { label: uiLabel } = useInterface();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [items, setItems] = useState<DeviceDataItem[]>([]);
@@ -245,7 +247,7 @@ const DeviceDataDisplay: React.FC<DeviceDataDisplayProps> = ({
   if (!deviceId) {
     return (
       <Box sx={{ width: '100%', height }}>
-        <Alert severity="info">未指定设备，无法加载设备数据。</Alert>
+        <Alert severity="info">{uiLabel("未指定设备，无法加载设备数据。")}</Alert>
       </Box>
     );
   }
@@ -253,7 +255,7 @@ const DeviceDataDisplay: React.FC<DeviceDataDisplayProps> = ({
   if (loading) {
     return (
       <Box sx={{ width: '100%', height }}>
-        <Typography variant="subtitle1" gutterBottom>加载设备数据中...</Typography>
+        <Typography variant="subtitle1" gutterBottom>{uiLabel("加载设备数据中...")}</Typography>
         <LinearProgress />
       </Box>
     );
@@ -266,8 +268,7 @@ const DeviceDataDisplay: React.FC<DeviceDataDisplayProps> = ({
           severity="error"
           action={
             <Button color="inherit" size="small" onClick={() => setReloadTick(t => t + 1)}>
-              重试
-            </Button>
+              {uiLabel("重试")}{' '}</Button>
           }
         >
           {error}
@@ -280,7 +281,7 @@ const DeviceDataDisplay: React.FC<DeviceDataDisplayProps> = ({
   if (items.length === 0) {
     return (
       <Box sx={{ width: '100%', height }}>
-        <Alert severity="info">该设备暂无数据。设备上报或完成同步后，这里会展示真实测量记录。</Alert>
+        <Alert severity="info">{uiLabel("该设备暂无数据。设备上报或完成同步后，这里会展示真实测量记录。")}</Alert>
       </Box>
     );
   }
@@ -298,18 +299,18 @@ const DeviceDataDisplay: React.FC<DeviceDataDisplayProps> = ({
           <Paper sx={{ p: 2 }}>
             <Box display="flex" justifyContent="space-between" alignItems="center" mb={2} flexWrap="wrap" gap={1}>
               <Typography variant="h6">
-                {getDataTypeLabel(selectedType || '')}数据记录
+                {getDataTypeLabel(selectedType || '')}{uiLabel("数据记录")}
               </Typography>
               <ToggleButtonGroup
                 value={timeRangeValue}
                 exclusive
                 onChange={handleTimeRangeChange}
-                aria-label="时间范围选择"
+                aria-label={uiLabel("时间范围选择")}
                 size="small"
               >
-                <ToggleButton value="day" aria-label="今日">今日</ToggleButton>
-                <ToggleButton value="week" aria-label="本周">本周</ToggleButton>
-                <ToggleButton value="month" aria-label="本月">本月</ToggleButton>
+                <ToggleButton value="day" aria-label={uiLabel("今日")}>{uiLabel("今日")}</ToggleButton>
+                <ToggleButton value="week" aria-label={uiLabel("本周")}>{uiLabel("本周")}</ToggleButton>
+                <ToggleButton value="month" aria-label={uiLabel("本月")}>{uiLabel("本月")}</ToggleButton>
               </ToggleButtonGroup>
             </Box>
 
@@ -320,7 +321,7 @@ const DeviceDataDisplay: React.FC<DeviceDataDisplayProps> = ({
                 value={selectedType}
                 exclusive
                 onChange={handleTypeChange}
-                aria-label="数据类型选择"
+                aria-label={uiLabel("数据类型选择")}
                 size="small"
               >
                 {types.map(type => (
@@ -339,7 +340,7 @@ const DeviceDataDisplay: React.FC<DeviceDataDisplayProps> = ({
                  timeRangeValue === 'week' ? '过去7天' : '过去30天'}
               </Typography>
               <Typography variant="caption" color="text.secondary">
-                共 {items.length} 条记录
+                共 {items.length} {uiLabel("条记录")}
               </Typography>
             </Box>
 

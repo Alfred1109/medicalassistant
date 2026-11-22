@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import { useCallback, useState } from 'react';
 import { Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Container, Dialog, DialogActions,
   DialogContent, DialogTitle, Divider, MenuItem, Stack, TextField, Typography } from '@mui/material';
@@ -48,14 +49,15 @@ function ScheduleEditor({ form, catalog, saving, error, onChange, onSave, onClos
   form: ScheduleForm; catalog: ReportCatalogItem[]; saving: boolean; error: string;
   onChange: (form: ScheduleForm) => void; onSave: () => void; onClose: () => void;
 }) {
+  const { label: uiLabel } = useInterface();
   const catalogItem = catalog.find(item => item.id === form.reportId);
   return <Dialog open onClose={() => { if (!saving) onClose(); }} fullWidth maxWidth="sm">
     <DialogTitle>{form.id ? '编辑报表计划' : '新建报表计划'}</DialogTitle>
     <DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
       {error && <Alert severity="error">{error}</Alert>}
-      <TextField label="计划名称" value={form.name} required inputProps={{ maxLength: 120 }}
+      <TextField label={uiLabel("计划名称")} value={form.name} required inputProps={{ maxLength: 120 }}
         onChange={event => onChange({ ...form, name: event.target.value })} />
-      <TextField select label="报表内容" value={form.reportId} onChange={event => {
+      <TextField select label={uiLabel("报表内容")} value={form.reportId} onChange={event => {
         const reportId = event.target.value;
         const ranges = catalog.find(item => item.id === reportId)?.timeRanges ?? [];
         onChange({ ...form, reportId, timeRange: ranges.includes(form.timeRange) ? form.timeRange : ranges[0] || 'month' });
@@ -63,33 +65,34 @@ function ScheduleEditor({ form, catalog, saving, error, onChange, onSave, onClos
         {catalog.map(item => <MenuItem key={item.id} value={item.id}>{item.label}</MenuItem>)}
       </TextField>
       {!!catalogItem?.timeRanges.length &&
-        <TextField select label="数据范围" value={form.timeRange} onChange={event => onChange({ ...form, timeRange: event.target.value })}>
+        <TextField select label={uiLabel("数据范围")} value={form.timeRange} onChange={event => onChange({ ...form, timeRange: event.target.value })}>
           {catalogItem.timeRanges.map(value => <MenuItem key={value} value={value}>{rangeLabels[value] || value}</MenuItem>)}
         </TextField>}
-      <TextField select label="执行频率" value={form.frequency} onChange={event => onChange({ ...form, frequency: event.target.value as ReportFrequency })}>
+      <TextField select label={uiLabel("执行频率")} value={form.frequency} onChange={event => onChange({ ...form, frequency: event.target.value as ReportFrequency })}>
         {Object.entries(frequencyLabels).map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
       </TextField>
       {form.frequency === 'once'
-        ? <TextField label="执行日期和时间（UTC）" type="datetime-local" InputLabelProps={{ shrink: true }}
+        ? <TextField label={uiLabel("执行日期和时间（UTC）")} type="datetime-local" InputLabelProps={{ shrink: true }}
             value={form.nextRunTime} onChange={event => onChange({ ...form, nextRunTime: event.target.value })} />
-        : <TextField label="执行时间（UTC）" type="time" InputLabelProps={{ shrink: true }} value={form.time}
+        : <TextField label={uiLabel("执行时间（UTC）")} type="time" InputLabelProps={{ shrink: true }} value={form.time}
             onChange={event => onChange({ ...form, time: event.target.value })} />}
-      {form.frequency === 'weekly' && <TextField select label="星期" value={form.weekday} onChange={event => onChange({ ...form, weekday: event.target.value })}>
+      {form.frequency === 'weekly' && <TextField select label={uiLabel("星期")} value={form.weekday} onChange={event => onChange({ ...form, weekday: event.target.value })}>
         {['周日', '周一', '周二', '周三', '周四', '周五', '周六'].map((label, day) => <MenuItem key={day} value={String(day)}>{label}</MenuItem>)}
       </TextField>}
-      {form.frequency === 'monthly' && <TextField type="number" label="每月日期" value={form.monthDay} inputProps={{ min: 1, max: 31, step: 1 }}
-        helperText="当月没有所选日期时，在该月最后一天执行。"
+      {form.frequency === 'monthly' && <TextField type="number" label={uiLabel("每月日期")} value={form.monthDay} inputProps={{ min: 1, max: 31, step: 1 }}
+        helperText={uiLabel("当月没有所选日期时，在该月最后一天执行。")}
         onChange={event => onChange({ ...form, monthDay: event.target.value })} />}
-      <TextField label="站内接收账号 ID" value={form.recipients} onChange={event => onChange({ ...form, recipients: event.target.value })}
-        helperText="默认发给当前账号。多个已授权账号请用逗号分隔。" />
+      <TextField label={uiLabel("站内接收账号 ID")} value={form.recipients} onChange={event => onChange({ ...form, recipients: event.target.value })}
+        helperText={uiLabel("默认发给当前账号。多个已授权账号请用逗号分隔。")} />
     </Stack></DialogContent>
-    <DialogActions><Button onClick={onClose} disabled={saving}>取消</Button>
+    <DialogActions><Button onClick={onClose} disabled={saving}>{uiLabel("取消")}</Button>
       <Button variant="contained" disabled={saving || !form.name.trim() || !catalogItem} onClick={onSave}>{saving ? '保存中' : '保存计划'}</Button>
     </DialogActions>
   </Dialog>;
 }
 
 function ReportScheduleWorkspace({ actorId }: { actorId: string }) {
+  const { label: uiLabel } = useInterface();
   const [form, setForm] = useState<ScheduleForm | null>(null);
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState('');
@@ -172,55 +175,55 @@ function ReportScheduleWorkspace({ actorId }: { actorId: string }) {
 
   return <Container maxWidth="lg"><Stack spacing={2.5}>
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
-      <Box><Typography variant="h5" component="h1">定时报表</Typography>
-        <Typography color="text.secondary">系统按设定的 UTC 时间生成报表，授权账号可在这里下载 HTML 文件。</Typography></Box>
+      <Box><Typography variant="h5" component="h1">{uiLabel("定时报表")}</Typography>
+        <Typography color="text.secondary">{uiLabel("系统按设定的 UTC 时间生成报表，授权账号可在这里下载 HTML 文件。")}</Typography></Box>
       <Stack direction="row" spacing={1}>
-        <Button onClick={() => { schedules.reload(); runs.reload(); }}>刷新</Button>
-        <Button variant="contained" onClick={() => edit()} disabled={!catalog.length}>新建计划</Button>
+        <Button onClick={() => { schedules.reload(); runs.reload(); }}>{uiLabel("刷新")}</Button>
+        <Button variant="contained" onClick={() => edit()} disabled={!catalog.length}>{uiLabel("新建计划")}</Button>
       </Stack>
     </Stack>
     {actionError && <Alert severity="error">{actionError}</Alert>}
-    <Typography variant="h6" component="h2">报表计划</Typography>
-    {schedules.loading && <CircularProgress size={24} aria-label="正在读取计划" />}
-    {!!schedules.error && <Alert severity="error" action={<Button onClick={schedules.reload}>重试</Button>}>
+    <Typography variant="h6" component="h2">{uiLabel("报表计划")}</Typography>
+    {schedules.loading && <CircularProgress size={24} aria-label={uiLabel("正在读取计划")} />}
+    {!!schedules.error && <Alert severity="error" action={<Button onClick={schedules.reload}>{uiLabel("重试")}</Button>}>
       {apiErrorMessage(schedules.error, '读取报表计划失败。')}
     </Alert>}
-    {schedules.data?.schedules.length === 0 && <Alert severity="info">暂无报表计划。</Alert>}
+    {schedules.data?.schedules.length === 0 && <Alert severity="info">{uiLabel("暂无报表计划。")}</Alert>}
     {schedules.data?.schedules.map(row => {
       const operational = row.executionVersion === 1;
       return <Card variant="outlined" key={row.id}><CardContent><Stack spacing={1}>
         <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
           <Typography variant="h6">{row.name}</Typography>
-          <Chip size="small" label={operational ? row.enabled ? '已启用' : '已停用' : '历史计划'} />
+          <Chip size="small" label={operational ? row.enabled ? uiLabel("已启用") : uiLabel("已停用") : '历史计划'} />
         </Stack>
         <Typography variant="body2">{catalog.find(item => item.id === row.reportId)?.label || row.reportName || row.reportId} · {frequencyLabels[row.frequency] || row.frequency}</Typography>
-        {operational && <Typography variant="body2" color="text.secondary">下次执行 {row.enabled ? timestamp(row.nextRunTime) : '—'} · 最近执行 {timestamp(row.lastRunTime)}{row.lastRunStatus ? `（${statusLabels[row.lastRunStatus] || row.lastRunStatus}）` : ''}</Typography>}
+        {operational && <Typography variant="body2" color="text.secondary">{uiLabel("下次执行")}{' '}{row.enabled ? timestamp(row.nextRunTime) : '—'} {uiLabel("· 最近执行")}{' '}{timestamp(row.lastRunTime)}{row.lastRunStatus ? `（${statusLabels[row.lastRunStatus] || row.lastRunStatus}）` : ''}</Typography>}
         {operational && <Stack direction="row" spacing={1}>
-          <Button size="small" onClick={() => edit(row)}>编辑</Button>
+          <Button size="small" onClick={() => edit(row)}>{uiLabel("编辑")}</Button>
           {(row.enabled || row.frequency !== 'once' || row.nextRunTime) &&
-            <Button size="small" disabled={!!busyId} onClick={() => void toggle(row)}>{row.enabled ? '停用' : '启用'}</Button>}
+            <Button size="small" disabled={!!busyId} onClick={() => void toggle(row)}>{row.enabled ? uiLabel("停用") : uiLabel("启用")}</Button>}
         </Stack>}
       </Stack></CardContent></Card>;
     })}
     <Divider />
-    <Typography variant="h6" component="h2">报表结果</Typography>
-    {runs.loading && <CircularProgress size={24} aria-label="正在读取报表结果" />}
-    {!!runs.error && <Alert severity="error" action={<Button onClick={runs.reload}>重试</Button>}>
+    <Typography variant="h6" component="h2">{uiLabel("报表结果")}</Typography>
+    {runs.loading && <CircularProgress size={24} aria-label={uiLabel("正在读取报表结果")} />}
+    {!!runs.error && <Alert severity="error" action={<Button onClick={runs.reload}>{uiLabel("重试")}</Button>}>
       {apiErrorMessage(runs.error, '读取报表结果失败。')}
     </Alert>}
-    {runs.data?.items.length === 0 && <Alert severity="info">暂无报表结果。</Alert>}
+    {runs.data?.items.length === 0 && <Alert severity="info">{uiLabel("暂无报表结果。")}</Alert>}
     {runs.data?.items.map(row => <Card key={row.id} variant="outlined"><CardContent><Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
       <Box sx={{ flexGrow: 1 }}><Typography>{row.reportName || row.reportId}</Typography>
-        <Typography variant="body2" color="text.secondary">计划执行 {timestamp(row.scheduledFor)} · 生成 {timestamp(row.generatedAt)}</Typography></Box>
+        <Typography variant="body2" color="text.secondary">{uiLabel("计划执行")}{' '}{timestamp(row.scheduledFor)} {uiLabel("· 生成")}{' '}{timestamp(row.generatedAt)}</Typography></Box>
       <Chip size="small" label={statusLabels[row.status] || row.status} />
       {row.generatedAt && row.format === 'html' && ['ready', 'success'].includes(row.status) &&
-        <Button disabled={!!busyId} onClick={() => void download(row.id)}>下载 HTML</Button>}
+        <Button disabled={!!busyId} onClick={() => void download(row.id)}>{uiLabel("下载 HTML")}</Button>}
     </Stack></CardContent></Card>)}
     {(page > 0 || (runs.data && runs.data.total > PAGE_SIZE)) && <Stack direction="row" alignItems="center" spacing={2}>
-      <Button disabled={runs.loading || page === 0} onClick={() => setPage(value => value - 1)}>上一页</Button>
+      <Button disabled={runs.loading || page === 0} onClick={() => setPage(value => value - 1)}>{uiLabel("上一页")}</Button>
       <Typography variant="body2">第 {page + 1} 页</Typography>
       <Button disabled={runs.loading || !runs.data || (page + 1) * PAGE_SIZE >= runs.data.total}
-        onClick={() => setPage(value => value + 1)}>下一页</Button>
+        onClick={() => setPage(value => value + 1)}>{uiLabel("下一页")}</Button>
     </Stack>}
     {form && <ScheduleEditor form={form} catalog={catalog} error={editError} saving={saving} onChange={setForm}
       onSave={() => void save()} onClose={() => setForm(null)} />}

@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Box,
@@ -37,6 +38,7 @@ interface HealthManagerRow {
 }
 
 const HealthManagerManagement: React.FC = () => {
+  const { label: uiLabel } = useInterface();
   const [isLoading, setIsLoading] = useState(true);
   const [managers, setManagers] = useState<HealthManagerRow[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -125,7 +127,7 @@ const HealthManagerManagement: React.FC = () => {
       <Box display="flex" justifyContent="center" alignItems="center" height="300px">
         <CircularProgress />
         <Typography variant="body1" sx={{ ml: 2 }}>
-          健康管理师数据加载中...
+          {uiLabel("健康管理师数据加载中...")}
         </Typography>
       </Box>
     );
@@ -139,8 +141,7 @@ const HealthManagerManagement: React.FC = () => {
           {error}
         </Typography>
         <Button variant="outlined" onClick={() => setReloadKey(key => key + 1)}>
-          重试
-        </Button>
+          {uiLabel("重试")}{' '}</Button>
       </Box>
     );
   }
@@ -149,12 +150,11 @@ const HealthManagerManagement: React.FC = () => {
     <Box>
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
         <Typography variant="h5" component="h1">
-          健康管理师管理
+          {uiLabel("健康管理师管理")}
         </Typography>
         <Box textAlign="right">
           <Button variant="contained" color="primary" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
-            添加健康管理师
-          </Button>
+            {uiLabel("添加健康管理师")}{' '}</Button>
         </Box>
       </Box>
 
@@ -164,7 +164,7 @@ const HealthManagerManagement: React.FC = () => {
         {isLoading && <CircularProgress size={20} sx={{ ml: 1 }} />}
         <TextField
           fullWidth
-          placeholder="搜索管理师姓名、科室或专长..."
+          placeholder={uiLabel("搜索管理师姓名、科室或专长...")}
           variant="outlined"
           value={searchTerm}
           onChange={handleSearchChange}
@@ -179,7 +179,7 @@ const HealthManagerManagement: React.FC = () => {
         />
         <TextField
           select
-          label="科室"
+          label={uiLabel("科室")}
           variant="outlined"
           value={filterDepartment}
           onChange={handleFilterDepartmentChange}
@@ -195,13 +195,13 @@ const HealthManagerManagement: React.FC = () => {
         <Table>
           <TableHead>
             <TableRow>
-              <TableCell>姓名</TableCell>
-              <TableCell>科室</TableCell>
-              <TableCell>职称</TableCell>
-              <TableCell>专长</TableCell>
-              <TableCell>联系方式</TableCell>
-              <TableCell>管理患者数</TableCell>
-              <TableCell>状态</TableCell>
+              <TableCell>{uiLabel("姓名")}</TableCell>
+              <TableCell>{uiLabel("科室")}</TableCell>
+              <TableCell>{uiLabel("职称")}</TableCell>
+              <TableCell>{uiLabel("专长")}</TableCell>
+              <TableCell>{uiLabel("联系方式")}</TableCell>
+              <TableCell>{uiLabel("管理患者数")}</TableCell>
+              <TableCell>{uiLabel("状态")}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -210,7 +210,7 @@ const HealthManagerManagement: React.FC = () => {
                 <TableCell colSpan={7}>
                   <Box sx={{ p: 4, textAlign: 'center' }}>
                     <Typography variant="body1" color="text.secondary">
-                      暂无健康管理师数据
+                      {uiLabel("暂无健康管理师数据")}
                     </Typography>
                     <Typography variant="caption" color="text.disabled" display="block" sx={{ mt: 1 }}>
                       {searchTerm || filterDepartment !== '全部' ? '没有符合筛选条件的健康管理师' : '添加健康管理师账号后会显示在这里'}
@@ -233,7 +233,7 @@ const HealthManagerManagement: React.FC = () => {
                       {renderText(manager.email)}
                     </Typography>
                   </TableCell>
-                  <TableCell>{manager.patients ?? '暂无'}</TableCell>
+                  <TableCell>{manager.patients ?? uiLabel("暂无")}</TableCell>
                   <TableCell>
                     {manager.status ? (
                       <Chip label={manager.status} size="small" />
@@ -248,7 +248,7 @@ const HealthManagerManagement: React.FC = () => {
                       } catch (failure: any) {
                         setActionError(apiErrorMessage(failure, '账号状态更新失败，请重试。'));
                       }
-                    }}>{manager.status === '在职' ? '停用' : '恢复'}</Button>}
+                    }}>{manager.status === '在职' ? uiLabel("停用") : '恢复'}</Button>}
                   </TableCell>
                 </TableRow>
               ))
@@ -256,7 +256,7 @@ const HealthManagerManagement: React.FC = () => {
           </TableBody>
         </Table>
       </TableContainer>
-      <AccountCreateDialog open={createOpen} title="添加健康管理师" path="/admin/health-managers" role="health_manager" onClose={() => setCreateOpen(false)} onCreated={() => setReloadKey(key => key + 1)} />
+      <AccountCreateDialog open={createOpen} title={uiLabel("添加健康管理师")} path="/admin/health-managers" role="health_manager" onClose={() => setCreateOpen(false)} onCreated={() => setReloadKey(key => key + 1)} />
     </Box>
   );
 };

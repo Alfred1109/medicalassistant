@@ -95,6 +95,12 @@ export interface ConversationDto {
   };
 }
 
+export interface CareContactDto {
+  id: string;
+  name: string;
+  role: 'doctor' | 'health_manager';
+}
+
 // GET /communications/conversations/{id}/messages 与 POST 同路径返回的消息条目
 export interface MessageDto {
   id: string;
@@ -115,6 +121,21 @@ export interface MessageDto {
 
 // 创建聊天API服务
 export const chatApi = {
+  // 仅返回当前诊疗关系中已授权的联系人；服务端会再次验证授权关系。
+  async getCareContacts(): Promise<CareContactDto[]> {
+    const response = await api.get('/communications/contacts');
+    return response.data;
+  },
+
+  // 在服务端校验当前授权关系，并复用已有单聊或创建新单聊。
+  async createAuthorizedConversation(participantId: string): Promise<{ id: string; created?: boolean }> {
+    const response = await api.post('/communications/authorized-conversations', {
+      participant_id: participantId,
+      type: 'chat',
+    });
+    return response.data;
+  },
+
   // 获取用户的所有对话（后端 GET /communications/conversations）
   async getConversations(params?: { limit?: number; skip?: number; status?: string }): Promise<ConversationDto[]> {
     try {

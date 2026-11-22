@@ -127,14 +127,16 @@ test('invalid refresh response cannot become an Authorization header', async () 
   assert.equal(f.values.size, 0);
 });
 
-test('credential entry has no old bearer or recursive refresh; protected 401 clears current credentials', async () => {
+test('login and refresh entry have no old bearer; protected 401 clears current credentials', async () => {
   const f = fixture();
   session(f);
   await f.api.post('/users/login', { username: 'test' });
-  await f.client.post('/users/register', { name: 'test' });
   await f.api.post('/users/refresh-token', { refresh_token: 'test' });
   assert.equal(f.refreshCalls.length, 0);
   assert.ok(f.calls.every(call => !call.headers.get('Authorization')));
+  session(f, 'current', 'refresh', Date.now() + 3600000);
+  await f.client.post('/users/register', { name: 'test' });
+  assert.equal(f.calls.at(-1).headers.get('Authorization'), 'Bearer current');
   f.http.defaults.adapter = async config => { throw unauthorized(config); };
   session(f, 'current', 'refresh', Date.now() + 3600000);
   await assert.rejects(f.client.get('/protected'));

@@ -1,3 +1,4 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Box,
@@ -51,6 +52,7 @@ import { Doctor } from '../../types/doctor.types';
 // 医生管理：列表数据来自真实接口 GET /api/admin/doctors（后端已实现查询）
 // 创建/编辑/删除：后端 POST /admin/doctors 未持久化，且无 PUT/DELETE，故禁用相关入口
 const DoctorManagement: React.FC = () => {
+  const { label: uiLabel } = useInterface();
   const [isLoading, setIsLoading] = useState(true);
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
@@ -177,7 +179,7 @@ const DoctorManagement: React.FC = () => {
       <Box display="flex" justifyContent="center" alignItems="center" height="300px">
         <CircularProgress />
         <Typography variant="body1" sx={{ ml: 2 }}>
-          医生数据加载中...
+          {uiLabel("医生数据加载中...")}
         </Typography>
       </Box>
     );
@@ -191,8 +193,7 @@ const DoctorManagement: React.FC = () => {
           {error}
         </Typography>
         <Button variant="outlined" onClick={() => setReloadKey(key => key + 1)}>
-          重试
-        </Button>
+          {uiLabel("重试")}{' '}</Button>
       </Box>
     );
   }
@@ -201,19 +202,17 @@ const DoctorManagement: React.FC = () => {
     <Box>
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
         <Typography variant="h5" component="h1">
-          医生管理
-        </Typography>
+          {uiLabel("医生管理")}{' '}</Typography>
         <Box textAlign="right">
           <Button variant="contained" color="primary" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
-            添加医生
-          </Button>
+            {uiLabel("添加医生")}{' '}</Button>
         </Box>
       </Box>
 
       <Box mb={3} display="flex" alignItems="flex-start">
         <TextField
           fullWidth
-          placeholder="搜索医生姓名、科室或专长..."
+          placeholder={uiLabel("搜索医生姓名、科室或专长...")}
           variant="outlined"
           value={searchTerm}
           onChange={handleSearchChange}
@@ -228,10 +227,10 @@ const DoctorManagement: React.FC = () => {
         />
 
         <FormControl sx={{ minWidth: 120, mr: 2 }}>
-          <InputLabel>科室</InputLabel>
+          <InputLabel>{uiLabel("科室")}</InputLabel>
           <Select
             value={filterDepartment}
-            label="科室"
+            label={uiLabel("科室")}
             onChange={handleFilterDepartmentChange}
             size="medium"
           >
@@ -242,10 +241,10 @@ const DoctorManagement: React.FC = () => {
         </FormControl>
 
         <FormControl sx={{ minWidth: 120 }}>
-          <InputLabel>职称</InputLabel>
+          <InputLabel>{uiLabel("职称")}</InputLabel>
           <Select
             value={filterTitle}
-            label="职称"
+            label={uiLabel("职称")}
             onChange={handleFilterTitleChange}
             size="medium"
           >
@@ -258,15 +257,15 @@ const DoctorManagement: React.FC = () => {
 
       <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}>
         <Tabs value={tabValue} onChange={handleTabChange}>
-          <Tab label="列表视图" />
-          <Tab label="卡片视图" />
+          <Tab label={uiLabel("列表视图")} />
+          <Tab label={uiLabel("卡片视图")} />
         </Tabs>
       </Box>
 
       {filteredDoctors.length === 0 ? (
         <Paper sx={{ p: 4, textAlign: 'center' }}>
           <Typography variant="body1" color="text.secondary">
-            暂无医生数据
+            {uiLabel("暂无医生数据")}
           </Typography>
         </Paper>
       ) : viewMode === 'list' ? (
@@ -274,14 +273,14 @@ const DoctorManagement: React.FC = () => {
           <Table>
             <TableHead>
               <TableRow>
-                <TableCell>医生姓名</TableCell>
-                <TableCell>科室</TableCell>
-                <TableCell>职称</TableCell>
-                <TableCell>专长</TableCell>
-                <TableCell>联系方式</TableCell>
-                <TableCell>患者数</TableCell>
-                <TableCell>状态</TableCell>
-                <TableCell align="center">操作</TableCell>
+                <TableCell>{uiLabel("医生姓名")}</TableCell>
+                <TableCell>{uiLabel("科室")}</TableCell>
+                <TableCell>{uiLabel("职称")}</TableCell>
+                <TableCell>{uiLabel("专长")}</TableCell>
+                <TableCell>{uiLabel("联系方式")}</TableCell>
+                <TableCell>{uiLabel("患者数")}</TableCell>
+                <TableCell>{uiLabel("状态")}</TableCell>
+                <TableCell align="center">{uiLabel("操作")}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -306,10 +305,10 @@ const DoctorManagement: React.FC = () => {
                       {doctor.email || '—'}
                     </Typography>
                   </TableCell>
-                  <TableCell>{doctor.patients ?? '暂无'}</TableCell>
+                  <TableCell>{doctor.patients ?? uiLabel("暂无")}</TableCell>
                   <TableCell>
                     <Chip
-                      label={doctor.status || '未知'}
+                      label={doctor.status || uiLabel("未知")}
                       color={getStatusColor(doctor.status)}
                       size="small"
                     />
@@ -354,7 +353,7 @@ const DoctorManagement: React.FC = () => {
                       <WorkIcon color="primary" fontSize="small" />
                     </ListItemAvatar>
                     <ListItemText
-                      primary="专长"
+                      primary={uiLabel("专长")}
                       secondary={doctor.specialty || '—'}
                     />
                   </ListItem>
@@ -363,7 +362,7 @@ const DoctorManagement: React.FC = () => {
                       <PhoneIcon color="primary" fontSize="small" />
                     </ListItemAvatar>
                     <ListItemText
-                      primary="电话"
+                      primary={uiLabel("电话")}
                       secondary={doctor.phone || '—'}
                     />
                   </ListItem>
@@ -372,8 +371,8 @@ const DoctorManagement: React.FC = () => {
                       <PeopleIcon color="primary" fontSize="small" />
                     </ListItemAvatar>
                     <ListItemText
-                      primary="管理患者数"
-                      secondary={doctor.patients ?? '暂无'}
+                      primary={uiLabel("管理患者数")}
+                      secondary={doctor.patients ?? uiLabel("暂无")}
                     />
                   </ListItem>
                   <ListItem>
@@ -381,15 +380,15 @@ const DoctorManagement: React.FC = () => {
                       <EventIcon color="primary" fontSize="small" />
                     </ListItemAvatar>
                     <ListItemText
-                      primary="入职日期"
-                      secondary={doctor.joinDate ?? '未知'}
+                      primary={uiLabel("入职日期")}
+                      secondary={doctor.joinDate ?? uiLabel("未知")}
                     />
                   </ListItem>
                 </List>
 
                 <Box display="flex" justifyContent="space-between" alignItems="center" mt={2}>
                   <Chip
-                    label={doctor.status || '未知'}
+                    label={doctor.status || uiLabel("未知")}
                     color={getStatusColor(doctor.status)}
                     size="small"
                   />
@@ -428,7 +427,7 @@ const DoctorManagement: React.FC = () => {
           <Grid container spacing={3}>
             <Grid item xs={12} md={6}>
               <Paper sx={{ p: 2 }}>
-                <Typography variant="h6" gutterBottom>基本信息</Typography>
+                <Typography variant="h6" gutterBottom>{uiLabel("基本信息")}</Typography>
                 <Divider sx={{ mb: 2 }} />
 
                 <List dense>
@@ -437,7 +436,7 @@ const DoctorManagement: React.FC = () => {
                       <WorkIcon color="primary" />
                     </ListItemAvatar>
                     <ListItemText
-                      primary="专长"
+                      primary={uiLabel("专长")}
                       secondary={selectedDoctor?.specialty || '—'}
                     />
                   </ListItem>
@@ -446,13 +445,13 @@ const DoctorManagement: React.FC = () => {
                       <PhoneIcon color="primary" />
                     </ListItemAvatar>
                     <ListItemText
-                      primary="电话"
+                      primary={uiLabel("电话")}
                       secondary={selectedDoctor?.phone || '—'}
                     />
                   </ListItem>
                   <ListItem>
                     <ListItemText
-                      primary="邮箱"
+                      primary={uiLabel("邮箱")}
                       secondary={selectedDoctor?.email || '—'}
                     />
                   </ListItem>
@@ -461,8 +460,8 @@ const DoctorManagement: React.FC = () => {
                       <PeopleIcon color="primary" />
                     </ListItemAvatar>
                     <ListItemText
-                      primary="管理患者数"
-                      secondary={selectedDoctor?.patients ?? '暂无'}
+                      primary={uiLabel("管理患者数")}
+                      secondary={selectedDoctor?.patients ?? uiLabel("暂无")}
                     />
                   </ListItem>
                   <ListItem>
@@ -470,8 +469,8 @@ const DoctorManagement: React.FC = () => {
                       <EventIcon color="primary" />
                     </ListItemAvatar>
                     <ListItemText
-                      primary="入职日期"
-                      secondary={selectedDoctor?.joinDate ?? '未知'}
+                      primary={uiLabel("入职日期")}
+                      secondary={selectedDoctor?.joinDate ?? uiLabel("未知")}
                     />
                   </ListItem>
                 </List>
@@ -480,12 +479,12 @@ const DoctorManagement: React.FC = () => {
 
             <Grid item xs={12} md={6}>
               <Paper sx={{ p: 2, height: '100%' }}>
-                <Typography variant="h6" gutterBottom>资质认证</Typography>
+                <Typography variant="h6" gutterBottom>{uiLabel("资质认证")}</Typography>
                 <Divider sx={{ mb: 2 }} />
 
                 <List>
                   <ListItem>
-                    <ListItemText primary="暂无资质信息" />
+                    <ListItemText primary={uiLabel("暂无资质信息")} />
                   </ListItem>
                 </List>
               </Paper>
@@ -493,32 +492,30 @@ const DoctorManagement: React.FC = () => {
 
             <Grid item xs={12}>
               <Paper sx={{ p: 2 }}>
-                <Typography variant="h6" gutterBottom>统计数据</Typography>
+                <Typography variant="h6" gutterBottom>{uiLabel("统计数据")}</Typography>
                 <Divider sx={{ mb: 2 }} />
 
                 <Stack direction="row" spacing={2} justifyContent="space-around">
                   <Box textAlign="center">
                     <Typography variant="h4" color="primary">
-                      {selectedDoctor?.patients ?? '暂无'}
+                      {selectedDoctor?.patients ?? uiLabel("暂无")}
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
-                      当前患者
+                      {uiLabel("当前患者")}
                     </Typography>
                   </Box>
                   <Box textAlign="center">
                     <Typography variant="h4" color="text.disabled">
-                      暂无
-                    </Typography>
+                      {uiLabel("暂无")}{' '}</Typography>
                     <Typography variant="body2" color="text.secondary">
-                      本月随访
+                      {uiLabel("本月随访")}
                     </Typography>
                   </Box>
                   <Box textAlign="center">
                     <Typography variant="h4" color="text.disabled">
-                      暂无
-                    </Typography>
+                      {uiLabel("暂无")}{' '}</Typography>
                     <Typography variant="body2" color="text.secondary">
-                      累计病例
+                      {uiLabel("累计病例")}
                     </Typography>
                   </Box>
                 </Stack>
@@ -531,11 +528,11 @@ const DoctorManagement: React.FC = () => {
             await apiClient.put(`/admin/accounts/${selectedDoctor.id}/active`, { active: false });
             handleCloseDialog();
             setReloadKey(key => key + 1);
-          }}>停用账号</Button>}
-          <Button onClick={handleCloseDialog}>关闭</Button>
+          }}>{uiLabel("停用账号")}</Button>}
+          <Button onClick={handleCloseDialog}>{uiLabel("关闭")}</Button>
         </DialogActions>
       </Dialog>
-      <AccountCreateDialog open={createOpen} title="添加医生" path="/admin/doctors" role="doctor" onClose={() => setCreateOpen(false)} onCreated={() => setReloadKey(key => key + 1)} />
+      <AccountCreateDialog open={createOpen} title={uiLabel("添加医生")} path="/admin/doctors" role="doctor" onClose={() => setCreateOpen(false)} onCreated={() => setReloadKey(key => key + 1)} />
     </Box>
   );
 };
