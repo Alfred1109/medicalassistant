@@ -56,6 +56,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
+from unittest.mock import patch
 
 from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -446,13 +447,19 @@ class CanonicalAccountlessLoopTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await publication.patient_list(patient_actor))["total"], 1)
         self.assertEqual((await publication.patient_detail(plan["_id"], patient_actor))["version_id"],
                          published["version_id"])
-        adopted_feedback = await RehabFeedbackService(self.db).submit(plan["_id"], PatientFeedbackCreate(
+        feedback_service = RehabFeedbackService(self.db)
+        with patch("app.services.rehab_feedback_service.MEDIA_DIR", self.root / "feedback-media"):
+            video = await feedback_service.save_media(
+                plan["_id"], patient_actor, b"synthetic video evidence", "video/mp4", "exercise.mp4")
+        adopted_feedback = await feedback_service.submit(plan["_id"], PatientFeedbackCreate(
             event_id="2b5e1f2a-0000-4000-8000-000000000002",
             version_id=published["version_id"], prescription_item_id=published["items"][0]["item_id"],
             execution_status=PatientExecutionStatus.COMPLETED,
-            feelings="补关联后反馈", performed_at=datetime.now(timezone.utc) - timedelta(hours=1)),
+            feelings="补关联后反馈", performed_at=datetime.now(timezone.utc) - timedelta(hours=1),
+            media_ids=[video["id"]]),
             patient_actor)
         self.assertTrue(adopted_feedback.created)
+        self.assertEqual(adopted_feedback.feedback.attachments[0].content_type, "video/mp4")
         stored_event = await self.db.rehab_execution_events.find_one({"event_id": (
             f"patient-report:{account_id}:2b5e1f2a-0000-4000-8000-000000000002")})
         self.assertEqual(stored_event["recorded_by"], account_id)

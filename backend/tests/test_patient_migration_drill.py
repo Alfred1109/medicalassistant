@@ -32,7 +32,7 @@ class PatientMigrationDrillTests(unittest.IsolatedAsyncioTestCase):
         if not URI.startswith(("mongodb://127.0.0.1:", "mongodb://localhost:")):
             self.fail("only an explicit loopback test URI is accepted")
         self.client = AsyncIOMotorClient(URI, serverSelectionTimeoutMS=3000)
-        self.db = self.client["rehab_patient_migration_drill_" + uuid4().hex]
+        self.db = self.client["pt_migration_drill_" + uuid4().hex]
         self.repo = ClinicalPatientRepository(self.db)
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
@@ -465,7 +465,7 @@ class PatientMigrationStandaloneRejectionTests(unittest.IsolatedAsyncioTestCase)
         if not uri.startswith(("mongodb://127.0.0.1:", "mongodb://localhost:")):
             self.fail("only an explicit loopback test URI is accepted")
         client = _Client(uri, serverSelectionTimeoutMS=3000)
-        db = client["rehab_patient_migration_standalone_" + uuid4().hex]
+        db = client["pt_migration_standalone_" + uuid4().hex]
         temp = tempfile.TemporaryDirectory()
         try:
             await db.users.insert_one({"_id": "patient-1", "role": "patient"})

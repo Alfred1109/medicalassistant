@@ -2,16 +2,14 @@
 import asyncio
 import os
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime
 from uuid import uuid4
 from unittest.mock import AsyncMock, patch
 
 import httpx
 from bson import ObjectId
-from jose import jwt
 from motor.motor_asyncio import AsyncIOMotorClient
-
-from app.core.config import settings
+from app.core.auth import get_current_active_user
 from app.api.dependencies import get_rehabilitation_service
 from app.core.exceptions import AppBaseException
 from app.db.mongodb import get_database
@@ -19,7 +17,6 @@ from app.main import app
 from app.schemas.rehabilitation import AssessmentCreate, AssessmentUpdate
 from app.schemas.user import UserResponse
 from app.services.rehabilitation_service import RehabilitationService
-from app.services.user_service import UserService
 
 URI = os.environ.get("REHAB_TEST_ASSESSMENT_MONGO_URI")
 STANDALONE = os.environ.get("REHAB_TEST_ASSESSMENT_STANDALONE_URI")
@@ -52,16 +49,12 @@ class AssessmentScopeMongoTests(unittest.IsolatedAsyncioTestCase):
         app.dependency_overrides[get_rehabilitation_service] = lambda: self.service
         self.actor = UserResponse(id=self.doctor, role="doctor", name="synthetic",
             email="actor@example.com", is_active=True, createdAt=self.when, updatedAt=self.when)
-        self.lookup = patch.object(UserService, "get_user_by_id", new=AsyncMock(side_effect=lambda *_: self.actor))
-        self.lookup.start()
-        token = jwt.encode({"sub": self.doctor, "token_type": "access", "exp": self.when + timedelta(hours=1)},
-                           settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+        app.dependency_overrides[get_current_active_user] = lambda: self.actor
         self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test",
-                                      headers={"Authorization": "Bearer " + token})
+                                      headers={"Origin": "http://test"})
 
     async def asyncTearDown(self):
         await self.http.aclose()
-        self.lookup.stop()
         app.dependency_overrides.clear()
         await self.mongo.drop_database(self.db.name)
         self.mongo.close()

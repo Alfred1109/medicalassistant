@@ -41,7 +41,15 @@ FORM_BINDING_ID = str(ObjectId())
 def synthetic_delegation(operator=None):
     from app.integrations.identity.service import FillDelegation
     actor = operator or make_operator()
-    return FillDelegation(client=SimpleNamespace(settings=SimpleNamespace(issuer="https://form.example")), sid="synthetic-session", token="synthetic-source-access-token", record={"_id":"synthetic-session-hash", "issuer":"https://form.example", "subject":"synthetic-subject", "binding_revision":"a"*64}, actor_id=str(actor.id), role=actor.role)
+    record = {"_id": "synthetic-session-hash", "issuer": "https://form.example",
+              "subject": "synthetic-subject", "binding_revision": "a" * 64}
+    source_actor = {"_id": ObjectId(actor.id), "role": actor.role}
+    client = SimpleNamespace(
+        settings=SimpleNamespace(issuer="https://form.example"),
+        actor_for_session=AsyncMock(return_value=(record, source_actor)))
+    return FillDelegation(client=client, sid="synthetic-session",
+                          token="synthetic-source-access-token", record=record,
+                          actor_id=str(actor.id), role=actor.role)
 
 
 def reviewed_documents(patient_id=PATIENT_ID):
