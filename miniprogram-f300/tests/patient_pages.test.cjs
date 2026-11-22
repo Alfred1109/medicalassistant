@@ -139,6 +139,61 @@ test('exercise completed feedback cannot be submitted without a video', async ()
   assert.equal(posts, 0);
 });
 
+test('published questionnaire items open their own task and never enter execution feedback', async () => {
+  let current = patientSession('patient-1', 1), publicationReads = 0;
+  const taskId = 'ABCDEF0123456789ABCDEF01';
+  const { page, calls } = loadPage('pages/patient/plan-detail/index.js', {
+    session: () => current,
+    respond: async (url, options) => {
+      if (url.startsWith('/rehabilitation/publications/my-plans/')) {
+        publicationReads += 1;
+        return publicationReads === 1 ? {
+          version_id: 'v1', items: [
+            { item_id: 'questionnaire-item', name: '训练前问卷', intervention_type: 'questionnaire', questionnaire_task_id: taskId, questionnaire_status: 'active', questionnaire_phase: 'before_training' },
+            { item_id: 'exercise-item', name: '呼吸训练', intervention_type: 'exercise' },
+          ],
+        } : {
+          version_id: 'v2', items: [
+            { item_id: 'questionnaire-only', name: '训练后问卷', intervention_type: 'questionnaire', questionnaire_task_id: '0123456789abcdef01234567', questionnaire_status: 'submitted', questionnaire_phase: 'after_training' },
+          ],
+        };
+      }
+      if (url.endsWith('/training-cycles')) return { items: [], total: 0 };
+      if (url.includes('/patient-feedback?')) return { items: [], total: 0 };
+      return { created: true };
+    },
+  });
+  page.data.planId = '0123456789abcdef01234567';
+  await page.loadPlan(current);
+  assert.equal(page.data.plan.items[0].questionnaireStatusLabel, '填写中');
+  assert.equal(page.data.plan.items[0].questionnairePhaseLabel, '训练前');
+  assert.deepEqual(page.data.feedbackItems.map(item => item.item_id), ['exercise-item']);
+  const previousWx = global.wx;
+  global.wx = { navigateTo: ({ url }) => { page.openedUrl = url; }, showToast() {} };
+  page.openQuestionnaire({ currentTarget: { dataset: { index: '0' } } });
+  assert.equal(page.openedUrl, `/pages/patient/questionnaires/index?task_id=${taskId.toLowerCase()}`);
+
+  page.data.selectedItemIndex = 0;
+  page.data.selectedStatusIndex = 2;
+  page.data.feelings = '完成情况';
+  await page.submitFeedback();
+  const feedbackPost = calls.find(call => call.options.method === 'POST' && call.url.endsWith('/patient-feedback'));
+  assert.equal(feedbackPost.options.data.prescription_item_id, 'exercise-item');
+
+  current = patientSession('patient-1', 2);
+  page.data.selectedItemIndex = 8;
+  page._pendingFeedback = { fingerprint: 'old-session' };
+  await page.loadPlan(current);
+  assert.equal(page.data.plan.version_id, 'v2');
+  assert.equal(page.data.selectedItemIndex, 0);
+  assert.deepEqual(page.data.feedbackItems, [], 'questionnaire-only plans have no execution feedback options');
+  assert.equal(page._pendingFeedback, null);
+  const postsBefore = calls.filter(call => call.options.method === 'POST' && call.url.endsWith('/patient-feedback')).length;
+  await page.submitFeedback();
+  assert.equal(calls.filter(call => call.options.method === 'POST' && call.url.endsWith('/patient-feedback')).length, postsBefore);
+  global.wx = previousWx;
+});
+
 test('returned training feedback accepts a video supplement and sends the review request', async () => {
   const calls = [];
   const session = patientSession();
@@ -315,4 +370,95 @@ test('consent list resolves patient context and confirmation gates signature bef
   assert.equal(listPage.reloaded, true);
   delete global.wx;
   delete global.getCurrentPages;
+});
+
+test('patient home prioritizes real todo, published plans, and recorded metrics while retaining partial todo results', async () => {
+  const navigation = [];
+  const root = { openCapture() { this.captureOpened = true; } };
+  const { page, calls } = loadPage('pages/patient/home/index.js', {
+    session: patientSession(),
+    pages: [root],
+    wxStub: { navigateTo: ({ url }) => navigation.push(url) },
+    respond: async (url) => {
+      if (url === '/patients/todo-center') return {
+        items: [{ id: 'questionnaire:0123456789abcdef01234567', type: 'questionnaire', title: '出院随访问卷', description: '请在本周完成' }],
+        source_errors: ['consents_unavailable'],
+      };
+      if (url === '/patients/health-metrics') return [{ id: 'metric-1', type: 'blood_pressure', value: '120/80', unit: 'mmHg', timestamp: '2026-11-20T09:00:00Z', quality_flags: [] }];
+      if (url.startsWith('/rehabilitation/publications/my-plans')) return { total: 6, items: [{ id: 'plan-1', content: { name: '膝关节训练', goal: '改善活动度' }, items: [{ item_id: 'exercise-1' }] }] };
+      return {};
+    },
+  });
+  page.onShow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.map(call => call.url), [
+    '/patients/todo-center', '/patients/health-metrics', '/rehabilitation/publications/my-plans?skip=0&limit=5',
+  ]);
+  assert.equal(page.data.todos[0].title, '出院随访问卷');
+  assert.match(page.data.todoWarning, /以下为目前已加载的事项/);
+  assert.equal(page.data.plans[0].content.name, '膝关节训练');
+  assert.equal(page.data.plansTotal, 6);
+  assert.equal(page.data.metrics[0].timestamp, '2026-11-20T09:00:00Z');
+
+  const previousWx = global.wx;
+  const previousGetPages = global.getCurrentPages;
+  global.wx = { navigateTo: ({ url }) => navigation.push(url), showToast() {} };
+  global.getCurrentPages = () => [root];
+  try {
+    page.openTodo({ currentTarget: { dataset: { id: page.data.todos[0].id } } });
+    page.openPlan({ currentTarget: { dataset: { id: 'plan-1' } } });
+    page.openCapture();
+  } finally { global.wx = previousWx; global.getCurrentPages = previousGetPages; }
+  assert.equal(navigation[0], '/pages/patient/questionnaires/index?task_id=0123456789abcdef01234567');
+  assert.equal(navigation[1], '/pages/patient/plan-detail/index?plan_id=plan-1');
+  assert.equal(root.captureOpened, true, 'device shortcut continues to invoke the root capture panel');
+});
+
+test('patient home surfaces todo failures for retry and leaves other sections independent', async () => {
+  let todoRequests = 0;
+  const { page, calls } = loadPage('pages/patient/home/index.js', {
+    session: patientSession(),
+    respond: async (url) => {
+      if (url === '/patients/todo-center' && todoRequests++ === 0) throw new Error('服务暂不可用');
+      if (url === '/patients/todo-center') return { items: [], source_errors: [] };
+      if (url === '/patients/health-metrics') return [];
+      if (url.startsWith('/rehabilitation/publications/my-plans')) return { items: [] };
+      return {};
+    },
+  });
+  page.onShow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(page.data.todoError, /服务暂不可用/);
+  assert.equal(page.data.metricsLoaded, true);
+  assert.equal(page.data.plansLoaded, true);
+  page.retryBlock({ currentTarget: { dataset: { block: 'todos' } } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(page.data.todoError, '');
+  assert.equal(page.data.todoLoaded, true);
+  assert.equal(calls.filter(call => call.url === '/patients/todo-center').length, 2);
+});
+
+test('patient home ignores stale section results after switching accounts', async () => {
+  let current = patientSession('patient-1', 1);
+  let finishFirstSession;
+  const firstSession = new Promise(resolve => { finishFirstSession = resolve; });
+  const { page } = loadPage('pages/patient/home/index.js', {
+    session: () => current,
+    respond: async (url) => {
+      const owner = current.user.id;
+      if (owner === 'patient-1') await firstSession;
+      if (url === '/patients/todo-center') return { items: [{ id: owner }], source_errors: [] };
+      if (url === '/patients/health-metrics') return [{ id: owner }];
+      return { items: [{ id: owner }], total: 1 };
+    },
+  });
+  page.onShow();
+  current = patientSession('patient-2', 2);
+  page.onShow();
+  await new Promise(resolve => setImmediate(resolve));
+  finishFirstSession();
+  await new Promise(resolve => setImmediate(resolve));
+  for (const section of ['todos', 'metrics', 'plans']) assert.equal(page.data[section][0].id, 'patient-2');
+  assert.equal(page.data.metricsError, '');
+  assert.equal(page.data.plansError, '');
 });

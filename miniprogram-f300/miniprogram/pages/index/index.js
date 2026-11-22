@@ -25,6 +25,7 @@ Page({
   _oidcTransaction: null,
   _oidcPollTimer: null,
   _miniExpiryTimer: null,
+  _resumeContext: null,
   _oidcPollInFlight: false,
   _connectionGeneration: 0,
   _deviceListGeneration: 0,
@@ -226,10 +227,23 @@ Page({
   },
   async exchangeOneIdTransaction(transaction) {
     try {
-      const result = await request(`/auth/mini/transactions/${encodeURIComponent(transaction.id)}/exchange`, {
-        method: 'POST', noAuth: true, data: { verifier: transaction.verifier },
-        header: { 'content-type': 'application/json' },
-      });
+      let result;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          result = await request(`/auth/mini/transactions/${encodeURIComponent(transaction.id)}/exchange`, {
+            method: 'POST', noAuth: true, data: { verifier: transaction.verifier },
+            header: { 'content-type': 'application/json' },
+          });
+          break;
+        } catch (error) {
+          const retryable = !Number.isFinite(Number(error.statusCode)) || Number(error.statusCode) >= 500;
+          if (!retryable) throw error;
+          if (attempt === 2) {
+            this.setData({ message: '网络暂时不可用，登录确认仍保留，请点击“确认继续”重试。' });
+            return;
+          }
+        }
+      }
       if (!result || typeof result.access_token !== 'string' || !result.access_token
           || String(result.token_type || '').toLowerCase() !== 'bearer'
           || !Number.isFinite(Number(result.expires_in)) || Number(result.expires_in) < 1
@@ -252,7 +266,6 @@ Page({
       api.clearSession();
       this.finishOneIdTransaction(error.message || 'OneID 会话兑换失败，请重新登录。');
     } finally {
-      this._oidcTransaction = null;
       this._oidcPollInFlight = false;
     }
   },
@@ -296,7 +309,18 @@ Page({
       this.setData({ identityConfirmed: true, user: { ...user, name: user.name || user.full_name || user.email },
         roleLabel: this.roleLabelFor(user.role), identityReview: null });
       await this.loadPatientsAndDevices();
-      this.openRoleHome(user.role);
+      const resume = this._resumeContext;
+      const resumed = Boolean(resume && resume.actorId === String(user.id || user._id || '')
+        && resume.role === user.role);
+      if (resumed) {
+        const selectedDeviceId = this.data.devices.some(item => idOf(item) === resume.selectedDeviceId)
+          ? resume.selectedDeviceId : '';
+        this.setData({ activePanel: resume.activePanel || 'home', selectedDeviceId,
+          pendingReading: resume.pendingReading || null, recentReadings: resume.recentReadings || [],
+          confirmUpload: Boolean(resume.confirmUpload) });
+      }
+      this._resumeContext = null;
+      if (!resumed) this.openRoleHome(user.role);
     } catch (error) {
       this.setData({ message: error.message || '无法确认登录账号。' });
     } finally {
@@ -327,10 +351,21 @@ Page({
   },
   expireOneIdSession() {
     if (this._miniExpiryTimer) clearTimeout(this._miniExpiryTimer);
+    if (this.data.measuring) this.stopHeartRate();
+    if (this.data.identityConfirmed && this.data.user && (this.data.user.id || this.data.user._id)) {
+      this._resumeContext = {
+        actorId: String(this.data.user.id || this.data.user._id),
+        role: this.data.user.role,
+        activePanel: this.data.activePanel,
+        selectedDeviceId: this.data.selectedDeviceId,
+        pendingReading: this.data.pendingReading,
+        recentReadings: this.data.recentReadings,
+        confirmUpload: this.data.confirmUpload,
+      };
+    }
     this._connectionGeneration += 1;
     this._deviceListGeneration += 1;
     if (this._authTimer) clearTimeout(this._authTimer);
-    if (this.data.measuring) this.stopHeartRate();
     if (this.data.scanning) veepooBle.veepooWeiXinSDKStopSearchBleManager(() => {});
     if (this.data.connected) veepooBle.veepooWeiXinSDKloseBluetoothAdapterManager(() => {});
     api.clearSession();
@@ -354,6 +389,7 @@ Page({
     wx.removeStorageSync('rehab_access_token');
     const transaction = this._oidcTransaction;
     this._oidcTransaction = null;
+    this._resumeContext = null;
     if (this._oidcPollTimer) clearTimeout(this._oidcPollTimer);
     this.setData({ loggedIn: false, identityConfirmed: false, oidcWebviewUrl: '', oidcReadyUser: null, oidcReadyRoleLabel: '',
       user: {}, patients: [], devices: [], selectedDeviceId: '', connected: false, authenticated: false,

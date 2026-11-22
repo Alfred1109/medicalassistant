@@ -15,22 +15,25 @@ const sections = [
   { key: 'education', title: '康复指导', description: '查看方案中附带的患者指导' },
 ];
 
+const emptySections = {
+  todos: [], todoLoading: false, todoLoaded: false, todoError: '', todoWarning: '',
+  metrics: [], metricsLoading: false, metricsLoaded: false, metricsError: '',
+  plans: [], plansTotal: null, plansLoading: false, plansLoaded: false, plansError: '',
+};
+
 Page({
   data: {
-    sections, userName: '', error: '',
-    todos: [], todoLoading: false, todoLoaded: false, todoError: '',
-    metrics: [], metricsLoading: false, metricsLoaded: false, metricsError: '',
-    plans: [], plansLoading: false, plansLoaded: false, plansError: '',
+    sections, userName: '', error: '', ...emptySections,
   },
   onShow() {
     const session = getSession() || {};
     if (!session.identityConfirmed || session.role !== 'patient') {
       this._sessionKey = '';
-      this.setData({ userName: '', error: '请先使用患者账号登录并确认身份。', todos: [], todoLoaded: false, todoError: '', metrics: [], metricsLoaded: false, metricsError: '', plans: [], plansLoaded: false, plansError: '' });
+      this.setData({ ...emptySections, userName: '', error: '请先使用患者账号登录并确认身份。' });
       return;
     }
     const key = sessionKey(session);
-    if (this._sessionKey !== key) this.setData({ todos: [], todoLoaded: false, todoError: '', metrics: [], metricsLoaded: false, metricsError: '', plans: [], plansLoaded: false, plansError: '' });
+    if (this._sessionKey !== key) this.setData(emptySections);
     this._sessionKey = key;
     this.setData({ userName: (session.user && (session.user.name || session.user.display_name || session.user.email)) || '患者', error: '' });
     this.loadTodos(session);
@@ -39,16 +42,16 @@ Page({
   },
   async loadTodos(expected = getSession() || {}) {
     if (!sameSession(expected)) return this.setData({ todos: [], todoLoaded: true, todoError: '请重新登录后查看。' });
-    this.setData({ todoLoading: true, todoError: '' });
+    this.setData({ todoLoading: true, todoError: '', todoWarning: '' });
     try {
       const result = await request('/patients/todo-center');
       if (!sameSession(expected)) return;
       if (!Array.isArray(result?.items) || !Array.isArray(result?.source_errors)) throw new Error('待办接口响应有误。');
       this.setData({ todos: result.items, todoLoaded: true,
-        todoError: result.source_errors.length ? '部分待办暂时无法读取，当前列表可能不完整。' : '' });
+        todoWarning: result.source_errors.length ? '部分待办来源暂时无法读取，以下为目前已加载的事项。' : '' });
     } catch (error) {
       if (!sameSession(expected)) return;
-      this.setData({ todos: [], todoLoaded: true, todoError: error.message || '待办事项加载失败。' });
+      this.setData({ todos: [], todoLoaded: true, todoError: error.message || '待办事项加载失败。', todoWarning: '' });
     } finally { if (sameSession(expected)) this.setData({ todoLoading: false }); }
   },
   openTodo(event) {
@@ -56,7 +59,7 @@ Page({
     if (!sameSession(session) || sessionKey(session) !== this._sessionKey) return;
     const item = this.data.todos.find(row => row.id === event.currentTarget.dataset.id);
     const match = /^(questionnaire|consent):([0-9a-fA-F]{24})$/.exec(item?.id || '');
-    if (!match || item.type !== match[1]) return;
+    if (!match || item.type !== match[1]) return wx.showToast({ title: '该事项暂不能从此处打开', icon: 'none' });
     const url = match[1] === 'consent'
       ? `/pages/patient/consent-detail/index?document_id=${match[2]}`
       : `/pages/patient/questionnaires/index?task_id=${match[2]}`;
@@ -67,24 +70,27 @@ Page({
     this.setData({ metricsLoading: true, metricsError: '' });
     try {
       const result = await request('/patients/health-metrics');
-      if (!sameSession(expected)) return this.setData({ metrics: [], metricsLoaded: true, metricsError: '登录状态已变化，请重新进入患者页面。' });
-      this.setData({ metrics: Array.isArray(result) ? result : [], metricsLoaded: true, metricsError: '' });
+      if (!sameSession(expected)) return;
+      if (!Array.isArray(result)) throw new Error('健康指标响应有误。');
+      this.setData({ metrics: result, metricsLoaded: true, metricsError: '' });
     } catch (error) {
-      if (!sameSession(expected)) return this.setData({ metrics: [], metricsLoaded: true, metricsError: '登录状态已变化，请重新进入患者页面。' });
+      if (!sameSession(expected)) return;
       this.setData({ metrics: [], metricsLoaded: true, metricsError: error.message || '健康指标加载失败。' });
-    } finally { this.setData({ metricsLoading: false }); }
+    } finally { if (sameSession(expected)) this.setData({ metricsLoading: false }); }
   },
   async loadPlans(expected = getSession() || {}) {
-    if (!sameSession(expected)) return this.setData({ plans: [], plansLoaded: true, plansError: '请重新登录后查看。' });
+    if (!sameSession(expected)) return this.setData({ plans: [], plansTotal: null, plansLoaded: true, plansError: '请重新登录后查看。' });
     this.setData({ plansLoading: true, plansError: '' });
     try {
       const result = await request('/rehabilitation/publications/my-plans?skip=0&limit=5');
-      if (!sameSession(expected)) return this.setData({ plans: [], plansLoaded: true, plansError: '登录状态已变化，请重新进入患者页面。' });
-      this.setData({ plans: result && Array.isArray(result.items) ? result.items : [], plansLoaded: true, plansError: '' });
+      if (!sameSession(expected)) return;
+      if (!result || !Array.isArray(result.items)) throw new Error('康复方案响应有误。');
+      const total = Number.isSafeInteger(result.total) && result.total >= result.items.length ? result.total : null;
+      this.setData({ plans: result.items, plansTotal: total, plansLoaded: true, plansError: '' });
     } catch (error) {
-      if (!sameSession(expected)) return this.setData({ plans: [], plansLoaded: true, plansError: '登录状态已变化，请重新进入患者页面。' });
-      this.setData({ plans: [], plansLoaded: true, plansError: error.message || '康复方案加载失败。' });
-    } finally { this.setData({ plansLoading: false }); }
+      if (!sameSession(expected)) return;
+      this.setData({ plans: [], plansTotal: null, plansLoaded: true, plansError: error.message || '康复方案加载失败。' });
+    } finally { if (sameSession(expected)) this.setData({ plansLoading: false }); }
   },
   retryBlock(event) {
     const block = event.currentTarget.dataset.block;
@@ -114,6 +120,8 @@ Page({
     wx.navigateBack({ delta: pages.length - 1, success: () => root.openCapture() });
   },
   openPlan(event) {
+    const session = getSession();
+    if (!sameSession(session) || sessionKey(session) !== this._sessionKey) return;
     const id = String(event.currentTarget.dataset.id || '');
     if (id) wx.navigateTo({ url: `/pages/patient/plan-detail/index?plan_id=${encodeURIComponent(id)}` });
   },

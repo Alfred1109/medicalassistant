@@ -30,11 +30,13 @@ async function testPkce() {
 async function testMiniLoginFlow() {
   const calls = [];
   const storage = new Map();
+  let exchangeAttempts = 0;
   const pollStatuses = ['oidc_started', 'awaiting_confirmation', 'ready'];
   const routes = {
     '/auth/config': { mode: 'oidc' },
     '/auth/mini/transactions': { transaction_id: 'txn_test_1', webview_url: 'https://system.test/oneid/mini/txn_test_1', expires_in: 300, poll_interval: 2 },
     '/auth/mini/transactions/txn_test_1/exchange': { access_token: 'opaque-mini-secret', token_type: 'Bearer', expires_in: 120, user: { id: 'actor-7', display_name: '测试账号', role: 'patient' } },
+    '/auth/mini/transactions/txn_retry/exchange': { access_token: 'opaque-mini-secret-2', token_type: 'Bearer', expires_in: 120, user: { id: 'actor-7', display_name: '测试账号', role: 'patient' } },
     '/users/me': { id: 'actor-7', name: '测试账号', role: 'patient' },
     '/devices/': [],
     '/auth/mini/session/logout': {},
@@ -47,6 +49,9 @@ async function testMiniLoginFlow() {
     request(options) {
       const pathName = new URL(options.url).pathname.replace('/api', '');
       calls.push({ path: pathName, method: options.method, data: options.data, header: options.header });
+      if (pathName.endsWith('/exchange') && exchangeAttempts++ === 0) {
+        return options.fail({ errMsg: 'request:fail timeout' });
+      }
       const data = pathName.endsWith('/poll')
         ? { status: pollStatuses.shift(), expires_in: 290, ...(pollStatuses.length === 0 ? { user: { id: 'actor-7', display_name: '测试账号', role: 'patient' } } : {}) }
         : routes[pathName];
@@ -102,6 +107,20 @@ async function testMiniLoginFlow() {
   assert.equal(page.data.identityConfirmed, true);
   assert.equal(page.data.patients.length, 1);
   assert.equal(storage.has('rehab_access_token'), false, 'mini credential must not be persisted');
+  const pendingReading = { value: 88, recorded_at: '2026-11-20T10:00:00Z' };
+  page.setData({ activePanel: 'device', selectedDeviceId: 'device-1', devices: [{ id: 'device-1' }],
+    pendingReading, recentReadings: [{ value: 87 }], confirmUpload: true });
+  page.expireOneIdSession();
+  assert.equal(page.data.pendingReading, null, 'expired identity hides cached patient data');
+  assert.equal(page._resumeContext.actorId, 'actor-7', 'same-account recovery context remains in memory');
+  const resumedUser = { id: 'actor-7', display_name: '测试账号', role: 'patient' };
+  page._oidcTransaction = { id: 'txn_retry', verifier, readyUser: resumedUser };
+  page.data.oidcReadyUser = resumedUser;
+  await page.exchangeOneIdTransaction(page._oidcTransaction);
+  await page.confirmOneIdIdentity();
+  assert.equal(page.data.activePanel, 'device', 'same OneID identity resumes the prior app panel');
+  assert.deepEqual(page.data.pendingReading, pendingReading, 'same identity can continue its in-memory pending reading');
+  assert.equal(page.data.confirmUpload, true);
   const start = calls.find(call => call.path === '/auth/mini/transactions');
   assert.equal(start.method, 'POST');
   assert.equal(start.data.code_challenge.length, 43);
@@ -110,12 +129,15 @@ async function testMiniLoginFlow() {
   assert.equal(exchange.method, 'POST');
   assert.equal(exchange.data.verifier.length, 43);
   assert.equal(exchange.header.Authorization, undefined);
+  assert.equal(exchangeAttempts, 3, 'the first exchange retries its same PKCE transaction before same-user reauthentication');
+  assert.equal(calls.filter(call => call.path.endsWith('/exchange')).slice(0, 2)
+    .every(call => call.path.endsWith('/txn_test_1/exchange')), true);
   assert(calls.some(call => call.path === '/users/me' && call.header.Authorization === 'Bearer opaque-mini-secret'));
   assert.equal(calls.some(call => call.path.includes('password') || call.path.endsWith('/users/login')), false);
   await page.logout();
   const logout = calls.find(call => call.path === '/auth/mini/session/logout');
   assert.equal(logout.method, 'POST');
-  assert.equal(logout.header.Authorization, 'Bearer opaque-mini-secret');
+  assert.equal(logout.header.Authorization, 'Bearer opaque-mini-secret-2');
   assert(calls.filter(call => call.path.startsWith('/auth/mini/transactions/')).every(call => !call.header.Authorization),
     'transaction calls must not receive the mini session bearer');
   delete global.wx;

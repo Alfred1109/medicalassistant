@@ -16,7 +16,13 @@
       <view wx:if="{{!plan.items.length}}" class="empty">此方案暂无处方项目。</view>
       <view wx:for="{{plan.items}}" wx:key="item_id" class="item">
         <view class="item-name">{{item.name}}</view>
-        <view class="tag">{{item.intervention_type}}</view>
+        <view class="tag">{{item.intervention_type === 'questionnaire' ? '问卷' : item.intervention_type}}</view>
+        <view wx:if="{{item.intervention_type === 'questionnaire'}}" class="questionnaire-item">
+          <view wx:if="{{item.questionnairePhaseLabel}}" class="meta">安排阶段：{{item.questionnairePhaseLabel}}</view>
+          <view class="meta">问卷状态：{{item.questionnaireStatusLabel || item.questionnaire_status || '状态待同步'}}</view>
+          <button wx:if="{{item.questionnaireTaskId}}" class="retry" data-index="{{index}}" bindtap="openQuestionnaire">进入问卷填写</button>
+          <view wx:else class="hint">问卷任务暂不可用，请联系医护人员。</view>
+        </view>
         <view wx:if="{{item.description}}" class="body">{{item.description}}</view>
         <view wx:if="{{item.patient_instructions}}" class="instructions">{{item.patient_instructions}}</view>
         <view wx:for="{{item.execution_requirements}}" wx:for-item="requirement" wx:key="index" class="requirement">· {{requirement}}</view>
@@ -43,15 +49,18 @@
     <view class="card">
       <view class="section-title">执行反馈</view>
       <view class="hint">记录你对当前方案的实际执行情况，医护可据此了解反馈。自我报告不代表系统已核验训练完成。</view>
-      <picker wx:if="{{plan.items.length}}" range="{{plan.items}}" range-key="name" value="{{selectedItemIndex}}" bindchange="onItemChange"><view class="picker">处方项目：{{plan.items[selectedItemIndex].name}}</view></picker>
-      <picker range="{{statusOptions}}" value="{{selectedStatusIndex}}" bindchange="onStatusChange"><view class="picker">执行情况：{{statusOptions[selectedStatusIndex]}}</view></picker>
-      <textarea class="textarea" maxlength="2000" placeholder="记录本次执行感受" value="{{feelings}}" bindinput="onFeelingsInput" />
-      <view wx:if="{{plan.items[selectedItemIndex].intervention_type === 'exercise' && statusValues[selectedStatusIndex] !== 'not_done'}}" class="video-upload">
-        <view class="hint">训练项目选择“已完成”或“部分完成”时，请上传 MP4 或 WebM 视频（最大 20 MB），供医护核验。</view>
-        <button class="retry" disabled="{{submitting}}" bindtap="chooseTrainingVideo">{{selectedVideoName ? '重新选择训练视频' : '选择训练视频'}}</button>
-        <view wx:if="{{selectedVideoName}}" class="meta">已选择：{{selectedVideoName}}</view>
-      </view>
-      <button class="primary" loading="{{submitting}}" disabled="{{submitting || !plan.items.length}}" bindtap="submitFeedback">提交执行反馈</button>
+      <block wx:if="{{feedbackItems.length}}">
+        <picker range="{{feedbackItems}}" range-key="name" value="{{selectedItemIndex}}" bindchange="onItemChange"><view class="picker">处方项目：{{feedbackItems[selectedItemIndex].name}}</view></picker>
+        <picker range="{{statusOptions}}" value="{{selectedStatusIndex}}" bindchange="onStatusChange"><view class="picker">执行情况：{{statusOptions[selectedStatusIndex]}}</view></picker>
+        <textarea class="textarea" maxlength="2000" placeholder="记录本次执行感受" value="{{feelings}}" bindinput="onFeelingsInput" />
+        <view wx:if="{{feedbackItems[selectedItemIndex].intervention_type === 'exercise' && statusValues[selectedStatusIndex] !== 'not_done'}}" class="video-upload">
+          <view class="hint">训练项目选择“已完成”或“部分完成”时，请上传 MP4 或 WebM 视频（最大 20 MB），供医护核验。</view>
+          <button class="retry" disabled="{{submitting}}" bindtap="chooseTrainingVideo">{{selectedVideoName ? '重新选择训练视频' : '选择训练视频'}}</button>
+          <view wx:if="{{selectedVideoName}}" class="meta">已选择：{{selectedVideoName}}</view>
+        </view>
+        <button class="primary" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submitFeedback">提交执行反馈</button>
+      </block>
+      <view wx:else class="empty">此方案没有可填写执行反馈的训练或其他处方项目。</view>
       <view wx:if="{{feedbackError}}" class="inline-error">{{feedbackError}}</view>
       <view class="subheading">历史反馈</view>
       <view wx:if="{{!feedbackError && !feedback.length}}" class="empty">目前没有这版方案的执行反馈。</view>

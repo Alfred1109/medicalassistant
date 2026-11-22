@@ -13,10 +13,35 @@ function eventId() {
 }
 const feedbackStatusLabels = { completed: '已完成', partial: '部分完成', not_done: '未完成' };
 const reviewStatusLabels = { pending: '待医护核验', verified: '核验通过', return_for_supplement: '请补充材料' };
+const questionnaireStatusLabels = {
+  assigned: '待填写', active: '填写中', submitted: '已提交，待医护核验', confirmed: '已核实',
+  expired: '已过期', revoked: '已撤回', cancelled: '已取消',
+  revoking: '正在撤回', revoke_failed: '撤回处理中', unavailable: '暂不可用',
+};
+const isQuestionnaireTaskId = (value) => /^[a-f\d]{24}$/i.test(String(value || ''));
+const isFeedbackItem = (item) => item && item.intervention_type !== 'questionnaire';
+
+function preparePlan(plan) {
+  if (!plan || !Array.isArray(plan.items)) return { plan, feedbackItems: [] };
+  const items = plan.items.map(item => {
+    if (!item || item.intervention_type !== 'questionnaire') return item;
+    const taskId = String(item.questionnaire_task_id || '');
+    const status = String(item.questionnaire_status || '');
+    return {
+      ...item,
+      questionnaireTaskId: status !== 'unavailable' && isQuestionnaireTaskId(taskId) ? taskId.toLowerCase() : '',
+      questionnaireStatusLabel: questionnaireStatusLabels[status] || status || '状态待同步',
+      questionnairePhaseLabel: item.questionnaire_phase === 'before_training' ? '训练前'
+        : item.questionnaire_phase === 'after_training' ? '训练后' : '',
+    };
+  });
+  const preparedPlan = { ...plan, items };
+  return { plan: preparedPlan, feedbackItems: items.filter(isFeedbackItem) };
+}
 
 Page({
   data: {
-    planId: '', plan: null, feedback: [], trainingCycles: [], cycleLoading: false, cycleError: '', loading: false, loaded: false, submitting: false,
+    planId: '', plan: null, feedbackItems: [], feedback: [], trainingCycles: [], cycleLoading: false, cycleError: '', loading: false, loaded: false, submitting: false,
     error: '', feedbackError: '', feedbackSkip: 0, feedbackHasMore: false, feedbackLoading: false, selectedItemIndex: 0, selectedStatusIndex: 0,
     statusOptions: ['已完成', '部分完成', '未完成'], statusValues: ['completed', 'partial', 'not_done'], feelings: '',
     selectedVideoPath: '', selectedVideoName: '',
@@ -27,13 +52,13 @@ Page({
     if (!session.identityConfirmed || session.role !== 'patient') {
       this._sessionKey = '';
       this._pendingFeedback = null;
-      this.setData({ plan: null, feedback: [], trainingCycles: [], cycleLoading: false, cycleError: '', loaded: true, loading: false, submitting: false, feedbackLoading: false, feedbackSkip: 0, feedbackHasMore: false, error: '请先使用患者账号登录并确认身份。', feedbackError: '', feelings: '', selectedVideoPath: '', selectedVideoName: '' });
+      this.setData({ plan: null, feedbackItems: [], feedback: [], trainingCycles: [], cycleLoading: false, cycleError: '', loaded: true, loading: false, submitting: false, feedbackLoading: false, feedbackSkip: 0, feedbackHasMore: false, selectedItemIndex: 0, error: '请先使用患者账号登录并确认身份。', feedbackError: '', feelings: '', selectedVideoPath: '', selectedVideoName: '' });
       return;
     }
     const key = sessionKey(session);
     if (this._sessionKey !== key) {
       this._pendingFeedback = null;
-      this.setData({ plan: null, feedback: [], trainingCycles: [], cycleLoading: false, cycleError: '', loaded: false, loading: false, submitting: false, feedbackLoading: false, feedbackSkip: 0, feedbackHasMore: false, error: '', feedbackError: '', feelings: '', selectedVideoPath: '', selectedVideoName: '' });
+      this.setData({ plan: null, feedbackItems: [], feedback: [], trainingCycles: [], cycleLoading: false, cycleError: '', loaded: false, loading: false, submitting: false, feedbackLoading: false, feedbackSkip: 0, feedbackHasMore: false, selectedItemIndex: 0, error: '', feedbackError: '', feelings: '', selectedVideoPath: '', selectedVideoName: '' });
     }
     this._sessionKey = key;
     this.loadPlan(session);
@@ -47,7 +72,15 @@ Page({
     try {
       const plan = await request(`/rehabilitation/publications/my-plans/${encodeURIComponent(this.data.planId)}`);
       if (!sameSession(session)) return;
-      this.setData({ plan, loaded: true });
+      const prepared = preparePlan(plan);
+      const key = sessionKey(session);
+      const versionChanged = this._planSessionKey !== key || this.data.plan?.version_id !== plan?.version_id;
+      this._planSessionKey = key;
+      if (versionChanged) {
+        this._pendingFeedback = null;
+        this.setData({ selectedItemIndex: 0, selectedStatusIndex: 0, feelings: '', selectedVideoPath: '', selectedVideoName: '' });
+      }
+      this.setData({ ...prepared, loaded: true });
       this.loadTrainingCycles(session);
       await this.loadFeedback(session, true);
     } catch (error) {
@@ -165,6 +198,16 @@ Page({
     }
   },
   onItemChange(event) { this._pendingFeedback = null; this.setData({ selectedItemIndex: Number(event.detail.value), selectedVideoPath: '', selectedVideoName: '' }); },
+  openQuestionnaire(event) {
+    const session = getSession() || {};
+    if (!sameSession(session) || this._planSessionKey !== sessionKey(session)) return;
+    const index = Number(event.currentTarget.dataset.index);
+    const item = this.data.plan && this.data.plan.items && this.data.plan.items[index];
+    if (!item || item.intervention_type !== 'questionnaire' || !isQuestionnaireTaskId(item.questionnaireTaskId)) {
+      return wx.showToast({ title: '问卷任务不可用，请联系医护人员', icon: 'none' });
+    }
+    wx.navigateTo({ url: `/pages/patient/questionnaires/index?task_id=${encodeURIComponent(item.questionnaireTaskId)}` });
+  },
   onStatusChange(event) { this._pendingFeedback = null; this.setData({ selectedStatusIndex: Number(event.detail.value) }); },
   onFeelingsInput(event) { this.setData({ feelings: event.detail.value }); },
   chooseTrainingVideo() {
@@ -189,7 +232,7 @@ Page({
     const session = getSession() || {};
     if (!session.identityConfirmed || session.role !== 'patient') return this.setData({ plan: null, feedback: [], error: '登录状态已失效，请重新登录。' });
     const plan = this.data.plan;
-    const item = plan && plan.items && plan.items[this.data.selectedItemIndex];
+    const item = (plan?.items || []).filter(isFeedbackItem)[this.data.selectedItemIndex];
     const feelings = String(this.data.feelings || '').trim();
     if (!item || !item.item_id) return wx.showToast({ title: '当前方案没有可反馈的处方项目', icon: 'none' });
     if (!feelings) return wx.showToast({ title: '请填写本次执行感受', icon: 'none' });
