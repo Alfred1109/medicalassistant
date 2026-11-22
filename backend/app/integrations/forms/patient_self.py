@@ -30,8 +30,11 @@ from .service import FormIntegrationError
 TASK_TYPE = "patient_self"
 BRIDGE_COLLECTION = "integration_patient_self_bridges"
 PATIENT_ROLES = {"doctor", "health_manager"}
+PLAN_DRAFT_TASK_STATE = "pending_plan_publication"
 ACTIVE_TASK_STATES = {"assigned", "active"}
 VISIBLE_TASK_STATES = {"assigned", "active", "submitted", "revoking", "revoke_failed", "revoked", "expired"}
+TRAINING_TASK_STATES = ACTIVE_TASK_STATES | {"submitted", models.TASK_STATUS_CONFIRMED}
+DRAFT_TRAINING_TASK_STATES = TRAINING_TASK_STATES | {PLAN_DRAFT_TASK_STATE}
 CALLBACK_ACTIONS = {"consume", "read", "save", "submit"}
 PAGE_LIMIT = 100
 
@@ -139,12 +142,31 @@ async def _lock_patient_self_mapping(db, session, patient_actor, patient_id):
         raise FormIntegrationError("患者账号与档案关联已变化", error_code="SELF_PATIENT_UNAVAILABLE", status_code=409)
 
 
+def patient_task_status(doc):
+    if doc.get("status") == models.TASK_STATUS_CONFIRMED:
+        return models.TASK_STATUS_CONFIRMED
+    return (doc.get("patient_self") or {}).get("status", "assigned")
+
+
+async def training_task_links(db, patient_id, task_ids, *, plan_id=None, session=None):
+    """Read the status and assigning clinician of exact patient-owned links."""
+    if not task_ids:
+        return {}
+    rows = await db[models.COLLECTION_NAME].find({
+        "_id": {"$in": [ObjectId(task_id) for task_id in task_ids]},
+        "task_type": TASK_TYPE, "patient_id": str(patient_id),
+        "rehab_plan_id": {"$in": [None, str(plan_id)]} if plan_id is not None else None,
+    }, {"status": 1, "rehab_plan_id": 1, "patient_self.status": 1, "operator.user_id": 1},
+        session=session).to_list(length=len(task_ids))
+    return {str(row["_id"]): row for row in rows}
+
+
 def serialize_patient_task(doc: Dict[str, Any], *, include_staff=False, include_evidence=False) -> Dict[str, Any]:
     self_fill = doc.get("patient_self") or {}
     refs = doc.get("remote_refs") or {}
     result = {
         "id": str(doc.get("_id")),
-        "status": self_fill.get("status", "assigned"),
+        "status": patient_task_status(doc),
         "remoteRefs": {key: refs.get(key) for key in ("project_id", "center_id", "subject_id", "questionnaire_id")},
         "visitName": doc.get("visit_name"),
         "followupVisitId": str(doc["followup_visit_id"]) if doc.get("followup_visit_id") else None,
@@ -156,12 +178,14 @@ def serialize_patient_task(doc: Dict[str, Any], *, include_staff=False, include_
         "submittedAt": self_fill.get("submitted_at").isoformat() + "Z" if isinstance(self_fill.get("submitted_at"), datetime) else None,
         "createdAt": doc.get("created_at").isoformat() + "Z" if doc.get("created_at") else None,
     }
+    if isinstance(doc.get("questionnaire_title"), str) and doc["questionnaire_title"]:
+        result["questionnaireTitle"] = doc["questionnaire_title"]
     if include_staff:
         result["patientId"] = doc.get("patient_id")
+        if doc.get("rehab_plan_id"):
+            result["rehabPlanId"] = doc["rehab_plan_id"]
         result["operator"] = {"userId": (doc.get("operator") or {}).get("user_id"),
                               "role": (doc.get("operator") or {}).get("role")}
-    if doc.get("status") == models.TASK_STATUS_CONFIRMED:
-        result["status"] = models.TASK_STATUS_CONFIRMED
     if include_staff and include_evidence and doc.get("status") == models.TASK_STATUS_CONFIRMED:
         confirmation = doc.get("confirmation")
         if isinstance(confirmation, dict) and confirmation.get("fill_mode") == TASK_TYPE:
@@ -389,6 +413,13 @@ async def create_patient_task(db, client, operator, payload, delegation=None):
         raise FormIntegrationError("patient_id 必填", error_code="INVALID_PATIENT", status_code=422)
     await service._verify_patient_assignment(db, patient_id, _actor_id(operator), operator.role)
     followup_visit_id = payload.get("followup_visit_id")
+    rehab_plan_id = payload.get("rehab_plan_id")
+    if rehab_plan_id is not None and (
+        followup_visit_id or not isinstance(rehab_plan_id, str) or not ObjectId.is_valid(rehab_plan_id)
+    ):
+        raise FormIntegrationError("康复方案引用无效", error_code="SELF_FILL_PLAN_INVALID", status_code=422)
+    if rehab_plan_id:
+        rehab_plan_id = str(ObjectId(rehab_plan_id))
     followup_visit = None
     if followup_visit_id:
         followup_visit = await service._load_followup_visit(db, followup_visit_id)
@@ -423,13 +454,18 @@ async def create_patient_task(db, client, operator, payload, delegation=None):
     task.doc["mutation_version"] = 0
     task.doc["ttl_seconds"] = ttl_seconds
     task.doc["task_type"] = TASK_TYPE
+    title = reviewed_binding.get("title")
+    if isinstance(title, str) and title.strip():
+        task.doc["questionnaire_title"] = title.strip()
     task.doc["reviewed_context"] = {
         "patient_link_id": reviewed_link["_id"], "form_binding_id": reviewed_binding["_id"],
         "reference": deepcopy(reviewed_reference), "version_ref": deepcopy(reviewed_binding["version_ref"]),
         "purpose": reviewed_binding["purpose"],
     }
+    if rehab_plan_id:
+        task.doc["rehab_plan_id"] = rehab_plan_id
     task.doc["patient_self"] = {
-        "status": "assigned", "rehabman_task_ref": f"rehabman-self-{task_id}",
+        "status": PLAN_DRAFT_TASK_STATE if rehab_plan_id else "assigned", "rehabman_task_ref": f"rehabman-self-{task_id}",
         "source_session_id": None, "source_status": None, "source_token_encrypted": None,
         "patient_actor_id": None, "patient_actor_subject": None, "patient_issuer": None,
         "patient_binding_revision": None, "pinned_version_sha256": reviewed_binding["version_ref"]["definition_sha256"],
@@ -445,6 +481,12 @@ async def create_patient_task(db, client, operator, payload, delegation=None):
             raise FormIntegrationError("OneID 登录在保存期间失效", error_code="SOURCE_IDENTITY_CHANGED", status_code=403) from None
         await _lock_patient_assignment(db, session, patient_id, _actor_id(operator), operator.role)
         await service._lock_reviewed_fill_context(db, session, reviewed_link, reviewed_binding)
+        if rehab_plan_id:
+            plan = await db.rehab_plans.find_one({"_id": ObjectId(rehab_plan_id),
+                "status": {"$nin": ["cancelled", "canceled", "archived"]}}, session=session)
+            if not plan or str(plan.get("patient_id")) != patient_id:
+                raise FormIntegrationError("康复方案不属于当前患者或已停止",
+                                          error_code="SELF_FILL_PLAN_UNAVAILABLE", status_code=409)
         if followup_visit_id:
             from app.models.health_record import FollowUpRecord
             visit = await db[FollowUpRecord.collection_name].find_one({"_id": ObjectId(followup_visit_id)}, session=session)
@@ -517,6 +559,8 @@ async def refresh_remote_status(db, client, task):
 
 
 async def _resolve_self_task(db, actor, doc):
+    if patient_task_status(doc) == PLAN_DRAFT_TASK_STATE:
+        raise FormIntegrationError("患者填报任务不存在", error_code="SELF_FILL_TASK_NOT_FOUND", status_code=404)
     try:
         patient_id = await ensure_self_patient_access(db, actor, doc.get("patient_id"))
     except PatientAccessError as exc:
@@ -526,12 +570,12 @@ async def _resolve_self_task(db, actor, doc):
     return patient_id
 
 
-async def list_tasks(db, actor, *, skip=0, limit=20, actionable_only=False):
+async def list_tasks(db, actor, *, skip=0, limit=20, actionable_only=False, patient_id=None, rehab_plan_id=None):
     if not 0 <= skip <= 10000 or not 1 <= limit <= PAGE_LIMIT:
         raise FormIntegrationError("分页参数无效", error_code="INVALID_PAGINATION", status_code=422)
     if actor.role == "patient":
         try:
-            patient_id = await ensure_self_patient_access(db, actor)
+            patient_id = await ensure_self_patient_access(db, actor, patient_id)
         except PatientAccessError as exc:
             raise FormIntegrationError("当前患者账号未绑定有效患者档案", error_code="SELF_PATIENT_UNAVAILABLE", status_code=403) from exc
         visible = ACTIVE_TASK_STATES if actionable_only else VISIBLE_TASK_STATES
@@ -544,6 +588,18 @@ async def list_tasks(db, actor, *, skip=0, limit=20, actionable_only=False):
         patient_ids = await context.assigned_scope_ids(_actor_id(actor), actor.role)
         query = {"task_type": TASK_TYPE, "patient_id": {"$in": patient_ids},
                  "operator.user_id": _actor_id(actor)}
+        if patient_id is not None:
+            query["patient_id"] = {"$in": [patient_id] if patient_id in patient_ids else []}
+            states = TRAINING_TASK_STATES
+            if rehab_plan_id is not None:
+                query["rehab_plan_id"] = {"$in": [None, rehab_plan_id]}
+                states = DRAFT_TRAINING_TASK_STATES
+            query["$or"] = [
+                {"status": models.TASK_STATUS_CONFIRMED},
+                {"patient_self.status": {"$in": sorted(states)}},
+            ]
+        else:
+            query["patient_self.status"] = {"$ne": PLAN_DRAFT_TASK_STATE}
         include_staff = True
     else:
         raise FormIntegrationError("当前角色不能查看患者填报任务", error_code="SELF_FILL_ROLE_REQUIRED", status_code=403)

@@ -39,7 +39,7 @@ class PublicationContent(BaseModel):
 class PublicationItem(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     item_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{24}$")
-    intervention_type: Literal["diet", "exercise", "medication", "psychology"]
+    intervention_type: Literal["diet", "exercise", "medication", "psychology", "questionnaire"]
     name: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
     schedule: PrescriptionSchedule | None = None
@@ -50,6 +50,8 @@ class PublicationItem(BaseModel):
     applicability_conditions: list[str] | None = Field(default=None, max_length=100)
     patient_instructions: str | None = Field(default=None, max_length=5000)
     guidance_video_url: str | None = Field(default=None, max_length=500)
+    questionnaire_task_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{24}$")
+    questionnaire_phase: Literal["before_training", "after_training"] | None = None
     diet_fields: DietInterventionFields | None = None
     medication_fields: MedicationInterventionFields | None = None
     psychology_fields: PsychologyInterventionFields | None = None
@@ -77,6 +79,13 @@ class PublicationItem(BaseModel):
 
     @model_validator(mode="after")
     def matching_fields_and_positive_schedule(self):
+        if self.intervention_type == "questionnaire":
+            if not self.questionnaire_task_id:
+                raise ValueError("问卷步骤需要关联患者自填任务")
+            if self.guidance_video_url:
+                raise ValueError("问卷步骤通过自填任务执行")
+        elif self.questionnaire_task_id or self.questionnaire_phase:
+            raise ValueError("问卷任务及填写阶段只能用于问卷步骤")
         for kind in ("diet", "medication", "psychology"):
             if getattr(self, kind + "_fields") is not None and self.intervention_type != kind:
                 raise ValueError("intervention-specific fields must match the intervention type")
@@ -106,6 +115,9 @@ class SavePublicationDraft(OperationRequest):
         identities = [item.item_id for item in self.items if item.item_id]
         if len(set(identities)) != len(identities):
             raise ValueError("duplicate prescription item")
+        task_ids = [item.questionnaire_task_id for item in self.items if item.questionnaire_task_id]
+        if len(set(task_ids)) != len(task_ids):
+            raise ValueError("同一份问卷任务在一个训练方案中只能出现一次")
         return self
 
 

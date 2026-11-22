@@ -16,6 +16,7 @@ import httpx
 from cryptography.fernet import Fernet
 from bson import ObjectId
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from joserfc import jwt
 from joserfc.jwk import RSAKey
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -31,6 +32,20 @@ URI = os.environ.get("REHAB_TEST_OIDC_MONGO_URI")
 
 
 class OidcConfigurationTests(unittest.TestCase):
+    def test_registration_url_uses_configured_issuer_in_unified_mode(self):
+        app = FastAPI()
+        app.include_router(router, prefix="/api")
+        config = OidcSettings(_env_file=None, enabled=True, authentication_mode="oidc",
+            issuer="https://identity.test/oneid", public_base_url="https://care.test/medical",
+            client_id="care", client_secret="secret", session_encryption_key=Fernet.generate_key().decode())
+        with TestClient(app) as client, patch("app.integrations.identity.router.oidc_settings", config):
+            response = client.get("/api/auth/config")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["login_url"], "https://care.test/medical/api/auth/oidc/start")
+            self.assertEqual(response.json()["registration_url"], "https://identity.test/oneid/auth/register/rehabman")
+            config.authentication_mode = "legacy"
+            self.assertIsNone(client.get("/api/auth/config").json()["registration_url"])
+
     def test_default_is_disabled_and_http_cannot_be_enabled(self):
         self.assertFalse(OidcSettings(_env_file=None).enabled)
         for key in ("issuer", "public_base_url"):
@@ -96,6 +111,7 @@ class OidcClientTests(unittest.IsolatedAsyncioTestCase):
         self.token_calls = 0
         self.source_active = True
         self.source_outage = False
+        self.revoke_outage = False
         self.service = OidcClient(self.db, self.config, transport=httpx.MockTransport(self.provider))
 
     async def asyncTearDown(self):
@@ -140,6 +156,8 @@ class OidcClientTests(unittest.IsolatedAsyncioTestCase):
         if request.url.path == "/oidc/revoke":
             self.assertEqual(request.headers["authorization"], "Basic " + base64.b64encode(b"care:secret").decode())
             self.assertEqual(parse_qs(request.content.decode())["token"], ["source-token-never-stored"])
+            if self.revoke_outage:
+                return httpx.Response(503)
             self.source_active = False
             return httpx.Response(200, json={})
         return httpx.Response(404)
@@ -202,9 +220,45 @@ class OidcClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["clinical_permissions"], [])
         self.assertFalse(result["clinical_access"])
         self.assertIsNone(result["actor_id"])
-        await self.service.logout(sid, csrf)
+        self.assertEqual(await self.service.logout(sid, csrf), "local_and_source")
         self.assertFalse(self.source_active)
         self.assertIsNone(await self.service.session(sid))
+
+    async def test_logout_revokes_local_sessions_when_oneid_is_unavailable(self):
+        sid, csrf, actor_id = await self.bound_session()
+        verifier = base64.urlsafe_b64encode(os.urandom(32)).rstrip(b"=").decode()
+        transaction_id = await self.service.create_mini_transaction(self.service.mini_challenge(verifier))
+        state, code, browser = await self.begin(transaction_id)
+        mini_sid, mini_csrf, _, _ = await self.service.callback(state, code, browser, include_transaction=True)
+        source, actor = await self.service.actor_for_session(mini_sid)
+        self.assertEqual(str(actor["_id"]), str(actor_id))
+        await self.service.set_mini_login_result(transaction_id, source["_id"], approved_binding=True)
+        await self.service.approve_mini_transaction(transaction_id, mini_sid)
+        token, _, _ = await self.service.exchange_mini_transaction(transaction_id, verifier)
+        self.revoke_outage = True
+
+        self.assertEqual(await self.service.logout(mini_sid, mini_csrf), "local_only")
+        self.assertIsNone(await self.db.oidc_application_sessions.find_one({"_id": digest(mini_sid)}))
+        self.assertEqual(await self.db.oidc_mini_sessions.count_documents({"source_session_id": digest(mini_sid)}), 0)
+        self.assertEqual(await self.service.actor_for_mini_session(token), (None, None))
+
+    async def test_logout_route_returns_local_success_and_source_state_header(self):
+        sid, csrf, _ = await self.service.callback(*(await self.begin()))
+        self.revoke_outage = True
+        with self.unified_application():
+            async with httpx.AsyncClient(app=__import__("app.main", fromlist=["app"]).app,
+                    base_url="https://care.test", cookies={"__Host-rehab_session": sid,
+                    "__Host-rehab_csrf": csrf}) as browser:
+                response = await browser.post("/api/auth/logout", headers={
+                    "origin": "https://care.test", "x-csrf-token": csrf})
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.headers["x-session-logout"], "local_only")
+        deleted_cookies = response.headers.get_list("set-cookie")
+        self.assertTrue(any("__Host-rehab_session=" in value and "max-age=0" in value.lower()
+                            for value in deleted_cookies))
+        self.assertTrue(any("__Host-rehab_csrf=" in value and "max-age=0" in value.lower()
+                            for value in deleted_cookies))
+        self.assertIsNone(await self.db.oidc_application_sessions.find_one({"_id": digest(sid)}))
 
     async def test_mini_handoff_requires_browser_and_mini_confirmation_and_is_single_use(self):
         _, _, actor_id = await self.bound_session()
@@ -232,8 +286,14 @@ class OidcClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(expires_in, 0)
         self.assertEqual(str(exchanged_actor["_id"]), str(actor_id))
         self.assertNotIn(token, repr(await self.db.oidc_mini_sessions.find_one({"_id": digest(token)})))
-        with self.assertRaises(OidcFailure):
-            await self.service.exchange_mini_transaction(transaction_id, verifier)
+        replay_token, replay_expiry, replay_actor = await self.service.exchange_mini_transaction(transaction_id, verifier)
+        self.assertEqual(replay_token, token)
+        self.assertGreater(replay_expiry, 0)
+        self.assertEqual(str(replay_actor["_id"]), str(actor_id))
+        self.assertEqual(await self.db.oidc_mini_sessions.count_documents({"source_session_id": digest(callback_sid)}), 1)
+        stored_transaction = await self.db.oidc_mini_login_transactions.find_one({"_id": digest(transaction_id)})
+        self.assertNotIn(token, repr(stored_transaction))
+        self.assertIn("exchange_token_encrypted", stored_transaction)
         mini_session, mini_actor = await self.service.actor_for_mini_session(token)
         self.assertIsNotNone(mini_session)
         self.assertEqual(str(mini_actor["_id"]), str(actor_id))
@@ -255,6 +315,25 @@ class OidcClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, "denied")
         with self.assertRaises(OidcFailure):
             await self.service.exchange_mini_transaction(transaction_id, verifier)
+
+    async def test_mini_exchange_rolls_back_consumption_when_session_insert_fails(self):
+        _, _, actor_id = await self.bound_session()
+        verifier = base64.urlsafe_b64encode(os.urandom(32)).rstrip(b"=").decode()
+        transaction_id = await self.service.create_mini_transaction(self.service.mini_challenge(verifier))
+        state, code, browser = await self.begin(transaction_id)
+        sid, _, _, _ = await self.service.callback(state, code, browser, include_transaction=True)
+        record, actor = await self.service.actor_for_session(sid)
+        self.assertEqual(str(actor["_id"]), str(actor_id))
+        await self.service.set_mini_login_result(transaction_id, record["_id"], approved_binding=True)
+        await self.service.approve_mini_transaction(transaction_id, sid)
+        collection_type = type(self.db.oidc_mini_sessions)
+        with patch.object(collection_type, "insert_one", new=AsyncMock(side_effect=RuntimeError("injected local failure"))):
+            with self.assertRaisesRegex(RuntimeError, "injected local failure"):
+                await self.service.exchange_mini_transaction(transaction_id, verifier)
+        stored = await self.db.oidc_mini_login_transactions.find_one({"_id": digest(transaction_id)})
+        self.assertEqual(stored["status"], "ready")
+        self.assertNotIn("exchange_token_encrypted", stored)
+        self.assertEqual(await self.db.oidc_mini_sessions.count_documents({}), 0)
 
     async def test_mini_transaction_expiry_and_verifier_possession(self):
         verifier = base64.urlsafe_b64encode(os.urandom(32)).rstrip(b"=").decode()
@@ -903,7 +982,8 @@ class OidcClientTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn(token, confirm_url)
                 replay = await mini.post(f"/medical/api/auth/mini/transactions/{tx_id}/exchange",
                     json={"verifier": verifier}, headers={"origin": "https://servicewechat.com"})
-                self.assertEqual(replay.status_code, 401, replay.text)
+                self.assertEqual(replay.status_code, 200, replay.text)
+                self.assertEqual(replay.json()["access_token"], token)
 
                 current = await mini.get("/medical/api/users/me", headers={"authorization": f"Bearer {token}"})
                 self.assertEqual(current.status_code, 200, current.text)

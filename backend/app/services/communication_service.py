@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from app.core.exceptions import AppBaseException
+from app.core.utc_time import format_utc_timestamp
 from app.core.patient_identity import identity_key, load_identity_groups, resolve_unique_account
 from app.core.patient_access import (
     assigned_scope_ids,
@@ -461,7 +462,7 @@ class CommunicationService:
             "recipient_id": message["recipient_id"],
             "content": message["content"],
             "type": message["type"],
-            "timestamp": message["timestamp"].isoformat(),
+            "timestamp": format_utc_timestamp(message["timestamp"]),
             "read": message.get("read", False),
             "deleted": message.get("deleted", False),
             "attachments": message.get("attachments", []),
@@ -693,9 +694,9 @@ class CommunicationService:
 
         for message in messages:
             message["id"] = str(message.pop("_id"))
-            message["timestamp"] = message["timestamp"].isoformat()
+            message["timestamp"] = format_utc_timestamp(message["timestamp"])
             if isinstance(message.get("read_at"), datetime):
-                message["read_at"] = message["read_at"].isoformat()
+                message["read_at"] = format_utc_timestamp(message["read_at"])
 
         return messages
 
@@ -1179,7 +1180,7 @@ class CommunicationService:
                     "conversation_id": conversation_id,
                     "reader_id": user_id,
                     "message_ids": persisted_ids,
-                    "read_at": now.isoformat(),
+                    "read_at": format_utc_timestamp(now),
                     # D7：非插入型事件用发射时刻新生 ObjectId 的 hex 编码
                     "server_seq": CommunicationService._server_seq(ObjectId()),
                 }, conversation_id)
@@ -1337,7 +1338,7 @@ class CommunicationService:
                 "recipient_id": message["recipient_id"],
                 "content": message["content"],
                 "type": message["type"],
-                "timestamp": message["timestamp"].isoformat(),
+                "timestamp": format_utc_timestamp(message["timestamp"]),
                 "read": message["read"],
                 "deleted": message["deleted"],
                 "attachments": message["attachments"],

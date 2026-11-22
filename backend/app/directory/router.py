@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, Response
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from app.core.auth import get_current_active_user
 from app.db.mongodb import get_database
@@ -30,9 +31,18 @@ class SignatureWrite(BaseModel):
     accepted: bool
 
 
+class InterfacePreferenceWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    language: Literal["zh-CN", "zh-TW", "en-US"] | None = None
+    theme: Literal["light", "dark", "auto"] | None = None
+    compactMode: StrictBool | None = None
+    enableAnimations: StrictBool | None = None
+    showAdvancedFeatures: StrictBool | None = None
+
+
 class PreferenceWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    ui: dict | None = None
+    ui: InterfacePreferenceWrite | None = None
     notifications: dict | None = None
 
 
@@ -101,4 +111,5 @@ async def my_settings(response: Response, actor=Depends(get_current_active_user)
 async def update_my_settings(payload: PreferenceWrite, response: Response, actor=Depends(get_current_active_user),
                              db=Depends(get_database)):
     _private(response)
-    return await save_preferences(db, actor.id, ui=payload.ui, notifications=payload.notifications)
+    return await save_preferences(db, actor.id, ui=payload.ui.model_dump(exclude_none=True) if payload.ui else None,
+                                  notifications=payload.notifications)

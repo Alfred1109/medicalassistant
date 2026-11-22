@@ -144,7 +144,7 @@ class IdentityCsrfMiddleware(BaseHTTPMiddleware):
         self_fill_callback = (request.method == "POST" and
                               route_path == "/api/integrations/forms/patient-self/authorize")
         if unified_authentication() and route_path.rstrip("/") in {
-                "/api/users/login", "/api/users/login/refresh", "/api/users/refresh-token", "/api/users/register"}:
+                "/api/users/login", "/api/users/login/refresh", "/api/users/refresh-token"}:
             return JSONResponse({"code": "LOCAL_AUTH_DISABLED"}, status_code=403, headers={"Cache-Control": "no-store"})
         callback = request.method == "GET" and route_path == "/api/auth/oidc/callback"
         if (unified_authentication() and not callback and not mini_proof and not mini_api and not self_fill_callback and request.headers.get("origin")

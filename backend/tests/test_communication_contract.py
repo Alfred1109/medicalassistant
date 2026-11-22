@@ -41,6 +41,7 @@ from app.db.indexes import ensure_communication_indexes
 from app.db.mongodb import get_database
 from app.main import app
 from app.services.communication_service import CommunicationService
+from app.core.utc_time import format_utc_timestamp
 from app.schemas.user import UserResponse
 
 OBJECT_ID_PATTERN = re.compile(r"^[0-9a-f]{24}$")
@@ -806,7 +807,7 @@ class MarkConversationAsReadTests(unittest.IsolatedAsyncioTestCase):
         marked = await CommunicationService.mark_conversation_as_read(
             self.db, self.conversation_id, str(self.alice["_id"]))
         self.assertTrue(messages[0]["read"])
-        self.assertEqual(messages[0]["read_at"], message["read_at"].isoformat())
+        self.assertEqual(messages[0]["read_at"], format_utc_timestamp(message["read_at"]))
         self.assertEqual(marked, 0)
         self.assertEqual(len(self.manager.sent), 1)
         self.assertEqual(self.manager.sent[0][0]["message_ids"], [str(message["_id"])])
@@ -820,7 +821,7 @@ class MarkConversationAsReadTests(unittest.IsolatedAsyncioTestCase):
                 self.db, str(message["_id"]), str(self.alice["_id"])))
             if len(self.manager.sent) == 1:
                 first_read_at = self.manager.sent[0][0]["read_at"]
-        self.assertEqual(message["read_at"].isoformat(), first_read_at)
+        self.assertEqual(format_utc_timestamp(message["read_at"]), first_read_at)
         self.assertEqual(len(self.manager.sent), 1)
 
     async def test_rest_read_operations_deny_removed_member_without_changes(self):
@@ -866,7 +867,7 @@ class MarkConversationAsReadTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.manager.sent), 1)
         broadcast, _ = self.manager.sent[0]
         self.assertEqual(broadcast["message_ids"], [str(unread["_id"])])
-        self.assertEqual(broadcast["read_at"], update_moment.isoformat())
+        self.assertEqual(broadcast["read_at"], format_utc_timestamp(update_moment))
         self.assertEqual(unread["read_at"], update_moment)
 
     async def test_mark_message_as_read_broadcasts_same_shape(self):

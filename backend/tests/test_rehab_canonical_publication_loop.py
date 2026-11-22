@@ -157,6 +157,14 @@ class CanonicalPublicationLoopTests(unittest.IsolatedAsyncioTestCase):
         data.update(changes)
         return PatientFeedbackCreate.model_validate(data)
 
+    async def submit_training_feedback(self, plan, publication, patient_actor):
+        with patch("app.services.rehab_feedback_service.MEDIA_DIR", self.root / "training-media"):
+            media = await self.feedback.save_media(plan["_id"], patient_actor,
+                b"training video fixture", "video/mp4", "training.mp4")
+        payload = self.feedback_payload(publication["version_id"], publication["items"][0]["item_id"],
+                                        media_ids=[media["id"]])
+        return await self.feedback.submit(plan["_id"], payload, patient_actor)
+
     async def test_migrated_patient_publication_and_feedback_full_loop(self):
         doctor_actor = actor(DOCTOR, "doctor")
         patient_actor = actor(str(self.legacy_patient_id), "patient")
@@ -186,9 +194,7 @@ class CanonicalPublicationLoopTests(unittest.IsolatedAsyncioTestCase):
 
         # 反馈：recorded_by 经链接解析落账号 ID（legacy_same_document 载体下
         # 与临床实体同 ID，跨波段历史连续）
-        submitted = await self.feedback.submit(plan["_id"],
-            self.feedback_payload(published["version_id"], published["items"][0]["item_id"]),
-            patient_actor)
+        submitted = await self.submit_training_feedback(plan, published, patient_actor)
         self.assertTrue(submitted.created)
         stored = await self.db.rehab_execution_events.find_one({})
         self.assertEqual(stored["recorded_by"], str(self.legacy_patient_id))
@@ -283,9 +289,7 @@ class CanonicalPublicationLoopTests(unittest.IsolatedAsyncioTestCase):
                       "operation": "legacy_same_document_migration",
                       "at": datetime.now(timezone.utc)}})
         patient_actor = actor(patient_id, "patient")
-        submitted = await self.feedback.submit(plan["_id"],
-            self.feedback_payload(published["version_id"], published["items"][0]["item_id"]),
-            patient_actor)
+        submitted = await self.submit_training_feedback(plan, published, patient_actor)
         self.assertTrue(submitted.created)
         stored = await self.db.rehab_execution_events.find_one({})
         self.assertEqual(stored["recorded_by"], patient_id)

@@ -82,6 +82,18 @@ class FillCandidateTests(unittest.IsolatedAsyncioTestCase):
         context.ensure_patient_access.assert_awaited_once_with(
             "patient-1", OPERATOR_ID, "health_manager")
 
+    async def test_exact_patient_filter_keeps_assignment_scope_and_runs_before_joins(self):
+        database, context, collection = make_database()
+        actor = SimpleNamespace(id=OPERATOR_ID, role="doctor")
+        with unittest.mock.patch("app.integrations.forms.candidates.patient_domain_context",
+                                 new=AsyncMock(return_value=context)):
+            await list_fill_candidates(database, actor, SOURCE_ORIGIN, patient_id="patient-1")
+        pipeline = collection.aggregate.call_args.args[0]
+        self.assertIn("practitioners", pipeline[0]["$match"])
+        self.assertEqual(pipeline[2], {"$match": {"_fill_patient_id": "patient-1"}})
+        self.assertIn("$lookup", pipeline[3])
+        context.ensure_patient_access.assert_awaited_once_with("patient-1", OPERATOR_ID, "doctor")
+
     async def test_admin_can_read_candidates_but_patient_cannot(self):
         database, context, collection = make_database(canonical=False)
         with unittest.mock.patch(

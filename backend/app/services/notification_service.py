@@ -75,6 +75,25 @@ def _notification_payload(notification: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+EVENT_PREFERENCES = {
+    "message": "notifyOnMessage",
+    "appointment": "notifyOnAppointment",
+    "task": "notifyOnTask",
+    "health_alert": "notifyOnHealthAlert",
+    "followup": "notifyOnFollowUp",
+}
+
+
+async def _delivery_preferences(db, recipient_id):
+    try:
+        row = await db.user_preferences.find_one({"_id": str(recipient_id)}) or {}
+        preferences = row.get("notifications")
+        return preferences if isinstance(preferences, dict) else {}
+    except Exception:
+        logger.warning("无法读取通知投递偏好")
+        return {}
+
+
 class NotificationService:
     """通知服务类"""
     
@@ -219,21 +238,25 @@ class NotificationService:
         return True
 
     @staticmethod
-    async def _deliver(db: AsyncIOMotorClient, notification: Dict[str, Any]) -> None:
-        """投递（可选邮件 + 实时推送）；推送失败不影响已落库的通知。"""
+    async def _deliver(db: AsyncIOMotorClient, notification: Dict[str, Any], *, email=True) -> None:
+        """始终更新未读计数。提醒渠道和类型遵守收件人的偏好。"""
         recipient_id = notification["recipient_id"]
-        await _maybe_send_email(db, recipient_id, notification["title"],
-                                 notification["content"])
+        preferences = await _delivery_preferences(db, recipient_id)
+        event_preference = EVENT_PREFERENCES.get(notification["notification_type"])
+        event_enabled = preferences.get(event_preference) is not False
+        show_system = event_enabled and preferences.get("enableSystem") is not False
+        show_browser = event_enabled and preferences.get("enablePush") is True
+        if event_enabled and email and preferences.get("enableEmail") is True:
+            await _maybe_send_email(db, recipient_id, notification["title"], notification["content"])
 
-        # 异步推送通知（如果启用了WebSocket连接管理器）
         try:
             from app.realtime.ws_manager import resolve_connection_manager
             connection_manager = resolve_connection_manager()
 
-            notification_json = _notification_payload(notification)
-
-            # 创建异步任务发送通知
-            asyncio.create_task(connection_manager.send_notification(notification_json, recipient_id))
+            if show_system or show_browser:
+                payload = _notification_payload(notification)
+                payload.update(show_system=show_system, show_browser=show_browser)
+                asyncio.create_task(connection_manager.send_notification(payload, recipient_id))
 
             # 更新未读通知计数
             unread_count = await NotificationService.get_unread_count(db, recipient_id)
@@ -284,31 +307,8 @@ class NotificationService:
         if notifications:
             await db.notifications.insert_many(notifications)
 
-            # 异步推送通知
-            try:
-                from app.realtime.ws_manager import resolve_connection_manager
-                connection_manager = resolve_connection_manager()
-
-                for notification in notifications:
-                    recipient_id = notification["recipient_id"]
-
-                    # 转换通知为可JSON序列化格式
-                    notification_json = _notification_payload(notification)
-
-                    # 发送通知
-                    asyncio.create_task(connection_manager.send_notification(notification_json, recipient_id))
-
-                    # 更新未读通知计数
-                    unread_count = await NotificationService.get_unread_count(db, recipient_id)
-                    asyncio.create_task(connection_manager.send_personal_message(
-                        {
-                            "type": "notification_count",
-                            "count": unread_count
-                        },
-                        recipient_id
-                    ))
-            except Exception as e:
-                logger.warning(f"批量通知实时推送失败: {str(e)}")
+            for notification in notifications:
+                await NotificationService._deliver(db, notification, email=False)
 
         return notification_ids
 
@@ -345,9 +345,6 @@ async def _maybe_send_email(db, recipient_id: str, title: str, content: str) -> 
     if not os.getenv("MAIL_SERVER") or not os.getenv("MAIL_USERNAME") or not os.getenv("MAIL_PASSWORD"):
         return
     try:
-        prefs = await db.user_preferences.find_one({"_id": str(recipient_id)}) or {}
-        if not (prefs.get("notifications") or {}).get("enableEmail"):
-            return
         query = {"_id": ObjectId(recipient_id)} if ObjectId.is_valid(str(recipient_id)) else {"_id": recipient_id}
         user = await db.users.find_one(query, {"email": 1})
         address = (user or {}).get("email")

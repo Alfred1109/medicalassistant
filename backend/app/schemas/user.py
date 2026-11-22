@@ -1,5 +1,5 @@
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, validator
-from typing import Optional, List, Dict, Any, Literal
+from typing import Optional, List, Dict, Any
 from datetime import datetime
 
 # 基础用户模型
@@ -36,19 +36,6 @@ class UserCreate(UserBase):
         if v not in ["patient", "doctor", "health_manager", "admin"]:
             raise ValueError('Role must be one of: patient, doctor, health_manager, admin')
         return v
-
-
-class PublicPatientRegistration(BaseModel):
-    """Legacy registration boundary; authority-controlled fields are never client input."""
-    model_config = ConfigDict(extra="forbid")
-
-    email: EmailStr
-    name: str
-    password: str
-    role: Literal["patient"] = "patient"
-    medical_info: Optional[Dict[str, Any]] = None
-    emergency_contact: Optional[Dict[str, str]] = None
-    demographic_info: Optional[Dict[str, Any]] = None
 
 
 class SelfUserUpdate(BaseModel):

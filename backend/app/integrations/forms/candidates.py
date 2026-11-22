@@ -34,11 +34,13 @@ def _patient_match(context, actor) -> Dict[str, Any]:
     return match
 
 
-def _pipeline(context, actor, source_origin: str, skip: int, limit: int) -> list[Dict[str, Any]]:
+def _pipeline(context, actor, source_origin: str, skip: int, limit: int,
+              patient_id: str | None = None) -> list[Dict[str, Any]]:
     patient_id_field = {"$toString": "$patient_id"} if context.is_canonical else {"$toString": "$_id"}
     return [
         {"$match": _patient_match(context, actor)},
         {"$addFields": {"_fill_patient_id": patient_id_field}},
+        *([{"$match": {"_fill_patient_id": patient_id}}] if patient_id is not None else []),
         {"$lookup": {
             "from": "external_patient_links",
             "localField": "_fill_patient_id",
@@ -136,7 +138,7 @@ def _pipeline(context, actor, source_origin: str, skip: int, limit: int) -> list
 
 
 async def list_fill_candidates(db, actor, source_origin: str, *, skip: int = 0,
-                               limit: int = 50) -> Dict[str, Any]:
+                               limit: int = 50, patient_id: str | None = None) -> Dict[str, Any]:
     if actor.role not in ALLOWED_ROLES:
         raise HTTPException(403, detail={"error": "FILL_CANDIDATES_FORBIDDEN",
                                          "message": "当前角色不能发起表单填报"})
@@ -146,7 +148,7 @@ async def list_fill_candidates(db, actor, source_origin: str, *, skip: int = 0,
 
     context = await patient_domain_context(db)
     collection = db.clinical_patients if context.is_canonical else db.users
-    cursor = collection.aggregate(_pipeline(context, actor, source_origin, skip, limit))
+    cursor = collection.aggregate(_pipeline(context, actor, source_origin, skip, limit, patient_id))
     pages = await cursor.to_list(length=1)
     page = pages[0] if pages else {"patients": [], "total": []}
     total = page.get("total") or []

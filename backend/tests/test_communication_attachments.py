@@ -165,7 +165,10 @@ class CommunicationAttachmentTests(unittest.TestCase):
     def setUp(self):
         self.database = FakeDatabase()
         self.database.users.docs.extend([
-            {"_id": ObjectId(PATIENT_ID), "name": "合成患者", "role": "patient",
+            # Use a non-care pair for this attachment-only suite: this fixture
+            # intentionally has no replica-set session and does not test the
+            # patient/staff assignment or transactional send contract.
+            {"_id": ObjectId(PATIENT_ID), "name": "合成患者", "role": "doctor",
              "email": "patient@example.com", "is_active": True,
              "created_at": datetime.utcnow(), "updated_at": datetime.utcnow()},
             {"_id": ObjectId(DOCTOR_ID), "name": "合成医生", "role": "doctor",

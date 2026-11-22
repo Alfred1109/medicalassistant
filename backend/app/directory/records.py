@@ -76,19 +76,6 @@ async def set_organization_active(db, organization_id, active):
     return {"id": organization_id, "active": active}
 
 
-async def registration_open(db):
-    row = await db.system_settings.find_one({"_id": "system"})
-    if not row or "allow_registration" not in row:
-        return True
-    return bool(row["allow_registration"])
-
-
-async def save_system_setting(db, allow_registration):
-    await db.system_settings.update_one(
-        {"_id": "system"}, {"$set": {"allow_registration": allow_registration, "updated_at": _now()}}, upsert=True)
-    return {"allow_registration": allow_registration}
-
-
 async def read_preferences(db, user_id):
     row = await db.user_preferences.find_one({"_id": str(user_id)}) or {}
     return {"ui": row.get("ui") or {}, "notifications": row.get("notifications") or {}}
@@ -97,7 +84,7 @@ async def read_preferences(db, user_id):
 async def save_preferences(db, user_id, *, ui=None, notifications=None):
     changes = {"updated_at": _now()}
     if ui is not None:
-        changes["ui"] = ui
+        changes.update({f"ui.{key}": value for key, value in ui.items()})
     if notifications is not None:
         changes["notifications"] = notifications
     await db.user_preferences.update_one({"_id": str(user_id)}, {"$set": changes}, upsert=True)

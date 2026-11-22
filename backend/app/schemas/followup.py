@@ -6,13 +6,14 @@ S1 切片（docs/wp3-fu01-domain-design-draft-2026-11-07.md §五 S1、§2.4）�
 拆出本文件，pydantic v2 风格改写；第一代同名定义已从 health_record.py 删除。
 随访路由直接从本模块导入契约。
 """
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 from typing import Any, Dict, List, Optional
 from datetime import datetime
 from enum import Enum
 
 from .base import PyObjectId, TimestampModel
 from app.core.followup_semantics import FollowUpStatus
+from app.core.utc_time import format_utc_timestamp
 
 
 # 随访类型枚举
@@ -42,6 +43,10 @@ class FollowUpAnswer(BaseModel):
     answer_value: Any
     answer_text: Optional[str] = None
     answered_at: datetime = Field(default_factory=datetime.now)
+
+    @field_serializer("answered_at", when_used="json")
+    def serialize_answered_at(self, value: datetime) -> str:
+        return format_utc_timestamp(value)
 
 
 class FollowUpTemplate(BaseModel):
@@ -261,6 +266,10 @@ class FollowUpRecordResponse(FollowUpBase, TimestampModel):
     current_evidence: Optional[Dict[str, Any]] = None
     submission_history: List[Dict[str, Any]] = []
     followup_summary: Optional[Dict[str, Any]] = None  # T73 随访小结（存量文档为 None）
+
+    @field_serializer("scheduled_date", "created_at", "updated_at", "actual_date", when_used="json")
+    def serialize_timestamps(self, value: Optional[datetime]) -> Optional[str]:
+        return format_utc_timestamp(value) if value is not None else None
 
     model_config = ConfigDict(
         from_attributes=True,

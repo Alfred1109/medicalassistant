@@ -10,6 +10,7 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from app.core.auth import get_current_active_user
+from app.core.exceptions import AppBaseException
 from app.db.mongodb import get_database
 from .applications import decide_application, list_applications, own_application, submit_application
 from .config import oidc_settings
@@ -59,7 +60,8 @@ def invalid_callback():
 async def configuration():
     return headers(JSONResponse({"mode": oidc_settings.authentication_mode,
         "oidc_enabled": oidc_settings.enabled,
-        "login_url": oidc_settings.public_base_url + "/api/auth/oidc/start" if oidc_settings.enabled else None}))
+        "login_url": oidc_settings.public_base_url + "/api/auth/oidc/start" if oidc_settings.enabled else None,
+        "registration_url": oidc_settings.issuer + "/auth/register/rehabman" if oidc_settings.authentication_mode == "oidc" else None}))
 
 
 @router.get("/oidc/start")
@@ -299,6 +301,8 @@ async def exchange_mini_transaction(transaction_id: str, payload: MiniVerifierRe
         token, seconds, actor = await client.exchange_mini_transaction(transaction_id, payload.verifier)
     except OidcUnavailable:
         raise HTTPException(503, detail={"code": "IDENTITY_SOURCE_UNAVAILABLE"}) from None
+    except AppBaseException:
+        raise HTTPException(503, detail={"code": "MINI_EXCHANGE_UNAVAILABLE"}) from None
     except Exception:
         raise HTTPException(401, detail={"code": "MINI_TRANSACTION_INVALID"}) from None
     from app.core.user_record import user_response_from_document
@@ -362,6 +366,12 @@ async def access_applications(response: Response, status: str = "pending",
     return {"applications": await list_applications(db, status)}
 
 
+@router.get("/access-applications/summary")
+async def access_application_summary(response: Response, _=Depends(require_admin), db=Depends(get_database)):
+    headers(response)
+    return {"pending_count": await db.access_applications.count_documents({"status": "pending"})}
+
+
 @router.post("/access-applications/{application_id}/decision")
 async def access_decision(application_id: str, payload: AccessDecisionRequest, response: Response,
                           actor=Depends(require_admin), db=Depends(get_database)):
@@ -377,12 +387,13 @@ async def logout(request: Request, client=Depends(oidc_client)):
     if request.headers.get("origin") != public.scheme + "://" + public.netloc:
         raise HTTPException(403, detail={"code": "CSRF_REJECTED"})
     try:
-        await client.logout(request.cookies.get(SESSION_COOKIE), request.headers.get("x-csrf-token"))
-    except OidcUnavailable:
-        raise HTTPException(503, detail={"code": "SOURCE_LOGOUT_UNAVAILABLE"}) from None
+        outcome = await client.logout(request.cookies.get(SESSION_COOKIE), request.headers.get("x-csrf-token"))
+    except AppBaseException:
+        raise HTTPException(503, detail={"code": "LOCAL_LOGOUT_UNAVAILABLE"}) from None
     except Exception:
         raise HTTPException(403, detail={"code": "CSRF_REJECTED"}) from None
     response = headers(Response(status_code=204))
+    response.headers["X-Session-Logout"] = outcome
     for name in (SESSION_COOKIE, CSRF_COOKIE, TRANSACTION_COOKIE):
         response.delete_cookie(name, path="/", secure=True, httponly=name != CSRF_COOKIE, samesite="lax")
     return response

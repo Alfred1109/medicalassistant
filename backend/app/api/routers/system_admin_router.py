@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from typing import List, Optional
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.schemas.user import (
     UserResponse, DoctorCreate, PatientCreate, HealthManagerCreate,
 )
@@ -12,7 +12,7 @@ from app.services.user_service import UserService
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from app.api.dependencies import get_database
 from app.directory.records import (
-    create_tag, delete_tag, list_tags, save_system_setting, set_account_active, set_organization_active,
+    create_tag, delete_tag, list_tags, set_account_active, set_organization_active,
 )
 from bson import ObjectId
 import logging
@@ -383,11 +383,6 @@ class ActiveChange(BaseModel):
     active: bool
 
 
-class RegistrationChange(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    allow_registration: bool
-
-
 @router.get("/tags", response_model=List[dict])
 async def get_tags(
     category: Optional[str] = None,
@@ -443,26 +438,22 @@ async def organization_active(
     return await set_organization_active(db, organization_id, payload.active)
 
 
-@router.put("/settings/registration")
-async def registration_setting(
-    payload: RegistrationChange,
-    current_user: UserResponse = Depends(get_current_user),
-    db: AsyncIOMotorDatabase = Depends(get_database)
-):
-    """只控制本地自助注册。统一登录模式下本地注册本来就关闭。"""
-    await _require_admin(current_user)
-    return await save_system_setting(db, payload.allow_registration)
-
-
 class OperationsWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    allow_registration: bool
     maintenance_mode: bool
     session_timeout_minutes: int = Field(ge=15, le=480)
     data_retention_days: int = Field(ge=7, le=3650)
     backup_frequency: str
     log_level: str
     login_notifications: bool
+
+    @model_validator(mode="before")
+    @classmethod
+    def ignore_retired_registration_setting(cls, values):
+        # 已打开的旧版设置页仍可能提交此字段，允许它继续保存其余设置。
+        if isinstance(values, dict) and "allow_registration" in values:
+            return {key: value for key, value in values.items() if key != "allow_registration"}
+        return values
 
 
 @router.get("/settings/operations")
@@ -476,7 +467,7 @@ async def read_operation_settings(current_user: UserResponse = Depends(get_curre
 @router.put("/settings/operations")
 async def write_operation_settings(payload: OperationsWrite, current_user: UserResponse = Depends(get_current_user),
                                    db: AsyncIOMotorDatabase = Depends(get_database)):
-    """保存维护模式、注册开关、会话时长、日志级别，并按保留天数清理日志和通知。"""
+    """保存维护模式、会话时长、日志级别等设置，并按保留天数清理日志和通知。"""
     await _require_admin(current_user)
     from app.operations.runtime import save_operations
     return await save_operations(db, payload)

@@ -5,6 +5,8 @@ from bson import ObjectId
 from fastapi import HTTPException
 from pymongo import ASCENDING
 
+from app.db.transactions import run_transaction
+
 from .bindings import manage_binding
 
 REQUESTED_ROLES = {"patient", "doctor", "health_manager"}
@@ -67,31 +69,43 @@ async def list_applications(db, status="pending"):
 async def decide_application(db, actor, application_id, *, approved, local_user_id, evidence_reference, reason):
     if not ObjectId.is_valid(application_id):
         raise HTTPException(422, detail={"code": "INVALID_APPLICATION_ID"})
-    row = await db.access_applications.find_one({"_id": ObjectId(application_id), "status": "pending"})
-    if not row:
-        raise HTTPException(404, detail={"code": "APPLICATION_NOT_PENDING"})
-    now = datetime.now(timezone.utc)
     if not approved:
         reason = (reason or "").strip()
         if not reason:
             raise HTTPException(422, detail={"code": "REJECTION_REASON_REQUIRED"})
-        await db.access_applications.update_one(
-            {"_id": row["_id"], "status": "pending"},
-            {"$set": {"status": "rejected", "reason": reason, "decided_at": now, "decided_by": str(actor.id)}})
-        row.update(status="rejected", reason=reason)
+    else:
+        evidence_reference = (evidence_reference or "").strip()
+        if not evidence_reference:
+            raise HTTPException(422, detail={"code": "EVIDENCE_REQUIRED"})
+
+    async def decide(session):
+        row = await db.access_applications.find_one(
+            {"_id": ObjectId(application_id), "status": "pending"}, session=session)
+        if row is None:
+            raise HTTPException(404, detail={"code": "APPLICATION_NOT_PENDING"})
+        now = datetime.now(timezone.utc)
+        changes = {"status": "approved" if approved else "rejected",
+                   "decided_at": now, "decided_by": str(actor.id)}
+        if approved:
+            changes.update(local_user_id=local_user_id, evidence_reference=evidence_reference)
+        else:
+            changes["reason"] = reason
+        updated = await db.access_applications.update_one(
+            {"_id": row["_id"], "status": "pending"}, {"$set": changes}, session=session)
+        if updated.matched_count != 1:
+            raise HTTPException(404, detail={"code": "APPLICATION_NOT_PENDING"})
+
+        if approved:
+            await manage_binding(
+                db, issuer=row["issuer"], subject=row["subject"], actor_id=local_user_id,
+                reviewer=str(actor.id), evidence_reference=evidence_reference, action="bind",
+                apply=True, approved_role=row["requested_role"], session=session)
+        row.update(changes)
         return _public(row)
-    evidence_reference = (evidence_reference or "").strip()
-    if not evidence_reference:
-        raise HTTPException(422, detail={"code": "EVIDENCE_REQUIRED"})
+
     try:
-        await manage_binding(db, issuer=row["issuer"], subject=row["subject"], actor_id=local_user_id,
-                             reviewer=str(actor.id), evidence_reference=evidence_reference, action="bind", apply=True,
-                             approved_role=row["requested_role"])
+        return await run_transaction(
+            db, decide, error_code="IDENTITY_APPLICATION_TRANSACTION_UNAVAILABLE",
+            error_message="账号授权审批事务未能确认提交，请刷新审批状态后重试")
     except ValueError as exc:
         raise HTTPException(409, detail={"code": "BINDING_REJECTED", "message": str(exc)}) from None
-    await db.access_applications.update_one(
-        {"_id": row["_id"], "status": "pending"},
-        {"$set": {"status": "approved", "local_user_id": local_user_id, "evidence_reference": evidence_reference,
-                  "decided_at": now, "decided_by": str(actor.id)}})
-    row.update(status="approved", local_user_id=local_user_id)
-    return _public(row)

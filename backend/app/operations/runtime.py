@@ -18,7 +18,6 @@ def _now():
 def public_settings(row):
     row = row or {}
     return {
-        "allow_registration": row.get("allow_registration", True),
         "maintenance_mode": bool(row.get("maintenance_mode")),
         "session_timeout_minutes": int(row.get("session_timeout_minutes") or 480),
         "data_retention_days": int(row.get("data_retention_days") or 365),

@@ -15,6 +15,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import ValidationError
 
 from app.core.exceptions import AppBaseException
+from app.integrations.forms import patient_self
 from app.schemas.rehab_publication import PublicationItem, SavePublicationDraft, PublishDraft, WithdrawPublication
 from app.schemas.rehab_plan_structure import PrescriptionItemCreate
 from app.services.rehab_publication_service import RehabPublicationService
@@ -42,6 +43,18 @@ class PublicationSchemaTests(unittest.TestCase):
             PublicationItem(intervention_type="exercise", name="x", guidance_video_url="javascript:alert(1)")
         self.assertEqual(PublicationItem(intervention_type="exercise", name="x",
             guidance_video_url="/api/rehabilitation/exercises/media/" + "ab" * 16 + ".mp4").guidance_video_url.endswith(".mp4"), True)
+
+    def test_questionnaire_link_and_phase_are_specific_to_questionnaire_items(self):
+        task_id = str(ObjectId())
+        with self.assertRaises(ValidationError):
+            PublicationItem(intervention_type="questionnaire", name="训前评估")
+        with self.assertRaises(ValidationError):
+            PublicationItem(intervention_type="exercise", name="运动", questionnaire_task_id=task_id)
+        item = {"intervention_type": "questionnaire", "name": "训前评估", "questionnaire_task_id": task_id}
+        with self.assertRaises(ValidationError):
+            SavePublicationDraft.model_validate({"content": {"name": "方案", "description": "说明",
+                "goal": "目标", "start_date": "2026-11-23T00:00:00Z"}, "items": [item, item],
+                "request_id": "duplicate-task"})
 
 
 @unittest.skipUnless(URI, "set REHAB_TEST_PUBLICATION_MONGO_URI to an isolated local replica set")
@@ -118,6 +131,75 @@ class PublicationMongoTests(unittest.IsolatedAsyncioTestCase):
         archived = await self.db.rehab_plan_versions.find_one({"_id": ObjectId(old["version_id"])})
         self.assertEqual(archived["snapshot"]["name"], "Clinician plan")
         self.assertEqual((await self.svc.patient_detail(self.plan, self.patient))["content"]["name"], "New draft")
+
+    async def test_plan_questionnaire_becomes_patient_visible_only_on_publication(self):
+        task_id = ObjectId()
+        tasks = self.db[patient_self.models.COLLECTION_NAME]
+        await tasks.insert_one({
+            "_id": task_id, "task_type": patient_self.TASK_TYPE, "patient_id": str(self.patient_id),
+            "operator": {"user_id": str(self.doctor_id)}, "rehab_plan_id": self.plan,
+            "patient_self": {"status": patient_self.PLAN_DRAFT_TASK_STATE},
+        })
+        self.assertEqual((await patient_self.list_tasks(self.db, self.patient))["total"], 0)
+        self.assertEqual((await patient_self.list_tasks(self.db, self.patient, actionable_only=True))["total"], 0)
+        with self.assertRaises(patient_self.FormIntegrationError):
+            await patient_self._resolve_self_task(self.db, self.patient, await tasks.find_one({"_id": task_id}))
+        candidates = await patient_self.list_tasks(
+            self.db, self.doctor, patient_id=str(self.patient_id), rehab_plan_id=self.plan)
+        self.assertEqual(candidates["items"][0]["status"], patient_self.PLAN_DRAFT_TASK_STATE)
+
+        draft = await self.draft(items=[{"intervention_type": "questionnaire",
+            "name": "训前评估", "questionnaire_task_id": str(task_id)}])
+        self.assertEqual((await patient_self.list_tasks(self.db, self.patient))["total"], 0)
+        await self.svc.publish(self.plan, self.doctor, self.publish_request(draft))
+        [task] = (await patient_self.list_tasks(self.db, self.patient, actionable_only=True))["items"]
+        self.assertEqual((task["id"], task["status"]), (str(task_id), "assigned"))
+
+    async def test_training_questionnaire_links_only_assignable_tasks_and_projects_live_status(self):
+        from app.schemas.rehab_feedback import PatientFeedbackCreate
+        from app.services.rehab_feedback_service import RehabFeedbackService
+
+        owned, other_patient, other_operator = [ObjectId() for _ in range(3)]
+        tasks = self.db[patient_self.models.COLLECTION_NAME]
+        for task_id, patient_id, operator_id in (
+                (owned, self.patient_id, self.doctor_id),
+                (other_patient, self.other_id, self.doctor_id),
+                (other_operator, self.patient_id, ObjectId())):
+            await tasks.insert_one({"_id": task_id, "task_type": patient_self.TASK_TYPE,
+                "patient_id": str(patient_id), "operator": {"user_id": str(operator_id)},
+                "status": "session_created", "patient_self": {"status": "assigned"}, "mutation_version": 0})
+        template = {"intervention_type": "questionnaire", "name": "训前评估", "questionnaire_phase": "before_training"}
+        for foreign in (other_patient, other_operator):
+            with self.assertRaises(AppBaseException) as failure:
+                await self.draft(items=[{**template, "questionnaire_task_id": str(foreign)}])
+            self.assertEqual(failure.exception.error_code, "REHAB_QUESTIONNAIRE_TASK_MISMATCH")
+        candidates = await patient_self.list_tasks(self.db, self.doctor, patient_id=str(self.patient_id))
+        self.assertEqual([task["id"] for task in candidates["items"]], [str(owned)])
+        outside = await patient_self.list_tasks(self.db, self.doctor, patient_id=str(self.other_id))
+        self.assertEqual(outside["total"], 0)
+
+        draft = await self.draft(items=[{**template, "questionnaire_task_id": str(owned)}])
+        await tasks.update_one({"_id": owned}, {"$set": {"patient_self.status": "expired"}})
+        with self.assertRaises(AppBaseException) as failure:
+            await self.svc.publish(self.plan, self.doctor, self.publish_request(draft))
+        self.assertEqual(failure.exception.error_code, "REHAB_QUESTIONNAIRE_TASK_UNAVAILABLE")
+        await tasks.update_one({"_id": owned}, {"$set": {"patient_self.status": "assigned"}})
+        shown = await self.svc.publish(self.plan, self.doctor, self.publish_request(draft))
+        initial = (await self.svc.patient_detail(self.plan, self.patient))["items"][0]
+        self.assertEqual(initial["questionnaire_status"], "assigned")
+        self.assertEqual(initial["questionnaire_phase"], "before_training")
+        await tasks.update_one({"_id": owned}, {"$set": {"status": "confirmed", "patient_self.status": "submitted"}})
+        updated = (await self.svc.patient_detail(self.plan, self.patient))["items"][0]
+        self.assertEqual(updated["questionnaire_status"], "confirmed")
+        self.assertNotIn("operator", updated)
+        self.assertNotIn("questionnaire_status", shown["items"][0])
+        feedback = PatientFeedbackCreate(event_id=uuid4(), version_id=shown["version_id"],
+            prescription_item_id=updated["item_id"], execution_status="completed",
+            feelings="test", performed_at=datetime.now(timezone.utc))
+        with self.assertRaises(AppBaseException) as failure:
+            await RehabFeedbackService(self.db).submit(self.plan, feedback, self.patient)
+        self.assertEqual(failure.exception.error_code, "REHAB_QUESTIONNAIRE_FOLLOW_TASK")
+        self.assertEqual(await self.db.rehab_execution_events.count_documents({}), 0)
 
     async def test_current_publication_can_seed_new_draft_with_stable_item_ids(self):
         first = await self.published()

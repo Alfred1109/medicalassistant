@@ -10,7 +10,7 @@ from bson import ObjectId
 from app.api.dependencies import get_user_service, get_current_active_user, get_current_user
 from app.services.user_service import UserService
 from app.schemas.user import (
-    UserCreate, UserUpdate, PublicPatientRegistration, SelfUserUpdate, UserResponse, Token, TokenResponse, RefreshTokenRequest,
+    UserCreate, UserUpdate, SelfUserUpdate, UserResponse, Token, TokenResponse, RefreshTokenRequest,
     DoctorResponse, PatientResponse, HealthManagerResponse, PermissionAssignment,
     Organization, DoctorCreate, PatientCreate, HealthManagerCreate,
     DoctorUpdate, PatientUpdate, HealthManagerUpdate
@@ -21,18 +21,6 @@ from app.integrations.identity.access import reject_legacy_credentials
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(reject_legacy_credentials)])
-async def register_user(
-    user_data: PublicPatientRegistration,
-    user_service: UserService = Depends(get_user_service)
-):
-    """注册新用户(仅限患者自注册)"""
-    # 权限、状态和角色由服务端决定；该旧入口尚未接入统一身份。
-    from app.directory.records import registration_open
-    if not await registration_open(user_service.db):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"code": "REGISTRATION_CLOSED"})
-    return await user_service.create_user(UserCreate(**user_data.model_dump()))
 
 @router.post("/login", response_model=Token, dependencies=[Depends(reject_legacy_credentials)])
 async def login(

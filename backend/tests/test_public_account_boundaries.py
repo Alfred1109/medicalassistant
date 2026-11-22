@@ -20,7 +20,6 @@ class PublicAccountBoundariesTests(unittest.IsolatedAsyncioTestCase):
                                  createdAt=datetime.utcnow(), updatedAt=datetime.utcnow())
         self.service = MagicMock()
         self.service.create_user = AsyncMock(return_value=self.user)
-        self.service.db.system_settings.find_one = AsyncMock(return_value=None)
         self.service.update_user = AsyncMock(return_value=self.user)
         self.app.dependency_overrides[get_current_user] = lambda: self.user
         self.app.dependency_overrides[get_user_service] = lambda: self.service
@@ -29,23 +28,11 @@ class PublicAccountBoundariesTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.client.aclose()
 
-    async def test_public_registration_cannot_set_permissions_status_or_other_roles(self):
-        base = {"email": "patient@example.com", "name": "Patient", "password": "test password"}
-        for extra in ({"permissions": ["user:manage"]}, {"is_active": True},
-                      {"role": "admin"}, {"unknown": "ignored"}):
-            with self.subTest(extra=extra):
-                response = await self.client.post("/users/register", json={**base, **extra})
-                self.assertEqual(response.status_code, 422)
-        self.service.create_user.assert_not_awaited()
-
-    async def test_patient_registration_uses_server_assigned_authority(self):
+    async def test_local_self_registration_cannot_create_accounts(self):
         response = await self.client.post("/users/register", json={"email": "patient@example.com",
             "name": "Patient", "password": "test password", "role": "patient"})
-        self.assertEqual(response.status_code, 201)
-        candidate = self.service.create_user.await_args.args[0]
-        self.assertEqual(candidate.role, "patient")
-        self.assertIsNone(candidate.permissions)
-        self.assertTrue(candidate.is_active)
+        self.assertEqual(response.status_code, 405)
+        self.service.create_user.assert_not_awaited()
 
     async def test_self_service_cannot_change_credentials_authorization_or_unknown_fields(self):
         for change in ({"password": "new password"}, {"email": "other@example.com"},

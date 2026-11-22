@@ -216,6 +216,8 @@ class RehabFeedbackService:
                     for item in snapshots):
                 raise _error("REHAB_FEEDBACK_ITEM_MISMATCH", "该处方项不属于已确认的发布版本")
             item_snapshot = next(item for item in snapshots if item.get("item_id") == payload.prescription_item_id)
+            if item_snapshot.get("intervention_type") == "questionnaire":
+                raise _error("REHAB_QUESTIONNAIRE_FOLLOW_TASK", "请通过问卷步骤填写并提交答卷", 422)
             # A real write serializes feedback against publication/withdrawal.
             # Mongo no-op writes cannot provide this guarantee.
             # （R1-A2 收敛：_publication_fence 载体复用 publication._touch_plan

@@ -16,6 +16,7 @@
 import unittest
 from datetime import datetime
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 from bson import ObjectId
 
 import httpx
@@ -162,6 +163,21 @@ class SystemAdminRouterContractTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self._client.aclose()
         app.dependency_overrides.clear()
+
+    async def test_operations_settings_accept_stale_pages_without_exposing_registration(self):
+        self._setup(FakeDatabase())
+        payload = dict(maintenance_mode=False, session_timeout_minutes=60, data_retention_days=365,
+                       backup_frequency="daily", log_level="info", login_notifications=True)
+        from app.operations.runtime import public_settings
+        with patch("app.operations.runtime.save_operations",
+                   new=AsyncMock(return_value=public_settings({**payload, "allow_registration": False}))) as save:
+            for settings in (payload, {**payload, "allow_registration": True}):
+                response = await self._client.put("/api/admin/settings/operations", json=settings)
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("allow_registration", response.json())
+                self.assertEqual(save.await_args.args[1].model_dump(), payload)
+        removed = await self._client.put("/api/admin/settings/registration", json={"allow_registration": True})
+        self.assertEqual(removed.status_code, 404)
 
     # ---------- GET /admin/patients ----------
 

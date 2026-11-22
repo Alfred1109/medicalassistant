@@ -16,6 +16,7 @@ from app.core.fences import AccountFenceStore, PatientFenceStore, dual_bump, leg
 from app.core.patient_access import (PatientAccessError, is_domain_state_unavailable,
                                      patient_assignment_field, patient_domain_context)
 from app.core.patient_identity import resolve_unique_account
+from app.integrations.forms import patient_self
 
 # 栅栏名域化（T67 缺陷 1）：康复发布域的并发授权栅栏不与质控等域共用泛化名
 # "access"——同名栅栏会让同一账号（account_fences 复合键）与同一患者文档
@@ -317,7 +318,14 @@ class RehabPublicationService:
         """对处方项执行禁忌规则引擎（规则口径可被 rehab_clinical_rules 覆盖）。"""
         context = build_patient_context(patient)
         rules = await load_contraindication_rules(self.db)
-        return evaluate_contraindications(context, items, rules)
+        treatments = [item for item in items if item.get("intervention_type") != "questionnaire"]
+        return evaluate_contraindications(context, treatments, rules)
+
+    async def _questionnaire_links(self, plan, items, session):
+        task_ids = {item["questionnaire_task_id"] for item in items
+                    if item.get("intervention_type") == "questionnaire"}
+        return await patient_self.training_task_links(
+            self.db, plan["patient_id"], task_ids, plan_id=str(plan["_id"]), session=session)
 
     async def save_draft(self, plan_id, actor, payload):
         self._clinical_writer(actor)
@@ -347,12 +355,22 @@ class RehabPublicationService:
             known = {row["item_id"] for row in previous_items}
             if any(item.item_id and item.item_id not in known for item in payload.items):
                 raise error("REHAB_ITEM_MISMATCH", "处方项不属于当前草稿", 422)
+            draft_items = [item.model_dump(exclude_none=True) for item in payload.items]
+            questionnaire_links = await self._questionnaire_links(plan, draft_items, session)
+            previous_links = {row["item_id"]: row.get("questionnaire_task_id") for row in previous_items}
+            for item in draft_items:
+                task_id = item.get("questionnaire_task_id")
+                if not task_id or previous_links.get(item.get("item_id")) == task_id:
+                    continue
+                task = questionnaire_links.get(task_id)
+                if (not task or (task.get("operator") or {}).get("user_id") != str(actor.id)
+                        or patient_self.patient_task_status(task) not in patient_self.DRAFT_TRAINING_TASK_STATES):
+                    raise error("REHAB_QUESTIONNAIRE_TASK_MISMATCH", "请选择本人为该患者分配的可用问卷任务", 422)
             stamp = now_utc()
             # 禁忌规则预检（T72）：草稿阶段只做提示预览，block 不阻断草稿保存，
             # 阻断在发布事务内执行（见 publish）。findings 随草稿版本落库，
             # 医护每次读取草稿都能看到当前口径下的命中结果。
-            findings = split_findings(await self._contraindication_findings(
-                patient, [item.model_dump(exclude_none=True) for item in payload.items]))
+            findings = split_findings(await self._contraindication_findings(patient, draft_items))
             findings["checked_at"] = stamp
             if existing:
                 revision = existing["draft_revision"] + 1
@@ -371,9 +389,8 @@ class RehabPublicationService:
                     "created_by": str(actor.id), "created_at": stamp, "updated_at": stamp}, session=session)
             await self.items.delete_many({"plan_id": plan_id, "version_id": identifier}, session=session)
             docs = []
-            for position, item in enumerate(payload.items):
-                entry = item.model_dump(exclude_none=True)
-                entry["item_id"] = item.item_id or str(ObjectId())
+            for position, entry in enumerate(draft_items):
+                entry["item_id"] = entry.get("item_id") or str(ObjectId())
                 docs.append({**entry, "plan_id": plan_id, "version_id": identifier,
                     "patient_id": str(plan["patient_id"]), "position": position,
                     "created_by": str(actor.id), "created_at": stamp})
@@ -422,7 +439,15 @@ class RehabPublicationService:
         async def read(session):
             plan = await self._plan(plan_id, session)
             await self._authorize(plan, actor, session)
-            return self._patient_projection(plan, await self._published(plan, session))
+            result = self._patient_projection(plan, await self._published(plan, session))
+            links = await self._questionnaire_links(plan, result["items"], session)
+            known_statuses = patient_self.VISIBLE_TASK_STATES | patient_self.TRAINING_TASK_STATES
+            for item in result["items"]:
+                if item["intervention_type"] == "questionnaire":
+                    task = links.get(item["questionnaire_task_id"])
+                    status = patient_self.patient_task_status(task) if task else None
+                    item["questionnaire_status"] = status if isinstance(status, str) and status in known_statuses else "unavailable"
+            return result
         return await run_rehab_transaction(self.db, read)
 
     async def patient_list(self, actor, *, skip=0, limit=20):
@@ -490,6 +515,12 @@ class RehabPublicationService:
             if not entries or len(entries) > 200:
                 raise error("REHAB_ITEMS_REQUIRED", "发布前请明确填写至少一项干预内容", 422)
             snapshot_items = [public_item(item) for item in entries]
+            questionnaire_links = await self._questionnaire_links(plan, snapshot_items, session)
+            if any(item.get("questionnaire_task_id") not in questionnaire_links
+                   or patient_self.patient_task_status(questionnaire_links[item["questionnaire_task_id"]])
+                        not in patient_self.DRAFT_TRAINING_TASK_STATES
+                   for item in snapshot_items if item["intervention_type"] == "questionnaire"):
+                raise error("REHAB_QUESTIONNAIRE_TASK_UNAVAILABLE", "训练问卷任务已失效，请更换后发布", 409)
             # 禁忌规则阻断（T72）：发布事务内按当前生效规则口径对快照项复检；
             # block 命中即阻断发布（第一版不做覆盖，覆盖流程建议见任务报告）。
             findings = split_findings(await self._contraindication_findings(patient, snapshot_items))
@@ -505,6 +536,16 @@ class RehabPublicationService:
             declaration = await load_signature_declaration(self.db)
             signature = self._signature(actor, stamp, version["snapshot"], snapshot_items, payload, declaration)
             findings["checked_at"] = stamp
+            pending_tasks = [task["_id"] for task in questionnaire_links.values()
+                             if patient_self.patient_task_status(task) == patient_self.PLAN_DRAFT_TASK_STATE]
+            if pending_tasks:
+                result = await self.db[patient_self.models.COLLECTION_NAME].update_many({
+                    "_id": {"$in": pending_tasks}, "rehab_plan_id": plan_id,
+                    "patient_self.status": patient_self.PLAN_DRAFT_TASK_STATE,
+                }, {"$set": {"patient_self.status": "assigned", "patient_self.updated_at": stamp},
+                    "$inc": {"mutation_version": 1}}, session=session)
+                if result.modified_count != len(pending_tasks):
+                    raise error("REHAB_QUESTIONNAIRE_TASK_UNAVAILABLE", "训练问卷任务已变化，请重新读取", 409)
             await self.versions.update_one({"_id": version["_id"]}, {"$set": {
                 "status": "published", "items_snapshot": snapshot_items,
                 "published_by": str(actor.id), "published_at": stamp, "publication_revision": revision,

@@ -5,6 +5,7 @@ role and object scope. Source account state is checked online for each request;
 identity-only trials in legacy mode cannot authenticate clinical dependencies.
 """
 from dataclasses import dataclass, field
+import asyncio
 import hashlib
 import base64
 import json
@@ -22,6 +23,7 @@ from bson import ObjectId
 from joserfc import jwt
 from joserfc.jwk import KeySet
 from joserfc.jws import JWSRegistry
+from app.db.transactions import run_transaction
 
 
 def digest(value):
@@ -427,25 +429,68 @@ class OidcClient:
 
     async def exchange_mini_transaction(self, transaction_id, verifier):
         transaction = await self.mini_transaction(transaction_id, verifier)
-        if transaction is None or transaction.get("status") != "ready":
+        if transaction is None:
+            raise OidcFailure()
+        if transaction.get("status") == "exchanged":
+            return await self._replay_mini_exchange(transaction)
+        if transaction.get("status") != "ready":
             raise OidcFailure()
         source_hash = transaction.get("source_session_id")
         record, actor = await self.actor_for_session_hash(source_hash)
         if record is None or actor is None:
             raise OidcFailure()
-        # Single-use consume is atomic across workers; a race loser receives no token.
-        consumed = await self.db.oidc_mini_login_transactions.find_one_and_delete({
-            "_id": transaction["_id"], "challenge_hash": transaction["challenge_hash"],
-            "source_session_id": source_hash, "status": "ready",
-            "expires_at": {"$gt": datetime.utcnow()}})
-        if consumed is None:
-            raise OidcFailure()
         token = secrets.token_urlsafe(32)
-        expires_at = min(record["expires_at"], datetime.utcnow() + timedelta(minutes=15))
-        await self.db.oidc_mini_sessions.insert_one({
-            "_id": digest(token), "source_session_id": source_hash,
-            "actor_id": str(actor["_id"]), "expires_at": expires_at})
+        now = datetime.utcnow()
+        expires_at = min(record["expires_at"], now + timedelta(minutes=15))
+        if (expires_at - now).total_seconds() < 1:
+            raise OidcFailure()
+        retry_until = now + timedelta(seconds=60)
+        encrypted_token = Fernet(self.settings.session_encryption_key.get_secret_value().encode("ascii")).encrypt(
+            token.encode("ascii")).decode("ascii")
+
+        async def commit_exchange(session):
+            consumed = await self.db.oidc_mini_login_transactions.update_one({
+                "_id": transaction["_id"], "challenge_hash": transaction["challenge_hash"],
+                "source_session_id": source_hash, "status": "ready",
+                "expires_at": {"$gt": datetime.utcnow()}},
+                {"$set": {"status": "exchanged", "exchange_retry_until": retry_until,
+                          "exchange_token_encrypted": encrypted_token,
+                          "exchange_actor_id": str(actor["_id"]), "expires_at": retry_until}},
+                session=session)
+            if consumed.modified_count != 1:
+                raise OidcFailure()
+            await self.db.oidc_mini_sessions.insert_one({
+                "_id": digest(token), "source_session_id": source_hash,
+                "actor_id": str(actor["_id"]), "expires_at": expires_at}, session=session)
+
+        try:
+            await run_transaction(self.db, commit_exchange,
+                error_code="OIDC_MINI_EXCHANGE_UNAVAILABLE",
+                error_message="小程序会话兑换未能确认提交，请使用同一登录继续重试")
+        except OidcFailure:
+            # A concurrent request may have committed the same PKCE transaction
+            # while this worker was validating the source session.
+            latest = await self.mini_transaction(transaction_id, verifier)
+            if latest and latest.get("status") == "exchanged":
+                return await self._replay_mini_exchange(latest)
+            raise
         return token, max(0, int((expires_at - datetime.utcnow()).total_seconds())), actor
+
+    async def _replay_mini_exchange(self, transaction):
+        retry_until = transaction.get("exchange_retry_until")
+        if not isinstance(retry_until, datetime) or retry_until <= datetime.utcnow():
+            raise OidcFailure()
+        try:
+            token = Fernet(self.settings.session_encryption_key.get_secret_value().encode("ascii")).decrypt(
+                transaction["exchange_token_encrypted"].encode("ascii")).decode("ascii")
+        except Exception:
+            raise OidcFailure() from None
+        mini, actor = await self.actor_for_mini_session(token)
+        if (mini is None or actor is None
+                or mini.get("source_session_id") != transaction.get("source_session_id")
+                or str(actor["_id"]) != transaction.get("exchange_actor_id")):
+            raise OidcFailure()
+        return token, max(0, int((mini["expires_at"] - datetime.utcnow()).total_seconds())), actor
 
     async def actor_for_mini_session(self, token):
         if not token or len(token) > 256:
@@ -523,19 +568,27 @@ class OidcClient:
             "_id": digest(sid), "csrf_hash": digest(csrf)})
         if record is None:
             raise OidcFailure()
+
+        async def revoke_local(session):
+            deleted = await self.db.oidc_application_sessions.delete_one({
+                "_id": record["_id"], "csrf_hash": digest(csrf)}, session=session)
+            if deleted.deleted_count != 1:
+                raise OidcFailure()
+            await self.db.oidc_mini_sessions.delete_many(
+                {"source_session_id": record["_id"]}, session=session)
+
+        await run_transaction(self.db, revoke_local,
+            error_code="OIDC_LOCAL_LOGOUT_UNAVAILABLE",
+            error_message="本地会话退出未能确认提交")
         try:
             source_token = Fernet(self.settings.session_encryption_key.get_secret_value().encode("ascii")).decrypt(
                 record["source_token_encrypted"].encode("ascii")).decode("utf-8")
-            async with httpx.AsyncClient(transport=self.transport, follow_redirects=False, timeout=10) as client:
-                result = await client.post(
-                    self.settings.issuer + "/oidc/revoke",
-                    auth=httpx.BasicAuth(self.settings.client_id, self.settings.client_secret.get_secret_value()),
-                    data={"token": source_token, "token_type_hint": "access_token"})
-        except httpx.HTTPError:
-            raise OidcUnavailable() from None
-        if result.status_code != 200:
-            raise OidcUnavailable()
-        deleted = await self.db.oidc_application_sessions.delete_one({
-            "_id": digest(sid), "csrf_hash": digest(csrf)})
-        if deleted.deleted_count != 1:
-            raise OidcFailure()
+            async with asyncio.timeout(2):
+                async with httpx.AsyncClient(transport=self.transport, follow_redirects=False, timeout=2) as client:
+                    result = await client.post(
+                        self.settings.issuer + "/oidc/revoke",
+                        auth=httpx.BasicAuth(self.settings.client_id, self.settings.client_secret.get_secret_value()),
+                        data={"token": source_token, "token_type_hint": "access_token"})
+        except Exception:
+            return "local_only"
+        return "local_and_source" if result.status_code == 200 else "local_only"

@@ -28,6 +28,8 @@ from app.main import app
 from app.services.communication_service import CommunicationService
 from app.services.notification_service import NotificationService
 from app.schemas.user import UserResponse
+from app.schemas.followup import FollowUpRecordResponse
+from app.core.followup_semantics import FollowUpStatus
 
 OBJECT_ID_PATTERN = re.compile(r"^[0-9a-f]{24}$")
 
@@ -130,7 +132,7 @@ class FakeCollection:
         self.indexes[name] = definition
         return name
 
-    async def find_one(self, query, projection=None):
+    async def find_one(self, query, projection=None, **kwargs):
         # projection 形参对齐真实 Mongo 契约（如通知邮件路径的 {"email": 1}）；
         # 桩不做投影裁剪，断言只关心是否命中文档。
         for doc in self.docs:
@@ -191,7 +193,7 @@ class FakeCollection:
     async def count_documents(self, query):
         return sum(1 for doc in self.docs if _matches(doc, query))
 
-    def find(self, query):
+    def find(self, query, projection=None, **kwargs):
         return FakeCursor([dict(doc) for doc in self.docs if _matches(doc, query)])
 
 
@@ -408,6 +410,35 @@ class NotificationServiceContractTests(unittest.IsolatedAsyncioTestCase):
 # 邮件投递的账号层契约（_maybe_send_email）
 # ---------------------------------------------------------------------------
 
+class NotificationDeliveryPreferenceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_event_and_channel_preferences_keep_inbox_and_control_alerts(self):
+        db = FakeDB()
+        recipient = str(ObjectId())
+        preferences = {"notifyOnMessage": False, "enableSystem": False, "enablePush": True, "enableEmail": True}
+        db.user_preferences.docs.append({"_id": recipient, "notifications": preferences})
+        manager = SimpleNamespace(send_notification=AsyncMock(), send_personal_message=AsyncMock())
+
+        async def notify():
+            await NotificationService.create_notification(
+                db, "Message", "New message", str(ObjectId()), "Test", "doctor",
+                recipient, notification_type="message")
+            await _drain_tasks()
+
+        with patch("app.realtime.ws_manager.resolve_connection_manager", return_value=manager), \
+                patch("app.services.notification_service._maybe_send_email", new_callable=AsyncMock) as email:
+            await notify()
+            email.assert_not_awaited()
+            manager.send_notification.assert_not_awaited()
+            manager.send_personal_message.assert_awaited_once_with({"type": "notification_count", "count": 1}, recipient)
+
+            preferences.update(notifyOnMessage=True, enableEmail=False)
+            await notify()
+            payload, target = manager.send_notification.await_args.args
+            self.assertEqual(target, recipient)
+            self.assertEqual((payload["show_system"], payload["show_browser"]), (False, True))
+            self.assertEqual(len(db.notifications.docs), 2)
+
+
 class NotificationEmailContractTests(unittest.IsolatedAsyncioTestCase):
     """_maybe_send_email 是账号层读取（T11 盘点）：收件人 email 来自其账号文档，
     开关来自 user_preferences 账号偏好；不做患者角色过滤，医护账号同样投递。"""
@@ -581,11 +612,33 @@ class NotificationRouterContractTests(unittest.IsolatedAsyncioTestCase):
 # 真实业务事件触发点（communication_service）
 # ---------------------------------------------------------------------------
 
+class UtcSerializationContractTests(unittest.TestCase):
+    def test_chat_and_followup_utc_datetimes_have_explicit_designator(self):
+        from app.services.communication_service import CommunicationService
+
+        naive_utc = datetime(2026, 11, 21, 2, 3, 4)
+        message = CommunicationService._format_message({
+            "_id": ObjectId(), "conversation_id": str(ObjectId()),
+            "sender_id": str(ObjectId()), "recipient_id": str(ObjectId()),
+            "content": "hello", "type": "text", "timestamp": naive_utc,
+        })
+        self.assertEqual(message["timestamp"], "2026-11-21T02:03:04Z")
+
+        followup = FollowUpRecordResponse(
+            id=str(ObjectId()), patient_id=str(ObjectId()), follow_up_type="phone",
+            scheduled_date=naive_utc, provider_id=str(ObjectId()), description="",
+            created_by=str(ObjectId()), status=FollowUpStatus.SCHEDULED,
+            created_at=naive_utc, updated_at=naive_utc,
+        )
+        serialized = followup.model_dump(mode="json")
+        self.assertEqual(serialized["scheduled_date"], "2026-11-21T02:03:04Z")
+        self.assertEqual(serialized["created_at"], "2026-11-21T02:03:04Z")
+
 class NotificationTriggerTests(unittest.IsolatedAsyncioTestCase):
     async def test_offline_recipient_message_creates_notification(self):
         db = FakeDB()
         alice = make_user("Alice", "doctor")
-        bob = make_user("Bob", "patient")
+        bob = make_user("Bob", "doctor")
         db.users.docs.extend([dict(alice), dict(bob)])  # 通知内容需回查发送者
         conversation_id = seed_conversation(db, alice, bob)
 
@@ -607,7 +660,7 @@ class NotificationTriggerTests(unittest.IsolatedAsyncioTestCase):
 
         db = FakeDB()
         alice = make_user("Alice", "doctor")
-        bob = make_user("Bob", "patient")
+        bob = make_user("Bob", "doctor")
         conversation_id = seed_conversation(db, alice, bob)
 
         # bob "在线"（挂在聊天室里，无需真实 socket）
@@ -631,7 +684,7 @@ class NotificationTriggerTests(unittest.IsolatedAsyncioTestCase):
     async def test_create_conversation_notifies_invitee_once(self):
         db = FakeDB()
         alice = make_user("Alice", "doctor")
-        bob = make_user("Bob", "patient")
+        bob = make_user("Bob", "doctor")
         db.users.docs.extend([dict(alice), dict(bob)])
 
         conversation_id = await CommunicationService.create_conversation(
@@ -659,7 +712,7 @@ class NotificationTriggerTests(unittest.IsolatedAsyncioTestCase):
     async def test_delete_message_notifies_other_party(self):
         db = FakeDB()
         alice = make_user("Alice", "doctor")
-        bob = make_user("Bob", "patient")
+        bob = make_user("Bob", "doctor")
         conversation_id = seed_conversation(db, alice, bob)
         message_id = seed_message(db, conversation_id, alice, bob)
         # ConversationPolicy(D3)「有效账号」层查询 db.users，与 create_conversation 测试同样播种。
@@ -728,7 +781,7 @@ class WebSocketNotificationContractTests(unittest.TestCase):
         self.client = TestClient(app)
         self.db = FakeDB()
         self.alice = make_user("Alice", "doctor")
-        self.bob = make_user("Bob", "patient")
+        self.bob = make_user("Bob", "doctor")
         self.db.users.docs.extend([dict(self.alice), dict(self.bob)])
         self.conversation_id = seed_conversation(self.db, self.alice, self.bob)
         app.dependency_overrides[get_database] = lambda: self.db
