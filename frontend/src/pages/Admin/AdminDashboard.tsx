@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardActionArea, CardContent, CircularProgress, Stack, Typography } from '@mui/material';
 import { AdminPanelSettingsOutlined, ArrowForward, AssignmentIndOutlined, DevicesOutlined, GroupsOutlined } from '@mui/icons-material';
 import { Link, Outlet } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -39,11 +39,34 @@ function AdminHomeForAccount() {
     { id: 'doctors', label: text('医生账号', 'Doctor accounts'), value: overview.data?.doctorCount, to: '/app/admin/doctors', icon: <AssignmentIndOutlined /> },
     { id: 'devices', label: text('已登记设备', 'Registered devices'), value: overview.data?.totalDevices, to: '/app/admin/devices', icon: <DevicesOutlined /> },
   ];
-  const links = [
-    { to: '/app/admin/patient-links', title: text('患者与问卷来源', 'Patient and questionnaire sources'), detail: text('导入项目人员，核对档案和问卷的来源。', 'Import project members and verify patient and questionnaire sources.') },
-    { to: '/app/admin/account-bindings', title: text('账号绑定管理', 'Account links'), detail: text('核对登录账号与患者档案的对应关系。', 'Review the links between sign-in accounts and patient records.') },
-    { to: '/app/admin/integration-runs', title: text('同步记录', 'Import history'), detail: text('查看跨系统人员导入结果和失败原因。', 'Review import results and investigate failed runs.') },
-    { to: '/app/admin/audit-logs', title: text('审计日志', 'Audit logs'), detail: text('按操作者、时间或操作类型核对记录。', 'Review activity by operator, time range, or action.') },
+  const groups = [
+    {
+      title: text('患者业务', 'Patient operations'),
+      links: [
+        { to: '/app/admin/patients', title: text('患者管理', 'Manage patients') },
+        { to: '/app/admin/clinical', title: text('患者记录', 'Clinical records') },
+        { to: '/app/admin/form-fill', title: text('问卷填报', 'Questionnaire tasks') },
+        { to: '/app/admin/devices', title: text('设备与采集记录', 'Devices and captured data') },
+      ],
+    },
+    {
+      title: text('账号与机构', 'Accounts and organizations'),
+      links: [
+        { to: '/app/admin/account-bindings', title: text('账号绑定管理', 'Account links') },
+        { to: '/app/admin/doctors', title: text('医生管理', 'Manage doctors') },
+        { to: '/app/admin/health-managers', title: text('健管师管理', 'Manage health managers') },
+        { to: '/app/admin/organizations', title: text('组织机构', 'Organizations') },
+      ],
+    },
+    {
+      title: text('数据与审计', 'Data and audit'),
+      links: [
+        { to: '/app/admin/patient-links', title: text('患者与问卷来源', 'Patient and questionnaire sources') },
+        { to: '/app/admin/integration-runs', title: text('同步记录', 'Import history') },
+        { to: '/app/admin/visualization', title: text('数据可视化', 'Data visualization') },
+        { to: '/app/admin/audit-logs', title: text('审计日志', 'Audit logs') },
+      ],
+    },
   ];
 
   return <Stack spacing={{ xs: 2.5, md: 3.5 }} sx={{ maxWidth: 1180, mx: 'auto' }}>
@@ -54,20 +77,20 @@ function AdminHomeForAccount() {
       </Box>
       <Box>
         <Typography component="h1" variant="h4">{text('管理工作台', 'Administration workspace')}</Typography>
-        <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-          {text('处理接入申请，查看档案和设备登记，跟进跨系统同步。', 'Review access requests, check registered records, and follow up on imports.')}
-        </Typography>
       </Box>
     </Box>
 
-    <Card variant="outlined" sx={{ borderColor: 'primary.main' }}>
+    <Card variant="outlined" sx={{ borderColor: 'primary.light', bgcolor: 'background.paper' }}>
       <CardContent sx={{ p: { xs: 2, md: 3 } }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} gap={2}>
           <Box sx={{ minWidth: 0 }}>
             <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1}>
               <Typography component="h2" variant="h6">{text('待审核接入申请', 'Access requests awaiting review')}</Typography>
               {queue.loading && <CircularProgress size={18} aria-label={text('正在读取接入申请', 'Loading access requests')} />}
-              {queue.data !== null && <Chip label={numbers.format(queue.data)} size="small" color={queue.data ? 'warning' : 'default'} />}
+              {queue.data !== null && <Typography component="span" variant="subtitle1"
+                sx={{ px: 1.25, borderRadius: 1.5, bgcolor: 'action.selected', color: 'primary.dark', fontWeight: 700 }}>
+                {numbers.format(queue.data)}
+              </Typography>}
             </Stack>
             {queue.data !== null && <Typography color="text.secondary" variant="body2" sx={{ mt: 0.5 }}>
               {queue.data === 0
@@ -109,20 +132,19 @@ function AdminHomeForAccount() {
       </Box>
     </Box>
 
-    <Box component="section" aria-labelledby="admin-operations-heading">
-      <Typography id="admin-operations-heading" component="h2" variant="h6" sx={{ mb: 1.25 }}>{text('常用管理入口', 'Common administration tasks')}</Typography>
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' }, gap: 1.5 }}>
-        {links.map(({ to, title, detail }) => <Card key={to} variant="outlined" component={Link} to={to}
-          sx={{ display: 'block', color: 'text.primary', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 } }}>
-          <CardContent>
+    <Box component="nav" aria-label={text('常用管理入口', 'Common administration tasks')}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'repeat(3, minmax(0, 1fr))' }, gap: 1.5 }}>
+        {groups.map(({ title, links }) => <Card key={title} variant="outlined" component="section">
+          <Typography component="h2" variant="subtitle1" fontWeight={700} sx={{ px: 2, pt: 2, pb: 1 }}>
+            {title}
+          </Typography>
+          {links.map(({ to, title: linkTitle }) => <CardActionArea key={to} component={Link} to={to}
+            sx={{ px: 2, py: 1, minHeight: 44 }}>
             <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1.5}>
-              <Box>
-                <Typography component="h3" variant="subtitle1" fontWeight={700}>{title}</Typography>
-                <Typography color="text.secondary" variant="body2">{detail}</Typography>
-              </Box>
-              <ArrowForward color="action" fontSize="small" />
+              <Typography variant="body2" fontWeight={600}>{linkTitle}</Typography>
+              <ArrowForward color="action" sx={{ fontSize: 16, flexShrink: 0 }} />
             </Stack>
-          </CardContent>
+          </CardActionArea>)}
         </Card>)}
       </Box>
     </Box>

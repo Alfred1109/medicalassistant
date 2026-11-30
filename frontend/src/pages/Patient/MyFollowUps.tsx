@@ -11,7 +11,7 @@ import {
 } from '@mui/material';
 import EventNoteIcon from '@mui/icons-material/EventNote';
 import { useSelector } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { RootState } from '../../store';
 import { apiService } from '../../services/api';
 import type { FollowUpRecord } from '../../types/followup';
@@ -42,7 +42,9 @@ const PAGE_SIZE = 20;
 function FollowUpHistory({ accountId }: { accountId: string }) {
   const { text } = useInterface();
   const navigate = useNavigate();
-  const [page, setPage] = React.useState(0);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawPage = Number(searchParams.get('page'));
+  const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 0;
   const load = React.useCallback(async (signal: AbortSignal) => {
     const patientId = await patientClinical.selfId(signal);
     const { data } = await apiService.getFollowUps(patientId, { skip: page * PAGE_SIZE, limit: PAGE_SIZE + 1 }, signal);
@@ -77,7 +79,7 @@ function FollowUpHistory({ accountId }: { accountId: string }) {
                 <Chip size="small" color={status.color} label={text(status.label, statusEnglish[status.label] || status.label)} />
                 <Typography sx={{ flexGrow: 1 }}>{text(getFollowUpTypeLabel(record.follow_up_type), typeEnglish[getFollowUpTypeLabel(record.follow_up_type)] || getFollowUpTypeLabel(record.follow_up_type))}</Typography>
                 {canOpenFollowUpDetail(record) && (
-                  <Button size="small" onClick={() => navigate(`/app/follow-ups/${record.id}`)}>
+                  <Button size="small" onClick={() => navigate(`/app/follow-ups/${record.id}`, { state: { returnTo: `${window.location.pathname}${window.location.search}` } })}>
                     {text('查看详情', 'View details')}
                   </Button>
                 )}
@@ -94,9 +96,9 @@ function FollowUpHistory({ accountId }: { accountId: string }) {
           );
         })}
         {(page > 0 || data?.hasNext) && <Stack direction="row" spacing={2} alignItems="center" justifyContent="center">
-          <Button disabled={loading || page === 0} onClick={() => setPage(page - 1)}>{text('上一页', 'Previous')}</Button>
+          <Button disabled={loading || page === 0} onClick={() => setSearchParams(page > 1 ? { page: String(page - 1) } : {})}>{text('上一页', 'Previous')}</Button>
           <Typography variant="body2">{text(`第 ${page + 1} 页`, `Page ${page + 1}`)}</Typography>
-          <Button disabled={loading || !data?.hasNext} onClick={() => setPage(page + 1)}>{text('下一页', 'Next')}</Button>
+          <Button disabled={loading || !data?.hasNext} onClick={() => setSearchParams({ page: String(page + 1) })}>{text('下一页', 'Next')}</Button>
         </Stack>}
       </Stack>
     </Paper>

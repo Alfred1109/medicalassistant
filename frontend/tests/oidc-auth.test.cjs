@@ -85,7 +85,7 @@ test('pending binding and absent clinical access never create an authenticated b
 });
 
 test('unified registration uses the HTTPS identity provider link before login', async () => {
-  const registrationUrl = 'https://oneid.example.invalid/auth/register/rehabman';
+  const registrationUrl = 'https://oneid.example.invalid/auth/register/rehabman?client_id=rehab';
   for (const [mode, configuredUrl, expectedUrl] of [
     ['oidc', registrationUrl, registrationUrl],
     ['oidc', undefined, null],
@@ -103,7 +103,7 @@ test('historical registration route keeps only the OIDC entry and sends legacy v
   assert.match(register, /mode !== 'oidc'/);
   assert.match(register, /<Navigate to="\/auth\/login" replace \/>/);
   assert.match(register, /href=\{registrationUrl\}/);
-  assert.doesNotMatch(register, /users\/register|createAsyncThunk|password|confirmPassword/);
+  assert.doesNotMatch(register, /users\/register|createAsyncThunk|<form\b|component=["']form["']/);
   const login = fs.readFileSync(path.resolve(__dirname, '../src/pages/Auth/Login.tsx'), 'utf8');
   assert.match(login, /href=\{registrationUrl\}/);
   assert.doesNotMatch(login, /to="\/auth\/register"/);

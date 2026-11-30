@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import {
   Box,
   Typography,
@@ -30,18 +30,16 @@ import {
   PATIENT_LIST_ONE_SHOT_CAP,
   PATIENT_LIST_PAGE_SIZE,
 } from '../../services/patientList';
-import { useApi } from '../../hooks/useApi';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { RootState } from '../../store';
 import { Patient } from '../../types/patient.types';
 import { useInterface } from '../../interface/InterfaceProvider';
 
-const PatientManagement: React.FC = () => {
+const PatientDirectory: React.FC<{ role: string }> = ({ role }) => {
   const navigate = useNavigate();
   const { text } = useInterface();
-  const role = useSelector((state: RootState) => state.auth.user?.role);
   const basePath = role === 'health_manager' ? '/app/health-manager' : '/app/doctor';
   const [searchTerm, setSearchTerm] = useState('');
-  const [filteredPatients, setFilteredPatients] = useState<Patient[]>([]);
   // T59 分页预适配：缺省仍为一次性全量拉取；「加载更多」为可选追加路径，
   // 仅在一次性结果达到上限阈值（canonical 域缺省截断场景）时出现。
   const [morePatients, setMorePatients] = useState<Patient[]>([]);
@@ -49,13 +47,12 @@ const PatientManagement: React.FC = () => {
   const [moreError, setMoreError] = useState('');
   const [allLoaded, setAllLoaded] = useState(false);
 
-  // 使用API钩子获取患者列表
-  const {
-    data: patients,
-    loading,
-    error,
-    execute: fetchPatients
-  } = useApi<Patient[], []>(() => assignedPatientsApi(role).getPatients(), true);
+  const loadPatients = useCallback(async () => {
+    const { data } = await assignedPatientsApi(role).getPatients();
+    if (!Array.isArray(data)) throw new Error('患者目录响应格式无效');
+    return data;
+  }, [role]);
+  const { data: patients, loading, error, reload } = useAsyncResource(loadPatients);
 
   // 一次性全量 + 「加载更多」追加的合并视图；未追加时与原全量行为一致。
   const allPatients = useMemo(
@@ -70,25 +67,11 @@ const PatientManagement: React.FC = () => {
     setAllLoaded(false);
   }, [patients]);
 
-  // 搜索处理
-  useEffect(() => {
-    if (allPatients.length > 0) {
-      if (searchTerm) {
-        const filtered = allPatients.filter(
-          (patient) =>
-            patient.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            patient.diagnosis?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            patient.status?.toLowerCase().includes(searchTerm.toLowerCase())
-        );
-        setFilteredPatients(filtered);
-      } else {
-        setFilteredPatients(allPatients);
-      }
-    } else {
-      // 没有数据时显示空数组，而不是使用模拟数据
-      setFilteredPatients([]);
-    }
-  }, [searchTerm, allPatients]);
+  const keyword = searchTerm.trim().toLowerCase();
+  const filteredPatients = keyword
+    ? allPatients.filter(patient => [patient.name, patient.diagnosis, patient.status]
+      .some(value => value?.toLowerCase().includes(keyword)))
+    : allPatients;
 
   const totalLoaded = allPatients.length;
   const showLoadMore = patientLoadMoreAvailable(totalLoaded, allLoaded);
@@ -109,11 +92,6 @@ const PatientManagement: React.FC = () => {
     } finally {
       setLoadingMore(false);
     }
-  };
-  
-  // 重试获取数据
-  const handleRetry = () => {
-    fetchPatients();
   };
   
   // 状态显示样式
@@ -158,17 +136,17 @@ const PatientManagement: React.FC = () => {
         {text('患者由管理员关联后显示在此列表中。', 'Patients appear here after an administrator links them to your account.')}
       </Alert>
 
-      {error && (
+      {!!error && (
         <Alert 
           severity="error" 
           sx={{ mb: 3 }}
           action={
-            <Button color="inherit" size="small" onClick={handleRetry}>
+            <Button color="inherit" size="small" onClick={reload}>
               {text('重试', 'Retry')}
             </Button>
           }
         >
-          获取患者数据时出错：{error.message}
+          {patientDomainErrorCopy(error) ?? text('患者列表加载失败，请重试。', 'Could not load patients. Please retry.')}
         </Alert>
       )}
 
@@ -211,8 +189,8 @@ const PatientManagement: React.FC = () => {
                   <TableCell align="right">
                     <IconButton
                       color="primary"
-                      aria-label={text('查看健康档案', 'View health record')}
-                      onClick={() => navigate(`${basePath}/health-records/${patient.id}`)}
+                      aria-label={text('打开患者工作区', 'Open patient workspace')}
+                      onClick={() => navigate(`${basePath}/clinical?patientId=${encodeURIComponent(patient.id)}`)}
                     >
                       <VisibilityIcon />
                     </IconButton>
@@ -266,4 +244,8 @@ const PatientManagement: React.FC = () => {
   );
 };
 
-export default PatientManagement;
+export default function PatientManagement() {
+  const actor = useSelector((state: RootState) => state.auth.user);
+  if (!actor || (actor.role !== 'doctor' && actor.role !== 'health_manager')) return null;
+  return <PatientDirectory key={`${actor.role}:${actor.id}`} role={actor.role} />;
+}

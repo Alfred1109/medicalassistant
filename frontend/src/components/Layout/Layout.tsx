@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Outlet, useNavigate, useLocation } from 'react-router-dom';
+import { Link, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import {
   Box,
@@ -26,7 +26,9 @@ import {
   Chip,
   TextField,
   InputAdornment,
-  Paper
+  Paper,
+  Breadcrumbs,
+  Link as MuiLink,
 } from '@mui/material';
 import {
   Menu as MenuIcon,
@@ -130,6 +132,24 @@ const ROLE_MENU_ITEMS: MenuItem[] = NAV_SECTIONS.map(entry => toMenuItem(resolve
 // Drawer width for desktop
 const DRAWER_WIDTH = 260;
 
+function BrandLockup({ component = 'div' }: { component?: React.ElementType }) {
+  const { text } = useInterface();
+  const theme = useTheme();
+  return (
+    <Box component={component} sx={{ display: 'flex', alignItems: 'center', gap: 1.25, m: 0, minWidth: 0, color: '#172033', font: 'inherit' }}>
+      <Box sx={{
+        width: 32, height: 32, borderRadius: '10px', flex: '0 0 32px', display: 'grid', placeItems: 'center',
+        color: 'primary.dark', bgcolor: alpha(theme.palette.primary.main, 0.12),
+      }}>
+        <MonitorHeartIcon aria-hidden sx={{ fontSize: 20 }} />
+      </Box>
+      <Typography noWrap sx={{ fontWeight: 700, fontSize: 15, letterSpacing: '-0.2px', color: '#172033' }}>
+        RehabAssist · {text('康复平台', 'Rehab')}
+      </Typography>
+    </Box>
+  );
+}
+
 // 移动端抽屉与菜单过渡延迟时间
 const MENU_TRANSITION_DELAY = 100;
 
@@ -141,6 +161,7 @@ interface MenuItem {
   roles?: string[];
   children?: MenuItem[];
   badge?: string | number;
+  exact?: boolean;
   chip?: {
     text: string;
     color: 'default' | 'primary' | 'secondary' | 'error' | 'info' | 'success' | 'warning';
@@ -158,12 +179,13 @@ const MenuItemComponent: React.FC<{
   const { label } = useInterface();
   
   const isSelected = location.pathname === item.path || 
-                     (item.path !== '/app' && location.pathname.startsWith(item.path + '/'));
+                     (!item.exact && item.path !== '/app' && location.pathname.startsWith(item.path + '/'));
   
   return (
     <ListItem disablePadding>
       <ListItemButton
         selected={isSelected}
+        aria-current={isSelected ? (location.pathname === item.path ? 'page' : 'location') : undefined}
         onClick={() => onNavigate(item.path)}
         sx={{
           pl: isNested ? 4 : 2,
@@ -223,7 +245,8 @@ const SubmenuItemComponent: React.FC<{
   const theme = useTheme();
   const { label } = useInterface();
   
-  const isActive = location.pathname.startsWith(item.path);
+  const isActive = item.children?.some(child =>
+    location.pathname === child.path || (!child.exact && location.pathname.startsWith(child.path + '/')));
   
   return (
     <React.Fragment>
@@ -231,6 +254,7 @@ const SubmenuItemComponent: React.FC<{
         <ListItemButton
           onClick={onToggle}
           selected={isActive}
+          aria-expanded={isOpen}
           sx={{
             pl: 2,
             '&.Mui-selected': {
@@ -310,18 +334,29 @@ const Layout: React.FC = () => {
   });
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
+  const [recentOpen, setRecentOpen] = useState(false);
 
   const { visibleBaseMenuItems, filteredRoleMenuItems, navigationLinks } = useMemo(() => {
     const visible = (item: MenuItem) => !item.roles || item.roles.includes(userRole);
     const withVisibleChildren = (item: MenuItem) => ({ ...item, children: item.children?.filter(visible) });
     const base = BASE_MENU_ITEMS.filter(visible).map(withVisibleChildren).map(item =>
-      item.path === '/app/dashboard' ? { ...item, path: getRoleHomePath(userRole) } : item);
+      item.path === '/app/dashboard' ? { ...item, path: getRoleHomePath(userRole), exact: true } : item);
     const role = ROLE_MENU_ITEMS.filter(visible).map(withVisibleChildren);
     return { visibleBaseMenuItems: base, filteredRoleMenuItems: role,
       navigationLinks: [...base, ...role].flatMap(item => item.children ?? [item]) };
   }, [userRole]);
   const recentPages = recentPaths.map(path => navigationLinks.find(item => item.path === path))
     .filter((item): item is MenuItem => Boolean(item));
+  const roleHome = getRoleHomePath(userRole);
+  const activeNavigation = navigationLinks.reduce<MenuItem | undefined>((best, item) => {
+    if (item.path === roleHome) return best;
+    const matches = location.pathname === item.path || location.pathname.startsWith(item.path + '/');
+    return matches && (!best || item.path.length > best.path.length) ? item : best;
+  }, undefined);
+  const returnTo = (location.state as { returnTo?: unknown } | null)?.returnTo;
+  const parentPath = activeNavigation?.path;
+  const parentDestination = parentPath && typeof returnTo === 'string' && returnTo.startsWith(parentPath + '?')
+    ? returnTo : parentPath;
 
   useEffect(() => {
     try {
@@ -329,6 +364,14 @@ const Layout: React.FC = () => {
       if (typeof stored === 'string') setOpenSubmenu(stored);
     } catch { /* Navigation works with storage disabled. */ }
   }, []);
+
+  useEffect(() => {
+    const groups = [...visibleBaseMenuItems, ...filteredRoleMenuItems];
+    const group = groups.find(item => item.children?.some(child =>
+      location.pathname === child.path || location.pathname.startsWith(child.path + '/')));
+    const groupId = group?.path.split('/').pop();
+    if (groupId) setOpenSubmenu(groupId);
+  }, [filteredRoleMenuItems, location.pathname, visibleBaseMenuItems]);
 
   useEffect(() => {
     const path = location.pathname;
@@ -377,6 +420,7 @@ const Layout: React.FC = () => {
   // 新增：搜索菜单处理
   const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     setSearchQuery(event.target.value);
+    setIsSearching(true);
   };
   
   const query = searchQuery.trim().toLowerCase();
@@ -477,35 +521,22 @@ const Layout: React.FC = () => {
   // 抽屉内容
   const drawerContent = (
     <>
-      <Box sx={{ 
-        px: 2, 
-        py: 3, 
-        display: 'flex', 
-        alignItems: 'center', 
-        justifyContent: 'space-between',
-        borderBottom: `1px solid ${theme.palette.divider}`,
-        ...(currentRoleConfig && {
-          background: `linear-gradient(to right, ${alpha(currentRoleConfig.color, 0.05)}, transparent)`
-        })
-      }}>
-        <Typography variant="h6" component="h1" sx={{ 
-          fontWeight: 'bold',
-          background: currentRoleConfig 
-            ? `linear-gradient(45deg, ${currentRoleConfig.color} 30%, ${theme.palette.secondary.main} 90%)`
-            : `linear-gradient(45deg, ${theme.palette.primary.main} 30%, ${theme.palette.secondary.main} 90%)`,
-          WebkitBackgroundClip: 'text',
-          WebkitTextFillColor: 'transparent',
+      {isMobile ? (
+        <Box sx={{
+          px: 2, py: 1.5, display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          borderBottom: `1px solid ${theme.palette.divider}`,
         }}>
-          {text('医疗康复智能助手', 'RehabAssist')}
-        </Typography>
-        {isMobile && (
+          <BrandLockup component="h1" />
           <IconButton onClick={() => setSidebarOpen(false)} size="small" aria-label={text('关闭菜单', 'Close menu')}>
             <ChevronLeftIcon />
           </IconButton>
-        )}
-      </Box>
-      
-      <Box sx={{ mb: 2, px: 2, pt: 2 }}>
+        </Box>
+      ) : <Toolbar />}
+
+      <Box sx={{ mb: 1, px: 2, pt: 1.5, position: 'relative' }}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setIsSearching(false);
+        }}>
         <TextField
           fullWidth
           placeholder={text('搜索菜单…', 'Search menu…')}
@@ -514,7 +545,18 @@ const Layout: React.FC = () => {
           value={searchQuery}
           onChange={handleSearchChange}
           onFocus={() => setIsSearching(true)}
-          onBlur={() => setTimeout(() => setIsSearching(false), 200)}
+          inputProps={{ 'aria-label': text('搜索菜单', 'Search menu') }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              setSearchQuery('');
+              setIsSearching(false);
+            }
+            if (event.key === 'Enter' && searchResults.length === 1) {
+              event.preventDefault();
+              handleNavigate(searchResults[0].path);
+              setSearchQuery('');
+            }
+          }}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
@@ -582,20 +624,24 @@ const Layout: React.FC = () => {
       {/* 最近访问 */}
       {recentPages.length > 0 && (
         <Box sx={{ mb: 2 }}>
-          <Typography 
-            variant="caption" 
-            sx={{ 
-              px: 3, 
-              py: 1, 
-              display: 'block', 
-              color: 'text.secondary',
-              fontWeight: 'medium',
-              textTransform: 'uppercase',
-              letterSpacing: '0.5px'
-            }}
+          <ListItemButton
+            onClick={() => setRecentOpen(open => !open)}
+            aria-expanded={recentOpen}
+            sx={{ py: 0.75, minHeight: 36 }}
           >
-            {text('最近访问', 'Recently visited')}
-          </Typography>
+            <ListItemText
+              primary={text('最近访问', 'Recently visited')}
+              primaryTypographyProps={{
+                variant: 'caption',
+                color: 'text.secondary',
+                fontWeight: 'medium',
+                textTransform: 'uppercase',
+                letterSpacing: '0.5px',
+              }}
+            />
+            {recentOpen ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}
+          </ListItemButton>
+          <Collapse in={recentOpen} timeout="auto" unmountOnExit>
           <List dense>
             {recentPages.map(page => (
               <ListItem key={page.path} disablePadding>
@@ -627,6 +673,7 @@ const Layout: React.FC = () => {
               </ListItem>
             ))}
           </List>
+          </Collapse>
           <Divider sx={{ mx: 2, my: 1 }} />
         </Box>
       )}
@@ -754,17 +801,7 @@ const Layout: React.FC = () => {
           </IconButton>
           
           <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
-            <Typography variant="h6" noWrap sx={{ 
-              flexGrow: 1, 
-              fontWeight: 'bold',
-              background: currentRoleConfig 
-                ? `linear-gradient(45deg, ${currentRoleConfig.color} 30%, ${theme.palette.secondary.main} 90%)`
-                : `linear-gradient(45deg, ${theme.palette.primary.main} 30%, ${theme.palette.secondary.main} 90%)`,
-              WebkitBackgroundClip: 'text',
-              WebkitTextFillColor: 'transparent',
-            }}>
-              {text('医疗康复智能助手', 'RehabAssist')}
-            </Typography>
+            <BrandLockup />
           </Box>
           
           <Box sx={{ flexGrow: 1 }} />
@@ -946,6 +983,19 @@ const Layout: React.FC = () => {
           }),
         }}
       >
+        {activeNavigation && (
+          <Breadcrumbs aria-label={text('当前位置', 'Current location')} sx={{ mb: 2, minWidth: 0 }}
+            separator="›">
+            <MuiLink component={Link} to={roleHome} underline="hover" color="text.secondary" variant="body2">
+              {text('工作台', 'Workspace')}
+            </MuiLink>
+            {location.pathname === activeNavigation.path
+              ? <Typography variant="body2" color="text.primary" aria-current="page">{label(activeNavigation.name)}</Typography>
+              : <MuiLink component={Link} to={parentDestination || activeNavigation.path} underline="hover" color="text.secondary" variant="body2">
+                {label(activeNavigation.name)}
+              </MuiLink>}
+          </Breadcrumbs>
+        )}
         <Outlet />
       </Box>
     </Box>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, CardContent, Chip, CircularProgress, Container, Stack, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { API_BASE_URL } from '../../config/api';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { formIntegrationService, type PatientSelfTask } from '../../services/formIntegrationService';
@@ -37,7 +37,9 @@ function TaskInfo({ task }: { task: PatientSelfTask }) {
 
 function QuestionnaireList() {
   const { text } = useInterface();
-  const [page, setPage] = useState(0);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawPage = Number(searchParams.get('page'));
+  const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 0;
   const load = useCallback(async (signal: AbortSignal) => {
     const skip = page * PAGE_SIZE;
     const result = await formIntegrationService.listPatientSelfTasks(skip, PAGE_SIZE, signal);
@@ -57,18 +59,21 @@ function QuestionnaireList() {
     {data && data.items.length === 0 && <Alert severity="info">{page ? text('当前页暂无问卷任务。', 'No questionnaire tasks on this page.') : text('医护尚未分配问卷任务。', 'Your care team has not assigned any questionnaire tasks.')}</Alert>}
     {data?.items.map(task => <Card key={task.id} variant="outlined"><CardContent>
       <TaskInfo task={task} />
-      <Button component={Link} sx={{ mt: 1 }} to={`${patientQuestionnairePath}/${task.id}`}>{text('查看任务', 'View task')}</Button>
+      <Button component={Link} sx={{ mt: 1 }} to={`${patientQuestionnairePath}/${task.id}?page=${page}`}>{text('查看任务', 'View task')}</Button>
     </CardContent></Card>)}
     {(page > 0 || (data && data.total > PAGE_SIZE)) && <Stack direction="row" spacing={2} alignItems="center">
-      <Button onClick={() => setPage(value => value - 1)} disabled={loading || page === 0}>{text('上一页', 'Previous')}</Button>
+      <Button onClick={() => setSearchParams(page > 1 ? { page: String(page - 1) } : {})} disabled={loading || page === 0}>{text('上一页', 'Previous')}</Button>
       <Typography variant="body2">{text(`第 ${page + 1} 页`, `Page ${page + 1}`)}</Typography>
-      <Button onClick={() => setPage(value => value + 1)} disabled={loading || !data || (page + 1) * PAGE_SIZE >= data.total}>{text('下一页', 'Next')}</Button>
+      <Button onClick={() => setSearchParams({ page: String(page + 1) })} disabled={loading || !data || (page + 1) * PAGE_SIZE >= data.total}>{text('下一页', 'Next')}</Button>
     </Stack>}
   </Stack>;
 }
 
 function QuestionnaireDetail({ taskId }: { taskId: string }) {
   const { text } = useInterface();
+  const [searchParams] = useSearchParams();
+  const rawPage = Number(searchParams.get('page'));
+  const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 0;
   const [launching, setLaunching] = useState(false);
   const [opened, setOpened] = useState(false);
   const [launchError, setLaunchError] = useState('');
@@ -117,7 +122,7 @@ function QuestionnaireDetail({ taskId }: { taskId: string }) {
   };
 
   return <Stack spacing={2} alignItems="flex-start">
-    <Button component={Link} to={patientQuestionnairePath}>{text('返回我的问卷', 'Back to my questionnaires')}</Button>
+    <Button component={Link} to={page ? `${patientQuestionnairePath}?page=${page}` : patientQuestionnairePath}>{text('返回我的问卷', 'Back to my questionnaires')}</Button>
     {loading && <CircularProgress size={24} aria-label={text('正在读取问卷任务', 'Loading questionnaire task')} />}
     {!!error && <Alert severity="error" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>
       {apiErrorMessage(error, text('无法读取这项问卷任务。', 'Could not load this questionnaire task.'))}

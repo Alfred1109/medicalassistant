@@ -1,12 +1,14 @@
 import { usePatientOptions } from '../../hooks/usePatientOptions';
 import PatientSelect from '../../components/common/PatientSelect';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import httpClient from '../../services/httpClient';
 import { patientDomainErrorCopy } from '../../services/patientErrors';
 import type { RootState } from '../../store';
 import { useInterface } from '../../interface/InterfaceProvider';
+import EducationCoursePanel from './EducationCoursePanel';
 
 interface Portrait {
   recorded_at: string;
@@ -47,13 +49,15 @@ export default function ClinicalWorkbench() {
   const { text } = useInterface();
   const actor = useSelector((state: RootState) => state.auth.user);
   const { patients, loading: patientsLoading, error: patientFailure } = usePatientOptions(actor?.role, actor?.id);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestGeneration = useRef(0);
+  const activePatientId = useRef('');
   const [patientId, setPatientId] = useState('');
+  const [loadedPatientId, setLoadedPatientId] = useState('');
   const [tab, setTab] = useState('portrait');
   const [error, setError] = useState('');
   const [portrait, setPortrait] = useState<Portrait | null>(null);
   const [materials, setMaterials] = useState<Material[]>([]);
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
   const [feedback, setFeedback] = useState('');
   const [reports, setReports] = useState<ReportRow[]>([]);
   const [reportDate, setReportDate] = useState('');
@@ -74,12 +78,37 @@ export default function ClinicalWorkbench() {
 
   useEffect(() => {
     if (!actor) return;
-    if (actor.role === 'patient') { setPatientId(actor.id); return; }
+    const requestedPatient = searchParams.get('patientId');
+    const nextPatientId = actor.role === 'patient' ? actor.id : requestedPatient || '';
+    activePatientId.current = nextPatientId;
+    setPatientId(nextPatientId);
+  }, [actor, searchParams]);
 
-  }, [actor]);
+  const handlePatientChange = (id: string) => {
+    activePatientId.current = id;
+    setPatientId(id);
+    const next = new URLSearchParams(searchParams);
+    if (id) next.set('patientId', id);
+    else next.delete('patientId');
+    setSearchParams(next, { replace: true });
+  };
 
   const load = async (id: string) => {
-    if (!id) return;
+    // Writes from an earlier patient can finish after the user has switched context.
+    // Their follow-up refresh must not cancel or replace the active patient's load.
+    if (id !== activePatientId.current) return;
+    const request = ++requestGeneration.current;
+    setLoadedPatientId('');
+    if (!id) {
+      setPortrait(null);
+      setMaterials([]);
+      setReports([]);
+      setVoice([]);
+      setVoiceEvents([]);
+      setShares([]);
+      setIndicators(null);
+      return;
+    }
     setError('');
     try {
       const [scopeResult, portraitResult, materialResult, reportResult, voiceResult, shareResult, indicatorResult] = await Promise.all([
@@ -91,6 +120,7 @@ export default function ClinicalWorkbench() {
         httpClient.get(`/clinical/patients/${id}/shares`),
         httpClient.get(`/clinical/patients/${id}/indicators`),
       ]);
+      if (request !== requestGeneration.current) return;
       setScope(scopeResult.data);
       setPortrait(portraitResult.data);
       setMaterials(materialResult.data.materials || []);
@@ -99,32 +129,99 @@ export default function ClinicalWorkbench() {
       setVoiceEvents(voiceResult.data.events || []);
       setShares(shareResult.data.requests || []);
       setIndicators(indicatorResult.data);
+      setLoadedPatientId(id);
     } catch (error) {
+      if (request !== requestGeneration.current) return;
       setPortrait(null);
+      setMaterials([]);
+      setReports([]);
+      setVoice([]);
+      setVoiceEvents([]);
+      setShares([]);
+      setIndicators(null);
       setError(patientDomainErrorCopy(error) ?? '这份资料没有打开。如果患者属于另一个来源项目，需要 113.44 的共享授权。');
     }
   };
 
-  useEffect(() => { if (patientId) load(patientId).catch(() => undefined); }, [patientId]);
+  useEffect(() => {
+    void load(patientId).catch(() => undefined);
+    return () => { requestGeneration.current += 1; };
+  }, [patientId]);
+
+  useEffect(() => {
+    setError('');
+    setFeedback('');
+    setReportDate('');
+    setReviewNote({});
+    setTranscriptDraft({});
+    setConsent(false);
+    setFinding({});
+    setGuidance({});
+    setTargetProject('');
+    setShareReason('');
+    setRule({ label: '', source_label: '', unit: '', low: '', high: '', icf_code: '' });
+  }, [patientId]);
 
   if (!actor) return null;
   const selected = patientId;
+  const selectedPatientName = patients.find(patient => patient.id === selected)?.name
+    || (loadedPatientId === selected ? portrait?.patient.name : '') || selected;
+  const workspacePath = actor.role === 'health_manager' ? '/app/health-manager' : '/app/doctor';
+  const patientDataReady = Boolean(selected && loadedPatientId === selected);
+
+  const isCareStaff = actor.role === 'doctor' || actor.role === 'health_manager';
 
   return <Box>
-    <Typography variant="h5" gutterBottom>{text('患者记录', 'Clinical Records')}</Typography>
-    <Alert severity="info" sx={{ mb: 2 }}>{text('带文字的报告会抽出原文里的数字，扫描页在配置了视觉模型时才摘录。抽出的数字要人工审核后才参与对照。浏览器能识别语音时会给出待确认文字，听原声保存后才算人工转写。', 'Numbers are extracted from text reports. Scanned pages are extracted only when a vision model is configured. Extracted values require human review before comparison. Browser speech recognition is only a suggestion; transcription is final only after a person reviews the audio and saves it.')}</Alert>
-    {clinical && actor.role !== 'admin' && <PatientSelect size="small" label={text('患者', 'Patient')} value={selected} sx={{ mb: 2, minWidth: 240 }}
-      patients={patients} loading={patientsLoading} onChange={setPatientId} emptyLabel={text('选择患者', 'Select a patient')} />}
+    <Typography variant="h5" component="h1" sx={{ mb: 2 }}>
+      {isCareStaff ? text('患者工作区', 'Patient workspace') : text('患者记录', 'Clinical records')}
+    </Typography>
+    {isCareStaff && <PatientSelect size="small" label={text('选择患者', 'Select a patient')} value={selected}
+      InputLabelProps={{ shrink: true }} sx={{ mb: 2, minWidth: 240, width: { xs: '100%', sm: 'auto' } }}
+      patients={patients} loading={patientsLoading} onChange={handlePatientChange} emptyLabel={text('选择患者', 'Select a patient')} />}
     {Boolean(patientFailure) && <Alert severity="warning" sx={{ mb: 2 }}>{patientDomainErrorCopy(patientFailure) ?? '患者名单没有加载出来。'}</Alert>}
     {actor.role === 'admin' && <TextField size="small" label="患者编号" value={patientId} sx={{ mb: 2 }}
       onChange={event => setPatientId(event.target.value)} />}
+    {selected && isCareStaff && <Box sx={{ mb: 2 }}>
+      <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 1 }}>
+        {text('当前患者：', 'Current patient: ')}{selectedPatientName}
+      </Typography>
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+        <Button size="small" variant="outlined" component={Link} to={`${workspacePath}/health-records/${encodeURIComponent(selected)}`}>
+          {text('健康档案', 'Health record')}
+        </Button>
+        <Button size="small" variant="outlined" component={Link} to={`${workspacePath}/follow-ups?patientId=${encodeURIComponent(selected)}`}>
+          {text('患者随访', 'Patient follow-ups')}
+        </Button>
+        <Button size="small" variant="outlined" component={Link} to={`${workspacePath}/monitoring/${encodeURIComponent(selected)}`}>
+          {text('数据监测', 'Monitoring')}
+        </Button>
+        <Button size="small" variant="outlined" component={Link} to={`${workspacePath}/icf?patientId=${encodeURIComponent(selected)}`}>
+          {text('ICF 评估', 'ICF assessment')}
+        </Button>
+        <Button size="small" variant="outlined" component={Link} to={`/app/rehab-plans?patientId=${encodeURIComponent(selected)}`}>
+          {text('康复训练方案', 'Rehabilitation plan')}
+        </Button>
+        <Button size="small" variant="outlined" component={Link} to={`/app/rehab-progress?patientId=${encodeURIComponent(selected)}`}>
+          {text('训练进度', 'Training progress')}
+        </Button>
+        <Button size="small" variant="outlined" component={Link} to={`${workspacePath}/devices?patientId=${encodeURIComponent(selected)}`}>
+          {text('患者设备', 'Patient devices')}
+        </Button>
+      </Stack>
+    </Box>}
     {error && <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert>}
-    <Tabs value={tab} onChange={(_, value) => setTab(value)} sx={{ mb: 2 }}>
+    {selected && !patientDataReady && !error && <Typography role="status" color="text.secondary" sx={{ mb: 2 }}>
+      {text('正在加载所选患者资料…', 'Loading the selected patient records…')}
+    </Typography>}
+    {!selected && actor.role !== 'admin' && <Alert severity="info" sx={{ mb: 2 }}>
+      {text('选择患者后查看档案、报告、宣教和健康指标。', 'Select a patient to view records, reports, education and health indicators.')}
+    </Alert>}
+    <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable" scrollButtons="auto" sx={{ mb: 2 }}>
       <Tab value="portrait" label={text('画像', 'Overview')} /><Tab value="education" label={text('宣教', 'Education')} />
       <Tab value="reports" label={text('报告', 'Reports')} /><Tab value="voice" label={text('语音', 'Voice')} />
       <Tab value="indicators" label={text('指标', 'Indicators')} /><Tab value="scope" label={text('项目范围', 'Project scope')} />
     </Tabs>
-    {tab === 'portrait' && portrait && <Stack spacing={1}>
+    {patientDataReady && tab === 'portrait' && portrait && <Stack spacing={1}>
       <Typography>{portrait.patient.name}，来源项目 {portrait.patient.source_project_id ?? '未标记'}，读取时间 {portrait.recorded_at}</Typography>
       <Typography>缺少可用时间的随访：{portrait.missing_followup_time}；计划已过仍未完成：{portrait.overdue_followups}</Typography>
       {portrait.followups.map(row => <Typography key={row.id}>随访 {row.status}，{displayLabel[row.display_state] || row.display_state}，计划时间{timeLabel[row.scheduled_time]}，实际时间{timeLabel[row.actual_time]}</Typography>)}
@@ -132,16 +229,8 @@ export default function ClinicalWorkbench() {
       {portrait.timeline.length === 0 && <Typography>还没有随访、方案、宣教、报告或语音记录。</Typography>}
       {portrait.timeline.map(item => <Typography key={`${item.kind}-${item.id}`} color="text.secondary">{displayLabel[item.kind] || item.kind} · {displayLabel[item.state] || item.state}</Typography>)}
     </Stack>}
-    {tab === 'education' && <Stack spacing={2}>
-      {clinical && <>
-        <TextField size="small" label="标题" value={title} onChange={event => setTitle(event.target.value)} />
-        <TextField size="small" label="正文" multiline minRows={3} value={body} onChange={event => setBody(event.target.value)} />
-        <Button variant="outlined" onClick={async () => {
-          const created = await httpClient.post('/clinical/education', { title, body });
-          if (selected) await httpClient.post('/clinical/education/assignments', { material_id: created.data.id, patient_id: selected });
-          setTitle(''); setBody(''); await load(selected);
-        }}>保存并分配给当前患者</Button>
-      </>}
+    {patientDataReady && tab === 'education' && <Stack spacing={2}>
+      {clinical && <EducationCoursePanel patientId={selected} />}
       {materials.map(item => <Box key={item.assignment_id || item.id}>
         <Typography fontWeight="medium">{item.title}</Typography>
         <Typography sx={{ whiteSpace: 'pre-wrap' }}>{item.body}</Typography>
@@ -161,7 +250,8 @@ export default function ClinicalWorkbench() {
         <Button sx={{ mt: 1 }} onClick={async () => { await httpClient.post(`/clinical/education/assignments/${item.assignment_id}/read`, { feedback }); setFeedback(''); await load(selected); }}>标记已读</Button>
       </Box>)}
     </Stack>}
-    {tab === 'reports' && <Stack spacing={2}>
+    {patientDataReady && tab === 'reports' && <Stack spacing={2}>
+      <Alert severity="info">{text('带文字的报告会摘录数值。扫描页需要配置视觉模型。摘录的数值须经人工审核后才参与对照。', 'Numbers are extracted from text reports. Scanned pages require a vision model. Extracted values are used for comparison after human review.')}</Alert>
       <TextField size="small" type="date" label="报告日期" value={reportDate} InputLabelProps={{ shrink: true }} onChange={event => setReportDate(event.target.value)} />
       <Button variant="outlined" component="label">上传报告
         <input hidden type="file" accept="application/pdf,image/jpeg,image/png" onChange={async event => {
@@ -196,7 +286,8 @@ export default function ClinicalWorkbench() {
         </>}
       </Box>)}
     </Stack>}
-    {tab === 'voice' && <Stack spacing={2}>
+    {patientDataReady && tab === 'voice' && <Stack spacing={2}>
+      <Alert severity="info">{text('浏览器识别的文字待确认。听取原声并保存后，才算完成人工转写。', 'Browser speech recognition is a suggestion. Review the recording and save the text to complete transcription.')}</Alert>
       <Alert severity="info">录音前需要同意保存这段语音。系统保存原声。浏览器识别出的文字标为待确认，听原声核对后再保存。</Alert>
       <Button size="small" variant={consent ? 'contained' : 'outlined'} onClick={() => setConsent(true)}>同意保存本次录音</Button>
       <Button variant="outlined" disabled={!consent || !selected} onClick={async () => {
@@ -248,7 +339,7 @@ export default function ClinicalWorkbench() {
         <Button size="small" onClick={async () => { await httpClient.post(`/clinical/voice/${row.id}/transcript`, { text: transcriptDraft[row.id] || '' }); await load(selected); }}>保存人工转写</Button>
       </Box>)}
     </Stack>}
-    {tab === 'indicators' && <Stack spacing={2}>
+    {patientDataReady && tab === 'indicators' && <Stack spacing={2}>
       <Alert severity="info">{indicators?.message || '还没有对照结果。'}</Alert>
       {indicators?.coverage && <Typography>已有审核结果的指标 {indicators.coverage.matched} / {indicators.coverage.defined}</Typography>}
       {indicators?.within_bounds && <Typography>落在医护录入上下限内的 {indicators.within_bounds.inside} / {indicators.within_bounds.compared}</Typography>}
@@ -281,7 +372,7 @@ export default function ClinicalWorkbench() {
         URL.revokeObjectURL(url);
       }}>下载这次对照</Button>}
     </Stack>}
-    {tab === 'scope' && scope && <Stack spacing={2}>
+    {patientDataReady && tab === 'scope' && scope && <Stack spacing={2}>
       <Alert severity={scope.clinical_access ? 'info' : 'warning'}>{scope.message}当前没有生效的跨项目授权。</Alert>
       {clinical && <>
         <TextField size="small" label="目标项目编号" value={targetProject} onChange={event => setTargetProject(event.target.value)} />

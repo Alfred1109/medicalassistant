@@ -9,7 +9,8 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import AdminQuestionnaireFlow from '../../components/Admin/AdminQuestionnaireFlow';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import {
   Alert,
@@ -67,12 +68,20 @@ const STATUS_OPTIONS = Object.keys(STATUS_LABELS);
 
 const FormFillTasksPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { text } = useInterface();
   const statusLabel = (status: string) => text(STATUS_LABELS[status] ?? status, STATUS_LABELS_EN[status] ?? status);
   const user = useSelector((state: RootState) => state.auth.user);
   const [tasks, setTasks] = useState<FillTask[]>([]);
   const [total, setTotal] = useState(0);
-  const [query, setQuery] = useState<FillTaskListPage>({ status: '', page: 0, pageSize: 20 });
+  const requestedPage = Number(searchParams.get('page'));
+  const requestedPageSize = Number(searchParams.get('pageSize'));
+  const pageSize = [10, 20, 50, 100].includes(requestedPageSize) ? requestedPageSize : 20;
+  const query: FillTaskListPage = {
+    status: STATUS_OPTIONS.includes(searchParams.get('status') || '') ? searchParams.get('status') || '' : '',
+    page: Number.isSafeInteger(requestedPage) && requestedPage >= 0 && Number.isSafeInteger(requestedPage * pageSize) ? requestedPage : 0,
+    pageSize,
+  };
   const queryRef = useRef(query);
   const requestId = useRef(0);
   const [loading, setLoading] = useState(true);
@@ -82,10 +91,26 @@ const FormFillTasksPage: React.FC = () => {
 
   const rolePrefix = user?.role === 'admin' ? 'admin' : user?.role === 'health_manager' ? 'health-manager' : 'doctor';
 
+  const setListLocation = (next: FillTaskListPage, replace = false) => {
+    queryRef.current = next;
+    const params = new URLSearchParams();
+    if (next.status) params.set('status', next.status);
+    if (next.page > 0) params.set('page', String(next.page));
+    if (next.pageSize !== 20) params.set('pageSize', String(next.pageSize));
+    setSearchParams(params, { replace });
+  };
+  const returnTo = () => {
+    const params = new URLSearchParams();
+    if (query.status) params.set('status', query.status);
+    if (query.page > 0) params.set('page', String(query.page));
+    if (query.pageSize !== 20) params.set('pageSize', String(query.pageSize));
+    const search = params.toString();
+    return `/app/${rolePrefix}/form-fill${search ? `?${search}` : ''}`;
+  };
+
   const load = useCallback(async (nextQuery: FillTaskListPage) => {
     const currentRequest = ++requestId.current;
     queryRef.current = nextQuery;
-    setQuery(nextQuery);
     setLoading(true);
     setError(null);
     setTasks([]);
@@ -96,22 +121,22 @@ const FormFillTasksPage: React.FC = () => {
       setTotal(result.total);
       const currentQuery = { ...nextQuery, page: result.page };
       queryRef.current = currentQuery;
-      setQuery(currentQuery);
+      if (currentQuery.page !== nextQuery.page) setListLocation(currentQuery, true);
     } catch (err) {
       if (currentRequest !== requestId.current) return;
       setError(err instanceof Error && err.message ? err.message : text('加载填报任务列表失败', 'Could not load form tasks.'));
     } finally {
       if (currentRequest === requestId.current) setLoading(false);
     }
-  }, [text]);
+  }, [text, setSearchParams]);
 
   useEffect(() => {
-    void load(queryRef.current);
+    void load(query);
     return () => { requestId.current += 1; };
-  }, [load]);
+  }, [load, query.status, query.page, query.pageSize]);
 
   const handleOpen = (task: FillTask) => {
-    navigate(`/app/${rolePrefix}/form-fill/${task.id}`);
+    navigate(`/app/${rolePrefix}/form-fill/${task.id}`, { state: { returnTo: returnTo() } });
   };
 
   const handleConfirm = async (task: FillTask) => {
@@ -146,6 +171,7 @@ const FormFillTasksPage: React.FC = () => {
 
   return (
     <Box sx={{ p: { xs: 1.5, sm: 3 }, minWidth: 0 }}>
+      <AdminQuestionnaireFlow />
       <Box display="flex" justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} mb={2} gap={1} flexDirection={{ xs: 'column', sm: 'row' }}>
         <Typography variant="h5">{text('问卷填报任务', 'Form filling tasks')}</Typography>
         <Box display="flex" gap={1} flexWrap="wrap">
@@ -155,7 +181,7 @@ const FormFillTasksPage: React.FC = () => {
       </Box>
       <FillTaskCreateDialog open={creating} onClose={() => setCreating(false)} onCreated={id => {
         setCreating(false);
-        navigate(`/app/${rolePrefix}/form-fill/${id}`);
+        navigate(`/app/${rolePrefix}/form-fill/${id}`, { state: { returnTo: returnTo() } });
       }} />
 
       <Box display="flex" gap={2} mb={2} alignItems={{ xs: 'stretch', sm: 'center' }} flexDirection={{ xs: 'column', sm: 'row' }}>
@@ -166,7 +192,7 @@ const FormFillTasksPage: React.FC = () => {
           sx={{ width: { xs: '100%', sm: 200 }, maxWidth: '100%' }}
           value={query.status}
           disabled={busyTaskId !== null}
-          onChange={(e) => void load({ ...queryRef.current, status: e.target.value, page: 0 })}
+          onChange={(e) => setListLocation({ ...query, status: e.target.value, page: 0 })}
         >
           <MenuItem value="">{text('全部', 'All')}</MenuItem>
           {STATUS_OPTIONS.map((status) => (
@@ -269,7 +295,7 @@ const FormFillTasksPage: React.FC = () => {
                   <TableCell>
                     <Chip
                       size="small"
-                      label={STATUS_LABELS[task.status] ?? task.status}
+                      label={statusLabel(task.status)}
                       color={STATUS_COLORS[task.status] ?? 'default'}
                     />
                   </TableCell>
@@ -327,8 +353,8 @@ const FormFillTasksPage: React.FC = () => {
         backIconButtonProps={{ disabled: loading || busyTaskId !== null || query.page === 0 }}
         nextIconButtonProps={{ disabled: loading || busyTaskId !== null || (query.page + 1) * query.pageSize >= total }}
         SelectProps={{ disabled: loading || busyTaskId !== null }}
-        onPageChange={(_, page) => void load({ ...queryRef.current, page })}
-        onRowsPerPageChange={(event) => void load({ ...queryRef.current, pageSize: Number(event.target.value), page: 0 })}
+        onPageChange={(_, page) => setListLocation({ ...query, page })}
+        onRowsPerPageChange={(event) => setListLocation({ ...query, pageSize: Number(event.target.value), page: 0 })}
       />
 
       <Typography sx={{ mt: 2 }} variant="caption" color="text.secondary">

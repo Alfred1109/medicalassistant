@@ -48,6 +48,7 @@ test('patient clinical service uses patient self-fetch endpoints only', async ()
   const controller = new AbortController();
   await api.education(controller.signal);
   await api.acknowledgeEducation('a'.repeat(24), '已阅读');
+  await api.completeCourseLesson('b'.repeat(24), 'c'.repeat(24));
   await api.indicators('patient-1', controller.signal);
   await api.alerts('patient-1', 20, 50, controller.signal);
   assert.equal(await api.selfId(controller.signal), 'clinical-patient-1');
@@ -55,14 +56,14 @@ test('patient clinical service uses patient self-fetch endpoints only', async ()
   assert.equal(calls[0][2].signal, controller.signal);
   assert.equal(calls[1][1], '/clinical/education/assignments/' + 'a'.repeat(24) + '/read');
   assert.deepEqual(calls[1][2], { feedback: '已阅读' });
-  assert.equal(calls[2][1], '/clinical/patients/patient-1/indicators');
-  assert.equal(calls[3][1], '/clinical/patients/patient-1/alerts');
-  assert.deepEqual(calls[3][2].params, { skip: 20, limit: 50 });
-  assert.equal(calls[4][1], '/health-records/patient-context');
-  assert.equal(calls[4][2].signal, controller.signal);
-  // 患者端服务不提供任何写路径（除本人阅读反馈）
+  assert.equal(calls[2][1], '/clinical/education/courses/assignments/' + 'b'.repeat(24) + '/lessons/' + 'c'.repeat(24) + '/complete');
+  assert.equal(calls[3][1], '/clinical/patients/patient-1/indicators');
+  assert.equal(calls[4][1], '/clinical/patients/patient-1/alerts');
+  assert.deepEqual(calls[4][2].params, { skip: 20, limit: 50 });
+  assert.equal(calls[5][1], '/health-records/patient-context');
+  assert.equal(calls[5][2].signal, controller.signal);
   const endpoints = Object.getOwnPropertyNames(api);
-  assert.deepEqual(endpoints.sort(), ['acknowledgeEducation', 'alerts', 'education', 'indicators', 'selfId'].sort());
+  assert.deepEqual(endpoints.sort(), ['acknowledgeEducation', 'alerts', 'completeCourseLesson', 'education', 'indicators', 'selfId'].sort());
 });
 
 test('education helpers keep backend status vocabulary and feedback limit', () => {

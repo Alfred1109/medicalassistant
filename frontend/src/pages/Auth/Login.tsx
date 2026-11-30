@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import {
   Box,
   Button,
@@ -106,7 +106,6 @@ const Login: React.FC = () => {
   interface FormErrors {
     email?: string;
     password?: string;
-    server?: string;
   }
   const [formErrors, setFormErrors] = useState({} as FormErrors);
   const [requestedRole, setRequestedRole] = useState('patient');
@@ -260,9 +259,15 @@ const Login: React.FC = () => {
 
   if (mode === 'oidc') {
     const callbackFailed = new URLSearchParams(window.location.search).has('error');
-    return <Box sx={{ textAlign: 'center' }}>
-      <Typography component="h1" variant="h5" gutterBottom>{text('统一登录', 'Single sign-on')}</Typography>
-      <Typography color="text.secondary" sx={{ mb: 3 }}>{text('使用 OneID 统一账号登录康复系统', 'Sign in to Rehabman with your OneID account')}</Typography>
+    const awaitingLinkage = identityState === 'pending_binding';
+    if (!callbackFailed && !awaitingLinkage && !error) return <Navigate to="/" replace />;
+    return <Box>
+      <Typography component="h1" variant="h5" fontWeight={700} gutterBottom>
+        {awaitingLinkage ? text('申请康复平台接入', 'Request platform access') : text('登录康复平台', 'Sign in to RehabAssist')}
+      </Typography>
+      {!awaitingLinkage && <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
+        {text('可使用问卷系统的用户名和密码登录。', 'Sign in with your questionnaire username and password.')}
+      </Typography>}
       {(error || callbackFailed) && <Alert severity="error" sx={{ mb: 2 }}>{error || text('登录验证未完成，请重新尝试', 'Sign-in verification did not complete. Please try again.')}</Alert>}
       {identityState === 'pending_binding' && <Alert severity="info" sx={{ mb: 2 }}>{text('身份已验证，账号尚待关联或重新审核。完成关联前无法访问业务资料。', 'Your identity is verified, but your account is awaiting linkage or review. Business records are unavailable until it is linked.')}</Alert>}
       {identityState === 'pending_binding' && <Box component="form" sx={{ mb: 2, textAlign: 'left' }} onSubmit={async event => {
@@ -287,11 +292,14 @@ const Login: React.FC = () => {
         {applicationError && <Alert severity="error" sx={{ mb: 1 }}>{applicationError}</Alert>}
         <Button type="submit" variant="outlined" fullWidth>{text('提交接入申请', 'Submit access request')}</Button>
       </Box>}
-      <Button variant="contained" fullWidth disabled={!loginUrl} onClick={() => { if (loginUrl) window.location.assign(loginUrl); }}>{text('前往统一登录', 'Continue to sign in')}</Button>
-      {registrationUrl && identityState !== 'pending_binding' && (
-        <Button href={registrationUrl} target="_blank" rel="noopener noreferrer" fullWidth sx={{ mt: 1 }}>
-          {text('注册统一账号', 'Register a OneID account')}
-        </Button>
+      <Button variant="contained" fullWidth disabled={!loginUrl} sx={{ minHeight: 46 }} onClick={() => { if (loginUrl) window.location.assign(loginUrl); }}>
+        {text('前往登录', 'Continue to sign in')}
+      </Button>
+      {registrationUrl && !awaitingLinkage && (
+        <Box sx={{ mt: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap' }}>
+          <Typography variant="body2" color="text.secondary">{text('还没有统一账号？', 'New to RehabAssist?')}</Typography>
+          <Button href={registrationUrl} sx={{ minHeight: 40 }}>{text('创建账号', 'Create an account')}</Button>
+        </Box>
       )}
       {identityState === 'pending_binding' && <Box sx={{ mt: 2 }}>
         <Button onClick={() => dispatch(checkAuthStatus())}>{text('重新检查关联状态', 'Check linkage status')}</Button>
@@ -302,12 +310,12 @@ const Login: React.FC = () => {
 
   return (
     <Box component="form" onSubmit={handleSubmit} noValidate>
-      <Box sx={{ mb: 3, textAlign: 'center' }}>
-        <Typography component="h1" variant="h5" fontWeight="medium" gutterBottom>
-          {text('登录', 'Sign in')}
+      <Box sx={{ mb: 3 }}>
+        <Typography component="h1" variant="h5" fontWeight={700} gutterBottom>
+          {text('登录康复平台', 'Sign in to RehabAssist')}
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          {text('欢迎回来！请输入您的登录信息', 'Welcome back. Enter your sign-in details.')}
+          {text('使用邮箱和密码登录。', 'Sign in with your email address and password.')}
         </Typography>
       </Box>
 
@@ -527,24 +535,13 @@ const Login: React.FC = () => {
       </Grid>
 
       <Box mt={3}>
-        {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
-            {error}
-          </Alert>
-        )}
-        {formErrors.server && (
-          <Alert severity="error" sx={{ mb: 2 }}>
-            {formErrors.server}
-          </Alert>
-        )}
         <Button
           type="submit"
           fullWidth
           variant="contained"
           size="large"
           disabled={isLoading}
-          sx={{ mb: 2 }}
-          onClick={handleSubmit}
+          sx={{ minHeight: 46 }}
         >
           {isLoading ? (
             <Box sx={{ display: 'flex', alignItems: 'center' }}>

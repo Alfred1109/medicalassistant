@@ -383,7 +383,21 @@ function createSyntheticApp() {
       }
 
       if (apiPath === '/api/doctors/patients' || apiPath === '/api/health-managers/patients') {
-        return respond(res, 200, state.patients);
+        return respond(res, 200, state.limitPatientDirectory ? state.patients.slice(0, 1) : state.patients);
+      }
+
+      const patientRecord = /^\/api\/(?:doctors|health-managers)\/health-records\/([^/]+)$/.exec(apiPath);
+      if (patientRecord) {
+        const patient = state.patients.find(item => item.id === patientRecord[1]);
+        return patient ? respond(res, 200, { name: patient.name }) : respond(res, 403, {});
+      }
+
+      const portrait = /^\/api\/clinical\/patients\/([^/]+)\/portrait$/.exec(apiPath);
+      if (portrait) {
+        const patient = state.patients.find(item => item.id === portrait[1]);
+        if (!patient) return respond(res, 403, {});
+        return respond(res, 200, { patient, recorded_at: ISO_NOW, followups: [], plans: [],
+          timeline: [], missing_followup_time: 0, overdue_followups: 0 });
       }
 
       if (apiPath === '/api/devices/' && method === 'GET') {
@@ -520,40 +534,38 @@ test('医护患者设备管理页真实浏览器验收（Chromium + 实际前端
       await evaluate(browser, `localStorage.clear(); localStorage.setItem('token', 'synthetic-acceptance-token');`);
       state.role = role;
     };
+    const openPatientDevicesFromMenu = async (prefix, sectionTitle) => {
+      await navigate(browser, `${base}${DEPLOY_PREFIX}/app/${prefix}`);
+      await waitForText(browser, '患者管理');
+      await clickElement(browser, '.MuiListItemButton-root', { exact: sectionTitle });
+      await clickElement(browser, '.MuiListItemButton-root', { exact: '患者管理' });
+      await waitForText(browser, '患者一');
+      await clickElement(browser, 'button[aria-label="打开患者工作区"]');
+      await waitForExpr(browser, `window.location.pathname.endsWith('/app/${prefix}/clinical') && new URLSearchParams(window.location.search).get('patientId') === 'p1'`, '患者工作区');
+      await openSelect(browser, '.MuiSelect-select');
+      assert.deepEqual(await readSelectOptions(browser), ['选择患者', '患者一', '患者二'],
+        '患者选择器应只包含 API 返回的已授权患者');
+      await clickElement(browser, 'li[role="option"]', { exact: '患者一' });
+      await clickElement(browser, 'a', { exact: '患者设备' });
+      await waitForText(browser, '患者设备管理');
+      await waitForExpr(browser,
+        `window.location.pathname.endsWith('/app/${prefix}/devices') && new URLSearchParams(window.location.search).get('patientId') === 'p1'`,
+        '设备页保留选中的患者');
+    };
 
     // ---------------------------------------------------------------------
     // 场景 1：医护登录 → 菜单进入设备管理页 → 选择器只显示已授权患者 → 列表加载
     // ---------------------------------------------------------------------
     await t.test('场景1：医生经菜单进入设备管理页并加载已授权患者设备', async () => {
       await seedSession('doctor');
-      await navigate(browser, `${base}${DEPLOY_PREFIX}/app/doctor`);
-      await waitForText(browser, '患者管理');
-
-      // 经侧边菜单进入：医生工作站 → 患者设备（菜单项是 ListItemButton，不是 button 元素）
-      await clickElement(browser, '.MuiListItemButton-root', { contains: '医生工作站' });
-      await waitForText(browser, '患者设备');
-      await clickElement(browser, '.MuiListItemButton-root', { contains: '患者设备' });
-      await waitForText(browser, '患者设备管理');
-      assert.ok(
-        await evaluate(browser, `window.location.pathname.endsWith('/app/doctor/devices')`),
-        '菜单点击后应停在医生设备管理路由');
-
-      // 选择器只显示合成 API 返回的已授权患者（患者名单加载完成后选择器才渲染）
-      await waitForExpr(browser, `!!document.querySelector('.MuiSelect-select')`, '患者选择器出现');
-      await chooseSelectOption(browser, '.MuiSelect-select', '患者一');
+      await openPatientDevicesFromMenu('doctor', '医生工作站');
       await waitForText(browser, '合成血压计');
       const text = await bodyText(browser);
       assert.ok(text.includes('类型: 血压计'), '设备列表应展示设备类型');
       assert.ok(!text.includes('未授权患者'), '不应出现未授权患者');
 
-      // 再次打开选择器核对候选名单
-      await openSelect(browser, '.MuiSelect-select');
-      const options = await readSelectOptions(browser);
-      await clickElement(browser, 'li[role="option"]', { exact: '患者一' });
-      assert.deepEqual(options, ['选择患者', '患者一', '患者二'],
-        '患者选择器应只包含合成 API 返回的已授权患者');
-      await waitForExpr(browser, `!document.querySelector('ul[role="listbox"]')`, '下拉列表收起');
-      await waitForText(browser, '合成血压计');
+      assert.ok(await evaluate(browser, `!!document.querySelector('a[href$="/clinical?patientId=p1"]')`),
+        '设备页保留返回同一患者工作区的链接');
     });
 
     // ---------------------------------------------------------------------
@@ -678,6 +690,7 @@ test('医护患者设备管理页真实浏览器验收（Chromium + 实际前端
     // ---------------------------------------------------------------------
     await t.test('场景5：503 PATIENT_IDENTITY_AMBIGUOUS 提示与重试恢复', async () => {
       state.deviceListFailure = { status: 503, body: { error: 'PATIENT_IDENTITY_AMBIGUOUS', message: 'ambiguous' } };
+      await navigate(browser, `${base}${DEPLOY_PREFIX}/app/doctor/devices`);
       // 切换患者触发 DeviceBinding 重新挂载并加载失败。
       // 只认 Alert 提示（场景 4 的失败 snackbar 也含同样文案，不能以整页文本判断）。
       await chooseSelectOption(browser, '.MuiSelect-select', '患者二');
@@ -699,16 +712,17 @@ test('医护患者设备管理页真实浏览器验收（Chromium + 实际前端
     // ---------------------------------------------------------------------
     await t.test('场景1b：健康管理师经菜单进入同一设备管理页', async () => {
       await seedSession('health_manager');
-      await navigate(browser, `${base}${DEPLOY_PREFIX}/app/health-manager`);
-      await waitForText(browser, '患者管理');
-      await clickElement(browser, '.MuiListItemButton-root', { contains: '健康管理师' });
-      await waitForText(browser, '患者设备');
-      await clickElement(browser, '.MuiListItemButton-root', { contains: '患者设备' });
-      await waitForText(browser, '患者设备管理');
-      await waitForExpr(browser, `!!document.querySelector('.MuiSelect-select')`, '患者选择器出现');
-      await chooseSelectOption(browser, '.MuiSelect-select', '患者一');
+      await openPatientDevicesFromMenu('health-manager', '健康管理师');
       // 前面场景解绑了初始设备，此时患者一列表中是场景 2 绑定的合成血糖仪。
       await waitForText(browser, '合成血糖仪');
+    });
+
+    await t.test('分组入口可以打开不在首批目录中的已授权患者设备', async () => {
+      state.limitPatientDirectory = true;
+      await navigate(browser, `${base}${DEPLOY_PREFIX}/app/health-manager/devices?patientId=p2`);
+      await waitForText(browser, '当前患者：患者二');
+      await waitForText(browser, '合成手环');
+      state.limitPatientDirectory = false;
     });
 
     // ---------------------------------------------------------------------

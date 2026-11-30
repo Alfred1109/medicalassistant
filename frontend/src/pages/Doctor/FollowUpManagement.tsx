@@ -1,7 +1,7 @@
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useState, useEffect } from 'react';
 import { useSelector } from 'react-redux';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Box,
   Typography,
@@ -48,14 +48,12 @@ const ALL_PATIENTS = 'all';
 
 const FollowUpManagement: React.FC = () => {
   const currentUser = useSelector((state: RootState) => state.auth.user);
-  const [searchParams] = useSearchParams();
-  const status = followUpStatuses.find(item => item.value === searchParams.get('status'))?.value;
-  // Reset the workspace before a different account or a dashboard filter can load records.
-  return <FollowUpWorkspace key={`${currentUser?.id}:${currentUser?.role}:${status}`} currentUser={currentUser} initialStatus={status} />;
+  return <FollowUpWorkspace key={`${currentUser?.id}:${currentUser?.role}`} currentUser={currentUser} />;
 };
 
-const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user']; initialStatus?: string }> = ({ currentUser, initialStatus }) => {
+const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = ({ currentUser }) => {
   const { text, preferences } = useInterface();
+  const [searchParams, setSearchParams] = useSearchParams();
   const followupLabel = (zh: string) => text(zh, ({
     '电话随访': 'Phone follow-up', '线上随访': 'Online follow-up', '门诊随访': 'Clinic visit', '家庭访视': 'Home visit',
     '远程监测': 'Remote monitoring', '小组随访': 'Group follow-up', '其他': 'Other', '待安排': 'Needs scheduling',
@@ -65,22 +63,43 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user']; init
     '已失访（系统自动认定）': 'Lost to follow-up (automatic)', '已失访（人工认定）': 'Lost to follow-up (manual)',
   } as Record<string, string>)[zh] ?? zh);
 
+  const readNumber = (key: string, fallback: number, allowed?: number[]) => {
+    const value = Number(searchParams.get(key));
+    return Number.isSafeInteger(value) && value >= 0 && (!allowed || allowed.includes(value)) ? value : fallback;
+  };
+  const page = readNumber('page', 0);
+  const pageSize = readNumber('pageSize', 10, [5, 10, 25, 50]);
+  const selectedPatientId = searchParams.get('patientId') || ALL_PATIENTS;
+  const rolePrefix = currentUser?.role === 'health_manager' ? 'health-manager' : 'doctor';
+  const filters: FollowUpFilters = {
+    status: followUpStatuses.find(item => item.value === searchParams.get('status'))?.value,
+    follow_up_type: followUpTypes.find(item => item.value === searchParams.get('type'))?.value,
+    start_date: searchParams.get('start') || undefined,
+    end_date: searchParams.get('end') || undefined,
+    patient_name: searchParams.get('name') || undefined,
+  };
+  const updateQuery = (updates: Record<string, string | undefined>) => {
+    const next = new URLSearchParams(searchParams);
+    Object.entries(updates).forEach(([key, value]) => value ? next.set(key, value) : next.delete(key));
+    setSearchParams(next);
+  };
+  const setPage = (nextPage: number) => updateQuery({ page: nextPage > 0 ? String(nextPage) : undefined });
+
   // 患者列表状态
   const { patients, loading: patientsLoading, error: patientFailure } = usePatientOptions(currentUser?.role, currentUser?.id);
   const patientsError = patientFailure ? apiErrorMessage(patientFailure, text('加载患者列表失败', 'Could not load patients.')) : null;
-  const [selectedPatientId, setSelectedPatientId] = useState<string>(ALL_PATIENTS);
 
   // 随访列表状态
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(10);
-  const [filters, setFilters] = useState<FollowUpFilters>(() => initialStatus ? { status: initialStatus } : {});
   const today = formatAppDate(new Date(), 'yyyy-MM-dd');
   const hasFilters = Object.values(filters).some(value => Boolean(value));
   const identity = currentUser ? `${currentUser.id}:${currentUser.role}` : '';
   const { records: followUps, total, loading, error, statusCounts, reload: loadFollowUps } = useFollowUpWorkbench(
     identity, selectedPatientId, filters, page, pageSize, setPage);
-  const applyFilters = (next: FollowUpFilters) => { setPage(0); setFilters(next); };
-  const changePageSize = (size: number) => { setPage(0); setPageSize(size); };
+  const applyFilters = (next: FollowUpFilters) => {
+    updateQuery({ page: undefined, status: next.status, type: next.follow_up_type, start: next.start_date || undefined,
+      end: next.end_date || undefined, name: next.patient_name });
+  };
+  const changePageSize = (size: number) => updateQuery({ page: undefined, pageSize: String(size) });
 
   // 对话框状态
   const [createOpen, setCreateOpen] = useState(false);
@@ -137,11 +156,8 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user']; init
     setSnackbar({ open: true, message, severity });
   };
 
-  // 身份切换时重置筛选和操作状态；目录加载由共享 hook 负责。
+  // 身份切换时关闭待处理操作；目录加载由共享 hook 负责。
   useEffect(() => {
-    setSelectedPatientId(ALL_PATIENTS);
-    setPage(0);
-    setFilters({});
     setCreateOpen(false); setReviewId(null); setDetailsId(null); setReEvaluateId(null);
     setManualEntryId(null); setEditTarget(null); setCancelTarget(null); setRescheduleTarget(null);
   }, [identity]);
@@ -151,7 +167,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user']; init
     setCreateForm({
       patient_id: selectedPatientId !== ALL_PATIENTS
         ? selectedPatientId
-        : (patients[0]?.id ?? ''),
+        : '',
       follow_up_type: 'phone',
       scheduled_date: new Date(),
       description: ''
@@ -310,8 +326,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user']; init
   };
 
   const handlePatientChange = (value: string) => {
-    setPage(0);
-    setSelectedPatientId(value);
+    updateQuery({ page: undefined, patientId: value === ALL_PATIENTS ? undefined : value });
   };
 
   const handleCreateFormChange = (field: 'patient_id' | 'follow_up_type' | 'description', value: string) => {
@@ -329,6 +344,10 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user']; init
       <Typography variant="h5" gutterBottom>
         {text('随访管理', 'Follow-up management')}
       </Typography>
+      {selectedPatientId !== ALL_PATIENTS && <Button size="small" component={Link}
+        to={`/app/${rolePrefix}/clinical?patientId=${encodeURIComponent(selectedPatientId)}`} sx={{ mb: 1 }}>
+        {text('返回该患者工作区', 'Return to patient workspace')}
+      </Button>}
       <Typography variant="body2" color="text.secondary" paragraph>
         {text('查看并管理患者的随访计划。手工录入后进入待审阅，责任医护审阅通过后完成随访。系统会按后台规则自动标记逾期并在满足失访判定条件时自动认定失访（阈值口径待临床确认）；医护仍可写明原因手工标记逾期、认定失访，或恢复已失访的随访。', 'View and manage patient follow-up plans. Manual entries await review and are complete after clinical approval. The system marks overdue follow-ups and identifies loss to follow-up using backend rules (thresholds require clinical confirmation). Clinicians can also record reasons to mark a follow-up overdue or lost, or restore a lost follow-up.')}
       </Typography>

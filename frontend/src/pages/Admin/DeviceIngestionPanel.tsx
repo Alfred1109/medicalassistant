@@ -1,5 +1,5 @@
 import { useInterface } from '../../interface/InterfaceProvider';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatAppDate } from '../../utils/dateTime';
 import {
   Alert,
@@ -10,6 +10,7 @@ import {
   Dialog,
   DialogContent,
   DialogTitle,
+  IconButton,
   Divider,
   Grid,
   MenuItem,
@@ -33,7 +34,53 @@ import {
   DeviceQualityReport,
   DevicePublicationOption,
   ProtocolAssumption,
+  DeviceDataItem,
 } from '../../services/deviceService';
+
+const READING_TYPES: Record<string, string> = {
+  heart_rate: '心率', spo2: '血氧', systolic_pressure: '收缩压',
+  diastolic_pressure: '舒张压', body_temperature: '体温', steps: '步数', stress: '压力',
+};
+
+const displayReadingValue = (reading: { data_type: string; value: unknown; unit?: string | null }) => {
+  if (reading.value === null || reading.value === undefined) return '—';
+  if (typeof reading.value === 'number') {
+    return `${Number.isInteger(reading.value) ? reading.value : reading.value.toFixed(1)}${reading.unit ? ` ${reading.unit}` : ''}`;
+  }
+  if (Array.isArray(reading.value)) return `${reading.value.length} 条记录`;
+  if (typeof reading.value === 'object') {
+    const value = reading.value as Record<string, unknown>;
+    const systolic = value.systolic ?? value.systolic_pressure;
+    const diastolic = value.diastolic ?? value.diastolic_pressure;
+    if (systolic !== undefined && diastolic !== undefined) return `${systolic}/${diastolic}${reading.unit ? ` ${reading.unit}` : ''}`;
+    return JSON.stringify(reading.value);
+  }
+  return `${String(reading.value)}${reading.unit ? ` ${reading.unit}` : ''}`;
+};
+
+const EcgWaveform: React.FC<{ samples: unknown[] }> = ({ samples }) => {
+  const numeric = samples.filter((sample): sample is number => typeof sample === 'number' && Number.isFinite(sample));
+  if (numeric.length < 2) return <Typography color="text.secondary">该记录没有足够的数值样本用于绘图。</Typography>;
+  const maxPoints = 1200;
+  const step = Math.max(1, Math.ceil(numeric.length / maxPoints));
+  const points = numeric.filter((_, index) => index % step === 0);
+  const min = Math.min(...points);
+  const max = Math.max(...points);
+  const span = max - min || 1;
+  const width = 1000;
+  const height = 220;
+  const path = points.map((value, index) => {
+    const x = (index / Math.max(1, points.length - 1)) * width;
+    const y = height - ((value - min) / span) * (height - 24) - 12;
+    return `${index ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  return <Box>
+    <Box sx={{ overflowX: 'auto' }}><svg width="100%" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="ECG 原始样本波形，横轴为样本序号">
+      <path d={path} fill="none" stroke="#1976d2" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+    </svg></Box>
+    <Typography variant="caption" color="text.secondary">原始采样值；横轴仅表示样本顺序，不代表时间，未应用设备校准。绘图显示 {points.length} 点，记录共 {numeric.length} 个数值样本。</Typography>
+  </Box>;
+};
 
 // T74 设备自动采集详情面板：
 // - 自动采集数据时序列表 + 单指标 sparkline（单系列：不设图例，标题即指标名；
@@ -108,6 +155,13 @@ const DeviceIngestionPanel: React.FC<{
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [readings, setReadings] = useState<AutomatedReading[]>([]);
+  const [ecgRecords, setEcgRecords] = useState<DeviceDataItem[]>([]);
+  const [historyRecords, setHistoryRecords] = useState<DeviceDataItem[]>([]);
+  const [selectedArchive, setSelectedArchive] = useState<DeviceDataItem | null>(null);
+  const [archiveDetail, setArchiveDetail] = useState<DeviceDataItem | null>(null);
+  const [archiveLoading, setArchiveLoading] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+  const [rangeDays, setRangeDays] = useState(30);
   const [report, setReport] = useState<DeviceQualityReport | null>(null);
   const [sessions, setSessions] = useState<CollectionSession[]>([]);
   const [publicationOptions, setPublicationOptions] = useState<DevicePublicationOption[]>([]);
@@ -121,19 +175,29 @@ const DeviceIngestionPanel: React.FC<{
   const [sessionBusy, setSessionBusy] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const dataRequestId = useRef(0);
+  const archiveRequestId = useRef(0);
 
   const load = useCallback(async () => {
+    const requestId = ++dataRequestId.current;
     setLoading(true);
     setError(null);
     try {
-      const [readingRows, qualityReport, sessionRows, protocol, planOptions] = await Promise.all([
-        deviceGateway.getAutomatedReadings(deviceId),
+      const start = new Date(Date.now() - rangeDays * 24 * 60 * 60 * 1000).toISOString();
+      const range = { start };
+      const [readingRows, ecgRows, historyRows, qualityReport, sessionRows, protocol, planOptions] = await Promise.all([
+        deviceGateway.getAutomatedReadings(deviceId, 100, range),
+        deviceGateway.listArchiveMetadata(deviceId, 'ecg_waveform', range),
+        deviceGateway.listArchiveMetadata(deviceId, 'veepoo_history', range),
         deviceGateway.getQualityReport(deviceId),
         deviceGateway.listCollectionSessions(deviceId),
         deviceGateway.getProtocolAssumptions(deviceId),
         deviceGateway.getPublicationOptions(deviceId).catch(() => []),
       ]);
-      setReadings(readingRows);
+      if (requestId !== dataRequestId.current || !open) return;
+      setReadings(readingRows.filter((row) => row.data_type !== 'ecg_waveform' && row.data_type !== 'veepoo_history'));
+      setEcgRecords(ecgRows);
+      setHistoryRecords(historyRows);
       setReport(qualityReport);
       setSessions(sessionRows);
       setPublicationOptions(planOptions);
@@ -143,19 +207,63 @@ const DeviceIngestionPanel: React.FC<{
       const types = Array.from(new Set(readingRows.map((r) => r.data_type)));
       setSelectedType((prev) => (prev && types.includes(prev) ? prev : types[0] ?? null));
     } catch (err: any) {
+      if (requestId !== dataRequestId.current || !open) return;
       setError(
         err.response
           ? `加载自动采集数据失败: ${err.response.status} ${err.response.data?.detail ?? ''}`
           : `加载自动采集数据失败: ${err.message ?? '未知错误'}`,
       );
     } finally {
-      setLoading(false);
+      if (requestId === dataRequestId.current) setLoading(false);
     }
-  }, [deviceId]);
+  }, [deviceId, open, rangeDays]);
+
+  const openArchive = async (record: DeviceDataItem) => {
+    const requestId = ++archiveRequestId.current;
+    setSelectedArchive(record);
+    setArchiveDetail(null);
+    setArchiveError(null);
+    setArchiveLoading(true);
+    try {
+      const detail = await deviceGateway.getObservation(deviceId, record.id);
+      if (requestId === archiveRequestId.current && open) setArchiveDetail(detail);
+    } catch (err: any) {
+      if (requestId === archiveRequestId.current && open) {
+        setArchiveError(err.response?.data?.detail ?? `加载记录详情失败：${err.message ?? '未知错误'}`);
+      }
+    } finally {
+      if (requestId === archiveRequestId.current) setArchiveLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (open) load();
+    else {
+      dataRequestId.current += 1;
+      archiveRequestId.current += 1;
+      setLoading(false);
+      setSelectedArchive(null);
+      setArchiveDetail(null);
+    }
+    return () => {
+      dataRequestId.current += 1;
+      archiveRequestId.current += 1;
+    };
   }, [open, load]);
+
+  useEffect(() => {
+    archiveRequestId.current += 1;
+    setSelectedArchive(null);
+    setArchiveDetail(null);
+    setArchiveLoading(false);
+  }, [deviceId, rangeDays]);
+
+  const closeArchive = () => {
+    archiveRequestId.current += 1;
+    setSelectedArchive(null);
+    setArchiveDetail(null);
+    setArchiveLoading(false);
+  };
 
   const dataTypes = useMemo(
     () => Array.from(new Set(readings.map((r) => r.data_type))),
@@ -238,6 +346,14 @@ const DeviceIngestionPanel: React.FC<{
             {actionMessage && <Alert severity="success">{actionMessage}</Alert>}
             {actionError && <Alert severity="error">{actionError}</Alert>}
 
+            <Stack direction="row" alignItems="center" spacing={2} flexWrap="wrap">
+              <Typography variant="body2" color="text.secondary">读数与归档时间范围</Typography>
+              <ToggleButtonGroup size="small" exclusive value={rangeDays} onChange={(_, value) => value && setRangeDays(value)}>
+                {[7, 30, 90].map((days) => <ToggleButton key={days} value={days}>{days} 天</ToggleButton>)}
+              </ToggleButtonGroup>
+              <Typography variant="caption" color="text.secondary">该范围应用于读数与原始归档；最多显示 100 条自动读数，以及每类最近 12 条原始归档。</Typography>
+            </Stack>
+
             {/* 质量报告摘要 */}
             <Paper variant="outlined" sx={{ p: 2 }}>
               <Typography variant="subtitle1" gutterBottom>
@@ -282,7 +398,7 @@ const DeviceIngestionPanel: React.FC<{
                   >
                     {dataTypes.map((type) => (
                       <ToggleButton key={type} value={type}>
-                        {type}
+                        {READING_TYPES[type] ?? type}
                       </ToggleButton>
                     ))}
                   </ToggleButtonGroup>
@@ -426,8 +542,8 @@ const DeviceIngestionPanel: React.FC<{
                       readings.map((reading, index) => (
                         <TableRow key={reading.id ?? `${reading.timestamp}-${reading.data_type}-${index}`}>
                           <TableCell>{formatDate(reading.timestamp)}</TableCell>
-                          <TableCell>{reading.data_type}</TableCell>
-                          <TableCell>{String(reading.value)}</TableCell>
+                          <TableCell>{READING_TYPES[reading.data_type] ?? reading.data_type}</TableCell>
+                          <TableCell>{displayReadingValue(reading)}</TableCell>
                           <TableCell>{reading.unit || '—'}</TableCell>
                           <TableCell>
                             {reading.metadata?.source === 'veepoo_wechat' ? 'F300 小程序' : '设备网关'}
@@ -448,6 +564,45 @@ const DeviceIngestionPanel: React.FC<{
                     )}
                   </TableBody>
                 </Table>
+              </TableContainer>
+            </Paper>
+
+            <Paper variant="outlined" sx={{ p: 2 }}>
+              <Typography variant="subtitle1" gutterBottom>ECG 原始采集归档</Typography>
+              <Typography variant="body2" color="text.secondary" gutterBottom>只展示设备上报的原始样本及其采集元数据；不据此推算心率、时长或临床结论。</Typography>
+              <TableContainer>
+                <Table size="small"><TableHead><TableRow>
+                  <TableCell>采集完成时间</TableCell><TableCell>样本数</TableCell><TableCell>数据包</TableCell><TableCell>来源</TableCell><TableCell>详情</TableCell>
+                </TableRow></TableHead><TableBody>
+                  {ecgRecords.length === 0 ? <TableRow><TableCell colSpan={5}>所选时间范围内暂无 ECG 归档</TableCell></TableRow> : ecgRecords.map((record) => (
+                    <TableRow key={record.id} hover>
+                      <TableCell>{formatDate(record.timestamp)}</TableCell>
+                      <TableCell>{record.metadata?.sample_count ?? '—'}</TableCell>
+                      <TableCell>{record.metadata?.packet_count ?? (Array.isArray(record.value) ? record.value.length : '—')}</TableCell>
+                      <TableCell>{record.metadata?.source === 'veepoo_wechat' ? 'F300 小程序' : '设备采集'}</TableCell>
+                      <TableCell><Button size="small" onClick={() => openArchive(record)}>查看波形</Button></TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody></Table>
+              </TableContainer>
+            </Paper>
+
+            <Paper variant="outlined" sx={{ p: 2 }}>
+              <Typography variant="subtitle1" gutterBottom>手表历史记录归档</Typography>
+              <TableContainer>
+                <Table size="small"><TableHead><TableRow>
+                  <TableCell>读取时间</TableCell><TableCell>记录类型</TableCell><TableCell>记录条数</TableCell><TableCell>SDK 类型</TableCell><TableCell>详情</TableCell>
+                </TableRow></TableHead><TableBody>
+                  {historyRecords.length === 0 ? <TableRow><TableCell colSpan={5}>所选时间范围内暂无历史归档</TableCell></TableRow> : historyRecords.map((record) => (
+                    <TableRow key={record.id} hover>
+                      <TableCell>{formatDate(record.timestamp)}</TableCell>
+                      <TableCell>{String(record.metadata?.kind ?? '历史数据')}</TableCell>
+                      <TableCell>{record.metadata?.record_count ?? (Array.isArray(record.value) ? record.value.length : '—')}</TableCell>
+                      <TableCell>{record.metadata?.sdk_type ?? '—'}</TableCell>
+                      <TableCell><Button size="small" onClick={() => openArchive(record)}>查看记录</Button></TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody></Table>
               </TableContainer>
             </Paper>
 
@@ -479,6 +634,32 @@ const DeviceIngestionPanel: React.FC<{
             </Paper>
           </Stack>
         )}
+        <Dialog open={!!selectedArchive} onClose={closeArchive} maxWidth="md" fullWidth>
+          <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            {selectedArchive?.data_type === 'ecg_waveform' ? 'ECG 原始波形' : '手表历史记录'}
+            <IconButton aria-label="关闭详情" onClick={closeArchive}>×</IconButton>
+          </DialogTitle>
+          <DialogContent>
+            {selectedArchive && <Stack spacing={2}>
+              <Typography variant="body2" color="text.secondary">记录时间：{formatDate(selectedArchive.timestamp)}　·　来源：{selectedArchive.metadata?.source ?? '—'}</Typography>
+              {archiveLoading && <Box display="flex" justifyContent="center" py={2}><CircularProgress size={24} /></Box>}
+              {archiveError && <Alert severity="error">{archiveError}</Alert>}
+              {archiveDetail?.data_type === 'ecg_waveform' && <EcgWaveform samples={Array.isArray(archiveDetail.value)
+                ? archiveDetail.value.flatMap((packet: any) => Array.isArray(packet?.samples) ? packet.samples : [])
+                : []} />}
+              {selectedArchive.data_type === 'veepoo_history' && <Typography variant="body2">类型：{String(selectedArchive.metadata?.kind ?? '未标注')}　·　记录数：{selectedArchive.metadata?.record_count ?? '—'}</Typography>}
+              <Typography variant="caption" color="text.secondary">详情原始值为限量预览：历史记录最多 50 条，每个 ECG 数据包样本最多显示前 30 个；完整数量见元数据。</Typography>
+              {archiveDetail && <Typography component="pre" variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 360, overflow: 'auto', bgcolor: 'action.hover', p: 1.5, borderRadius: 1 }}>
+                {JSON.stringify(archiveDetail.data_type === 'ecg_waveform' && Array.isArray(archiveDetail.value)
+                  ? archiveDetail.value.map((packet: any) => ({ ...packet, samples: Array.isArray(packet?.samples) ? packet.samples.slice(0, 30) : [], samples_truncated: (packet?.samples?.length ?? 0) > 30 }))
+                  : Array.isArray(archiveDetail.value) ? archiveDetail.value.slice(0, 50) : archiveDetail.value, null, 2)}
+              </Typography>}
+              {archiveDetail && <Typography component="pre" variant="caption" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                {JSON.stringify(archiveDetail.metadata ?? {}, null, 2)}
+              </Typography>}
+            </Stack>}
+          </DialogContent>
+        </Dialog>
       </DialogContent>
     </Dialog>
   );

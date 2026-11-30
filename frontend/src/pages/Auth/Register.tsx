@@ -1,24 +1,29 @@
 import React from 'react';
 import { Alert, Box, Button, Typography } from '@mui/material';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
 import { useInterface } from '../../interface/InterfaceProvider';
 
 const Register: React.FC = () => {
-  const { mode, loginUrl, registrationUrl } = useSelector((state: RootState) => state.auth);
+  const { mode, registrationUrl } = useSelector((state: RootState) => state.auth);
   const { text } = useInterface();
 
   // Keep the historical route, but legacy mode has no local registration flow.
   if (mode !== 'oidc') return <Navigate to="/auth/login" replace />;
 
-  return <Box sx={{ textAlign: 'center' }}>
-    <Typography component="h1" variant="h5" gutterBottom>{text('注册统一账号', 'Register a OneID account')}</Typography>
-    <Typography color="text.secondary" sx={{ mb: 2 }}>{text('验证邮箱并创建统一账号，完成后回到康复系统登录。', 'Verify your email and create a OneID account, then return to Rehabman to sign in.')}</Typography>
-    {registrationUrl ? <Button href={registrationUrl} target="_blank" rel="noopener noreferrer" variant="contained" fullWidth>
-      {text('前往统一注册', 'Continue to registration')}
+  return <Box>
+    <Typography component="h1" variant="h5" fontWeight={700} gutterBottom>{text('创建康复平台账号', 'Create a RehabAssist account')}</Typography>
+    <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
+      {text('康复平台与问卷系统共用此账号。', 'RehabAssist and the questionnaire system share this account.')}
+    </Typography>
+    {registrationUrl ? <Button href={registrationUrl} variant="contained" fullWidth sx={{ minHeight: 46 }}>
+      {text('前往注册', 'Continue to registration')}
     </Button> : <Alert severity="info">{text('统一注册入口暂不可用，请先前往统一登录。', 'Registration is currently unavailable. Continue to sign in instead.')}</Alert>}
-    <Button fullWidth sx={{ mt: 1 }} disabled={!loginUrl} onClick={() => { if (loginUrl) window.location.assign(loginUrl); }}>{text('前往统一登录', 'Continue to sign in')}</Button>
+    <Box sx={{ mt: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap' }}>
+      <Typography variant="body2" color="text.secondary">{text('已有统一账号？', 'Already have an account?')}</Typography>
+      <Button component={Link} to="/" sx={{ minHeight: 40 }}>{text('返回登录', 'Back to sign in')}</Button>
+    </Box>
   </Box>;
 };
 

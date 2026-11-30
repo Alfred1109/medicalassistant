@@ -42,7 +42,7 @@ interface DeviceRow {
 }
 
 const DeviceManagement: React.FC = () => {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
   const [isLoading, setIsLoading] = useState(true);
   const [devices, setDevices] = useState<DeviceRow[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -209,7 +209,7 @@ const DeviceManagement: React.FC = () => {
               <TableCell>{uiLabel("电量")}</TableCell>
               <TableCell>{uiLabel("最后连接时间")}</TableCell>
               <TableCell>{uiLabel("状态")}</TableCell>
-              <TableCell>{uiLabel("自动采集")}</TableCell>
+              <TableCell>{text('采集记录', 'Captured data')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -249,7 +249,7 @@ const DeviceManagement: React.FC = () => {
                       size="small"
                       onClick={() => setPanelDevice(device)}
                     >
-                      {uiLabel("详情")}{' '}</Button>
+                      {text('查看采集记录', 'View captured data')}</Button>
                   </TableCell>
                 </TableRow>
               ))

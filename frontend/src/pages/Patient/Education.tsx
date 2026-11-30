@@ -15,7 +15,8 @@ import MenuBookIcon from '@mui/icons-material/MenuBook';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
 import { patientClinical } from '../../services/patientClinical';
-import type { PatientEducationMaterial } from '../../services/patientClinical';
+import type { PatientEducationCourse, PatientEducationMaterial } from '../../services/patientClinical';
+import { CourseCards } from '../Clinical/EducationCoursePanel';
 import { useInterface } from '../../interface/InterfaceProvider';
 
 // 宣教材料阅读状态只有后端两种取值（assigned / read）；未知取值如实回显原文。
@@ -32,6 +33,7 @@ const Education: React.FC = () => {
   const { text } = useInterface();
   const user = useSelector((state: RootState) => state.auth.user);
   const [materials, setMaterials] = React.useState<PatientEducationMaterial[]>([]);
+  const [courses, setCourses] = React.useState<PatientEducationCourse[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [openId, setOpenId] = React.useState<string | null>(null);
@@ -45,9 +47,11 @@ const Education: React.FC = () => {
     try {
       const { data } = await patientClinical.education(signal);
       setMaterials(Array.isArray(data?.materials) ? data.materials : []);
+      setCourses(Array.isArray(data?.courses) ? data.courses : []);
     } catch (err: any) {
       if (!signal?.aborted) {
         setMaterials([]);
+        setCourses([]);
         setError(err?.response?.data?.detail?.message || err?.response?.data?.detail || err?.message || text('宣教材料加载失败', 'Could not load educational materials.'));
       }
     } finally {
@@ -87,17 +91,21 @@ const Education: React.FC = () => {
       <Stack spacing={2}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <MenuBookIcon color="primary" />
-          <Typography variant="h5" component="h1">{text('我的宣教材料', 'My educational materials')}</Typography>
+          <Typography variant="h5" component="h1">{text('我的宣教课程', 'My education courses')}</Typography>
           {unread > 0 && <Chip label={text(`未读 ${unread}`, `${unread} unread`)} color="warning" size="small" />}
         </Box>
         <Typography variant="body2" color="text.secondary">
-          {text('以下材料由负责的医护人员分配。阅读后可提交阅读反馈；如有医护指导，会显示在材料下方。', 'These materials were assigned by your care team. You can submit feedback after reading; any clinician guidance appears below each item.')}
+          {text('以下课程和材料由负责的医护人员分配。课程按课时学习，图片和视频在课时里打开。', 'Courses and materials below were assigned by your care team. Open each lesson for its text, pictures, and video.')}
         </Typography>
         {loading && <Box role="status"><CircularProgress size={24} aria-label={text('正在加载宣教材料', 'Loading educational materials')} /></Box>}
         {error && <Alert severity="error">{error}</Alert>}
-        {!loading && !error && materials.length === 0 && (
-          <Alert severity="info">{text('目前没有分配给你的宣教材料。', 'No educational materials have been assigned to you.')}</Alert>
+        {!loading && !error && materials.length === 0 && courses.length === 0 && (
+          <Alert severity="info">{text('目前没有分配给你的宣教课程。', 'No educational courses have been assigned to you.')}</Alert>
         )}
+        <CourseCards courses={courses} patient onComplete={async (assignmentId, lessonId) => {
+          await patientClinical.completeCourseLesson(assignmentId, lessonId);
+          await load();
+        }} />
         {materials.map(item => {
           const open = openId === item.assignment_id;
           return (

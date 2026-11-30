@@ -185,8 +185,7 @@ export const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ childr
   const isAuthenticated = Boolean(user && (mode === 'oidc' || token));
   
   if (!isAuthenticated) {
-    // Redirect to login if not authenticated
-    return <Navigate to="/auth" replace />;
+    return <Navigate to={mode === 'legacy' ? '/auth/login' : '/'} replace />;
   }
   
   return <>{children}</>;

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Box,
   Typography,
@@ -13,6 +13,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TablePagination,
   CircularProgress,
   Card,
   CardContent,
@@ -45,6 +46,9 @@ const PatientManagement: React.FC = () => {
   const { text } = useInterface();
   const [isLoading, setIsLoading] = useState(true);
   const [patients, setPatients] = useState<PatientRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(25);
   const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -53,58 +57,46 @@ const PatientManagement: React.FC = () => {
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      const fetchPatients = async () => {
+        setIsLoading(true);
+        setError(null);
 
-    const fetchPatients = async () => {
-      setIsLoading(true);
-      setError(null);
-
-      try {
-        const rows: PatientRow[] = [];
-        const limit = 1000;
-        for (let skip = 0; ; skip += limit) {
-          const response = await apiClient.get('/admin/patients', { params: { skip, limit } });
+        try {
+          const response = await apiClient.get('/admin/patients', {
+            params: { skip: page * rowsPerPage, limit: rowsPerPage, q: searchTerm.trim() || undefined },
+            signal: controller.signal,
+          });
           if (!Array.isArray(response.data)) throw new Error(text('患者列表格式无效', 'Invalid patient list response.'));
-          rows.push(...response.data);
-          if (response.data.length < limit) break;
+          if (!cancelled) {
+            setPatients(response.data);
+            setTotal(Number(response.headers['x-total-count']) || 0);
+          }
+        } catch (err: any) {
+          if (!cancelled && err.name !== 'CanceledError' && err.name !== 'AbortError') {
+            const errorMessage = err.response
+              ? `${text('获取患者数据失败', 'Could not fetch patient data')}: ${err.response.status} ${err.response.statusText || ''}${err.response.data?.detail ? ` (${err.response.data.detail})` : ''}`
+              : `${text('获取患者数据失败', 'Could not fetch patient data')}: ${err.message || text('未知错误', 'Unknown error')}`;
+            setError(errorMessage);
+          }
+        } finally {
+          if (!cancelled) setIsLoading(false);
         }
-        if (!cancelled) {
-          setPatients(rows);
-        }
-      } catch (err: any) {
-        if (!cancelled) {
-          const errorMessage = err.response
-            ? `${text('获取患者数据失败', 'Could not fetch patient data')}: ${err.response.status} ${err.response.statusText || ''}${err.response.data?.detail ? ` (${err.response.data.detail})` : ''}`
-            : `${text('获取患者数据失败', 'Could not fetch patient data')}: ${err.message || text('未知错误', 'Unknown error')}`;
-          setError(errorMessage);
-        }
-      } finally {
-        if (!cancelled) {
-          setIsLoading(false);
-        }
-      }
-    };
+      };
+      void fetchPatients();
+    }, 250);
 
-    fetchPatients();
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
+      controller.abort();
     };
-  }, [reloadKey, text]);
-
-  // 客户端关键词搜索
-  const filteredPatients = useMemo(() => {
-    const keyword = searchTerm.trim().toLowerCase();
-    if (!keyword) {
-      return patients;
-    }
-    return patients.filter(patient =>
-      [patient.name, patient.id, patient.diagnosis, patient.doctor_assigned]
-        .filter(Boolean)
-        .some(field => String(field).toLowerCase().includes(keyword))
-    );
-  }, [patients, searchTerm]);
+  }, [reloadKey, text, page, rowsPerPage, searchTerm]);
 
   const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     setSearchTerm(event.target.value);
+    setPage(0);
   };
 
   const handleAccountStatus = async (patient: PatientRow) => {
@@ -172,6 +164,7 @@ const PatientManagement: React.FC = () => {
         <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
           <TextField
             placeholder={text('搜索患者姓名、ID、诊断或医生...', 'Search by name, ID, diagnosis, or doctor…')}
+            inputProps={{ maxLength: 100, 'aria-label': text('搜索患者', 'Search patients') }}
             variant="outlined"
             size="small"
             value={searchTerm}
@@ -187,7 +180,7 @@ const PatientManagement: React.FC = () => {
           />
         </Box>
 
-        {filteredPatients.length === 0 ? (
+        {patients.length === 0 ? (
           <Box sx={{ p: 4, textAlign: 'center' }}>
             <Typography variant="body1" color="text.secondary">
               {text('暂无患者数据', 'No patient data yet')}
@@ -199,7 +192,7 @@ const PatientManagement: React.FC = () => {
         ) : (
           <>
           <Stack spacing={1.5} sx={{ display: { xs: 'flex', md: 'none' } }}>
-            {filteredPatients.map((patient, index) => (
+            {patients.map((patient, index) => (
               <Card key={patient.id || `patient-card-${index}`} variant="outlined">
                 <CardContent sx={{ '&:last-child': { pb: 2 } }}>
                   <Box display="flex" justifyContent="space-between" alignItems="flex-start" gap={1}>
@@ -237,7 +230,7 @@ const PatientManagement: React.FC = () => {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {filteredPatients.map((patient, index) => (
+                {patients.map((patient, index) => (
                   <TableRow key={patient.id || `patient-${index}`}>
                     <TableCell>{renderText(patient.id)}</TableCell>
                     <TableCell>{renderText(patient.name)}</TableCell>
@@ -263,6 +256,17 @@ const PatientManagement: React.FC = () => {
               </TableBody>
             </Table>
           </TableContainer>
+          <TablePagination
+            component="div"
+            count={total}
+            page={page}
+            onPageChange={(_, nextPage) => setPage(nextPage)}
+            rowsPerPage={rowsPerPage}
+            onRowsPerPageChange={(event) => { setRowsPerPage(Number(event.target.value)); setPage(0); }}
+            rowsPerPageOptions={[10, 25, 50, 100]}
+            labelRowsPerPage={text('每页行数', 'Rows per page')}
+            labelDisplayedRows={({ from, to, count }) => `${from}–${to} / ${count}`}
+          />
           </>
         )}
       </Paper>

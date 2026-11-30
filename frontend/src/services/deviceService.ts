@@ -39,7 +39,7 @@ export interface DeviceDataItem {
   timestamp: string;
   data_type: string;
   value: any;
-  unit: string;
+  unit?: string | null;
   metadata?: Record<string, any> | null;
   created_at?: string;
 }
@@ -188,8 +188,8 @@ export interface AutomatedReading {
   id?: string;
   timestamp: string;
   data_type: string;
-  value: number;
-  unit: string;
+  value: unknown;
+  unit?: string | null;
   quality_flags?: string[] | null;
   metadata?: {
     source?: 'automated' | 'veepoo_wechat';
@@ -251,11 +251,30 @@ export interface ProtocolAssumptionsResponse {
 
 const deviceGateway = {
   // 后端先按真实自动采集来源过滤，再按时间返回最近读数。
-  getAutomatedReadings: async (deviceId: string, limit = 50): Promise<AutomatedReading[]> => {
+  getAutomatedReadings: async (
+    deviceId: string,
+    limit = 50,
+    range?: { start?: string; end?: string },
+  ): Promise<AutomatedReading[]> => {
     const response = await api.get<AutomatedReading[]>(`/devices/${deviceId}/data`, {
-      params: { limit, automated_only: true },
+      params: { limit, automated_only: true, start_date: range?.start, end_date: range?.end,
+        exclude_data_types: 'ecg_waveform,veepoo_history' },
     });
     if (!Array.isArray(response.data)) throw new Error('自动采集接口返回的数据格式无效');
+    return response.data;
+  },
+
+  listArchiveMetadata: async (deviceId: string, dataType: 'ecg_waveform' | 'veepoo_history', range: { start?: string; end?: string }, limit = 12): Promise<DeviceDataItem[]> => {
+    const response = await api.get<DeviceDataItem[]>(`/devices/${deviceId}/data`, {
+      params: { data_type: dataType, start_date: range.start, end_date: range.end,
+        limit, metadata_only: true },
+    });
+    if (!Array.isArray(response.data)) throw new Error('设备归档列表返回的数据格式无效');
+    return response.data;
+  },
+
+  getObservation: async (deviceId: string, observationId: string): Promise<DeviceDataItem> => {
+    const response = await api.get<DeviceDataItem>(`/devices/${deviceId}/data/${observationId}`);
     return response.data;
   },
 

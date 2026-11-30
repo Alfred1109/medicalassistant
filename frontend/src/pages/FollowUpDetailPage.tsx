@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, Chip, CircularProgress, Paper, Stack, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { RootState } from '../store';
 import type { FollowUpRecord } from '../types/followup';
 import { apiService } from '../services/api';
@@ -37,6 +37,11 @@ function FollowUpDetail({ actor, followUpId }: {
 }) {
   const { text } = useInterface();
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnToValue = (location.state as { returnTo?: unknown } | null)?.returnTo;
+  const patientListReturn = typeof returnToValue === 'string'
+    && /^\/app\/patient\/follow-ups(?:\?page=[1-9]\d*)?$/.test(returnToValue)
+    ? returnToValue : null;
   const [record, setRecord] = useState<FollowUpRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -66,6 +71,7 @@ function FollowUpDetail({ actor, followUpId }: {
       {error && <Alert severity="error">{error}</Alert>}
       {record && <FollowUpReadOnlySummary record={record} />}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+        {patientListReturn && <Button onClick={() => navigate(patientListReturn)}>{text('返回我的随访', 'Back to my follow-ups')}</Button>}
         <Button onClick={() => navigate('/app/notifications')}>{text('返回通知中心', 'Back to notifications')}</Button>
         <Button disabled={loading} onClick={() => setReload(value => value + 1)}>{text('重新加载', 'Reload')}</Button>
         {workspace && <Button onClick={() => navigate(workspace)}>{text('前往随访工作台', 'Open follow-up workspace')}</Button>}

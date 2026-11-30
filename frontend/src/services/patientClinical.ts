@@ -15,6 +15,33 @@ export interface PatientEducationMaterial {
   guidance: string;
 }
 
+export interface PatientCourseMedia {
+  id: string;
+  kind: string;
+  content_type: string;
+  filename: string;
+  size: number;
+}
+
+export interface PatientCourseLesson {
+  id: string;
+  title: string;
+  body: string;
+  done?: boolean;
+  media: PatientCourseMedia[];
+}
+
+export interface PatientEducationCourse {
+  id: string;
+  title: string;
+  summary: string;
+  lessons: PatientCourseLesson[];
+  assignment_id?: string | null;
+  status?: string | null;
+  completed_count?: number;
+  lesson_count?: number;
+}
+
 export interface PatientIndicatorRow {
   id: string;
   label: string;
@@ -61,9 +88,11 @@ export const patientClinical = {
     return data.patient_id;
   },
   education: (signal?: AbortSignal) =>
-    api.get<{ materials: PatientEducationMaterial[] }>('/clinical/education', { signal }),
+    api.get<{ materials: PatientEducationMaterial[]; courses?: PatientEducationCourse[] }>('/clinical/education', { signal }),
   acknowledgeEducation: (assignmentId: string, feedback: string) =>
     api.post(`/clinical/education/assignments/${encodeURIComponent(assignmentId)}/read`, { feedback }),
+  completeCourseLesson: (assignmentId: string, lessonId: string) =>
+    api.post(`/clinical/education/courses/assignments/${encodeURIComponent(assignmentId)}/lessons/${encodeURIComponent(lessonId)}/complete`),
   indicators: (patientId: string, signal?: AbortSignal) =>
     api.get<PatientIndicatorsResult>(path(patientId, '/indicators'), { signal }),
   alerts: (patientId: string, skip = 0, limit = 100, signal?: AbortSignal) =>

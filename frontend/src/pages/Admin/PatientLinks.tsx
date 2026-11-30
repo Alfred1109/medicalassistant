@@ -8,6 +8,7 @@ import CatalogPageState from '../../components/Admin/CatalogPageState';
 import PatientLinkPanel from '../../components/Admin/PatientLinkPanel';
 import FormBindingPanel from '../../components/Admin/FormBindingPanel';
 import ProjectPeoplePanel from '../../components/Admin/ProjectPeoplePanel';
+import AdminQuestionnaireFlow from '../../components/Admin/AdminQuestionnaireFlow';
 
 export default function PatientLinks() {
   const { label: uiLabel } = useInterface();
@@ -26,6 +27,7 @@ export default function PatientLinks() {
   const subject = subjects.items.find(item => item.subject_id === subjectId && item.project_id === projectId && item.center_id === centerId) || null;
 
   return <Box>
+    <AdminQuestionnaireFlow />
     <Typography variant="h5" component="h1" gutterBottom>{uiLabel("患者与问卷来源")}</Typography>
     <Typography color="text.secondary" sx={{ mb: 2 }}>{uiLabel("从问卷平台获授权的项目中核实患者对应关系，并选择康复业务使用的正式问卷。")}</Typography>
     <Alert severity="info" sx={{ mb: 2 }}>{uiLabel("导入只建立本地档案。受试者记为患者，其他成员先不指定角色；角色可以之后更改，不会自动发起填报。")}</Alert>

@@ -1,13 +1,14 @@
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Alert, Box, Button, Card, CardContent, Checkbox, Chip, CircularProgress, Container, Dialog,
   DialogActions, DialogContent, DialogTitle, Divider, FormControlLabel, MenuItem, Paper, Stack,
   TablePagination, TextField, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
 import httpClient from '../../services/httpClient';
-import { usePatientOptions, type PatientOption } from '../../hooks/usePatientOptions';
+import { usePatientOptions, useScopedPatientOption, type PatientOption } from '../../hooks/usePatientOptions';
 import PatientSelect from '../../components/common/PatientSelect';
 import { rehabClinicalWorkbench as api, type ClinicalPlan, type ClinicalFeedback, type ContraindicationReport, type TrainingCycle,
   type DraftItem, type DraftState, type PublicationSignature, type SignatureDeclaration } from '../../services/rehabClinicalWorkbench';
@@ -693,17 +694,38 @@ export default function ClinicianPlanWorkbench({ progress = false }: { progress?
 }
 function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
   const { label: uiLabel } = useInterface();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [patientId, setPatientId] = useState('');
   const { patients, loading, error: patientFailure, reload } = usePatientOptions(actor.role, actor.id);
   const error = patientFailure ? workbenchError(patientFailure, '患者列表加载失败，请重试。') : '';
-  const patient = patients.find(item => item.id === patientId);
+  const directoryPatient = patients.find(item => item.id === patientId);
+  const scoped = useScopedPatientOption(actor.role, actor.id, !loading && !directoryPatient ? patientId : '');
+  const patient = directoryPatient ?? scoped.data;
+  const workspaceRolePath = actor.role === 'health_manager' ? 'health-manager' : 'doctor';
+  useEffect(() => { setPatientId(searchParams.get('patientId') || ''); }, [searchParams]);
+  const changePatient = (id: string) => {
+    setPatientId(id);
+    const next = new URLSearchParams(searchParams);
+    if (id) next.set('patientId', id);
+    else next.delete('patientId');
+    setSearchParams(next, { replace: true });
+  };
   return <Container maxWidth="lg" sx={{ py: 3 }}><Stack spacing={2.5}>
-    <Typography variant="h4" component="h1">{progress ? uiLabel("康复进度报告") : uiLabel("康复方案工作台")}</Typography>
+    <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1}>
+      <Typography variant="h4" component="h1">{progress ? uiLabel("康复进度报告") : uiLabel("康复方案工作台")}</Typography>
+      {patient && <Button component={Link}
+        to={`/app/${workspaceRolePath}/clinical?patientId=${encodeURIComponent(patient.id)}`}>
+        {uiLabel("返回患者工作区")}
+      </Button>}
+    </Stack>
     <Typography color="text.secondary">{progress ? uiLabel("选择患者和方案，查看训练反馈、视频核验与周期验收。") : uiLabel("选择患者，填写并确认方案内容后发布。患者只能查看已发布内容，草稿调整不会直接改变患者看到的安排。")}</Typography>
-    {loading && <CircularProgress size={24} aria-label={uiLabel("正在加载患者")} />}{error && <Alert severity="error" action={<Button onClick={() => { setPatientId(''); reload(); }}>{uiLabel("重试")}</Button>}>{error}</Alert>}
+    {(loading || scoped.loading) && <CircularProgress size={24} aria-label={uiLabel("正在加载患者")} />}{error && <Alert severity="error" action={<Button onClick={reload}>{uiLabel("重试")}</Button>}>{error}</Alert>}
+    {!!scoped.error && <Alert severity="error" action={<Button onClick={scoped.reload}>{uiLabel("重试")}</Button>}>{workbenchError(scoped.error, '所选患者没有加载成功。')}</Alert>}
     {!loading && !error && !patients.length && <Alert severity="info">{uiLabel("当前没有分配给您的患者。")}</Alert>}
-    <PatientSelect label={uiLabel("选择已授权患者")} value={patientId} patients={patients} loading={loading}
-      disabled={!patients.length} onChange={setPatientId} sx={{ maxWidth: 450 }} />
+    {patient && searchParams.get('patientId') === patient.id
+      ? <Typography color="text.secondary">{uiLabel("当前患者：")}{patient.name}</Typography>
+      : <PatientSelect label={uiLabel("选择已授权患者")} value={patientId} patients={patients} loading={loading}
+        disabled={!patients.length} onChange={changePatient} sx={{ maxWidth: 450 }} />}
     {patient && <PatientWorkspace key={`${actor.id}:${patient.id}`} actor={actor} patient={patient} progress={progress} />}
   </Stack></Container>;
 }

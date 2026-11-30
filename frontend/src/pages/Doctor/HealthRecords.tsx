@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import {
   Box,
@@ -124,11 +124,14 @@ const HealthRecords: React.FC = () => {
 
   return (
     <Box p={3}>
-      <Box display="flex" alignItems="center" mb={3}>
+      <Box display="flex" alignItems="center" justifyContent="space-between" gap={1} mb={3} flexWrap="wrap">
         <IconButton onClick={() => navigate(patientsPath)} sx={{ mr: 1 }}>
           <ArrowBackIcon />
         </IconButton>
         <Typography variant="h4">{text('患者健康档案', 'Patient Health Record')}</Typography>
+        <Button component={Link} to={`${role === 'health_manager' ? '/app/health-manager' : '/app/doctor'}/clinical?patientId=${encodeURIComponent(patientId)}`}>
+          {text('返回患者工作区', 'Return to patient workspace')}
+        </Button>
         
         {error && (
           <Button 

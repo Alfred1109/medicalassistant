@@ -16,6 +16,7 @@ import {
   Tabs,
   Tab,
   Button,
+  Stack,
   Chip,
   Alert,
   CircularProgress,
@@ -32,7 +33,7 @@ import FavoriteIcon from '@mui/icons-material/Favorite';
 import OpacityIcon from '@mui/icons-material/Opacity';
 import LocalHospitalIcon from '@mui/icons-material/LocalHospital';
 import MonitorWeightIcon from '@mui/icons-material/MonitorWeight';
-import { Link } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { apiService, assignedPatientsApi } from '../../services/api';
 import AnalyticsChart from '../../components/Analytics/AnalyticsChart';
@@ -160,11 +161,22 @@ const DataMonitoring: React.FC = () => {
   const actor = useSelector((state: RootState) => state.auth.user);
   const role = actor?.role;
   const recordsBase = role === 'health_manager' ? '/app/health-manager' : '/app/doctor';
+  const { patientId: routePatientId } = useParams<{ patientId?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedPatient = searchParams.get('patientId') || routePatientId || '';
   // 状态管理
   const [tabValue, setTabValue] = React.useState(0);
   const [selectedPatient, setSelectedPatient] = React.useState<string>('');
+  const selectedPatientRef = React.useRef('');
+  const requestGeneration = React.useRef(0);
+  const [loadedPatientId, setLoadedPatientId] = React.useState('');
   const { patients, loading: patientsLoading, error: patientFailure, reload: loadPatients } = usePatientOptions(role, actor?.id);
   const patientsError = patientFailure ? apiErrorMessage(patientFailure, '获取患者列表失败') : null;
+
+  React.useEffect(() => {
+    selectedPatientRef.current = requestedPatient;
+    setSelectedPatient(requestedPatient);
+  }, [requestedPatient]);
 
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -179,21 +191,25 @@ const DataMonitoring: React.FC = () => {
   const [rehabPlan, setRehabPlan] = React.useState<RehabPlanSummary | null>(null);
   // 加载选中患者的监测数据
   const loadPatientData = async () => {
-    if (!selectedPatient) return;
+    const patientId = selectedPatient;
+    if (!patientId || patientId !== selectedPatientRef.current) return;
+    const request = ++requestGeneration.current;
     setLoading(true);
     setError(null);
+    setLoadedPatientId('');
 
     try {
       const [vitalRes, labRes, plansRes, recordRes] = await Promise.all([
         // 生命体征（含血压、血糖体征），真实接口 GET /health-records/health-data
-        apiService.getHealthData(selectedPatient, { data_type: 'vital_sign', limit: 200 }),
+        apiService.getHealthData(patientId, { data_type: 'vital_sign', limit: 200 }),
         // 化验结果（血糖也可能记录在此），真实接口 GET /health-records/health-data?data_type=lab_result
-        apiService.getHealthData(selectedPatient, { data_type: 'lab_result', limit: 50 }),
+        apiService.getHealthData(patientId, { data_type: 'lab_result', limit: 50 }),
         // 康复计划，真实接口 GET /rehabilitation/plans?patient_id=
-        apiService.rehabilitation.getPlans(selectedPatient),
+        apiService.rehabilitation.getPlans(patientId),
         // 医生侧健康档案（用药记录来源），失败不阻塞其余数据
-        assignedPatientsApi(role).getPatientHealthRecord(selectedPatient).catch(() => null),
+        assignedPatientsApi(role).getPatientHealthRecord(patientId).catch(() => null),
       ]);
+      if (request !== requestGeneration.current || patientId !== selectedPatientRef.current) return;
 
       const vitalDocs: HealthDataFact[] = Array.isArray(vitalRes.data) ? vitalRes.data : [];
       const labDocs: HealthDataFact[] = Array.isArray(labRes.data) ? labRes.data : [];
@@ -325,12 +341,29 @@ const DataMonitoring: React.FC = () => {
       } else {
         setRehabPlan(null);
       }
+      setLoadedPatientId(patientId);
     } catch (err: any) {
+      if (request !== requestGeneration.current || patientId !== selectedPatientRef.current) return;
       console.error('加载患者监测数据失败:', err);
       setError(err?.response?.data?.detail || err?.message || '加载患者监测数据失败，请稍后重试');
     } finally {
-      setLoading(false);
+      if (request === requestGeneration.current) setLoading(false);
     }
+  };
+
+  React.useEffect(() => () => { requestGeneration.current += 1; }, []);
+
+  React.useEffect(() => {
+    if (requestedPatient && selectedPatient === requestedPatient) void loadPatientData();
+  }, [requestedPatient, selectedPatient]);
+
+  const changePatient = (id: string) => {
+    selectedPatientRef.current = id;
+    setSelectedPatient(id);
+    const next = new URLSearchParams(searchParams);
+    if (id) next.set('patientId', id);
+    else next.delete('patientId');
+    setSearchParams(next, { replace: true });
   };
 
   // 处理选项卡变更
@@ -355,12 +388,20 @@ const DataMonitoring: React.FC = () => {
       <Typography variant="h5" component="h1" gutterBottom>
         {text('患者数据监测', 'Patient Data Monitoring')}
       </Typography>
+      {requestedPatient && selectedPatient === requestedPatient && <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
+        <Typography color="text.secondary">{text('当前患者：', 'Current patient: ')}{patients.find(patient => patient.id === selectedPatient)?.name || selectedPatient}</Typography>
+        <Button size="small" component={Link} to={`${recordsBase}/clinical?patientId=${encodeURIComponent(selectedPatient)}`}>
+          {text('返回患者工作区', 'Return to patient workspace')}
+        </Button>
+      </Stack>}
 
       <Paper sx={{ p: 3, mb: 3 }}>
         <Grid container spacing={2} alignItems="center">
           <Grid item xs={12} sm={6} md={4}>
-            <PatientSelect fullWidth label={text('选择患者', 'Select a patient')} value={selectedPatient} onChange={setSelectedPatient}
-              patients={patients.map(patient => ({ ...patient, name: patientLabel(patient) }))} loading={patientsLoading} />
+            {requestedPatient && selectedPatient === requestedPatient
+              ? <Typography>{patients.find(patient => patient.id === selectedPatient)?.name || selectedPatient}</Typography>
+              : <PatientSelect fullWidth label={text('选择患者', 'Select a patient')} value={selectedPatient} onChange={changePatient}
+                patients={patients.map(patient => ({ ...patient, name: patientLabel(patient) }))} loading={patientsLoading} />}
           </Grid>
           <Grid item xs={12} sm={6} md={8} textAlign="right">
             <Button
@@ -383,7 +424,7 @@ const DataMonitoring: React.FC = () => {
             >
               {text('刷新数据', 'Refresh data')}
             </Button>
-            {selectedPatient && (
+            {selectedPatient && role === 'health_manager' && (
               <Button
                 component={Link}
                 to={`/app/health-manager/health-data-timeline/${selectedPatient}`}
@@ -392,7 +433,7 @@ const DataMonitoring: React.FC = () => {
               >
                 {text('查看时间线', 'View timeline')}
               </Button>
-            )}
+          )}
           </Grid>
         </Grid>
         {patientsError && (
@@ -404,7 +445,7 @@ const DataMonitoring: React.FC = () => {
 
       {!selectedPatient ? (
         <Alert severity="info" sx={{ mt: 2 }}>{text('请选择一位患者以查看其健康数据监测信息', 'Select a patient to view health data.')}</Alert>
-      ) : loading ? (
+      ) : loading || (loadedPatientId !== selectedPatient && !error) ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
           <CircularProgress />
         </Box>

@@ -1,6 +1,6 @@
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { RootState } from '../../store';
 import { Alert, Box, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
@@ -8,10 +8,46 @@ import { formIntegrationService, isTrustedFormPlatformFillStatusEvent, submitFil
 
 type Phase = 'loading' | 'idle' | 'launching' | 'ready' | 'confirming' | 'confirmed' | 'error';
 
+const FORM_FILL_STATUSES = ['session_created', 'waiting_fill', 'submitted', 'confirmed', 'cancelled', 'failed'];
+
+export function resolveFormFillReturnTo(value: unknown, rolePrefix: string): string {
+  const listPath = `/app/${rolePrefix}/form-fill`;
+  if (!['doctor', 'health-manager', 'admin'].includes(rolePrefix) || typeof value !== 'string') return listPath;
+  try {
+    const target = new URL(value, 'https://form-fill.local');
+    if (target.origin !== 'https://form-fill.local' || target.pathname !== listPath || target.hash) return listPath;
+    const allowed = new Set(['status', 'page', 'pageSize']);
+    for (const key of target.searchParams.keys()) {
+      if (!allowed.has(key) || target.searchParams.getAll(key).length !== 1) return listPath;
+    }
+    const status = target.searchParams.get('status');
+    const page = target.searchParams.get('page');
+    const pageSize = target.searchParams.get('pageSize');
+    if (status && !FORM_FILL_STATUSES.includes(status)) return listPath;
+    if (pageSize && !['10', '20', '50', '100'].includes(pageSize)) return listPath;
+    const pageNumber = page ? Number(page) : 0;
+    const pageSizeNumber = pageSize ? Number(pageSize) : 20;
+    if (page && (!/^\d+$/.test(page) || !Number.isSafeInteger(pageNumber)
+        || !Number.isSafeInteger(pageNumber * pageSizeNumber))) return listPath;
+    const params = new URLSearchParams();
+    if (status) params.set('status', status);
+    if (pageNumber > 0) params.set('page', String(pageNumber));
+    if (pageSize && pageSize !== '20') params.set('pageSize', pageSize);
+    const search = params.toString();
+    return `${listPath}${search ? `?${search}` : ''}`;
+  } catch {
+    return listPath;
+  }
+}
+
 const FormFillEmbedPage: React.FC = () => {
   const { label: uiLabel } = useInterface();
   const { taskId } = useParams<{ taskId: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const role = useSelector((state: RootState) => state.auth.user?.role);
+  const rolePrefix = role === 'admin' ? 'admin' : role === 'health_manager' ? 'health-manager' : 'doctor';
+  const returnTo = resolveFormFillReturnTo((location.state as { returnTo?: unknown } | null)?.returnTo, rolePrefix);
   const actorId = useSelector((state: RootState) => state.auth.user?.id);
   const authMode = useSelector((state: RootState) => state.auth.mode);
   const authToken = useSelector((state: RootState) => state.auth.token);
@@ -107,7 +143,7 @@ const FormFillEmbedPage: React.FC = () => {
   if (phase === 'confirmed') return <Paper sx={{ p: 4, maxWidth: 720, mx: 'auto', mt: 4 }}>
     <Alert severity="success">答卷已核实提交，等待医护审阅。</Alert>
     {task?.confirmation && <Typography sx={{ mt: 2 }}>答卷标识 {task.confirmation.response_id}</Typography>}
-    <Button sx={{ mt: 3 }} onClick={() => navigate(-1)}>{uiLabel("返回任务列表")}</Button>
+    <Button sx={{ mt: 3 }} onClick={() => navigate(returnTo)}>{uiLabel("返回任务列表")}</Button>
   </Paper>;
 
   const available = task && ['session_created', 'waiting_fill'].includes(task.status);
@@ -119,7 +155,7 @@ const FormFillEmbedPage: React.FC = () => {
       <Stack direction="row" spacing={2}>
         {available && <Button variant="contained" disabled={busy.current} onClick={launch}>打开或继续填写</Button>}
         {task && <Button disabled={busy.current} onClick={confirm}>核实提交状态</Button>}
-        <Button onClick={() => navigate(-1)}>{uiLabel("返回任务列表")}</Button>
+        <Button onClick={() => navigate(returnTo)}>{uiLabel("返回任务列表")}</Button>
       </Stack>
     </Stack>
     <Box sx={{ mt: 2, display: opened ? 'block' : 'none', height: '72vh', border: '1px solid', borderColor: 'divider' }}>
