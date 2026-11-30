@@ -219,6 +219,8 @@ class DeviceService:
         data_type: Optional[str] = None,
         limit: int = 100,
         *, automated_only: bool = False,
+        exclude_data_types: Optional[List[str]] = None,
+        metadata_only: bool = False,
     ) -> List[Dict]:
         """获取设备数据"""
         db = await self._database()
@@ -231,14 +233,33 @@ class DeviceService:
                 query["timestamp"]["$lte"] = end_date
             else:
                 query["timestamp"] = {"$lte": end_date}
-        if data_type:
+        if data_type and exclude_data_types:
+            query["data_type"] = {"$eq": data_type, "$nin": exclude_data_types}
+        elif data_type:
             query["data_type"] = data_type
-            
-        device_data = await db.device_data.find(query).sort(
+        elif exclude_data_types:
+            query["data_type"] = {"$nin": exclude_data_types}
+
+        cursor = db.device_data.find(query, {"value": 0, "metadata.raw_payload": 0}) if metadata_only else db.device_data.find(query)
+        device_data = await cursor.sort(
             "timestamp", -1
         ).limit(limit).to_list(None)
-        
+
+        if metadata_only:
+            device_data = [{**data, "value": None} for data in device_data]
         return [{**data, "_id": str(data["_id"])} for data in device_data]
+
+    async def get_device_data_item(self, device_id: str, observation_id: str) -> Optional[Dict]:
+        """获取单条设备观测；按设备 ID 与观测 ID 联合寻址，避免跨设备读取。"""
+        if not ObjectId.is_valid(observation_id):
+            return None
+        db = await self._database()
+        data = await db.device_data.find_one({
+            "device_id": device_id,
+            "_id": ObjectId(observation_id),
+            **observed_device_filter(),
+        })
+        return {**data, "_id": str(data["_id"])} if data else None
     
     async def sync_device_data(self, device_id: str) -> Dict:
         """同步设备数据

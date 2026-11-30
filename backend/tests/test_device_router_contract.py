@@ -187,6 +187,44 @@ class DeviceRouterContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.json()["name"], "合成设备")
         self.device_service.get_device.assert_awaited_once_with(DEVICE_ID)
 
+    async def test_device_archive_list_can_exclude_payload_types_and_return_metadata_only(self):
+        observation_id = str(ObjectId())
+        stamp = datetime.utcnow()
+        self.device_service.get_device_data = AsyncMock(return_value=[{
+            "_id": observation_id, "device_id": DEVICE_ID, "timestamp": stamp,
+            "created_at": stamp, "data_type": "ecg_waveform", "value": None,
+            "unit": None, "metadata": {"sample_count": 12000},
+        }])
+        response = await self.client.get(
+            f"/api/devices/{DEVICE_ID}/data?data_type=ecg_waveform&metadata_only=true&limit=12",
+            headers=self.auth())
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIsNone(response.json()[0]["value"])
+        self.device_service.get_device_data.assert_awaited_once_with(
+            DEVICE_ID, start_date=None, end_date=None, data_type="ecg_waveform",
+            limit=12, automated_only=False, metadata_only=True)
+        await self.client.get(
+            f"/api/devices/{DEVICE_ID}/data?automated_only=true&exclude_data_types="
+            "ecg_waveform%2Cveepoo_history&limit=100", headers=self.auth())
+        self.device_service.get_device_data.assert_awaited_with(
+            DEVICE_ID, start_date=None, end_date=None, data_type=None, limit=100,
+            automated_only=True, exclude_data_types=["ecg_waveform", "veepoo_history"])
+
+    async def test_owner_can_read_single_device_observation(self):
+        observation_id = str(ObjectId())
+        stamp = datetime.utcnow()
+        self.device_service.get_device_data_item = AsyncMock(return_value={
+            "_id": observation_id, "device_id": DEVICE_ID, "timestamp": stamp,
+            "created_at": stamp, "data_type": "veepoo_history", "value": [{"steps": 20}],
+            "unit": None, "metadata": {"source": "veepoo_wechat"},
+        })
+        response = await self.client.get(
+            f"/api/devices/{DEVICE_ID}/data/{observation_id}", headers=self.auth())
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["value"], [{"steps": 20}])
+        self.device_service.get_device_data_item.assert_awaited_once_with(
+            DEVICE_ID, observation_id)
+
     async def test_owner_match_when_patient_id_stored_as_object_id(self):
         # 回归锁定：库中 patient_id 若以 ObjectId 形态存储，属主比较需 str 规范化
         self.device_service.get_device = AsyncMock(return_value=make_device_doc(

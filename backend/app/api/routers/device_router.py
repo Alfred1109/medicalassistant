@@ -5,8 +5,9 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from typing import Any, Dict, List, Literal, Optional
 from datetime import datetime
+import math
 from bson import ObjectId
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
@@ -117,7 +118,7 @@ class DeviceDataBase(BaseModel):
     timestamp: datetime = Field(..., description="数据时间戳")
     data_type: str = Field(..., description="数据类型")
     value: Any = Field(..., description="数据值")
-    unit: str = Field(..., description="单位")
+    unit: Optional[str] = Field(None, description="单位；原始波形或批次归档可能不适用")
     metadata: Optional[Dict] = Field(None, description="元数据")
 
 
@@ -140,13 +141,17 @@ class DeviceSyncResponse(BaseModel):
     new_data: Optional[List[DeviceDataBase]] = Field(None, description="新同步的数据")
 
 
-class VeePooHeartRateReading(BaseModel):
-    """Normalized F300 live heart-rate callback from the Veepoo WeChat SDK."""
-    data_type: Literal["heart_rate"]
-    value: float = Field(..., gt=0, allow_inf_nan=False)
-    unit: Literal["bpm"]
+class VeePooScalarReading(BaseModel):
+    """Normalized scalar acquisition from the Veepoo WeChat SDK."""
+    data_type: Literal[
+        "heart_rate", "spo2", "systolic_pressure", "diastolic_pressure",
+        "body_temperature", "steps", "stress",
+    ]
+    value: float = Field(..., ge=0, allow_inf_nan=False)
+    unit: str = Field(..., min_length=1, max_length=24)
     measured_at: datetime = Field(..., description="手机收到回调的时间，必须带时区")
-    sdk_type: Literal[51] = Field(..., description="Veepoo 实时心率回调类型")
+    sdk_type: Literal[5, 6, 7, 9, 18, 29, 31, 51, 58] = Field(
+        ..., description="Veepoo SDK 采集回调类型")
     record_key: Optional[str] = Field(None, max_length=160)
     raw_payload: Optional[Dict[str, Any]] = None
 
@@ -157,11 +162,100 @@ class VeePooHeartRateReading(BaseModel):
             raise ValueError("measured_at 必须包含时区")
         return value
 
+    @model_validator(mode="after")
+    def require_canonical_unit(self):
+        units = {
+            "heart_rate": "bpm",
+            "spo2": "%",
+            "systolic_pressure": "mmHg",
+            "diastolic_pressure": "mmHg",
+            "body_temperature": "°C",
+            "steps": "count",
+            "stress": "index",
+        }
+        if self.unit != units[self.data_type]:
+            raise ValueError(f"{self.data_type} 的单位必须为 {units[self.data_type]}")
+        if self.data_type not in {"steps", "stress"} and self.value <= 0:
+            raise ValueError(f"{self.data_type} 的值必须大于 0")
+        sdk_types = {
+            "heart_rate": {5, 51},
+            "spo2": {5, 29, 31},
+            "systolic_pressure": {18},
+            "diastolic_pressure": {18},
+            "body_temperature": {6, 7},
+            "steps": {5, 9},
+            "stress": {58},
+        }
+        if self.sdk_type not in sdk_types[self.data_type]:
+            raise ValueError(f"{self.data_type} 不支持 Veepoo SDK type={self.sdk_type}")
+        return self
+
 
 class VeePooReadingsRequest(BaseModel):
     hardware_id: str = Field(..., min_length=1, max_length=128,
                              description="用户确认的 SDK 设备标识（VPDeviceMAC）")
-    readings: List[VeePooHeartRateReading] = Field(..., min_length=1, max_length=500)
+    readings: List[VeePooScalarReading] = Field(..., min_length=1, max_length=500)
+
+
+class VeePooECGPacket(BaseModel):
+    samples: List[float] = Field(..., min_length=1, max_length=1000)
+
+    @field_validator("samples")
+    @classmethod
+    def require_finite_samples(cls, values):
+        if not all(math.isfinite(value) for value in values):
+            raise ValueError("ECG 样本必须为有限数值")
+        return values
+
+
+class VeePooECGCaptureRequest(BaseModel):
+    hardware_id: str = Field(..., min_length=1, max_length=128)
+    capture_id: str = Field(..., min_length=1, max_length=128)
+    sdk_type: Literal[42]
+    completed: Literal[True]
+    measured_at: datetime = Field(..., description="收到测量结束回调时的手机时间，必须带时区")
+    packets: List[VeePooECGPacket] = Field(..., min_length=1, max_length=600)
+
+    @field_validator("measured_at")
+    @classmethod
+    def require_timezone(cls, value):
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("measured_at 必须包含时区")
+        return value
+
+
+class VeePooHistoryBatchRequest(BaseModel):
+    hardware_id: str = Field(..., min_length=1, max_length=128)
+    capture_id: str = Field(..., min_length=1, max_length=128)
+    kind: Literal[
+        "daily", "sleep", "steps", "stepActivity", "temperatureHistory",
+        "manual", "ecgRecord", "motionRecord", "bodyCompositionRecord", "bloodComponents",
+        "glucose", "bodyComposition", "microExam",
+    ]
+    sdk_type: Literal[4, 5, 7, 8, 9, 16, 21, 22, 32, 35, 42, 53]
+    read_at: datetime = Field(..., description="手机读取历史数据时的时间，必须带时区")
+    records: List[Dict[str, Any]] = Field(..., min_length=1, max_length=2000)
+
+    @field_validator("read_at")
+    @classmethod
+    def require_timezone(cls, value):
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("read_at 必须包含时区")
+        return value
+
+    @model_validator(mode="after")
+    def require_kind_sdk_type_pair(self):
+        sdk_types = {
+            "daily": {5}, "sleep": {4}, "steps": {8},
+            "stepActivity": {9}, "temperatureHistory": {7},
+            "manual": {35}, "ecgRecord": {42},
+            "motionRecord": {16}, "bodyCompositionRecord": {32},
+            "bloodComponents": {21}, "glucose": {22},
+            "bodyComposition": {32}, "microExam": {53},
+        }
+        if self.sdk_type not in sdk_types[self.kind]:
+            raise ValueError(f"{self.kind} 不支持 Veepoo SDK type={self.sdk_type}")
+        return self
 
 
 @router.post("/{device_id}/veepoo/readings")
@@ -173,7 +267,7 @@ async def ingest_veepoo_readings(
     device_api: Any = Depends(get_device_service),
     ingestion: Any = Depends(get_device_ingestion_service),
 ):
-    """Store F300 live heart-rate callbacks under the authenticated binding.
+    """Store normalized F300 readings under the authenticated binding.
 
     Patient identity and source are server-owned. The first user-confirmed SDK
     hardware identifier is pinned to the bound F300 record; later uploads must
@@ -188,6 +282,48 @@ async def ingest_veepoo_readings(
         readings = [reading.model_dump() for reading in payload.readings]
         return await ingestion.ingest_veepoo_readings(
             pinned, readings, actor=current_user)
+    except DeviceIngestionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.post("/{device_id}/veepoo/ecg")
+async def ingest_veepoo_ecg_capture(
+    device_id: str,
+    payload: VeePooECGCaptureRequest,
+    current_user: Any = Depends(get_current_active_user),
+    db: AsyncIOMotorDatabase = Depends(get_database),
+    device_api: Any = Depends(get_device_service),
+    ingestion: Any = Depends(get_device_ingestion_service),
+):
+    """Store a completed raw F300 ECG capture without creating clinical facts."""
+    device = await _get_device_or_404(device_id, device_api)
+    await ensure_device_access(db, device, current_user, DEVICE_READ_ROLES, write=True)
+    try:
+        pinned = await ingestion.pin_veepoo_hardware_id(
+            device, payload.hardware_id, actor=current_user)
+        from ...services.veepoo_capture_service import store_veepoo_ecg_capture
+        return await store_veepoo_ecg_capture(db, pinned, current_user, payload)
+    except DeviceIngestionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.post("/{device_id}/veepoo/history")
+async def ingest_veepoo_history_batch(
+    device_id: str,
+    payload: VeePooHistoryBatchRequest,
+    current_user: Any = Depends(get_current_active_user),
+    db: AsyncIOMotorDatabase = Depends(get_database),
+    device_api: Any = Depends(get_device_service),
+    ingestion: Any = Depends(get_device_ingestion_service),
+):
+    """Archive a bounded Veepoo history batch without clinical projections."""
+    device = await _get_device_or_404(device_id, device_api)
+    await ensure_device_access(db, device, current_user, DEVICE_READ_ROLES, write=True)
+    try:
+        pinned = await ingestion.pin_veepoo_hardware_id(
+            device, payload.hardware_id, actor=current_user)
+        from ...services.veepoo_capture_service import store_veepoo_history_batch
+        return await store_veepoo_history_batch(db, pinned, current_user, payload)
     except DeviceIngestionError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
@@ -281,6 +417,8 @@ async def get_device_data(
     data_type: Optional[str] = None,
     limit: int = Query(100, ge=1, le=1000),
     automated_only: bool = False,
+    exclude_data_types: Optional[str] = None,
+    metadata_only: bool = False,
     current_user: Any = Depends(get_current_active_user),
     db: AsyncIOMotorDatabase = Depends(get_database),
     device_api: Any = Depends(get_device_service),
@@ -290,15 +428,37 @@ async def get_device_data(
     device = await _get_device_or_404(device_id, device_api)
     await ensure_device_access(db, device, current_user, DEVICE_READ_ROLES)
 
-    data = await device_api.get_device_data(
-        device_id,
-        start_date=start_date,
-        end_date=end_date,
-        data_type=data_type,
-        limit=limit,
-        automated_only=automated_only,
-    )
+    query_options: Dict[str, Any] = {
+        "start_date": start_date,
+        "end_date": end_date,
+        "data_type": data_type,
+        "limit": limit,
+        "automated_only": automated_only,
+    }
+    excluded_types = [item for item in (exclude_data_types or "").split(",") if item]
+    if excluded_types:
+        query_options["exclude_data_types"] = excluded_types
+    if metadata_only:
+        query_options["metadata_only"] = True
+    data = await device_api.get_device_data(device_id, **query_options)
     return [_to_device_response(item) for item in data]
+
+
+@router.get("/{device_id}/data/{observation_id}", response_model=DeviceObservationResponse)
+async def get_device_data_item(
+    device_id: str,
+    observation_id: str,
+    current_user: Any = Depends(get_current_active_user),
+    db: AsyncIOMotorDatabase = Depends(get_database),
+    device_api: Any = Depends(get_device_service),
+):
+    """获取单条完整观测；复用设备对象级读取授权。"""
+    device = await _get_device_or_404(device_id, device_api)
+    await ensure_device_access(db, device, current_user, DEVICE_READ_ROLES)
+    data = await device_api.get_device_data_item(device_id, observation_id)
+    if not data:
+        raise HTTPException(status_code=404, detail="设备数据不存在")
+    return _to_device_response(data)
 
 
 @router.post("/{device_id}/sync", response_model=dict)

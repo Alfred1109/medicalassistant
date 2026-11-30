@@ -56,6 +56,8 @@ DEFAULT_METRIC_RANGES: Dict[str, Tuple[float, float]] = {
     "body_temperature": (30.0, 43.0),
     "respiration_rate": (5.0, 60.0),
     "blood_glucose": (1.0, 35.0),
+    "steps": (0.0, 100000.0),
+    "stress": (0.0, 100.0),
 }
 
 #: 质量标记常量（写入 device_data.quality_flags，分析侧可见）
@@ -217,6 +219,19 @@ class DeviceIngestionService:
         """按设备型号选择协议适配器；未登记型号返回 None（如实拒绝）。"""
         return get_protocol_adapter(device.get("model"))
 
+    @staticmethod
+    def _reject_simulated_frames(frames: List[Dict[str, Any]]) -> None:
+        """The live gateway stores clinical facts. Simulated replay uses its own entry."""
+        for frame in frames:
+            if not isinstance(frame, dict):
+                continue
+            metrics = frame.get("metrics")
+            marked = frame.get("simulated") is True or frame.get("source") == SOURCE_AUTOMATED_SIMULATED
+            if not marked and isinstance(metrics, list):
+                marked = any(isinstance(item, dict) and item.get("simulated") is True for item in metrics)
+            if marked:
+                raise DeviceIngestionError("模拟帧不能经采集网关写入临床数据", 422)
+
     async def ingest(
         self, device: Dict[str, Any], frames: List[Dict[str, Any]],
     ) -> Dict[str, Any]:
@@ -224,6 +239,7 @@ class DeviceIngestionService:
         if not frames or len(frames) > MAX_FRAMES_PER_BATCH:
             raise DeviceIngestionError(
                 f"上报帧数必须为 1..{MAX_FRAMES_PER_BATCH}", 400)
+        self._reject_simulated_frames(frames)
 
         adapter = self._select_adapter(device)
         if adapter is None:

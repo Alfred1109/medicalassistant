@@ -110,6 +110,14 @@ class AuthenticateDeviceTests(IngestionServiceTestBase):
 
 
 class IngestPipelineTests(IngestionServiceTestBase):
+    async def test_simulated_frame_does_not_enter_the_gateway(self):
+        payload = frame()
+        payload["simulated"] = True
+        with self.assertRaises(DeviceIngestionError) as caught:
+            await self.service.ingest(await self._device(), [payload])
+        self.assertEqual(caught.exception.status_code, 422)
+        self.assertEqual(self.db["device_data"].docs, [])
+
     async def test_single_frame_written_with_automated_source(self):
         result = await self.service.ingest(await self._device(), [frame()])
         self.assertEqual(result["accepted_count"], 1)

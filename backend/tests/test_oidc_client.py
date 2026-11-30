@@ -42,7 +42,7 @@ class OidcConfigurationTests(unittest.TestCase):
             response = client.get("/api/auth/config")
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json()["login_url"], "https://care.test/medical/api/auth/oidc/start")
-            self.assertEqual(response.json()["registration_url"], "https://identity.test/oneid/auth/register/rehabman")
+            self.assertEqual(response.json()["registration_url"], "https://identity.test/oneid/auth/register/rehabman?client_id=care")
             config.authentication_mode = "legacy"
             self.assertIsNone(client.get("/api/auth/config").json()["registration_url"])
 
@@ -61,7 +61,16 @@ class OidcConfigurationTests(unittest.TestCase):
         self.assertFalse(mini_proof_route("POST", "/api/auth/mini/transactions/abc_123/approve"))
         self.assertFalse(mini_proof_route("GET", "/api/auth/mini/transactions"))
         self.assertTrue(mini_bearer_route("GET", "/api/users/me"))
+        self.assertTrue(mini_bearer_route("GET", "/api/admin/patients"))
+        self.assertFalse(mini_bearer_route("POST", "/api/admin/patients"))
+        self.assertFalse(mini_bearer_route("GET", "/api/admin/doctors"))
+        self.assertTrue(mini_bearer_route("GET", "/api/auth/access-applications"))
+        self.assertTrue(mini_bearer_route("POST", "/api/auth/access-applications/0123456789abcdef01234567/decision"))
+        self.assertFalse(mini_bearer_route("POST", "/api/auth/access-applications"))
+        self.assertFalse(mini_bearer_route("POST", "/api/auth/access-applications/invalid/decision"))
         self.assertTrue(mini_bearer_route("POST", "/api/devices/0123456789abcdef01234567/veepoo/readings"))
+        self.assertTrue(mini_bearer_route("POST", "/api/devices/0123456789abcdef01234567/veepoo/ecg"))
+        self.assertFalse(mini_bearer_route("GET", "/api/devices/0123456789abcdef01234567/veepoo/ecg"))
         self.assertTrue(mini_bearer_route("GET", "/api/devices/0123456789abcdef01234567/data"))
         self.assertTrue(mini_bearer_route("GET", "/api/rehabilitation/publications/my-plans"))
         self.assertTrue(mini_bearer_route("GET", "/api/rehabilitation/plans"))
@@ -1008,6 +1017,19 @@ class OidcClientTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(uploaded.status_code, 200, uploaded.text)
                 self.assertEqual(uploaded.json()["accepted_count"], 1)
                 self.assertEqual(uploaded.json()["clinical_facts_created"], 1)
+
+                capture_headers = {"authorization": f"Bearer {token}", "origin": "https://servicewechat.com"}
+                capture_time = datetime.now(timezone.utc).isoformat()
+                ecg = await mini.post(f"/medical/api/devices/{device_id}/veepoo/ecg", headers=capture_headers,
+                    json={"hardware_id": hardware_id, "capture_id": "mini-ecg-1", "sdk_type": 42,
+                          "completed": True, "measured_at": capture_time, "packets": [{"samples": [-1, 0, 1]}]})
+                self.assertEqual(ecg.status_code, 200, ecg.text)
+                self.assertEqual(ecg.json()["action"], "stored")
+                history = await mini.post(f"/medical/api/devices/{device_id}/veepoo/history", headers=capture_headers,
+                    json={"hardware_id": hardware_id, "capture_id": "mini-history-1", "kind": "daily",
+                          "sdk_type": 5, "read_at": capture_time, "records": [{"date": "device-reported-time"}]})
+                self.assertEqual(history.status_code, 200, history.text)
+                self.assertEqual(history.json()["action"], "stored")
 
                 forbidden = await mini.get("/medical/api/auth/access-applications/mine",
                     headers={"authorization": f"Bearer {token}"})

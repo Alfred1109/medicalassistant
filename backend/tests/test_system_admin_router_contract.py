@@ -14,6 +14,7 @@
 """
 
 import unittest
+import re
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -41,16 +42,36 @@ def _get_path(doc, path):
 
 def _match(doc, filter_):
     for key, cond in filter_.items():
+        if key == "$or":
+            if not any(_match(doc, candidate) for candidate in cond):
+                return False
+            continue
+        if key == "$expr":
+            expression = cond.get("$regexMatch", {})
+            pattern = expression.get("regex", "")
+            value = str(doc.get("_id", "")) if expression.get("input") == {"$toString": "$_id"} else ""
+            flags = re.IGNORECASE if "i" in expression.get("options", "") else 0
+            if not re.search(pattern, value, flags):
+                return False
+            continue
         value = _get_path(doc, key)
         if isinstance(cond, dict) and any(op.startswith("$") for op in cond):
             for op, operand in cond.items():
                 if op == "$in":
                     str_set = {str(item) for item in operand}
-                    if str(value) not in str_set:
+                    values = value if isinstance(value, (list, tuple, set)) else [value]
+                    if not any(str(item) in str_set for item in values):
                         return False
                 elif op == "$ne":
                     if value == operand:
                         return False
+                elif op == "$regex":
+                    options = cond.get("$options", "")
+                    flags = re.IGNORECASE if "i" in options else 0
+                    if not re.search(operand, str(value or ""), flags):
+                        return False
+                elif op == "$options":
+                    continue
                 else:
                     if value != operand:
                         return False
@@ -68,6 +89,10 @@ class FakeCursor:
 
     def skip(self, n):
         self._skip = n
+        return self
+
+    def sort(self, field, direction):
+        self._docs.sort(key=lambda row: str(row.get(field, "")), reverse=direction < 0)
         return self
 
     def limit(self, n):
@@ -106,6 +131,9 @@ class FakeCollection:
             if _match(doc, filter_):
                 return doc
         return None
+
+    async def count_documents(self, filter_):
+        return sum(1 for doc in self.docs.values() if _match(doc, filter_))
 
     async def insert_one(self, doc):
         doc = dict(doc)
@@ -270,6 +298,25 @@ class SystemAdminRouterContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         rows = response.json()
         self.assertEqual([r["name"] for r in rows], ["患者1"])
+
+    async def test_patients_server_search_and_total_header(self):
+        db = FakeDatabase()
+        db.users.insert({"_id": ObjectId("651000000000000000000021"), "name": "患者甲", "role": "patient",
+                         "medical_info": {"diagnosis": "脑卒中恢复期"}, "practitioners": [DOCTOR_ID]})
+        db.users.insert({"_id": ObjectId("651000000000000000000022"), "name": "患者乙", "role": "patient"})
+        db.users.insert({"_id": ObjectId(DOCTOR_ID), "name": "治疗师乙", "role": "doctor"})
+        self._setup(db)
+
+        by_diagnosis = await self._client.get("/api/admin/patients", params={"q": "脑卒中", "skip": 0, "limit": 1})
+        self.assertEqual(by_diagnosis.status_code, 200, by_diagnosis.text)
+        self.assertEqual([row["name"] for row in by_diagnosis.json()], ["患者甲"])
+        self.assertEqual(by_diagnosis.headers["x-total-count"], "1")
+
+        by_doctor = await self._client.get("/api/admin/patients", params={"q": "治疗师乙"})
+        self.assertEqual([row["name"] for row in by_doctor.json()], ["患者甲"])
+
+        by_id = await self._client.get("/api/admin/patients", params={"q": "000022"})
+        self.assertEqual([row["name"] for row in by_id.json()], ["患者乙"])
 
     async def test_patients_ambiguous_identity_returns_503(self):
         """同一患者标识 ObjectId/字符串双文档：load_identity_groups 口径

@@ -2,7 +2,7 @@
 import asyncio
 import os
 import unittest
-from datetime import datetime
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import urlsplit
@@ -11,6 +11,9 @@ from bson import ObjectId
 from fastapi import HTTPException
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorCollection
 from app.services.device_service import DeviceService
+from app.api.routers.device_router import VeePooECGCaptureRequest, VeePooHistoryBatchRequest
+from app.services.device_ingestion_service import DeviceIngestionError
+from app.services.veepoo_capture_service import store_veepoo_ecg_capture, store_veepoo_history_batch
 from app.core.patient_access import PatientAccessError
 
 @unittest.skipUnless(os.getenv('REHAB_TEST_DEVICE_MUTATION_MONGO_URI'), 'isolated replica set required')
@@ -33,6 +36,29 @@ class DeviceMutationTransactions(unittest.IsolatedAsyncioTestCase):
         self.mongo.close()
     async def reading(self):
         return await self.service.record_manual_reading(str(self.did), 'synthetic', '1', 'unit', datetime.utcnow(), actor=self.actor)
+
+    async def test_veepoo_raw_captures_are_fenced_and_idempotent(self):
+        hardware_id = 'AA:BB:CC:DD:EE:01'
+        await self.db.devices.update_one({'_id': self.did}, {
+            '$set': {'settings.veepoo_hardware_id': hardware_id}})
+        device = await self.db.devices.find_one({'_id': self.did})
+        now = datetime.now(timezone.utc)
+        ecg = VeePooECGCaptureRequest(hardware_id=hardware_id, capture_id='ecg-1',
+            sdk_type=42, completed=True, measured_at=now, packets=[{'samples': [-1.5, 0, 1.5]}])
+        history = VeePooHistoryBatchRequest(hardware_id=hardware_id, capture_id='history-1',
+            kind='motionRecord', sdk_type=16, read_at=now, records=[{'startTime': 'raw-device-time'}])
+
+        self.assertEqual((await store_veepoo_ecg_capture(self.db, device, self.actor, ecg))['action'], 'stored')
+        self.assertEqual((await store_veepoo_ecg_capture(self.db, device, self.actor, ecg))['action'], 'duplicate')
+        self.assertEqual((await store_veepoo_history_batch(self.db, device, self.actor, history))['action'], 'stored')
+        conflicting = history.model_copy(update={'records': [{'startTime': 'different'}]})
+        with self.assertRaises(DeviceIngestionError) as rejected:
+            await store_veepoo_history_batch(self.db, device, self.actor, conflicting)
+        self.assertEqual(rejected.exception.status_code, 409)
+        rows = await self.db.device_data.find().to_list(length=10)
+        self.assertEqual({row['data_type'] for row in rows}, {'ecg_waveform', 'veepoo_history'})
+        self.assertTrue(all(row['patient_id'] == str(self.pid) and row['unit'] is None for row in rows))
+        self.assertEqual(await self.db.health_data.count_documents({}), 0)
     async def paused_mutation(self, operation, collection_name, identifier, revoke):
         original = AsyncIOMotorCollection.update_one
         reached, proceed = asyncio.Event(), asyncio.Event()

@@ -1,7 +1,7 @@
 import logging
 import html
 from datetime import datetime
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
@@ -58,10 +58,14 @@ def invalid_callback():
 
 @router.get("/config")
 async def configuration():
+    registration_url = None
+    if oidc_settings.authentication_mode == "oidc":
+        client_query = urlencode({"client_id": oidc_settings.client_id})
+        registration_url = f"{oidc_settings.issuer}/auth/register/rehabman?{client_query}"
     return headers(JSONResponse({"mode": oidc_settings.authentication_mode,
         "oidc_enabled": oidc_settings.enabled,
         "login_url": oidc_settings.public_base_url + "/api/auth/oidc/start" if oidc_settings.enabled else None,
-        "registration_url": oidc_settings.issuer + "/auth/register/rehabman" if oidc_settings.authentication_mode == "oidc" else None}))
+        "registration_url": registration_url}))
 
 
 @router.get("/oidc/start")

@@ -22,6 +22,14 @@ from app.core.patient_access import (
 CLINICAL_ROLES = {"admin", "doctor", "health_manager"}
 REPORT_TYPES = {"application/pdf", "image/jpeg", "image/png"}
 VOICE_TYPES = {"audio/webm", "audio/ogg", "audio/wav", "audio/mp4"}
+IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+VIDEO_TYPES = {"video/mp4", "video/webm"}
+IMAGE_LIMIT = 4 * 1024 * 1024
+VIDEO_LIMIT = 12 * 1024 * 1024
+_MEDIA_BY_SUFFIX = {
+    ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
+    ".mp4": "video/mp4", ".webm": "video/webm",
+}
 VOID_PLAN = {"cancelled", "canceled", "archived"}
 
 
@@ -239,6 +247,175 @@ async def guide_material(db, actor, assignment_id, guidance):
     await db.education_assignments.update_one(
         {"_id": row["_id"]}, {"$set": {"guidance": guidance, "guided_by": str(actor.id), "guided_at": _now()}})
     return {"id": assignment_id, "guidance": guidance}
+
+
+def _course_public(row, assignment=None):
+    completed = set((assignment or {}).get("completed_lessons") or [])
+    lessons = []
+    for lesson in row.get("lessons") or []:
+        lessons.append({
+            "id": lesson["id"], "title": lesson["title"], "body": lesson.get("body") or "",
+            "done": lesson["id"] in completed,
+            "media": [{
+                "id": item["id"], "kind": item["kind"], "content_type": item["content_type"],
+                "filename": item["filename"], "size": item["size"],
+            } for item in lesson.get("media") or []],
+        })
+    done_count = sum(1 for lesson in lessons if lesson["done"])
+    status = None
+    if assignment is not None:
+        status = "completed" if lessons and done_count == len(lessons) else "in_progress" if done_count else "assigned"
+    return {
+        "id": str(row["_id"]), "title": row["title"], "summary": row.get("summary") or "",
+        "author_id": row["author_id"], "lessons": lessons,
+        "assignment_id": None if assignment is None else str(assignment["_id"]),
+        "status": status, "completed_count": done_count, "lesson_count": len(lessons),
+        "feedback": (assignment or {}).get("feedback") or "",
+        "guidance": (assignment or {}).get("guidance") or "",
+    }
+
+
+async def create_course(db, actor, title, summary, lessons):
+    if actor.role not in CLINICAL_ROLES:
+        raise HTTPException(403, detail={"code": "ROLE_NOT_ALLOWED"})
+    title, summary = title.strip(), (summary or "").strip()
+    if not title or len(title) > 120 or len(summary) > 500 or not 1 <= len(lessons) <= 12:
+        raise HTTPException(422, detail={"code": "INVALID_COURSE"})
+    stored = []
+    for item in lessons:
+        lesson_title = str(item.get("title") or "").strip()
+        lesson_body = str(item.get("body") or "").strip()
+        if not lesson_title or len(lesson_title) > 120 or len(lesson_body) > 8000:
+            raise HTTPException(422, detail={"code": "INVALID_LESSON"})
+        stored.append({"id": str(ObjectId()), "title": lesson_title, "body": lesson_body, "media": []})
+    document = {"_id": ObjectId(), "title": title, "summary": summary, "author_id": str(actor.id),
+                "lessons": stored, "created_at": _now()}
+    await db.education_courses.insert_one(document)
+    return _course_public(document)
+
+
+def _media_type(content_type, filename):
+    content_type = (content_type or "").split(";", 1)[0].strip().lower()
+    if content_type in IMAGE_TYPES | VIDEO_TYPES:
+        return content_type
+    if content_type in {"", "application/octet-stream"}:
+        return _MEDIA_BY_SUFFIX.get("." + (filename or "").rsplit(".", 1)[-1].lower(), "")
+    return ""
+
+
+async def add_course_media(db, actor, course_id, lesson_id, *, filename, content_type, content):
+    if actor.role not in CLINICAL_ROLES:
+        raise HTTPException(403, detail={"code": "ROLE_NOT_ALLOWED"})
+    if not ObjectId.is_valid(course_id):
+        raise HTTPException(422, detail={"code": "INVALID_COURSE"})
+    course = await db.education_courses.find_one({"_id": ObjectId(course_id)})
+    if not course or (actor.role != "admin" and course.get("author_id") != str(actor.id)):
+        raise HTTPException(404, detail={"code": "COURSE_NOT_FOUND"})
+    lesson = next((item for item in course.get("lessons") or [] if item.get("id") == lesson_id), None)
+    if lesson is None:
+        raise HTTPException(404, detail={"code": "LESSON_NOT_FOUND"})
+    if len(lesson.get("media") or []) >= 8:
+        raise HTTPException(422, detail={"code": "TOO_MANY_MEDIA"})
+    kind_type = _media_type(content_type, filename)
+    kind = "image" if kind_type in IMAGE_TYPES else "video" if kind_type in VIDEO_TYPES else ""
+    if not kind:
+        raise HTTPException(422, detail={"code": "UNSUPPORTED_FILE"})
+    if not content or len(content) > (IMAGE_LIMIT if kind == "image" else VIDEO_LIMIT):
+        raise HTTPException(422, detail={"code": "INVALID_FILE_SIZE"})
+    media_id = ObjectId()
+    safe_name = (filename or kind)[:180]
+    await db.education_media.insert_one({
+        "_id": media_id, "course_id": course_id, "lesson_id": lesson_id, "kind": kind,
+        "content_type": kind_type, "size": len(content), "filename": safe_name,
+        "content": content, "created_at": _now(),
+    })
+    lesson.setdefault("media", []).append({
+        "id": str(media_id), "kind": kind, "content_type": kind_type, "size": len(content), "filename": safe_name,
+    })
+    await db.education_courses.update_one({"_id": course["_id"]}, {"$set": {"lessons": course["lessons"]}})
+    return {"id": str(media_id), "kind": kind, "content_type": kind_type, "filename": safe_name, "size": len(content)}
+
+
+async def list_courses(db, actor, patient_id=None):
+    if actor.role == "patient":
+        patient_id = str(actor.id)
+    elif patient_id:
+        await _patient_for(db, actor, patient_id)
+    if actor.role == "patient" or patient_id:
+        rows = []
+        async for assignment in db.education_course_assignments.find({"patient_id": str(patient_id)}):
+            if not ObjectId.is_valid(assignment.get("course_id", "")):
+                continue
+            course = await db.education_courses.find_one({"_id": ObjectId(assignment["course_id"])})
+            if course:
+                rows.append(_course_public(course, assignment))
+        return rows
+    query = {} if actor.role == "admin" else {"author_id": str(actor.id)}
+    return [_course_public(row) async for row in db.education_courses.find(query)]
+
+
+async def assign_course(db, actor, course_id, patient_id):
+    await _patient_for(db, actor, patient_id)
+    if not ObjectId.is_valid(course_id):
+        raise HTTPException(422, detail={"code": "INVALID_COURSE"})
+    course = await db.education_courses.find_one({"_id": ObjectId(course_id)})
+    if not course:
+        raise HTTPException(404, detail={"code": "COURSE_NOT_FOUND"})
+    existing = await db.education_course_assignments.find_one(
+        {"course_id": course_id, "patient_id": str(patient_id)})
+    if existing:
+        return {"id": str(existing["_id"]), "status": _course_public(course, existing)["status"]}
+    document = {"_id": ObjectId(), "course_id": course_id, "patient_id": str(patient_id),
+                "assigned_by": str(actor.id), "completed_lessons": [], "feedback": "", "created_at": _now()}
+    await db.education_course_assignments.insert_one(document)
+    return {"id": str(document["_id"]), "status": "assigned"}
+
+
+async def complete_course_lesson(db, actor, assignment_id, lesson_id):
+    if actor.role != "patient":
+        raise HTTPException(403, detail={"code": "PATIENT_PROGRESS_ONLY"})
+    if not ObjectId.is_valid(assignment_id):
+        raise HTTPException(422, detail={"code": "INVALID_ASSIGNMENT_ID"})
+    assignment = await db.education_course_assignments.find_one(
+        {"_id": ObjectId(assignment_id), "patient_id": str(actor.id)})
+    if not assignment or not ObjectId.is_valid(assignment.get("course_id", "")):
+        raise HTTPException(404, detail={"code": "ASSIGNMENT_NOT_FOUND"})
+    course = await db.education_courses.find_one({"_id": ObjectId(assignment["course_id"])})
+    if not course or lesson_id not in {lesson["id"] for lesson in course.get("lessons") or []}:
+        raise HTTPException(404, detail={"code": "LESSON_NOT_FOUND"})
+    completed = list(assignment.get("completed_lessons") or [])
+    if lesson_id not in completed:
+        completed.append(lesson_id)
+        assignment["completed_lessons"] = completed
+        await db.education_course_assignments.update_one(
+            {"_id": assignment["_id"]}, {"$set": {"completed_lessons": completed}})
+    return _course_public(course, assignment)
+
+
+async def course_media_content(db, actor, media_id):
+    if not ObjectId.is_valid(media_id):
+        raise HTTPException(404, detail={"code": "MEDIA_NOT_FOUND"})
+    media = await db.education_media.find_one({"_id": ObjectId(media_id)})
+    if not media or not ObjectId.is_valid(media.get("course_id", "")):
+        raise HTTPException(404, detail={"code": "MEDIA_NOT_FOUND"})
+    course = await db.education_courses.find_one({"_id": ObjectId(media["course_id"])})
+    if not course:
+        raise HTTPException(404, detail={"code": "MEDIA_NOT_FOUND"})
+    if actor.role == "admin" or course.get("author_id") == str(actor.id):
+        return media
+    if actor.role == "patient":
+        assignment = await db.education_course_assignments.find_one(
+            {"course_id": media["course_id"], "patient_id": str(actor.id)})
+        if assignment:
+            return media
+        raise HTTPException(404, detail={"code": "MEDIA_NOT_FOUND"})
+    async for assignment in db.education_course_assignments.find({"course_id": media["course_id"]}):
+        try:
+            await _patient_for(db, actor, assignment["patient_id"])
+        except HTTPException:
+            continue
+        return media
+    raise HTTPException(404, detail={"code": "MEDIA_NOT_FOUND"})
 
 
 def _store_file(kind, content_type, content, allowed, limit):

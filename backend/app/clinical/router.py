@@ -16,6 +16,25 @@ class MaterialRequest(BaseModel):
     body: str
 
 
+class LessonRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: str = Field(min_length=1, max_length=120)
+    body: str = Field(default="", max_length=8000)
+
+
+class CourseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: str = Field(min_length=1, max_length=120)
+    summary: str = Field(default="", max_length=500)
+    lessons: list[LessonRequest] = Field(min_length=1, max_length=12)
+
+
+class CourseAssignmentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    course_id: str = Field(min_length=24, max_length=24)
+    patient_id: str = Field(min_length=1, max_length=32)
+
+
 class AssignmentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     material_id: str = Field(min_length=24, max_length=24)
@@ -171,7 +190,8 @@ async def patient_portrait(patient_id: str, response: Response, actor=Depends(ge
 async def education(response: Response, patient_id: str | None = None, actor=Depends(get_current_active_user),
                     db=Depends(get_database)):
     _file(response)
-    return {"materials": await workspace.list_materials(db, actor, patient_id)}
+    return {"materials": await workspace.list_materials(db, actor, patient_id),
+            "courses": await workspace.list_courses(db, actor, patient_id)}
 
 
 @router.post("/education", status_code=201)
@@ -193,6 +213,43 @@ async def read_assignment(assignment_id: str, payload: FeedbackRequest, response
                           actor=Depends(get_current_active_user), db=Depends(get_database)):
     _file(response)
     return await workspace.acknowledge_material(db, actor, assignment_id, payload.feedback)
+
+
+@router.post("/education/courses", status_code=201)
+async def create_course(payload: CourseRequest, response: Response, actor=Depends(get_current_active_user),
+                        db=Depends(get_database)):
+    _file(response)
+    return await workspace.create_course(db, actor, payload.title, payload.summary,
+                                         [lesson.model_dump() for lesson in payload.lessons])
+
+
+@router.post("/education/courses/{course_id}/lessons/{lesson_id}/media", status_code=201)
+async def upload_course_media(course_id: str, lesson_id: str, response: Response, file: UploadFile = File(...),
+                              actor=Depends(get_current_active_user), db=Depends(get_database)):
+    _file(response)
+    return await workspace.add_course_media(db, actor, course_id, lesson_id, filename=file.filename or "",
+                                            content_type=file.content_type or "", content=await file.read())
+
+
+@router.post("/education/courses/assignments", status_code=201)
+async def create_course_assignment(payload: CourseAssignmentRequest, response: Response,
+                                   actor=Depends(get_current_active_user), db=Depends(get_database)):
+    _file(response)
+    return await workspace.assign_course(db, actor, payload.course_id, payload.patient_id)
+
+
+@router.post("/education/courses/assignments/{assignment_id}/lessons/{lesson_id}/complete")
+async def complete_course_lesson(assignment_id: str, lesson_id: str, response: Response,
+                                 actor=Depends(get_current_active_user), db=Depends(get_database)):
+    _file(response)
+    return await workspace.complete_course_lesson(db, actor, assignment_id, lesson_id)
+
+
+@router.get("/education/media/{media_id}")
+async def download_course_media(media_id: str, actor=Depends(get_current_active_user), db=Depends(get_database)):
+    row = await workspace.course_media_content(db, actor, media_id)
+    return BinaryResponse(row["content"], media_type=row["content_type"],
+                          headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @router.post("/education/assignments/{assignment_id}/guidance")

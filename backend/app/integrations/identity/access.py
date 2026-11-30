@@ -41,6 +41,7 @@ def mini_bearer_route(method, path):
     """Permit only the mobile workflows; each endpoint still enforces object access."""
     if method == "GET" and path in {
             "/api/users/me", "/api/doctors/patients", "/api/health-managers/patients",
+            "/api/admin/patients", "/api/auth/access-applications",
             "/api/devices/", "/api/patients/dashboard-data", "/api/patients/health-metrics",
             "/api/patients/todo-items", "/api/patients/todo-center", "/api/patients/daily-records",
             "/api/health-records/patient-context", "/api/health-records",
@@ -54,6 +55,9 @@ def mini_bearer_route(method, path):
         return True
     if method == "GET" and re.fullmatch(
             r"/api/(?:doctors|health-managers)/health-records/[A-Za-z0-9_-]{1,128}", path):
+        return True
+    if method == "POST" and re.fullmatch(
+            r"/api/auth/access-applications/[0-9a-fA-F]{24}/decision", path):
         return True
     if method == "GET" and re.fullmatch(
             r"/api/rehabilitation/publications/my-plans/[0-9a-fA-F]{24}", path):
@@ -123,7 +127,7 @@ def mini_bearer_route(method, path):
     if method == "POST" and path == "/api/devices/bind":
         return True
     return method == "POST" and bool(re.fullmatch(
-        r"/api/devices/[0-9a-fA-F]{24}/veepoo/readings", path))
+        r"/api/devices/[0-9a-fA-F]{24}/veepoo/(?:readings|ecg|history)", path))
 
 
 class IdentityCsrfMiddleware(BaseHTTPMiddleware):

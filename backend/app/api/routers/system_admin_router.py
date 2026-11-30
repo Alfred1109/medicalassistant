@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, Response, status, Query
 from typing import List, Optional
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.schemas.user import (
@@ -16,6 +16,7 @@ from app.directory.records import (
 )
 from bson import ObjectId
 import logging
+import re
 from datetime import datetime
 
 logger = logging.getLogger(__name__)
@@ -96,7 +97,9 @@ async def create_doctor(
         )
 
 
-async def _list_patients_page_unambiguous(db: AsyncIOMotorDatabase, skip: int, limit: int) -> list:
+async def _list_patients_page_unambiguous(
+    db: AsyncIOMotorDatabase, skip: int, limit: int, query: Optional[dict] = None
+) -> list:
     """管理端患者列表页读取：按页取 role=patient 文档后做标识歧义防护。
 
     管理端列表为全量患者（非归属范围），LegacyPatientRepository 无对应
@@ -104,26 +107,56 @@ async def _list_patients_page_unambiguous(db: AsyncIOMotorDatabase, skip: int, l
     同 identity key 多文档分组，歧义时上抛 LegacyPatientIdentityError
     （PATIENT_IDENTITY_AMBIGUOUS/503），不静默择一。
     """
-    docs = await db.users.find({"role": "patient"}).skip(skip).limit(limit).to_list(length=limit)
+    docs = await db.users.find(query or {"role": "patient"}).sort("_id", 1).skip(skip).limit(limit).to_list(length=limit)
     groups = await load_identity_groups(db, [doc["_id"] for doc in docs])
     if any(len(entries) > 1 for entries in groups.values()):
         raise LegacyPatientIdentityError()
     return docs
 
 
+async def _patient_search_filter(db: AsyncIOMotorDatabase, keyword: Optional[str]) -> dict:
+    """构造与患者管理页可见字段一致的账号搜索条件。"""
+    query: dict = {"role": "patient"}
+    keyword = (keyword or "").strip()
+    if not keyword:
+        return query
+
+    pattern = re.escape(keyword)
+    doctors = await db.users.find({
+        "role": "doctor", "name": {"$regex": pattern, "$options": "i"}
+    }, {"_id": 1}).to_list(length=None)
+    practitioner_ids = [value for doc in doctors for value in (doc["_id"], str(doc["_id"]))]
+    matches = [
+        {"name": {"$regex": pattern, "$options": "i"}},
+        {"medical_info.diagnosis": {"$regex": pattern, "$options": "i"}},
+        {"$expr": {"$regexMatch": {
+            "input": {"$toString": "$_id"}, "regex": pattern, "options": "i"
+        }}},
+    ]
+    if practitioner_ids:
+        matches.append({"practitioners": {"$in": practitioner_ids}})
+    query["$or"] = matches
+    return query
+
+
 # 患者管理
 @router.get("/patients", response_model=List[dict])
 async def get_patients(
+    response: Response,
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
+    q: Optional[str] = Query(None, max_length=100),
     current_user: UserResponse = Depends(get_current_user),
     db: AsyncIOMotorDatabase = Depends(get_database)
 ):
-    """获取患者列表（真实数据，来自 users 集合 role=patient；关键词搜索由前端客户端过滤）"""
+    """获取患者账号列表；保留数组响应，通过响应头提供当前筛选条件下的总数。"""
     await _require_admin(current_user)
 
     try:
-        docs = await _list_patients_page_unambiguous(db, skip, limit)
+        patient_filter = await _patient_search_filter(db, q)
+        docs = await _list_patients_page_unambiguous(db, skip, limit, patient_filter)
+        total = await db.users.count_documents(patient_filter)
+        response.headers["X-Total-Count"] = str(total)
     except AppBaseException:
         # 患者标识歧义（LegacyPatientIdentityError/503）保留全局处理器语义，不降级为 500
         raise
