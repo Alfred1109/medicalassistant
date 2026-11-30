@@ -1,0 +1,76 @@
+<view class="page">
+  <view class="header">
+    <view><view class="title">管理员工作台</view><view class="muted">患者、设备接入和问卷任务</view></view>
+    <button class="small secondary" bindtap="refreshCurrentView" loading="{{patientLoading || applicationLoading}}">刷新</button>
+  </view>
+
+  <view wx:if="{{error}}" class="notice error">{{error}}</view>
+
+  <block wx:if="{{view === 'overview'}}">
+    <view class="card"><view class="section-title">患者业务</view>
+      <button class="primary" data-view="patients" bindtap="onViewChange">查找患者与设备采集</button>
+      <view class="muted">搜索已登记患者，选择对象后进入 F300 连接和采集。</view>
+    </view>
+    <view class="card"><view class="section-title">账号接入</view>
+      <button class="secondary" data-view="applications" bindtap="onViewChange">查看待处理接入申请</button>
+      <view class="muted">审批通过需填写已核实的本地账号 ID 和核验依据。</view>
+    </view>
+    <view class="card"><view class="section-title">问卷任务</view>
+      <button class="secondary" bindtap="openQuestionnaires">管理问卷填报</button>
+      <view class="muted">进入与医护共用的完整填报任务流程。</view>
+    </view>
+  </block>
+
+  <block wx:if="{{view !== 'overview'}}">
+    <view class="toolbar"><button class="small secondary" bindtap="onViewChange" data-view="overview">‹ 管理工作台</button>
+      <view wx:if="{{view === 'patients'}}" class="section-title">患者与设备</view>
+      <view wx:elif="{{view === 'applications'}}" class="section-title">待处理接入申请</view>
+    </view>
+    <view class="tabs">
+      <button class="{{view === 'patients' ? 'active' : ''}}" data-view="patients" bindtap="onViewChange">患者</button>
+      <button class="{{view === 'applications' ? 'active' : ''}}" data-view="applications" bindtap="onViewChange">接入申请</button>
+      <button class="secondary" bindtap="openQuestionnaires">问卷填报任务</button>
+    </view>
+  </block>
+
+  <block wx:if="{{view === 'patients'}}">
+    <view class="search-row"><input class="search" value="{{patientQuery}}" placeholder="姓名、患者编号、诊断或医生" maxlength="100" confirm-type="search" bindinput="onPatientQuery" bindconfirm="searchPatients" /><button class="primary small" bindtap="searchPatients">搜索</button></view>
+    <view class="muted count">已显示 {{patientTotal}} 位患者</view>
+    <view wx:if="{{patientLoading && !patients.length}}" class="empty">正在加载患者…</view>
+    <view wx:elif="{{error && !patients.length}}" class="notice error">{{error}}</view>
+    <view wx:elif="{{!patients.length && !patientLoading}}" class="empty">{{patientQuery ? '没有匹配患者' : '暂无患者'}}</view>
+    <view wx:for="{{patients}}" wx:key="id" class="card patient-card">
+      <view class="patient-head"><view class="patient-name">{{item.displayName}}</view><view class="role-tag">{{item.status || '患者'}}</view></view>
+      <view class="muted" wx:if="{{item.email}}">{{item.email}}</view>
+      <view class="muted" wx:if="{{item.doctor_assigned}}">负责医生：{{item.doctor_assigned}}</view>
+      <view class="muted" wx:if="{{item.diagnosis}}">诊断：{{item.diagnosis}}</view>
+      <button wx:if="{{item.status !== '停用'}}" class="primary" data-patient-id="{{item.id}}" bindtap="startCapture">为此患者连接 F300</button>
+      <view wx:else class="muted">账号已停用，当前不能发起设备采集。</view>
+    </view>
+    <button wx:if="{{patientHasMore}}" class="secondary more" loading="{{patientLoading}}" bindtap="loadMorePatients">加载更多患者</button>
+  </block>
+
+  <block wx:if="{{view === 'applications'}}">
+    <view wx:if="{{applicationError}}" class="notice error">{{applicationError}}<button class="secondary small" bindtap="loadApplications">重试</button></view>
+    <view wx:if="{{applicationLoading && !applications.length}}" class="empty">正在加载接入申请…</view>
+    <view wx:elif="{{!applications.length && !applicationLoading && !applicationError}}" class="empty">当前没有待处理申请。</view>
+    <view wx:for="{{applications}}" wx:key="id" class="card">
+      <view class="patient-head"><view class="patient-name">{{item.requested_role === 'patient' ? '患者' : (item.requested_role === 'doctor' ? '医生' : '健康管理师')}}账号申请</view><view class="role-tag">待审核</view></view>
+      <view class="muted">{{item.note || '申请人未填写说明'}}</view>
+      <view class="muted">申请编号：{{item.id}}</view>
+      <view class="muted">提交时间：{{item.created_at}}</view>
+      <button class="primary" data-id="{{item.id}}" bindtap="openReview">核验并处理</button>
+    </view>
+    <view wx:if="{{reviewApplication}}" class="modal-mask"><view class="modal">
+      <view class="patient-name">处理接入申请</view>
+      <view class="notice">请先独立核对申请人身份。通过审批会绑定所填本地账号并授予申请角色。</view>
+      <input class="field" placeholder="已核对的本地账号 ID" value="{{reviewUserId}}" data-field="reviewUserId" bindinput="onReviewInput" maxlength="240" />
+      <input class="field" placeholder="身份核验依据（通过时必填）" value="{{evidenceReference}}" data-field="evidenceReference" bindinput="onReviewInput" maxlength="240" />
+      <input class="field" placeholder="拒绝原因（拒绝时必填）" value="{{rejectionReason}}" data-field="rejectionReason" bindinput="onReviewInput" maxlength="500" />
+      <view wx:if="{{applicationError}}" class="notice error">{{applicationError}}</view>
+      <view class="actions"><button class="secondary" disabled="{{decisionLoading}}" bindtap="closeReview">取消</button><button class="danger" loading="{{decisionLoading}}" disabled="{{decisionLoading}}" bindtap="rejectApplication">拒绝</button><button class="primary" loading="{{decisionLoading}}" disabled="{{decisionLoading}}" bindtap="approveApplication">核验通过</button></view>
+    </view></view>
+  </block>
+
+</view>
+<role-nav current="admin" />

@@ -38,6 +38,7 @@ Page({
     contactsLoading: false,
     contactsError: '',
     activeId: '',
+    mobileListCollapsed: false,
     activeConversation: null,
     sendAllowed: false,
     messages: [],
@@ -100,7 +101,7 @@ Page({
       this._pendingMessage = null;
       this.setData({ session: null, roleLabel: '', conversations: [], conversationSkip: 0,
         hasMoreConversations: false, messages: [], activeId: '',
-        activeConversation: null, sendAllowed: false, contacts: [], contactPickerOpen: false,
+        mobileListCollapsed: false, activeConversation: null, sendAllowed: false, contacts: [], contactPickerOpen: false,
         error: '请使用已确认身份的患者、医生或健康管理师账号登录。' });
       this.stopRefresh();
       return;
@@ -113,7 +114,7 @@ Page({
       this._requestVersion += 1;
       this._pendingMessage = null;
       this.setData({ conversations: [], conversationSkip: 0, hasMoreConversations: false,
-        messages: [], activeId: '', activeConversation: null, sendAllowed: false,
+        messages: [], activeId: '', mobileListCollapsed: false, activeConversation: null, sendAllowed: false,
         contacts: [], contactPickerOpen: false, draft: '', canSend: false, messagesError: '' });
     }
     this._sessionStamp = nextStamp;
@@ -140,7 +141,7 @@ Page({
     this._requestVersion += 1;
     this.setData({ session: null, conversations: [], conversationSkip: 0,
       hasMoreConversations: false, messages: [], activeId: '',
-      activeConversation: null, sendAllowed: false, draft: '', canSend: false, error: '登录已过期，请重新登录。',
+      mobileListCollapsed: false, activeConversation: null, sendAllowed: false, draft: '', canSend: false, error: '登录已过期，请重新登录。',
       contacts: [], contactPickerOpen: false, messagesError: '' });
   },
 
@@ -171,7 +172,7 @@ Page({
         const activeConversation = rows.find(item => item.id === this.data.activeId) || null;
         if (!activeConversation) {
           this._requestVersion += 1;
-          this.setData({ activeId: '', activeConversation: null, messages: [] });
+          this.setData({ activeId: '', mobileListCollapsed: false, activeConversation: null, messages: [] });
         }
         this.setActiveConversation(activeConversation);
         if (activeConversation) await this.loadMessages(this.data.activeId, true);
@@ -241,7 +242,7 @@ Page({
     const id = event.currentTarget.dataset.id;
     const conversation = this.data.conversations.find(item => item.id === id);
     if (!id || !conversation) return;
-    this.setData({ activeId: id, messages: [], messagesError: '',
+    this.setData({ activeId: id, mobileListCollapsed: true, messages: [], messagesError: '',
       notice: '', canLoadEarlier: false });
     this.setActiveConversation({ ...conversation, other_user: conversation.other_user || {} });
     await this.loadMessages(id);
@@ -265,6 +266,10 @@ Page({
       return;
     }
     this.setData({ activeConversation, sendAllowed });
+  },
+
+  toggleConversationList() {
+    this.setData({ mobileListCollapsed: !this.data.mobileListCollapsed });
   },
 
   async refreshActiveConversationStatus(conversationId, sessionStamp) {

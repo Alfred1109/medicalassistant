@@ -1,4 +1,31 @@
-.role-nav-spacer { height: calc(110rpx + env(safe-area-inset-bottom)); }
-.role-nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: #fff; border-top: 1rpx solid #e4eaf0; padding: 12rpx 4rpx calc(12rpx + env(safe-area-inset-bottom)); z-index: 10; }
-.role-nav-item { flex: 1; text-align: center; color: #6c7a89; font-size: 24rpx; padding: 14rpx 0; }
-.role-nav-item.active { color: #1264d8; font-weight: 700; }
+.role-nav-spacer { height: calc(108rpx + env(safe-area-inset-bottom)); }
+.role-nav {
+  background: #fff;
+  border-top: 1rpx solid #dbe5ef;
+  bottom: 0;
+  box-sizing: border-box;
+  display: flex;
+  gap: 4rpx;
+  left: 0;
+  padding: 8rpx 14rpx calc(8rpx + env(safe-area-inset-bottom));
+  position: fixed;
+  right: 0;
+  z-index: 10;
+}
+button.role-nav-item {
+  align-items: center;
+  background: transparent;
+  border-radius: 14rpx;
+  color: #475d73;
+  display: flex;
+  flex: 1 1 0;
+  font-size: 24rpx;
+  justify-content: center;
+  line-height: 1.25;
+  margin: 0;
+  min-height: 88rpx;
+  min-width: 0;
+  padding: 8rpx 0;
+}
+button.role-nav-item::after { border: 0; }
+button.role-nav-item.active { background: #eaf1fc; color: #174b93; font-weight: 700; }

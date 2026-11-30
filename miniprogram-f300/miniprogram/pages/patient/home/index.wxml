@@ -1,61 +1,73 @@
 <view class="page">
   <view class="hero">
-    <view class="eyebrow">REHABMAN · 患者服务</view>
-    <view class="title">你好，{{userName}}</view>
-    <view class="subtitle">查看康复安排、记录身体变化，并与医护保持同步。</view>
+    <view class="title">{{taskView ? '我的待办' : (userName ? '你好，' + userName : '康复首页')}}</view>
   </view>
   <view wx:if="{{error}}" class="state error">{{error}}</view>
   <view wx:else class="sections">
-    <view class="data-section tasks-section">
-      <view class="section-heading-row"><view class="section-heading">待处理事项</view><view class="count-badge" wx:if="{{todoLoaded && todos.length}}">{{todos.length}} 项</view></view>
-      <view wx:if="{{todoLoading && !todoLoaded}}" class="mini-state">正在读取分配给你的事项…</view>
-      <view wx:elif="{{todoError}}" class="mini-state error">{{todoError}}<button class="retry" data-block="todos" bindtap="retryBlock">重试</button></view>
-      <view wx:else>
-        <view wx:if="{{todoWarning}}" class="source-warning">{{todoWarning}}</view>
-        <view wx:if="{{todoLoaded && !todos.length && !todoWarning}}" class="empty-state">
-          <view class="empty-title">暂时没有待处理事项</view>
-          <view class="data-meta">新分配的问卷和知情同意文件会显示在这里。</view>
-          <view class="quick-links"><view class="quick-link" data-key="questionnaires" bindtap="openSection">查看问卷　›</view><view class="quick-link" data-key="consents" bindtap="openSection">查看知情同意　›</view></view>
-        </view>
-        <view wx:for="{{todos}}" wx:key="id" class="todo-row" data-id="{{item.id}}" bindtap="openTodo">
-          <view class="todo-row-heading"><view class="todo-title">{{item.title || '待处理事项'}}</view><view class="todo-status">去处理　›</view></view>
-          <view wx:if="{{item.description}}" class="data-meta">{{item.description}}</view>
-        </view>
-      </view>
-    </view>
-    <view class="data-section plans-section">
-      <view class="section-heading-row"><view class="section-heading">我的康复方案</view><view class="count-badge" wx:if="{{plansLoaded && plansTotal > 0}}">{{plansTotal}} 个</view></view>
-      <view wx:if="{{plansLoading && !plansLoaded}}" class="mini-state">正在读取医护为你发布的方案…</view>
-      <view wx:elif="{{plansError}}" class="mini-state error">{{plansError}}<button class="retry" data-block="plans" bindtap="retryBlock">重试</button></view>
-      <view wx:elif="{{plansLoaded && !plans.length}}" class="empty-state">
-        <view class="empty-title">目前没有已发布方案</view>
-        <view class="data-meta">医护发布方案后会显示训练内容和目标。</view>
-        <view class="quick-link" data-key="plans" bindtap="openSection">打开方案列表　›</view>
-      </view>
-      <view wx:for="{{plans}}" wx:key="id" class="plan-row" data-id="{{item.id}}" bindtap="openPlan">
-        <view class="plan-row-heading"><view class="todo-title">{{item.content.name || '康复方案'}}</view><view class="todo-status">查看方案　›</view></view>
-        <view wx:if="{{item.content.goal}}" class="data-meta">目标：{{item.content.goal}}</view>
-        <view class="data-meta">处方项目 {{item.items.length}} 项</view>
-      </view>
-      <view wx:if="{{plansLoaded && plans.length}}" class="more" bindtap="openSection" data-key="plans">查看全部方案　›</view>
-    </view>
-    <view class="capture-card" bindtap="openCapture"><view class="capture-title">F300 设备采集</view><view class="capture-description">打开采集，查看设备连接情况并采集心率</view><view class="capture-arrow">打开采集　›</view></view>
     <view class="data-section">
-      <view class="section-heading-row"><view class="section-heading">最近记录的健康指标</view><view class="quick-link compact" data-key="records" bindtap="openSection">全部记录　›</view></view>
-      <view wx:if="{{metricsLoading && !metricsLoaded}}" class="mini-state">正在读取健康指标…</view>
-      <view wx:elif="{{metricsError}}" class="mini-state error">{{metricsError}}<button class="retry" data-block="metrics" bindtap="retryBlock">重试</button></view>
-      <view wx:elif="{{metricsLoaded && !metrics.length}}" class="empty-state"><view class="empty-title">暂无健康指标记录</view><view class="data-meta">这里展示已记录的数据，不代表实时监测结果。</view><view class="quick-link" data-key="records" bindtap="openSection">查看健康档案　›</view></view>
-      <view wx:for="{{metrics}}" wx:key="id" class="data-row">
-        <view class="data-row-top"><view class="data-name">{{item.name || item.type || '未命名指标'}}</view><view class="data-value">{{item.value === null || item.value === undefined ? '—' : item.value}} {{item.unit}}</view></view>
-        <view class="data-meta">记录时间：{{item.timestamp || '未提供'}}</view>
-        <view wx:if="{{item.quality_flags && item.quality_flags.length}}" class="quality">数据质量标记：{{item.quality_flags}}</view>
+      <view class="section-heading-row">
+        <view class="section-heading">待处理事项</view>
+        <view wx:if="{{todoLoaded && todos.length}}" class="count-badge">{{todos.length}} 项</view>
       </view>
+      <view wx:if="{{todoLoading && !todoLoaded}}" class="mini-state">正在读取待办…</view>
+      <view wx:elif="{{todoError}}" class="mini-state error">{{todoError}}<button class="retry" data-block="todos" bindtap="retryBlock">重试</button></view>
+      <block wx:else>
+        <view wx:if="{{todoWarning}}" class="source-warning">{{todoWarning}}</view>
+        <view wx:if="{{todoLoaded && !todos.length && !todoWarning}}" class="empty-state">暂时没有待处理事项</view>
+        <block wx:for="{{todos}}" wx:key="id">
+          <view wx:if="{{taskView || index < 3}}" class="todo-row" hover-class="tap-active" data-id="{{item.id}}" bindtap="openTodo">
+            <view class="section-heading-row"><view class="row-title">{{item.title || '待处理事项'}}</view><view class="row-action">去处理 ›</view></view>
+            <view wx:if="{{item.description}}" class="data-meta">{{item.description}}</view>
+          </view>
+        </block>
+      </block>
+      <view wx:if="{{taskView}}" class="quick-links">
+        <button class="link-action" data-key="questionnaires" bindtap="openSection">我的问卷</button>
+        <button class="link-action" data-key="followups" bindtap="openSection">随访安排</button>
+        <button class="link-action" data-key="consents" bindtap="openSection">知情同意</button>
+      </view>
+      <button wx:else class="link-action" data-key="tasks" bindtap="openSection">全部待办与随访 ›</button>
     </view>
-    <view wx:for="{{sections}}" wx:key="key" class="section-card" data-key="{{item.key}}" bindtap="openSection">
-      <view class="section-copy"><view class="section-title">{{item.title}}</view><view class="section-description">{{item.description}}</view></view>
-      <view class="arrow">›</view>
-    </view>
+
+    <block wx:if="{{!taskView}}">
+      <view class="data-section">
+        <view class="section-heading">我的康复方案</view>
+        <view wx:if="{{plansLoading && !plansLoaded}}" class="mini-state">正在读取康复方案…</view>
+        <view wx:elif="{{plansError}}" class="mini-state error">{{plansError}}<button class="retry" data-block="plans" bindtap="retryBlock">重试</button></view>
+        <view wx:elif="{{plansLoaded && !plans.length}}" class="empty-state">目前没有已发布方案</view>
+        <view wx:elif="{{plans.length}}" class="todo-row" hover-class="tap-active" data-id="{{plans[0].id}}" bindtap="openPlan">
+          <view class="section-heading-row"><view class="row-title">{{plans[0].content.name || '康复方案'}}</view><view class="row-action">查看方案 ›</view></view>
+          <view wx:if="{{plans[0].content.goal}}" class="data-meta">目标：{{plans[0].content.goal}}</view>
+          <view class="data-meta">处方项目 {{plans[0].items.length}} 项</view>
+        </view>
+        <button class="link-action" data-key="plans" bindtap="openSection">全部方案{{plansTotal ? '（' + plansTotal + '）' : ''}} ›</button>
+      </view>
+
+      <view class="quick-links recording-actions">
+        <button class="capture-action" bindtap="openCapture">F300 采集</button>
+        <button class="link-action" data-key="daily-records" bindtap="openSection">记日常</button>
+      </view>
+
+      <view class="data-section">
+        <view class="section-heading-row">
+          <view class="section-heading">最近健康指标</view>
+          <button class="text-action" data-key="records" bindtap="openSection">健康记录 ›</button>
+        </view>
+        <view wx:if="{{metricsLoading && !metricsLoaded}}" class="mini-state">正在读取健康指标…</view>
+        <view wx:elif="{{metricsError}}" class="mini-state error">{{metricsError}}<button class="retry" data-block="metrics" bindtap="retryBlock">重试</button></view>
+        <view wx:elif="{{metricsLoaded && !metrics.length}}" class="empty-state">暂无健康指标记录</view>
+        <block wx:for="{{metrics}}" wx:key="id">
+          <view wx:if="{{index < 3}}" class="todo-row">
+            <view class="section-heading-row">
+              <view class="row-title">{{item.name || item.type || '未命名指标'}}</view>
+              <view class="data-value">{{item.value === null || item.value === undefined ? '—' : item.value}} {{item.unit}}</view>
+            </view>
+            <view class="data-meta">记录时间：{{item.timestamp || '未提供'}}</view>
+            <view wx:if="{{item.quality_flags && item.quality_flags.length}}" class="quality">数据质量标记：{{item.quality_flags}}</view>
+          </view>
+        </block>
+      </view>
+    </block>
   </view>
-  <view class="footnote">康复指导和健康信息用于日常管理，请按医护人员为你确认的方案执行。</view>
 </view>
 <role-nav current="home" />

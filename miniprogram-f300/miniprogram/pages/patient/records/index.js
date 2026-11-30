@@ -1,4 +1,5 @@
 const { request, getSession } = require('../../../services/api');
+const { openCapture } = require('../../../services/navigation');
 const PAGE_SIZE = 100;
 const sessionKey = (session) => `${String(session && session.user && (session.user.id || session.user.actor_id) || '')}|${String(session && session.sessionId || '')}`;
 const sameSession = (expected) => {
@@ -16,6 +17,16 @@ Page({
     this.loadRecords(true);
   },
   async onPullDownRefresh() { try { await this.loadRecords(true); } finally { wx.stopPullDownRefresh(); } },
+  openDailyRecords() {
+    const session = getSession();
+    if (session?.identityConfirmed && session.role === 'patient' && this._sessionKey === sessionKey(session)) {
+      wx.navigateTo({ url: '/pages/patient/daily-records/index' });
+    }
+  },
+  openDeviceHistory() {
+    const session = getSession();
+    if (session?.identityConfirmed && session.role === 'patient' && this._sessionKey === sessionKey(session)) openCapture(undefined, 'saved');
+  },
   async loadRecords(reset = true) {
     const session = getSession() || {};
     if (!session.identityConfirmed || session.role !== 'patient') {

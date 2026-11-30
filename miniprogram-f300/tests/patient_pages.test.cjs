@@ -374,10 +374,8 @@ test('consent list resolves patient context and confirmation gates signature bef
 
 test('patient home prioritizes real todo, published plans, and recorded metrics while retaining partial todo results', async () => {
   const navigation = [];
-  const root = { openCapture() { this.captureOpened = true; } };
   const { page, calls } = loadPage('pages/patient/home/index.js', {
     session: patientSession(),
-    pages: [root],
     wxStub: { navigateTo: ({ url }) => navigation.push(url) },
     respond: async (url) => {
       if (url === '/patients/todo-center') return {
@@ -392,7 +390,7 @@ test('patient home prioritizes real todo, published plans, and recorded metrics 
   page.onShow();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(calls.map(call => call.url), [
-    '/patients/todo-center', '/patients/health-metrics', '/rehabilitation/publications/my-plans?skip=0&limit=5',
+    '/patients/todo-center', '/patients/health-metrics', '/rehabilitation/publications/my-plans?skip=0&limit=1',
   ]);
   assert.equal(page.data.todos[0].title, '出院随访问卷');
   assert.match(page.data.todoWarning, /以下为目前已加载的事项/);
@@ -401,17 +399,26 @@ test('patient home prioritizes real todo, published plans, and recorded metrics 
   assert.equal(page.data.metrics[0].timestamp, '2026-11-20T09:00:00Z');
 
   const previousWx = global.wx;
-  const previousGetPages = global.getCurrentPages;
   global.wx = { navigateTo: ({ url }) => navigation.push(url), showToast() {} };
-  global.getCurrentPages = () => [root];
   try {
     page.openTodo({ currentTarget: { dataset: { id: page.data.todos[0].id } } });
     page.openPlan({ currentTarget: { dataset: { id: 'plan-1' } } });
     page.openCapture();
-  } finally { global.wx = previousWx; global.getCurrentPages = previousGetPages; }
+  } finally { global.wx = previousWx; }
   assert.equal(navigation[0], '/pages/patient/questionnaires/index?task_id=0123456789abcdef01234567');
   assert.equal(navigation[1], '/pages/patient/plan-detail/index?plan_id=plan-1');
-  assert.equal(root.captureOpened, true, 'device shortcut continues to invoke the root capture panel');
+  assert.equal(navigation[2], '/pages/capture/index/index');
+});
+
+test('full task view requests only the canonical to-do feed', async () => {
+  const { page, calls } = loadPage('pages/patient/home/index.js', {
+    session: patientSession(), respond: async () => ({ items: [], source_errors: [] }),
+  });
+  page.onLoad({ view: 'tasks' });
+  page.onShow();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(page.data.todoLoaded, true);
+  assert.deepEqual(calls.map(call => call.url), ['/patients/todo-center']);
 });
 
 test('patient home surfaces todo failures for retry and leaves other sections independent', async () => {

@@ -11,7 +11,7 @@
   <view wx:if="{{notice}}" class="notice">{{notice}}</view>
 
   <view wx:if="{{session}}" class="layout">
-    <view class="list-card">
+    <view class="list-card {{mobileListCollapsed ? 'list-collapsed' : ''}}">
       <view class="list-heading"><view class="list-title"><text>会话</text><text class="count">{{conversations.length}}</text></view><button class="new-chat" bindtap="showContactDirectoryNotice">新建</button></view>
       <view wx:if="{{loading && !conversations.length}}" class="empty">正在加载会话…</view>
       <view wx:elif="{{!conversations.length}}" class="empty">
@@ -36,8 +36,13 @@
       <view wx:if="{{!activeId}}" class="empty chat-empty">选择一个会话查看消息</view>
       <block wx:else>
         <view class="chat-heading">
-          <view class="name">{{activeConversation.other_user.name || '系统用户'}}</view>
-          <view class="muted">{{activeConversation.other_user.role === 'doctor' ? '医生' : activeConversation.other_user.role === 'health_manager' ? '健康管理师' : activeConversation.other_user.role === 'patient' ? '患者' : ''}}</view>
+          <button class="mobile-back" bindtap="toggleConversationList">‹ 会话列表</button>
+          <view class="chat-person">
+            <view class="name">{{activeConversation.other_user.name || '系统用户'}}</view>
+            <view class="muted">{{activeConversation.other_user.role === 'doctor' ? '医生' : activeConversation.other_user.role === 'health_manager' ? '健康管理师' : activeConversation.other_user.role === 'patient' ? '患者' : ''}}</view>
+          </view>
+          <view wx:if="{{activeConversation.can_send === false}}" class="status-chip read-only-chip">仅查看</view>
+          <view wx:else class="status-chip available-chip">可发送</view>
         </view>
         <scroll-view class="messages" scroll-y="true" scroll-into-view="{{messages.length ? 'message-' + messages.length : ''}}">
           <button wx:if="{{canLoadEarlier}}" class="older" loading="{{loadingEarlier}}" bindtap="loadEarlier">加载更早消息</button>

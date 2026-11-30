@@ -4,15 +4,14 @@ Page({
   onShow() {
     const session = getSession();
     if (!session || !session.identityConfirmed) return this.setData({ user: null, roleLabel: '' });
-    const labels = { patient: '患者', doctor: '医生', health_manager: '健康管理师' };
-    this.setData({ user: session.user, roleLabel: labels[session.role] || session.role });
+    const labels = { patient: '患者', doctor: '医生', health_manager: '健康管理师', admin: '管理员' };
+    const role = session.role || (session.user && session.user.role);
+    this.setData({ user: session.user, roleLabel: labels[role] || role || '用户' });
   },
-  openPatientPage(event) {
+  openConsents() {
     const session = getSession();
     if (!session || !session.identityConfirmed || session.role !== 'patient') return;
-    const paths = { followups: '/pages/patient/followups/index', education: '/pages/patient/education/index', consent: '/pages/patient/consents/index', daily: '/pages/patient/daily-records/index' };
-    const url = paths[event.currentTarget.dataset.page];
-    if (url) wx.navigateTo({ url });
+    wx.navigateTo({ url: '/pages/patient/consents/index' });
   },
   logout() {
     const pages = getCurrentPages();

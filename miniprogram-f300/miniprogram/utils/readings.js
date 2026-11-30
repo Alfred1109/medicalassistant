@@ -5,13 +5,7 @@ function heartRateCallbackFailure(event) {
   return null;
 }
 
-function normalizeHeartRateCallback(event, hardwareId, receivedAt) {
-  if (!event || Number(event.type) !== 51) return null;
-  if (heartRateCallbackFailure(event)) return null;
-  const content = event.content || {};
-  const value = Number(content.heartRate);
-  if (!Number.isFinite(value) || value < 30 || value > 250) return null;
-  if (!hardwareId || typeof hardwareId !== 'string') return null;
+function callbackTimestamp(receivedAt) {
   const measuredAt = new Date(receivedAt);
   if (Number.isNaN(measuredAt.getTime())) return null;
   const offsetMinutes = -measuredAt.getTimezoneOffset();
@@ -19,6 +13,19 @@ function normalizeHeartRateCallback(event, hardwareId, receivedAt) {
   const offsetHours = String(Math.floor(Math.abs(offsetMinutes) / 60)).padStart(2, '0');
   const offsetRemainder = String(Math.abs(offsetMinutes) % 60).padStart(2, '0');
   const localTimestamp = `${measuredAt.getFullYear()}-${String(measuredAt.getMonth() + 1).padStart(2, '0')}-${String(measuredAt.getDate()).padStart(2, '0')}T${String(measuredAt.getHours()).padStart(2, '0')}:${String(measuredAt.getMinutes()).padStart(2, '0')}:${String(measuredAt.getSeconds()).padStart(2, '0')}.${String(measuredAt.getMilliseconds()).padStart(3, '0')}${sign}${offsetHours}:${offsetRemainder}`;
+  return { measuredAt, offsetMinutes, localTimestamp };
+}
+
+function normalizeHeartRateCallback(event, hardwareId, receivedAt) {
+  if (!event || Number(event.type) !== 51) return null;
+  if (heartRateCallbackFailure(event)) return null;
+  const content = event.content || {};
+  const value = Number(content.heartRate);
+  if (!Number.isFinite(value) || value < 30 || value > 250) return null;
+  if (!hardwareId || typeof hardwareId !== 'string') return null;
+  const timestamp = callbackTimestamp(receivedAt);
+  if (!timestamp) return null;
+  const { measuredAt, localTimestamp, offsetMinutes } = timestamp;
   return {
     data_type: 'heart_rate',
     value: String(value),
@@ -31,4 +38,4 @@ function normalizeHeartRateCallback(event, hardwareId, receivedAt) {
   };
 }
 
-module.exports = { heartRateCallbackFailure, normalizeHeartRateCallback };
+module.exports = { callbackTimestamp, heartRateCallbackFailure, normalizeHeartRateCallback };

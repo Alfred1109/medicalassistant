@@ -46,6 +46,8 @@ async function testMiniLoginFlow() {
     getStorageSync(key) { return storage.get(key); },
     setStorageSync(key, value) { storage.set(key, value); },
     removeStorageSync(key) { storage.delete(key); },
+    navigateTo({ url }) { navigations.push(url); },
+    reLaunch({ url }) { navigations.push(url); },
     request(options) {
       const pathName = new URL(options.url).pathname.replace('/api', '');
       calls.push({ path: pathName, method: options.method, data: options.data, header: options.header });
@@ -59,6 +61,7 @@ async function testMiniLoginFlow() {
       options.success({ statusCode: 200, data });
     },
   };
+  const navigations = [];
   global.wx = wx;
   const apiConfig = { apiBaseUrl: 'https://system.test/api' };
   const source = fs.readFileSync(path.join(__dirname, '../miniprogram/pages/index/index.js'), 'utf8');
@@ -77,8 +80,14 @@ async function testMiniLoginFlow() {
     require(request) {
       if (request === '../../config') return apiConfig;
       if (request === '../../services/api') return require('../miniprogram/services/api').createClient(apiConfig.apiBaseUrl, () => wx);
+      if (request === '../../services/captureDraft') return require('../miniprogram/services/captureDraft');
+      if (request === '../../services/navigation') return {
+        getRoleHome(role) { return role === 'patient' ? '/pages/patient/home/index' : '/pages/index/index'; },
+      };
       if (request === '../../libs/veepoo/index') return { veepooBle: {}, veepooFeature: {} };
-      if (request === '../../utils/readings') return require('../miniprogram/utils/readings');
+      if (['../../utils/readings', '../../utils/veepooMeasurements', '../../utils/veepooEcg', '../../utils/veepooHistory'].includes(request)) {
+        return require(request.replace('../../utils/', '../miniprogram/utils/'));
+      }
       if (request === '../../utils/miniAuth') return require('../miniprogram/utils/miniAuth');
       throw new Error(`unexpected module: ${request}`);
     },
@@ -94,33 +103,22 @@ async function testMiniLoginFlow() {
   assert.equal(page.data.oidcReadyUser, null, 'oidc_started remains in progress');
   await page.pollOneIdTransaction();
   assert.equal(page.data.oidcReadyUser, null, 'awaiting_confirmation remains in progress');
-  await page.pollOneIdTransaction();
   const verifier = page._oidcTransaction.verifier;
-  assert.equal(page.data.oidcReadyUser.display_name, '测试账号');
-  assert.equal(page.data.oidcReadyRoleLabel, '患者');
-  assert.equal(page.data.loggedIn, false, 'ready alone must not log the user in');
-  await page.confirmOneIdActor();
+  assert.equal(calls.some(call => call.path.endsWith('/exchange')), false, 'pending browser approval must not exchange the session');
+  await page.pollOneIdTransaction();
   assert.equal(page.data.loggedIn, true);
-  assert.equal(page.data.identityConfirmed, false, 'exchange alone must not expose patient operations');
-  assert.equal(page.data.patients.length, 0);
-  await page.confirmOneIdIdentity();
-  assert.equal(page.data.identityConfirmed, true);
-  assert.equal(page.data.patients.length, 1);
+  assert.equal(page.data.identityConfirmed, true, 'approved browser login automatically verifies the principal');
+  assert.equal(Object.hasOwn(page.data, 'patients'), false, 'auth page does not load patient records before opening the role workspace');
+  assert.equal(navigations.at(-1), '/pages/patient/home/index', 'confirmed identity opens its canonical role home');
   assert.equal(storage.has('rehab_access_token'), false, 'mini credential must not be persisted');
-  const pendingReading = { value: 88, recorded_at: '2026-11-20T10:00:00Z' };
-  page.setData({ activePanel: 'device', selectedDeviceId: 'device-1', devices: [{ id: 'device-1' }],
-    pendingReading, recentReadings: [{ value: 87 }], confirmUpload: true });
   page.expireOneIdSession();
-  assert.equal(page.data.pendingReading, null, 'expired identity hides cached patient data');
-  assert.equal(page._resumeContext.actorId, 'actor-7', 'same-account recovery context remains in memory');
+  assert.equal(page.data.identityConfirmed, false, 'expired identity returns to login');
+  assert.equal(navigations.at(-1), '/pages/index/index');
   const resumedUser = { id: 'actor-7', display_name: '测试账号', role: 'patient' };
   page._oidcTransaction = { id: 'txn_retry', verifier, readyUser: resumedUser };
   page.data.oidcReadyUser = resumedUser;
   await page.exchangeOneIdTransaction(page._oidcTransaction);
-  await page.confirmOneIdIdentity();
-  assert.equal(page.data.activePanel, 'device', 'same OneID identity resumes the prior app panel');
-  assert.deepEqual(page.data.pendingReading, pendingReading, 'same identity can continue its in-memory pending reading');
-  assert.equal(page.data.confirmUpload, true);
+  assert.equal(navigations.at(-1), '/pages/patient/home/index', 'same identity returns to its canonical workspace');
   const start = calls.find(call => call.path === '/auth/mini/transactions');
   assert.equal(start.method, 'POST');
   assert.equal(start.data.code_challenge.length, 43);
@@ -140,6 +138,14 @@ async function testMiniLoginFlow() {
   assert.equal(logout.header.Authorization, 'Bearer opaque-mini-secret-2');
   assert(calls.filter(call => call.path.startsWith('/auth/mini/transactions/')).every(call => !call.header.Authorization),
     'transaction calls must not receive the mini session bearer');
+  const beforeMismatch = calls.length;
+  routes['/users/me'] = { id: 'actor-other', name: '其他账号', role: 'patient' };
+  page._oidcTransaction = { id: 'txn_retry', verifier, readyUser: resumedUser };
+  await page.exchangeOneIdTransaction(page._oidcTransaction);
+  assert.equal(page.data.identityConfirmed, false);
+  assert.equal(Object.hasOwn(page.data, 'patients'), false);
+  assert.deepEqual(calls.slice(beforeMismatch).map(call => call.path),
+    ['/auth/mini/transactions/txn_retry/exchange', '/users/me']);
   delete global.wx;
 }
 

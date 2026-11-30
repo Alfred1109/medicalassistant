@@ -1,6 +1,8 @@
 {
   "pages": [
     "pages/index/index",
+    "pages/capture/index/index",
+    "pages/admin/index/index",
     "pages/patient/home/index",
     "pages/patient/plans/index",
     "pages/patient/plan-detail/index",
@@ -21,9 +23,9 @@
   ],
   "window": {
     "navigationBarTitleText": "智能康复助手",
-    "navigationBarBackgroundColor": "#ffffff",
+    "navigationBarBackgroundColor": "#f3f6fa",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#f4f6f8"
+    "backgroundColor": "#f3f6fa"
   },
   "style": "v2",
   "sitemapLocation": "sitemap.json",

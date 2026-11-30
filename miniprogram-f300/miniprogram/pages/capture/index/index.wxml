@@ -1,0 +1,123 @@
+<view class="page capture-page">
+  <view class="capture-header row spread">
+    <view>
+      <view class="eyebrow">F300 · {{user.role === 'patient' ? '本人采集' : '患者设备采集'}}</view>
+      <view class="title">设备采集</view>
+    </view>
+    <button class="small secondary" disabled="{{busy || measuring}}" bindtap="goBack">返回</button>
+  </view>
+  <view wx:if="{{message}}" class="capture-feedback" aria-live="polite">{{message}}</view>
+  <view wx:if="{{!identityConfirmed}}" class="card">
+    <view class="section-title">需要重新登录</view>
+    <button class="primary" bindtap="goBack">返回登录</button>
+  </view>
+  <block wx:if="{{identityConfirmed}}">
+    <view class="card">
+      <view class="section-title">采集对象</view>
+      <picker wx:if="{{patients.length}}" range="{{patients}}" range-key="name" value="{{patientIndex < 0 ? 0 : patientIndex}}" disabled="{{busy || measuring || pendingReading || pendingRaw}}" bindchange="onPatientChange">
+        <view class="picker">患者：{{selectedPatientName}}</view>
+      </picker>
+      <view wx:else class="notice">{{busy ? '正在读取患者列表…' : '本页没有可选择的患者。'}}</view>
+      <button wx:if="{{!patients.length && !busy}}" class="secondary" bindtap="refreshPatients">刷新患者列表</button>
+      <view wx:if="{{user.role === 'admin' && (adminPatientPage || adminPatientHasNext)}}" class="row spread">
+        <button class="small" data-step="-1" disabled="{{busy || measuring || pendingReading || pendingRaw || !adminPatientPage}}" bindtap="changeAdminPatientPage">上一页</button>
+        <view>第 {{adminPatientPage + 1}} 页</view>
+        <button class="small" data-step="1" disabled="{{busy || measuring || pendingReading || pendingRaw || !adminPatientHasNext}}" bindtap="changeAdminPatientPage">下一页</button>
+      </view>
+      <button wx:if="{{patients[patientIndex]}}" class="secondary" loading="{{busy}}"
+        disabled="{{busy || measuring || pendingReading || pendingRaw}}" bindtap="refreshDevices">刷新已绑定设备</button>
+      <picker wx:if="{{devices.length}}" range="{{devices}}" range-key="name" value="{{deviceIndex}}" disabled="{{busy || measuring || pendingReading || pendingRaw}}" bindchange="onDeviceChange">
+        <view class="picker">设备：{{devices[deviceIndex].name}}（{{devices[deviceIndex].model}}）</view>
+      </picker>
+      <view wx:if="{{!selectedDeviceId && patients[patientIndex]}}" class="muted">连接已验证的 F300 后，可登记并绑定给所选患者。</view>
+    </view>
+
+    <view class="card">
+      <view class="row spread section-header">
+        <view class="section-title">蓝牙连接</view>
+        <view class="status-pill {{authenticated ? 'connected' : ''}}">{{bleStatus}}</view>
+      </view>
+      <view wx:if="{{hardwareId}}" class="row spread"><view>手环 MAC</view><view class="value">{{hardwareId}}</view></view>
+      <view wx:if="{{firmware}}" class="row spread"><view>固件</view><view class="value">{{firmware}}</view></view>
+      <button wx:if="{{!connected}}" class="primary" loading="{{scanning}}"
+        disabled="{{scanning || !patients[patientIndex] || busy || measuring || bleStatus === '连接中'}}" bindtap="scan">{{scanning ? '正在扫描…' : '扫描附近设备'}}</button>
+      <view wx:for="{{!connected ? scanResults : []}}" wx:key="deviceId" class="device-row">
+        <view><view>{{item.name || item.localName || '未命名设备'}}</view><view class="muted">信号 {{item.RSSI}} dBm</view></view>
+        <button class="small primary" data-deviceid="{{item.deviceId}}" disabled="{{busy || measuring || bleStatus === '连接中'}}" bindtap="connect">连接</button>
+      </view>
+      <button wx:if="{{connected}}" class="secondary" disabled="{{measuring || busy}}" bindtap="disconnect">断开蓝牙</button>
+      <checkbox-group wx:if="{{authenticated && !selectedDeviceId}}" bindchange="onBindingConfirmChange"><label class="confirm"><checkbox value="confirmed" checked="{{confirmBinding}}" />我确认这台 F300 由上方患者本人使用</label></checkbox-group>
+      <button wx:if="{{authenticated && !selectedDeviceId}}" class="primary" loading="{{busy}}" disabled="{{!confirmBinding}}" bindtap="bindConnectedDevice">将此 F300 绑定到所选患者</button>
+    </view>
+
+    <view wx:if="{{authenticated || selectedDeviceId}}" class="capture-tabs">
+      <button class="tab {{captureTab === 'measure' ? 'active' : ''}}" data-tab="measure" disabled="{{measuring}}" bindtap="setCaptureTab">测量</button>
+      <button class="tab {{captureTab === 'history' ? 'active' : ''}}" data-tab="history" disabled="{{measuring || !authenticated}}" bindtap="setCaptureTab">手环历史</button>
+      <button class="tab {{captureTab === 'saved' ? 'active' : ''}}" data-tab="saved" disabled="{{measuring || !selectedDeviceId}}" bindtap="setCaptureTab">已保存</button>
+    </view>
+
+    <view class="card capture-result" wx:if="{{pendingReading || pendingRaw}}">
+      <view class="section-title">待上传</view>
+      <view class="muted">归属患者：{{patients[patientIndex].name}}</view>
+      <view wx:if="{{pendingReading}}" class="notice">
+        <view wx:for="{{pendingReading.readings}}" wx:key="data_type">{{item.value}} {{item.unit}}</view>
+        <view>{{pendingReading.measured_at}}</view>
+      </view>
+      <view wx:if="{{pendingRaw}}" class="notice">{{pendingRaw.label}} · {{pendingRaw.count}} 个数据包</view>
+      <block wx:if="{{pendingReading || pendingRaw}}">
+        <checkbox-group bindchange="onConfirmChange"><label class="confirm"><checkbox value="confirmed" checked="{{confirmUpload}}" />我确认本次数据属于所选患者</label></checkbox-group>
+        <button class="primary" loading="{{busy}}" disabled="{{!confirmUpload || !authenticated || !selectedDeviceId}}" bindtap="uploadReading">上传本次采集</button>
+        <button class="secondary" disabled="{{busy}}" bindtap="confirmDiscardCapture">清除待上传数据</button>
+      </block>
+    </view>
+    <view class="card" wx:if="{{authenticated && captureTab === 'measure'}}">
+      <view class="section-title">设备测量</view>
+      <picker wx:if="{{measurementOptions.length}}" range="{{measurementOptions}}" range-key="label"
+        value="{{measurementIndex}}" disabled="{{measuring || pendingReading || pendingRaw}}" bindchange="selectMeasurement">
+        <view class="picker">{{measurementOptions[measurementIndex].label}}</view>
+      </picker>
+      <view wx:if="{{captureValue}}" class="metric-value">{{captureValue}}</view>
+      <progress wx:if="{{measuring}}" percent="{{captureProgress}}" activeColor="#1756b5" show-info />
+      <view wx:if="{{waveformPacketCount}}" class="muted">已收到 {{waveformPacketCount}} 个 ECG 波形包</view>
+      <button class="primary" disabled="{{!authenticated || !measurementOptions.length || measuring || busy || pendingReading || pendingRaw}}" bindtap="startMeasurement">开始测量</button>
+      <button wx:if="{{measuring}}" class="secondary" bindtap="endMeasurement">结束采集</button>
+    </view>
+    <view class="card" wx:if="{{authenticated && captureTab === 'history'}}">
+      <view class="section-title">手环本机历史</view>
+      <progress wx:if="{{measuring}}" percent="{{captureProgress}}" activeColor="#1756b5" show-info />
+      <button wx:if="{{measuring}}" class="secondary" bindtap="endMeasurement">停止读取</button>
+      <picker range="{{historyOptions}}" range-key="label" value="{{historyIndex}}" disabled="{{measuring}}" bindchange="setHistoryKind">
+        <view class="picker">{{historyOptions[historyIndex].label}}</view>
+      </picker>
+      <picker wx:if="{{historyOptions[historyIndex].id === 'daily' || historyOptions[historyIndex].id === 'sleep' || historyOptions[historyIndex].id === 'steps' || historyOptions[historyIndex].id === 'stepActivity' || historyOptions[historyIndex].id === 'temperatureHistory' || historyOptions[historyIndex].id === 'manual'}}"
+        range="{{historyDays}}" value="{{historyDay}}" disabled="{{measuring}}" bindchange="setHistoryDay">
+        <view class="picker">{{historyDays[historyDay]}}</view>
+      </picker>
+      <picker wx:if="{{historyOptions[historyIndex].id === 'manual'}}" range="{{manualHistoryLabels}}"
+        value="{{manualHistoryIndex}}" disabled="{{measuring}}" bindchange="setManualHistoryKind">
+        <view class="picker">{{manualHistoryLabels[manualHistoryIndex]}}</view>
+      </picker>
+      <input wx:if="{{historyOptions[historyIndex].id === 'ecgRecord' || historyOptions[historyIndex].id === 'bodyCompositionRecord'}}"
+        class="input" type="number" value="{{historyRecordId}}" disabled="{{measuring}}"
+        placeholder="输入手环返回的记录编号" bindinput="setHistoryRecordId" />
+      <picker wx:if="{{historyOptions[historyIndex].id === 'motionRecord'}}" range="{{motionModules}}"
+        value="{{motionModule}}" disabled="{{measuring}}" bindchange="setMotionModule">
+        <view class="picker">{{motionModules[motionModule]}}</view>
+      </picker>
+      <button class="secondary" disabled="{{measuring || busy || pendingReading || pendingRaw}}" bindtap="readHistory">读取历史</button>
+      <view wx:if="{{historyResult}}" class="notice">
+        <view>读取结果 · {{historyCount}} 条</view>
+        <button class="small secondary" bindtap="toggleRawHistory">{{showRawHistory ? '收起原始数据' : '查看原始数据'}}</button>
+        <scroll-view wx:if="{{showRawHistory}}" class="payload-scroll" scroll-y><text selectable space="nbsp">{{historyResult}}</text></scroll-view>
+      </view>
+    </view>
+    <view class="card" wx:if="{{selectedDeviceId && captureTab === 'saved'}}">
+      <view class="section-title">系统已保存的读数</view>
+      <view wx:if="{{!recentReadings.length}}" class="muted">暂无服务器已接收的设备读数。</view>
+      <view wx:for="{{recentReadings}}" wx:key="id" class="row spread device-row">
+        <view><view>{{item.data_type || item.metric_name || '设备读数'}}：{{item.value}} {{item.unit}}</view><view class="muted">{{item.timestamp || item.measured_at}}</view></view>
+      </view>
+    </view>
+  </block>
+  <view class="footnote">设备读数用于康复管理参考，不替代临床评估。设备历史表示从手环读取的本机记录，“已保存”表示服务器已接收的数据。</view>
+</view>

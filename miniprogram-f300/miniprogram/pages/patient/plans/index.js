@@ -18,6 +18,12 @@ Page({
   async onPullDownRefresh() {
     try { await this.loadPlans(true); } finally { wx.stopPullDownRefresh(); }
   },
+  openEducation() {
+    const session = getSession() || {};
+    if (sameSession(session) && this._sessionKey === sessionKey(session)) {
+      wx.navigateTo({ url: '/pages/patient/education/index' });
+    }
+  },
   async loadPlans(reset = true) {
     const session = getSession() || {};
     if (!session.identityConfirmed || session.role !== 'patient') {

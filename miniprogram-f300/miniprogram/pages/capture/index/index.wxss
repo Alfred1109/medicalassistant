@@ -1,0 +1,97 @@
+.page { max-width: 920rpx; margin: 0 auto; padding: 24rpx 24rpx calc(48rpx + env(safe-area-inset-bottom)); }
+.entry-page { padding-top: 48rpx; }
+.card {
+  background: var(--surface, #fff);
+  border: 1rpx solid var(--line, #dbe5ef);
+  border-radius: 24rpx;
+  padding: 26rpx;
+  margin: 18rpx 0;
+}
+.login-card { max-width: 620rpx; margin: 0 auto 18rpx; padding: 32rpx; }
+.login-heading { margin: 0 0 36rpx; padding-top: 8rpx; }
+.title { font-size: 38rpx; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+.subtitle, .muted { color: var(--muted, #475d73); font-size: 25rpx; line-height: 1.5; }
+.subtitle { margin-top: 12rpx; }
+.section-title { font-size: 30rpx; font-weight: 700; line-height: 1.35; }
+.section-header { align-items: flex-start; margin-bottom: 12rpx; }
+.section-header .section-title { flex-shrink: 0; }
+.row { display: flex; align-items: center; gap: 16rpx; }
+.spread { justify-content: space-between; }
+.value { color: #174b93; text-align: right; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.field { display: block; margin-top: 20rpx; }
+.field-label { color: var(--ink, #14283f); font-size: 25rpx; font-weight: 600; }
+.input, .picker {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 88rpx;
+  border: 1rpx solid #cfdae7;
+  border-radius: 14rpx;
+  margin: 12rpx 0;
+  padding: 18rpx 20rpx;
+  background: #f9fbfe;
+  color: var(--ink, #14283f);
+  font-size: 28rpx;
+}
+.input { height: 88rpx; }
+.picker { position: relative; padding-right: 58rpx; display: flex; align-items: center; overflow-wrap: anywhere; }
+.picker::after {
+  position: absolute;
+  right: 23rpx;
+  top: 36rpx;
+  width: 14rpx;
+  height: 14rpx;
+  border-bottom: 3rpx solid #475d73;
+  border-right: 3rpx solid #475d73;
+  transform: rotate(45deg);
+  content: '';
+}
+.password-row { display: flex; align-items: center; gap: 12rpx; }
+.password-row .input { flex: 1; }
+button.small { flex: 0 0 auto; width: auto; margin: 0; padding: 18rpx 22rpx; font-size: 25rpx; }
+button.primary, button.secondary, button.shortcut { width: 100%; }
+button.small.secondary { width: auto; }
+.account-header { color: #fff; background: #17385f; border-radius: 24rpx; padding: 28rpx; }
+.account-identity { min-width: 0; }
+.account-role { color: #dbe8fb; font-size: 24rpx; font-weight: 600; margin-bottom: 8rpx; }
+button.account-signout { color: #fff; background: #2e4e76; }
+.shortcut-grid, .account-links { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: 12rpx; }
+.shortcut-grid button, .account-links button { flex: 1 1 40%; min-width: 0; width: auto; margin: 0; }
+button.shortcut { color: #274360; background: #f2f6fb; border: 1rpx solid #dbe5ef; }
+.capture-header { margin: 0 0 18rpx; }
+.capture-header .title { font-size: 34rpx; min-width: 0; }
+.status-pill {
+  background: #edf2f8;
+  color: #3b536c;
+  border-radius: 999rpx;
+  line-height: 1.35;
+  font-size: 24rpx;
+  font-weight: 600;
+  padding: 9rpx 16rpx;
+  text-align: right;
+}
+.status-pill.connected { color: #126248; background: #e2f5eb; }
+.device-row { border-top: 1rpx solid #dbe5ef; padding: 18rpx 0 0; margin-top: 16rpx; }
+.device-row > view { min-width: 0; overflow-wrap: anywhere; }
+.metric-value { font-size: 54rpx; font-weight: 700; color: #1756b5; text-align: center; padding: 18rpx; }
+.notice, .capture-feedback {
+  margin: 14rpx 0;
+  padding: 16rpx 20rpx;
+  border-radius: 14rpx;
+  background: #eaf1fc;
+  color: #254d7e;
+  font-size: 25rpx;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.notice.warning { background: #fff2d9; color: #754b07; }
+.capture-tabs { display: flex; gap: 6rpx; background: #e7eef7; border-radius: 20rpx; padding: 6rpx; }
+button.tab { flex: 1 1 0; min-width: 0; background: transparent; color: #475d73; margin: 0; padding: 16rpx 4rpx; }
+button.tab.active { color: #174b93; background: #fff; box-shadow: 0 2rpx 8rpx rgba(25, 57, 94, .10); }
+.capture-result { border-color: #9fbbe6; }
+.confirm { display: flex; align-items: center; min-height: 88rpx; font-size: 25rpx; margin: 14rpx 0; }
+.confirm checkbox { flex-shrink: 0; }
+.payload-scroll { max-height: 360rpx; margin-top: 12rpx; white-space: pre-wrap; overflow-wrap: anywhere; }
+.footnote { color: #475d73; font-size: 23rpx; line-height: 1.5; padding: 8rpx 0; }
+
+.capture-page { padding-top: 28rpx; }
+.eyebrow { color: #52667f; font-size: 23rpx; font-weight: 600; margin-bottom: 8rpx; }

@@ -1,17 +1,29 @@
 <view class="page">
-  <view wx:if="{{user}}" class="card">
-    <view class="title">我的账号</view>
-    <view class="row">姓名：{{user.name || user.email || '当前用户'}}</view>
-    <view class="row">角色：{{roleLabel}}</view>
-    <view class="hint">登录及访问权限由系统统一管理。</view>
-    <block wx:if="{{user.role === 'patient'}}">
-      <button data-page="followups" bindtap="openPatientPage">我的随访</button>
-      <button data-page="daily" bindtap="openPatientPage">日常记录</button>
-      <button data-page="education" bindtap="openPatientPage">康复指导</button>
-      <button data-page="consent" bindtap="openPatientPage">知情同意</button>
-    </block>
-    <button bindtap="logout">退出登录</button>
+  <view wx:if="{{user}}" class="profile-content">
+    <view class="hero card">
+      <view class="avatar">我</view>
+      <view class="identity">
+        <view class="title">{{user.name || user.display_name || user.email || '当前用户'}}</view>
+        <view wx:if="{{user.email && user.email !== user.name}}" class="email">{{user.email}}</view>
+        <view class="role-chip">{{roleLabel}}</view>
+      </view>
+    </view>
+
+    <view wx:if="{{user.role === 'patient'}}" class="card shortcuts-card">
+      <view class="section-title">授权与协议</view>
+      <view class="shortcut" bindtap="openConsents">
+        <view class="shortcut-copy"><view class="shortcut-title">知情同意</view><view class="shortcut-hint">查看已收到的授权文件</view></view>
+        <text class="arrow">›</text>
+      </view>
+    </view>
+    <view class="account-actions card">
+      <button class="logout" bindtap="logout">退出登录</button>
+    </view>
   </view>
-  <view wx:else class="card">登录已失效，请返回首页重新登录。</view>
+  <view wx:else class="card expired-card">
+    <view class="expired-icon">!</view>
+    <view class="expired-title">登录已失效</view>
+    <view class="hint">请返回首页重新登录后继续使用。</view>
+  </view>
 </view>
 <role-nav current="profile" />

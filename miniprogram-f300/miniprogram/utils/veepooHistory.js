@@ -1,0 +1,172 @@
+const DAYS = Object.freeze([0, 1, 2]);
+const MANUAL_DATA_TYPES = Object.freeze({
+  bloodPressure: 0,
+  heartRate: 1,
+  bloodGlucose: 2,
+  pressure: 3,
+  bloodOxygen: 4,
+  bodyTemperature: 5,
+});
+
+const COMMANDS = Object.freeze({
+  daily: { type: 5, manager: 'veepooSendReadDailyDataManager', kind: 'daily' },
+  sleep: { type: 4, manager: 'veepooSendReadPreciseSleepManager', kind: 'sleep' },
+  steps: { type: 8, manager: 'veepooReadStepNumberManager', kind: 'steps' },
+  stepActivity: { type: 9, manager: 'veepooReadStepCalorieDistanceManager', kind: 'stepActivity' },
+  temperatureHistory: { type: 7, manager: 'veepooReadAutoTemperatureMeasurementDataManager', kind: 'temperatureHistory' },
+  manual: { type: 35, manager: 'veepooSendManualMeasurementDataReadManager', kind: 'manual' },
+  ecgIds: { type: 41, manager: 'veepooSendReadTestSeavDataIdDataManager', kind: 'ecgIds' },
+  ecgRecord: { type: 42, manager: 'veepooSendReadIdTestSeavDataManager', kind: 'ecgRecord' },
+  bodyCompositionIds: { type: 32, manager: 'veepooSendReadBodyCompositionTestIdDataManager', kind: 'bodyCompositionIds' },
+  bodyCompositionRecord: { type: 32, manager: 'veepooSendBodyCompositionIdReadDataManager', kind: 'bodyCompositionRecord' },
+  motionCrc: { type: 14, manager: 'veepooSendAppStartMovementPatternD3DataManager', kind: 'motionCrc' },
+  motionRecord: { type: 16, manager: 'veepooSendReadMovementPatternD4DataManager', kind: 'motionRecord' },
+  battery: { type: 2, manager: 'veepooReadElectricQuantityManager', kind: 'battery' },
+});
+
+const MAX_DEPTH = 6;
+const MAX_ARRAY_LENGTH = 10000;
+const MAX_OBJECT_KEYS = 100;
+const MAX_STRING_LENGTH = 2048;
+const MAX_CAPTURE_RECORDS = 2000;
+const MAX_CAPTURE_BYTES = 1024 * 1024;
+const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+
+function sanitize(value, state, depth = 0, ancestors = new Set()) {
+  if (value === null || typeof value === 'boolean' || typeof value === 'number') return value;
+  if (typeof value === 'string') {
+    if (value.length > MAX_STRING_LENGTH) state.truncated = true;
+    return value.slice(0, MAX_STRING_LENGTH);
+  }
+  if (typeof value !== 'object') return undefined;
+  if (depth >= MAX_DEPTH || ancestors.has(value)) {
+    state.truncated = true;
+    return undefined;
+  }
+
+  ancestors.add(value);
+  let result;
+  if (Array.isArray(value)) {
+    if (value.length > MAX_ARRAY_LENGTH) state.truncated = true;
+    result = value.slice(0, MAX_ARRAY_LENGTH)
+      .map((item) => sanitize(item, state, depth + 1, ancestors))
+      .filter((item) => item !== undefined);
+  } else {
+    result = {};
+    if (Object.keys(value).length > MAX_OBJECT_KEYS) state.truncated = true;
+    Object.keys(value).slice(0, MAX_OBJECT_KEYS).forEach((key) => {
+      if (UNSAFE_KEYS.has(key) || /^(?:userData|basicInfo)$/i.test(key) || /diag|disease/i.test(key)) return;
+      const item = sanitize(value[key], state, depth + 1, ancestors);
+      if (item !== undefined) result[key] = item;
+    });
+  }
+  ancestors.delete(value);
+  return result;
+}
+
+function progressOf(event) {
+  const raw = event.Progress === undefined ? event.progress : event.Progress;
+  const progress = Number(raw);
+  return Number.isFinite(progress) && progress >= 0 && progress <= 100 ? progress : null;
+}
+
+function localMidnightEpochSeconds(now, daysAgo) {
+  const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo);
+  return Math.floor(date.getTime() / 1000) + 1;
+}
+
+function createVeepooHistory(now = () => new Date()) {
+  let active = null;
+
+  function start(commandId, day = 0, extra = {}) {
+    const definition = COMMANDS[commandId];
+    if (!definition || !Number.isInteger(day) || !DAYS.includes(day)) return null;
+    let args;
+    if (commandId === 'daily') args = { day, package: 1 };
+    else if (commandId === 'manual') {
+      const dataType = extra.dataType;
+      if (!Number.isInteger(dataType) || !Object.values(MANUAL_DATA_TYPES).includes(dataType)) return null;
+      args = { timestamp: localMidnightEpochSeconds(now(), day), dataType };
+    } else if (commandId === 'sleep' || commandId === 'steps' || commandId === 'stepActivity') args = { day };
+    else if (commandId === 'ecgIds') args = { IdType: '02' };
+    else if (commandId === 'ecgRecord') {
+      if (!Number.isSafeInteger(extra.dataId) || extra.dataId <= 0) return null;
+      args = { dataId: extra.dataId };
+    } else if (commandId === 'bodyCompositionRecord') {
+      if (!Number.isSafeInteger(extra.dataId) || extra.dataId <= 0) return null;
+      args = { dataId: String(extra.dataId) };
+    } else if (commandId === 'motionCrc' || commandId === 'battery' || commandId === 'bodyCompositionIds') {
+      args = {};
+    } else if (commandId === 'motionRecord') {
+      if (!Number.isInteger(extra.module) || extra.module < 1 || extra.module > 3) return null;
+      args = { module: extra.module };
+    } else if (commandId === 'temperatureHistory') args = { day, package: 1 };
+
+    active = { commandId, kind: definition.kind, type: definition.type, day, args, records: [], progress: 0, bytes: 0, truncated: false };
+    return { manager: definition.manager, args, expectedType: definition.type };
+  }
+
+  function consume(event) {
+    if (!active || !event || Number(event.type) !== active.type) return null;
+    if (active.kind === 'battery' && event.name !== '电池电量读取') return null;
+    if (active.kind === 'motionCrc' && event.name !== '读取运动数据的CRC') return null;
+    if (active.kind === 'motionRecord' && event.name !== '读取运动数据') return null;
+    if (active.kind === 'bodyCompositionIds' && event.name !== '身体成分读取测量保存的数据ID') return null;
+    if (active.kind === 'bodyCompositionRecord' && event.name !== '根据Id获取身体成分数据') return null;
+    if (active.kind === 'ecgRecord' && event.name !== 'ECG根据ID获取手动测量数据') return null;
+    if (active.kind === 'ecgIds' && event.name !== 'ECG 手动测量保存的数据ID') return null;
+    if (active.kind === 'steps' && event.name !== '读取计步数') return null;
+    if (active.kind === 'stepActivity' && event.name !== '读取实时计步数，卡路里，距离') return null;
+    if (active.kind === 'manual' && Number(event.dataType) !== active.args.dataType) return null;
+    if (active.kind === 'motionRecord' && event.Module !== undefined && Number(event.Module) !== active.args.module) return null;
+    if (event.readDay !== undefined && Number(event.readDay) !== active.day) return null;
+    if (['steps', 'stepActivity'].includes(active.kind) && event.content?.day !== ['today', 'yesterday', 'theDayBeforeYesterday'][active.day]) return null;
+
+    const payloadState = { truncated: false };
+    const clean = sanitize(event.content, payloadState);
+    active.truncated = active.truncated || payloadState.truncated;
+    const progress = progressOf(event);
+    if (progress !== null) active.progress = progress;
+    const incoming = Array.isArray(clean) ? clean : [clean];
+    incoming.forEach((record) => {
+      if (!record || typeof record !== 'object' || Array.isArray(record)) return;
+      if (active.records.length >= MAX_CAPTURE_RECORDS) {
+        active.truncated = true;
+        return;
+      }
+      const encoded = JSON.stringify(record);
+      const size = encoded.length * 3;
+      if (active.bytes + size > MAX_CAPTURE_BYTES) {
+        active.truncated = true;
+        return;
+      }
+      active.records.push(record);
+      active.bytes += size;
+    });
+
+    const discrete = ['battery', 'motionCrc', 'bodyCompositionIds', 'bodyCompositionRecord', 'steps', 'stepActivity'];
+    let done = active.progress === 100;
+    if (discrete.includes(active.kind)) done = Boolean(clean);
+    if (active.kind === 'ecgIds') done = Boolean(clean && Number.isInteger(Number(clean.dataId)));
+    if (active.kind === 'ecgRecord') done = Boolean(clean && Array.isArray(clean.wavefrom) && clean.wavefrom.length);
+    const snapshot = {
+      commandId: active.commandId,
+      kind: active.kind,
+      type: active.type,
+      progress: active.progress,
+      records: active.records.slice(),
+      truncated: active.truncated || payloadState.truncated,
+      complete: done,
+    };
+    if (done) active = null;
+    return snapshot;
+  }
+
+  function cancel() {
+    active = null;
+  }
+
+  return { start, consume, cancel };
+}
+
+module.exports = { createVeepooHistory, MANUAL_DATA_TYPES, DAYS };

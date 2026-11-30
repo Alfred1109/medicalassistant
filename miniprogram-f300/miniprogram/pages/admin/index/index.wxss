@@ -1,0 +1,33 @@
+.page { min-height: 100vh; box-sizing: border-box; padding: 24rpx 24rpx 140rpx; color: #14283f; background: #f3f6fa; }
+.header,.toolbar,.patient-head,.search-row,.actions { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; }
+.header { padding: 16rpx 8rpx 26rpx; }
+.title { font-size: 36rpx; font-weight: 700; }
+.section-title { font-size: 28rpx; font-weight: 650; }
+.toolbar { justify-content: flex-start; margin: 18rpx 0; }
+.card { box-sizing: border-box; padding: 24rpx; margin-bottom: 18rpx; border: 1rpx solid #e4ebf2; border-radius: 20rpx; background: #fff; box-shadow: 0 6rpx 22rpx rgba(22,52,82,.055); }
+.muted { margin-top: 8rpx; color: #52677c; font-size: 23rpx; line-height: 1.6; overflow-wrap: anywhere; }
+.count { margin: 0 4rpx 14rpx; }
+.patient-name { flex: 1; color: #20364c; font-size: 27rpx; font-weight: 650; line-height: 1.5; overflow-wrap: anywhere; }
+.role-tag { flex-shrink: 0; padding: 6rpx 14rpx; border-radius: 999rpx; color: #1756b5; background: #edf4ff; font-size: 21rpx; }
+.search-row { margin: 8rpx 0 14rpx; }
+.search,.field { box-sizing: border-box; min-width: 0; padding: 16rpx 20rpx; border: 1rpx solid #d6e0e9; border-radius: 12rpx; background: #fff; font-size: 24rpx; }
+.search { flex: 1; }
+.field { width: 100%; margin-top: 16rpx; }
+.tabs { display: flex; gap: 8rpx; padding: 8rpx; margin-bottom: 18rpx; border-radius: 16rpx; background: #e7eef6; }
+.tabs button { flex: 1; min-width: 0; padding: 12rpx 4rpx; color: #52677c; background: transparent; font-size: 22rpx; }
+.tabs button.active { border-radius: 12rpx; color: #1756b5; background: #fff; font-weight: 650; }
+button { min-height: 80rpx; margin: 14rpx 0 0; border-radius: 13rpx; font-size: 24rpx; }
+button::after { border: 0; }
+button.primary { color: #fff; background: #1756b5; }
+button.secondary { color: #1756b5; background: #edf4ff; }
+button.danger { color: #a93028; background: #fff0ef; }
+button.small { min-height: 68rpx; margin: 0; padding: 6rpx 18rpx; font-size: 22rpx; }
+button.more { width: 100%; margin: 6rpx 0 18rpx; }
+.patient-card button { width: 100%; }
+.empty { padding: 48rpx 20rpx; color: #52677c; text-align: center; font-size: 24rpx; line-height: 1.6; }
+.notice { margin: 14rpx 0; padding: 16rpx; border: 1rpx solid #f0dda0; border-radius: 14rpx; color: #70520f; background: #fff8df; font-size: 23rpx; line-height: 1.55; overflow-wrap: anywhere; }
+.notice.error { border-color: #f1c7c3; color: #8f2923; background: #fff0ef; }
+.modal-mask { position: fixed; inset: 0; z-index: 12; display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 24rpx; background: rgba(14,28,40,.52); }
+.modal { width: 100%; max-height: 88vh; box-sizing: border-box; overflow-y: auto; padding: 28rpx; border-radius: 20rpx; background: #fff; }
+.actions { align-items: stretch; margin-top: 18rpx; }
+.actions button { flex: 1; padding: 8rpx; }

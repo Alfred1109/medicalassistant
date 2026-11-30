@@ -1,3 +1,5 @@
-.page { color: #263746; }
-.notice { margin: 24rpx; padding: 22rpx; border-radius: 14rpx; background: #fff8df; color: #805d12; line-height: 1.6; font-size: 25rpx; }
-.close { position: fixed; left: 24rpx; right: 24rpx; bottom: 18rpx; z-index: 5; background: rgba(255,255,255,.94); color: #145fc2; box-shadow: 0 2rpx 10rpx rgba(0,0,0,.12); }
+.page { min-height: 100vh; color: #14283f; background: #f3f6fa; }
+.notice { margin: 24rpx; padding: 22rpx; border: 1rpx solid #f0dda0; border-radius: 16rpx; background: #fff8df; color: #70520f; line-height: 1.65; font-size: 25rpx; }
+.close { position: fixed; left: 24rpx; right: 24rpx; bottom: 18rpx; z-index: 5; min-height: 88rpx; border-radius: 16rpx; background: rgba(255,255,255,.97); color: #1756b5; border: 1rpx solid #dbe5ef; box-shadow: 0 6rpx 20rpx rgba(20,40,63,.16); }
+.close::after { border: 0; }
+.close:active { opacity: .82; }

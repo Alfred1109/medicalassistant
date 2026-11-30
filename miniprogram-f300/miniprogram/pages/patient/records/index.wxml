@@ -1,5 +1,10 @@
 <view class="page">
-  <view class="heading"><view class="title">健康档案</view><view class="subtitle">由你的康复团队记录的健康信息。</view></view>
+  <view class="heading"><view class="title">健康记录</view></view>
+  <view wx:if="{{!error}}" class="health-actions">
+    <button class="health-action" bindtap="openDailyRecords">日常记录</button>
+    <button class="health-action" bindtap="openDeviceHistory">已保存读数</button>
+  </view>
+  <view class="record-group">医护档案</view>
   <view wx:if="{{loading && !loaded}}" class="state">正在读取健康档案…</view>
   <view wx:elif="{{error}}" class="state error"><view>{{error}}</view><button class="retry" bindtap="loadRecords">重试</button></view>
   <view wx:elif="{{loaded && records.length === 0}}" class="state">目前没有可查看的健康档案记录。</view>

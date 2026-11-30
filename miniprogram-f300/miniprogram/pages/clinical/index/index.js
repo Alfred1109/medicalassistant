@@ -1,5 +1,6 @@
 const { request, getSession } = require('../../../services/api');
 const { patientSelfSnapshotDigest } = require('../../../utils/reviewEvidence');
+const { openCapture } = require('../../../services/navigation');
 
 const roleLabels = { doctor: '医生', health_manager: '健康管理师' };
 const followupTypes = [
@@ -12,7 +13,6 @@ const statusLabels = {
   scheduled: '待随访', awaiting_fill: '待填写', in_review: '待审阅', completed: '已完成',
   overdue: '逾期', lost: '已失访', canceled: '已取消', cancelled: '已取消', missed: '未到访', rescheduled: '已改期',
 };
-const apiPath = (path) => path;
 const valueText = (value, fallback = '未记录') => value === undefined || value === null || value === '' ? fallback : String(value);
 const errorText = (error, fallback) => error && error.message ? error.message : fallback;
 const lineText = (value) => {
@@ -28,24 +28,28 @@ Page({
     patientLoading: false, detailLoading: false, busy: false, error: '', message: '',
     healthRecord: null, followups: [], hasMore: false, skip: 0, limit: 50,
     viewMode: 'patients', overviewLoading: false, overviewItems: [], overviewSkip: 0, overviewHasMore: false, chooseForSchedule: false,
+    detailTab: 'record', returnView: '',
     typeOptions: followupTypes, typeIndex: 0, createOpen: false, scheduledDate: '', scheduledTime: '09:00',
     description: '', completionTarget: null, completionResult: '', completionNotes: '', completionAnswers: [],
     reviewTarget: null, reviewComment: '', reviewLoading: false, reviewEvidenceRows: [], reviewEvidenceError: '', reevaluateTarget: null, reevaluateDate: '', reevaluateReason: '',
   },
-  onLoad() {
+  onLoad(options = this.options) {
     this._patientsGeneration = 0;
     this._patientGeneration = 0;
     this._overviewGeneration = 0;
     this._reviewGeneration = 0;
-    const requestedView = this.options && this.options.view;
+    const requestedView = options?.view;
     const viewMode = ['workbench', 'followups'].includes(requestedView) ? requestedView : 'patients';
     this.setData({ viewMode });
     this.syncIdentity();
   },
   onPullDownRefresh() { this.refresh().finally(() => wx.stopPullDownRefresh()); },
+  onSelectTopLevel() {
+    if (this.data.selectedPatientId || this.data.chooseForSchedule) this.backToPatients();
+  },
   onShow() {
     if (!this.identityFrom(getSession()) || this.identityFrom(getSession()).key !== this._identityKey) { this.syncIdentity(); return; }
-    if (this.data.selectedPatientId && !this.data.detailLoading && !this.data.busy) this.loadPatientDetail(false);
+    if (this.data.selectedPatientId && !this.data.healthRecord && !this.data.detailLoading && !this.data.busy) this.loadPatientDetail(true);
     else if (['workbench', 'followups'].includes(this.data.viewMode) && !this.data.overviewLoading && !this.data.busy) this.loadFollowupOverview(true);
   },
   identityFrom(session) {
@@ -69,6 +73,7 @@ Page({
     this._patientGeneration += 1;
     this._overviewGeneration += 1;
     this._reviewGeneration += 1;
+    this._overviewNeedsRefresh = false;
     this._identityKey = '';
     this.setData({
       actorId: '', sessionRole: '', roleLabel: '', patients: [], visiblePatients: [], patientKeyword: '', patientSkip: 0, patientHasMore: false, selectedPatientId: '', selectedPatientName: '',
@@ -76,7 +81,8 @@ Page({
       patientLoading: false, detailLoading: false, overviewLoading: false, busy: false,
       createOpen: false, completionTarget: null, reviewTarget: null, reviewLoading: false, reviewEvidenceRows: [], reviewEvidenceError: '', reevaluateTarget: null,
       completionAnswers: [], completionResult: '', completionNotes: '', reviewComment: '', description: '',
-      chooseForSchedule: false, error: message || '登录已失效，请重新登录后查看患者信息。', message: '',
+      chooseForSchedule: false, detailTab: 'record', returnView: '',
+      error: message || '登录已失效，请重新登录后查看患者信息。', message: '',
     });
   },
   syncIdentity() {
@@ -106,7 +112,7 @@ Page({
     this.setData({ patientLoading: true, error: '' });
     try {
       const route = this.data.sessionRole === 'doctor' ? '/doctors/patients' : '/health-managers/patients';
-      const rows = await request(apiPath(`${route}?skip=${skip}&limit=100`));
+      const rows = await request(`${route}?skip=${skip}&limit=100`);
       if (generation !== this._patientsGeneration || !this.reconcileIdentity(identityKey)) return;
       if (!Array.isArray(rows)) throw new Error('患者目录响应格式异常。');
       const patients = rows.map((row) => ({
@@ -143,7 +149,7 @@ Page({
         confirmText: '继续安排', cancelText: '重新选择', success: (result) => resolve(!!result.confirm), fail: () => resolve(false),
       }));
       if (!confirmed || !this.reconcileIdentity(identityKey)) return;
-      this.setData({ selectedPatientId: patientId, selectedPatientName: patient ? patient.name : '患者', chooseForSchedule: false, viewMode: 'patients' });
+      this.setData({ selectedPatientId: patientId, selectedPatientName: patient ? patient.name : '患者', chooseForSchedule: false, viewMode: 'patients', detailTab: 'followups' });
       this.openCreate();
       return;
     }
@@ -153,7 +159,8 @@ Page({
     }));
     if (!confirmed || !this.reconcileIdentity(identityKey)) return;
     this._patientGeneration += 1;
-    this.setData({ selectedPatientId: patientId, selectedPatientName: patient ? patient.name : '患者', skip: 0, followups: [], healthRecord: null, detailLoading: false, error: '', message: '' });
+    this.setData({ selectedPatientId: patientId, selectedPatientName: patient ? patient.name : '患者', detailTab: 'record',
+      skip: 0, followups: [], healthRecord: null, detailLoading: false, error: '', message: '' });
     await this.loadPatientDetail(true);
   },
   async loadFollowupOverview(reset = false) {
@@ -165,7 +172,7 @@ Page({
     this.setData({ overviewLoading: true, error: '' });
     try {
       const statuses = this.data.viewMode === 'workbench' ? '&status=scheduled&status=awaiting_fill&status=in_review&status=overdue' : '';
-      const page = await request(apiPath(`/health-records/followup-workbench?skip=${skip}&limit=50${statuses}`));
+      const page = await request(`/health-records/followup-workbench?skip=${skip}&limit=50${statuses}`);
       if (generation !== this._overviewGeneration || !this.reconcileIdentity(identityKey)) return;
       if (!page || !Array.isArray(page.items)) throw new Error('随访列表响应格式异常。');
       const rows = page.items.map((item) => ({ ...this.formatFollowup(item), patientName: valueText(item.patient_name, '患者'), patientId: String(item.patient_id || '') }));
@@ -182,7 +189,10 @@ Page({
     }
     finally { if (generation === this._overviewGeneration && this.isCurrentIdentity(identityKey)) this.setData({ overviewLoading: false }); }
   },
-  async refreshFollowups() { if (['workbench', 'followups'].includes(this.data.viewMode)) await this.loadFollowupOverview(true); else await this.refresh(); },
+  async refreshFollowups() {
+    if (this.data.returnView) this._overviewNeedsRefresh = true;
+    await this.refresh();
+  },
   async loadMoreOverview() { await this.loadFollowupOverview(false); },
   async viewPatientFromFollowup(event) {
     const identityKey = this._identityKey;
@@ -196,11 +206,21 @@ Page({
     }));
     if (!confirmed || !this.reconcileIdentity(identityKey)) return;
     this._patientGeneration += 1;
-    this.setData({ selectedPatientId: patientId, selectedPatientName: name, skip: 0, followups: [], healthRecord: null, detailLoading: false, viewMode: 'patients', error: '', message: '' });
+    this.setData({ selectedPatientId: patientId, selectedPatientName: name, skip: 0, followups: [], healthRecord: null,
+      detailLoading: false, detailTab: 'followups', returnView: this.data.viewMode, viewMode: 'patients', error: '', message: '' });
     await this.loadPatientDetail(true);
   },
-  choosePatientForNewFollowup() { this.setData({ selectedPatientId: '', viewMode: 'patients', chooseForSchedule: true }); },
+  choosePatientForNewFollowup() {
+    this.setData({ selectedPatientId: '', returnView: this.data.viewMode, viewMode: 'patients', chooseForSchedule: true });
+  },
+  setDetailTab(event) {
+    const tab = event.currentTarget.dataset.tab;
+    if (tab === 'record' || tab === 'followups') this.setData({ detailTab: tab });
+  },
   openTasks() { wx.navigateTo({ url: '/pages/clinical/tasks/index' }); },
+  openPatientCapture() {
+    if (this.reconcileIdentity() && this.data.selectedPatientId) openCapture(this.data.selectedPatientId);
+  },
   openTraining() {
     if (!this.reconcileIdentity()) return;
     if (!this.data.selectedPatientId) return;
@@ -218,8 +238,8 @@ Page({
     const followupQuery = `patient_id=${encodeURIComponent(patientId)}&skip=${skip}&limit=${this.data.limit}`;
     try {
       const [healthRecord, followupPage] = await Promise.all([
-        request(apiPath(`${rolePrefix}/health-records/${encodeURIComponent(patientId)}`)),
-        request(apiPath(`/health-records/followup-workbench?${followupQuery}`)),
+        request(`${rolePrefix}/health-records/${encodeURIComponent(patientId)}`),
+        request(`/health-records/followup-workbench?${followupQuery}`),
       ]);
       if (generation !== this._patientGeneration || !this.reconcileIdentity(identityKey) || patientId !== this.data.selectedPatientId) return;
       if (!followupPage || !Array.isArray(followupPage.items)) throw new Error('随访列表响应格式异常。');
@@ -267,7 +287,14 @@ Page({
   async loadMore() { await this.loadPatientDetail(false); },
   backToPatients() {
     this._patientGeneration += 1;
-    this.setData({ selectedPatientId: '', selectedPatientName: '', healthRecord: null, followups: [], skip: 0, hasMore: false, detailLoading: false, error: '', message: '' });
+    const returnView = this.data.returnView;
+    this.setData({ selectedPatientId: '', selectedPatientName: '', healthRecord: null, followups: [], skip: 0,
+      hasMore: false, detailLoading: false, viewMode: returnView || 'patients', returnView: '',
+      chooseForSchedule: false, detailTab: 'record', error: '', message: '' });
+    if (returnView && this._overviewNeedsRefresh) {
+      this._overviewNeedsRefresh = false;
+      this.loadFollowupOverview(true);
+    }
   },
   openCreate() {
     const now = new Date();
@@ -290,7 +317,7 @@ Page({
     if (!scheduledDate || !description) return this.setData({ error: '请填写计划时间和随访说明。' });
     this.setData({ busy: true, error: '', message: '' });
     try {
-      await request(apiPath('/health-records/followups'), { method: 'POST', data: {
+      await request('/health-records/followups', { method: 'POST', data: {
         patient_id: this.data.selectedPatientId,
         follow_up_type: this.data.typeOptions[this.data.typeIndex].value,
         scheduled_date: scheduledDate,
@@ -300,7 +327,7 @@ Page({
       }, header: { 'content-type': 'application/json' } });
       if (!this.reconcileIdentity(identityKey)) return;
       this.setData({ createOpen: false, message: '随访计划已保存。' });
-      await this.loadPatientDetail(true);
+      await this.refreshFollowups();
     } catch (error) {
       if (!this.reconcileIdentity(identityKey)) return;
       if (error.statusCode === 401) this.clearSensitiveState('登录已失效，请重新登录后查看患者信息。');
@@ -333,7 +360,7 @@ Page({
     if (missing) return this.setData({ error: '请完成所有必填问题。' });
     this.setData({ busy: true, error: '', message: '' });
     try {
-      await request(apiPath(`/health-records/followups/${encodeURIComponent(item.id)}/complete`), { method: 'POST', data: {
+      await request(`/health-records/followups/${encodeURIComponent(item.id)}/complete`, { method: 'POST', data: {
         expected_version: Number(item.mutation_version || 0),
         actual_date: new Date().toISOString(),
         answers: this.data.completionAnswers.map((answer) => ({ ...answer, answered_at: new Date().toISOString() })),
@@ -421,7 +448,7 @@ Page({
     if (decision === 'returned' && !comment) return this.setData({ error: '退回前请填写原因。' });
     this.setData({ busy: true, error: '', message: '' });
     try {
-      await request(apiPath(`/health-records/followups/${encodeURIComponent(item.id)}/review`), { method: 'POST', data: {
+      await request(`/health-records/followups/${encodeURIComponent(item.id)}/review`, { method: 'POST', data: {
         expected_version: Number(item.mutation_version), decision,
         ...(item.current_evidence && item.current_evidence.source === 'external_form' && item.effective_response ? { evidence: item.effective_response } : {}),
         ...(comment ? { comment } : {}),
@@ -455,7 +482,7 @@ Page({
     this.setData({ busy: true, error: '', message: '' });
     try {
       const date = new Date(`${this.data.reevaluateDate}T09:00:00`).toISOString();
-      await request(apiPath(`/health-records/followups/${encodeURIComponent(item.id)}/re-evaluate`), { method: 'POST', data: {
+      await request(`/health-records/followups/${encodeURIComponent(item.id)}/re-evaluate`, { method: 'POST', data: {
         scheduled_date: date,
         ...(this.data.reevaluateReason.trim() ? { reason: this.data.reevaluateReason.trim() } : {}),
       }, header: { 'content-type': 'application/json' } });

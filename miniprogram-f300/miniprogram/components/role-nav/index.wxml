@@ -1,4 +1,6 @@
 <view wx:if="{{items.length}}" class="role-nav-spacer"></view>
 <view wx:if="{{items.length}}" class="role-nav">
-  <view wx:for="{{items}}" wx:key="key" class="role-nav-item {{current === item.key ? 'active' : ''}}" data-key="{{item.key}}" bindtap="navigate">{{item.label}}</view>
+  <button wx:for="{{items}}" wx:key="key" class="role-nav-item {{current === item.key ? 'active' : ''}}"
+    data-key="{{item.key}}" bindtap="navigate" hover-class="button-hover"
+    aria-label="{{item.label}}{{current === item.key ? '，当前页面' : ''}}">{{item.label}}</button>
 </view>

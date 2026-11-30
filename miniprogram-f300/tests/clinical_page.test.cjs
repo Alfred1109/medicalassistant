@@ -27,6 +27,7 @@ function harness(handler) {
     encodeURIComponent, JSON,
     require(name) {
       if (name === '../../../services/api') return api;
+      if (name === '../../../services/navigation') return { openCapture: (patientId) => calls.push({ capturePatientId: patientId }) };
       if (name === '../../../utils/reviewEvidence') return require('../miniprogram/utils/reviewEvidence');
       throw new Error(`Unexpected require: ${name}`);
     },
@@ -50,6 +51,23 @@ function harness(handler) {
 
 const patient = (id) => ({ id, name: `患者${id}`, diagnosis: '膝关节康复' });
 const workbenchPage = (items = [], total = items.length, skip = 0, limit = 50) => ({ items, total, skip, limit, status_counts: {} });
+
+test('patient selection from a followup retains the queue and patient context on capture', async () => {
+  const { page, api, calls } = harness((request) => request.url.includes('/followup-workbench') ? workbenchPage() : {});
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  page._identityKey = 'doctor:doctor-1:1';
+  page.data.sessionRole = 'doctor';
+  page.data.viewMode = 'followups';
+  page.data.overviewItems = [{ id: 'f1' }];
+  await page.viewPatientFromFollowup({ currentTarget: { dataset: { patientId: 'p1', patientName: '示例患者' } } });
+  assert.equal(page.data.detailTab, 'followups');
+  page.openPatientCapture();
+  assert.equal(calls.at(-1).capturePatientId, 'p1');
+  page.backToPatients();
+  assert.equal(page.data.viewMode, 'followups');
+  assert.equal(page.data.overviewItems[0].id, 'f1');
+  assert.equal(page.data.selectedPatientId, '');
+});
 
 test('doctor directory uses the real list response and keeps paged patients reachable/searchable', async () => {
   const { page, api, calls } = harness((_request, index) => index === 0

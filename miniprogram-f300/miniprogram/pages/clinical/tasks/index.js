@@ -3,11 +3,10 @@ const { apiBaseUrl } = require('../../../config');
 
 const labels = { assigned: '待患者填写', active: '患者填写中', revoking: '正在取消', revoke_failed: '取消未完成，请重试', revoked: '已取消', session_created: '会话已创建', waiting_fill: '等待填写', submitted: '已提交待核验', confirmed: '已核实待审阅', cancelled: '已取消', failed: '失败' };
 const purposeLabels = { initial_assessment: '初评', followup: '随访', reassessment: '复评' };
-const endpoint = (path) => path;
 
 Page({
   data: {
-    actorId: '', role: '', roleLabel: '', taskMode: 'staff', tasks: [], loading: false, saving: false, error: '', message: '',
+    actorId: '', role: '', roleLabel: '', isAdmin: false, taskMode: 'staff', tasks: [], loading: false, saving: false, error: '', message: '',
     total: 0, skip: 0, limit: 50, hasMore: false, createOpen: false, candidateLoading: false,
     candidates: [], referenceOptions: [], formOptions: [], candidateTotal: 0, candidateSkip: 0, candidateLimit: 50, candidateHasMore: false,
     patientIndex: -1, referenceIndex: -1, formIndex: -1, followups: [], followupOptions: [{ id: '', description: '不关联随访' }],
@@ -33,6 +32,7 @@ Page({
   },
   selectMode(event) {
     const mode = event.currentTarget.dataset.mode;
+    if (this.data.isAdmin && mode !== 'staff') return;
     if (!['staff', 'patient'].includes(mode) || mode === this.data.taskMode || this.data.saving) return;
     this._generation += 1;
     this.setData({ taskMode: mode, tasks: [], skip: 0, hasMore: false, loading: false, error: '', message: '' });
@@ -40,8 +40,8 @@ Page({
   },
   syncIdentity() {
     const session = getSession();
-    if (!session || !session.identityConfirmed || !session.user || !['doctor', 'health_manager'].includes(session.role)) {
-      this.clearState('请登录已确认的医生或健康管理师账号。');
+    if (!session || !session.identityConfirmed || !session.user || !['doctor', 'health_manager', 'admin'].includes(session.role)) {
+      this.clearState('请登录已确认的管理员、医生或健康管理师账号。');
       return false;
     }
     const actorId = String(session.user.id || session.user.actor_id || '');
@@ -50,7 +50,9 @@ Page({
     if (!actorId || !this.isCurrent(identityKey)) {
       this.clearState('账号已切换，已清除上一账号的问卷任务。');
       this._identityKey = identityKey;
-      this.setData({ actorId, role: session.role, roleLabel: session.role === 'doctor' ? '医生' : '健康管理师', error: '' });
+      const roleLabels = { doctor: '医生', health_manager: '健康管理师', admin: '管理员' };
+      this.setData({ actorId, role: session.role, roleLabel: roleLabels[session.role],
+        isAdmin: session.role === 'admin', taskMode: 'staff', error: '' });
       this.loadTasks(true);
     }
     return true;
@@ -62,7 +64,7 @@ Page({
     this._followupPatientId = '';
     this._followupRetryReset = true;
     this._identityKey = '';
-    this.setData({ actorId: '', role: '', roleLabel: '', tasks: [], total: 0, skip: 0, hasMore: false,
+    this.setData({ actorId: '', role: '', roleLabel: '', isAdmin: false, taskMode: 'staff', tasks: [], total: 0, skip: 0, hasMore: false,
       createOpen: false, candidates: [], referenceOptions: [], formOptions: [], candidateTotal: 0, candidateSkip: 0, candidateHasMore: false,
       patientIndex: -1, referenceIndex: -1, formIndex: -1, followups: [], followupOptions: [{ id: '', description: '不关联随访' }],
       followupSkip: 0, followupTotal: 0, followupHasMore: false, followupError: '',
@@ -77,7 +79,7 @@ Page({
     this.setData({ loading: true, error: '' });
     try {
       const path = this.data.taskMode === 'patient' ? '/integrations/forms/patient-self/tasks' : '/integrations/forms/fill-tasks';
-      const result = await request(endpoint(`${path}?skip=${skip}&limit=${this.data.limit}`));
+      const result = await request(`${path}?skip=${skip}&limit=${this.data.limit}`);
       if (generation !== this._generation || !this.isCurrent(identityKey)) return;
       if (!result || !Array.isArray(result.items)) throw new Error('问卷任务列表格式异常。');
       const items = result.items.map((task) => ({ ...task, statusLabel: labels[task.status] || task.status,
@@ -102,7 +104,7 @@ Page({
     const identityKey = this._identityKey;
     this.setData({ createOpen: true, candidateLoading: true, error: '', patientIndex: -1, referenceIndex: -1, formIndex: -1, followups: [], followupOptions: [{ id: '', description: '不关联随访' }], followupIndex: 0, followupLoading: false, followupError: '', followupSkip: 0, followupTotal: 0, followupHasMore: false });
     try {
-      const page = await request(endpoint('/integrations/forms/fill-candidates?skip=0&limit=50'));
+      const page = await request('/integrations/forms/fill-candidates?skip=0&limit=50');
       if (generation !== this._candidateGeneration || !this.isCurrent(identityKey)) return;
       if (!page || !Array.isArray(page.patients)) throw new Error('可填报患者目录格式异常。');
       this.setData({ candidates: page.patients, candidateTotal: Number(page.total || 0), candidateSkip: (page.skip || 0) + page.patients.length, candidateLimit: page.limit || 50, candidateHasMore: (page.skip || 0) + page.patients.length < Number(page.total || 0) });
@@ -116,7 +118,7 @@ Page({
     const identityKey = this._identityKey;
     this.setData({ candidateLoading: true });
     try {
-      const page = await request(endpoint(`/integrations/forms/fill-candidates?skip=${this.data.candidateSkip}&limit=${this.data.candidateLimit}`));
+      const page = await request(`/integrations/forms/fill-candidates?skip=${this.data.candidateSkip}&limit=${this.data.candidateLimit}`);
       if (generation !== this._candidateGeneration || !this.isCurrent(identityKey)) return;
       if (!page || !Array.isArray(page.patients)) throw new Error('可填报患者目录格式异常。');
       this.setData({ candidates: this.data.candidates.concat(page.patients), candidateSkip: (page.skip || 0) + page.patients.length,
@@ -163,7 +165,7 @@ Page({
     this._followupRetryReset = reset;
     this.setData({ followupLoading: true, followupError: '', ...(reset ? { followups: [], followupOptions: [{ id: '', description: '不关联随访' }], followupIndex: 0, followupSkip: 0, followupTotal: 0, followupHasMore: false } : {}) });
     try {
-      const page = await request(endpoint(`/health-records/followup-workbench?patient_id=${encodeURIComponent(this._followupPatientId)}&skip=${skip}&limit=50`));
+      const page = await request(`/health-records/followup-workbench?patient_id=${encodeURIComponent(this._followupPatientId)}&skip=${skip}&limit=50`);
       if (generation !== this._followupGeneration || !this.isCurrent(identityKey) || this._followupPatientId !== String(patientId)) return;
       if (!page || !Array.isArray(page.items)) throw new Error('随访列表格式异常。');
       const items = page.items.filter((row) => !['completed', 'canceled', 'cancelled'].includes(row.status));
@@ -190,6 +192,7 @@ Page({
     await this.loadPatientFollowups(this._followupPatientId, this._followupRetryReset);
   },
   async createTask() {
+    if (this.data.isAdmin && this.data.taskMode !== 'staff') return;
     const patient = this.data.candidates[this.data.patientIndex];
     const reference = patient && patient.references[this.data.referenceIndex];
     const form = reference && reference.forms[this.data.formIndex];
@@ -204,7 +207,7 @@ Page({
       const selfFill = this.data.taskMode === 'patient';
       const refs = { remote_project_id: reference.project_id, remote_center_id: reference.center_id,
         remote_subject_id: reference.subject_id, remote_questionnaire_id: form.form_id };
-      await request(endpoint(selfFill ? '/integrations/forms/patient-self/tasks' : '/integrations/forms/fill-tasks'), { method: 'POST', data: {
+      await request(selfFill ? '/integrations/forms/patient-self/tasks' : '/integrations/forms/fill-tasks', { method: 'POST', data: {
         patient_id: patient.patient_id,
         ...refs,
         form_binding_id: form.binding_id,
@@ -228,7 +231,7 @@ Page({
     this.setData({ saving: true, error: '' });
     const identityKey = this._identityKey;
     try {
-      const result = await request(endpoint(`/integrations/forms/fill-tasks/${encodeURIComponent(taskId)}/launch`), { method: 'POST' });
+      const result = await request(`/integrations/forms/fill-tasks/${encodeURIComponent(taskId)}/launch`, { method: 'POST' });
       if (!this.isCurrent(identityKey)) return;
       if (result.taskId !== taskId || typeof result.webviewUrl !== 'string') throw new Error('小程序未收到受信任的填报入口。');
       if (!apiBaseUrl) throw new Error('尚未配置小程序 API 地址。');
@@ -251,7 +254,7 @@ Page({
     this.setData({ saving: true, error: '', message: '' });
     const identityKey = this._identityKey;
     try {
-      const result = await request(endpoint(`/integrations/forms/fill-tasks/${encodeURIComponent(taskId)}/confirm`), { method: 'POST' });
+      const result = await request(`/integrations/forms/fill-tasks/${encodeURIComponent(taskId)}/confirm`, { method: 'POST' });
       if (!this.isCurrent(identityKey)) return;
       if (result.status === 'confirmed') this.setData({ message: '远端已核实提交，随访节点进入待医护审阅。' });
       else this.setData({ message: '远端尚未核实到已提交答卷，可继续填写后再核实。' });
@@ -308,7 +311,7 @@ Page({
     this.setData({ saving: true, error: '' });
     const identityKey = this._identityKey;
     try {
-      await request(endpoint(`/integrations/forms/fill-tasks/${encodeURIComponent(taskId)}/cancel`), { method: 'POST' });
+      await request(`/integrations/forms/fill-tasks/${encodeURIComponent(taskId)}/cancel`, { method: 'POST' });
       if (!this.isCurrent(identityKey)) return;
       this.setData({ message: '任务已取消，源端会话已作废。' });
       await this.loadTasks(true);
