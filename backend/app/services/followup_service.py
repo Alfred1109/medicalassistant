@@ -207,7 +207,7 @@ def select_effective_response(fill_task_docs):
     纯函数：只读入参，不触库、不回写节点（effective_response 仍只能由
     任务 confirm 路径写入，见 integrations/forms/service.py）。
     """
-    from app.integrations.forms.models import has_source_change
+    from app.integrations.forms.models import has_reconciliation_discrepancy, has_source_change
 
     candidates = []
     for doc in fill_task_docs or []:
@@ -223,7 +223,9 @@ def select_effective_response(fill_task_docs):
             continue
         confirmation = confirmations[-1]  # 同任务多会话取最后一次确认
         remote_status = confirmation.get("remote_status")
-        if remote_status not in _EFFECTIVE_REMOTE_STATUSES or has_source_change(doc, confirmation.get("response_id")):
+        response_id = confirmation.get("response_id")
+        if (remote_status not in _EFFECTIVE_REMOTE_STATUSES or has_source_change(doc, response_id)
+                or has_reconciliation_discrepancy(doc, response_id)):
             continue  # 变更待处理与已作废的答卷均不可作为新的确认证据
         candidates.append({
             "task_id": str(doc.get("_id")),
@@ -434,6 +436,44 @@ class FollowupService:
             session=session, error_code="REMINDER_INVALID_FENCE",
             error_message="提醒并发字段无效")
 
+    @staticmethod
+    def _source_review_event(doc, task):
+        from app.integrations.forms.models import has_reconciliation_discrepancy, has_source_change
+
+        ref = followup_evidence_value(doc, "effective_response") or {}
+        if (not task or str(task.get("_id")) != str(ref.get("task_id"))
+                or str(task.get("patient_id")) != str(doc.get("patient_id"))
+                or str(task.get("followup_visit_id")) != str(doc.get("_id"))):
+            return None
+        if has_source_change(task, ref.get("response_id")):
+            return task["source_attention"].get("event_type") or "changed"
+        if has_reconciliation_discrepancy(task, ref.get("response_id")):
+            return "reconciliation"
+        return None
+
+    async def _responses_with_source_review(self, documents):
+        task_ids = set()
+        for doc in documents:
+            ref = followup_evidence_value(doc, "effective_response") or {}
+            task_id = str(ref.get("task_id") or "")
+            if doc.get("status") in {"in_review", "completed"} and ObjectId.is_valid(task_id):
+                task_ids.add(ObjectId(task_id))
+        tasks = {}
+        if task_ids:
+            cursor = self.db[_FILL_TASKS_COLLECTION].find({"_id": {"$in": list(task_ids)}}, projection={
+                "patient_id": 1, "followup_visit_id": 1, "source_attention": 1,
+                "source_reconciliation_attention": 1, "confirmation.response_id": 1, "confirmation.revision": 1,
+            })
+            tasks = {str(task["_id"]): task for task in await cursor.to_list(length=len(task_ids))}
+        records = []
+        for doc in documents:
+            record = map_followup_record_to_response(followup_from_mongo(doc))
+            ref = followup_evidence_value(doc, "effective_response") or {}
+            if doc.get("status") in {"in_review", "completed"}:
+                record.source_review_required = self._source_review_event(doc, tasks.get(str(ref.get("task_id"))))
+            records.append(record)
+        return records
+
     async def list_workbench(
         self, *, patient_ids: Optional[List[str]], patient_id: Optional[str] = None,
         status: Optional[List[str]] = None, follow_up_type: Optional[str] = None,
@@ -499,9 +539,8 @@ class FollowupService:
         documents = batch["items"]
         ids = {str(row["patient_id"]) for row in documents}
         names = await LegacyPatientRepository(self.db).names(ids)
-        items = [FollowUpWorkbenchItem(
-            **map_followup_record_to_response(followup_from_mongo(row)).model_dump(),
-            patient_name=names.get(str(row["patient_id"]))) for row in documents]
+        items = [FollowUpWorkbenchItem(**record.model_dump(), patient_name=names.get(record.patient_id))
+                 for record in await self._responses_with_source_review(documents)]
         return FollowUpWorkbenchPage(items=items,
             total=batch["count"][0]["total"] if batch["count"] else 0,
             skip=skip, limit=limit,
@@ -515,7 +554,7 @@ class FollowupService:
         """执行已构造并限定患者范围的查询，统一排序、分页及旧文档映射。"""
         cursor = self.followup_records.find(query).sort("scheduled_date", direction).skip(skip).limit(limit)
         documents = await cursor.to_list(length=limit)
-        return [map_followup_record_to_response(followup_from_mongo(doc)) for doc in documents]
+        return await self._responses_with_source_review(documents)
 
 
     async def create_followup_record(self, followup_data: FollowUpRecordCreate) -> FollowUpRecordResponse:
@@ -579,9 +618,8 @@ class FollowupService:
         if not followup_doc:
             return None
 
-        # 创建对象并返回响应
-        followup_record = followup_from_mongo(followup_doc)
-        return map_followup_record_to_response(followup_record)
+        records = await self._responses_with_source_review([followup_doc])
+        return records[0]
 
     async def list_followup_records(
         self,
@@ -913,7 +951,7 @@ class FollowupService:
             return map_followup_record_to_response(followup_from_mongo(updated))
         return await self._mutate(followup_id, operation)
 
-    async def _verified_external_review_evidence(self, doc, session):
+    async def _verified_external_review_evidence(self, doc, session, *, fence=True):
         """Approval uses persisted confirmation bound to this patient/visit, never client evidence."""
         reference = followup_evidence_value(doc, "effective_response") or {}
         task_id = str(reference.get("task_id") or "")
@@ -921,7 +959,9 @@ class FollowupService:
             raise followup_conflict("当前答卷缺少有效的本地确认任务，请退回重新提交")
         task = await self.db[_FILL_TASKS_COLLECTION].find_one(
             {"_id": ObjectId(task_id)}, session=session)
-        from app.integrations.forms.models import has_source_change
+        from app.integrations.forms.models import has_reconciliation_discrepancy, has_source_change
+        if has_reconciliation_discrepancy(task or {}, reference.get("response_id")):
+            raise followup_conflict("历史对账发现外部答卷差异，请核实来源后重新提交")
         if has_source_change(task or {}, reference.get("response_id")):
             raise followup_conflict("外部答卷来源已发生变更，请退回并重新提交")
         confirmation = (task or {}).get("confirmation") or {}
@@ -954,21 +994,25 @@ class FollowupService:
             from app.integrations.forms.patient_self import _response_snapshot_digest
             if _response_snapshot_digest(confirmation) != confirmation["snapshot_sha256"]:
                 raise followup_conflict("患者本人答卷快照校验失败，请重新核验")
+        from app.integrations.forms.change_sync import has_unreflected_source_change
         from app.integrations.forms.service import require_task_reviewed_context, FormIntegrationError
         try:
-            await require_task_reviewed_context(self.db, task, session=session)
+            link, _ = await require_task_reviewed_context(self.db, task, session=session)
         except FormIntegrationError as exc:
             raise followup_conflict("当前答卷的患者关联或问卷审核已失效，请重新核实") from exc
+        if await has_unreflected_source_change(self.db, task, confirmation, link["source_origin"], session=session):
+            raise followup_conflict("外部答卷来源已发生变更，请退回并重新提交")
         visit_code = doc.get("visit_code")
         if visit_code and any(value != visit_code for value in (
                 task.get("visit_code"), reference.get("visit_code"),
                 confirmation.get("visit_code")) if value is not None):
             raise followup_conflict("当前答卷的访视引用不一致，请退回重新提交")
-        # Conflict with a source change recorded while the review transaction is open.
-        locked = await self.db[_FILL_TASKS_COLLECTION].update_one(
-            {"_id": task["_id"]}, {"$inc": {"mutation_version": 1}}, session=session)
-        if locked.matched_count != 1:
-            raise followup_conflict("当前答卷任务已变更，请重新加载随访")
+        if fence:
+            # Conflict with a source change recorded while the review transaction is open.
+            locked = await self.db[_FILL_TASKS_COLLECTION].update_one(
+                {"_id": task["_id"]}, {"$inc": {"mutation_version": 1}}, session=session)
+            if locked.matched_count != 1:
+                raise followup_conflict("当前答卷任务已变更，请重新加载随访")
         return deepcopy(confirmation)
 
     async def review_followup(self, followup_id, data, *, reviewer_id, reviewer_role="doctor"):
@@ -994,12 +1038,21 @@ class FollowupService:
                 return map_followup_record_to_response(followup_from_mongo(doc))
             if version != data.expected_version:
                 raise followup_conflict("随访内容已更新，请重新读取后审阅")
-            if doc["status"] != "in_review":
-                raise followup_conflict("只有待审阅(in_review)状态的随访可以审阅")
             if (reviewer_role != "admin"
                     and reviewer_id not in {doc.get("provider_id"), doc.get("created_by")}):
                 raise AppBaseException("只有责任医护本人或管理员可以审阅该随访",
                                        status_code=403, error_code="FOLLOWUP_REVIEW_FORBIDDEN")
+            if doc["status"] == "completed" and data.decision is ReviewDecision.RETURNED:
+                if not (data.comment or "").strip():
+                    raise followup_conflict("请填写已完成随访退回复核的原因")
+                ref = followup_evidence_value(doc, "effective_response") or {}
+                task_id = str(ref.get("task_id") or "")
+                task = await self.db[_FILL_TASKS_COLLECTION].find_one(
+                    {"_id": ObjectId(task_id)}, session=session) if ObjectId.is_valid(task_id) else None
+                if not self._source_review_event(doc, task):
+                    raise followup_conflict("已完成的随访仅在来源答卷发生变化后可退回复核")
+            elif doc["status"] != "in_review":
+                raise followup_conflict("只有待审阅(in_review)状态的随访可以审阅")
             evidence_state = current_followup_evidence(doc)
             if (data.decision is ReviewDecision.APPROVED
                     and evidence_state["source"] not in {"manual_entry", "external_form"}):
@@ -1018,6 +1071,8 @@ class FollowupService:
                 "decision": data.decision.value, "comment": data.comment,
                 "evidence": data.evidence,
             }
+            if data.decision is ReviewDecision.RETURNED and evidence_state["source"] == "external_form":
+                entry["previous_response"] = deepcopy(followup_evidence_value(doc, "effective_response"))
             history.append(entry)
             if verified_confirmation is not None:
                 entry["verified_confirmation"] = verified_confirmation

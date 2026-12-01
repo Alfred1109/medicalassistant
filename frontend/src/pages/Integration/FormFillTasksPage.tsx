@@ -168,19 +168,28 @@ const FormFillTasksPage: React.FC = () => {
 
   const canConfirm = (task: FillTask) => task.status === 'submitted' || task.status === 'waiting_fill'
     || (task.status === 'confirmed' && Boolean(task.sourceAttention));
-  const confirmLabel = (task: FillTask) => task.sourceAttention && task.status === 'confirmed'
-    ? text('重新核验来源', 'Recheck source')
-    : text('确认提交', 'Confirm submission');
-  const taskStatus = (task: FillTask) => task.sourceAttention ? (
-    <Box>
+  const confirmLabel = (task: FillTask) => {
+    if (!task.sourceAttention || task.status !== 'confirmed') return text('确认提交', 'Confirm submission');
+    if (task.sourceAttention.eventType === 'response.restored') return text('核验恢复答卷', 'Verify restored response');
+    return text('重新核验来源', 'Recheck source');
+  };
+
+  const taskStatus = (task: FillTask) => {
+    const attention = task.sourceAttention;
+    if (!attention) return <Chip size="small" label={statusLabel(task.status)} color={STATUS_COLORS[task.status] ?? 'default'} />;
+    let message = text('来源答卷已变更，请重新核验。', 'The source response changed. Recheck it before proceeding.');
+    if (attention.eventType === 'response.restored') {
+      message = text('来源已恢复。已完成的随访请先退回复核，再核验恢复版本。', 'The source restored this response. Reopen a completed follow-up before verifying the restored revision.');
+    } else if (attention.eventType === 'response.returned') {
+      message = text('来源已退回，原提交已保留。请为同一随访重新分配填报。', 'The source returned this response. Previous evidence is retained. Assign a new fill task for the follow-up.');
+    } else if (attention.checkedAt) {
+      message = text('已核对来源，请在随访中退回并重新提交。', 'Source checked. Return the follow-up for resubmission.');
+    }
+    return <Box>
       <Chip size="small" color="warning" label={text('答卷变更待处理', 'Response change pending')} />
-      <Typography variant="caption" color="text.secondary" display="block">
-        {task.sourceAttention.checkedAt
-          ? text('已核对来源，请在随访中退回并重新提交。', 'Source checked. Return the follow-up for resubmission.')
-          : text('来源答卷已变更，请重新核验。', 'The source response changed. Recheck it before proceeding.')}
-      </Typography>
-    </Box>
-  ) : <Chip size="small" label={statusLabel(task.status)} color={STATUS_COLORS[task.status] ?? 'default'} />;
+      <Typography variant="caption" color="text.secondary" display="block">{message}</Typography>
+    </Box>;
+  };
 
   const canOpen = (task: FillTask) =>
     task.status === 'session_created' || task.status === 'waiting_fill';

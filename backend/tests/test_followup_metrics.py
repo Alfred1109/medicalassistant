@@ -95,5 +95,7 @@ class FollowupMetricConfigurationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(overview.followups.completion.model_dump(), followup_completion(counts))
         self.assertEqual(overview.followups.in_review_count, 1)
         report = process_csv(overview, None).decode("utf-8-sig")
+        self.assertIn("followup_source,followup_records", report)
+        self.assertIn("plan_source,rehab_plans", report)
         self.assertIn("completion:policy", report)
         self.assertIn("待临床确认", report)

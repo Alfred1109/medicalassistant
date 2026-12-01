@@ -62,7 +62,7 @@
 - 认证统一为 `integrationBearer`（Bearer `<client_id>.<secret>`，与试点一致，integration.py:53-70）。
 - 分页统一为 cursor 模式：`limit`（1–200，默认 50）+ 不透明 `cursor`；响应统一带 `page` 对象（见 ③）。
 - 目录接口的可见性 = 客户端 grant 范围 ∩ 资源归属，交集之外默认拒绝（不返回、不提示存在性差异以外的信息）。
-- `changes` 为 API04 预留端点：契约先行冻结形状，实现落在 API04 的 outbox（见 ⑥）。
+- `changes` 读取 API04 的事务内 outbox。当前实现的事件窗口初始化与历史初始化分别见 §3.2 和 ⑥。
 
 ```yaml
 openapi: 3.0.3
@@ -256,10 +256,84 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /v1/changes/snapshot:
+    get:
+      tags: [changes]
+      summary: 核对已授权的历史答卷，从首批记录的事件检查点接续增量
+      operationId: reconcileResponseSnapshot
+      parameters:
+        - $ref: '#/components/parameters/limit'
+        - name: cursor
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 来源当前状态按答卷 ID 升序分页。每一页均返回相同的增量检查点
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, page]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [response_id, revision, status, project_id, center_id, form_id, subject_id]
+                      properties:
+                        response_id: { type: integer }
+                        revision: { type: integer, minimum: 1 }
+                        status: { type: string }
+                        project_id: { type: integer }
+                        center_id: { type: integer }
+                        form_id: { type: integer }
+                        subject_id: { type: [integer, 'null'] }
+                  page:
+                    type: object
+                    required: [limit, has_more, next_cursor, checkpoint_cursor, checkpoint_seq]
+                    properties:
+                      limit: { type: integer }
+                      has_more: { type: boolean }
+                      next_cursor: { type: [string, 'null'] }
+                      checkpoint_cursor: { type: string }
+                      checkpoint_seq: { type: integer, minimum: 0 }
+        '400': { description: 分页参数或游标无效 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/ScopeDenied' }
+        '410': { description: 授权范围或事件保留窗口变化，需要重新对账 }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/changes/initial:
+    get:
+      tags: [changes]
+      summary: 取得已保留事件窗口的起始游标
+      operationId: initializeChanges
+      parameters:
+        - name: event_types
+          in: query
+          style: form
+          explode: false
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/ChangeEventType' }
+      responses:
+        '200':
+          description: 仅覆盖当前保留的事件窗口
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cursor]
+                properties:
+                  cursor: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/ScopeDenied' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /v1/changes:
     get:
       tags: [changes]
-      summary: 变更事件增量（API04 outbox 游标读取；本契约先冻结形状）
+      summary: 按游标读取已授权的答卷变更事件
       operationId: listChanges
       parameters:
         - $ref: '#/components/parameters/limit'
@@ -267,14 +341,14 @@ paths:
           in: query
           required: true
           schema: { type: string }
-          description: 首次同步用初始化接口（API05）取得起始游标；游标过期返回 410 cursor_expired
+          description: 使用保留窗口起始游标或上一页检查点。游标失效返回 410 cursor_expired
         - name: event_types
           in: query
+          style: form
+          explode: false
           schema:
             type: array
             items: { $ref: '#/components/schemas/ChangeEventType' }
-            style: form
-            explode: false
       responses:
         '200':
           content:
@@ -286,7 +360,14 @@ paths:
                   data:
                     type: array
                     items: { $ref: '#/components/schemas/ChangeEvent' }
-                  page: { $ref: '#/components/schemas/PageInfo' }
+                  page:
+                    allOf:
+                      - $ref: '#/components/schemas/PageInfo'
+                      - type: object
+                        required: [sequence_scope, checkpoint_cursor]
+                        properties:
+                          sequence_scope: { type: string, const: global_filtered }
+                          checkpoint_cursor: { type: string }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/ScopeDenied' }
         '410':
@@ -633,7 +714,7 @@ components:
         revision: { type: integer, description: 事件对应的答卷修订号 }
         payload_ref:
           type: object
-          description: 事件只带引用，正文由 /v1/responses/{id} 拉取（避免事件体膨胀与敏感值重复扩散）
+          description: 事件只带引用。正文通过代填答卷查询或患者本人会话的答卷查询按各自权限读取
           properties:
             project_id: { type: integer }
             center_id: { type: integer }
@@ -729,6 +810,13 @@ components:
 - 排序：目录类按 `(created_at, id)` 稳定排序；`changes` 按 outbox `seq` 单调排序。翻页期间数据变更不产生重复或遗漏条目（重复可容忍，遗漏不允许——与 DATA03 幂等消费配合）。
 - 响应 `page`：`{limit, has_more, next_cursor}`；`has_more=false` 时 `next_cursor=null`。目录类游标过期/非法 → 400 `invalid_cursor`；`changes` 游标因事件保留窗口过期 → 410 `cursor_expired`（必须受控重建，不允许客户端重置为 0 造成漏读，对应 API05）。
 - 约束：单一方向前进（不支持任意页跳转），游标有效期内数据可重复读（消费端以 `event_id` 幂等去重）。
+
+#### 已授权事件窗口的起点与持久检查点
+
+- `GET /integration/v1/changes/initial` 使用与变更列表相同的授权，返回 `{cursor}`。该游标用于读取仍保留的变更事件。历史答卷可通过 `GET /integration/v1/changes/snapshot` 按页核对，首批固定事件检查点与答卷 ID 上界。分页期间发生的提交或变更从该检查点续读。
+- 当 `page.sequence_scope` 为 `global_filtered` 时，`seq` 是源端全局序号，授权过滤后可能有空档。消费端校验排序与已记录事件的一致性。
+- 此模式下每页同时返回不透明的 `page.checkpoint_cursor`。有后续页面时它与 `next_cursor` 相同；末页仍保持 `next_cursor=null`。包括空页在内，消费完成后保存检查点用于后续增量拉取。
+- 已建立的游标绑定来源。过期、来源或授权范围变化时需先核对历史覆盖范围，再安排恢复。
 
 ### 3.3 权限校验语义（API02 范围校验的契约化）
 

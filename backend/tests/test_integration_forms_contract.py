@@ -511,12 +511,14 @@ class IntegrationFormsContractTests(FormsContractFixture):
         task_id = created.json()["id"]
         self.remote.session_body["status"] = "submitted"
         self.remote.session_body["response_id"] = RESPONSE_ID
+        self.remote.response_body["revision"] = 3
         response = await self.client.post(
             f"/api/integrations/forms/fill-tasks/{task_id}/confirm", headers=self.auth())
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json()
         self.assertEqual(body["status"], "confirmed")
         self.assertEqual(body["confirmation"]["response_id"], RESPONSE_ID)
+        self.assertEqual(body["confirmation"]["revision"], 3)
         self.assertEqual(body["confirmation"]["answers"],
                          [{"question_id": 10, "answer_text": "训练已完成"}])
 
@@ -558,6 +560,17 @@ class IntegrationFormsContractTests(FormsContractFixture):
         self.remote.session_body["status"] = "submitted"
         self.remote.session_body["response_id"] = RESPONSE_ID
         self.remote.response_body["subject_id"] = 999  # 答卷与任务引用不一致
+        response = await self.client.post(
+            f"/api/integrations/forms/fill-tasks/{task_id}/confirm", headers=self.auth())
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"]["error"], "RESPONSE_MISMATCH")
+
+    async def test_confirm_rejects_another_response_with_the_same_context(self):
+        created = await self.client.post("/api/integrations/forms/fill-tasks",
+                                         json=self.payload(), headers=self.auth())
+        task_id = created.json()["id"]
+        self.remote.session_body.update(status="submitted", response_id=RESPONSE_ID)
+        self.remote.response_body["response_id"] = RESPONSE_ID + 1
         response = await self.client.post(
             f"/api/integrations/forms/fill-tasks/{task_id}/confirm", headers=self.auth())
         self.assertEqual(response.status_code, 409)

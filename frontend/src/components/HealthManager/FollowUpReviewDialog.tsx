@@ -129,7 +129,7 @@ export default function FollowUpReviewDialog({ followUpId, actor, onClose, onRev
 
   const eligible = record && canReviewFollowUp(record, actor);
   const versionReady = record && Number.isInteger(record.mutation_version);
-  const approvalReady = record && (followUpEvidenceSource(record) === 'manual_entry' ||
+  const approvalReady = record && !record.source_review_required && record.status === 'in_review' && (followUpEvidenceSource(record) === 'manual_entry' ||
     (task && verifiedReviewTask(record, task) && !!task.confirmation?.answers.length));
   const submit = async (decision: 'approved' | 'returned') => {
     if (!record || !eligible || !versionReady || stale || submitting || loading || (decision === 'approved' && (!approvalReady || evidenceError))) return;
@@ -152,8 +152,9 @@ export default function FollowUpReviewDialog({ followUpId, actor, onClose, onRev
         {loading && <CircularProgress aria-label={uiLabel("正在加载随访审阅证据")} size={28} />}
         {error && <Alert severity="error">{error}</Alert>}
         {record && <FollowUpReviewEvidence record={record} task={task} />}
-        {record && !eligible && <Alert severity="warning">{uiLabel("仅待审阅随访的责任医护可以审阅；当前账号或节点状态不符合要求。")}</Alert>}
+        {record && !eligible && <Alert severity="warning">{uiLabel("当前账号或随访状态不符合复核条件。")}</Alert>}
         {record && !versionReady && <Alert severity="error">{uiLabel("缺少节点版本，无法安全提交审阅，请重新加载。")}</Alert>}
+        {record?.source_review_required && <Alert severity="warning">{uiLabel("来源答卷有新修订。原审阅记录将保留，退回后可重新核验或重新分配填报。")}</Alert>}
         {evidenceError && <Alert severity="warning">{evidenceError}</Alert>}
         {stale && <Alert severity="warning">{uiLabel("记录已变化，请重新加载并重新审阅后提交。")}</Alert>}
         {record && <TextField label={uiLabel("审阅意见（退回时必填）")} multiline minRows={3} value={comment} onChange={event => setComment(event.target.value)} disabled={submitting || loading || !eligible || stale} />}

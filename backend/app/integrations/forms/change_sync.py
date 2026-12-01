@@ -5,10 +5,13 @@ stores each event once, notes the matching local fill task, and leaves follow-up
 status to the existing confirmation path. A missing cursor is not replaced with
 zero, and an expired cursor is not rebuilt here.
 """
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from bson import ObjectId
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
+from app.core.config import settings
 from app.integrations.forms import models
 from app.integrations.forms.client import FormPlatformError
 from app.integrations.forms.service import FormIntegrationError
@@ -17,11 +20,14 @@ CURSOR_ID = "form-changes-v1"
 CURSOR_COLLECTION = "integration_change_cursors"
 EVENT_COLLECTION = "integration_change_events"
 EVENT_INDEX = "uniq_change_event_id"
+RESPONSE_REVISION_INDEX = "change_response_revision"
 EVENT_TYPES = {
     "response.submitted", "response.amended", "response.scored",
     "response.returned", "response.voided", "response.restored",
 }
 _REF_INTS = ("project_id", "center_id", "form_id", "form_version")
+_TASK_REFS = (("project_id", "project_id"), ("center_id", "center_id"),
+              ("form_id", "questionnaire_id"))
 
 
 def _cursor_value(value: str) -> str:
@@ -81,13 +87,17 @@ def parse_change_event(event: Any) -> Dict[str, Any]:
 
 
 def _same_event(stored: Dict[str, Any], event: Dict[str, Any]) -> bool:
-    return all(stored.get(key) == event[key] for key in ("seq", "event_type", "response_id", "revision"))
+    return (stored.get("source_origin") in {None, event.get("source_origin")}
+            and all(stored.get(key) == event[key] for key in (
+                "seq", "event_type", "response_id", "revision", "payload_ref")))
 
 
-def _check_sequence(events: List[Dict[str, Any]], last_seq: Optional[int]) -> None:
-    if len({event["seq"] for event in events}) != len(events):
+def _check_sequence(events: List[Dict[str, Any]], last_seq: Optional[int], *, filtered: bool) -> None:
+    if any(left["seq"] >= right["seq"] for left, right in zip(events, events[1:])):
         raise FormIntegrationError(
-            "同一页出现了重复序号", error_code="CHANGE_SEQUENCE_CONFLICT", status_code=409)
+            "变更序号未严格递增", error_code="CHANGE_SEQUENCE_CONFLICT", status_code=409)
+    if filtered:
+        return
     expected = last_seq
     for event in events:
         seq = event["seq"]
@@ -101,13 +111,16 @@ def _check_sequence(events: List[Dict[str, Any]], last_seq: Optional[int]) -> No
 
 async def _ensure_event_index(db) -> None:
     try:
-        await db[EVENT_COLLECTION].create_index("event_id", name=EVENT_INDEX, unique=True)
+        events = db[EVENT_COLLECTION]
+        await events.create_index("event_id", name=EVENT_INDEX, unique=True)
+        await events.create_index([("response_id", 1), ("source_origin", 1), ("revision", 1)],
+                                  name=RESPONSE_REVISION_INDEX)
     except PyMongoError as exc:
         raise FormIntegrationError(
             "变更事件无法保证幂等", error_code="CHANGE_STORAGE_UNAVAILABLE", status_code=503) from exc
 
 
-async def initialize_cursor(db, cursor: str, actor_id: str) -> Dict[str, Any]:
+async def initialize_cursor(db, cursor: str, actor_id: str, *, source_origin=None) -> Dict[str, Any]:
     """Store the opaque cursor from a controlled initialization. Never replace one."""
     cursor = _cursor_value(cursor)
     if not isinstance(actor_id, str) or not actor_id:
@@ -120,22 +133,91 @@ async def initialize_cursor(db, cursor: str, actor_id: str) -> Dict[str, Any]:
         await db[CURSOR_COLLECTION].insert_one({
             "_id": CURSOR_ID, "cursor": cursor, "last_seq": None,
             "initialized_by": actor_id, "initialized_at": now, "updated_at": now,
+            "source_origin": source_origin,
         })
     except DuplicateKeyError as exc:
         raise FormIntegrationError("变更游标已建立，不能重置", error_code="CURSOR_ALREADY_SET", status_code=409) from exc
     return {"initialized": True, "last_seq": None}
 
 
+async def bootstrap_cursor(db, client, actor_id: str) -> Dict[str, Any]:
+    """Initialize once at the authorized source ledger's captured window."""
+    if await db[CURSOR_COLLECTION].find_one({"_id": CURSOR_ID}):
+        raise FormIntegrationError("变更游标已建立，不能重置", error_code="CURSOR_ALREADY_SET", status_code=409)
+    try:
+        origin = client.source_origin
+        result = await client.initial_change_cursor()
+    except FormPlatformError as exc:
+        raise FormIntegrationError("无法获取来源变更窗口", error_code="CHANGE_SOURCE_UNAVAILABLE", status_code=502) from exc
+    if not isinstance(result, dict) or not result.get("cursor"):
+        raise FormIntegrationError("来源变更窗口响应无效", error_code="INVALID_CHANGE_PAGE", status_code=502)
+    return await initialize_cursor(db, result["cursor"], actor_id, source_origin=origin)
+
+
 async def sync_status(db) -> Dict[str, Any]:
-    row = await db[CURSOR_COLLECTION].find_one({"_id": CURSOR_ID})
-    if not row:
-        return {"initialized": False, "last_seq": None, "updated_at": None}
-    updated = row.get("updated_at")
-    return {
-        "initialized": True,
+    row = await db[CURSOR_COLLECTION].find_one({"_id": CURSOR_ID}) or {}
+    result = {
+        "initialized": bool(row),
         "last_seq": row.get("last_seq") if type(row.get("last_seq")) is int else None,
-        "updated_at": updated.isoformat() + "Z" if hasattr(updated, "isoformat") else None,
+        "updated_at": _timestamp(row.get("updated_at")),
+        "automatic": _automatic_status(row),
     }
+    if row:
+        result["last_page"] = row.get("last_page")
+    return result
+
+
+def _timestamp(value):
+    return value.isoformat() + "Z" if hasattr(value, "isoformat") else None
+
+
+def _automatic_status(row):
+    state = row.get("automatic") or {}
+    now = models.utcnow()
+    status = state.get("status", "pending")
+    code = state.get("failure_code")
+    failures = state.get("consecutive_failures", 0)
+    next_attempt = state.get("next_attempt_at")
+    if status == "running" and state.get("lease_until", now) <= now:
+        status, code = "retrying", "CHANGE_SYNC_INTERRUPTED"
+    if (status in {"retrying", "attention_required"} and code
+            and row.get("updated_at") and state.get("last_finished_at")
+            and row["updated_at"] > state["last_finished_at"]):
+        status, code, failures, next_attempt = "pending", None, 0, None
+    enabled = settings.FORM_CHANGE_SYNC_ENABLED
+    if not enabled:
+        status = "disabled"
+    elif not row:
+        status = "waiting_for_cursor"
+    return {
+        "enabled": enabled, "status": status, "failure_code": code,
+        "consecutive_failures": failures, "next_attempt_at": _timestamp(next_attempt),
+        "last_attempt_at": _timestamp(state.get("last_attempt_at")),
+        "last_finished_at": _timestamp(state.get("last_finished_at")),
+        "last_success_at": _timestamp(state.get("last_success_at")),
+    }
+
+
+async def has_unreflected_source_change(db, task, confirmation, source_origin, *, session) -> bool:
+    """Check events received before the task knew its source answer ID."""
+    response_id = confirmation.get("response_id")
+    if type(response_id) is not int or response_id <= 0:
+        return False
+    query = {
+        "response_id": response_id,
+        # Older stored events had no explicit namespace. Handle these
+        # conservatively when the available project/center/form also match.
+        "source_origin": {"$in": [source_origin, None]},
+        "event_type": {"$in": sorted(EVENT_TYPES - {"response.submitted"})},
+    }
+    revision = confirmation.get("revision")
+    if type(revision) is int and revision > 0:
+        query["revision"] = {"$gt": revision}
+    refs = task.get("remote_refs") or {}
+    for key, ref in _TASK_REFS:
+        if refs.get(ref) is not None:
+            query[f"payload_ref.{key}"] = {"$in": [refs[ref], None]}
+    return await db[EVENT_COLLECTION].find_one(query, {"_id": 1}, session=session) is not None
 
 
 async def _note_task(db, event: Dict[str, Any]) -> int:
@@ -152,16 +234,38 @@ async def _note_task(db, event: Dict[str, Any]) -> int:
     ]})
     noted = 0
     async for task in cursor:
+        link_id = (task.get("reviewed_context") or {}).get("patient_link_id")
+        if not ObjectId.is_valid(link_id):
+            continue
+        reviewed_link = await db.external_patient_links.find_one({
+            "_id": ObjectId(link_id), "local_patient_id": task.get("patient_id"),
+            "source_origin": event["source_origin"], "status": "verified",
+        }, projection={"_id": 1})
+        if not reviewed_link:
+            continue
         refs = task.get("remote_refs") or {}
         payload_ref = event.get("payload_ref") or {}
         if any(key in payload_ref and refs.get(ref) is not None and payload_ref[key] != refs[ref]
-               for key, ref in (("project_id", "project_id"), ("center_id", "center_id"),
-                                ("form_id", "questionnaire_id"))):
+               for key, ref in _TASK_REFS):
             continue
-        query = {"_id": task["_id"], "$or": [
-            {"source_attention.revision": {"$exists": False}},
-            {"source_attention.revision": {"$lt": event["revision"]}},
-        ]}
+        confirmation = task.get("confirmation") or {}
+        revision = confirmation.get("revision")
+        if (confirmation.get("response_id") == event["response_id"]
+                and type(revision) is int and revision >= event["revision"]):
+            continue
+        query = {
+            "_id": task["_id"], "reviewed_context.patient_link_id": link_id,
+            "$and": [
+                {"$or": [{"confirmation.response_id": event["response_id"]},
+                         {"session.response_id": event["response_id"]}]},
+                {"$or": [{"confirmation.response_id": {"$ne": event["response_id"]}},
+                         {"confirmation.revision": None},
+                         {"confirmation.revision": {"$lt": event["revision"]}}]},
+                {"$or": [{"source_attention.response_id": {"$ne": event["response_id"]}},
+                         {"source_attention.revision": {"$exists": False}},
+                         {"source_attention.revision": {"$lt": event["revision"]}}]},
+            ],
+        }
         result = await db[models.COLLECTION_NAME].update_one(query, {"$set": {
             "source_attention": attention, "updated_at": models.utcnow(),
         }, "$inc": {"mutation_version": 1}})
@@ -196,7 +300,7 @@ async def _store_event(db, event: Dict[str, Any]) -> int:
     return 1
 
 
-async def pull_changes(db, client, *, limit: int = 50) -> Dict[str, Any]:
+async def pull_changes(db, client, *, limit: int = 50, lease_id: Optional[str] = None) -> Dict[str, Any]:
     """Pull one page. Follow-up documents and task status stay unchanged."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 200:
         raise FormIntegrationError("变更分页无效", error_code="INVALID_CHANGE_PAGE", status_code=422)
@@ -204,28 +308,60 @@ async def pull_changes(db, client, *, limit: int = 50) -> Dict[str, Any]:
     if not state or not isinstance(state.get("cursor"), str):
         raise FormIntegrationError(
             "变更游标尚未建立，拒绝从零拉取", error_code="CURSOR_NOT_INITIALIZED", status_code=409)
+    guard = {}
+    if lease_id is not None:
+        automatic = state.get("automatic") or {}
+        until = automatic.get("lease_until")
+        if automatic.get("lease_id") != lease_id or not isinstance(until, datetime) or until <= models.utcnow():
+            raise FormIntegrationError("自动同步租约已结束", error_code="CURSOR_CONFLICT", status_code=409)
+        guard = {"automatic.lease_id": lease_id}
     start = state["cursor"]
     last_seq = state.get("last_seq")
     if last_seq is not None and type(last_seq) is not int:
         raise FormIntegrationError("变更游标序号无效", error_code="INVALID_CURSOR", status_code=409)
     try:
+        source_origin = client.source_origin
+        if state.get("source_origin") not in {None, source_origin}:
+            raise FormIntegrationError("变更游标所属来源已变化，须人工核对",
+                                       error_code="CURSOR_SOURCE_CHANGED", status_code=409)
         page = await client.list_changes(start, limit=limit)
     except FormPlatformError as exc:
         if exc.status_code == 410 and exc.remote_code == "cursor_expired":
             raise FormIntegrationError(
                 "变更游标已超出保留窗口，须受控重建，不能重置",
                 error_code="CURSOR_EXPIRED", status_code=410) from exc
+        if exc.remote_code == "invalid_cursor":
+            raise FormIntegrationError(
+                "来源不接受当前游标，须人工核对", error_code="INVALID_CURSOR", status_code=409) from exc
+        if exc.status_code in (401, 403):
+            raise FormIntegrationError(
+                "来源拒绝变更读取授权", error_code="CHANGE_SOURCE_FORBIDDEN", status_code=502) from exc
         raise FormIntegrationError("读取变更失败", error_code="CHANGE_SOURCE_UNAVAILABLE", status_code=502) from exc
     data = page.get("data") if isinstance(page, dict) else None
     info = page.get("page") if isinstance(page, dict) else None
-    if not isinstance(data, list) or not isinstance(info, dict) or not isinstance(info.get("has_more"), bool):
+    if (not isinstance(data, list) or len(data) > limit
+            or not isinstance(info, dict) or not isinstance(info.get("has_more"), bool)):
         raise FormIntegrationError("变更分页无效", error_code="INVALID_CHANGE_PAGE", status_code=502)
     if info["has_more"] and (not data or not isinstance(info.get("next_cursor"), str)):
         raise FormIntegrationError("变更分页没有可继续的游标", error_code="INVALID_CHANGE_PAGE", status_code=502)
     if not info["has_more"] and info.get("next_cursor") is not None:
         raise FormIntegrationError("变更分页在结束时仍给出游标", error_code="INVALID_CHANGE_PAGE", status_code=502)
-    events = [parse_change_event(item) for item in data]
-    _check_sequence(events, last_seq if type(last_seq) is int else None)
+    sequence_scope = info.get("sequence_scope")
+    if sequence_scope not in (None, "global_filtered"):
+        raise FormIntegrationError("未知的变更序号范围", error_code="INVALID_CHANGE_PAGE", status_code=502)
+    filtered = sequence_scope == "global_filtered"
+    checkpoint = info.get("checkpoint_cursor") if filtered else (info["next_cursor"] if info["has_more"] else start)
+    if filtered and info["has_more"] and checkpoint != info["next_cursor"]:
+        raise FormIntegrationError("分页游标与检查点不一致", error_code="INVALID_CHANGE_PAGE", status_code=502)
+    try:
+        next_cursor = _cursor_value(checkpoint)
+    except FormIntegrationError as exc:
+        raise FormIntegrationError(
+            "变更分页没有可继续的游标", error_code="INVALID_CHANGE_PAGE", status_code=502) from exc
+    events = [dict(parse_change_event(item), source_origin=source_origin) for item in data]
+    if (info["has_more"] or (filtered and any(last_seq is None or e["seq"] > last_seq for e in events))) and next_cursor == start:
+        raise FormIntegrationError("变更分页游标未推进", error_code="INVALID_CHANGE_PAGE", status_code=502)
+    _check_sequence(events, last_seq, filtered=filtered)
     await _ensure_event_index(db)
     for event in events:
         if type(last_seq) is int and event["seq"] <= last_seq:
@@ -236,18 +372,17 @@ async def pull_changes(db, client, *, limit: int = 50) -> Dict[str, Any]:
     accepted = 0
     for event in events:
         accepted += await _store_event(db, event)
-    next_cursor = info.get("next_cursor") if info["has_more"] else start
-    try:
-        next_cursor = _cursor_value(next_cursor)
-    except FormIntegrationError as exc:
-        raise FormIntegrationError(
-            "变更分页没有可继续的游标", error_code="INVALID_CHANGE_PAGE", status_code=502) from exc
     final_seq = events[-1]["seq"] if events else last_seq
     if type(last_seq) is int and (type(final_seq) is not int or final_seq < last_seq):
         final_seq = last_seq
+    receipt = {"accepted": accepted, "duplicates": len(events) - accepted,
+               "has_more": info["has_more"], "last_seq": final_seq}
+    if guard:
+        guard["automatic.lease_until"] = {"$gt": models.utcnow()}
     result = await db[CURSOR_COLLECTION].update_one(
-        {"_id": CURSOR_ID, "cursor": start, "last_seq": last_seq},
-        {"$set": {"cursor": next_cursor, "last_seq": final_seq, "updated_at": models.utcnow()}})
+        {"_id": CURSOR_ID, "cursor": start, "last_seq": last_seq, "source_origin": state.get("source_origin"), **guard},
+        {"$set": {"cursor": next_cursor, "last_seq": final_seq, "source_origin": source_origin,
+                  "updated_at": models.utcnow(), "last_page": receipt}})
     if result.matched_count != 1:
         raise FormIntegrationError("变更游标已被其他同步推进", error_code="CURSOR_CONFLICT", status_code=409)
-    return {"accepted": accepted, "duplicates": len(events) - accepted, "has_more": info["has_more"], "last_seq": final_seq}
+    return receipt

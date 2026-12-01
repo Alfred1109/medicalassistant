@@ -180,6 +180,13 @@ def has_source_change(doc: Dict[str, Any], response_id: Any) -> bool:
             and str(attention["response_id"]) == str(response_id))
 
 
+def has_reconciliation_discrepancy(doc: Dict[str, Any], response_id: Any) -> bool:
+    attention = doc.get("source_reconciliation_attention") or {}
+    confirmation = doc.get("confirmation") or {}
+    return (response_id is not None and attention.get("response_id") == response_id
+            and attention.get("local_revision") == confirmation.get("revision"))
+
+
 def serialize_source_attention(doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     attention = doc.get("source_attention")
     response_id = (doc.get("confirmation") or {}).get("response_id") or active_session(doc).get("response_id")

@@ -32,6 +32,17 @@ test('review eligibility requires current medical role, review state and respons
   for (const actor of [null, { id: 'doctor-3', role: 'doctor' }, { id: 'doctor-1', role: 'patient' }]) assert.equal(domain.canReviewFollowUp(record, actor), false);
   assert.equal(domain.canReviewFollowUp({ ...record, status: 'completed' }, { id: 'doctor-1', role: 'doctor' }), false);
 });
+test('a completed follow-up with a changed source has a review entry point for the responsible staff', () => {
+  const affected = { ...record, status: 'completed', source_review_required: 'response.restored' };
+  const doctor = { id: 'doctor-1', role: 'doctor' };
+  assert.equal(domain.canReviewFollowUp(affected, doctor), true);
+  assert.equal(domain.canReviewFollowUp(affected, { id: 'unrelated', role: 'doctor' }), false);
+  const html = renderToStaticMarkup(React.createElement(domain.FollowUpList, {
+    records: [affected], onReview: () => {},
+    canReview: row => domain.canReviewFollowUp(row, doctor),
+  }));
+  assert.match(html, /来源答卷已变更/);
+});
 test('external snapshot must match exact patient, task, response and confirmed state', () => {
   const visit = { ...record, current_evidence: { source: 'external_form' }, effective_response: { task_id: 'task-1', response_id: 42 } };
   const task = { id: 'task-1', patientId: 'patient-1', status: 'confirmed', confirmation: { response_id: 42, remote_status: 'submitted', answers: [{ question_id: 1, answer_text: '真实回答' }] } };

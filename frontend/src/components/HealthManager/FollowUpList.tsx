@@ -204,6 +204,8 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
   
   // 渲染操作按钮
   const renderActions = (record: FollowUpRecord) => {
+    if (record.status === 'completed' && record.source_review_required && onReview)
+      return <Button size="small" color="warning" disabled={canReview ? !canReview(record) : false} onClick={() => onReview(record.id)}>{text('来源答卷已变更 · 退回复核', 'Source changed · Reopen review')}</Button>;
     switch (record.status) {
       case 'in_review':
         return onReview ? <Button size="small" disabled={canReview ? !canReview(record) : false} onClick={() => onReview(record.id)}>{text('审阅随访', 'Review follow-up')}</Button> : null;

@@ -244,6 +244,7 @@ class FollowUpRecordResponse(FollowUpBase, TimestampModel):
     """随访记录响应模型"""
     id: str
     mutation_version: int = 0
+    source_review_required: Optional[str] = None
     created_by: str
     status: FollowUpStatus
     actual_date: Optional[datetime] = None

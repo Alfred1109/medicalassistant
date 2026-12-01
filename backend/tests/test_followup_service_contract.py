@@ -49,7 +49,9 @@ DOCTOR_ID = str(ObjectId())
 def _match(doc: Dict[str, Any], query: Dict[str, Any]) -> bool:
     """极简 Mongo 查询匹配：等值 / $ne / $in / $gte / $lte，列表字段包含匹配。"""
     for key, cond in query.items():
-        actual = doc.get(key)
+        actual = doc
+        for component in key.split("."):
+            actual = actual.get(component) if isinstance(actual, dict) else None
         if isinstance(cond, dict) and cond and all(k.startswith("$") for k in cond):
             for op, val in cond.items():
                 if op == "$ne" and actual == val:
@@ -57,6 +59,8 @@ def _match(doc: Dict[str, Any], query: Dict[str, Any]) -> bool:
                 if op == "$in" and actual not in val:
                     return False
                 if op == "$gte" and (actual is None or actual < val):
+                    return False
+                if op == "$gt" and (actual is None or actual <= val):
                     return False
                 if op == "$lte" and (actual is None or actual > val):
                     return False
@@ -129,7 +133,7 @@ class FakeCollection:
     async def count_documents(self, query: Dict[str, Any]):
         return sum(1 for doc in self.docs.values() if _match(doc, query))
 
-    def find(self, query: Dict[str, Any]):
+    def find(self, query: Dict[str, Any], projection=None):
         return FakeCursor([dict(d) for d in self.docs.values() if _match(d, query)])
 
     def aggregate(self, pipeline: List[Dict[str, Any]]):
@@ -151,6 +155,7 @@ def _make_service():
     collections = {name: FakeCollection() for name in (
         FollowUpRecord.collection_name, "medical_timelines", "audit_logs",
         "integration_fill_tasks", "external_patient_links", "external_form_bindings",
+        "integration_change_events",
     )}
     service = FollowupService(FakeTransactionalDatabase(collections))
     service.db.external_patient_links = collections["external_patient_links"]
@@ -887,6 +892,40 @@ class FollowupServiceContractTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(error.exception.status_code, 409)
             await self.service.review_followup(followup_id,
                 ReviewFollowUpRequest(expected_version=0, decision="returned"), reviewer_id=DOCTOR_ID)
+
+    async def test_external_approval_checks_event_ledger_even_without_task_attention(self):
+        events = self.collections["integration_change_events"]
+        tasks = self.collections["integration_fill_tasks"]
+        event = {"event_type": "response.amended", "response_id": 42, "revision": 2,
+                 "source_origin": "https://form.example", "payload_ref": {"project_id": 1},
+                 "attention_recorded": True, "matched_tasks": 0}
+        for overrides, attested_revision, blocked in (
+            ({}, None, True), ({}, 1, True), ({}, 2, False),
+            ({"source_origin": "https://other.example"}, None, False),
+            ({"payload_ref": {"project_id": 99}}, None, False),
+            ({"event_type": "response.submitted"}, None, False),
+        ):
+            events.docs.clear()
+            # The event was handled before the local task knew its answer ID.
+            await events.insert_one({**event, **overrides})
+            task_id = ObjectId()
+            followup_id = await self._seed_with_status("in_review", visit_code="V1",
+                effective_response={"task_id": str(task_id), "response_id": 42, "visit_code": "V1"})
+            evidence = {"response_id": 42, "remote_status": "submitted", "visit_code": "V1"}
+            if attested_revision is not None:
+                evidence["revision"] = attested_revision
+            await tasks.insert_one({"_id": task_id, "status": "confirmed", "patient_id": PATIENT_ID,
+                "reviewed_context": await self._seed_reviewed_fill_context(),
+                "remote_refs": {"project_id": 1, "center_id": 2, "subject_id": 3, "questionnaire_id": 4},
+                "followup_visit_id": followup_id, "visit_code": "V1", "confirmation": evidence})
+            request = ReviewFollowUpRequest(expected_version=0, decision="approved")
+            if blocked:
+                with self.assertRaisesRegex(AppBaseException, "外部答卷来源已发生变更"):
+                    await self.service.review_followup(followup_id, request, reviewer_id=DOCTOR_ID)
+                self.assertEqual((await self.service.get_followup_record(followup_id)).status, "in_review")
+            else:
+                result = await self.service.review_followup(followup_id, request, reviewer_id=DOCTOR_ID)
+                self.assertEqual(result.status, "completed")
 
     # -------- FU01 S6：复评链与有效答卷（设计稿 §4.4） --------
 

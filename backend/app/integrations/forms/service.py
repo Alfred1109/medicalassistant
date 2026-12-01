@@ -843,6 +843,41 @@ async def launch_fill_task(db, client, task_id, operator, *, delegation):
     return result
 
 
+def _is_restoration_attention(task):
+    attention = task.get("source_attention") or {}
+    confirmation = task.get("confirmation") or {}
+    return (attention.get("event_type") == "response.restored"
+            and models.has_source_change(task, confirmation.get("response_id")))
+
+
+def _verify_restored_confirmation(task, evidence):
+    previous = task.get("confirmation") or {}
+    attention = task.get("source_attention") or {}
+    revision = evidence.get("revision")
+    if (task.get("status") != models.TASK_STATUS_CONFIRMED or not _is_restoration_attention(task)
+            or evidence.get("response_id") != previous.get("response_id")
+            or evidence.get("session_uuid") != previous.get("session_uuid")
+            or type(revision) is not int or revision != attention.get("revision")):
+        raise FormIntegrationError("来源恢复事件与当前提交不一致，请等待同步后重新核验",
+                                   error_code="RESTORE_REVISION_MISMATCH", status_code=409)
+
+
+def _verify_restoration_visit(visit, task, evidence):
+    current = visit.get("effective_response") or {}
+    if visit.get("status") == "awaiting_fill" and not current:
+        # A completed visit must be explicitly returned by its reviewer before
+        # the prior answer can be attached again for a fresh approval.
+        reviews = (visit.get("review") or {}).get("history") or []
+        latest = reviews[-1] if reviews else {}
+        if latest.get("decision") == "returned":
+            current = latest.get("previous_response") or {}
+    if ((str(current.get("task_id")) != str(task["_id"]))
+            or current.get("response_id") != evidence.get("response_id")
+            or visit.get("status") not in {"awaiting_fill", "in_review"}):
+        raise FormIntegrationError("请先复核并退回关联随访，或已有其他当前答卷",
+                                   error_code="RESTORE_VISIT_MISMATCH", status_code=409)
+
+
 async def _recheck_changed_response(db, client, doc):
     """Verify the current source identity and status while retaining the original evidence."""
     attention = doc["source_attention"]
@@ -872,7 +907,7 @@ async def _recheck_changed_response(db, client, doc):
             or response.get("fill_center_id", response.get("center_id")) != refs.get("center_id")
             or response.get("questionnaire_id", form.get("form_id")) != refs.get("questionnaire_id")
             or response.get("operator_user_id") != refs.get("remote_operator_user_id")
-            or response.get("visit_code") != (confirmation.get("visit_code") or doc.get("visit_code"))):
+            or (response.get("visit_code") or None) != (confirmation.get("visit_code") or doc.get("visit_code") or None)):
         raise FormIntegrationError("来源答卷与历史任务引用不一致", error_code="RESPONSE_MISMATCH", status_code=409)
 
     status = "voided" if response.get("is_voided") is True else response.get("status")
@@ -899,7 +934,8 @@ async def confirm_fill_task(db: AsyncIOMotorDatabase, client: FormPlatformClient
     task = models.FollowUpFillTask(deepcopy(doc))
     session_uuid = models.active_session(doc).get("session_uuid")
 
-    if task.status == models.TASK_STATUS_CONFIRMED:
+    restoring = task.status == models.TASK_STATUS_CONFIRMED and _is_restoration_attention(doc)
+    if task.status == models.TASK_STATUS_CONFIRMED and not restoring:
         if models.has_source_change(doc, (doc.get("confirmation") or {}).get("response_id")):
             return await _recheck_changed_response(db, client, doc)
         return doc
@@ -931,11 +967,11 @@ async def confirm_fill_task(db: AsyncIOMotorDatabase, client: FormPlatformClient
 
     # 远端已提交：核实答卷归属与本任务的远端引用一致
     response_id = session_body.get("response_id")
-    if not response_id:
-        raise FormIntegrationError("远端会话已提交但缺少答卷标识",
+    if type(response_id) is not int or response_id <= 0:
+        raise FormIntegrationError("远端会话缺少有效答卷标识",
                                    error_code="FORM_PLATFORM_INVALID_RESPONSE", status_code=502)
     try:
-        response_body = await client.get_response(int(response_id))
+        response_body = await client.get_response(response_id)
     except FormPlatformError as exc:
         task.record_error(str(exc))
         await _write_task(db, doc, {"last_error": task.doc["last_error"], "updated_at": models.utcnow()})
@@ -952,7 +988,9 @@ async def confirm_fill_task(db: AsyncIOMotorDatabase, client: FormPlatformClient
         "subject_id": response_body.get("subject_id"),
         "questionnaire_id": response_body.get("questionnaire_id"),
     }
-    if actual != expected or response_body.get("operator_user_id") != refs.get("remote_operator_user_id"):
+    returned_id = response_body.get("response_id")
+    if (actual != expected or response_body.get("operator_user_id") != refs.get("remote_operator_user_id")
+            or type(returned_id) is not int or returned_id != response_id):
         raise FormIntegrationError(
             "远端答卷与本任务引用不一致，拒绝确认", error_code="RESPONSE_MISMATCH",
             status_code=409, details={"expected": expected, "actual": actual})
@@ -962,7 +1000,7 @@ async def confirm_fill_task(db: AsyncIOMotorDatabase, client: FormPlatformClient
                                    error_code="RESPONSE_NOT_SUBMITTED", status_code=409)
 
     evidence = {
-        "response_id": response_body.get("response_id"),
+        "response_id": response_id,
         "session_uuid": session_uuid,
         "remote_status": response_body.get("status"),
         "visit_code": response_body.get("visit_code"),
@@ -970,6 +1008,11 @@ async def confirm_fill_task(db: AsyncIOMotorDatabase, client: FormPlatformClient
         "answers": response_body.get("answers") or [],
         "verified_at": models.utcnow().isoformat() + "Z",
     }
+    revision = response_body.get("revision")
+    if type(revision) is int and revision > 0:
+        evidence["revision"] = revision
+    if restoring:
+        _verify_restored_confirmation(doc, evidence)
 
     # FU01 S4 节点联动前置核验：任务带 followup_visit_id 时，答卷/任务与节点的
     # visit_code 必须一致（防答卷串访视，与 project/subject/questionnaire 核验同级）；
@@ -1007,9 +1050,16 @@ async def confirm_fill_task(db: AsyncIOMotorDatabase, client: FormPlatformClient
         current = await db[models.COLLECTION_NAME].find_one({"_id": doc["_id"]}, **options)
         if not current:
             raise FormIntegrationError("填报任务不存在", error_code="TASK_NOT_FOUND", status_code=404)
-        if current.get("status") == models.TASK_STATUS_CONFIRMED:
+        if restoring:
+            _verify_restored_confirmation(current, evidence)
+        elif current.get("status") == models.TASK_STATUS_CONFIRMED:
             return current
-        await require_task_reviewed_context(db, current, session=session)
+        link, _ = await require_task_reviewed_context(db, current, session=session)
+        if restoring:
+            from .change_sync import has_unreflected_source_change
+            if client.source_origin != link["source_origin"] or await has_unreflected_source_change(
+                    db, current, evidence, link["source_origin"], session=session):
+                raise FormIntegrationError("来源答卷仍有更新需核实", error_code="RESTORE_REVISION_MISMATCH", status_code=409)
         if current.get("status") in (models.TASK_STATUS_CANCELLED, models.TASK_STATUS_FAILED):
             raise FormIntegrationError("任务已关闭，不能确认", error_code="TASK_TERMINAL", status_code=409)
         if models.active_session(current).get("session_uuid") != session_uuid:
@@ -1025,6 +1075,8 @@ async def confirm_fill_task(db: AsyncIOMotorDatabase, client: FormPlatformClient
             if not visit or str(visit.get("patient_id")) != str(current.get("patient_id")):
                 raise followup_conflict("随访节点归属已改变")
             _visit_is_writable(visit)
+            if restoring:
+                _verify_restoration_visit(visit, current, evidence)
             if visit.get("visit_code") != node_visit_code:
                 raise followup_conflict("随访访视标识已改变，请重新核实")
             values = {"status": "in_review", "effective_response": {
@@ -1045,13 +1097,17 @@ async def confirm_fill_task(db: AsyncIOMotorDatabase, client: FormPlatformClient
                 **options)
             if result.matched_count != 1:
                 raise followup_conflict("随访节点已被其他请求修改")
-        await _write_task(db, current, {
+        fields = {
             "status": confirmed.status, "confirmation": confirmed.doc["confirmation"],
             "confirmed_at": confirmed.doc["confirmed_at"],
             "session.response_id": evidence["response_id"],
             "fill_sessions": confirmed.doc.get("fill_sessions"), "last_error": None,
             "updated_at": confirmed.doc["updated_at"],
-        }, session=session)
+        }
+        if restoring:
+            fields.update(source_attention=None, source_recheck=None,
+                          previous_confirmations=[*(current.get("previous_confirmations") or []), current["confirmation"]])
+        await _write_task(db, current, fields, session=session)
         return await db[models.COLLECTION_NAME].find_one({"_id": doc["_id"]}, **options)
 
     from app.db.transactions import run_followup_transaction

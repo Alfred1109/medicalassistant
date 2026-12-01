@@ -414,6 +414,56 @@ class PatientSelfMongoTests(unittest.IsolatedAsyncioTestCase):
         node = await self.db.followup_records.find_one({"_id": followup_id})
         self.assertEqual(len(node["submission_history"]), 1)
 
+    async def test_restored_patient_answer_requires_completed_visit_reopen_and_preserves_snapshot(self):
+        followup_id = await self._seed_followup_for_confirmation()
+        payload = self._source_response_snapshot()
+        payload["response"]["revision"] = 1
+        source = SimpleNamespace(get_patient_self_fill_response=AsyncMock(return_value=payload),
+                                 source_origin="https://forms.test")
+        operator = SimpleNamespace(id=self.doctor_id, role="doctor")
+        first = await patient_self.confirm_task(self.db, source, str(self.task_id), operator)
+        link = await self.db.external_patient_links.find_one({})
+        source.source_origin = link["source_origin"]
+        followups = FollowupService(self.db)
+        current = await followups.get_followup_record(followup_id)
+        review = await followups.review_followup(followup_id,
+            ReviewFollowUpRequest(expected_version=current.mutation_version, decision="approved"), reviewer_id=self.doctor_id)
+        await self.db.integration_fill_tasks.update_one({"_id": self.task_id}, {"$set": {"source_attention": {
+            "event_type": "response.restored", "response_id": 42, "event_id": "restored-v3", "revision": 3,
+        }}})
+        payload["response"]["revision"] = 3
+        with self.assertRaises(service.FormIntegrationError) as blocked:
+            await patient_self.confirm_task(self.db, source, str(self.task_id), operator)
+        self.assertEqual(blocked.exception.error_code, "FOLLOWUP_VISIT_TERMINAL")
+        flagged = await followups.get_followup_record(followup_id)
+        self.assertEqual(flagged.source_review_required, "response.restored")
+        await followups.review_followup(followup_id, ReviewFollowUpRequest(
+            expected_version=review.mutation_version, decision="returned", comment="复核来源恢复"),
+            reviewer_id=self.doctor_id)
+        restored = await patient_self.confirm_task(self.db, source, str(self.task_id), operator)
+        self.assertEqual(restored["confirmation"]["revision"], 3)
+        self.assertEqual(restored["previous_confirmations"], [first["confirmation"]])
+        self.assertIsNone(restored["source_attention"])
+        reopened = await followups.get_followup_record(followup_id)
+        self.assertEqual(reopened.status, "in_review")
+        self.assertEqual(len(reopened.review["history"]), 2)
+        self.assertEqual(len(reopened.submission_history), 2)
+        self.assertEqual(len((await patient_self.confirm_task(self.db, source, str(self.task_id), operator))[
+            "previous_confirmations"]), 1)
+
+    async def test_self_fill_source_revision_is_verified_and_preserves_legacy_digest(self):
+        await self._seed_followup_for_confirmation()
+        payload = self._source_response_snapshot()
+        source = SimpleNamespace(get_patient_self_fill_response=AsyncMock(return_value=payload))
+        operator = SimpleNamespace(id=self.doctor_id, role="doctor")
+        legacy = await patient_self.confirm_task(self.db, source, str(self.task_id), operator)
+        payload["response"]["revision"] = 2
+        retried = await patient_self.confirm_task(self.db, source, str(self.task_id), operator)
+        self.assertEqual(retried["confirmation"], legacy["confirmation"])
+        new_snapshot = patient_self._verified_source_snapshot(legacy, payload)
+        self.assertEqual(new_snapshot["revision"], 2)
+        self.assertNotEqual(new_snapshot["snapshot_sha256"], legacy["confirmation"]["snapshot_sha256"])
+
     async def test_self_fill_followup_and_task_confirmation_roll_back_together(self):
         followup_id = await self._seed_followup_for_confirmation()
         operator = SimpleNamespace(id=self.doctor_id, role="doctor")

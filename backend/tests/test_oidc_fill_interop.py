@@ -25,6 +25,31 @@ SCRIPT=SCRIPT.replace("    user=User(username='interop_user',email='interop@exam
     user=data['operator'];user.username='interop_user';user.set_password('Synthetic-Interop-User-Password-42');uid=user.id
     from app.models import PatientArchive
     db.session.add(PatientArchive(patient_id=ids['patient_a'],organization_id=ids['org'],status='active'));db.session.commit();ids['user']=uid''').replace("'ids':{'user':uid}","'ids':ids")
+SCRIPT = SCRIPT.replace("server=make_server", """@app.before_request
+def synthetic_void_response():
+    action = store / 'void-response'
+    if action.is_file():
+        from app.models import Response
+        from app.services.record_lifecycle_service import RecordLifecycleService
+        response = db.session.get(Response, int(action.read_text()))
+        RecordLifecycleService.dispose_response(response, reason='Isolated interop fixture')
+        db.session.commit()
+        action.unlink()
+    history_action = store / 'answer-history-action'
+    if history_action.is_file():
+        from app.models.response_change import ResponseChangeEvent
+        from app.services.record_lifecycle_service import RecordLifecycleService
+        mode = history_action.read_text()
+        if mode not in {'retire', 'append'}:
+            raise ValueError('invalid isolated history action')
+        new_response = fixture._make_submitted_response(ids, visit_code=f'HISTORY-{mode}')
+        RecordLifecycleService.dispose_response(new_response, reason='Isolated retention fixture')
+        db.session.commit()
+        if mode == 'retire':
+            ResponseChangeEvent.query.delete(synchronize_session=False)
+            db.session.commit()
+        history_action.unlink()
+server=make_server""")
 
 @base.harness.unittest.skipUnless(os.environ.get('REHAB_TEST_OIDC_FILL_INTEROP')=='1','explicit isolated process opt-in required')
 class OidcFillInterop(base.OidcSourceInterop):
@@ -135,6 +160,122 @@ class OidcFillInterop(base.OidcSourceInterop):
                 self.assertEqual(str(row[0]), draft_id)
                 self.assertNotEqual(row[1], opening['token'])
                 self.assertEqual(source_db.execute('SELECT COUNT(*) FROM response WHERE id=?', (draft_id,)).fetchone()[0], 1)
+            if os.environ.get("REHAB_TEST_SOURCE_ANSWER_CHANGES") == "1":
+                await self._assert_answer_change_flow(source, created.json()["id"], draft_id, recovered,
+                                                     submit_url, fill_url, headers)
             (self.store/'disable-account').touch()
             disabled=await self.http.post('/api/integrations/forms/fill-tasks',json=payload,headers=headers);self.assertEqual(disabled.status_code,401,disabled.text)
             self.assertEqual(await self.db.integration_fill_tasks.count_documents({}),1)
+
+
+    async def _assert_answer_change_flow(self, source, task_id, response_id, recovered, submit_url, fill_url, headers):
+        from app.integrations.forms.change_sync import bootstrap_cursor, pull_changes, sync_status
+        from app.integrations.forms.change_sync_runtime import ChangeSyncRuntime
+
+        await bootstrap_cursor(self.db, source, "isolated-interop-admin")
+        before = await pull_changes(self.db, source)
+        self.assertEqual(before["accepted"], 0, "saving a draft must not emit a submission")
+        inputs = base.Inputs(recovered.text).values
+        submitted = await self.browser.post(submit_url, data={
+            "submit_type": "submit",
+            "questionnaire_version_presentation": inputs["questionnaire_version_presentation"],
+            "csrf_token": inputs["csrf_token"],
+            "response_id": response_id,
+            f"question_{self.ids['question']}": "synthetic final answer",
+        }, headers={"Origin": self.origin, "Referer": fill_url})
+        self.assertEqual(submitted.status_code, 302, submitted.text)
+        self.assertIn("submission-success", submitted.headers["Location"])
+
+        with patch.object(FormPlatformClient, "from_settings", return_value=source):
+            await ChangeSyncRuntime().run_if_due(self.db, 30)
+        receipt = (await sync_status(self.db))["last_page"]
+        self.assertEqual(receipt["accepted"], 1)
+        stored = await self.db.integration_change_events.find_one({"response_id": int(response_id)})
+        self.assertEqual(stored["event_type"], "response.submitted")
+        self.assertEqual(stored["revision"], 1)
+        self.assertNotIn("answers", stored)
+        self.assertEqual((await pull_changes(self.db, source))["accepted"], 0)
+
+        confirmed = await self.http.post(f"/api/integrations/forms/fill-tasks/{task_id}/confirm", headers=headers)
+        self.assertEqual(confirmed.status_code, 200, confirmed.text)
+        self.assertEqual(confirmed.json()["confirmation"]["revision"], 1)
+
+        (self.store / "void-response").write_text(response_id)
+        changed = await pull_changes(self.db, source)
+        self.assertEqual(changed["accepted"], 1)
+        self.assertFalse((self.store / "void-response").exists())
+        task = await self.db.integration_fill_tasks.find_one({"_id": ObjectId(task_id)})
+        self.assertEqual(task["source_attention"]["event_type"], "response.voided")
+        self.assertEqual(task["source_attention"]["revision"], 2)
+        rechecked = await self.http.post(f"/api/integrations/forms/fill-tasks/{task_id}/confirm", headers=headers)
+        self.assertEqual(rechecked.status_code, 200, rechecked.text)
+        self.assertEqual(rechecked.json()["sourceAttention"]["remoteStatus"], "voided")
+        self.assertEqual(rechecked.json()["confirmation"], confirmed.json()["confirmation"])
+        self.assertEqual((await pull_changes(self.db, source))["accepted"], 0)
+        await self._assert_history_recovery(source, task_id, int(response_id), confirmed.json()["confirmation"])
+
+    async def _assert_history_recovery(self, source, task_id, response_id, original):
+        from app.integrations.forms import change_reconciliation as reconciliation
+        from app.integrations.forms import change_sync, models
+        from app.integrations.forms.change_sync_runtime import ChangeSyncRuntime
+        from app.integrations.forms.service import FormIntegrationError
+
+        action = self.store / "answer-history-action"
+        action.write_text("retire")
+        await self.db[change_sync.CURSOR_COLLECTION].update_one(
+            {"_id": change_sync.CURSOR_ID}, {"$set": {"automatic.next_attempt_at": models.utcnow()}})
+        with patch.object(FormPlatformClient, "from_settings", return_value=source):
+            await ChangeSyncRuntime().run_if_due(self.db, 30)
+        self.assertEqual((await change_sync.sync_status(self.db))["automatic"]["failure_code"], "CURSOR_EXPIRED")
+        self.assertFalse(action.exists())
+
+        snapshot = await source.list_change_snapshot(limit=1)
+        row = snapshot["data"][0]
+        self.assertEqual((row["response_id"], row["revision"], row["status"]), (response_id, 2, "voided"))
+        self.assertNotIn("answers", row)
+        self.assertTrue(snapshot["page"]["has_more"])
+        self.assertGreater(snapshot["page"]["checkpoint_seq"], (await change_sync.sync_status(self.db))["last_seq"])
+        terminal = await source.list_change_snapshot(snapshot["page"]["next_cursor"], limit=1)
+        self.assertFalse(terminal["page"]["has_more"])
+        self.assertEqual(terminal["page"]["checkpoint_cursor"], snapshot["page"]["checkpoint_cursor"])
+        self.assertNotEqual(terminal["data"][0]["response_id"], response_id)
+
+        actor_id = "isolated-interop-admin"
+        run = await reconciliation.start(self.db, source, actor_id)
+        self.assertEqual(run["status"], "source_scan")
+        run = await reconciliation.advance(self.db, source, run["run_id"])
+        self.assertEqual(run["status"], "local_scan")
+        run = await reconciliation.advance(self.db, source, run["run_id"])
+        self.assertEqual(run["status"], "ready")
+        self.assertEqual(run["counts"]["source_rows"], 2)
+        self.assertEqual(run["counts"]["source_only"], 1)
+        self.assertEqual(run["counts"]["status_changed"], 1)
+        difference = run["differences"][0]
+        self.assertEqual((difference["task_id"], difference["response_id"], difference["reason"]),
+                         (task_id, response_id, "status_changed"))
+        self.assertEqual((difference["local_revision"], difference["source_revision"]), (1, 2))
+
+        with self.assertRaises(FormIntegrationError) as unacknowledged:
+            await reconciliation.apply(self.db, source, run["run_id"], actor_id=actor_id,
+                                       acknowledge_differences=False)
+        self.assertEqual(unacknowledged.exception.error_code, "CHANGE_RECONCILIATION_REVIEW_REQUIRED")
+        action.write_text("append")
+        applied = await reconciliation.apply(self.db, source, run["run_id"], actor_id=actor_id,
+                                             acknowledge_differences=True)
+        self.assertEqual(applied["status"], "applied")
+        self.assertFalse(action.exists(), "the source appended a newer event during checkpoint verification")
+        self.assertEqual((await change_sync.sync_status(self.db))["last_seq"], snapshot["page"]["checkpoint_seq"])
+
+        with patch.object(FormPlatformClient, "from_settings", return_value=source):
+            await ChangeSyncRuntime().run_if_due(self.db, 30)
+        status = await change_sync.sync_status(self.db)
+        self.assertIsNone(status["automatic"]["failure_code"])
+        receipt = status["last_page"]
+        self.assertEqual(receipt["accepted"], 1)
+        self.assertGreater(receipt["last_seq"], snapshot["page"]["checkpoint_seq"])
+        latest = await self.db.integration_change_events.find_one({"seq": receipt["last_seq"]})
+        self.assertEqual(latest["event_type"], "response.voided")
+        self.assertNotEqual(latest["response_id"], response_id)
+        self.assertEqual((await change_sync.pull_changes(self.db, source))["accepted"], 0)
+        task = await self.db.integration_fill_tasks.find_one({"_id": ObjectId(task_id)})
+        self.assertEqual(task["confirmation"], original)

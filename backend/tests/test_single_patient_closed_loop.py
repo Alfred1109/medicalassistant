@@ -656,6 +656,25 @@ CLOSED_LOOP_SOURCE_SCRIPT = fill_base.SCRIPT.replace(
     "    subject_account.set_password('Synthetic-Loop-Subject-Password-42');"
     "db.session.add(subject_account);db.session.commit();ids['subject_account']=subject_account.id")
 
+CLOSED_LOOP_SOURCE_SCRIPT = CLOSED_LOOP_SOURCE_SCRIPT.replace("server=make_server", """
+@app.before_request
+def synthetic_change_submission():
+    action = store / 'change-submission'
+    if not action.is_file():
+        return
+    from app.models import Response
+    from app.services.record_lifecycle_service import RecordLifecycleService
+    operation, response_id = action.read_text().split()
+    response = db.session.get(Response, int(response_id))
+    if operation == 'void':
+        RecordLifecycleService.dispose_response(response, reason='Isolated closed-loop fixture')
+    else:
+        RecordLifecycleService.change_submission(response, action=operation,
+            expected_revision=response.change_revision, reason='Isolated closed-loop fixture')
+    db.session.commit()
+    action.unlink()
+server=make_server""")
+
 PATIENT_SOURCE_PASSWORD = "Synthetic-Loop-Subject-Password-42"
 
 
@@ -849,6 +868,42 @@ class SinglePatientClosedLoopSourceTests(fill_base.OidcFillInterop):
         self.assertEqual(reviewed.status_code, 200, reviewed.text)
         self.assertEqual(reviewed.json()["status"], "completed")
 
+        # The source changes a formerly approved answer. Synthetic control
+        # writes use the real lifecycle and all reads go through source HTTPS.
+        from app.integrations.forms.change_sync import bootstrap_cursor, pull_changes
+        await bootstrap_cursor(db, source, str(actor_id))
+        response_id = reviewed.json()["effective_response"]["response_id"]
+
+        async def change_source(operation):
+            (self.store / "change-submission").write_text(f"{operation} {response_id}")
+            await pull_changes(db, source)
+
+        await change_source("void")
+        await change_source("restore")
+        still_completed = await self.http.post(
+            f"/api/integrations/forms/fill-tasks/{task_id}/confirm", headers=headers)
+        self.assertEqual(still_completed.status_code, 409, still_completed.text)
+        flagged = await self.http.get(f"/api/health-records/followups/{node_id}", headers=headers)
+        self.assertEqual(flagged.json()["source_review_required"], "response.restored")
+        reopened = await self.http.post(f"/api/health-records/followups/{node_id}/review", json={
+            "expected_version": flagged.json()["mutation_version"], "decision": "returned",
+            "comment": "重新核验恢复的答卷"}, headers=headers)
+        self.assertEqual(reopened.status_code, 200, reopened.text)
+        self.assertEqual(reopened.json()["status"], "awaiting_fill")
+        restored = await self.http.post(
+            f"/api/integrations/forms/fill-tasks/{task_id}/confirm", headers=headers)
+        self.assertEqual(restored.status_code, 200, restored.text)
+        self.assertIsNone(restored.json()["sourceAttention"])
+        reopened = await self.http.get(f"/api/health-records/followups/{node_id}", headers=headers)
+        self.assertEqual(reopened.json()["status"], "in_review")
+        renewed = await self.http.post(f"/api/health-records/followups/{node_id}/review", json={
+            "expected_version": reopened.json()["mutation_version"], "decision": "approved"}, headers=headers)
+        self.assertEqual(renewed.status_code, 200, renewed.text)
+        self.assertEqual(len(renewed.json()["review"]["history"]), 3)
+        task_history = await db.integration_fill_tasks.find_one({"_id": ObjectId(task_id)})
+        self.assertEqual(task_history["previous_confirmations"][0]["revision"], 1)
+        self.assertEqual(task_history["confirmation"]["revision"], 3)
+
         # 步骤 7：康复方案草稿 → 发布版本
         plan_id = ObjectId()
         await db.rehab_plans.insert_one({"_id": plan_id, "patient_id": str(patient_id),
@@ -912,6 +967,48 @@ class SinglePatientClosedLoopSourceTests(fill_base.OidcFillInterop):
             f"/api/rehabilitation/plans/{plan_id}/patient-feedback", headers=headers)
         self.assertEqual(listed.status_code, 200, listed.text)
         self.assertEqual(listed.json()["total"], 1)
+
+        await change_source("return")
+        returned_source = await source.get_response(response_id)
+        self.assertEqual(returned_source["status"], "returned")
+        self.assertEqual(returned_source["revision"], 4)
+        self.assertTrue(returned_source["answers"])
+        flagged = await self.http.get(f"/api/health-records/followups/{node_id}", headers=headers)
+        self.assertEqual(flagged.json()["source_review_required"], "response.returned")
+        reopened = await self.http.post(f"/api/health-records/followups/{node_id}/review", json={
+            "expected_version": flagged.json()["mutation_version"], "decision": "returned",
+            "comment": "来源已退回，分配新任务"}, headers=headers)
+        self.assertEqual(reopened.status_code, 200, reopened.text)
+        refill = await self.http.post("/api/integrations/forms/fill-tasks", json=payload, headers=headers)
+        self.assertEqual(refill.status_code, 200, refill.text)
+        self.assertNotEqual(refill.json()["id"], task_id)
+        self.assertNotEqual(refill.json()["session"]["sessionUuid"], created.json()["session"]["sessionUuid"])
+        refill_id = refill.json()["id"]
+        refill_launch = await self.http.post(
+            f"/api/integrations/forms/fill-tasks/{refill_id}/launch", headers=headers)
+        self.assertEqual(refill_launch.status_code, 200, refill_launch.text)
+        async with httpx.AsyncClient(verify=self.context, follow_redirects=False) as refill_browser:
+            launch = refill_launch.json()
+            consumed = await refill_browser.post(launch["action"], data={"token": launch["token"]},
+                                                 headers={"Origin": "https://rp.synthetic"})
+            self.assertEqual(consumed.status_code, 303, consumed.text)
+            refill_url = urljoin(self.origin, consumed.headers["Location"])
+            page = await refill_browser.get(refill_url)
+            self.assertEqual(page.status_code, 200, page.text)
+            form = fill_base.base.Inputs(page.text).values
+            submitted = await refill_browser.post(refill_url.rsplit("/fill", 1)[0] + "/submit", data={
+                "submit_type": "submit", "visit_code": "V1", "csrf_token": form["csrf_token"],
+                "questionnaire_version_presentation": form["questionnaire_version_presentation"],
+                question_field: "重新填报的答卷"}, headers={"Origin": self.origin, "Referer": refill_url})
+            self.assertEqual(submitted.status_code, 302, submitted.text)
+        refill_confirmed = await self.http.post(
+            f"/api/integrations/forms/fill-tasks/{refill_id}/confirm", headers=headers)
+        self.assertEqual(refill_confirmed.status_code, 200, refill_confirmed.text)
+        current = await self.http.get(f"/api/health-records/followups/{node_id}", headers=headers)
+        self.assertEqual(current.json()["status"], "in_review")
+        self.assertEqual(current.json()["effective_response"]["task_id"], refill_id)
+        self.assertNotEqual(current.json()["effective_response"]["response_id"], response_id)
+        self.assertEqual((await source.get_response(response_id))["answers"], returned_source["answers"])
 
         # 步骤 9：撤权演练——本地患者关联撤销 → 既有任务复核拒绝 + 新任务拒绝
         node2 = await self.http.post("/api/health-records/followups", json=dict(

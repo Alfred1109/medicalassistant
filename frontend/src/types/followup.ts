@@ -24,6 +24,7 @@ export interface FollowUpRecord {
   scheduled_date: string;
   actual_date?: string | null;
   status: string;
+  source_review_required?: string | null;
   mutation_version: number;
   notes?: string | null;
   description: string;

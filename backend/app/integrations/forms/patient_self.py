@@ -76,6 +76,7 @@ async def _lock_patient_assignment(db, session, patient_id: str, operator_id: st
     if ObjectId.is_valid(operator_id):
         values.append(ObjectId(operator_id))
     query = {"_id": patient["_id"], field: {"$in": values}}
+    # domain-dispatch: 迁移完成后可删
     if context.is_canonical:
         query.update(patient_id=patient_id, status="active")
         collection = db.clinical_patients
@@ -124,6 +125,7 @@ async def _lock_patient_self_mapping(db, session, patient_actor, patient_id):
                                    status_code=403) from exc
     if resolved != str(patient_id):
         raise FormIntegrationError("患者账号与任务档案不匹配", error_code="SELF_FILL_TASK_FORBIDDEN", status_code=403)
+    # domain-dispatch: 迁移完成后可删
     if context.is_canonical:
         link = await db.patient_account_links.find_one({"account_id": _actor_id(patient_actor),
             "patient_id": resolved, "status": "verified"}, session=session)
@@ -225,6 +227,8 @@ def _response_snapshot_digest(confirmation):
     stable = {key: confirmation.get(key) for key in (
         "fill_mode", "session_uuid", "response_id", "remote_status", "submitted_at",
         "updated_at", "questionnaire_version_ref", "visit_code", "answers")}
+    if "revision" in confirmation:
+        stable["revision"] = confirmation["revision"]
     serialized = json.dumps(stable, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return _sha256(serialized)
 
@@ -284,6 +288,11 @@ def _verified_source_snapshot(task, remote):
         "answers": deepcopy(answers),
         "verified_at": datetime.utcnow().isoformat() + "Z",
     }
+    revision = response.get("revision")
+    if revision is not None:
+        if type(revision) is not int or revision <= 0:
+            raise FormIntegrationError("源端答卷修订号无效", error_code="SELF_FILL_RESPONSE_INVALID", status_code=502)
+        confirmation["revision"] = revision
     confirmation["snapshot_sha256"] = _response_snapshot_digest(confirmation)
     return confirmation
 
@@ -297,6 +306,7 @@ async def confirm_task(db, client, task_id: str, operator):
         raise FormIntegrationError("只能核验自己分配的患者任务", error_code="SELF_FILL_TASK_FORBIDDEN", status_code=403)
     await service._verify_patient_assignment(db, task.get("patient_id"), _actor_id(operator), operator.role)
     await service.require_task_reviewed_context(db, task)
+    restoring = task.get("status") == models.TASK_STATUS_CONFIRMED and service._is_restoration_attention(task)
     self_fill = task.get("patient_self") or {}
     if self_fill.get("status") not in {"active", "submitted"} or not self_fill.get("source_session_id"):
         raise FormIntegrationError("患者本人问卷尚未提交或已关闭", error_code="SELF_FILL_NOT_SUBMITTED", status_code=409)
@@ -305,11 +315,13 @@ async def confirm_task(db, client, task_id: str, operator):
     except FormPlatformError as exc:
         raise service._map_remote_error(exc, "核验患者本人答卷失败") from exc
     evidence = _verified_source_snapshot(task, remote)
+    if restoring:
+        service._verify_restored_confirmation(task, evidence)
     evidence["verified_by"] = _actor_id(operator)
     evidence["verified_by_role"] = operator.role
     followup_visit_id = task.get("followup_visit_id")
     node_visit_code = None
-    if followup_visit_id and task.get("status") != models.TASK_STATUS_CONFIRMED:
+    if followup_visit_id and (restoring or task.get("status") != models.TASK_STATUS_CONFIRMED):
         visit = await service._load_followup_visit(db, str(followup_visit_id))
         if str(visit.get("patient_id")) != str(task.get("patient_id")):
             raise FormIntegrationError("随访节点与患者填报任务不匹配", error_code="FOLLOWUP_VISIT_PATIENT_MISMATCH", status_code=409)
@@ -329,12 +341,21 @@ async def confirm_task(db, client, task_id: str, operator):
         if not current:
             raise FormIntegrationError("患者填报任务不存在", error_code="SELF_FILL_TASK_NOT_FOUND", status_code=404)
         await _lock_patient_assignment(db, session, current.get("patient_id"), _actor_id(operator), operator.role)
-        await service.require_task_reviewed_context(db, current, session=session)
+        link, _ = await service.require_task_reviewed_context(db, current, session=session)
+        if restoring:
+            from .change_sync import has_unreflected_source_change
+            service._verify_restored_confirmation(current, evidence)
+            if client.source_origin != link["source_origin"] or await has_unreflected_source_change(
+                    db, current, evidence, link["source_origin"], session=session):
+                raise FormIntegrationError("来源答卷仍有更新需核实", error_code="RESTORE_REVISION_MISMATCH", status_code=409)
         current_confirmation = current.get("confirmation") or {}
         current_status = (current.get("patient_self") or {}).get("status")
-        if current.get("status") == models.TASK_STATUS_CONFIRMED:
+        if current.get("status") == models.TASK_STATUS_CONFIRMED and not restoring:
+            comparison = evidence
+            if "revision" not in current_confirmation and "revision" in evidence:
+                comparison = {key: value for key, value in evidence.items() if key != "revision"}
             if (current_confirmation.get("fill_mode") == TASK_TYPE
-                    and current_confirmation.get("snapshot_sha256") == evidence["snapshot_sha256"]):
+                    and current_confirmation.get("snapshot_sha256") == _response_snapshot_digest(comparison)):
                 return current
             raise FormIntegrationError("已核验答卷快照发生变化，需人工核查", error_code="SELF_FILL_EVIDENCE_CHANGED", status_code=409)
         if current_status not in {"active", "submitted"} or (current.get("patient_self") or {}).get("source_session_id") != evidence["session_uuid"]:
@@ -347,6 +368,8 @@ async def confirm_task(db, client, task_id: str, operator):
                     or visit.get("visit_code") != node_visit_code):
                 raise FormIntegrationError("关联随访节点已改变，请重新核验", error_code="FOLLOWUP_VISIT_CHANGED", status_code=409)
             service._visit_is_writable(visit)
+            if restoring:
+                service._verify_restoration_visit(visit, current, evidence)
             effective_response = visit.get("effective_response")
             if effective_response and (str(effective_response.get("task_id")) != str(current["_id"])
                                       or effective_response.get("response_id") != evidence["response_id"]):
@@ -372,6 +395,10 @@ async def confirm_task(db, client, task_id: str, operator):
                 raise FormIntegrationError("随访节点已被其他请求修改", error_code="FOLLOWUP_CONFLICT", status_code=409)
 
         now = models.utcnow()
+        restoration_fields = {}
+        if restoring:
+            restoration_fields.update(source_attention=None, source_recheck=None,
+                                      previous_confirmations=[*(current.get("previous_confirmations") or []), current_confirmation])
         task_result = await db[models.COLLECTION_NAME].update_one({
             "_id": current["_id"], "task_type": TASK_TYPE,
             "status": current.get("status"), "mutation_version": current.get("mutation_version", 0),
@@ -383,7 +410,7 @@ async def confirm_task(db, client, task_id: str, operator):
                      "patient_self.source_response_id": evidence["response_id"],
                      "patient_self.submitted_at": _parse_source_datetime(evidence["submitted_at"], "提交时间"),
                      "patient_self.confirmed_at": now, "last_error": None, "updated_at": now,
-                     "patient_self.updated_at": now}, "$inc": {"mutation_version": 1}}, session=session)
+                     "patient_self.updated_at": now, **restoration_fields}, "$inc": {"mutation_version": 1}}, session=session)
         if task_result.matched_count != 1:
             raise FormIntegrationError("患者填报任务已被其他请求修改", error_code="SELF_FILL_TASK_CHANGED", status_code=409)
         return await db[models.COLLECTION_NAME].find_one({"_id": current["_id"]}, session=session)

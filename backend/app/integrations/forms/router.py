@@ -12,9 +12,10 @@ from pydantic import BaseModel, Field
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from app.core.auth import get_current_active_user
+from app.core.exceptions import AppBaseException
 from app.db.mongodb import get_database
 from .client import FormPlatformClient, FormPlatformError
-from . import change_sync, service
+from . import change_reconciliation, change_sync, service
 from .candidates import list_fill_candidates
 from .service import FormIntegrationError
 from .mini_bridge import issue_launch_bridge, consume_launch_bridge
@@ -39,7 +40,7 @@ def get_form_platform_client() -> FormPlatformClient:
         }) from exc
 
 
-def _form_error_response(exc: FormIntegrationError) -> HTTPException:
+def _form_error_response(exc: AppBaseException) -> HTTPException:
     return HTTPException(status_code=exc.status_code, detail={
         "error": exc.error_code,
         "message": exc.message,
@@ -49,6 +50,10 @@ def _form_error_response(exc: FormIntegrationError) -> HTTPException:
 
 class ChangeCursorBody(BaseModel):
     cursor: str = Field(min_length=1, max_length=512)
+
+
+class ChangeReconciliationApplyBody(BaseModel):
+    acknowledge_differences: bool = False
 
 
 def _require_change_admin(user) -> None:
@@ -77,6 +82,17 @@ async def init_change_cursor(payload: ChangeCursorBody,
         raise _form_error_response(exc) from exc
 
 
+@router.post("/change-sync/bootstrap")
+async def bootstrap_change_cursor(current_user: Any = Depends(get_current_active_user),
+                                  db: AsyncIOMotorDatabase = Depends(get_database),
+                                  client: FormPlatformClient = Depends(get_form_platform_client)):
+    _require_change_admin(current_user)
+    try:
+        return await change_sync.bootstrap_cursor(db, client, str(current_user.id))
+    except FormIntegrationError as exc:
+        raise _form_error_response(exc) from exc
+
+
 @router.post("/change-sync")
 async def run_change_sync(current_user: Any = Depends(get_current_active_user),
                           db: AsyncIOMotorDatabase = Depends(get_database),
@@ -86,6 +102,65 @@ async def run_change_sync(current_user: Any = Depends(get_current_active_user),
     try:
         return await change_sync.pull_changes(db, client)
     except FormIntegrationError as exc:
+        raise _form_error_response(exc) from exc
+
+
+@router.get("/change-sync/reconciliation")
+async def read_change_reconciliation(current_user: Any = Depends(get_current_active_user),
+                                     db: AsyncIOMotorDatabase = Depends(get_database)):
+    _require_change_admin(current_user)
+    return await change_reconciliation.status(db)
+
+
+@router.post("/change-sync/reconciliation/start")
+async def start_change_reconciliation(current_user: Any = Depends(get_current_active_user),
+                                      db: AsyncIOMotorDatabase = Depends(get_database),
+                                      client: FormPlatformClient = Depends(get_form_platform_client)):
+    _require_change_admin(current_user)
+    try:
+        return await change_reconciliation.start(db, client, str(current_user.id))
+    except AppBaseException as exc:
+        raise _form_error_response(exc) from exc
+
+
+@router.post("/change-sync/reconciliation/{run_id}/page")
+async def advance_change_reconciliation(run_id: str,
+                                        current_user: Any = Depends(get_current_active_user),
+                                        db: AsyncIOMotorDatabase = Depends(get_database),
+                                        client: FormPlatformClient = Depends(get_form_platform_client)):
+    _require_change_admin(current_user)
+    try:
+        return await change_reconciliation.advance(db, client, run_id)
+    except AppBaseException as exc:
+        raise _form_error_response(exc) from exc
+
+
+@router.get("/change-sync/reconciliation/{run_id}/differences")
+async def list_change_reconciliation_differences(
+    run_id: str, offset: int = Query(0, ge=0, le=2**31 - 1),
+    limit: int = Query(50, ge=1, le=100),
+    current_user: Any = Depends(get_current_active_user),
+    db: AsyncIOMotorDatabase = Depends(get_database),
+):
+    _require_change_admin(current_user)
+    try:
+        return await change_reconciliation.list_differences(db, run_id, offset=offset, limit=limit)
+    except AppBaseException as exc:
+        raise _form_error_response(exc) from exc
+
+
+@router.post("/change-sync/reconciliation/{run_id}/apply")
+async def apply_change_reconciliation(run_id: str, payload: ChangeReconciliationApplyBody,
+                                      current_user: Any = Depends(get_current_active_user),
+                                      db: AsyncIOMotorDatabase = Depends(get_database),
+                                      client: FormPlatformClient = Depends(get_form_platform_client)):
+    _require_change_admin(current_user)
+    try:
+        return await change_reconciliation.apply(
+            db, client, run_id, actor_id=str(current_user.id),
+            acknowledge_differences=payload.acknowledge_differences,
+        )
+    except AppBaseException as exc:
         raise _form_error_response(exc) from exc
 
 

@@ -17,6 +17,7 @@ MAX_LIMIT = 100
 
 
 def _patient_match(context, actor) -> Dict[str, Any]:
+    # domain-dispatch: 迁移完成后可删
     if context.is_canonical:
         match: Dict[str, Any] = {"status": "active"}
     else:
@@ -36,6 +37,7 @@ def _patient_match(context, actor) -> Dict[str, Any]:
 
 def _pipeline(context, actor, source_origin: str, skip: int, limit: int,
               patient_id: str | None = None) -> list[Dict[str, Any]]:
+    # domain-dispatch: 迁移完成后可删
     patient_id_field = {"$toString": "$patient_id"} if context.is_canonical else {"$toString": "$_id"}
     return [
         {"$match": _patient_match(context, actor)},
@@ -147,6 +149,7 @@ async def list_fill_candidates(db, actor, source_origin: str, *, skip: int = 0,
                                          "message": "候选列表分页参数无效"})
 
     context = await patient_domain_context(db)
+    # domain-dispatch: 迁移完成后可删
     collection = db.clinical_patients if context.is_canonical else db.users
     cursor = collection.aggregate(_pipeline(context, actor, source_origin, skip, limit, patient_id))
     pages = await cursor.to_list(length=1)

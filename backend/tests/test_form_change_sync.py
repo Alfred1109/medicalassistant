@@ -3,13 +3,14 @@ import unittest
 from types import SimpleNamespace
 
 import httpx
+from bson import ObjectId
 from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
 
 from app.integrations.forms import models
-from app.integrations.forms.change_sync import initialize_cursor, pull_changes, sync_status
+from app.integrations.forms.change_sync import bootstrap_cursor, initialize_cursor, pull_changes, sync_status
 from app.integrations.forms.client import FormPlatformClient, FormPlatformError
-from app.integrations.forms.router import init_change_cursor, run_change_sync
+from app.integrations.forms.router import bootstrap_change_cursor, init_change_cursor, run_change_sync
 from app.integrations.forms.router import ChangeCursorBody
 from app.integrations.forms.service import FormIntegrationError
 
@@ -25,6 +26,10 @@ def _get(doc, key):
 
 def _matches(doc, query):
     for key, expected in query.items():
+        if key == "$and":
+            if not all(_matches(doc, item) for item in expected):
+                return False
+            continue
         if key == "$or":
             if not any(_matches(doc, item) for item in expected):
                 return False
@@ -101,6 +106,7 @@ class Database:
         self.integration_change_cursors = Collection()
         self.integration_change_events = Collection()
         self.integration_fill_tasks = Collection()
+        self.external_patient_links = Collection()
 
     def __getitem__(self, name):
         return getattr(self, name)
@@ -118,10 +124,18 @@ def page(events, *, has_more=False, next_cursor=None):
 
 
 class Source:
+    source_origin = "https://form.example"
+
     def __init__(self, body=None, error=None):
         self.body = body
         self.error = error
         self.calls = 0
+
+    async def initial_change_cursor(self):
+        self.calls += 1
+        if self.error:
+            raise self.error
+        return {"cursor": "issued-start"}
 
     async def list_changes(self, cursor, *, limit=50):
         self.calls += 1
@@ -134,7 +148,13 @@ class Source:
 class ChangeSyncTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.db = Database()
-        self.task = {"_id": "task-1", "status": models.TASK_STATUS_CONFIRMED,
+        link_id = ObjectId()
+        self.db.external_patient_links.docs.append({
+            "_id": link_id, "local_patient_id": "p1", "status": "verified",
+            "source_origin": Source.source_origin,
+        })
+        self.task = {"_id": "task-1", "patient_id": "p1", "status": models.TASK_STATUS_CONFIRMED,
+                     "reviewed_context": {"patient_link_id": link_id},
                      "confirmation": {"response_id": 42}, "session": {"response_id": 42}}
         self.db.integration_fill_tasks.docs.append(self.task)
 
@@ -152,6 +172,49 @@ class ChangeSyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(caught.exception.error_code, "CURSOR_ALREADY_SET")
         self.assertEqual(self.db.integration_change_cursors.docs[0]["cursor"], "cursor-a")
 
+    async def test_bootstrap_uses_source_cursor_and_refuses_reinitialization_or_origin_change(self):
+        source = Source()
+        admin = SimpleNamespace(id="admin", role="admin")
+        with self.assertRaises(HTTPException) as forbidden:
+            await bootstrap_change_cursor(current_user=SimpleNamespace(role="doctor"), db=self.db, client=source)
+        self.assertEqual(forbidden.exception.status_code, 403)
+        self.assertEqual(source.calls, 0)
+        await bootstrap_change_cursor(current_user=admin, db=self.db, client=source)
+        state = self.db.integration_change_cursors.docs[0]
+        self.assertEqual((state["cursor"], state["source_origin"]), ("issued-start", source.source_origin))
+        with self.assertRaises(FormIntegrationError) as duplicate:
+            await bootstrap_cursor(self.db, source, "admin")
+        self.assertEqual(duplicate.exception.error_code, "CURSOR_ALREADY_SET")
+        self.assertEqual(source.calls, 1)
+        source.source_origin = "https://other.example"
+        with self.assertRaises(FormIntegrationError) as changed:
+            await pull_changes(self.db, source)
+        self.assertEqual(changed.exception.error_code, "CURSOR_SOURCE_CHANGED")
+        self.assertEqual(source.calls, 1)
+
+    async def test_filtered_global_sequence_advances_even_on_terminal_or_empty_pages(self):
+        await initialize_cursor(self.db, "cursor-a", "admin-1")
+        remote = page([event(2, "evt-2"), event(19, "evt-19")])
+        remote["page"].update(sequence_scope="global_filtered", checkpoint_cursor="cursor-b")
+        source = Source(remote)
+        self.assertEqual((await pull_changes(self.db, source))["last_seq"], 19)
+        remote = page([])
+        remote["page"].update(sequence_scope="global_filtered", checkpoint_cursor="cursor-c")
+        source.body = remote
+        self.assertEqual((await pull_changes(self.db, source))["last_seq"], 19)
+        self.assertEqual(source.seen[0], "cursor-b")
+        self.assertEqual(self.db.integration_change_cursors.docs[0]["cursor"], "cursor-c")
+        self.assertEqual((await sync_status(self.db))["last_page"]["accepted"], 0)
+
+    async def test_filtered_cursor_mismatch_does_not_store_events(self):
+        await initialize_cursor(self.db, "cursor-a", "admin-1")
+        remote = page([event(5, "evt-5")], has_more=True, next_cursor="cursor-b")
+        remote["page"].update(sequence_scope="global_filtered", checkpoint_cursor="different")
+        with self.assertRaises(FormIntegrationError) as invalid:
+            await pull_changes(self.db, Source(remote))
+        self.assertEqual(invalid.exception.error_code, "INVALID_CHANGE_PAGE")
+        self.assertEqual(self.db.integration_change_events.docs, [])
+
     async def test_void_event_is_noted_without_changing_followup_status(self):
         await initialize_cursor(self.db, "cursor-a", "admin-1")
         source = Source(page([event(1, "evt-1")]))
@@ -159,6 +222,7 @@ class ChangeSyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["accepted"], 1)
         self.assertEqual(self.task["status"], models.TASK_STATUS_CONFIRMED)
         self.assertEqual(self.task["source_attention"]["event_type"], "response.voided")
+        self.assertEqual(self.db.integration_change_events.docs[0]["source_origin"], source.source_origin)
         self.assertNotIn("answers", self.db.integration_change_events.docs[0])
         self.assertNotIn("response_id", self.db.integration_change_events.docs[0]["payload_ref"])
         source.body = page([event(1, "evt-1"), event(2, "evt-old", revision=1)])
@@ -166,6 +230,25 @@ class ChangeSyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((again["accepted"], again["duplicates"]), (1, 1))
         self.assertEqual(self.task["source_attention"]["revision"], 2)
         self.assertEqual(len(self.db.integration_change_events.docs), 2)
+
+    async def test_already_verified_revision_does_not_mark_the_task_stale(self):
+        self.task["confirmation"]["revision"] = 2
+        await initialize_cursor(self.db, "cursor-a", "admin-1")
+        await pull_changes(self.db, Source(page([event(1, "evt-1", event_type="response.amended")])))
+        self.assertNotIn("source_attention", self.task)
+        await pull_changes(self.db, Source(page([
+            event(1, "evt-1", event_type="response.amended"),
+            event(2, "evt-2", event_type="response.amended", revision=3),
+        ])))
+        self.assertEqual(self.task["source_attention"]["revision"], 3)
+
+    async def test_other_source_origin_does_not_mark_the_task_stale(self):
+        await initialize_cursor(self.db, "cursor-a", "admin-1")
+        source = Source(page([event(1, "evt-other")]))
+        source.source_origin = "https://another-form.example"
+        await pull_changes(self.db, source)
+        self.assertNotIn("source_attention", self.task)
+        self.assertEqual(self.db.integration_change_events.docs[0]["source_origin"], source.source_origin)
 
     async def test_first_submission_or_other_project_does_not_block_review(self):
         self.task["remote_refs"] = {"project_id": 2}
@@ -188,6 +271,22 @@ class ChangeSyncTests(unittest.IsolatedAsyncioTestCase):
             await pull_changes(self.db, Source(error=expired))
         self.assertEqual(caught.exception.error_code, "CURSOR_EXPIRED")
         self.assertEqual(self.db.integration_change_cursors.docs[0]["cursor"], "cursor-a")
+
+    async def test_disordered_rows_and_bad_cursor_are_rejected_before_writes(self):
+        await initialize_cursor(self.db, "cursor-a", "admin-1")
+        for remote, code in (
+            (page([event(1, "evt-1"), event(2, "evt-2"), event(3, "evt-3"), event(1, "evt-other")]),
+             "CHANGE_SEQUENCE_CONFLICT"),
+            (page([event(2, "evt-2"), event(1, "evt-1")]), "CHANGE_SEQUENCE_CONFLICT"),
+            (page([event(1, "evt-1")], has_more=True, next_cursor=" "), "INVALID_CHANGE_PAGE"),
+            (page([event(1, "evt-1")], has_more=True, next_cursor="cursor-a"), "INVALID_CHANGE_PAGE"),
+        ):
+            with self.assertRaises(FormIntegrationError) as caught:
+                await pull_changes(self.db, Source(remote))
+            self.assertEqual(caught.exception.error_code, code)
+            self.assertEqual(self.db.integration_change_events.docs, [])
+            self.assertNotIn("source_attention", self.task)
+            self.assertIsNone(self.db.integration_change_cursors.docs[0]["last_seq"])
 
     async def test_status_hides_the_cursor_value(self):
         self.assertEqual((await sync_status(self.db))["initialized"], False)
