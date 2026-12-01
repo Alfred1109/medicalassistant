@@ -150,7 +150,7 @@ class FollowupProjectionAndReminderEligibilityTests(unittest.IsolatedAsyncioTest
         visible = []
         for status in ("scheduled", "awaiting_fill", "pending", "planned", "overdue", "canceled", "lost", "unknown"):
             _, doc = _insert_node(collections, status=status, days_ago=1)
-            doc["patient_id"] = patient_id
+            doc.update(patient_id=patient_id, scheduled_date=now - timedelta(days=1))
             if status == "overdue":
                 doc["scheduled_date"] = now + timedelta(days=2)
             if status in {"canceled", "unknown"}:
