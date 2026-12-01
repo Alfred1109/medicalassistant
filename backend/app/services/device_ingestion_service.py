@@ -27,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from bson import ObjectId
+from pymongo.errors import PyMongoError
 
 from ..db.mongodb import get_db
 from .device_analysis_service import device_analysis_service
@@ -404,10 +405,22 @@ class DeviceIngestionService:
                         latest_ts = ts
                 results.append(outcome)
 
-        # 真实到达：刷新连接状态（电量仅用报文自带的真值）
-        await self._touch_device(device, battery_level=battery_seen)
+        # 读数在上面的独立事务中已经逐条确认。连接状态刷新失败不能把
+        # 已提交的读数伪装成整批失败，否则客户端会保留并重试整批数据。
+        # _touch_device 仍执行完整快照校验，不会在设备归属变化后刷新状态。
+        device_status_updated = True
+        try:
+            await self._touch_device(device, battery_level=battery_seen)
+        except (DeviceIngestionError, PyMongoError):
+            has_confirmed_readings = any(row["action"] in {"written", "duplicate"} for row in results)
+            if source != SOURCE_VEEPOO_WECHAT or not has_confirmed_readings:
+                raise
+            device_status_updated = False
         alerts = await self._trigger_analysis(device_internal_id)
-        return self._ingest_response(device, results, rejected, alerts=alerts)
+        response = self._ingest_response(device, results, rejected, alerts=alerts)
+        if source == SOURCE_VEEPOO_WECHAT:
+            response["device_status_updated"] = device_status_updated
+        return response
 
     async def _process_reading(
         self, db, device_internal_id: str, patient_id: Optional[str],

@@ -4,7 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { createClient } = require('../miniprogram/services/api');
 
-async function createPage(actor, query) {
+async function createPage(actor, query, responseForRequest) {
   const requests = [];
   const wx = {
     getStorageSync() { return ''; },
@@ -22,6 +22,7 @@ async function createPage(actor, query) {
       if (options.url.includes('/doctors/health-records/patient-3')) data = { id: 'record-3', name: '目录外授权患者' };
       if (options.url.includes('/devices/')) data = [{ id: 'f300-1', model: 'Veepoo F300', name: 'F300' }];
       if (options.url.includes('/data?data_type=heart_rate')) data = [];
+      if (responseForRequest) data = responseForRequest(options, data);
       options.success({ statusCode: 200, data });
     },
     navigateBack() {},
@@ -94,7 +95,64 @@ async function run() {
   assert.equal(directAdmin.page.data.selectedPatientName, '列表外授权患者');
   assert.ok(directAdmin.requests.some(url => url.includes('/admin/patients?q=admin-outside-list')));
   assert.ok(directAdmin.requests.some(url => url.endsWith('/devices/?patient_id=admin-outside-list')));
+
+  const capturedUploads = [];
+  const firstReceipt = {
+    success: true, accepted_count: 1, duplicate_count: 0, rejected_count: 1,
+    device_status_updated: false,
+    readings: [
+      { frame_index: 0, action: 'written' },
+      { frame_index: 1, action: 'rejected', reason: 'timestamp' },
+    ],
+    rejected: [{ frame_index: 1, error: 'timestamp invalid' }],
+  };
+  const duplicateReceipt = {
+    success: true, accepted_count: 0, duplicate_count: 1, rejected_count: 0,
+    readings: [{ frame_index: 0, action: 'duplicate' }], rejected: [],
+  };
+  const capture = await createPage(
+    { id: 'doctor-1', role: 'doctor', identityConfirmed: true, user: { id: 'doctor-1', role: 'doctor' } },
+    { patientId: 'patient-2' },
+    (options, fallback) => {
+      if (!options.url.endsWith('/veepoo/readings')) return fallback;
+      capturedUploads.push(options.data.readings);
+      return capturedUploads.length === 1 ? firstReceipt : duplicateReceipt;
+    });
+  const firstReading = { data_type: 'heart_rate', value: 80, unit: 'bpm', measured_at: '2026-11-30T00:00:00Z' };
+  const rejectedReading = { data_type: 'spo2', value: 98, unit: '%', measured_at: '2026-11-30T00:00:01Z' };
+  capture.page.data.authenticated = true;
+  capture.page.data.hardwareId = 'F3:00:11:22:33:44';
+  capture.page.data.selectedDeviceId = 'f300-1';
+  capture.page.data.confirmUpload = true;
+  capture.page.data.pendingReading = { ...firstReading, readings: [firstReading, rejectedReading], captureHardwareId: 'F3:00:11:22:33:44' };
+  await capture.page.uploadReading();
+  assert.equal(capturedUploads[0].length, 2);
+  assert.equal(capture.page.data.pendingReading.readings.length, 1);
+  assert.equal(capture.page.data.pendingReading.readings[0].data_type, 'spo2');
+  assert.match(capture.page.data.message, /只会重试这些记录/);
+  assert.match(capture.page.data.message, /设备连接状态未刷新/);
+  capture.page.data.confirmUpload = true;
+  await capture.page.uploadReading();
+  assert.equal(capturedUploads[1].length, 1);
+  assert.equal(capturedUploads[1][0].data_type, 'spo2');
+  assert.equal(capture.page.data.pendingReading, null);
+
+  const ambiguous = await createPage(
+    { id: 'doctor-1', role: 'doctor', identityConfirmed: true, user: { id: 'doctor-1', role: 'doctor' } },
+    { patientId: 'patient-2' },
+    (options, fallback) => options.url.endsWith('/veepoo/readings')
+      ? { success: true, accepted_count: 1, duplicate_count: 0, rejected_count: 0, readings: [], rejected: [] }
+      : fallback);
+  ambiguous.page.data.authenticated = true;
+  ambiguous.page.data.hardwareId = 'F3:00:11:22:33:44';
+  ambiguous.page.data.selectedDeviceId = 'f300-1';
+  ambiguous.page.data.confirmUpload = true;
+  ambiguous.page.data.pendingReading = { ...firstReading, readings: [firstReading], captureHardwareId: 'F3:00:11:22:33:44' };
+  await ambiguous.page.uploadReading();
+  assert.equal(ambiguous.page.data.pendingReading.readings.length, 1);
+  assert.match(ambiguous.page.data.message, /无法与本次读数可靠对应/);
   console.log('PASS: capture route loads the selected authorized patient, saved view, and rejects an out-of-scope patient.');
+  console.log('PASS: F300 uses readings/rejected receipts, retries only mapped failures, and retains ambiguous batches.');
 }
 
 run().catch(error => { console.error(error); process.exitCode = 1; });

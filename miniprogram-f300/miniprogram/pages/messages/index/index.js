@@ -42,6 +42,8 @@ Page({
     activeConversation: null,
     sendAllowed: false,
     messages: [],
+    messageAnchor: '',
+    historyLoaded: false,
     draft: '',
     canSend: false,
     loading: false,
@@ -100,7 +102,7 @@ Page({
       this._requestVersion += 1;
       this._pendingMessage = null;
       this.setData({ session: null, roleLabel: '', conversations: [], conversationSkip: 0,
-        hasMoreConversations: false, messages: [], activeId: '',
+        hasMoreConversations: false, messages: [], messageAnchor: '', historyLoaded: false, activeId: '',
         mobileListCollapsed: false, activeConversation: null, sendAllowed: false, contacts: [], contactPickerOpen: false,
         error: '请使用已确认身份的患者、医生或健康管理师账号登录。' });
       this.stopRefresh();
@@ -114,7 +116,7 @@ Page({
       this._requestVersion += 1;
       this._pendingMessage = null;
       this.setData({ conversations: [], conversationSkip: 0, hasMoreConversations: false,
-        messages: [], activeId: '', mobileListCollapsed: false, activeConversation: null, sendAllowed: false,
+        messages: [], messageAnchor: '', historyLoaded: false, activeId: '', mobileListCollapsed: false, activeConversation: null, sendAllowed: false,
         contacts: [], contactPickerOpen: false, draft: '', canSend: false, messagesError: '' });
     }
     this._sessionStamp = nextStamp;
@@ -140,7 +142,7 @@ Page({
     this.stopRefresh();
     this._requestVersion += 1;
     this.setData({ session: null, conversations: [], conversationSkip: 0,
-      hasMoreConversations: false, messages: [], activeId: '',
+      hasMoreConversations: false, messages: [], messageAnchor: '', historyLoaded: false, activeId: '',
       mobileListCollapsed: false, activeConversation: null, sendAllowed: false, draft: '', canSend: false, error: '登录已过期，请重新登录。',
       contacts: [], contactPickerOpen: false, messagesError: '' });
   },
@@ -172,10 +174,12 @@ Page({
         const activeConversation = rows.find(item => item.id === this.data.activeId) || null;
         if (!activeConversation) {
           this._requestVersion += 1;
-          this.setData({ activeId: '', mobileListCollapsed: false, activeConversation: null, messages: [] });
+          this.setData({ activeId: '', mobileListCollapsed: false, activeConversation: null, messages: [], messageAnchor: '', historyLoaded: false });
         }
         this.setActiveConversation(activeConversation);
-        if (activeConversation) await this.loadMessages(this.data.activeId, true);
+        if (activeConversation && (!silent || (!this.data.historyLoaded && !this.data.loadingEarlier))) {
+          await this.loadMessages(this.data.activeId, silent);
+        }
       }
     } catch (error) {
       if (!this.isCurrentSession(sessionStamp)) return;
@@ -210,16 +214,19 @@ Page({
   },
 
   async loadMessages(conversationId, silent = false) {
-    if (!conversationId) return;
+    if (!conversationId || (silent && this.data.loadingMessages)) return;
     const version = ++this._requestVersion;
     const sessionStamp = this._sessionStamp;
     if (!silent) this.setData({ loadingMessages: true, messagesError: '' });
     try {
       const messages = await api.request(`/communications/conversations/${encodeURIComponent(conversationId)}/messages?limit=${PAGE_SIZE}`);
       if (!this.isCurrentSession(sessionStamp)
-          || version !== this._requestVersion || this.data.activeId !== conversationId) return;
+          || version !== this._requestVersion || this.data.activeId !== conversationId
+          || (silent && (this.data.historyLoaded || this.data.loadingEarlier))) return;
       const rows = Array.isArray(messages) ? messages : [];
-      this.setData({ messages: rows, canLoadEarlier: rows.length === PAGE_SIZE, messagesError: '' });
+      const latest = rows[rows.length - 1];
+      this.setData({ messages: rows, historyLoaded: false, messageAnchor: latest ? `message-${latest.id}` : '',
+        canLoadEarlier: rows.length === PAGE_SIZE, messagesError: '' });
       if (rows.some(message => message.sender_id !== this.data.session.user.id && !message.read)) {
         await api.request(`/communications/conversations/${encodeURIComponent(conversationId)}/read`, { method: 'PUT' });
         if (!this.isCurrentSession(sessionStamp) || version !== this._requestVersion) return;
@@ -242,7 +249,13 @@ Page({
     const id = event.currentTarget.dataset.id;
     const conversation = this.data.conversations.find(item => item.id === id);
     if (!id || !conversation) return;
+    if (this.data.activeId === id) {
+      this.setData({ mobileListCollapsed: true });
+      return;
+    }
+    this._pendingMessage = null;
     this.setData({ activeId: id, mobileListCollapsed: true, messages: [], messagesError: '',
+      messageAnchor: '', historyLoaded: false, loadingEarlier: false, draft: '', canSend: false,
       notice: '', canLoadEarlier: false });
     this.setActiveConversation({ ...conversation, other_user: conversation.other_user || {} });
     await this.loadMessages(id);
@@ -282,21 +295,26 @@ Page({
     const { activeId, messages, loadingEarlier } = this.data;
     if (!activeId || !messages.length || loadingEarlier) return;
     const sessionStamp = this._sessionStamp;
+    const version = this._requestVersion;
     this.setData({ loadingEarlier: true, messagesError: '' });
     try {
       const beforeId = messages[0].id;
       const earlier = await api.request(`/communications/conversations/${encodeURIComponent(activeId)}/messages?limit=${PAGE_SIZE}&before_id=${encodeURIComponent(beforeId)}`);
-      if (!this.isCurrentSession(sessionStamp) || this.data.activeId !== activeId) return;
+      if (!this.isCurrentSession(sessionStamp) || this.data.activeId !== activeId || version !== this._requestVersion) return;
       const rows = Array.isArray(earlier) ? earlier : [];
       const existingIds = new Set(this.data.messages.map(message => message.id));
-      this.setData({ messages: [...rows.filter(message => !existingIds.has(message.id)), ...this.data.messages],
-        canLoadEarlier: rows.length === PAGE_SIZE });
+      const older = rows.filter(message => !existingIds.has(message.id));
+      this.setData({ messages: [...older, ...this.data.messages], canLoadEarlier: rows.length === PAGE_SIZE,
+        historyLoaded: this.data.historyLoaded || older.length > 0,
+        messageAnchor: older.length ? `message-${beforeId}` : this.data.messageAnchor });
     } catch (error) {
       if (!this.isCurrentSession(sessionStamp)) return;
       if (error.statusCode === 401) this.expireSession();
-      else this.setData({ messagesError: errorMessage(error, '加载更早消息失败，请重试。') });
+      else if (this.data.activeId === activeId) {
+        this.setData({ messagesError: errorMessage(error, '加载更早消息失败，请重试。') });
+      }
     } finally {
-      if (this.isCurrentSession(sessionStamp)) this.setData({ loadingEarlier: false });
+      if (this.isCurrentSession(sessionStamp) && this.data.activeId === activeId) this.setData({ loadingEarlier: false });
     }
   },
 
@@ -318,25 +336,25 @@ Page({
       if (!this._pendingMessage || this._pendingMessage.content !== content
           || this._pendingMessage.conversationId !== conversationId) {
         const id = await makeClientMessageId();
-        if (!this.isCurrentSession(sessionStamp)) return;
+        if (!this.isCurrentSession(sessionStamp) || this.data.activeId !== conversationId) return;
         this._pendingMessage = { content, conversationId, id };
       }
-      if (!this.isCurrentSession(sessionStamp)) return;
+      if (!this.isCurrentSession(sessionStamp) || this.data.activeId !== conversationId) return;
       const saved = await api.request(`/communications/conversations/${encodeURIComponent(conversationId)}/messages`, {
         method: 'POST',
         header: { 'content-type': 'application/json' },
         data: { content, type: 'text', client_message_id: this._pendingMessage.id },
       });
-      if (!this.isCurrentSession(sessionStamp)) return;
+      if (!this.isCurrentSession(sessionStamp) || this.data.activeId !== conversationId) return;
       this._pendingMessage = null;
-      if (this.data.activeId !== conversationId) return;
-      this.setData({ draft: '', canSend: false, messages: [...this.data.messages, saved] });
+      this.setData({ draft: '', canSend: false, messages: [...this.data.messages, saved],
+        messageAnchor: `message-${saved.id}` });
       this.refreshAll(true);
     } catch (error) {
       if (!this.isCurrentSession(sessionStamp)) return;
       if (error.statusCode === 401) {
         this.expireSession();
-      } else {
+      } else if (this.data.activeId === conversationId) {
         if (error.statusCode === 403) {
           await this.refreshActiveConversationStatus(conversationId, sessionStamp).catch(() => {
             if (this.isCurrentSession(sessionStamp) && this.data.activeId === conversationId) {

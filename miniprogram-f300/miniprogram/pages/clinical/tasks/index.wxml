@@ -1,10 +1,10 @@
 <view class="page {{createOpen ? 'form-open' : ''}}">
-  <view class="header"><view><view class="title">问卷填报任务</view><view class="muted">{{roleLabel}} · 仅显示当前有权限访问的任务</view></view><button class="primary small" bindtap="openCreate">新建</button></view>
+  <view class="header"><view><view class="title">问卷填报任务</view><view class="muted">{{roleLabel}} · 仅显示当前有权限访问的任务</view></view><button class="primary small" disabled="{{!actorId || saving || candidateLoading}}" bindtap="openCreate">新建</button></view>
   <view wx:if="{{!isAdmin}}" class="task-modes"><button class="{{taskMode === 'staff' ? 'primary' : 'secondary'}} small" data-mode="staff" bindtap="selectMode">医护代填</button><button class="{{taskMode === 'patient' ? 'primary' : 'secondary'}} small" data-mode="patient" bindtap="selectMode">患者自填</button></view>
-  <view wx:if="{{error}}" class="notice error">{{error}}</view>
+  <view wx:if="{{error && !createOpen}}" class="notice error">{{error}}<button class="secondary small" wx:if="{{actorId && !loading}}" bindtap="refresh">刷新任务</button></view>
   <view wx:if="{{message}}" class="notice success">{{message}}</view>
   <view wx:if="{{loading}}" class="card muted">正在读取任务…</view>
-  <view wx:elif="{{tasks.length === 0}}" class="card empty">{{error ? '任务加载失败，请下拉重试。' : '暂无填报任务。'}}</view>
+  <view wx:elif="{{!error && tasks.length === 0}}" class="card empty">暂无填报任务。</view>
   <view wx:for="{{tasks}}" wx:key="id" class="card task">
     <view class="task-head"><view class="task-title">{{item.title}}</view><view class="status">{{item.statusLabel}}</view></view>
     <view class="muted">患者档案：{{item.patientId}}</view>
@@ -25,10 +25,11 @@
   <button wx:if="{{hasMore}}" class="secondary more" loading="{{loading}}" bindtap="loadMore">加载更多</button>
 
   <view wx:if="{{createOpen}}" class="modal-mask"><view class="modal">
-    <view class="title">新建医护代填任务</view>
+    <view class="title">{{taskMode === 'patient' ? '分配患者自填问卷' : '新建医护代填任务'}}</view>
+    <view wx:if="{{error}}" class="notice error">{{error}}</view>
     <view class="muted">患者与问卷只从已审核的关联中选择；服务端会再次核验范围、版本和源身份。</view>
     <view wx:if="{{candidateLoading}}" class="muted">正在读取可用关联…</view>
-    <view wx:elif="{{candidates.length === 0}}" class="empty">{{error || '当前没有已审核的患者和问卷关联。'}}</view>
+    <view wx:elif="{{!error && candidates.length === 0}}" class="empty">当前没有已审核的患者和问卷关联。</view>
     <block wx:if="{{candidates.length}}">
       <picker range="{{candidates}}" range-key="name" value="{{patientIndex < 0 ? 0 : patientIndex}}" bindchange="onPatientChange"><view class="picker">患者：{{patientIndex < 0 ? '请选择患者' : candidates[patientIndex].name}}　›</view></picker>
       <picker wx:if="{{patientIndex >= 0}}" range="{{referenceOptions}}" range-key="display" value="{{referenceIndex < 0 ? 0 : referenceIndex}}" bindchange="onReferenceChange"><view class="picker">项目来源：{{referenceIndex < 0 ? '请选择已核实来源' : referenceOptions[referenceIndex].display}}　›</view></picker>
@@ -40,7 +41,7 @@
       <button wx:if="{{followupHasMore}}" class="secondary more" loading="{{followupLoading}}" disabled="{{followupLoading}}" bindtap="loadMorePatientFollowups">加载更多关联随访</button>
       <button wx:if="{{candidateHasMore}}" class="secondary more" loading="{{candidateLoading}}" bindtap="loadMoreCandidates">加载更多可填报患者（{{candidates.length}}/{{candidateTotal}}）</button>
     </block>
-    <view class="actions"><button class="secondary" disabled="{{saving}}" bindtap="closeCreate">取消</button><button class="primary" loading="{{saving}}" disabled="{{patientIndex < 0 || referenceIndex < 0 || formIndex < 0 || candidateLoading}}" bindtap="createTask">创建任务</button></view>
+    <view class="actions"><button class="secondary" disabled="{{saving}}" bindtap="closeCreate">取消</button><button class="primary" loading="{{saving}}" disabled="{{saving || patientIndex < 0 || referenceIndex < 0 || formIndex < 0 || candidateLoading}}" bindtap="createTask">创建任务</button></view>
   </view></view>
   <role-nav wx:if="{{!createOpen}}" current="{{isAdmin ? 'admin' : ''}}" />
 </view>

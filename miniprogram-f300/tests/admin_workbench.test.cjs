@@ -53,9 +53,20 @@ async function run() {
   page.startCapture({ currentTarget: { dataset: { patientId: 'patient-1' } } });
   assert.deepEqual(calls.at(-1), ['capture', 'patient-1']);
 
+  page.onPatientQuery({ detail: { value: '新患者' } });
+  assert.equal(page.data.patients.length, 0, 'typing a new search removes selectable previous results');
+  const beforeSearch = calls.length;
+  await page.loadMorePatients();
+  assert.equal(calls.length, beforeSearch, 'cannot paginate from an older search');
+  await page.searchPatients();
+  assert.equal(calls.at(-1)[0], '/admin/patients?skip=0&limit=2&q=' + encodeURIComponent('新患者'));
+
   page.setView('applications');
   await page.loadApplications();
   assert.equal(calls.at(-1)[0], '/auth/access-applications?status=pending');
+
+  page.onSelectTopLevel();
+  assert.equal(page.data.view, 'overview', 'the management tab returns to its overview');
 
   page.openQuestionnaires();
   assert.deepEqual(navigation, ['/pages/clinical/tasks/index']);

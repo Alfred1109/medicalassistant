@@ -400,6 +400,7 @@ Page({
           task = await request(`/integrations/forms/patient-self/tasks/${encodeURIComponent(ref.task_id)}`);
         }
         if (generation !== this._reviewGeneration || !this.isCurrentIdentity(identityKey)) return;
+        if (task && task.sourceAttention) throw new Error('来源答卷已变更，无法批准。请退回随访并重新提交。');
         const confirmation = task && (task.confirmation || task.verifiedEvidence);
         const self = confirmation && confirmation.fill_mode === 'patient_self';
         const version = confirmation && confirmation.questionnaire_version_ref;

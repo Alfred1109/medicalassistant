@@ -3,7 +3,7 @@ const { openCapture } = require('../../../services/navigation');
 
 Page({
   data: {
-    view: 'overview', actorId: '', patients: [], patientQuery: '', patientTotal: 0,
+    view: 'overview', actorId: '', patients: [], patientQuery: '', patientQueryDirty: false,
     patientSkip: 0, patientLimit: 20, patientHasMore: false, patientLoading: false,
     applications: [], applicationLoading: false, applicationError: '',
     reviewApplication: null, reviewUserId: '',
@@ -19,6 +19,10 @@ Page({
 
   onShow() {
     this.syncIdentity();
+  },
+
+  onSelectTopLevel() {
+    if (this.isCurrent() && this.data.view !== 'overview') this.setView('overview');
   },
 
   onPullDownRefresh() {
@@ -51,7 +55,7 @@ Page({
     if (identityKey !== this._identityKey) {
       this._identityKey = identityKey;
       this.setData({ actorId, patients: [], applications: [], reviewApplication: null,
-        patientSkip: 0, patientTotal: 0, patientQuery: '', patientLoading: false,
+        patientSkip: 0, patientQuery: '', patientQueryDirty: false, patientHasMore: false, patientLoading: false,
         applicationLoading: false, applicationError: '', reviewUserId: '',
         evidenceReference: '', rejectionReason: '', decisionLoading: false, error: '' });
       this.setView(['patients', 'applications'].includes(initialView) ? initialView : 'overview');
@@ -74,7 +78,7 @@ Page({
     this._applicationGeneration += 1;
     this.setData({ view, patientLoading: false, applicationLoading: false,
       reviewApplication: null, applicationError: '', error: '' });
-    if (view === 'patients') this.loadPatients(true);
+    if (view === 'patients' && !this.data.patientQueryDirty) this.loadPatients(true);
     else if (view === 'applications') this.loadApplications();
   },
 
@@ -89,18 +93,21 @@ Page({
   },
 
   onPatientQuery(event) {
+    const patientQuery = String(event.detail.value || '').slice(0, 100);
+    if (patientQuery === this.data.patientQuery) return;
     this._patientGeneration += 1;
-    this.setData({ patientQuery: String(event.detail.value || '').slice(0, 100), patientLoading: false });
+    this.setData({ patientQuery, patientQueryDirty: true, patients: [], patientSkip: 0,
+      patientHasMore: false, patientLoading: false, error: '' });
   },
 
   searchPatients() {
     this._patientGeneration += 1;
-    this.setData({ patientSkip: 0, patientLoading: false });
+    this.setData({ patientSkip: 0, patientQueryDirty: false, patientLoading: false });
     return this.loadPatients(true);
   },
 
   async loadPatients(reset = false) {
-    if (this.data.patientLoading) return;
+    if (this.data.patientLoading || this.data.patientQueryDirty || !this.isCurrent()) return;
     const generation = ++this._patientGeneration;
     const identityKey = this._identityKey;
     const skip = reset ? 0 : this.data.patientSkip;
@@ -116,7 +123,7 @@ Page({
       const items = page.map((patient) => ({ ...patient,
         id: String(patient.id || patient._id || ''), displayName: patient.name || patient.email || '未命名患者' }));
       this.setData({ patients: reset ? items : this.data.patients.concat(items),
-        patientTotal: skip + items.length, patientSkip: skip + items.length, patientHasMore: result.length > this.data.patientLimit });
+        patientSkip: skip + items.length, patientHasMore: result.length > this.data.patientLimit });
     } catch (error) {
       if (generation === this._patientGeneration && this.isCurrent(identityKey)) {
         if (error.statusCode === 401 || error.statusCode === 403) this.setData({ error: '当前账号没有患者管理权限。' });

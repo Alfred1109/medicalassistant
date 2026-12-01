@@ -16,9 +16,12 @@ Page({
   _oidcTransaction: null,
   _oidcPollTimer: null,
   _miniExpiryTimer: null,
-  _oidcPollInFlight: false,
+  _oidcPollInFlight: null,
+  _pageUnloaded: false,
+  _openingRoleHome: false,
 
   onLoad() {
+    this._pageUnloaded = false;
     if (!apiBaseUrl) this.setData({ message: '需配置公开 HTTPS API 地址后才能连接系统。' });
     this.initializeAuthMode();
   },
@@ -26,9 +29,12 @@ Page({
     if (this.data.loggedIn && this.data.identityConfirmed && !api.getSession()) this.expireOneIdSession();
   },
   onUnload() {
+    this._pageUnloaded = true;
+    const transaction = this._oidcTransaction;
+    this._oidcTransaction = null;
     if (this._oidcPollTimer) clearTimeout(this._oidcPollTimer);
     if (this._miniExpiryTimer) clearTimeout(this._miniExpiryTimer);
-    if (this._oidcTransaction) this.cancelOneIdTransaction(this._oidcTransaction, true);
+    if (transaction) this.cancelOneIdTransaction(transaction, true);
   },
   onUsernameInput(event) { this.setData({ username: event.detail.value }); },
   onPasswordInput(event) { this.setData({ password: event.detail.value }); },
@@ -45,7 +51,7 @@ Page({
     } finally { this.setData({ busy: false }); }
   },
   async initializeAuthMode() {
-    this.setData({ authConfigLoading: true, message: '' });
+    this.setData({ authConfigLoading: true, authMode: '', message: '' });
     try {
       const config = await request('/auth/config', { noAuth: true });
       const mode = config && config.mode;
@@ -60,8 +66,8 @@ Page({
       if (wx.getStorageSync('rehab_access_token')) await this.restoreLegacySession();
     } catch (error) {
       const detail = error.message || '';
-      this.setData({ message: /url not in domain list/i.test(detail)
-        ? '微信未允许访问当前测试地址。真机预览时，请在右上角菜单开启调试后重试。'
+      this.setData({ message: /url not in domain list|不在.{0,30}合法域名/i.test(detail)
+        ? '微信拦截了当前接口地址。测试时请开启调试后重试，正式版需要配置 request 合法域名。'
         : '暂时无法连接登录服务，请检查网络后重试。' });
     } finally {
       this.setData({ authConfigLoading: false });
@@ -110,7 +116,7 @@ Page({
     this.openRoleHome(user.role);
   },
   async startOneIdLogin() {
-    if (this.data.authMode !== 'oidc' || this.data.oidcLoading || this._oidcTransaction) return;
+    if (this.data.authMode !== 'oidc' || this.data.loggedIn || this.data.oidcLoading || this._oidcTransaction) return;
     this.setData({ oidcLoading: true, message: '' });
     try {
       const pair = await createPkcePair(miniProgramRandomBytes);
@@ -123,19 +129,24 @@ Page({
         throw new Error('OneID 登录初始化响应无效。');
       }
       this.assertTrustedWebviewUrl(created.webview_url);
-      this._oidcTransaction = {
+      const transaction = {
         id: created.transaction_id,
         verifier: pair.verifier,
         expiresAt: Date.now() + Math.max(1, Number(created.expires_in)) * 1000,
         pollInterval: Math.max(1, Math.min(5, Number(created.poll_interval) || 2)),
         readyUser: null,
       };
+      if (this._pageUnloaded) {
+        void this.cancelOneIdTransaction(transaction, true);
+        return;
+      }
+      this._oidcTransaction = transaction;
       this.setData({ oidcWebviewUrl: created.webview_url, message: '请在 OneID 页面完成登录。' });
       this.scheduleOidcPoll(0);
     } catch (error) {
-      this.setData({ message: error.message || '无法启动 OneID 登录。' });
+      if (!this._pageUnloaded) this.setData({ message: error.message || '无法启动 OneID 登录。' });
     } finally {
-      this.setData({ oidcLoading: false });
+      if (!this._pageUnloaded) this.setData({ oidcLoading: false });
     }
   },
   assertTrustedWebviewUrl(value) {
@@ -149,8 +160,12 @@ Page({
     // comes from the server-side transaction poll, never from message data.
     this.scheduleOidcPoll(0);
   },
-  onOneIdWebviewError() {
-    if (this.data.oidcWebviewUrl) this.finishOneIdTransaction('无法打开登录页面，请检查网络后重试。');
+  onOneIdWebviewError(event) {
+    if (!this.data.oidcWebviewUrl) return;
+    const detail = event?.detail?.errMsg || '';
+    this.finishOneIdTransaction(/domain|域名/i.test(detail)
+      ? '微信拦截了 OneID 网页，请联系管理员核对小程序业务域名。'
+      : '无法打开登录页面，请检查网络后重试。');
   },
   scheduleOidcPoll(delayMs) {
     if (this._oidcPollTimer) clearTimeout(this._oidcPollTimer);
@@ -159,12 +174,12 @@ Page({
   },
   async pollOneIdTransaction() {
     const transaction = this._oidcTransaction;
-    if (!transaction || this._oidcPollInFlight) return;
+    if (!transaction || this._oidcPollInFlight === transaction) return;
     if (Date.now() >= transaction.expiresAt) {
       this.finishOneIdTransaction('OneID 登录已过期，请重新开始。');
       return;
     }
-    this._oidcPollInFlight = true;
+    this._oidcPollInFlight = transaction;
     try {
       const result = await request(`/auth/mini/transactions/${encodeURIComponent(transaction.id)}/poll`, {
         method: 'POST', noAuth: true, data: { verifier: transaction.verifier },
@@ -201,7 +216,7 @@ Page({
         this.scheduleOidcPoll(transaction.pollInterval * 1000);
       }
     } finally {
-      this._oidcPollInFlight = false;
+      if (this._oidcPollInFlight === transaction) this._oidcPollInFlight = null;
     }
   },
   sameConfirmedIdentity(expected, actual) {
@@ -218,6 +233,7 @@ Page({
     finally { this.setData({ busy: false }); }
   },
   async exchangeOneIdTransaction(transaction) {
+    if (this._oidcTransaction !== transaction) return;
     try {
       let result;
       for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -228,14 +244,16 @@ Page({
           });
           break;
         } catch (error) {
+          if (this._oidcTransaction !== transaction) return;
           const retryable = !Number.isFinite(Number(error.statusCode)) || Number(error.statusCode) >= 500;
           if (!retryable) throw error;
           if (attempt === 2) {
-            this.setData({ message: '网络暂时不可用，登录确认仍保留，请点击“确认继续”重试。' });
+            this.setData({ message: '网络暂时不可用，登录确认仍保留，请点击“重试登录”。' });
             return;
           }
         }
       }
+      if (this._oidcTransaction !== transaction) return;
       if (!result || typeof result.access_token !== 'string' || !result.access_token
           || String(result.token_type || '').toLowerCase() !== 'bearer'
           || !Number.isFinite(Number(result.expires_in)) || Number(result.expires_in) < 1
@@ -256,10 +274,10 @@ Page({
         Math.min(Number(result.expires_in), 3600) * 1000);
       await this.confirmOneIdIdentity();
     } catch (error) {
-      api.clearSession();
-      this.finishOneIdTransaction(error.message || 'OneID 会话兑换失败，请重新登录。');
-    } finally {
-      this._oidcPollInFlight = false;
+      if (this._oidcTransaction === transaction) {
+        api.clearSession();
+        this.finishOneIdTransaction(error.message || 'OneID 会话兑换失败，请重新登录。');
+      }
     }
   },
   roleLabelFor(role) {
@@ -276,8 +294,14 @@ Page({
     this.resumeRoleHome();
   },
   resumeRoleHome() {
-    if (!this.data.identityConfirmed || !api.getSession() || !this.data.roleHome || typeof wx.navigateTo !== 'function') return;
-    wx.navigateTo({ url: this.data.roleHome, fail: () => this.setData({ message: '暂时无法进入工作台，请重试。' }) });
+    if (this._openingRoleHome || !this.data.identityConfirmed || !api.getSession()
+        || !this.data.roleHome || typeof wx.navigateTo !== 'function') return;
+    this._openingRoleHome = true;
+    wx.navigateTo({
+      url: this.data.roleHome,
+      fail: () => this.setData({ message: '暂时无法进入工作台，请重试。' }),
+      complete: () => { this._openingRoleHome = false; },
+    });
   },
   async confirmOneIdIdentity() {
     const token = api.getMiniToken();
@@ -288,7 +312,11 @@ Page({
       // patient/device actions. The display is bound to the server session.
       const user = await request('/users/me');
       if (api.getMiniToken() !== token || !this.data.loggedIn) return;
-      if (!this.sameConfirmedIdentity(this.data.user, user)) throw new Error('账号状态与 OneID 登录确认不一致，请重新登录。');
+      if (!this.sameConfirmedIdentity(this.data.user, user)) {
+        await this.logout();
+        if (!this._pageUnloaded) this.setData({ message: '登录账号发生变化，请重新登录。' });
+        return;
+      }
       api.setSession(user);
       this.setData({ identityConfirmed: true, user: { ...user, name: user.name || user.full_name || user.email },
         roleLabel: this.roleLabelFor(user.role), identityReview: null });
@@ -303,7 +331,7 @@ Page({
   finishOneIdTransaction(message) {
     const transaction = this._oidcTransaction;
     this._oidcTransaction = null;
-    this._oidcPollInFlight = false;
+    if (this._oidcPollInFlight === transaction) this._oidcPollInFlight = null;
     if (this._oidcPollTimer) clearTimeout(this._oidcPollTimer);
     this.setData({ oidcWebviewUrl: '', oidcReadyUser: null, oidcReadyRoleLabel: '', message: message || '' });
     if (transaction) this.cancelOneIdTransaction(transaction, true);
@@ -327,10 +355,11 @@ Page({
     this._miniExpiryTimer = null;
     api.clearSession();
     wx.removeStorageSync('rehab_access_token');
-    this.setData({ loggedIn: false, identityConfirmed: false, user: {}, identityReview: null,
+    this.setData({ loggedIn: false, identityConfirmed: false, user: {}, identityReview: null, roleHome: '',
       oidcWebviewUrl: '', oidcReadyUser: null, oidcReadyRoleLabel: '',
       message: '登录已失效或会话已到期，请重新登录。' });
-    if (typeof wx.reLaunch === 'function') wx.reLaunch({ url: '/pages/index/index' });
+    const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
+    if (pages.length !== 1 && typeof wx.reLaunch === 'function') wx.reLaunch({ url: AUTH_HOME });
   },
   async logout() {
     const oldMiniToken = api.getMiniToken();
@@ -343,7 +372,7 @@ Page({
     this._oidcTransaction = null;
     if (this._oidcPollTimer) clearTimeout(this._oidcPollTimer);
     this.setData({ loggedIn: false, identityConfirmed: false, oidcWebviewUrl: '', oidcReadyUser: null,
-      oidcReadyRoleLabel: '', user: {}, identityReview: null, message: '已退出登录。' });
+      oidcReadyRoleLabel: '', user: {}, identityReview: null, roleHome: '', message: '已退出登录。' });
     if (transaction) await this.cancelOneIdTransaction(transaction, true);
     if (oldMiniToken) {
       await request('/auth/mini/session/logout', { method: 'POST', noAuth: true,

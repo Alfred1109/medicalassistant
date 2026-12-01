@@ -46,20 +46,28 @@ function matchesTopLevelPage(page, url) {
   return Object.keys(options).length === 0;
 }
 
+let switchingTopLevel = false;
+
 function switchTopLevel(url) {
+  if (switchingTopLevel) return;
+  const complete = () => { switchingTopLevel = false; };
+  const fail = () => wx.showToast?.({ title: '页面暂时无法切换，请重试', icon: 'none' });
+  const redirect = () => wx.redirectTo({ url, fail, complete });
   const pages = getCurrentPages();
   const current = pages.length - 1;
   for (let index = current; index > 0; index -= 1) {
     if (!matchesTopLevelPage(pages[index], url)) continue;
-    if (index !== current) wx.navigateBack({ delta: current - index });
-    else pages[index].onSelectTopLevel?.();
+    if (index !== current) {
+      switchingTopLevel = true;
+      wx.navigateBack({ delta: current - index, fail, complete });
+    } else pages[index].onSelectTopLevel?.();
     return;
   }
   // Keep the authenticated root page available for logout and OneID renewal.
-  if (!pages.length || '/' + pages[0].route !== AUTH_HOME) wx.redirectTo({ url });
-  else if (current === 0) wx.navigateTo({ url });
-  else if (current === 1) wx.redirectTo({ url });
-  else wx.navigateBack({ delta: current - 1, success: () => wx.redirectTo({ url }) });
+  switchingTopLevel = true;
+  if (!pages.length || '/' + pages[0].route !== AUTH_HOME || current === 1) redirect();
+  else if (current === 0) wx.navigateTo({ url, fail, complete });
+  else wx.navigateBack({ delta: current - 1, success: redirect, fail: () => { complete(); fail(); } });
 }
 
 module.exports = { AUTH_HOME, getRoleHome, getRoleNavigation, openCapture, switchTopLevel };

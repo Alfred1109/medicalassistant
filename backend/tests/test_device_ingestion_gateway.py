@@ -348,6 +348,25 @@ class VeePooF300IngestionTests(IngestionServiceTestBase):
         self.assertEqual(reading.metadata["capture_time_source"], "phone_callback")
         self.assertEqual(reading.metadata["record_key"], "f300-test-event")
 
+    async def test_f300_committed_reading_receipt_survives_connection_status_failure(self):
+        from types import SimpleNamespace
+
+        hardware_id = "F3:00:11:22:33:44"
+        await self.db.devices.update_one({"_id": ObjectId(DEVICE_OID)}, {
+            "$set": {"model": "F300", "settings": {"veepoo_hardware_id": hardware_id}},
+        })
+        device = await self.service.authenticate_device(DEVICE_SN, DEVICE_KEY)
+        actor = SimpleNamespace(id=PATIENT_ID, role="patient")
+        self.service._touch_device = AsyncMock(side_effect=DeviceIngestionError("stale device snapshot", 409))
+        result = await self.service.ingest_veepoo_readings(device, [{
+            "data_type": "heart_rate", "value": 81, "unit": "bpm",
+            "measured_at": datetime.now().astimezone(), "sdk_type": 51,
+        }], actor=actor)
+        self.assertEqual(result["accepted_count"], 1)
+        self.assertEqual(result["readings"][0]["action"], "written")
+        self.assertFalse(result["device_status_updated"])
+        self.assertEqual(len(self.db["device_data"].docs), 1)
+
     async def test_hardware_identity_is_only_pinned_for_f300(self):
         with self.assertRaises(DeviceIngestionError):
             await self.service.pin_veepoo_hardware_id(

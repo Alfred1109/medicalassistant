@@ -4,7 +4,7 @@
 .title { font-size: 36rpx; font-weight: 700; letter-spacing: 1rpx; }
 .muted { color: #475d73; font-size: 23rpx; line-height: 1.65; overflow-wrap: anywhere; margin-top: 4rpx; }
 .card { background: #fff; border: 1rpx solid #e4ebf2; border-radius: 20rpx; padding: 24rpx; margin-bottom: 20rpx; box-shadow: 0 6rpx 22rpx rgba(22,52,82,.055); }
-.task-title { color: #1d354d; font-size: 28rpx; font-weight: 650; flex: 1; line-height: 1.45; }
+.task-title { min-width: 0; overflow-wrap: anywhere; word-break: break-word; color: #1d354d; font-size: 28rpx; font-weight: 650; flex: 1; line-height: 1.45; }
 .status { flex-shrink: 0; border-radius: 999rpx; padding: 6rpx 14rpx; background: #edf4ff; color: #1756b5; font-size: 22rpx; line-height: 1.5; }
 .task-modes { display: flex; gap: 12rpx; padding: 8rpx; margin: 0 0 18rpx; border-radius: 18rpx; background: #e9eff6; }
 .task-modes button { flex: 1; }
@@ -23,6 +23,6 @@ button.more { width: 100%; margin: 12rpx 0; }
 .notice.success { border-color: #c6e5d1; background: #eaf8ef; color: #1b603a; }
 .empty { color: #475d73; text-align: center; padding: 36rpx 18rpx; font-size: 25rpx; line-height: 1.6; }
 .modal-mask { position: fixed; inset: 0; z-index: 10; display: flex; align-items: stretch; justify-content: center; padding: 0; background: #f3f6fa; }
-.modal { width: 100%; height: 100vh; max-height: 100vh; overflow-y: auto; border-radius: 0; background: #fff; padding: 32rpx 24rpx 48rpx; box-sizing: border-box; }
+.modal { width: 100%; height: 100%; overflow-y: auto; border-radius: 0; background: #fff; padding: 32rpx 24rpx calc(32rpx + env(safe-area-inset-bottom)); box-sizing: border-box; }
 .picker { box-sizing: border-box; width: 100%; min-height: 88rpx; padding: 20rpx 16rpx; border: 1rpx solid #d5e0ea; border-radius: 12rpx; margin: 14rpx 0; color: #14283f; background: #fff; font-size: 24rpx; overflow-wrap: anywhere; display: flex; align-items: center; }
 .picker:active { background: #f2f7fd; }

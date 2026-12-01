@@ -1,5 +1,6 @@
 const { request, getSession } = require('../../../services/api');
 const { apiBaseUrl } = require('../../../config');
+const { apiOrigin, trustedFormWebviewUrl } = require('../../../services/formWebview');
 
 const labels = { assigned: '待患者填写', active: '患者填写中', revoking: '正在取消', revoke_failed: '取消未完成，请重试', revoked: '已取消', session_created: '会话已创建', waiting_fill: '等待填写', submitted: '已提交待核验', confirmed: '已核实待审阅', cancelled: '已取消', failed: '失败' };
 const purposeLabels = { initial_assessment: '初评', followup: '随访', reassessment: '复评' };
@@ -82,7 +83,7 @@ Page({
       const result = await request(`${path}?skip=${skip}&limit=${this.data.limit}`);
       if (generation !== this._generation || !this.isCurrent(identityKey)) return;
       if (!result || !Array.isArray(result.items)) throw new Error('问卷任务列表格式异常。');
-      const items = result.items.map((task) => ({ ...task, statusLabel: labels[task.status] || task.status,
+      const items = result.items.map((task) => ({ ...task, statusLabel: task.sourceAttention ? '答卷变更待处理' : (labels[task.status] || task.status),
         title: task.visitName || `问卷 ${task.remoteRefs && task.remoteRefs.questionnaire_id || ''}` }));
       this.setData({ tasks: reset ? items : this.data.tasks.concat(items), skip: skip + items.length,
         total: Number(result.total || 0), hasMore: skip + items.length < Number(result.total || 0) });
@@ -198,8 +199,8 @@ Page({
     const form = reference && reference.forms[this.data.formIndex];
     if (!patient || !reference || !form || this.data.saving) return;
     if (!apiBaseUrl) return this.setData({ error: '尚未配置小程序 API 地址。' });
-    const apiBase = new URL(apiBaseUrl);
-    if (apiBase.protocol !== 'https:') return this.setData({ error: '填报任务需要 HTTPS 系统域名。' });
+    const origin = apiOrigin(apiBaseUrl);
+    if (!origin) return this.setData({ error: '填报任务需要 HTTPS 系统域名。' });
     const selectedFollowup = this.data.followupOptions[this.data.followupIndex];
     this.setData({ saving: true, error: '', message: '' });
     const identityKey = this._identityKey;
@@ -212,7 +213,7 @@ Page({
         ...refs,
         form_binding_id: form.binding_id,
         form_purpose: form.purpose,
-        allowed_origin: apiBase.origin,
+        allowed_origin: origin,
         ...(selectedFollowup && selectedFollowup.id ? { followup_visit_id: selectedFollowup.id, ...(selectedFollowup.visit_code ? { visit_code: selectedFollowup.visit_code } : {}) } : {}),
       }, header: { 'content-type': 'application/json' } });
       if (!this.isCurrent(identityKey)) return;
@@ -235,12 +236,13 @@ Page({
       if (!this.isCurrent(identityKey)) return;
       if (result.taskId !== taskId || typeof result.webviewUrl !== 'string') throw new Error('小程序未收到受信任的填报入口。');
       if (!apiBaseUrl) throw new Error('尚未配置小程序 API 地址。');
-      const apiBase = new URL(apiBaseUrl);
-      const launchUrl = new URL(result.webviewUrl);
-      const expectedPrefix = `${apiBase.pathname.replace(/\/$/, '')}/integrations/forms/fill-tasks/launch-bridge/`;
-      if (launchUrl.protocol !== 'https:' || launchUrl.origin !== apiBase.origin || !launchUrl.pathname.startsWith(expectedPrefix)
-          || launchUrl.search || launchUrl.hash || !launchUrl.pathname.slice(expectedPrefix.length)) throw new Error('填报入口地址校验失败，已停止打开。');
-      wx.navigateTo({ url: `/pages/clinical/tasks/webview/index?url=${encodeURIComponent(launchUrl.href)}&taskId=${encodeURIComponent(taskId)}` });
+      const launchUrl = trustedFormWebviewUrl(apiBaseUrl, result.webviewUrl, 'fill-tasks');
+      if (!launchUrl) throw new Error('填报入口地址校验失败，请从任务列表重试。');
+      wx.navigateTo({ url: `/pages/clinical/tasks/webview/index?url=${encodeURIComponent(launchUrl)}&taskId=${encodeURIComponent(taskId)}`,
+        fail: () => {
+          if (this.isCurrent(identityKey)) this.setData({ error: '无法打开问卷，请重试。' });
+        },
+      });
     } catch (error) {
       if (this.isCurrent(identityKey)) {
         if (error.statusCode === 401) this.clearState('登录已失效，请重新登录。');

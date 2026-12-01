@@ -1,12 +1,12 @@
 <view class="page">
   <view class="header">
     <view><view class="title">管理员工作台</view><view class="muted">患者、设备接入和问卷任务</view></view>
-    <button class="small secondary" bindtap="refreshCurrentView" loading="{{patientLoading || applicationLoading}}">刷新</button>
+    <button wx:if="{{actorId && view !== 'overview'}}" class="small secondary" bindtap="refreshCurrentView" disabled="{{view === 'patients' && patientQueryDirty}}" loading="{{patientLoading || applicationLoading}}">刷新</button>
   </view>
 
   <view wx:if="{{error}}" class="notice error">{{error}}</view>
 
-  <block wx:if="{{view === 'overview'}}">
+  <block wx:if="{{actorId && view === 'overview'}}">
     <view class="card"><view class="section-title">患者业务</view>
       <button class="primary" data-view="patients" bindtap="onViewChange">查找患者与设备采集</button>
       <view class="muted">搜索已登记患者，选择对象后进入 F300 连接和采集。</view>
@@ -21,7 +21,7 @@
     </view>
   </block>
 
-  <block wx:if="{{view !== 'overview'}}">
+  <block wx:if="{{actorId && view !== 'overview'}}">
     <view class="toolbar"><button class="small secondary" bindtap="onViewChange" data-view="overview">‹ 管理工作台</button>
       <view wx:if="{{view === 'patients'}}" class="section-title">患者与设备</view>
       <view wx:elif="{{view === 'applications'}}" class="section-title">待处理接入申请</view>
@@ -33,12 +33,12 @@
     </view>
   </block>
 
-  <block wx:if="{{view === 'patients'}}">
+  <block wx:if="{{actorId && view === 'patients'}}">
     <view class="search-row"><input class="search" value="{{patientQuery}}" placeholder="姓名、患者编号、诊断或医生" maxlength="100" confirm-type="search" bindinput="onPatientQuery" bindconfirm="searchPatients" /><button class="primary small" bindtap="searchPatients">搜索</button></view>
-    <view class="muted count">已显示 {{patientTotal}} 位患者</view>
+    <view wx:if="{{patients.length}}" class="muted count">已显示 {{patients.length}} 位患者</view>
     <view wx:if="{{patientLoading && !patients.length}}" class="empty">正在加载患者…</view>
-    <view wx:elif="{{error && !patients.length}}" class="notice error">{{error}}</view>
-    <view wx:elif="{{!patients.length && !patientLoading}}" class="empty">{{patientQuery ? '没有匹配患者' : '暂无患者'}}</view>
+    <view wx:elif="{{patientQueryDirty}}" class="empty">点击搜索查看结果。</view>
+    <view wx:elif="{{!error && !patients.length && !patientLoading}}" class="empty">{{patientQuery ? '没有匹配患者' : '暂无患者'}}</view>
     <view wx:for="{{patients}}" wx:key="id" class="card patient-card">
       <view class="patient-head"><view class="patient-name">{{item.displayName}}</view><view class="role-tag">{{item.status || '患者'}}</view></view>
       <view class="muted" wx:if="{{item.email}}">{{item.email}}</view>
@@ -50,7 +50,7 @@
     <button wx:if="{{patientHasMore}}" class="secondary more" loading="{{patientLoading}}" bindtap="loadMorePatients">加载更多患者</button>
   </block>
 
-  <block wx:if="{{view === 'applications'}}">
+  <block wx:if="{{actorId && view === 'applications'}}">
     <view wx:if="{{applicationError}}" class="notice error">{{applicationError}}<button class="secondary small" bindtap="loadApplications">重试</button></view>
     <view wx:if="{{applicationLoading && !applications.length}}" class="empty">正在加载接入申请…</view>
     <view wx:elif="{{!applications.length && !applicationLoading && !applicationError}}" class="empty">当前没有待处理申请。</view>
@@ -73,4 +73,4 @@
   </block>
 
 </view>
-<role-nav current="admin" />
+<role-nav wx:if="{{!reviewApplication}}" current="admin" />

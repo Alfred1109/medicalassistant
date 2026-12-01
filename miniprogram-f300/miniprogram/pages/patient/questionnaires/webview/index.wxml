@@ -1,6 +1,6 @@
-<view wx:if="{{error}}" class="error-card">
+<web-view wx:if="{{url}}" src="{{url}}" binderror="onWebviewError" />
+<view wx:elif="{{error}}" class="error-card">
   <view class="title">无法打开问卷</view>
   <view class="message" aria-live="polite">{{error}}</view>
   <button class="secondary" bindtap="close">返回问卷列表</button>
 </view>
-<web-view wx:else src="{{url}}" binderror="onWebviewError" />

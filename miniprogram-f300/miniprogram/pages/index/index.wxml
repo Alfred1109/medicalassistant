@@ -33,7 +33,8 @@
     <view class="section-title">{{busy ? '正在登录 Rehabman…' : '继续登录 Rehabman'}}</view>
     <view class="row spread"><view>账号</view><view class="value">{{oidcReadyUser.display_name}}</view></view>
     <view class="row spread"><view>角色</view><view class="value">{{oidcReadyRoleLabel}}</view></view>
-    <button wx:if="{{!busy}}" class="primary" bindtap="confirmOneIdActor">确认继续</button>
+    <view wx:if="{{message}}" class="notice warning">{{message}}</view>
+    <button wx:if="{{!busy}}" class="primary" bindtap="confirmOneIdActor">重试登录</button>
     <button wx:if="{{!busy}}" class="secondary" bindtap="cancelOneIdLogin">取消</button>
   </view>
 

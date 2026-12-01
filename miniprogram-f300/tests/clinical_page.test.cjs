@@ -162,6 +162,12 @@ test('external review loads the exact confirmed answer snapshot before approval'
   const submitted = calls.find(call => call.url.endsWith('/followups/f1/review'));
   assert.equal(submitted.data.expected_version, 4);
   assert.equal(submitted.data.evidence.response_id, 7);
+  task.sourceAttention = { status: 'pending_review' };
+  page.data.overviewItems = [{ ...record, canReview: true }];
+  await page.openReview({ currentTarget: { dataset: { id: 'f1' } } });
+  assert.equal(page.data.reviewTarget.canReview, true);
+  assert.equal(page.data.reviewTarget.canApprove, false);
+  assert.match(page.data.reviewEvidenceError, /来源答卷已变更/);
 });
 
 test('mismatched external evidence remains reviewable for return but cannot be approved', async () => {

@@ -601,16 +601,56 @@ Page({
       const result = await request(`/devices/${encodeURIComponent(selectedDeviceId)}/veepoo/readings`, { method: 'POST', data: payload,
         header: { 'content-type': 'application/json' } });
       if (!this.isCurrentSession(session)) return;
-      const accepted = Number(result.accepted_count || 0);
-      const duplicate = Number(result.duplicate_count || 0);
-      const rejected = Number(result.rejected_count || 0);
-      if (rejected || (accepted === 0 && duplicate === 0)) {
-        const reason = (result.results || []).map((item) => item.reason || item.message).filter(Boolean).join('；');
-        this.setData({ message: `服务器未确认读数入库${reason ? `：${reason}` : ''}。待上传读数已保留，可核对后重试。` });
+      const byFrame = new Map();
+      const outcomes = result && Array.isArray(result.readings) ? result.readings : null;
+      const frameRejections = result && Array.isArray(result.rejected) ? result.rejected : null;
+      let receiptIsComplete = !!result && result.success === true && outcomes && frameRejections;
+      if (receiptIsComplete) {
+        for (const outcome of outcomes) {
+          const index = outcome && outcome.frame_index;
+          if (!Number.isInteger(index) || index < 0 || index >= payload.readings.length
+              || byFrame.has(index) || !['written', 'duplicate', 'rejected'].includes(outcome.action)) {
+            receiptIsComplete = false;
+            break;
+          }
+          byFrame.set(index, outcome.action);
+        }
+      }
+      if (receiptIsComplete) {
+        for (const rejection of frameRejections) {
+          const index = rejection && rejection.frame_index;
+          if (!Number.isInteger(index) || index < 0 || index >= payload.readings.length
+              || (byFrame.has(index) && byFrame.get(index) !== 'rejected')) {
+            receiptIsComplete = false;
+            break;
+          }
+          byFrame.set(index, 'rejected');
+        }
+      }
+      if (receiptIsComplete && byFrame.size !== payload.readings.length) receiptIsComplete = false;
+
+      const countsMatch = receiptIsComplete
+        && Number(result.accepted_count) === [...byFrame.values()].filter(action => action === 'written').length
+        && Number(result.duplicate_count) === [...byFrame.values()].filter(action => action === 'duplicate').length
+        && Number(result.rejected_count) === [...byFrame.values()].filter(action => action === 'rejected').length;
+      if (!countsMatch) {
+        this.setData({ message: '服务器返回的逐条结果无法与本次读数可靠对应。原待上传数据已完整保留，请核对设备记录后重试。' });
         return;
       }
-      this.setData({ pendingReading: null, confirmUpload: false,
-        message: accepted > 0 ? `上传完成：服务器接收 ${accepted} 条读数。` : `这条读数此前已上传：重复 ${duplicate} 条，本地待上传记录已清除。` });
+      const rejectedIndexes = [...byFrame.entries()].filter(([, action]) => action === 'rejected').map(([index]) => index);
+      const accepted = Number(result.accepted_count);
+      const duplicate = Number(result.duplicate_count);
+      const statusWarning = result.device_status_updated === false ? '设备连接状态未刷新。' : '';
+      if (rejectedIndexes.length) {
+        const remaining = rejectedIndexes.map(index => payload.readings[index]);
+        const reason = frameRejections.map(item => item.error || item.reason || item.message).filter(Boolean).join('；');
+        this.setData({ pendingReading: { ...remaining[0], readings: remaining,
+          captureHardwareId: pendingReading.captureHardwareId }, confirmUpload: false,
+          message: `已确认 ${accepted + duplicate} 条；${remaining.length} 条被拒绝并保留待处理${reason ? `：${reason}` : ''}。重新确认后只会重试这些记录。${statusWarning}` });
+      } else {
+        this.setData({ pendingReading: null, confirmUpload: false,
+          message: (accepted > 0 ? `上传完成：服务器接收 ${accepted} 条读数。` : `这条读数此前已上传：重复 ${duplicate} 条，本地待上传记录已清除。`) + statusWarning });
+      }
       await this.loadRecentReadings(selectedDeviceId);
     });
   },

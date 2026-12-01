@@ -1,5 +1,6 @@
 const { request, getSession } = require('../../../services/api');
 const { apiBaseUrl } = require('../../../config');
+const { trustedFormWebviewUrl } = require('../../../services/formWebview');
 const PAGE_SIZE = 50;
 const labels = { assigned: '待填写', active: '填写中', submitted: '已提交', confirmed: '已核实', revoking: '正在取消', revoked: '已取消', cancelled: '已取消' };
 const stamp = session => session && session.identityConfirmed && session.role === 'patient' && session.user
@@ -61,10 +62,13 @@ Page({
     try {
       const result = await request(`/integrations/forms/patient-self/tasks/${encodeURIComponent(taskId)}/launch`, { method: 'POST' });
       if (!this.isCurrent(key, generation)) return;
-      const base = new URL(apiBaseUrl), target = new URL(result.webviewUrl);
-      const prefix = `${base.pathname.replace(/\/$/, '')}/integrations/forms/patient-self/launch-bridge/`;
-      if (result.taskId !== taskId || base.protocol !== 'https:' || target.protocol !== 'https:' || target.origin !== base.origin || !target.pathname.startsWith(prefix) || !target.pathname.slice(prefix.length) || target.search || target.hash) throw new Error('问卷入口校验失败。');
-      wx.navigateTo({ url: `/pages/patient/questionnaires/webview/index?url=${encodeURIComponent(target.href)}&taskId=${encodeURIComponent(taskId)}` });
+      const target = trustedFormWebviewUrl(apiBaseUrl, result.webviewUrl, 'patient-self');
+      if (result.taskId !== taskId || !target) throw new Error('问卷入口校验失败，请从任务列表重试。');
+      wx.navigateTo({ url: `/pages/patient/questionnaires/webview/index?url=${encodeURIComponent(target)}&taskId=${encodeURIComponent(taskId)}`,
+        fail: () => {
+          if (this.isCurrent(key, generation)) this.setData({ error: '无法打开问卷，请重试。' });
+        },
+      });
     } catch (error) { if (this.isCurrent(key, generation)) this.setData({ error: error.message || '无法打开问卷。' }); }
     finally { if (this.isCurrent(key, generation)) this.setData({ opening: false }); }
   },

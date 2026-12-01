@@ -44,12 +44,12 @@
           <view wx:if="{{activeConversation.can_send === false}}" class="status-chip read-only-chip">仅查看</view>
           <view wx:else class="status-chip available-chip">可发送</view>
         </view>
-        <scroll-view class="messages" scroll-y="true" scroll-into-view="{{messages.length ? 'message-' + messages.length : ''}}">
+        <scroll-view class="messages" scroll-y="true" scroll-into-view="{{messageAnchor}}">
           <button wx:if="{{canLoadEarlier}}" class="older" loading="{{loadingEarlier}}" bindtap="loadEarlier">加载更早消息</button>
           <view wx:if="{{loadingMessages && !messages.length}}" class="empty">正在加载消息…</view>
           <view wx:elif="{{messagesError && !messages.length}}" class="empty error-text">{{messagesError}}</view>
           <view wx:elif="{{!messages.length}}" class="empty">暂无消息，发送一条消息开始沟通。</view>
-          <view wx:for="{{messages}}" wx:key="id" id="message-{{index + 1}}" class="message-row {{item.sender_id === session.user.id ? 'mine' : ''}}">
+          <view wx:for="{{messages}}" wx:key="id" id="message-{{item.id}}" class="message-row {{item.sender_id === session.user.id ? 'mine' : ''}}">
             <view class="bubble {{item.sender_id === session.user.id ? 'mine-bubble' : ''}}">
               <view wx:if="{{item.deleted}}" class="message-content muted">此消息已被删除</view>
               <view wx:else class="message-content">{{item.content}}</view>

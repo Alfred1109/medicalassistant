@@ -31,6 +31,7 @@ async function testMiniLoginFlow() {
   const calls = [];
   const storage = new Map();
   let exchangeAttempts = 0;
+  let delayedPoll;
   const pollStatuses = ['oidc_started', 'awaiting_confirmation', 'ready'];
   const routes = {
     '/auth/config': { mode: 'oidc' },
@@ -46,11 +47,13 @@ async function testMiniLoginFlow() {
     getStorageSync(key) { return storage.get(key); },
     setStorageSync(key, value) { storage.set(key, value); },
     removeStorageSync(key) { storage.delete(key); },
-    navigateTo({ url }) { navigations.push(url); },
+    navigateTo({ url, complete }) { navigations.push(url); complete?.(); },
     reLaunch({ url }) { navigations.push(url); },
     request(options) {
       const pathName = new URL(options.url).pathname.replace('/api', '');
       calls.push({ path: pathName, method: options.method, data: options.data, header: options.header });
+      if (pathName.includes('/old-poll/poll')) { delayedPoll = options; return; }
+      if (pathName.endsWith('/cancel')) return options.success({ statusCode: 200, data: {} });
       if (pathName.endsWith('/exchange') && exchangeAttempts++ === 0) {
         return options.fail({ errMsg: 'request:fail timeout' });
       }
@@ -82,6 +85,7 @@ async function testMiniLoginFlow() {
       if (request === '../../services/api') return require('../miniprogram/services/api').createClient(apiConfig.apiBaseUrl, () => wx);
       if (request === '../../services/captureDraft') return require('../miniprogram/services/captureDraft');
       if (request === '../../services/navigation') return {
+        AUTH_HOME: '/pages/index/index',
         getRoleHome(role) { return role === 'patient' ? '/pages/patient/home/index' : '/pages/index/index'; },
       };
       if (request === '../../libs/veepoo/index') return { veepooBle: {}, veepooFeature: {} };
@@ -145,7 +149,24 @@ async function testMiniLoginFlow() {
   assert.equal(page.data.identityConfirmed, false);
   assert.equal(Object.hasOwn(page.data, 'patients'), false);
   assert.deepEqual(calls.slice(beforeMismatch).map(call => call.path),
-    ['/auth/mini/transactions/txn_retry/exchange', '/users/me']);
+    ['/auth/mini/transactions/txn_retry/exchange', '/users/me', '/auth/mini/session/logout']);
+  assert.equal(page.data.loggedIn, false, 'mismatched identity must allow fresh sign-in');
+  const old = { id: 'old-poll', verifier, expiresAt: Date.now() + 30000, pollInterval: 2 };
+  page._oidcTransaction = old;
+  const pollingOld = page.pollOneIdTransaction();
+  await page.cancelOneIdLogin();
+  await page.startOneIdLogin();
+  const replacement = page._oidcTransaction;
+  pollStatuses.push('ready');
+  routes['/users/me'] = resumedUser;
+  await page.pollOneIdTransaction();
+  assert.equal(page.data.identityConfirmed, true, 'a replacement transaction can poll while its cancelled predecessor is pending');
+  delayedPoll.success({ statusCode: 200, data: { status: 'denied' } });
+  await pollingOld;
+  assert.equal(page.data.identityConfirmed, true);
+  assert.equal(page._oidcTransaction, null);
+  assert.equal(page._oidcPollInFlight, null);
+  assert.ok(replacement);
   delete global.wx;
 }
 

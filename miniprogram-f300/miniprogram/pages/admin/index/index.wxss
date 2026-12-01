@@ -7,7 +7,7 @@
 .card { box-sizing: border-box; padding: 24rpx; margin-bottom: 18rpx; border: 1rpx solid #e4ebf2; border-radius: 20rpx; background: #fff; box-shadow: 0 6rpx 22rpx rgba(22,52,82,.055); }
 .muted { margin-top: 8rpx; color: #52677c; font-size: 23rpx; line-height: 1.6; overflow-wrap: anywhere; }
 .count { margin: 0 4rpx 14rpx; }
-.patient-name { flex: 1; color: #20364c; font-size: 27rpx; font-weight: 650; line-height: 1.5; overflow-wrap: anywhere; }
+.patient-name { flex: 1; min-width: 0; word-break: break-word; color: #20364c; font-size: 27rpx; font-weight: 650; line-height: 1.5; overflow-wrap: anywhere; }
 .role-tag { flex-shrink: 0; padding: 6rpx 14rpx; border-radius: 999rpx; color: #1756b5; background: #edf4ff; font-size: 21rpx; }
 .search-row { margin: 8rpx 0 14rpx; }
 .search,.field { box-sizing: border-box; min-width: 0; padding: 16rpx 20rpx; border: 1rpx solid #d6e0e9; border-radius: 12rpx; background: #fff; font-size: 24rpx; }
@@ -28,6 +28,6 @@ button.more { width: 100%; margin: 6rpx 0 18rpx; }
 .notice { margin: 14rpx 0; padding: 16rpx; border: 1rpx solid #f0dda0; border-radius: 14rpx; color: #70520f; background: #fff8df; font-size: 23rpx; line-height: 1.55; overflow-wrap: anywhere; }
 .notice.error { border-color: #f1c7c3; color: #8f2923; background: #fff0ef; }
 .modal-mask { position: fixed; inset: 0; z-index: 12; display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 24rpx; background: rgba(14,28,40,.52); }
-.modal { width: 100%; max-height: 88vh; box-sizing: border-box; overflow-y: auto; padding: 28rpx; border-radius: 20rpx; background: #fff; }
-.actions { align-items: stretch; margin-top: 18rpx; }
-.actions button { flex: 1; padding: 8rpx; }
+.modal { width: 100%; max-height: 88vh; box-sizing: border-box; overflow-y: auto; padding: 28rpx 28rpx calc(28rpx + env(safe-area-inset-bottom)); border-radius: 20rpx; background: #fff; }
+.actions { align-items: stretch; flex-wrap: wrap; margin-top: 18rpx; }
+.actions button { flex: 1 1 30%; min-width: 0; padding: 8rpx; }

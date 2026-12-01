@@ -14,7 +14,10 @@ const requests = [];
 const api = {
   getSession: () => session,
   clearSession() { session = null; },
-  async request(url) { requests.push(url); return []; },
+  async request(url) {
+    requests.push(url);
+    return url.includes('before_id=') ? [{ id: 'earlier', read: true }] : [];
+  },
 };
 const context = {
   Page(value) { definition = value; },
@@ -68,6 +71,16 @@ async function flush() {
   assert.equal(requests.length, requestCount, 'client does not issue a send for a read-only conversation');
   page.setActiveConversation({ id: 'conversation-1' });
   assert.equal(page.data.sendAllowed, false, 'missing authorization status must fail closed');
+
+  page.setData({ messages: [{ id: 'first' }, { id: 'latest' }], messageAnchor: 'message-latest' });
+  await page.loadEarlier();
+  assert.deepEqual(Array.from(page.data.messages, row => row.id), ['earlier', 'first', 'latest']);
+  assert.equal(page.data.messageAnchor, 'message-first', 'prepend preserves the prior boundary instead of scrolling to latest');
+  page.setData({ draft: 'private draft for the first recipient', canSend: true,
+    conversations: [{ id: 'conversation-2', can_send: true }] });
+  await page.selectConversation({ currentTarget: { dataset: { id: 'conversation-2' } } });
+  assert.equal(page.data.draft, '', 'switching conversations must clear the previous recipient’s draft');
+  assert.equal(page.data.canSend, false);
 
   session = {
     identityConfirmed: true,

@@ -23,7 +23,7 @@
   <view wx:else class="card expired-card">
     <view class="expired-icon">!</view>
     <view class="expired-title">登录已失效</view>
-    <view class="hint">请返回首页重新登录后继续使用。</view>
+    <button class="secondary" bindtap="returnToLogin">返回登录</button>
   </view>
 </view>
 <role-nav current="profile" />

@@ -14,6 +14,7 @@ test('staff explicitly assigns a patient self-fill task using reviewed selectors
   } };
   const context = { URL, wx: {}, Page(value) { page = value; }, require(name) {
     if (name === '../../../services/api') return api;
+    if (name === '../../../services/formWebview') return require('../miniprogram/services/formWebview');
     if (name === '../../../config') return { apiBaseUrl: 'https://care.example/api' };
     throw Error(name);
   } };
@@ -43,6 +44,7 @@ test('admin can manage staff fill tasks and cannot switch into patient self-fill
   } };
   const context = { URL, Promise, wx: {}, Page(value) { page = value; }, require(name) {
     if (name === '../../../services/api') return api;
+    if (name === '../../../services/formWebview') return require('../miniprogram/services/formWebview');
     if (name === '../../../config') return { apiBaseUrl: 'https://care.example/api' };
     throw Error(name);
   } };
@@ -64,4 +66,55 @@ test('admin can manage staff fill tasks and cannot switch into patient self-fill
   const before = calls.length;
   await page.createTask();
   assert.equal(calls.length, before);
+});
+
+test('both questionnaire WebViews remove the native layer on errors or session replacement', () => {
+  let session;
+  let page;
+  const calls = [];
+  const mini = path.join(__dirname, '../miniprogram');
+  const baseUrl = 'https://care.example/medical/api';
+  const context = {
+    module: { exports: {} },
+    wx: { navigateBack() { calls.push('back'); } },
+    Page(definition) { page = { ...definition, data: { ...definition.data }, setData(update) { Object.assign(this.data, update); } }; },
+    require(name) {
+      if (name === '../config') return { apiBaseUrl: baseUrl };
+      if (name === './api') return { getSession: () => session };
+      if (name === '../../../../services/formWebview') return context.module.exports;
+      throw Error(name);
+    },
+  };
+  const evalFile = filename => vm.runInNewContext('(function () {\n' + fs.readFileSync(path.join(mini, filename), 'utf8') + '\n})();', context);
+  evalFile('services/formWebview.js');
+  for (const [file, role, route] of [
+    ['pages/patient/questionnaires/webview/index.js', 'patient', 'patient-self'],
+    ['pages/clinical/tasks/webview/index.js', 'doctor', 'fill-tasks'],
+  ]) {
+    const launch = `${baseUrl}/integrations/forms/${route}/launch-bridge/test-ticket`;
+    const options = { taskId: 'task', url: encodeURIComponent(launch) };
+    session = null;
+    evalFile(file);
+    page.onLoad(options);
+    assert.match(page.data.error, /登录已失效/);
+    assert.equal(page.data.url, '');
+
+    session = { role, identityConfirmed: true, sessionId: 1 };
+    evalFile(file);
+    page.onLoad(options);
+    assert.equal(page.data.url, launch);
+    page.onWebviewError({ detail: { errMsg: launch } });
+    assert.match(page.data.error, /微信业务域名/);
+    assert.doesNotMatch(page.data.error, /test-ticket/);
+    assert.equal(page.data.url, '');
+    page.close();
+
+    evalFile(file);
+    page.onLoad(options);
+    session = { ...session, sessionId: 2 };
+    page.onShow();
+    assert.equal(page.data.url, '');
+    assert.match(page.data.error, /登录状态已变化/);
+  }
+  assert.deepEqual(calls, ['back', 'back']);
 });
