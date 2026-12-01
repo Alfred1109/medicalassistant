@@ -1,0 +1,77 @@
+const { request, getSession } = require('../../../services/api');
+const { miniProgramRandomBytes, base64Url } = require('../../../utils/miniAuth');
+const path = '/patient-assistant/conversation';
+function owner() {
+  const session = getSession();
+  const id = session?.user?.id || session?.user?.actor_id;
+  return session?.identityConfirmed && session.role === 'patient' && id ? id + ':' + session.sessionId : '';
+}
+const initial = { messages: [], before: null, draft: '', loaded: false, busy: false, error: '' };
+Page({
+  data: { ...initial, version: '' },
+  onLoad(options) {
+    const version = options.version || '';
+    this.setData({ version: /^[a-f0-9]{24}$/i.test(version) ? version : '' });
+  },
+  onShow() {
+    const key = owner();
+    if (this._owner !== key) {
+      this._request = null;
+      this._pending = null;
+      this.setData({ ...initial, version: this._owner === undefined ? this.data.version : '' });
+    }
+    this._owner = key;
+    if (!key) return this.setData({ error: '请使用患者账号登录。' });
+    return this.run('read');
+  },
+  onUnload() { this._request = null; this._pending = null; },
+  input(e) { this.setData({ draft: e.detail.value }); },
+  detach() { this.setData({ version: '' }); },
+  reload() { return this.run('read'); },
+  older() { return this.run('older'); },
+  send() { return this.run('send'); },
+  openShortcut(event) {
+    if (!owner() || this._owner !== owner()) return;
+    const routes = { ecg: '/pages/capture/index/index?intent=ecg-history',
+      education: '/pages/patient/education/index', doctor: '/pages/messages/index/index' };
+    const url = routes[event.currentTarget.dataset.key];
+    if (url) wx.navigateTo({ url });
+  },
+  async run(action) {
+    const key = owner();
+    if (!key || this._owner !== key || this._request) return;
+    const token = {};
+    this._request = token;
+    const current = () => this._request === token && owner() === key;
+    this.setData({ busy: true, error: '' });
+    try {
+      if (action === 'send') {
+        const content = this.data.draft.trim();
+        if (!this.data.loaded || !content) return;
+        const version = this.data.version || undefined;
+        if (this._pending?.content !== content || this._pending.plan_version_id !== version) {
+          const bytes = await miniProgramRandomBytes(24);
+          if (!current()) return;
+          this._pending = { content, request_id: base64Url(new Uint8Array(bytes)), plan_version_id: version };
+        }
+        const result = await request(path + '/messages', { method: 'POST', data: this._pending, timeout: 120000 });
+        if (!current()) return;
+        const ids = new Set(result.messages.map(m => m.id));
+        this.setData({ draft: '', messages: this.data.messages.filter(m => !ids.has(m.id)).concat(result.messages) });
+        this._pending = null;
+      } else {
+        const suffix = action === 'older' ? '?before=' + encodeURIComponent(this.data.before) : '';
+        const result = await request(path + suffix);
+        if (!current()) return;
+        const ids = new Set(this.data.messages.map(m => m.id));
+        const messages = action === 'older' ? result.messages.filter(m => !ids.has(m.id)).concat(this.data.messages) : result.messages;
+        this.setData({ messages, before: result.next_before, loaded: true });
+      }
+    } catch (err) {
+      if (current()) this.setData({ error: err.message || '请求失败，请重试或联系医护。' });
+    } finally {
+      if (current()) this.setData({ busy: false });
+      if (this._request === token) this._request = null;
+    }
+  },
+});

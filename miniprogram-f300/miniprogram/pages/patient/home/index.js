@@ -101,6 +101,8 @@ Page({
     if (!sameSession(session) || sessionKey(session) !== this._sessionKey) return;
     const key = event.currentTarget.dataset.key;
     const routes = {
+      assistant: '/pages/patient/assistant/index',
+      education: '/pages/patient/education/index',
       tasks: '/pages/patient/home/index?view=tasks',
       plans: '/pages/patient/plans/index',
       records: '/pages/patient/records/index',

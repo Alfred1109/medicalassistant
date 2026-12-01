@@ -4,7 +4,7 @@
   <block wx:elif="{{plan}}">
     <view class="hero"><view class="title">{{plan.content.name}}</view><view class="goal">{{plan.content.goal}}</view><view class="meta">发布于 {{plan.published_at}}</view></view>
     <view class="card">
-      <view class="section-title">方案安排</view>
+      <view class="section-title">方案安排</view><navigator class="retry" url="/pages/patient/assistant/index?version={{plan.version_id}}">就此方案提问</navigator>
       <view class="body">{{plan.content.description}}</view>
       <view wx:if="{{plan.content.patient_instructions}}" class="instructions"><view class="label">医护说明</view>{{plan.content.patient_instructions}}</view>
       <view class="meta">起始日期：{{plan.content.start_date}}</view>

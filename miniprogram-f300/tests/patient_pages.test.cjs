@@ -5,11 +5,12 @@ const test = require('node:test');
 const projectRoot = path.resolve(__dirname, '..');
 const apiPath = path.join(projectRoot, 'miniprogram/services/api.js');
 
-function loadPage(relativePath, { session, respond, upload, wxStub = {}, pages = [] }) {
+function loadPage(relativePath, { session, respond, upload, accessToken, wxStub = {}, pages = [] }) {
   let definition;
   const calls = [];
   const api = {
     getSession: () => typeof session === 'function' ? session() : session,
+    getAccessToken: () => accessToken,
     request: async (url, options = {}) => {
       calls.push({ url, options });
       return respond ? respond(url, options, calls.length) : undefined;
@@ -49,6 +50,86 @@ function loadPage(relativePath, { session, respond, upload, wxStub = {}, pages =
 
 const patientSession = (id = 'patient-1', sessionId = 1) => ({
   user: { id, role: 'patient' }, role: 'patient', identityConfirmed: true, sessionId,
+});
+
+test('patient education accepts assignment progress and feedback while plan guidance can retry independently', async () => {
+  const course = {
+    id: 'course', assignment_id: 'course-assignment', completed_count: 0, lesson_count: 1,
+    lessons: [{ id: 'lesson', done: false, media: [] }],
+  };
+  const material = { assignment_id: 'material-assignment', status: 'assigned', title: '材料', feedback: '' };
+  let planAttempts = 0;
+  const { page, calls } = loadPage('pages/patient/education/index.js', {
+    session: patientSession(),
+    respond: (url, options) => {
+      if (url === '/clinical/education') return { materials: [material], courses: [course] };
+      if (url.startsWith('/rehabilitation/publications/my-plans')) {
+        if (++planAttempts === 1) throw new Error('方案请求失败');
+        return { items: [{ id: 'plan', content: { patient_instructions: '方案指导' } }], total: 1 };
+      }
+      if (url.endsWith('/read')) return { id: 'material-assignment', status: 'read', feedback: options.data.feedback };
+      if (url.endsWith('/complete')) return { ...course, completed_count: 1, lessons: [{ ...course.lessons[0], done: true }] };
+      throw new Error('unexpected request');
+    },
+  });
+  await page.onShow();
+  assert.equal(page.data.error, '方案请求失败');
+  assert.equal(page.data.assignedError, '');
+  assert.equal(page.data.courses[0].completed_count, 0);
+  const materialEvent = { currentTarget: { dataset: { id: 'material-assignment' } }, detail: { value: '  想了解课时安排  ' } };
+  page.onFeedback(materialEvent);
+  await page.submitFeedback(materialEvent);
+  await page.completeLesson({ currentTarget: { dataset: { id: 'course-assignment', lessonId: 'lesson' } } });
+  assert.deepEqual(calls.filter(call => call.options.method === 'POST').map(call => [call.url, call.options.data]), [
+    ['/clinical/education/assignments/material-assignment/read', { feedback: '想了解课时安排' }],
+    ['/clinical/education/courses/assignments/course-assignment/lessons/lesson/complete', undefined],
+  ]);
+  assert.equal(page.data.materials[0].status, 'read');
+  assert.equal(page.data.courses[0].completed_count, 1);
+  assert.equal(page.data.error, '方案请求失败');
+  await page.loadEducation(true);
+  assert.deepEqual(page.data.plans.map(plan => plan.id), ['plan']);
+  assert.equal(page.data.courses[0].completed_count, 1);
+});
+
+test('patient education clears old protected media on session turnover and keeps new guidance', async () => {
+  let session = patientSession();
+  let download;
+  let aborted = false;
+  const removed = [];
+  const { page } = loadPage('pages/patient/education/index.js', {
+    session: () => session, accessToken: 'fake-test-token',
+    respond: url => {
+      if (url === '/clinical/education') {
+        if (session.sessionId === 2) throw new Error('宣教暂不可用');
+        return { materials: [], courses: [{ assignment_id: 'assignment', lessons: [{ id: 'lesson', media: [{ id: 'media' }] }] }] };
+      }
+      return { items: [{ id: `plan-${session.sessionId}`, content: { patient_instructions: '方案指导' } }], total: 1 };
+    },
+  });
+  const previousWx = global.wx;
+  global.wx = {
+    downloadFile(options) { download = options; return { abort() { aborted = true; } }; },
+    getFileSystemManager() { return { unlink({ filePath }) { removed.push(filePath); } }; },
+  };
+  try {
+    await page.onShow();
+    const pending = page.loadMedia({ currentTarget: { dataset: { id: 'media' } } });
+    assert.match(download.url, /\/clinical\/education\/media\/media$/);
+    assert.equal(download.header.Authorization, 'Bearer fake-test-token');
+    assert.doesNotMatch(download.url, /fake-test-token/);
+    session = patientSession('patient-2', 2);
+    await page.onShow();
+    assert.equal(aborted, true);
+    download.success({ statusCode: 200, tempFilePath: '/private/old-session-media' });
+    await pending;
+    assert.deepEqual(removed, ['/private/old-session-media']);
+    assert.deepEqual(page.data.mediaFiles, {});
+    assert.deepEqual(page.data.courses, []);
+    assert.deepEqual(page.data.plans.map(plan => plan.id), ['plan-2']);
+    assert.equal(page.data.assignedError, '宣教暂不可用');
+    assert.equal(page.data.error, '');
+  } finally { global.wx = previousWx; }
 });
 
 test('patient questionnaire list only requests own assigned tasks and discards previous-session results', async () => {
@@ -421,6 +502,40 @@ test('full task view requests only the canonical to-do feed', async () => {
   assert.deepEqual(calls.map(call => call.url), ['/patients/todo-center']);
 });
 
+test('patient ECG entry opens watch history on both home and health records only for the current account', async () => {
+  let session = patientSession();
+  const { page: home } = loadPage('pages/patient/home/index.js', {
+    session: () => session,
+    respond: url => url.includes('todo-center') ? { items: [], source_errors: [] } : url.includes('my-plans') ? { items: [] } : [],
+  });
+  const { page: records } = loadPage('pages/patient/records/index.js', {
+    session: () => session,
+    respond: () => { throw new Error('档案服务暂不可用'); },
+  });
+  const navigate = [];
+  const previousWx = global.wx;
+  global.wx = { navigateTo: ({ url }) => navigate.push(url) };
+  const ecg = { currentTarget: { dataset: { view: 'ecg-history' } } };
+  try {
+    await home.onShow();
+    records.onShow();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(records.data.patientAccess, true);
+    assert.equal(records.data.error, '档案服务暂不可用');
+    home.openCapture(ecg);
+    records.openDeviceHistory(ecg);
+    records.openDeviceHistory();
+    session = patientSession('another-patient', 2);
+    home.openCapture(ecg);
+    records.openDeviceHistory(ecg);
+  } finally { global.wx = previousWx; }
+  assert.deepEqual(navigate, [
+    '/pages/capture/index/index?intent=ecg-history',
+    '/pages/capture/index/index?intent=ecg-history',
+    '/pages/capture/index/index?view=saved',
+  ]);
+});
+
 test('patient home surfaces todo failures for retry and leaves other sections independent', async () => {
   let todoRequests = 0;
   const { page, calls } = loadPage('pages/patient/home/index.js', {
@@ -468,4 +583,60 @@ test('patient home ignores stale section results after switching accounts', asyn
   for (const section of ['todos', 'metrics', 'plans']) assert.equal(page.data[section][0].id, 'patient-2');
   assert.equal(page.data.metricsError, '');
   assert.equal(page.data.plansError, '');
+});
+
+test('patient assistant reuses an interrupted turn and drops replies after account change', async () => {
+  let session = patientSession();
+  let sends = 0;
+  let finish;
+  const {page, calls} = loadPage('pages/patient/assistant/index.js', {
+    session: () => session,
+    respond: (url, opts) => {
+      if (!opts.method) return { messages: [], next_before: null };
+      if (++sends === 1) throw Error('timeout');
+      return new Promise(resolve => { finish = resolve; });
+    },
+  });
+  const saved = global.wx;
+  global.wx = { getRandomValues: ({length,success}) => success({randomValues: new Uint8Array(length).fill(7)}) };
+  try {
+    page.onLoad({version:'a'.repeat(24)});
+    await page.onShow();
+    page.input({detail:{value:'安排在哪一天？'}});
+    await page.send();
+    assert.equal(page.data.error, 'timeout');
+    const reply = page.send();
+    assert.deepEqual(calls[1].options.data, calls[2].options.data);
+    assert.equal(calls[1].options.data.plan_version_id, 'a'.repeat(24));
+    session = patientSession('different-patient',2);
+    await page.onShow();
+    finish({messages:[{id:'old',role:'assistant',content:'old reply'}]});
+    await reply;
+    assert.deepEqual(page.data.messages, []);
+    assert.equal(page.data.version, '');
+    assert.equal(page.data.draft, '');
+  } finally { global.wx = saved; }
+});
+
+test('assistant shortcuts stay available during service failure and reject a stale patient session', async () => {
+  let session = patientSession();
+  const { page } = loadPage('pages/patient/assistant/index.js', {
+    session: () => session,
+    respond: () => { throw new Error('服务暂不可用'); },
+  });
+  const previousWx = global.wx;
+  const opened = [];
+  global.wx = { navigateTo: ({ url }) => opened.push(url) };
+  try {
+    page.onLoad({});
+    await page.onShow();
+    const choose = key => page.openShortcut({ currentTarget: { dataset: { key } } });
+    choose('education');
+    choose('ecg');
+    choose('doctor');
+    session = patientSession('another-patient', 2);
+    choose('ecg');
+    assert.deepEqual(opened, ['/pages/patient/education/index',
+      '/pages/capture/index/index?intent=ecg-history', '/pages/messages/index/index']);
+  } finally { global.wx = previousWx; }
 });

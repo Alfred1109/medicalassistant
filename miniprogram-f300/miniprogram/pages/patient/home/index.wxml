@@ -65,6 +65,12 @@
         <button class="patient-link detail-link" hover-class="patient-pressed" data-key="plans" bindtap="openSection">
           <view class="patient-link-text">全部康复方案{{plansTotal ? '（' + plansTotal + '）' : ''}}</view><view aria-hidden="true" class="patient-link-arrow"/>
         </button>
+        <button class="patient-link" hover-class="patient-pressed" data-key="education" bindtap="openSection">
+          <view class="patient-link-text">我的宣教课程与资料</view><view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
+        <button class="patient-link" hover-class="patient-pressed" data-key="assistant" bindtap="openSection">
+          <text aria-hidden="true" class="patient-link-mark mark-blue">问</text><view class="patient-link-text">康复助手</view><view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
       </view>
 
       <view class="patient-group-label">最近健康指标</view>

@@ -1,0 +1,10 @@
+@import "../patient-theme.wxss";
+
+.page { padding: 32rpx; display:flex; flex-direction:column; gap:24rpx; }
+.bubble,textarea { padding:24rpx; border-radius:16rpx; background:white; white-space:pre-wrap; overflow-wrap:anywhere; }
+.own { background:var(--patient-accent-soft); }
+.label { font-size:24rpx; color:var(--patient-muted); margin-bottom:8rpx; }
+textarea { box-sizing:border-box; width:100%; height:180rpx; border:1rpx solid var(--patient-line); }
+.error { color:#942d28; }
+.shortcuts { display: flex; flex-wrap: wrap; gap: 12rpx; }
+.link { margin: 0; flex: 1; font-size: 26rpx; background: white; color: var(--patient-accent); }

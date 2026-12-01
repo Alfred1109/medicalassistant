@@ -1,5 +1,50 @@
 <view class="page">
-  <view class="heading"><view class="title">康复指导</view><view class="subtitle">以下内容来自医护已发布的康复方案。</view></view>
+  <view class="heading"><view class="title">康复指导与宣教</view></view>
+  <view class="section-title">医护分配的课程和材料</view>
+  <view wx:if="{{assignedLoading && !assignedLoaded}}" class="state">正在读取宣教…</view>
+  <view wx:elif="{{assignedError}}" class="state error"><view>{{assignedError}}</view><button class="retry" bindtap="loadAssignedEducation">重试读取宣教</button></view>
+  <view wx:elif="{{assignedLoaded && courses.length === 0 && materials.length === 0}}" class="state">目前没有分配给你的课程和材料。</view>
+  <view wx:if="{{submissionError}}" class="state error" role="alert">{{submissionError}}</view>
+  <view wx:for="{{courses}}" wx:for-item="course" wx:key="assignment_id" class="card">
+    <view class="plan-title">{{course.title}}</view>
+    <view class="subtitle">已完成 {{course.completed_count}} / {{course.lesson_count}} 节</view>
+    <view wx:if="{{course.summary}}" class="guidance">{{course.summary}}</view>
+    <view wx:for="{{course.lessons}}" wx:for-item="lesson" wx:key="id" class="guidance-item">
+      <view class="item-title">{{lesson.title}}</view>
+      <view wx:if="{{lesson.body}}" class="guidance">{{lesson.body}}</view>
+      <view wx:for="{{lesson.media}}" wx:for-item="media" wx:key="id" class="course-media">
+        <block wx:if="{{mediaFiles[media.id]}}">
+          <image wx:if="{{media.kind === 'image'}}" class="course-image" mode="widthFix" src="{{mediaFiles[media.id]}}" aria-label="{{media.filename}}" />
+          <video wx:elif="{{media.kind === 'video'}}" class="video" src="{{mediaFiles[media.id]}}" controls show-center-play-btn="true" />
+        </block>
+        <button wx:else class="retry" data-id="{{media.id}}" bindtap="loadMedia"
+          loading="{{mediaLoading === media.id}}" disabled="{{!!mediaLoading}}">
+          {{media.kind === 'video' ? '加载视频' : '查看图片'}} · {{media.filename}}
+        </button>
+      </view>
+      <view wx:if="{{lesson.done}}" class="subtitle">已完成</view>
+      <button wx:else class="retry" data-id="{{course.assignment_id}}" data-lesson-id="{{lesson.id}}"
+        loading="{{savingAssignment === lesson.id}}" disabled="{{!!savingAssignment || assignedLoading}}" bindtap="completeLesson">完成本节</button>
+    </view>
+  </view>
+  <view wx:for="{{materials}}" wx:key="assignment_id" class="card">
+    <view class="plan-title">{{item.title}}</view>
+    <view wx:if="{{item.body}}" class="guidance">{{item.body}}</view>
+    <view wx:if="{{item.guidance}}" class="guidance"><view class="item-title">医护回复</view>{{item.guidance}}</view>
+    <view class="guidance-item">
+      <view class="item-title">阅读反馈</view>
+      <textarea class="feedback" maxlength="1000" placeholder="可填写疑问或阅读感受"
+        value="{{feedbackDrafts[item.assignment_id] !== undefined ? feedbackDrafts[item.assignment_id] : item.feedback}}"
+        data-id="{{item.assignment_id}}" bindinput="onFeedback" aria-label="阅读反馈" />
+      <view wx:if="{{item.status === 'read'}}" class="subtitle">已读</view>
+      <button class="retry" data-id="{{item.assignment_id}}" bindtap="submitFeedback"
+        loading="{{savingAssignment === item.assignment_id}}" disabled="{{!!savingAssignment || assignedLoading}}">
+        {{item.status === 'read' ? '保存阅读反馈' : '确认已读'}}
+      </button>
+    </view>
+  </view>
+
+  <view class="section-title">方案中的康复指导</view>
   <view wx:if="{{loading && !loaded}}" class="state">正在读取康复指导…</view>
   <view wx:elif="{{error}}" class="state error"><view>{{error}}</view><button class="retry" bindtap="loadEducation">重试</button></view>
   <view wx:elif="{{loaded && plans.length === 0 && !hasMore}}" class="state">目前没有已发布的患者指导内容。</view>

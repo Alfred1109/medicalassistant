@@ -1,0 +1,18 @@
+<view class="page">
+  <view class="shortcuts">
+    <button class="link" data-key="ecg" bindtap="openShortcut">手表心电</button>
+    <button class="link" data-key="education" bindtap="openShortcut">宣教课程</button>
+    <button class="link" data-key="doctor" bindtap="openShortcut">联系医护</button>
+  </view>
+  <button wx:if="{{before}}" disabled="{{busy}}" bindtap="older">查看更早对话</button>
+  <view wx:for="{{messages}}" wx:key="id" class="bubble {{item.role === 'user' ? 'own' : ''}}">
+    <view class="label">{{item.role === 'user' ? '我' : '康复助手'}}</view>
+    <text selectable>{{item.content}}</text>
+  </view>
+  <view wx:if="{{error}}" class="error">{{error}}</view>
+  <button wx:if="{{!loaded && !busy}}" bindtap="reload">重新读取对话</button>
+  <button wx:if="{{version}}" disabled="{{busy}}" bindtap="detach">已引用当前发布方案 · 移除</button>
+  <view class="label">模型服务会处理本次提问和相关对话。请勿输入姓名、证件号或联系方式。</view>
+  <textarea value="{{draft}}" bindinput="input" maxlength="1200" disabled="{{!loaded || busy}}" placeholder="向康复助手提问" />
+  <button type="primary" loading="{{busy}}" disabled="{{busy || !loaded || !draft}}" bindtap="send">发送</button>
+</view>

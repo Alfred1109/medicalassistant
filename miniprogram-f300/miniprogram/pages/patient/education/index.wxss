@@ -1,22 +1,23 @@
-.page { min-height: 100vh; padding: 30rpx 26rpx 60rpx; background: #f3f6fa; box-sizing: border-box; }
+@import "../patient-theme.wxss";
+
+.page { min-height: 100vh; padding: 30rpx 26rpx 60rpx; background: var(--patient-canvas); box-sizing: border-box; }
 .heading { padding: 14rpx 8rpx 22rpx; }
-.title { color: #14283f; font-size: 40rpx; font-weight: 700; }
-.subtitle { margin-top: 12rpx; color: #475d73; font-size: 24rpx; }
-.card, .state { margin: 18rpx 0; padding: 28rpx; border-radius: 20rpx; background: #fff; box-shadow: 0 8rpx 24rpx rgba(31, 59, 82, .05); }
-.plan-title { color: #14283f; font-size: 29rpx; font-weight: 650; }
-.guidance { margin-top: 18rpx; color: #536a76; font-size: 25rpx; line-height: 1.65; white-space: pre-wrap; }
-.guidance-item { margin-top: 22rpx; padding-top: 20rpx; border-top: 1rpx solid #dbe5ef; }
+.title { color: var(--patient-ink); font-size: 40rpx; font-weight: 700; }
+.section-title { margin: 20rpx 8rpx 8rpx; color: var(--patient-ink); font-size: 30rpx; font-weight: 650; }
+.subtitle { margin-top: 12rpx; color: var(--patient-muted); font-size: 24rpx; }
+.card, .state { margin: 18rpx 0; padding: 28rpx; border-radius: 14rpx; background: #fff; }
+.plan-title { color: var(--patient-ink); font-size: 29rpx; font-weight: 650; }
+.guidance { margin-top: 18rpx; color: #536a76; font-size: 25rpx; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.guidance-item { margin-top: 22rpx; padding-top: 20rpx; border-top: 1rpx solid var(--patient-line); }
 .item-title { color: #345662; font-size: 26rpx; font-weight: 600; }
 .requirement { margin-top: 10rpx; color: #536a76; font-size: 24rpx; line-height: 1.5; }
 .video { width: 100%; margin-top: 18rpx; border-radius: 12rpx; }
-.state { color: #475d73; font-size: 25rpx; line-height: 1.6; }
+.course-image { width: 100%; margin-top: 18rpx; border-radius: 12rpx; }
+.feedback { width: 100%; box-sizing: border-box; min-height: 148rpx; height: 148rpx; margin-top: 14rpx; padding: 14rpx; border: 1rpx solid var(--patient-line); border-radius: 12rpx; font-size: 26rpx; }
+.state { color: var(--patient-muted); font-size: 25rpx; line-height: 1.6; }
 .error { color: #a13e3e; }
-.retry { margin: 20rpx 0 0; background: #eaf1fb; color: #1756b5; font-size: 24rpx; }
+.retry { margin: 20rpx 0 0; background: var(--patient-accent-soft); color: var(--patient-accent); font-size: 24rpx; }
+.course-media .retry, .item-title, .plan-title { overflow-wrap: anywhere; }
 .load-more { padding: 18rpx; text-align: center; }
-.load-more button { color: #1756b5; background: #eaf1fb; font-size: 24rpx; }
+.load-more button { color: var(--patient-accent); background: var(--patient-accent-soft); font-size: 24rpx; }
 .error-text { color: #a13e3e; font-size: 22rpx; }
-
-/* Patient pages share comfortable touch targets and the Rehabman palette. */
-button { min-height: 88rpx; box-sizing: border-box; }
-button::after { border: 0; }
-.card, .state, .data-section, .section-card { border: 1rpx solid #dbe5ef; box-shadow: 0 8rpx 24rpx rgba(20, 40, 63, .04); }
