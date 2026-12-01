@@ -166,6 +166,22 @@ const FormFillTasksPage: React.FC = () => {
     }
   };
 
+  const canConfirm = (task: FillTask) => task.status === 'submitted' || task.status === 'waiting_fill'
+    || (task.status === 'confirmed' && Boolean(task.sourceAttention));
+  const confirmLabel = (task: FillTask) => task.sourceAttention && task.status === 'confirmed'
+    ? text('重新核验来源', 'Recheck source')
+    : text('确认提交', 'Confirm submission');
+  const taskStatus = (task: FillTask) => task.sourceAttention ? (
+    <Box>
+      <Chip size="small" color="warning" label={text('答卷变更待处理', 'Response change pending')} />
+      <Typography variant="caption" color="text.secondary" display="block">
+        {task.sourceAttention.checkedAt
+          ? text('已核对来源，请在随访中退回并重新提交。', 'Source checked. Return the follow-up for resubmission.')
+          : text('来源答卷已变更，请重新核验。', 'The source response changed. Recheck it before proceeding.')}
+      </Typography>
+    </Box>
+  ) : <Chip size="small" label={statusLabel(task.status)} color={STATUS_COLORS[task.status] ?? 'default'} />;
+
   const canOpen = (task: FillTask) =>
     task.status === 'session_created' || task.status === 'waiting_fill';
 
@@ -232,7 +248,7 @@ const FormFillTasksPage: React.FC = () => {
                   <CardContent sx={{ '&:last-child': { pb: 2 } }}>
                     <Box display="flex" justifyContent="space-between" gap={1} alignItems="flex-start">
                       <Typography variant="subtitle1" fontWeight={600}>{text('任务', 'Task')} · {task.visitCode ?? '—'}</Typography>
-                      <Chip size="small" label={statusLabel(task.status)} color={STATUS_COLORS[task.status] ?? 'default'} />
+                      {taskStatus(task)}
                     </Box>
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontFamily: 'monospace', overflowWrap: 'anywhere', mt: 0.5 }}>{task.id}</Typography>
                     <Box mt={1} display="grid" gridTemplateColumns="auto minmax(0,1fr)" columnGap={1} rowGap={0.5}>
@@ -247,7 +263,7 @@ const FormFillTasksPage: React.FC = () => {
                     </Box>
                     <Box display="flex" gap={0.5} flexWrap="wrap" mt={1.5}>
                       {canOpen(task) && <Button size="small" variant="contained" onClick={() => handleOpen(task)}>{text('打开填报', 'Open form')}</Button>}
-                      {(task.status === 'submitted' || task.status === 'waiting_fill') && <Button size="small" onClick={() => void handleConfirm(task)} disabled={busyTaskId === task.id}>{text('确认提交', 'Confirm submission')}</Button>}
+                      {canConfirm(task) && <Button size="small" onClick={() => void handleConfirm(task)} disabled={busyTaskId === task.id}>{confirmLabel(task)}</Button>}
                       {(task.status === 'session_created' || task.status === 'waiting_fill') && <Button size="small" color="error" onClick={() => void handleCancel(task)} disabled={busyTaskId === task.id}>{text('取消', 'Cancel')}</Button>}
                     </Box>
                   </CardContent>
@@ -293,11 +309,7 @@ const FormFillTasksPage: React.FC = () => {
                     {task.remoteRefs.subject_id} / {task.remoteRefs.questionnaire_id}
                   </TableCell>
                   <TableCell>
-                    <Chip
-                      size="small"
-                      label={statusLabel(task.status)}
-                      color={STATUS_COLORS[task.status] ?? 'default'}
-                    />
+                    {taskStatus(task)}
                   </TableCell>
                   <TableCell>{task.createdAt ?? '—'}</TableCell>
                   <TableCell align="right">
@@ -311,13 +323,13 @@ const FormFillTasksPage: React.FC = () => {
                           {text('打开填报', 'Open form')}
                         </Button>
                       )}
-                      {(task.status === 'submitted' || task.status === 'waiting_fill') && (
+                      {canConfirm(task) && (
                         <Button
                           size="small"
                           onClick={() => void handleConfirm(task)}
                           disabled={busyTaskId === task.id}
                         >
-                          {text('确认提交', 'Confirm submission')}
+                          {confirmLabel(task)}
                         </Button>
                       )}
                       {(task.status === 'session_created' ||

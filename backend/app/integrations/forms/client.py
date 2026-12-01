@@ -210,6 +210,16 @@ class FormPlatformClient:
     async def get_response(self, response_id: int) -> Dict[str, Any]:
         return await self._request("GET", f"/integration/v1/responses/{response_id}")
 
+    async def list_changes(self, cursor: str, *, limit: int = 50) -> Dict[str, Any]:
+        """Read one page of the frozen outbox cursor. The cursor is opaque and is not reset here."""
+        if (not isinstance(cursor, str) or not 1 <= len(cursor) <= 512
+                or any(ord(character) <= 32 for character in cursor)):
+            raise FormPlatformError("变更游标无效", status_code=422)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 200:
+            raise FormPlatformError("变更分页无效", status_code=422)
+        return await self._request("GET", "/integration/v1/changes",
+                                   params={"cursor": cursor, "limit": limit})
+
     async def list_projects(self, *, limit: int = 50, cursor: Optional[str] = None) -> Dict[str, Any]:
         return await self._request("GET", "/integration/v1/projects",
                                    params=self._catalog_params(limit, cursor))

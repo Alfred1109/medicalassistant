@@ -865,6 +865,8 @@ class FollowupServiceContractTests(unittest.IsolatedAsyncioTestCase):
             {"status": "failed"}, {"patient_id": "other"}, {"followup_visit_id": "other"},
             {"confirmation": {"response_id": 43, "remote_status": "submitted"}},
             {"confirmation": {"response_id": 42, "remote_status": "voided"}},
+            {"source_attention": {"event_id": "evt-1", "event_type": "response.voided",
+                                  "response_id": 42, "revision": 2}},
             {"visit_code": "other"}, {},
         ):
             task_id = ObjectId()

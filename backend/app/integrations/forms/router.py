@@ -8,12 +8,13 @@ from datetime import datetime
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel, Field
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from app.core.auth import get_current_active_user
 from app.db.mongodb import get_database
 from .client import FormPlatformClient, FormPlatformError
-from . import service
+from . import change_sync, service
 from .candidates import list_fill_candidates
 from .service import FormIntegrationError
 from .mini_bridge import issue_launch_bridge, consume_launch_bridge
@@ -44,6 +45,48 @@ def _form_error_response(exc: FormIntegrationError) -> HTTPException:
         "message": exc.message,
         "details": exc.details,
     }, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+
+class ChangeCursorBody(BaseModel):
+    cursor: str = Field(min_length=1, max_length=512)
+
+
+def _require_change_admin(user) -> None:
+    if getattr(user, "role", None) != "admin":
+        raise HTTPException(status_code=403, detail={
+            "error": "CHANGE_SYNC_ADMIN_REQUIRED", "message": "答卷变更同步仅供管理员执行"})
+
+
+@router.get("/change-sync")
+async def read_change_sync(current_user: Any = Depends(get_current_active_user),
+                           db: AsyncIOMotorDatabase = Depends(get_database)):
+    """Report whether a cursor exists. The opaque cursor itself is not returned."""
+    _require_change_admin(current_user)
+    return await change_sync.sync_status(db)
+
+
+@router.post("/change-sync/cursor")
+async def init_change_cursor(payload: ChangeCursorBody,
+                             current_user: Any = Depends(get_current_active_user),
+                             db: AsyncIOMotorDatabase = Depends(get_database)):
+    """Store the initialization cursor once. An existing cursor cannot be replaced."""
+    _require_change_admin(current_user)
+    try:
+        return await change_sync.initialize_cursor(db, payload.cursor, str(current_user.id))
+    except FormIntegrationError as exc:
+        raise _form_error_response(exc) from exc
+
+
+@router.post("/change-sync")
+async def run_change_sync(current_user: Any = Depends(get_current_active_user),
+                          db: AsyncIOMotorDatabase = Depends(get_database),
+                          client: FormPlatformClient = Depends(get_form_platform_client)):
+    """Pull one outbox page and note local tasks. This does not confirm a follow-up."""
+    _require_change_admin(current_user)
+    try:
+        return await change_sync.pull_changes(db, client)
+    except FormIntegrationError as exc:
+        raise _form_error_response(exc) from exc
 
 
 def require_fill_entry_enabled() -> None:

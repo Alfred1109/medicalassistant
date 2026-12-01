@@ -174,6 +174,29 @@ def hash_embed_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def has_source_change(doc: Dict[str, Any], response_id: Any) -> bool:
+    attention = doc.get("source_attention")
+    return (response_id is not None and isinstance(attention, dict) and attention.get("response_id") is not None
+            and str(attention["response_id"]) == str(response_id))
+
+
+def serialize_source_attention(doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    attention = doc.get("source_attention")
+    response_id = (doc.get("confirmation") or {}).get("response_id") or active_session(doc).get("response_id")
+    if not has_source_change(doc, response_id):
+        return None
+    check = doc.get("source_recheck")
+    checked = isinstance(check, dict) and check.get("event_id") == attention.get("event_id")
+    return {
+        "status": "pending_review",
+        "eventType": attention.get("event_type"),
+        "revision": attention.get("revision"),
+        "occurredAt": attention.get("occurred_at"),
+        "checkedAt": check.get("checked_at") if checked else None,
+        "remoteStatus": check.get("remote_status") if checked else None,
+    }
+
+
 def serialize_task(doc: Dict[str, Any]) -> Dict[str, Any]:
     """API 输出：驼峰风格、不含任何凭证材料。"""
     session = active_session(doc)
@@ -200,6 +223,7 @@ def serialize_task(doc: Dict[str, Any]) -> Dict[str, Any]:
             "expiresAt": session.get("expires_at"),
         },
         "confirmation": confirmation,
+        "sourceAttention": serialize_source_attention(doc),
         "lastError": doc.get("last_error"),
         "createdAt": doc.get("created_at").isoformat() + "Z" if doc.get("created_at") else None,
         "updatedAt": doc.get("updated_at").isoformat() + "Z" if doc.get("updated_at") else None,

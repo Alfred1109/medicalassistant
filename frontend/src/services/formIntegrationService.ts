@@ -36,6 +36,14 @@ export interface FillTask {
     responseId: number | null;
     expiresAt: string | null;
   };
+  sourceAttention?: {
+    status: 'pending_review';
+    eventType: string;
+    revision: number;
+    occurredAt: string;
+    checkedAt: string | null;
+    remoteStatus: string | null;
+  } | null;
   confirmation?: {
     response_id: number;
     session_uuid: string;
@@ -54,6 +62,7 @@ export interface FillTask {
 }
 
 export interface PatientSelfTask {
+  sourceAttention?: FillTask["sourceAttention"];
   id: string;
   status: string;
   patientId: string;

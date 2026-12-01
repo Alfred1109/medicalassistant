@@ -22,13 +22,15 @@ from app.core.patient_identity import resolve_unique_account
 from app.db.transactions import run_followup_transaction
 from app.patients.legacy import LegacyPatientRepository
 from app.patients.repository import ACCOUNT_LINKS, ClinicalPatientRepository
-from app.services.followup_service import FollowupService, FOLLOWUP_REMINDER_DELIVERIES
+from app.services.followup_service import (
+    FollowupService, FOLLOWUP_REMINDER_DELIVERIES, FOLLOWUP_REMINDER_STATUSES,
+)
 from app.services.notification_service import NotificationService
 
 logger = logging.getLogger(__name__)
 # 提醒投递台账集合名唯一来源在 followup_service（T73 失访判定统计投递次数需同源）
 DELIVERIES = FOLLOWUP_REMINDER_DELIVERIES
-STATUSES = ["scheduled", "awaiting_fill"]
+STATUSES = FOLLOWUP_REMINDER_STATUSES
 POLICY = "inapp-24h-v1"
 
 

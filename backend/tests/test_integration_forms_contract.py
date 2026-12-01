@@ -520,6 +520,37 @@ class IntegrationFormsContractTests(FormsContractFixture):
         self.assertEqual(body["confirmation"]["answers"],
                          [{"question_id": 10, "answer_text": "训练已完成"}])
 
+    async def test_changed_confirmed_response_can_be_rechecked_without_rewriting_evidence(self):
+        created = await self.client.post("/api/integrations/forms/fill-tasks",
+                                         json=self.payload(), headers=self.auth())
+        task_id = created.json()["id"]
+        self.remote.session_body.update(status="submitted", response_id=RESPONSE_ID)
+        path = f"/api/integrations/forms/fill-tasks/{task_id}/confirm"
+        original = await self.client.post(path, headers=self.auth())
+        self.assertEqual(original.status_code, 200, original.text)
+        attention = {
+            "event_id": "amended-2", "event_type": "response.amended", "revision": 2,
+            "response_id": RESPONSE_ID, "occurred_at": "2026-11-15T00:00:00Z",
+        }
+        key = {"_id": ObjectId(task_id)}
+        await self.collection.update_one(key, {"$set": {"source_attention": attention}})
+        self.remote.response_body.update(session_uuid=SESSION_UUID, fill_center_id=2, revision=2,
+                                         answers=[{"question_id": 10, "answer_text": "修订后"}])
+        checked = await self.client.post(path, headers=self.auth())
+        self.assertEqual(checked.status_code, 200, checked.text)
+        body = checked.json()
+        self.assertEqual(body["sourceAttention"]["status"], "pending_review")
+        self.assertIsNotNone(body["sourceAttention"]["checkedAt"])
+        self.assertEqual(body["sourceAttention"]["remoteStatus"], "submitted")
+        self.assertEqual(body["confirmation"], original.json()["confirmation"])
+        await self.collection.update_one(key, {"$set": {"source_attention": {
+            **attention, "event_id": "voided-3", "event_type": "response.voided", "revision": 3,
+        }}})
+        stale = await self.client.post(path, headers=self.auth())
+        self.assertEqual(stale.json()["detail"]["error"], "RESPONSE_REVISION_PENDING")
+        displayed = await self.client.get(path.removesuffix("/confirm"), headers=self.auth())
+        self.assertIsNone(displayed.json()["sourceAttention"]["checkedAt"])
+
     async def test_confirm_rejects_response_from_another_context(self):
         created = await self.client.post("/api/integrations/forms/fill-tasks",
                                          json=self.payload(), headers=self.auth())

@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 from fastapi.responses import PlainTextResponse, Response as BinaryResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -63,6 +65,13 @@ class ShareRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     target_project_id: int = Field(gt=0)
     reason: str = Field(min_length=1, max_length=500)
+
+
+class CenterGrantRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    target_center_id: int = Field(gt=0)
+    purpose: str = Field(min_length=1, max_length=500)
+    expires_at: datetime
 
 
 class IndicatorRequest(BaseModel):
@@ -341,6 +350,28 @@ async def withdraw(request_id: str, response: Response, actor=Depends(get_curren
                    db=Depends(get_database)):
     _file(response)
     return await workspace.withdraw_share(db, actor, request_id)
+
+
+@router.post("/shares/{request_id}/center-grants", status_code=201)
+async def create_center_grant(request_id: str, payload: CenterGrantRequest, response: Response,
+                              actor=Depends(get_current_active_user), db=Depends(get_database)):
+    _file(response)
+    return await workspace.create_center_grant(
+        db, actor, request_id, payload.target_center_id, payload.purpose, payload.expires_at)
+
+
+@router.post("/center-grants/{grant_id}/revoke")
+async def revoke_center_grant(grant_id: str, response: Response, actor=Depends(get_current_active_user),
+                              db=Depends(get_database)):
+    _file(response)
+    return await workspace.revoke_center_grant(db, actor, grant_id)
+
+
+@router.get("/patients/{patient_id}/plan-generation")
+async def plan_generation(patient_id: str, response: Response, actor=Depends(get_current_active_user),
+                          db=Depends(get_database)):
+    _file(response)
+    return await workspace.plan_generation(db, actor, patient_id)
 
 
 class TranscriptWrite(BaseModel):

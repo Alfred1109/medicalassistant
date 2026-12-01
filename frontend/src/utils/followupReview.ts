@@ -1,7 +1,12 @@
 import type { FollowUpRecord, ReviewFollowUpRequest } from '../types/followup';
 import type { FillTask, PatientSelfTask } from '../services/formIntegrationService';
 
+class SourceResponseChangedError extends Error {
+  constructor() { super('来源答卷已变更，无法批准。请退回随访并重新提交。'); }
+}
+
 export interface ReviewEvidenceTask {
+  sourceAttention?: FillTask['sourceAttention'];
   id: string;
   patientId: string;
   status: string;
@@ -26,7 +31,7 @@ export function verifiedReviewTask(record: FollowUpRecord, task: FillTask | Revi
   const ref = record.effective_response;
   const confirmation = task.confirmation;
   const sourceMatches = followUpEvidenceSource(record) === 'external_form' && !!ref && String(ref.task_id) === task.id && record.patient_id === task.patientId &&
-    task.status === 'confirmed' && !!confirmation &&
+    task.status === 'confirmed' && !task.sourceAttention && !!confirmation &&
     String(ref.response_id) === String(confirmation.response_id) &&
     ['submitted', 'restored'].includes(confirmation.remote_status) &&
     !task.remoteQueryError && !['revoked', 'cancelled', 'expired', 'invalidated'].includes(task.remoteStatus ?? '');
@@ -128,6 +133,7 @@ export async function loadFollowUpReviewTask(
 ): Promise<ReviewEvidenceTask> {
   try {
     const ordinary = await loaders.getFillTask(taskId);
+    if (ordinary.sourceAttention) throw new SourceResponseChangedError();
     if (!verifiedReviewTask(record, ordinary) || !nonEmptyAnswers(ordinary.confirmation?.answers)) {
       throw new Error('无法核实当前普通填报答卷内容，当前不能批准。');
     }
@@ -138,6 +144,7 @@ export async function loadFollowUpReviewTask(
   }
 
   const patientTask = await loaders.getPatientSelfTask(taskId);
+  if (patientTask.sourceAttention) throw new SourceResponseChangedError();
   const normalized = await patientSelfReviewTask(record, patientTask);
   if (!normalized || !verifiedReviewTask(record, normalized) ||
       !nonEmptyAnswers(normalized.confirmation?.answers)) {
@@ -150,7 +157,7 @@ export function followUpError(error: unknown, fallback: string): string {
   const body = (error as { response?: { data?: { detail?: unknown; message?: unknown } } })?.response?.data;
   if (typeof body?.detail === 'string') return body.detail;
   if (typeof body?.message === 'string') return body.message;
-  return fallback;
+  return error instanceof SourceResponseChangedError ? error.message : fallback;
 }
 
 export function buildFollowUpReviewRequest(record: FollowUpRecord, decision: 'approved' | 'returned', comment: string): ReviewFollowUpRequest {

@@ -843,6 +843,55 @@ async def launch_fill_task(db, client, task_id, operator, *, delegation):
     return result
 
 
+async def _recheck_changed_response(db, client, doc):
+    """Verify the current source identity and status while retaining the original evidence."""
+    attention = doc["source_attention"]
+    confirmation = doc.get("confirmation") or {}
+    response_id = confirmation.get("response_id")
+    if (type(response_id) is not int or response_id != attention.get("response_id")
+            or not confirmation.get("session_uuid")):
+        raise FormIntegrationError("变更事件与已确认答卷不匹配", error_code="RESPONSE_MISMATCH", status_code=409)
+
+    link, _ = await require_task_reviewed_context(db, doc)
+    if client.source_origin != link["source_origin"]:
+        raise FormIntegrationError("当前问卷来源与任务审核来源不一致", error_code="RESPONSE_MISMATCH", status_code=409)
+    try:
+        response = await client.get_response(response_id)
+    except FormPlatformError as exc:
+        raise _map_remote_error(exc, "重新核验来源答卷失败") from exc
+
+    refs = doc.get("remote_refs") or {}
+    form = response.get("form") or {}
+    fill_session = response.get("fill_session") or {}
+    if not isinstance(form, dict) or not isinstance(fill_session, dict):
+        raise FormIntegrationError("答卷来源返回了无效引用", error_code="FORM_PLATFORM_INVALID_RESPONSE", status_code=502)
+    if (response.get("response_id") != response_id
+            or response.get("session_uuid", fill_session.get("session_uuid")) != confirmation["session_uuid"]
+            or response.get("project_id") != refs.get("project_id")
+            or response.get("subject_id") != refs.get("subject_id")
+            or response.get("fill_center_id", response.get("center_id")) != refs.get("center_id")
+            or response.get("questionnaire_id", form.get("form_id")) != refs.get("questionnaire_id")
+            or response.get("operator_user_id") != refs.get("remote_operator_user_id")
+            or response.get("visit_code") != (confirmation.get("visit_code") or doc.get("visit_code"))):
+        raise FormIntegrationError("来源答卷与历史任务引用不一致", error_code="RESPONSE_MISMATCH", status_code=409)
+
+    status = "voided" if response.get("is_voided") is True else response.get("status")
+    if not isinstance(status, str) or not status or len(status) > 40:
+        raise FormIntegrationError("来源答卷缺少可核验状态", error_code="FORM_PLATFORM_INVALID_RESPONSE", status_code=502)
+    revision = response.get("revision")
+    if type(revision) is int and revision < attention["revision"]:
+        raise FormIntegrationError("来源答卷修订仍未更新，请稍后重新核验", error_code="RESPONSE_REVISION_PENDING", status_code=409)
+    now = models.utcnow()
+    check = {"event_id": attention["event_id"], "checked_at": now.isoformat() + "Z",
+             "remote_status": status, "remote_revision": revision if type(revision) is int else None}
+    result = await db[models.COLLECTION_NAME].update_one(
+        {**_task_version_filter(doc), "source_attention.event_id": attention["event_id"]},
+        {"$set": {"source_recheck": check, "updated_at": now}, "$inc": {"mutation_version": 1}})
+    if result.matched_count != 1:
+        raise FormIntegrationError("答卷或任务已变化，请重新加载后核实", error_code="TASK_CONFLICT", status_code=409)
+    return {**doc, "source_recheck": check, "updated_at": now}
+
+
 async def confirm_fill_task(db: AsyncIOMotorDatabase, client: FormPlatformClient,
                             task_id: str, operator: Any) -> Dict[str, Any]:
     """向远端核实会话与答卷真实状态；只有远端确认提交才转 confirmed。"""
@@ -851,6 +900,8 @@ async def confirm_fill_task(db: AsyncIOMotorDatabase, client: FormPlatformClient
     session_uuid = models.active_session(doc).get("session_uuid")
 
     if task.status == models.TASK_STATUS_CONFIRMED:
+        if models.has_source_change(doc, (doc.get("confirmation") or {}).get("response_id")):
+            return await _recheck_changed_response(db, client, doc)
         return doc
     await require_task_reviewed_context(db, doc)
     if task.status in (models.TASK_STATUS_CANCELLED, models.TASK_STATUS_FAILED):
@@ -905,6 +956,10 @@ async def confirm_fill_task(db: AsyncIOMotorDatabase, client: FormPlatformClient
         raise FormIntegrationError(
             "远端答卷与本任务引用不一致，拒绝确认", error_code="RESPONSE_MISMATCH",
             status_code=409, details={"expected": expected, "actual": actual})
+
+    if response_body.get("status") not in {"submitted", "restored"} or response_body.get("is_voided") is True:
+        raise FormIntegrationError("来源答卷当前不可确认，请核实后重新提交",
+                                   error_code="RESPONSE_NOT_SUBMITTED", status_code=409)
 
     evidence = {
         "response_id": response_body.get("response_id"),

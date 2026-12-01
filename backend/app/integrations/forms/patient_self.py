@@ -181,6 +181,7 @@ def serialize_patient_task(doc: Dict[str, Any], *, include_staff=False, include_
     if isinstance(doc.get("questionnaire_title"), str) and doc["questionnaire_title"]:
         result["questionnaireTitle"] = doc["questionnaire_title"]
     if include_staff:
+        result["sourceAttention"] = models.serialize_source_attention(doc)
         result["patientId"] = doc.get("patient_id")
         if doc.get("rehab_plan_id"):
             result["rehabPlanId"] = doc["rehab_plan_id"]

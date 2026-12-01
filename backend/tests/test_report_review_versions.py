@@ -46,6 +46,22 @@ class ReportReviewVersions(unittest.IsolatedAsyncioTestCase):
         await clinical.review_report(self.db, self.actor, self.report['id'], accepted=True, note='reviewed revision', expected_version=3)
         row = await self.db.clinical_reports.find_one({'_id': row['_id']})
         self.assertEqual([x['value'] for x in clinical._reviewed_findings(row)], ['1', '2'])
+    async def test_review_uses_the_canonical_patient_fence_for_a_distinct_id(self):
+        from app.core.fences import create_account_fence_indexes
+        from app.patients.repository import PATIENTS, STATE, STATE_ID, SCHEMA_VERSION
+
+        patient_doc_id = ObjectId()
+        await create_account_fence_indexes(self.db)
+        await self.db[STATE].insert_one({"_id": STATE_ID, "mode": "canonical", "schema_version": SCHEMA_VERSION})
+        await self.db[PATIENTS].insert_one({"_id": patient_doc_id, "patient_id": self.pid, "status": "active",
+                                          "practitioners": [self.actor.id]})
+        await self.add('1', 0)
+        reviewed = await clinical.review_report(
+            self.db, self.actor, self.report['id'], accepted=True, note='checked', expected_version=1)
+        self.assertTrue(reviewed['review_current'])
+        patient = await self.db[PATIENTS].find_one({"_id": patient_doc_id})
+        self.assertEqual(patient["_fence_report_access"], 2)
+
     async def test_concurrent_edits_one_wins_and_stale_review_is_rejected(self):
         results = await asyncio.gather(self.add('a', 0), self.add('b', 0), return_exceptions=True)
         self.assertEqual(sum(isinstance(x, HTTPException) and x.status_code == 409 for x in results), 1)

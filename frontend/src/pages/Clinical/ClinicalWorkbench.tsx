@@ -27,7 +27,13 @@ interface VoiceRow { id: string; transcription_status: string; transcript: strin
 interface IndicatorRow { id: string; label: string; source_label: string; unit: string; low: number | null; high: number | null; icf_code: string; state?: string; value?: string | null }
 interface IndicatorResult { configured: boolean; message: string; indicators: IndicatorRow[]; coverage?: { matched: number; defined: number } | null; within_bounds?: { inside: number; compared: number } | null }
 interface VoiceEvent { id: string; kind: string }
-interface ShareRow { id: string; target_project_id: number; status: string; access_granted: boolean }
+interface ShareRow { id: string; target_project_id: number; status: string; can_withdraw?: boolean }
+const SHARE_STATUS: Record<string, string> = {
+  pending_source_authorization: '等待来源方授权',
+  source_approved: '来源方已批准',
+  source_denied: '来源方已拒绝',
+  withdrawn: '已撤回',
+};
 interface Scope { same_project: boolean | null; clinical_access: boolean; message: string; share_granted: boolean }
 const displayLabel: Record<string, string> = {
   void: '作废', missing_time: '缺少时间', overdue: '计划时间已过，仍未完成', recorded: '有记录',
@@ -50,12 +56,16 @@ export default function ClinicalWorkbench() {
   const actor = useSelector((state: RootState) => state.auth.user);
   const { patients, loading: patientsLoading, error: patientFailure } = usePatientOptions(actor?.role, actor?.id);
   const [searchParams, setSearchParams] = useSearchParams();
-  const requestGeneration = useRef(0);
-  const activePatientId = useRef('');
-  const [patientId, setPatientId] = useState('');
-  const [loadedPatientId, setLoadedPatientId] = useState('');
-  const [tab, setTab] = useState('portrait');
+  const requestGeneration = useRef<Record<string, number>>({});
+  const [self, setSelf] = useState<{ accountId: string; patientId: string }>();
+  const patientId = actor?.role === 'patient'
+    ? (self?.accountId === String(actor.id) ? self.patientId : '')
+    : (searchParams.get('patientId') || '');
+  const [resourceStatus, setResourceStatus] = useState<Record<string, { patientId: string; loading: boolean; error: string }>>({});
+  const [contextError, setContextError] = useState('');
+  const [contextRevision, setContextRevision] = useState(0);
   const [error, setError] = useState('');
+  const [tab, setTab] = useState('portrait');
   const [portrait, setPortrait] = useState<Portrait | null>(null);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [feedback, setFeedback] = useState('');
@@ -68,6 +78,7 @@ export default function ClinicalWorkbench() {
   const [consent, setConsent] = useState(false);
   const [finding, setFinding] = useState<Record<string, { label: string; value: string; unit: string }>>({});
   const [guidance, setGuidance] = useState<Record<string, string>>({});
+  const [shareError, setShareError] = useState(false);
   const [shares, setShares] = useState<ShareRow[]>([]);
   const [targetProject, setTargetProject] = useState('');
   const [shareReason, setShareReason] = useState('');
@@ -77,76 +88,80 @@ export default function ClinicalWorkbench() {
   const clinical = actor?.role === 'doctor' || actor?.role === 'health_manager' || actor?.role === 'admin';
 
   useEffect(() => {
-    if (!actor) return;
-    const requestedPatient = searchParams.get('patientId');
-    const nextPatientId = actor.role === 'patient' ? actor.id : requestedPatient || '';
-    activePatientId.current = nextPatientId;
-    setPatientId(nextPatientId);
-  }, [actor, searchParams]);
+    setContextError('');
+    setSelf(undefined);
+    if (actor?.role !== 'patient') return;
+    let cancelled = false;
+    httpClient.get('/health-records/patient-context').then(({ data }) => {
+      if (!cancelled) setSelf({ accountId: String(actor.id), patientId: String(data.patient_id || '') });
+    }).catch(error => {
+      if (!cancelled) setContextError(patientDomainErrorCopy(error) ?? '无法解析当前患者档案，请刷新后重试。');
+    });
+    return () => { cancelled = true; };
+  }, [actor?.id, actor?.role, contextRevision]);
 
   const handlePatientChange = (id: string) => {
-    activePatientId.current = id;
-    setPatientId(id);
     const next = new URLSearchParams(searchParams);
     if (id) next.set('patientId', id);
     else next.delete('patientId');
     setSearchParams(next, { replace: true });
   };
 
-  const load = async (id: string) => {
-    // Writes from an earlier patient can finish after the user has switched context.
-    // Their follow-up refresh must not cancel or replace the active patient's load.
-    if (id !== activePatientId.current) return;
-    const request = ++requestGeneration.current;
-    setLoadedPatientId('');
-    if (!id) {
-      setPortrait(null);
-      setMaterials([]);
-      setReports([]);
-      setVoice([]);
-      setVoiceEvents([]);
-      setShares([]);
-      setIndicators(null);
-      return;
-    }
-    setError('');
+  const load = async (id: string, resource = tab) => {
+    if (!id) return;
+    const request = (requestGeneration.current[resource] || 0) + 1;
+    requestGeneration.current[resource] = request;
+    setResourceStatus(current => ({ ...current, [resource]: { patientId: id, loading: true, error: '' } }));
+    const isCurrent = () => requestGeneration.current[resource] === request && id === patientId;
     try {
-      const [scopeResult, portraitResult, materialResult, reportResult, voiceResult, shareResult, indicatorResult] = await Promise.all([
-        httpClient.get(`/clinical/patients/${id}/scope`),
-        httpClient.get(`/clinical/patients/${id}/portrait`),
-        httpClient.get('/clinical/education', { params: { patient_id: id } }),
-        httpClient.get(`/clinical/patients/${id}/reports`),
-        httpClient.get(`/clinical/patients/${id}/voice`),
-        httpClient.get(`/clinical/patients/${id}/shares`),
-        httpClient.get(`/clinical/patients/${id}/indicators`),
-      ]);
-      if (request !== requestGeneration.current) return;
-      setScope(scopeResult.data);
-      setPortrait(portraitResult.data);
-      setMaterials(materialResult.data.materials || []);
-      setReports(reportResult.data.reports || []);
-      setVoice(voiceResult.data.notes || []);
-      setVoiceEvents(voiceResult.data.events || []);
-      setShares(shareResult.data.requests || []);
-      setIndicators(indicatorResult.data);
-      setLoadedPatientId(id);
+      if (resource === 'portrait') {
+        const { data } = await httpClient.get(`/clinical/patients/${id}/portrait`);
+        if (!isCurrent()) return;
+        setPortrait(data);
+      } else if (resource === 'education') {
+        const { data } = await httpClient.get('/clinical/education', { params: { patient_id: id } });
+        if (!isCurrent()) return;
+        setMaterials(data.materials || []);
+      } else if (resource === 'reports') {
+        const { data } = await httpClient.get(`/clinical/patients/${id}/reports`);
+        if (!isCurrent()) return;
+        setReports(data.reports || []);
+      } else if (resource === 'voice') {
+        const { data } = await httpClient.get(`/clinical/patients/${id}/voice`);
+        if (!isCurrent()) return;
+        setVoice(data.notes || []);
+        setVoiceEvents(data.events || []);
+      } else if (resource === 'indicators') {
+        const { data } = await httpClient.get(`/clinical/patients/${id}/indicators`);
+        if (!isCurrent()) return;
+        setIndicators(data);
+      } else if (resource === 'scope') {
+        const { data } = await httpClient.get<Scope>(`/clinical/patients/${id}/scope`);
+        if (!isCurrent()) return;
+        setScope(data);
+        setShares([]);
+        setShareError(false);
+        if (data.clinical_access) {
+          try {
+            const result = await httpClient.get(`/clinical/patients/${id}/shares`);
+            if (isCurrent()) setShares(result.data.requests || []);
+          } catch {
+            if (isCurrent()) setShareError(true);
+          }
+        }
+      }
+      if (isCurrent()) setResourceStatus(current => ({ ...current, [resource]: { patientId: id, loading: false, error: '' } }));
     } catch (error) {
-      if (request !== requestGeneration.current) return;
-      setPortrait(null);
-      setMaterials([]);
-      setReports([]);
-      setVoice([]);
-      setVoiceEvents([]);
-      setShares([]);
-      setIndicators(null);
-      setError(patientDomainErrorCopy(error) ?? '这份资料没有打开。如果患者属于另一个来源项目，需要 113.44 的共享授权。');
+      if (!isCurrent()) return;
+      setResourceStatus(current => ({ ...current, [resource]: { patientId: id, loading: false,
+        error: patientDomainErrorCopy(error) ?? '这份患者资料暂时无法打开。' } }));
     }
   };
 
   useEffect(() => {
-    void load(patientId).catch(() => undefined);
-    return () => { requestGeneration.current += 1; };
-  }, [patientId]);
+    if (patientId) void load(patientId, tab);
+    return () => { requestGeneration.current[tab] = (requestGeneration.current[tab] || 0) + 1; };
+  }, [patientId, tab]);
 
   useEffect(() => {
     setError('');
@@ -165,9 +180,9 @@ export default function ClinicalWorkbench() {
   if (!actor) return null;
   const selected = patientId;
   const selectedPatientName = patients.find(patient => patient.id === selected)?.name
-    || (loadedPatientId === selected ? portrait?.patient.name : '') || selected;
+    || (resourceStatus.portrait?.patientId === selected ? portrait?.patient.name : '') || selected;
   const workspacePath = actor.role === 'health_manager' ? '/app/health-manager' : '/app/doctor';
-  const patientDataReady = Boolean(selected && loadedPatientId === selected);
+  const patientDataReady = Boolean(selected && resourceStatus[tab]?.patientId === selected && !resourceStatus[tab]?.loading && !resourceStatus[tab]?.error);
 
   const isCareStaff = actor.role === 'doctor' || actor.role === 'health_manager';
 
@@ -180,7 +195,7 @@ export default function ClinicalWorkbench() {
       patients={patients} loading={patientsLoading} onChange={handlePatientChange} emptyLabel={text('选择患者', 'Select a patient')} />}
     {Boolean(patientFailure) && <Alert severity="warning" sx={{ mb: 2 }}>{patientDomainErrorCopy(patientFailure) ?? '患者名单没有加载出来。'}</Alert>}
     {actor.role === 'admin' && <TextField size="small" label="患者编号" value={patientId} sx={{ mb: 2 }}
-      onChange={event => setPatientId(event.target.value)} />}
+      onChange={event => handlePatientChange(event.target.value)} />}
     {selected && isCareStaff && <Box sx={{ mb: 2 }}>
       <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 1 }}>
         {text('当前患者：', 'Current patient: ')}{selectedPatientName}
@@ -209,11 +224,20 @@ export default function ClinicalWorkbench() {
         </Button>
       </Stack>
     </Box>}
+    {contextError && <Alert severity="warning" sx={{ mb: 2 }}>{contextError}
+      <Button size="small" onClick={() => setContextRevision(value => value + 1)}>重试</Button>
+    </Alert>}
     {error && <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert>}
-    {selected && !patientDataReady && !error && <Typography role="status" color="text.secondary" sx={{ mb: 2 }}>
+    {resourceStatus[tab]?.patientId === selected && resourceStatus[tab]?.error && <Alert severity="warning" sx={{ mb: 2 }}>
+      {resourceStatus[tab].error} <Button size="small" onClick={() => void load(selected, tab)}>重试</Button>
+    </Alert>}
+    {selected && !patientDataReady && !error && !resourceStatus[tab]?.error && <Typography role="status" color="text.secondary" sx={{ mb: 2 }}>
       {text('正在加载所选患者资料…', 'Loading the selected patient records…')}
     </Typography>}
-    {!selected && actor.role !== 'admin' && <Alert severity="info" sx={{ mb: 2 }}>
+    {!selected && actor.role === 'patient' && !contextError && <Typography role="status" color="text.secondary" sx={{ mb: 2 }}>
+      正在解析本人患者档案…
+    </Typography>}
+    {!selected && actor.role !== 'admin' && actor.role !== 'patient' && <Alert severity="info" sx={{ mb: 2 }}>
       {text('选择患者后查看档案、报告、宣教和健康指标。', 'Select a patient to view records, reports, education and health indicators.')}
     </Alert>}
     <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable" scrollButtons="auto" sx={{ mb: 2 }}>
@@ -373,8 +397,11 @@ export default function ClinicalWorkbench() {
       }}>下载这次对照</Button>}
     </Stack>}
     {patientDataReady && tab === 'scope' && scope && <Stack spacing={2}>
-      <Alert severity={scope.clinical_access ? 'info' : 'warning'}>{scope.message}当前没有生效的跨项目授权。</Alert>
-      {clinical && <>
+      <Alert severity={scope.clinical_access ? 'info' : 'warning'}>{scope.share_granted ? '此患者已有生效的跨中心授权。' : scope.message}</Alert>
+      {shareError && <Alert severity="warning">共享申请记录暂时无法加载。
+        <Button size="small" onClick={() => void load(selected, 'scope')}>重试</Button>
+      </Alert>}
+      {clinical && scope.clinical_access && <>
         <TextField size="small" label="目标项目编号" value={targetProject} onChange={event => setTargetProject(event.target.value)} />
         <TextField size="small" label="申请原因" value={shareReason} onChange={event => setShareReason(event.target.value)} />
         <Button variant="outlined" onClick={async () => {
@@ -383,8 +410,8 @@ export default function ClinicalWorkbench() {
         }}>提交共享申请</Button>
       </>}
       {shares.map(row => <Box key={row.id}>
-        <Typography>目标项目 {row.target_project_id}，状态 {row.status === 'withdrawn' ? '已撤回' : '等待 113.44 授权'}，资料访问：未放开</Typography>
-        {row.status !== 'withdrawn' && <Button size="small" onClick={async () => { await httpClient.post(`/clinical/shares/${row.id}/withdraw`); await load(selected); }}>撤回申请</Button>}
+        <Typography>目标项目 {row.target_project_id}，状态 {SHARE_STATUS[row.status] ?? row.status}</Typography>
+        {row.can_withdraw && <Button size="small" onClick={async () => { await httpClient.post(`/clinical/shares/${row.id}/withdraw`); await load(selected); }}>撤回申请</Button>}
       </Box>)}
     </Stack>}
   </Box>;

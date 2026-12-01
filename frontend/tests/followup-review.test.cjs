@@ -38,6 +38,18 @@ test('external snapshot must match exact patient, task, response and confirmed s
   assert.equal(domain.verifiedReviewTask(visit, task), true);
   for (const invalid of [{ ...task, patientId: 'patient-2' }, { ...task, id: 'task-2' }, { ...task, status: 'submitted' }, { ...task, confirmation: { ...task.confirmation, response_id: 43 } }, { ...task, remoteQueryError: '无法核实' }, { ...task, remoteStatus: 'revoked' }]) assert.equal(domain.verifiedReviewTask(visit, invalid), false);
 });
+test('source changes prevent approving historical snapshots and explain resubmission', async () => {
+  const visit = { ...record, current_evidence: { source: 'external_form' },
+    effective_response: { task_id: 'task-1', response_id: 42 } };
+  const task = { id: 'task-1', patientId: 'patient-1', status: 'confirmed',
+    confirmation: { response_id: 42, remote_status: 'submitted', answers: [{ question_id: 1, answer_text: '历史回答' }] },
+    sourceAttention: { status: 'pending_review' } };
+  assert.equal(domain.verifiedReviewTask(visit, task), false);
+  await assert.rejects(() => domain.loadFollowUpReviewTask(visit, 'task-1', {
+    getFillTask: async () => task,
+    getPatientSelfTask: async () => assert.fail('should use the ordinary task'),
+  }), error => /请退回随访并重新提交/.test(domain.followUpError(error, 'fallback')));
+});
 test('patient-self review fallback is 404-only and validates the linked session, version and answers', async () => {
   const visit = { ...record, current_evidence: { source: 'external_form' },
     effective_response: { task_id: 'task-1', response_id: 42 } };

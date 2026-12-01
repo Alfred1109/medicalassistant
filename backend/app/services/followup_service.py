@@ -110,6 +110,51 @@ _DISPOSITION_RULE_INT_BOUNDS = {
 # 自动逾期标记允许的来源状态（与 _require_open 的 open 集一致）
 _AUTOMATED_OVERDUE_SOURCE_STATUSES = ("scheduled", "awaiting_fill", "rescheduled")
 
+# One source of truth for reminder discovery and dispatch. Rescheduled nodes are
+# still active follow-ups; their new scheduled_date must receive the same reminder.
+FOLLOWUP_REMINDER_STATUSES = ("scheduled", "awaiting_fill", "rescheduled")
+_FOLLOWUP_DISPLAY_OPEN_STATUSES = frozenset({
+    *FOLLOWUP_REMINDER_STATUSES, "pending", "planned",
+})
+
+
+def _utc_naive(value):
+    """Normalize datetimes for comparisons with legacy UTC-naive Mongo dates."""
+    if not isinstance(value, datetime):
+        return None
+    return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+
+
+def _time_state(value):
+    if value is None or value == "":
+        return "missing"
+    return "present" if isinstance(value, datetime) else "invalid"
+
+
+def followup_display_state(document, now):
+    """Shared portrait classification for a stored follow-up node."""
+    status = document.get("status") or "unknown"
+    void = status in {"canceled", "cancelled"}
+    scheduled = _utc_naive(document.get("scheduled_date"))
+    now = _utc_naive(now)
+    actual = document.get("actual_date")
+    overdue = (not void and status in _FOLLOWUP_DISPLAY_OPEN_STATUSES
+               and scheduled is not None and now is not None and scheduled < now)
+    if void:
+        display = "void"
+    elif status == "lost":
+        display = "lost"
+    elif status == "overdue" or overdue:
+        display = "overdue"
+    elif _time_state(document.get("scheduled_date")) != "present" and _time_state(actual) != "present":
+        display = "missing_time"
+    else:
+        display = "recorded"
+    return {"id": str(document["_id"]), "status": status,
+            "scheduled_time": _time_state(document.get("scheduled_date")),
+            "actual_time": _time_state(actual), "void": void,
+            "display_state": display}
+
 
 def validated_disposition_rules(raw):
     """规则文档 -> 生效规则；缺省回退默认值，非法值不抛错（fail-safe 回默认）。"""
@@ -162,6 +207,8 @@ def select_effective_response(fill_task_docs):
     纯函数：只读入参，不触库、不回写节点（effective_response 仍只能由
     任务 confirm 路径写入，见 integrations/forms/service.py）。
     """
+    from app.integrations.forms.models import has_source_change
+
     candidates = []
     for doc in fill_task_docs or []:
         if doc.get("status") != "confirmed":
@@ -176,8 +223,8 @@ def select_effective_response(fill_task_docs):
             continue
         confirmation = confirmations[-1]  # 同任务多会话取最后一次确认
         remote_status = confirmation.get("remote_status")
-        if remote_status not in _EFFECTIVE_REMOTE_STATUSES:
-            continue  # 已作废（voided）答卷不参与选定
+        if remote_status not in _EFFECTIVE_REMOTE_STATUSES or has_source_change(doc, confirmation.get("response_id")):
+            continue  # 变更待处理与已作废的答卷均不可作为新的确认证据
         candidates.append({
             "task_id": str(doc.get("_id")),
             "response_id": confirmation.get("response_id"),
@@ -336,16 +383,38 @@ class FollowupService:
 
     async def get_reminder_source(self, followup_id, *, session=None):
         """Internal source read; external callers still apply object authorization."""
-        return await self.followup_records.find_one({"_id": ObjectId(followup_id)}, session=session)
+        return await self.followup_records.find_one(
+            {"_id": ObjectId(followup_id), "deleted": {"$ne": True},
+             "status": {"$in": list(FOLLOWUP_REMINDER_STATUSES)}}, session=session)
 
     def reminder_candidate_cursor(self, now):
         # 提醒扫描窗口（reminder_due_scan 索引）与患者域分派无关：
         # followup_records.patient_id 的主键语义跨域不变（legacy ID 字符串，
         # 见下方 fence_reminder_source 处声明），扫描游标无需按域分支。
         return self.followup_records.find({"deleted": {"$ne": True},
-            "status": {"$in": ["scheduled", "awaiting_fill"]},
+            "status": {"$in": list(FOLLOWUP_REMINDER_STATUSES)},
             "scheduled_date": {"$gt": now, "$lte": now + timedelta(hours=24)}}).sort(
                 [("scheduled_date", 1), ("_id", 1)])
+
+    async def current_followup_snapshot(self, patient_id: str, *, now=None):
+        """Return the portrait follow-up projection and its summary from one read.
+
+        Soft-deleted nodes are excluded here, at the shared service boundary, so
+        every portrait consumer gets the same row and overdue semantics.
+        """
+        if not patient_id:
+            return {"followups": [], "missing_followup_time": 0, "overdue_followups": 0}
+        effective_now = _utc_naive(now) if now is not None else datetime.now(timezone.utc).replace(tzinfo=None)
+        cursor = self.followup_records.find(
+            {"patient_id": str(patient_id), "deleted": {"$ne": True}}).sort(
+                [("scheduled_date", 1), ("_id", 1)])
+        rows = await cursor.to_list(length=None)
+        followups = [followup_display_state(row, effective_now) for row in rows]
+        return {
+            "followups": followups,
+            "missing_followup_time": sum(1 for row in followups if row["display_state"] == "missing_time"),
+            "overdue_followups": sum(1 for row in followups if row["display_state"] == "overdue"),
+        }
 
     async def fence_reminder_source(self, document, session):
         """随访来源文档自身的 _reminder_fence 栅栏（载体不是 users，跨域不变）。
@@ -852,6 +921,9 @@ class FollowupService:
             raise followup_conflict("当前答卷缺少有效的本地确认任务，请退回重新提交")
         task = await self.db[_FILL_TASKS_COLLECTION].find_one(
             {"_id": ObjectId(task_id)}, session=session)
+        from app.integrations.forms.models import has_source_change
+        if has_source_change(task or {}, reference.get("response_id")):
+            raise followup_conflict("外部答卷来源已发生变更，请退回并重新提交")
         confirmation = (task or {}).get("confirmation") or {}
         if (not task or task.get("status") != "confirmed"
                 or str(task.get("patient_id")) != str(doc.get("patient_id"))
@@ -892,6 +964,11 @@ class FollowupService:
                 task.get("visit_code"), reference.get("visit_code"),
                 confirmation.get("visit_code")) if value is not None):
             raise followup_conflict("当前答卷的访视引用不一致，请退回重新提交")
+        # Conflict with a source change recorded while the review transaction is open.
+        locked = await self.db[_FILL_TASKS_COLLECTION].update_one(
+            {"_id": task["_id"]}, {"$inc": {"mutation_version": 1}}, session=session)
+        if locked.matched_count != 1:
+            raise followup_conflict("当前答卷任务已变更，请重新加载随访")
         return deepcopy(confirmation)
 
     async def review_followup(self, followup_id, data, *, reviewer_id, reviewer_role="doctor"):

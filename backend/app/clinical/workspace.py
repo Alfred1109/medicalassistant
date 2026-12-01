@@ -16,8 +16,10 @@ from bson import ObjectId
 from fastapi import HTTPException
 
 from app.core.csv_export import csv_cell
+from app.core.fences import AccountFenceStore, FenceMismatch, PatientFenceStore
 from app.core.patient_access import (
-    ensure_patient_access, load_patient_doc, resolve_self_patient_id)
+    PatientAccessError, ensure_self_patient_access, load_patient_doc, patient_domain_context)
+from app.services.followup_service import FollowupService
 
 CLINICAL_ROLES = {"admin", "doctor", "health_manager"}
 REPORT_TYPES = {"application/pdf", "image/jpeg", "image/png"}
@@ -51,95 +53,98 @@ async def _actor(db, actor, *, session=None):
     return await db.users.find_one(query, **({"session": session} if session is not None else {}))
 
 
-async def _patient_for(db, actor, patient_id, *, session=None):
-    if actor.role == "patient":
-        # 患者本人走共享 self 解析助手（仅显式同文档请求，与域模式无关，
-        # 不匹配 → PatientAccessError 403/PATIENT_NOT_ASSIGNED，语义与原
-        # 字面比较一致）。canonical 的账号链接核验留给第二波段；这里不使用
-        # ensure_self_patient_access，避免在 canonical 域引入链接解析的
-        # 行为变化（第一波段要求 legacy 行为等价）。
-        identifier = resolve_self_patient_id(actor, patient_id)
-        return await load_patient_doc(db, identifier, **({"session": session} if session is not None else {}))
-    if actor.role not in CLINICAL_ROLES:
+async def _patient_scope(db, actor, patient_id, *, session=None, context=None):
+    if actor.role not in CLINICAL_ROLES | {"patient"}:
         raise HTTPException(403, detail={"code": "ROLE_NOT_ALLOWED"})
-    if actor.role == "admin":
-        return await load_patient_doc(db, patient_id, **({"session": session} if session is not None else {}))
-    try:
-        patient = await ensure_patient_access(db, patient_id, str(actor.id), actor.role, **({"session": session} if session is not None else {}))
-    except Exception as exc:
-        status_code = getattr(exc, "status_code", None)
-        if status_code:
-            raise HTTPException(status_code, detail={"code": getattr(exc, "error_code", "PATIENT_NOT_ASSIGNED"),
-                                                     "message": str(exc)}) from None
-        raise
-    viewer = await _actor(db, actor, session=session)
+    context = context or await patient_domain_context(db, session=session)
+    if actor.role == "patient":
+        identifier = await context.resolve_self_patient_entity(actor, patient_id)
+        patient = await context.load_patient_doc(identifier)
+    elif actor.role == "admin":
+        patient = await context.load_patient_doc(patient_id)
+    else:
+        try:
+            patient = await context.ensure_patient_access(patient_id, str(actor.id), actor.role)
+        except PatientAccessError as exc:
+            raise HTTPException(exc.status_code, detail={"code": exc.error_code, "message": str(exc)}) from None
+
+    identifier = context.entity_id(patient)
+    viewer = await _actor(db, actor, session=session) or {}
     patient_project = patient.get("source_project_id")
-    viewer_project = (viewer or {}).get("source_project_id")
-    if patient_project and viewer_project and patient_project != viewer_project:
-        raise HTTPException(403, detail={"code": "DIFFERENT_PROJECT",
-                                         "message": "患者与当前账号不属于同一个来源项目"})
+    viewer_project = viewer.get("source_project_id")
+    same_project = patient_project == viewer_project if patient_project and viewer_project else None
+    patient_center = _center_id(patient.get("source_center_id"))
+    viewer_center = _center_id(viewer.get("source_center_id"))
+    reason_code = None
+    share_granted = False
+    message = "当前范围只包含这名患者已有的本地记录。"
+    if actor.role in {"doctor", "health_manager"}:
+        if same_project is False:
+            reason_code = "DIFFERENT_PROJECT"
+            message = "当前账号与患者属于不同的来源项目，无法打开患者资料。"
+        elif patient_center and viewer_center and patient_center != viewer_center:
+            grants = await _active_center_grants(db, identifier, patient_center, viewer_center, session=session)
+            share_granted = len(grants) == 1
+            if not share_granted:
+                reason_code = "CENTER_GRANT_REQUIRED"
+                message = "跨中心访问需要一条未过期的显式授权。"
+    return patient, identifier, {
+        "patient_project_id": patient_project, "viewer_project_id": viewer_project,
+        "same_project": same_project, "clinical_access": reason_code is None,
+        "share_granted": share_granted, "reason_code": reason_code, "message": message,
+    }
+
+
+def _require_clinical_scope(scope):
+    if not scope["clinical_access"]:
+        raise HTTPException(403, detail={"code": scope["reason_code"], "message": scope["message"]})
+
+
+async def _patient_for(db, actor, patient_id, *, session=None):
+    patient, _, scope = await _patient_scope(db, actor, patient_id, session=session)
+    _require_clinical_scope(scope)
     return patient
 
 
-def _patient_public(patient):
-    return {"id": str(patient["_id"]), "name": patient.get("name") or "",
+def _center_id(value):
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return None
+    return value
+
+
+async def _active_center_grants(db, patient_id, source_center_id, target_center_id, *, session=None):
+    now = _now()
+    valid = []
+    cursor = db.center_grants.find({
+        "patient_id": str(patient_id), "source_center_id": source_center_id,
+        "target_center_id": target_center_id, "status": "active"},
+        **({"session": session} if session is not None else {}))
+    async for row in cursor:
+        expires = row.get("expires_at")
+        if isinstance(expires, datetime):
+            expires = expires if expires.tzinfo else expires.replace(tzinfo=timezone.utc)
+        if isinstance(expires, datetime) and expires > now:
+            valid.append(row)
+    return valid
+
+
+def _patient_public(patient, patient_id):
+    return {"id": patient_id, "name": patient.get("name") or "",
             "source_project_id": patient.get("source_project_id"),
             "source_center_id": patient.get("source_center_id")}
 
 
 async def scope_status(db, actor, patient_id):
-    if actor.role == "patient" and str(actor.id) != str(patient_id):
-        raise HTTPException(403, detail={"code": "PATIENT_NOT_ASSIGNED"})
-    if actor.role not in CLINICAL_ROLES | {"patient"}:
-        raise HTTPException(403, detail={"code": "ROLE_NOT_ALLOWED"})
-    if actor.role in {"doctor", "health_manager"}:
-        try:
-            patient = await ensure_patient_access(db, patient_id, str(actor.id), actor.role)
-        except Exception as exc:
-            status_code = getattr(exc, "status_code", None)
-            if status_code:
-                raise HTTPException(status_code, detail={"code": getattr(exc, "error_code", "PATIENT_NOT_ASSIGNED")}) from None
-            raise
-    else:
-        patient = await load_patient_doc(db, patient_id)
-    viewer = await _actor(db, actor)
-    patient_project = patient.get("source_project_id")
-    viewer_project = (viewer or {}).get("source_project_id")
-    comparable = bool(patient_project and viewer_project)
-    same = patient_project == viewer_project if comparable else None
-    return {"patient_project_id": patient_project, "viewer_project_id": viewer_project,
-            "same_project": same, "clinical_access": same is not False or actor.role == "admin",
-            "share_granted": False,
-            "message": "跨项目共享还没有 113.44 的授权，这里不能打开其他项目的患者资料。" if same is False and actor.role != "admin"
-            else "当前范围只包含这名患者已有的本地记录。"}
-
-
-def _followup_view(row, now):
-    status = row.get("status") or "unknown"
-    void = status in {"canceled", "cancelled"}
-    scheduled = _time_state(row.get("scheduled_date"))
-    actual = _time_state(row.get("actual_date"))
-    overdue = (not void and status in {"scheduled", "pending", "planned"}
-               and isinstance(row.get("scheduled_date"), datetime) and row["scheduled_date"] < now)
-    if void:
-        display = "void"
-    elif status == "lost":
-        display = "lost"
-    elif status == "overdue" or overdue:
-        display = "overdue"
-    elif scheduled != "present" and actual != "present":
-        display = "missing_time"
-    else:
-        display = "recorded"
-    return {"id": str(row["_id"]), "status": status, "scheduled_time": scheduled, "actual_time": actual,
-            "void": void, "display_state": display}
+    _, _, scope = await _patient_scope(db, actor, patient_id)
+    return scope
 
 
 async def portrait(db, actor, patient_id):
-    patient = await _patient_for(db, actor, patient_id)
+    patient, pid, scope = await _patient_scope(db, actor, patient_id)
+    _require_clinical_scope(scope)
     now = _now()
-    pid = str(patient["_id"])
-    followups = [_followup_view(row, now) async for row in db.followup_records.find({"patient_id": pid})]
+    followup = await FollowupService(db).current_followup_snapshot(pid, now=now)
+    followups = followup["followups"]
     plans = []
     async for row in db.rehab_plans.find({"patient_id": pid}):
         status = row.get("status") or "unknown"
@@ -155,10 +160,8 @@ async def portrait(db, actor, patient_id):
         timeline.append({"kind": "report", "id": str(row["_id"]), "state": row.get("review_status") or "pending"})
     async for row in db.voice_notes.find({"patient_id": pid}):
         timeline.append({"kind": "voice", "id": str(row["_id"]), "state": "not_transcribed"})
-    return {"recorded_at": now, "patient": _patient_public(patient),
-            "followups": followups, "plans": plans, "timeline": timeline,
-            "missing_followup_time": sum(1 for row in followups if row["display_state"] == "missing_time"),
-            "overdue_followups": sum(1 for row in followups if row["display_state"] == "overdue")}
+    return {"recorded_at": now, "patient": _patient_public(patient, pid),
+            **followup, "plans": plans, "timeline": timeline}
 
 
 async def create_material(db, actor, title, body):
@@ -175,7 +178,7 @@ async def create_material(db, actor, title, body):
 
 async def list_materials(db, actor, patient_id=None):
     if actor.role == "patient":
-        patient_id = str(actor.id)
+        patient_id = await ensure_self_patient_access(db, actor, patient_id)
     elif patient_id:
         await _patient_for(db, actor, patient_id)
     if actor.role == "patient" or patient_id:
@@ -224,7 +227,7 @@ async def acknowledge_material(db, actor, assignment_id, feedback):
     feedback = (feedback or "").strip()
     if len(feedback) > 1000:
         raise HTTPException(422, detail={"code": "FEEDBACK_TOO_LONG"})
-    row = await db.education_assignments.find_one({"_id": ObjectId(assignment_id), "patient_id": str(actor.id)})
+    row = await db.education_assignments.find_one({"_id": ObjectId(assignment_id), "patient_id": await ensure_self_patient_access(db, actor)})
     if not row:
         raise HTTPException(404, detail={"code": "ASSIGNMENT_NOT_FOUND"})
     await db.education_assignments.update_one(
@@ -338,7 +341,7 @@ async def add_course_media(db, actor, course_id, lesson_id, *, filename, content
 
 async def list_courses(db, actor, patient_id=None):
     if actor.role == "patient":
-        patient_id = str(actor.id)
+        patient_id = await ensure_self_patient_access(db, actor, patient_id)
     elif patient_id:
         await _patient_for(db, actor, patient_id)
     if actor.role == "patient" or patient_id:
@@ -377,7 +380,7 @@ async def complete_course_lesson(db, actor, assignment_id, lesson_id):
     if not ObjectId.is_valid(assignment_id):
         raise HTTPException(422, detail={"code": "INVALID_ASSIGNMENT_ID"})
     assignment = await db.education_course_assignments.find_one(
-        {"_id": ObjectId(assignment_id), "patient_id": str(actor.id)})
+        {"_id": ObjectId(assignment_id), "patient_id": await ensure_self_patient_access(db, actor)})
     if not assignment or not ObjectId.is_valid(assignment.get("course_id", "")):
         raise HTTPException(404, detail={"code": "ASSIGNMENT_NOT_FOUND"})
     course = await db.education_courses.find_one({"_id": ObjectId(assignment["course_id"])})
@@ -404,8 +407,14 @@ async def course_media_content(db, actor, media_id):
     if actor.role == "admin" or course.get("author_id") == str(actor.id):
         return media
     if actor.role == "patient":
+        try:
+            patient_id = await ensure_self_patient_access(db, actor)
+        except PatientAccessError as exc:
+            if exc.status_code in {403, 404}:
+                raise HTTPException(404, detail={"code": "MEDIA_NOT_FOUND"}) from None
+            raise
         assignment = await db.education_course_assignments.find_one(
-            {"course_id": media["course_id"], "patient_id": str(actor.id)})
+            {"course_id": media["course_id"], "patient_id": patient_id})
         if assignment:
             return media
         raise HTTPException(404, detail={"code": "MEDIA_NOT_FOUND"})
@@ -639,12 +648,25 @@ async def list_reports(db, actor, patient_id):
 
 async def _fence_report_access(db, actor, patient_id, session):
     """Reuse clinical scope policy, then serialize with local authorization writes."""
-    # TODO(患者档案第二波段): 栅栏载体仍是 legacy users 文档（report_access_revision
-    # 计数与归属字段快照比较），canonical 域需改为临床患者文档/账号链接的栅栏载体。
-    patient = await _patient_for(db, actor, patient_id, session=session)
+    context = await patient_domain_context(db, session=session)
+    patient, identifier, scope = await _patient_scope(db, actor, patient_id, session=session, context=context)
+    _require_clinical_scope(scope)
     viewer = await _actor(db, actor, session=session)
     if (not viewer or viewer.get("role") != actor.role or viewer.get("is_active", True) is False):
         raise HTTPException(403, detail={"code": "ACCOUNT_CHANGED"})
+    if context.is_canonical:
+        try:
+            await AccountFenceStore(db).bump(str(viewer["_id"]), "report_access", session=session)
+            await PatientFenceStore(db).bump(identifier, "report_access", session=session, extra_query={
+                "status": "active", "practitioners": patient.get("practitioners"),
+                "health_managers": patient.get("health_managers"),
+                "source_project_id": patient.get("source_project_id"),
+                "source_center_id": patient.get("source_center_id"),
+            })
+        except FenceMismatch as exc:
+            raise HTTPException(409, detail={"code": "REPORT_ACCESS_CHANGED",
+                                             "message": "患者权限已变化，请重新加载核实"}) from exc
+        return
     documents = [viewer, patient]
     for document in documents:
         query = {"_id": document["_id"], "role": document.get("role"),
@@ -884,7 +906,7 @@ async def request_share(db, actor, patient_id, target_project_id, reason):
                 or not isinstance(remote.get("id"), int):
             raise HTTPException(502, detail={"code": "SOURCE_SHARE_REJECTED"})
         remote_id = remote["id"]
-    document = {"_id": ObjectId(), "patient_id": str(patient["_id"]),
+    document = {"_id": ObjectId(), "patient_id": str(patient_id),
                 "source_project_id": patient.get("source_project_id"),
                 "target_project_id": target_project_id, "reason": reason, "requested_by": str(actor.id),
                 "status": "pending_source_authorization", "remote_share_id": remote_id, "created_at": _now()}
@@ -913,7 +935,83 @@ async def list_shares(db, actor, patient_id):
             await db.share_requests.update_one(
                 {"_id": row["_id"]}, {"$set": {"status": mapped, "source_checked_at": _now()}})
             row["status"] = mapped
-    return [_share_public(row) for row in rows]
+    return [{**_share_public(row), "can_withdraw": row.get("status") == "pending_source_authorization"
+             and (actor.role == "admin" or row.get("requested_by") == str(actor.id))} for row in rows]
+
+
+def _grant_public(row):
+    return {"id": str(row["_id"]), "patient_id": row["patient_id"],
+            "source_center_id": row["source_center_id"], "target_center_id": row["target_center_id"],
+            "purpose": row["purpose"], "status": row["status"], "expires_at": row["expires_at"],
+            "share_request_id": row["share_request_id"]}
+
+
+async def create_center_grant(db, actor, request_id, target_center_id, purpose, expires_at):
+    """Open one cross-center grant from a source-approved share. Approval alone grants nothing."""
+    if actor.role != "admin":
+        raise HTTPException(403, detail={"code": "ROLE_NOT_ALLOWED"})
+    if not ObjectId.is_valid(request_id):
+        raise HTTPException(422, detail={"code": "INVALID_SHARE_ID"})
+    share = await db.share_requests.find_one({"_id": ObjectId(request_id)})
+    if not share or share.get("status") != "source_approved":
+        raise HTTPException(409, detail={"code": "SHARE_NOT_APPROVED",
+                                         "message": "来源尚未批准共享，不能建立跨中心授权"})
+    patient_id = share["patient_id"]
+    patient = await load_patient_doc(db, patient_id)
+    source_center = _center_id(patient.get("source_center_id"))
+    target_center = _center_id(target_center_id)
+    purpose = purpose.strip() if isinstance(purpose, str) else ""
+    if source_center is None or target_center is None or source_center == target_center or not purpose or len(purpose) > 500:
+        raise HTTPException(422, detail={"code": "INVALID_CENTER_GRANT"})
+    if not isinstance(expires_at, datetime) or expires_at.tzinfo is None or expires_at <= _now():
+        raise HTTPException(422, detail={"code": "INVALID_CENTER_GRANT"})
+    if await _active_center_grants(db, patient_id, source_center, target_center):
+        raise HTTPException(409, detail={"code": "CENTER_GRANT_EXISTS"})
+    document = {"_id": ObjectId(), "patient_id": str(patient_id),
+                "source_center_id": source_center, "target_center_id": target_center,
+                "purpose": purpose, "status": "active", "expires_at": expires_at,
+                "share_request_id": str(share["_id"]), "granted_by": str(actor.id),
+                "created_at": _now()}
+    await db.center_grants.insert_one(document)
+    return _grant_public(document)
+
+
+async def revoke_center_grant(db, actor, grant_id):
+    if actor.role != "admin":
+        raise HTTPException(403, detail={"code": "ROLE_NOT_ALLOWED"})
+    if not ObjectId.is_valid(grant_id):
+        raise HTTPException(422, detail={"code": "INVALID_GRANT_ID"})
+    row = await db.center_grants.find_one({"_id": ObjectId(grant_id), "status": "active"})
+    if not row:
+        raise HTTPException(404, detail={"code": "GRANT_NOT_ACTIVE"})
+    await db.center_grants.update_one({"_id": row["_id"], "status": "active"},
+                                      {"$set": {"status": "revoked", "revoked_at": _now(),
+                                                "revoked_by": str(actor.id)}})
+    row["status"] = "revoked"
+    return _grant_public(row)
+
+
+async def plan_generation(db, actor, patient_id):
+    """Return why a plan cannot be generated. This writes no prescription."""
+    from app.services.rehab_clinical_config import (
+        CLINICAL_REVIEW_STATUS, load_contraindication_rules, load_signature_declaration)
+
+    await _patient_for(db, actor, patient_id)
+    rules = await load_contraindication_rules(db)
+    declaration = await load_signature_declaration(db)
+    pending = [rule["rule_id"] for rule in rules if rule.get("status") == CLINICAL_REVIEW_STATUS]
+    unconfirmed = bool(pending) or declaration.get("status") == CLINICAL_REVIEW_STATUS
+    facts = []
+    cursor = db.health_data.find({"patient_id": str(patient_id), "data_type": "vital_sign",
+                                  "deleted": {"$ne": True}})
+    async for row in cursor:
+        facts.append(str(row["_id"]))
+        if len(facts) == 20:
+            break
+    return {"publishable": False,
+            "code": "CLINICAL_RULES_UNCONFIRMED" if unconfirmed else "PRESCRIPTION_RULES_ABSENT",
+            "pending_rule_ids": pending, "declaration_status": declaration.get("status"),
+            "vital_fact_ids": facts, "items": []}
 
 
 async def withdraw_share(db, actor, request_id):

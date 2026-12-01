@@ -36,7 +36,7 @@ from app.schemas.followup import (
 from app.services.followup_service import (
     FollowupService, validated_disposition_rules,
     DEFAULT_DISPOSITION_RULES, DISPOSITION_RULES_COLLECTION, DISPOSITION_RULES_DOC_ID,
-    FOLLOWUP_REMINDER_DELIVERIES,
+    FOLLOWUP_REMINDER_DELIVERIES, FOLLOWUP_REMINDER_STATUSES,
 )
 
 # 复用既有随访契约测试的内存集合打桩（同一 FakeTransactionalDatabase 事务回滚双）
@@ -125,6 +125,48 @@ class DispositionRulesTests(unittest.IsolatedAsyncioTestCase):
              "lost_reminders": 3, "scan_batch": 200})
         self.assertEqual(validated_disposition_rules(None), DEFAULT_DISPOSITION_RULES)
         self.assertEqual(validated_disposition_rules({"enabled": True})["enabled"], True)
+
+
+class FollowupProjectionAndReminderEligibilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_reminder_scan_includes_rescheduled_and_excludes_soft_deleted(self):
+        service, collections = _make_service()
+        now = datetime(2026, 11, 30, 12)
+        _, rescheduled = _insert_node(collections)
+        rescheduled.update(status="rescheduled", scheduled_date=now + timedelta(hours=2))
+        await _insert_doc(collections, rescheduled)
+        _, deleted = _insert_node(collections)
+        deleted.update(status="rescheduled", scheduled_date=now + timedelta(hours=2), deleted=True)
+        await _insert_doc(collections, deleted)
+
+        rows = await service.reminder_candidate_cursor(now).to_list(length=None)
+        self.assertEqual([str(row["_id"]) for row in rows], [str(rescheduled["_id"])])
+        self.assertEqual(set(FOLLOWUP_REMINDER_STATUSES), {"scheduled", "awaiting_fill", "rescheduled"})
+        self.assertIsNone(await service.get_reminder_source(str(deleted["_id"])))
+
+    async def test_current_portrait_projection_filters_deleted_and_shares_overdue_summary(self):
+        service, collections = _make_service()
+        now = datetime(2026, 11, 30, 12)
+        patient_id = str(ObjectId())
+        visible = []
+        for status in ("scheduled", "awaiting_fill", "pending", "planned", "overdue", "canceled", "lost", "unknown"):
+            _, doc = _insert_node(collections, status=status, days_ago=1)
+            doc["patient_id"] = patient_id
+            if status == "overdue":
+                doc["scheduled_date"] = now + timedelta(days=2)
+            if status in {"canceled", "unknown"}:
+                doc["scheduled_date"] = None
+            await _insert_doc(collections, doc)
+            visible.append(doc)
+        _, deleted = _insert_node(collections, status="scheduled", days_ago=1)
+        deleted.update(patient_id=patient_id, deleted=True)
+        await _insert_doc(collections, deleted)
+
+        result = await service.current_followup_snapshot(patient_id, now=now)
+        self.assertEqual(len(result["followups"]), len(visible))
+        self.assertEqual(result["overdue_followups"], 5)
+        self.assertEqual(result["missing_followup_time"], 1)
+        canceled = next(row for row in result["followups"] if row["status"] == "canceled")
+        self.assertEqual(canceled["display_state"], "void")
 
 
 class AutomatedOverdueTests(unittest.IsolatedAsyncioTestCase):

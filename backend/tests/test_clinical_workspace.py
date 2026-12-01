@@ -1,6 +1,6 @@
 """Portrait, education, reports and voice use stored records and do not invent results."""
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from bson import ObjectId
@@ -9,13 +9,22 @@ from fastapi import HTTPException
 from unittest.mock import AsyncMock, patch
 
 from app.clinical.workspace import (
-    acknowledge_material, add_finding, add_report, add_voice, assign_material, create_indicator, create_material,
-    evaluate_indicators, extract_measurements, guide_material, list_shares, portrait, recorded_plan_sources,
-    request_share, retire_indicator, review_report, withdraw_share,
+    acknowledge_material, add_course_media, add_finding, add_report, add_voice, assign_course, assign_material,
+    complete_course_lesson, course_media_content, create_center_grant, create_course, create_indicator, create_material,
+    evaluate_indicators, extract_measurements, guide_material, list_courses, list_materials, list_shares, plan_generation, portrait,
+    recorded_plan_sources, request_share, retire_indicator, review_report, revoke_center_grant, scope_status, withdraw_share,
 )
 from app.core.patient_access import PatientAccessError
 from app.integrations.forms.sync_runs import list_runs, load_failed_import, record_run, summarize_runs
 from app.patients.legacy import LegacyPatientIdentityError
+
+
+def _value_matches(actual, expected):
+    if isinstance(expected, dict) and "$in" in expected:
+        return actual in expected["$in"]
+    if isinstance(expected, dict) and "$ne" in expected:
+        return actual != expected["$ne"]
+    return actual == expected
 
 
 class Collection:
@@ -27,19 +36,19 @@ class Collection:
 
     async def find_one(self, query, **kwargs):
         for doc in self.docs:
-            if all((doc.get(key) in value["$in"] if isinstance(value, dict) and "$in" in value else doc.get(key) == value) for key, value in query.items()):
+            if all(_value_matches(doc.get(key), value) for key, value in query.items()):
                 return doc
         return None
 
     async def update_one(self, query, update, **kwargs):
         for doc in self.docs:
-            if all((doc.get(key) in value["$in"] if isinstance(value, dict) and "$in" in value else doc.get(key) == value) for key, value in query.items()):
+            if all(_value_matches(doc.get(key), value) for key, value in query.items()):
                 doc.update(update.get("$set") or {})
                 return SimpleNamespace(matched_count=1)
         return SimpleNamespace(matched_count=0)
 
     def find(self, query, projection=None, **kwargs):
-        rows = [doc for doc in self.docs if all((doc.get(key) in value["$in"] if isinstance(value, dict) and "$in" in value else doc.get(key) == value) for key, value in query.items())]
+        rows = [doc for doc in self.docs if all(_value_matches(doc.get(key), value) for key, value in query.items())]
         return _Cursor(rows)
 
 
@@ -48,7 +57,9 @@ class _Cursor:
         self.rows = rows
 
     def sort(self, key, direction=1):
-        self.rows.sort(key=lambda doc: doc.get(key) or "", reverse=direction < 0)
+        fields = key if isinstance(key, list) else [(key, direction)]
+        for field, order in reversed(fields):
+            self.rows.sort(key=lambda doc: (doc.get(field) is not None, doc.get(field) or ""), reverse=order < 0)
         return self
 
     async def to_list(self, length=None):
@@ -88,12 +99,24 @@ class Database:
         self.rehab_plans = Collection()
         self.education_materials = Collection()
         self.education_assignments = Collection()
+        self.education_courses = Collection()
+        self.education_course_assignments = Collection()
+        self.education_media = Collection()
         self.clinical_reports = Collection()
         self.voice_notes = Collection()
         self.voice_events = Collection()
         self.share_requests = Collection()
+        self.center_grants = Collection()
+        self.health_data = Collection()
         self.integration_runs = Collection()
         self.clinical_indicator_rules = Collection()
+
+    def __getitem__(self, name):
+        collection = getattr(self, name, None)
+        if collection is None:
+            collection = Collection()
+            setattr(self, name, collection)
+        return collection
 
 
 class ClinicalWorkspaceTests(unittest.IsolatedAsyncioTestCase):
@@ -130,6 +153,36 @@ class ClinicalWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         result = await portrait(db, SimpleNamespace(id=patient_id, role="patient"), str(patient_id))
         self.assertEqual(result["patient"]["id"], str(patient_id))
         self.assertEqual(result["patient"]["name"], "本人")
+
+    async def test_canonical_patient_self_reads_portrait_and_education_by_entity_id(self):
+        from app.patients.repository import ACCOUNT_LINKS, PATIENTS, STATE, STATE_ID
+
+        db = Database()
+        account_id, document_id, material_id, assignment_id = (ObjectId() for _ in range(4))
+        entity_id = str(ObjectId())
+        db[STATE].docs.append({"_id": STATE_ID, "mode": "canonical", "schema_version": 1})
+        db.users.docs.append({"_id": account_id, "role": "patient"})
+        db[PATIENTS].docs.append({"_id": document_id, "patient_id": entity_id,
+                                 "name": "独立患者实体", "status": "active"})
+        db[ACCOUNT_LINKS].docs.append({
+            "account_id": str(account_id), "account_document_id": account_id,
+            "patient_id": entity_id, "status": "verified", "source": "explicit_binding", "schema_version": 1,
+            "audit": [{"reviewer": "tester", "evidence_reference": "fixture", "operation": "explicit_binding",
+                       "at": datetime.now(timezone.utc)}],
+        })
+        db.followup_records.docs.append({"_id": ObjectId(), "patient_id": entity_id, "status": "scheduled"})
+        db.education_materials.docs.append({"_id": material_id, "title": "材料", "body": "内容", "author_id": "author"})
+        db.education_assignments.docs.append({"_id": assignment_id, "patient_id": entity_id,
+                                              "material_id": str(material_id), "status": "assigned"})
+        actor = SimpleNamespace(id=account_id, role="patient")
+        result = await portrait(db, actor, entity_id)
+        self.assertEqual(result["patient"]["id"], entity_id)
+        self.assertEqual(len(result["followups"]), 1)
+        self.assertTrue((await scope_status(db, actor, entity_id))["clinical_access"])
+        self.assertEqual((await list_materials(db, actor))[0]["assignment_id"], str(assignment_id))
+        self.assertEqual((await acknowledge_material(db, actor, str(assignment_id), "已读"))["status"], "read")
+        with self.assertRaises(PatientAccessError):
+            await portrait(db, actor, str(account_id))
 
     async def test_patient_requesting_other_patient_is_rejected(self):
         """患者显式请求他人 ID：共享解析助手拒绝（403/PATIENT_NOT_ASSIGNED）。"""
@@ -178,6 +231,28 @@ class ClinicalWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         read = await acknowledge_material(db, patient, assignment["id"], "已阅读")
         guidance = await guide_material(db, doctor, assignment["id"], "按原文执行，不要自行加量。")
         self.assertEqual(read["status"], "read")
+        course = await create_course(db, doctor, "步行课程", "分两节完成", [
+            {"title": "热身", "body": "先活动踝关节。"},
+            {"title": "步行", "body": ""},
+        ])
+        image = await add_course_media(db, doctor, course["id"], course["lessons"][0]["id"],
+                                       filename="ankle.jpg", content_type="image/jpeg", content=b"jpeg-bytes")
+        video = await add_course_media(db, doctor, course["id"], course["lessons"][1]["id"],
+                                       filename="walk.mp4", content_type="", content=b"mp4-bytes")
+        assigned = await assign_course(db, doctor, course["id"], str(patient_id))
+        started = await complete_course_lesson(db, patient, assigned["id"], course["lessons"][0]["id"])
+        self.assertEqual(started["status"], "in_progress")
+        self.assertEqual(started["completed_count"], 1)
+        finished = await complete_course_lesson(db, patient, assigned["id"], course["lessons"][1]["id"])
+        self.assertEqual(finished["status"], "completed")
+        visible = await list_courses(db, patient)
+        self.assertEqual(visible[0]["lessons"][0]["media"][0]["id"], image["id"])
+        self.assertEqual(visible[0]["lessons"][1]["media"][0]["kind"], "video")
+        owned = await course_media_content(db, patient, video["id"])
+        self.assertEqual(owned["content"], b"mp4-bytes")
+        with self.assertRaises(HTTPException) as hidden:
+            await course_media_content(db, SimpleNamespace(id=ObjectId(), role="patient"), image["id"])
+        self.assertEqual(hidden.exception.detail["code"], "MEDIA_NOT_FOUND")
         self.assertEqual(guidance["guidance"], "按原文执行，不要自行加量。")
         with self.assertRaises(HTTPException):
             await add_report(db, doctor, str(patient_id), filename="a.pdf", content_type="application/pdf",
@@ -209,6 +284,64 @@ class ClinicalWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await load_failed_import(db, failed["id"]))["project_id"], 3)
         with self.assertRaises(HTTPException):
             await load_failed_import(db, done["id"])
+
+    async def test_cross_center_access_follows_an_explicit_grant(self):
+        db = Database()
+        patient_id = ObjectId()
+        doctor_id = ObjectId()
+        admin_id = ObjectId()
+        db.users.docs.extend([
+            {"_id": patient_id, "role": "patient", "source_project_id": 4, "source_center_id": 2,
+             "practitioners": [str(doctor_id)]},
+            {"_id": doctor_id, "role": "doctor", "source_project_id": 4, "source_center_id": 2},
+            {"_id": admin_id, "role": "admin"},
+        ])
+        doctor = SimpleNamespace(id=doctor_id, role="doctor")
+        admin = SimpleNamespace(id=admin_id, role="admin")
+        await portrait(db, doctor, str(patient_id))
+        db.users.docs[1]["source_center_id"] = 9
+        with self.assertRaises(HTTPException) as denied:
+            await portrait(db, doctor, str(patient_id))
+        self.assertEqual(denied.exception.detail["code"], "CENTER_GRANT_REQUIRED")
+        denied_scope = await scope_status(db, doctor, str(patient_id))
+        self.assertFalse(denied_scope["clinical_access"])
+        self.assertEqual(denied_scope["reason_code"], "CENTER_GRANT_REQUIRED")
+        share_id = ObjectId()
+        db.share_requests.docs.append({"_id": share_id, "patient_id": str(patient_id),
+                                       "status": "source_approved", "target_project_id": 8, "reason": "会诊"})
+        with self.assertRaises(HTTPException):
+            await portrait(db, doctor, str(patient_id))
+        grant = await create_center_grant(db, admin, str(share_id), 9, "会诊查看随访",
+                                          datetime.now(timezone.utc) + timedelta(hours=1))
+        db.center_grants.docs[0]["expires_at"] = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=1)
+        self.assertTrue((await scope_status(db, doctor, str(patient_id)))["share_granted"])
+        seen = await portrait(db, doctor, str(patient_id))
+        self.assertEqual(seen["patient"]["source_center_id"], 2)
+        db.center_grants.docs[0]["expires_at"] = datetime.now(timezone.utc) - timedelta(hours=1)
+        self.assertFalse((await scope_status(db, doctor, str(patient_id)))["clinical_access"])
+        self.assertEqual((await revoke_center_grant(db, admin, grant["id"]))["status"], "revoked")
+        with self.assertRaises(HTTPException) as revoked:
+            await portrait(db, doctor, str(patient_id))
+        self.assertEqual(revoked.exception.detail["code"], "CENTER_GRANT_REQUIRED")
+        self.assertFalse((await scope_status(db, doctor, str(patient_id)))["clinical_access"])
+
+    async def test_plan_generation_writes_no_prescription(self):
+        db = Database()
+        patient_id = ObjectId()
+        doctor_id = ObjectId()
+        db.users.docs.extend([
+            {"_id": patient_id, "role": "patient", "practitioners": [str(doctor_id)]},
+            {"_id": doctor_id, "role": "doctor"},
+        ])
+        fact_id = ObjectId()
+        db.health_data.docs.append({"_id": fact_id, "patient_id": str(patient_id),
+                                    "data_type": "vital_sign", "deleted": False})
+        result = await plan_generation(db, SimpleNamespace(id=doctor_id, role="doctor"), str(patient_id))
+        self.assertFalse(result["publishable"])
+        self.assertEqual(result["items"], [])
+        self.assertEqual(result["code"], "CLINICAL_RULES_UNCONFIRMED")
+        self.assertEqual(result["vital_fact_ids"], [str(fact_id)])
+        self.assertEqual(db.rehab_plans.docs, [])
 
     async def test_share_request_does_not_grant_access(self):
         db = Database()
