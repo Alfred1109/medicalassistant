@@ -1,3 +1,5 @@
+@import "../workbench.wxss";
+
 .page { padding: 24rpx 24rpx 120rpx; color: #14283f; background: #f3f6fa; min-height: 100vh; box-sizing: border-box; }
 .hero { padding: 24rpx 10rpx 30rpx; }
 .title { font-size: 40rpx; font-weight: 700; letter-spacing: 1rpx; }

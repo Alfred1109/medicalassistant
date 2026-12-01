@@ -1,14 +1,30 @@
 <view class="page">
-  <view class="hero">
-    <view class="title">{{taskView ? '我的待办' : (userName ? '你好，' + userName : '康复首页')}}</view>
-  </view>
   <view wx:if="{{error}}" class="state error">{{error}}</view>
   <view wx:else class="sections">
-    <view class="data-section">
-      <view class="section-heading-row">
-        <view class="section-heading">待处理事项</view>
-        <view wx:if="{{todoLoaded && todos.length}}" class="count-badge">{{todos.length}} 项</view>
+    <view wx:if="{{!taskView}}" class="hero">
+      <view class="title">你好，{{userName}}</view>
+    </view>
+
+    <block wx:if="{{!taskView}}">
+      <view class="patient-group-label">健康设备</view>
+      <view class="patient-list">
+        <button class="patient-link" hover-class="patient-pressed" data-view="ecg-history" bindtap="openCapture">
+          <text aria-hidden="true" class="patient-link-mark">心</text>
+          <view class="patient-link-text">手表心电（ECG）<text class="patient-link-detail">读取 F300 上已测量的心电</text></view>
+          <view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
+        <button class="patient-link" hover-class="patient-pressed" bindtap="openCapture">
+          <text aria-hidden="true" class="patient-link-mark mark-blue">表</text>
+          <view class="patient-link-text">设备采集</view>
+          <view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
       </view>
+    </block>
+
+    <view class="patient-group-label">
+      {{taskView ? '我的待办' : '待处理事项'}}<text wx:if="{{todoLoaded && todos.length}}"> · {{todos.length}} 项</text>
+    </view>
+    <view class="patient-list data-section">
       <view wx:if="{{todoLoading && !todoLoaded}}" class="mini-state">正在读取待办…</view>
       <view wx:elif="{{todoError}}" class="mini-state error">{{todoError}}<button class="retry" data-block="todos" bindtap="retryBlock">重试</button></view>
       <block wx:else>
@@ -21,17 +37,23 @@
           </view>
         </block>
       </block>
-      <view wx:if="{{taskView}}" class="quick-links">
-        <button class="link-action" data-key="questionnaires" bindtap="openSection">我的问卷</button>
-        <button class="link-action" data-key="followups" bindtap="openSection">随访安排</button>
-        <button class="link-action" data-key="consents" bindtap="openSection">知情同意</button>
-      </view>
-      <button wx:else class="link-action" data-key="tasks" bindtap="openSection">全部待办与随访 ›</button>
+      <button wx:if="{{!taskView}}" class="patient-link detail-link" hover-class="patient-pressed" data-key="tasks" bindtap="openSection">
+        <view class="patient-link-text">全部待办与随访</view><view aria-hidden="true" class="patient-link-arrow"/>
+      </button>
     </view>
 
+    <block wx:if="{{taskView}}">
+      <view class="patient-group-label">随访服务</view>
+      <view class="patient-list">
+        <button class="patient-link" hover-class="patient-pressed" data-key="questionnaires" bindtap="openSection"><view class="patient-link-text">我的问卷</view><view aria-hidden="true" class="patient-link-arrow"/></button>
+        <button class="patient-link" hover-class="patient-pressed" data-key="followups" bindtap="openSection"><view class="patient-link-text">随访安排</view><view aria-hidden="true" class="patient-link-arrow"/></button>
+        <button class="patient-link" hover-class="patient-pressed" data-key="consents" bindtap="openSection"><view class="patient-link-text">知情同意</view><view aria-hidden="true" class="patient-link-arrow"/></button>
+      </view>
+    </block>
+
     <block wx:if="{{!taskView}}">
-      <view class="data-section">
-        <view class="section-heading">我的康复方案</view>
+      <view class="patient-group-label">我的康复</view>
+      <view class="patient-list data-section">
         <view wx:if="{{plansLoading && !plansLoaded}}" class="mini-state">正在读取康复方案…</view>
         <view wx:elif="{{plansError}}" class="mini-state error">{{plansError}}<button class="retry" data-block="plans" bindtap="retryBlock">重试</button></view>
         <view wx:elif="{{plansLoaded && !plans.length}}" class="empty-state">目前没有已发布方案</view>
@@ -40,19 +62,13 @@
           <view wx:if="{{plans[0].content.goal}}" class="data-meta">目标：{{plans[0].content.goal}}</view>
           <view class="data-meta">处方项目 {{plans[0].items.length}} 项</view>
         </view>
-        <button class="link-action" data-key="plans" bindtap="openSection">全部方案{{plansTotal ? '（' + plansTotal + '）' : ''}} ›</button>
+        <button class="patient-link detail-link" hover-class="patient-pressed" data-key="plans" bindtap="openSection">
+          <view class="patient-link-text">全部康复方案{{plansTotal ? '（' + plansTotal + '）' : ''}}</view><view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
       </view>
 
-      <view class="quick-links recording-actions">
-        <button class="capture-action" bindtap="openCapture">F300 采集</button>
-        <button class="link-action" data-key="daily-records" bindtap="openSection">记日常</button>
-      </view>
-
-      <view class="data-section">
-        <view class="section-heading-row">
-          <view class="section-heading">最近健康指标</view>
-          <button class="text-action" data-key="records" bindtap="openSection">健康记录 ›</button>
-        </view>
+      <view class="patient-group-label">最近健康指标</view>
+      <view class="patient-list data-section">
         <view wx:if="{{metricsLoading && !metricsLoaded}}" class="mini-state">正在读取健康指标…</view>
         <view wx:elif="{{metricsError}}" class="mini-state error">{{metricsError}}<button class="retry" data-block="metrics" bindtap="retryBlock">重试</button></view>
         <view wx:elif="{{metricsLoaded && !metrics.length}}" class="empty-state">暂无健康指标记录</view>
@@ -66,6 +82,12 @@
             <view wx:if="{{item.quality_flags && item.quality_flags.length}}" class="quality">数据质量标记：{{item.quality_flags}}</view>
           </view>
         </block>
+        <button class="patient-link detail-link" hover-class="patient-pressed" data-key="records" bindtap="openSection">
+          <view class="patient-link-text">健康档案</view><view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
+        <button class="patient-link" hover-class="patient-pressed" data-key="daily-records" bindtap="openSection">
+          <view class="patient-link-text">日常记录</view><view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
       </view>
     </block>
   </view>

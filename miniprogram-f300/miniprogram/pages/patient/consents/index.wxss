@@ -1,22 +1,19 @@
-.page { min-height: 100vh; padding: 30rpx 26rpx 60rpx; background: #f3f6fa; box-sizing: border-box; }
-.heading { padding: 14rpx 8rpx 22rpx; }
-.title { color: #14283f; font-size: 40rpx; font-weight: 700; }
-.subtitle { margin-top: 12rpx; color: #475d73; font-size: 24rpx; }
-.card, .state { margin: 18rpx 0; padding: 28rpx; border-radius: 20rpx; background: #fff; box-shadow: 0 8rpx 24rpx rgba(31, 59, 82, .05); }
-.row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12rpx; }
-.doc-title { min-width: 0; overflow-wrap: anywhere; word-break: break-word; color: #14283f; font-size: 28rpx; font-weight: 650; }
-.status { flex: none; padding: 8rpx 14rpx; border-radius: 24rpx; background: #eaf1fb; color: #1756b5; font-size: 20rpx; }
-.body-preview { word-break: break-word; display: -webkit-box; overflow: hidden; margin-top: 16rpx; color: #647782; font-size: 23rpx; line-height: 1.5; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-.meta { margin-top: 12rpx; color: #475d73; font-size: 21rpx; }
-.open { margin-top: 18rpx; color: #1756b5; font-size: 23rpx; font-weight: 600; }
-.state { color: #475d73; font-size: 25rpx; line-height: 1.6; }
-.error { color: #a13e3e; }
-.retry { margin: 20rpx 0 0; color: #1756b5; background: #eaf1fb; font-size: 24rpx; }
-.footnote { padding: 18rpx; color: #475d73; text-align: center; font-size: 22rpx; }
+@import "../patient-theme.wxss";
 
-/* Patient pages share comfortable touch targets and the Rehabman palette. */
-button { min-height: 88rpx; box-sizing: border-box; }
-button::after { border: 0; }
-.card, .state, .data-section, .section-card { border: 1rpx solid #dbe5ef; box-shadow: 0 8rpx 24rpx rgba(20, 40, 63, .04); }
+.page { min-height: 100vh; padding: 30rpx 26rpx 60rpx; background: var(--patient-canvas); box-sizing: border-box; }
+.heading { padding: 14rpx 8rpx 22rpx; }
+.title { color: var(--patient-ink); font-size: 40rpx; font-weight: 700; }
+.subtitle { margin-top: 12rpx; color: var(--patient-muted); font-size: 24rpx; }
+.card, .state { margin: 18rpx 0; padding: 28rpx; border-radius: 14rpx; background: #fff; }
+.row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12rpx; }
+.doc-title { min-width: 0; overflow-wrap: anywhere; word-break: break-word; color: var(--patient-ink); font-size: 28rpx; font-weight: 650; }
+.status { flex: none; padding: 8rpx 14rpx; border-radius: 24rpx; background: var(--patient-accent-soft); color: var(--patient-accent); font-size: 20rpx; }
+.body-preview { word-break: break-word; display: -webkit-box; overflow: hidden; margin-top: 16rpx; color: #647782; font-size: 23rpx; line-height: 1.5; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.meta { margin-top: 12rpx; color: var(--patient-muted); font-size: 21rpx; }
+.open { margin-top: 18rpx; color: var(--patient-accent); font-size: 23rpx; font-weight: 600; }
+.state { color: var(--patient-muted); font-size: 25rpx; line-height: 1.6; }
+.error { color: #a13e3e; }
+.retry { margin: 20rpx 0 0; color: var(--patient-accent); background: var(--patient-accent-soft); font-size: 24rpx; }
+.footnote { padding: 18rpx; color: var(--patient-muted); text-align: center; font-size: 22rpx; }
 
 .tap-active { opacity: .82; }

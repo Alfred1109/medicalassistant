@@ -16,7 +16,7 @@ const clinicalNavigation = [
   MESSAGES, PROFILE,
 ];
 const adminNavigation = [
-  { key: 'admin', label: '管理', url: '/pages/admin/index/index' },
+  { key: 'admin', label: '工作台', url: '/pages/admin/index/index' },
   PROFILE,
 ];
 
@@ -35,6 +35,7 @@ function openCapture(patientId, view) {
   const query = [];
   if (patientId) query.push('patientId=' + encodeURIComponent(patientId));
   if (view === 'saved') query.push('view=saved');
+  if (view === 'ecg-history') query.push('intent=ecg-history');
   wx.navigateTo({ url: CAPTURE + (query.length ? '?' + query.join('&') : '') });
 }
 

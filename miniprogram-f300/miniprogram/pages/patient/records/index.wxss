@@ -1,23 +1,14 @@
-.page { min-height: 100vh; padding: 30rpx 26rpx 46rpx; background: #f3f6fa; box-sizing: border-box; }
-.heading { padding: 14rpx 8rpx 22rpx; }
-.title { color: #14283f; font-size: 40rpx; font-weight: 700; }
-.health-actions { display: flex; gap: 12rpx; margin-bottom: 22rpx; }
-.health-action { flex: 1; margin: 0; color: #1756b5; background: #eaf1fb; font-size: 26rpx; }
-.record-group { padding: 8rpx; font-size: 28rpx; font-weight: 650; color: #14283f; }
-.card, .state { margin: 18rpx 0; padding: 28rpx; border-radius: 20rpx; background: #fff; box-shadow: 0 8rpx 24rpx rgba(31, 59, 82, .05); }
-.record-title { color: #14283f; font-size: 29rpx; font-weight: 650; }
-.meta { margin-top: 12rpx; color: #475d73; font-size: 22rpx; }
-.content { margin-top: 18rpx; color: #4d626f; font-size: 25rpx; line-height: 1.65; white-space: pre-wrap; }
-.tags { margin-top: 14rpx; color: #637680; font-size: 22rpx; }
-.state { color: #475d73; font-size: 25rpx; line-height: 1.6; }
-.error { color: #a13e3e; }
-.retry { margin: 20rpx 0 0; background: #eaf1fb; color: #1756b5; font-size: 24rpx; }
-.footnote { padding: 18rpx; color: #475d73; text-align: center; font-size: 22rpx; }
-.load-more { padding: 18rpx; text-align: center; }
-.load-more button { color: #1756b5; background: #eaf1fb; font-size: 24rpx; }
-.error-text { color: #a13e3e; font-size: 22rpx; }
+@import "../patient-theme.wxss";
 
-/* Patient pages share comfortable touch targets and the Rehabman palette. */
-button { min-height: 88rpx; box-sizing: border-box; }
-button::after { border: 0; }
-.card, .state, .data-section, .section-card { border: 1rpx solid #dbe5ef; box-shadow: 0 8rpx 24rpx rgba(20, 40, 63, .04); }
+.page { padding: 1rpx 0 38rpx; box-sizing: border-box; }
+.card, .state { margin: 0 22rpx; padding: 24rpx; border-radius: 14rpx; background: #fff; }
+.card + .card { margin-top: 12rpx; }
+.record-title { color: var(--patient-ink); font-size: 29rpx; font-weight: 650; }
+.meta, .tags { margin-top: 12rpx; color: var(--patient-muted); font-size: 23rpx; overflow-wrap: anywhere; }
+.content { margin-top: 18rpx; color: var(--patient-ink); font-size: 26rpx; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.state { color: var(--patient-muted); font-size: 25rpx; line-height: 1.6; }
+.error, .error-text { color: #a13e3e; }
+.retry, .load-more button { color: var(--patient-accent); background: var(--patient-accent-soft); font-size: 24rpx; }
+.footnote { padding: 18rpx; color: var(--patient-muted); text-align: center; font-size: 23rpx; }
+.load-more { padding: 18rpx 22rpx; text-align: center; }
+.error-text { font-size: 23rpx; }

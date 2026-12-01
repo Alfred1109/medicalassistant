@@ -25,7 +25,7 @@ async function run() {
         },
       };
       if (name === '../../../services/navigation') return {
-        openCapture(patientId) { calls.push(['capture', patientId]); },
+        openCapture(patientId, intent) { calls.push(intent ? ['capture', patientId, intent] : ['capture', patientId]); },
       };
       throw new Error(name);
     },
@@ -37,7 +37,7 @@ async function run() {
     setData(values) { Object.assign(this.data, values); },
   };
 
-  assert.equal(page.syncIdentity(), false);
+  page.onLoad();
   assert.equal(page.data.error, '请使用已确认的管理员账号登录。');
   assert.equal(calls.length, 0);
 
@@ -52,6 +52,10 @@ async function run() {
   page.setData({ patients: [{ id: 'patient-1', status: '正常' }] });
   page.startCapture({ currentTarget: { dataset: { patientId: 'patient-1' } } });
   assert.deepEqual(calls.at(-1), ['capture', 'patient-1']);
+  page.startCapture({ currentTarget: { dataset: { patientId: 'patient-1', intent: 'ecg-history' } } });
+  assert.deepEqual(calls.at(-1), ['capture', 'patient-1', 'ecg-history']);
+  page.startCapture({ currentTarget: { dataset: { patientId: 'unlisted', intent: 'ecg-history' } } });
+  assert.equal(calls.at(-1)[1], 'patient-1', 'wearable history still requires a patient in the current list');
 
   page.onPatientQuery({ detail: { value: '新患者' } });
   assert.equal(page.data.patients.length, 0, 'typing a new search removes selectable previous results');
@@ -67,6 +71,12 @@ async function run() {
 
   page.onSelectTopLevel();
   assert.equal(page.data.view, 'overview', 'the management tab returns to its overview');
+  await new Promise(setImmediate);
+  assert.equal(page.data.applicationsLoaded, true, 'the home queue shows the current pending count');
+  page.onViewChange({ currentTarget: { dataset: { view: 'patients', intent: 'ecg-history' } } });
+  assert.equal(page.data.captureIntent, 'ecg-history');
+  page.onSelectTopLevel();
+  assert.equal(page.data.captureIntent, '');
 
   page.openQuestionnaires();
   assert.deepEqual(navigation, ['/pages/clinical/tasks/index']);

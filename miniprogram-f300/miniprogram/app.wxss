@@ -27,3 +27,10 @@ button::after { border: 0; }
 button.primary { color: #fff; background: #1756b5; }
 button.secondary { color: #174b93; background: #eaf1fc; }
 button[disabled] { color: #5f7388 !important; background: #e6ecf3 !important; }
+
+.patient-layout {
+  --ink: #191919; --muted: #626765; --canvas: #ededed;
+  --accent: #087b50; --accent-soft: #e8f6ee; --line: #e3e5e4;
+  background-color: var(--canvas);
+}
+.staff-layout { --accent: #146cda; --accent-soft: #eaf3ff; background-color: #f3f6fa; }

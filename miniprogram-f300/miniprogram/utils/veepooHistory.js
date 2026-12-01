@@ -26,13 +26,14 @@ const COMMANDS = Object.freeze({
 
 const MAX_DEPTH = 6;
 const MAX_ARRAY_LENGTH = 10000;
+const MAX_ECG_SAMPLES = 120000;
 const MAX_OBJECT_KEYS = 100;
 const MAX_STRING_LENGTH = 2048;
 const MAX_CAPTURE_RECORDS = 2000;
 const MAX_CAPTURE_BYTES = 1024 * 1024;
 const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
-function sanitize(value, state, depth = 0, ancestors = new Set()) {
+function sanitize(value, state, depth = 0, ancestors = new Set(), arrayLimit = MAX_ARRAY_LENGTH) {
   if (value === null || typeof value === 'boolean' || typeof value === 'number') return value;
   if (typeof value === 'string') {
     if (value.length > MAX_STRING_LENGTH) state.truncated = true;
@@ -47,8 +48,8 @@ function sanitize(value, state, depth = 0, ancestors = new Set()) {
   ancestors.add(value);
   let result;
   if (Array.isArray(value)) {
-    if (value.length > MAX_ARRAY_LENGTH) state.truncated = true;
-    result = value.slice(0, MAX_ARRAY_LENGTH)
+    if (value.length > arrayLimit) state.truncated = true;
+    result = value.slice(0, arrayLimit)
       .map((item) => sanitize(item, state, depth + 1, ancestors))
       .filter((item) => item !== undefined);
   } else {
@@ -56,7 +57,8 @@ function sanitize(value, state, depth = 0, ancestors = new Set()) {
     if (Object.keys(value).length > MAX_OBJECT_KEYS) state.truncated = true;
     Object.keys(value).slice(0, MAX_OBJECT_KEYS).forEach((key) => {
       if (UNSAFE_KEYS.has(key) || /^(?:userData|basicInfo)$/i.test(key) || /diag|disease/i.test(key)) return;
-      const item = sanitize(value[key], state, depth + 1, ancestors);
+      const limit = state.ecg && depth === 0 && key === 'wavefrom' ? MAX_ECG_SAMPLES : MAX_ARRAY_LENGTH;
+      const item = sanitize(value[key], state, depth + 1, ancestors, limit);
       if (item !== undefined) result[key] = item;
     });
   }
@@ -75,6 +77,14 @@ function localMidnightEpochSeconds(now, daysAgo) {
   return Math.floor(date.getTime() / 1000) + 1;
 }
 
+function isEcgRecordId(id) {
+  return Number.isInteger(id) && id > 0 && id <= 65535;
+}
+
+function canReadEcgHistory(sdk) {
+  return [COMMANDS.ecgIds, COMMANDS.ecgRecord].every(({ manager }) => typeof sdk[manager] === 'function');
+}
+
 function createVeepooHistory(now = () => new Date()) {
   let active = null;
 
@@ -90,7 +100,7 @@ function createVeepooHistory(now = () => new Date()) {
     } else if (commandId === 'sleep' || commandId === 'steps' || commandId === 'stepActivity') args = { day };
     else if (commandId === 'ecgIds') args = { IdType: '02' };
     else if (commandId === 'ecgRecord') {
-      if (!Number.isSafeInteger(extra.dataId) || extra.dataId <= 0) return null;
+      if (!isEcgRecordId(extra.dataId)) return null;
       args = { dataId: extra.dataId };
     } else if (commandId === 'bodyCompositionRecord') {
       if (!Number.isSafeInteger(extra.dataId) || extra.dataId <= 0) return null;
@@ -114,7 +124,7 @@ function createVeepooHistory(now = () => new Date()) {
     if (active.kind === 'bodyCompositionIds' && event.name !== '身体成分读取测量保存的数据ID') return null;
     if (active.kind === 'bodyCompositionRecord' && event.name !== '根据Id获取身体成分数据') return null;
     if (active.kind === 'ecgRecord' && event.name !== 'ECG根据ID获取手动测量数据') return null;
-    if (active.kind === 'ecgIds' && event.name !== 'ECG 手动测量保存的数据ID') return null;
+    if (active.kind === 'ecgIds' && event.name !== 'ECG 手动测量保存数据ID') return null;
     if (active.kind === 'steps' && event.name !== '读取计步数') return null;
     if (active.kind === 'stepActivity' && event.name !== '读取实时计步数，卡路里，距离') return null;
     if (active.kind === 'manual' && Number(event.dataType) !== active.args.dataType) return null;
@@ -122,7 +132,7 @@ function createVeepooHistory(now = () => new Date()) {
     if (event.readDay !== undefined && Number(event.readDay) !== active.day) return null;
     if (['steps', 'stepActivity'].includes(active.kind) && event.content?.day !== ['today', 'yesterday', 'theDayBeforeYesterday'][active.day]) return null;
 
-    const payloadState = { truncated: false };
+    const payloadState = { truncated: false, ecg: active.kind === 'ecgRecord' };
     const clean = sanitize(event.content, payloadState);
     active.truncated = active.truncated || payloadState.truncated;
     const progress = progressOf(event);
@@ -147,12 +157,12 @@ function createVeepooHistory(now = () => new Date()) {
     const discrete = ['battery', 'motionCrc', 'bodyCompositionIds', 'bodyCompositionRecord', 'steps', 'stepActivity'];
     let done = active.progress === 100;
     if (discrete.includes(active.kind)) done = Boolean(clean);
-    if (active.kind === 'ecgIds') done = Boolean(clean && Number.isInteger(Number(clean.dataId)));
-    if (active.kind === 'ecgRecord') done = Boolean(clean && Array.isArray(clean.wavefrom) && clean.wavefrom.length);
+    if (active.kind === 'ecgIds' || active.kind === 'ecgRecord') done = true;
     const snapshot = {
       commandId: active.commandId,
       kind: active.kind,
       type: active.type,
+      ...(active.kind === 'ecgRecord' && { requestedRecordId: active.args.dataId }),
       progress: active.progress,
       records: active.records.slice(),
       truncated: active.truncated || payloadState.truncated,
@@ -169,4 +179,4 @@ function createVeepooHistory(now = () => new Date()) {
   return { start, consume, cancel };
 }
 
-module.exports = { createVeepooHistory, MANUAL_DATA_TYPES, DAYS };
+module.exports = { createVeepooHistory, canReadEcgHistory, isEcgRecordId, MANUAL_DATA_TYPES, DAYS };

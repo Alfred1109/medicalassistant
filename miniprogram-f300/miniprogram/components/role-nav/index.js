@@ -9,7 +9,7 @@ Component({
     refresh() {
       const s = getSession();
       const role = s && s.identityConfirmed && s.role;
-      this.setData({ items: getRoleNavigation(role) });
+      this.setData({ items: getRoleNavigation(role), patient: role === 'patient' });
     },
     navigate(e) {
       const session = getSession();

@@ -1,1 +1,9 @@
-{"navigationBarTitleText":"日常记录","enablePullDownRefresh":true,"usingComponents":{"role-nav":"/components/role-nav/index"}}
+{
+  "navigationBarTitleText": "日常记录",
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "role-nav": "../../../components/role-nav/index"
+  },
+  "navigationBarBackgroundColor": "#f2f4f3",
+  "backgroundColor": "#f2f4f3"
+}

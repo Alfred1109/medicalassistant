@@ -19,7 +19,7 @@
       <button wx:if="{{taskMode === 'staff' && item.status !== 'confirmed' && item.status !== 'cancelled' && item.status !== 'failed'}}" class="danger small" data-id="{{item.id}}" disabled="{{saving}}" bindtap="cancelTask">取消任务</button>
       <button wx:if="{{taskMode === 'patient' && (item.status === 'assigned' || item.status === 'active' || item.status === 'revoking' || item.status === 'revoke_failed')}}" class="danger small" data-id="{{item.id}}" disabled="{{saving}}" bindtap="revokePatientTask">取消分配</button>
       <button wx:if="{{taskMode === 'patient' && item.status === 'active'}}" class="secondary small" data-id="{{item.id}}" loading="{{saving}}" bindtap="refreshPatientTask">核实提交状态</button>
-      <button wx:if="{{taskMode === 'patient' && item.status === 'submitted'}}" class="primary small" data-id="{{item.id}}" loading="{{saving}}" bindtap="confirmPatientTask">核验患者答卷</button>
+      <button wx:if="{{taskMode === 'patient' && (item.status === 'submitted' || item.sourceAttention.eventType === 'response.restored')}}" class="primary small" data-id="{{item.id}}" loading="{{saving}}" bindtap="confirmPatientTask">{{item.sourceAttention.eventType === 'response.restored' ? '核验恢复答卷' : '核验患者答卷'}}</button>
     </view>
   </view>
   <button wx:if="{{hasMore}}" class="secondary more" loading="{{loading}}" bindtap="loadMore">加载更多</button>

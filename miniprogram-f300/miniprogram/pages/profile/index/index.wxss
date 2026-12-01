@@ -21,3 +21,11 @@
 .expired-icon { width: 72rpx; height: 72rpx; display: flex; align-items: center; justify-content: center; margin: 0 auto 18rpx; border-radius: 50%; color: #9a6424; background: #fff2dd; font-size: 38rpx; font-weight: 700; }
 .expired-title { color: var(--ink, #14283f); font-size: 30rpx; font-weight: 700; }
 .expired-card .hint { margin-top: 10rpx; }
+.page { min-height: calc(100vh - 104rpx); padding-bottom: 32rpx; }
+.patient-layout { padding: 0 0 32rpx; }
+.patient-layout .profile-content { gap: 16rpx; }
+.patient-layout .card { padding: 26rpx 32rpx; border: 0; border-radius: 0; box-shadow: none; }
+.patient-layout .hero { padding-top: 52rpx; padding-bottom: 48rpx; background: #fff; }
+.patient-layout .avatar { border-radius: 12rpx; background: #12875d; }
+.patient-layout .logout { padding: 0; border: 0; border-radius: 0; }
+.staff-layout .avatar { padding: 8rpx; box-sizing: border-box; font-size: 25rpx; text-align: center; }

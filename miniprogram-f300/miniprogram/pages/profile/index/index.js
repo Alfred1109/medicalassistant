@@ -2,13 +2,13 @@ const api = require('../../../services/api');
 const { AUTH_HOME } = require('../../../services/navigation');
 const captureDraft = require('../../../services/captureDraft');
 Page({
-  data: { user: null, roleLabel: '' },
+  data: { user: null, role: '', roleLabel: '' },
   onShow() {
     const session = api.getSession();
-    if (!session || !session.identityConfirmed) return this.setData({ user: null, roleLabel: '' });
+    if (!session || !session.identityConfirmed) return this.setData({ user: null, role: '', roleLabel: '' });
     const labels = { patient: '患者', doctor: '医生', health_manager: '健康管理师', admin: '管理员' };
     const role = session.role || (session.user && session.user.role);
-    this.setData({ user: session.user, roleLabel: labels[role] || role || '用户' });
+    this.setData({ user: session.user, role, roleLabel: labels[role] || role || '用户' });
   },
   openConsents() {
     const session = api.getSession();
@@ -34,7 +34,7 @@ Page({
       wx.removeStorageSync('rehab_access_token');
       if (token) api.request('/auth/mini/session/logout', { method: 'POST', noAuth: true, accessToken: token }).catch(() => {});
     }
-    this.setData({ user: null, roleLabel: '' });
+    this.setData({ user: null, role: '', roleLabel: '' });
     this.returnToLogin();
   },
 });

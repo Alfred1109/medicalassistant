@@ -6,12 +6,14 @@ const { createClient } = require('../miniprogram/services/api');
 
 async function createPage(actor, query, responseForRequest) {
   const requests = [];
+  const navigations = [];
   const wx = {
     getStorageSync() { return ''; },
     removeStorageSync() {},
     request(options) {
       requests.push(options.url);
       let data = [];
+      if (options.url.endsWith('/users/me')) data = { id: actor.id, name: '本人' };
       if (options.url.includes('/doctors/patients')) data = [
         { id: 'patient-1', name: '患者一' },
         { id: 'patient-2', name: '患者二' },
@@ -26,6 +28,7 @@ async function createPage(actor, query, responseForRequest) {
       options.success({ statusCode: 200, data });
     },
     navigateBack() {},
+    navigateTo({ url }) { navigations.push(url); },
     reLaunch() {},
   };
   const api = createClient('https://test.invalid/api', () => wx);
@@ -66,7 +69,7 @@ async function createPage(actor, query, responseForRequest) {
   definition.data = { ...definition.data };
   definition.setData = values => Object.assign(definition.data, values);
   await definition.onLoad(query);
-  return { page: definition, requests };
+  return { page: definition, requests, navigations };
 }
 
 async function run() {
@@ -76,6 +79,20 @@ async function run() {
   assert.equal(doctor.page.data.selectedPatientName, '患者二');
   assert.equal(doctor.page.data.captureTab, 'saved');
   assert.ok(doctor.requests.some(url => url.endsWith('/devices/?patient_id=patient-2')));
+
+  const patientEcg = await createPage({ id: 'self', role: 'patient', identityConfirmed: true, user: { id: 'self', role: 'patient' } },
+    { intent: 'ecg-history' }, (options, fallback) => options.url.endsWith('/f300-1/data?limit=20')
+      ? [{ id: 'record-1', data_type: 'veepoo_history', metadata: { kind: 'ecgRecord' }, value: [{ wavefrom: [1, 2] }] }]
+      : fallback);
+  assert.equal(patientEcg.page.data.captureTab, 'ecg');
+  assert.equal(patientEcg.page.data.authenticated, false);
+  assert.equal(patientEcg.page.data.recentReadings[0].data_type, '心电（ECG）');
+  assert.equal(patientEcg.page.data.recentReadings[0].value, '已保存');
+  const countBeforeSavedTab = patientEcg.requests.filter(url => url.endsWith('/data?limit=20')).length;
+  patientEcg.page.data.message = '已有上传回执';
+  await patientEcg.page.setCaptureTab({ currentTarget: { dataset: { tab: 'saved' } } });
+  assert.equal(patientEcg.requests.filter(url => url.endsWith('/data?limit=20')).length, countBeforeSavedTab + 1);
+  assert.equal(patientEcg.page.data.message, '已有上传回执');
 
   const scopedDoctor = await createPage({ id: 'doctor-1', role: 'doctor', identityConfirmed: true, user: { id: 'doctor-1', role: 'doctor' } },
     { patientId: 'patient-3' });
@@ -151,6 +168,28 @@ async function run() {
   await ambiguous.page.uploadReading();
   assert.equal(ambiguous.page.data.pendingReading.readings.length, 1);
   assert.match(ambiguous.page.data.message, /无法与本次读数可靠对应/);
+  let rawReceipt;
+  const raw = await createPage(
+    { id: 'doctor-1', role: 'doctor', identityConfirmed: true, user: { id: 'doctor-1', role: 'doctor' } },
+    { patientId: 'patient-2' },
+    (options, fallback) => options.url.endsWith('/veepoo/ecg') ? rawReceipt : fallback);
+  Object.assign(raw.page.data, { authenticated: true, hardwareId: 'F3:00:11:22:33:44', selectedDeviceId: 'f300-1' });
+  raw.page._captureStartedAt = Date.now();
+  raw.page.prepareRawUpload('ecg', 'ecg', 42, [{ samples: [1, 2] }], 'ECG 原始波形');
+  const { capture_id, measured_at } = raw.page._rawCapture.payload;
+  raw.page.data.confirmUpload = true;
+  rawReceipt = { action: 'stored', capture_id: 'unrelated' };
+  await raw.page.uploadReading();
+  assert.equal(raw.page._rawCapture.payload.capture_id, capture_id);
+  assert.ok(raw.page.data.pendingRaw);
+  rawReceipt = { action: 'duplicate', capture_id };
+  await raw.page.uploadReading();
+  assert.equal(raw.page.data.pendingRaw, null);
+  assert.ok(raw.page.data.message.includes(capture_id));
+  assert.ok(raw.page.data.message.includes(measured_at));
+  assert.match(raw.page.data.message, /此前已保存/);
+  raw.page.openEcgArchive({ currentTarget: { dataset: { receipt: true } } });
+  assert.equal(raw.navigations.at(-1), '/pages/capture/ecg/index?deviceId=f300-1&captureId=' + capture_id);
   console.log('PASS: capture route loads the selected authorized patient, saved view, and rejects an out-of-scope patient.');
   console.log('PASS: F300 uses readings/rejected receipts, retries only mapped failures, and retains ambiguous batches.');
 }

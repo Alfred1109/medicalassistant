@@ -28,11 +28,14 @@ Page({
     if (this._sessionKey !== key) this.setData(emptySections);
     this._sessionKey = key;
     this.setData({ userName: (session.user && (session.user.name || session.user.display_name || session.user.email)) || '患者', error: '' });
-    this.loadTodos(session);
+    const loads = [this.loadTodos(session)];
     if (!this.data.taskView) {
-      this.loadMetrics(session);
-      this.loadPlans(session);
+      loads.push(this.loadMetrics(session), this.loadPlans(session));
     }
+    return Promise.all(loads);
+  },
+  async onPullDownRefresh() {
+    try { await this.onShow(); } finally { wx.stopPullDownRefresh(); }
   },
   async loadTodos(expected = getSession() || {}) {
     if (!sameSession(expected)) return this.setData({ todos: [], todoLoaded: true, todoError: '请重新登录后查看。' });
@@ -108,9 +111,11 @@ Page({
     };
     if (routes[key]) wx.navigateTo({ url: routes[key] });
   },
-  openCapture() {
+  openCapture(event) {
     const session = getSession();
-    if (sameSession(session) && sessionKey(session) === this._sessionKey) openCapture();
+    if (sameSession(session) && sessionKey(session) === this._sessionKey) {
+      openCapture(undefined, event?.currentTarget.dataset.view);
+    }
   },
   openPlan(event) {
     const session = getSession();

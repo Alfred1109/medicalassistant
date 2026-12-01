@@ -71,3 +71,17 @@
   .conversation-list { max-height: 760rpx; }
   .messages { height: 700rpx; max-height: none; }
 }
+.page { padding-bottom: 0; }
+.patient-layout { padding: 0; }
+.patient-layout .header { margin: 0; padding: 18rpx 28rpx; }
+.patient-layout .list-card, .patient-layout .chat-card { border: 0; border-radius: 0; box-shadow: none; }
+.patient-layout .conversation-list { max-height: none; }
+.patient-layout .conversation { padding: 22rpx 30rpx; }
+.patient-layout .messages { background: #ededed; }
+.patient-layout .mine-bubble { color: #191919; border-color: #95ec69; background: #95ec69; }
+.patient-layout .badge { background: #d64240; }
+@media (max-width: 699px) {
+  .chat-card { display: none; }
+  .chat-card.thread-open { display: block; }
+  .conversation-list { max-height: none; }
+}

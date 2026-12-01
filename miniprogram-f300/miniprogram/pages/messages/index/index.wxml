@@ -1,4 +1,4 @@
-<view class="page">
+<view class="page {{session.role === 'patient' ? 'patient-layout' : 'staff-layout'}}">
   <view class="header">
     <view>
       <view class="title">医患沟通</view>
@@ -32,7 +32,7 @@
       <button wx:if="{{hasMoreConversations}}" class="older" loading="{{loadingMoreConversations}}" bindtap="loadMoreConversations">加载更多会话</button>
     </view>
 
-    <view class="chat-card">
+    <view class="chat-card {{mobileListCollapsed ? 'thread-open' : ''}}">
       <view wx:if="{{!activeId}}" class="empty chat-empty">选择一个会话查看消息</view>
       <block wx:else>
         <view class="chat-heading">
@@ -86,6 +86,6 @@
     </view>
   </view>
 
-  <view class="footnote">消息仅在你已加入的会话中显示；附件和实时消息推送暂未接入小程序。</view>
+
   <role-nav current="messages" />
 </view>

@@ -1,17 +1,19 @@
-.page { min-height: 100vh; box-sizing: border-box; padding: 30rpx 26rpx 150rpx; background: #f3f6fa; }
+@import "../patient-theme.wxss";
+
+.page { min-height: 100vh; box-sizing: border-box; padding: 30rpx 26rpx 150rpx; background: var(--patient-canvas); }
 .heading { padding: 14rpx 8rpx 22rpx; }
-.title { color: #14283f; font-size: 40rpx; font-weight: 700; }
-.subtitle, .muted { margin-top: 12rpx; color: #475d73; font-size: 24rpx; line-height: 1.55; }
-.card, .state { margin: 18rpx 0; padding: 28rpx; border: 1rpx solid #dbe5ef; border-radius: 20rpx; background: #fff; box-shadow: 0 8rpx 24rpx rgba(20, 40, 63, .04); }
-.task-title { color: #14283f; font-size: 29rpx; font-weight: 650; line-height: 1.45; }
+.title { color: var(--patient-ink); font-size: 40rpx; font-weight: 700; }
+.subtitle, .muted { margin-top: 12rpx; color: var(--patient-muted); font-size: 24rpx; line-height: 1.55; }
+.card, .state { margin: 18rpx 0; padding: 28rpx; border: 1rpx solid var(--patient-line); border-radius: 14rpx; background: #fff; }
+.task-title { color: var(--patient-ink); font-size: 29rpx; font-weight: 650; line-height: 1.45; }
 .task-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12rpx; margin-top: 12rpx; }
 .task-meta .muted { margin: 0; font-size: 21rpx; }
-.status { padding: 8rpx 14rpx; border-radius: 999rpx; color: #1756b5; background: #eaf1fb; font-size: 21rpx; }
-.state { color: #475d73; font-size: 25rpx; line-height: 1.6; }
+.status { padding: 8rpx 14rpx; border-radius: 999rpx; color: var(--patient-accent); background: var(--patient-accent-soft); font-size: 21rpx; }
+.state { color: var(--patient-muted); font-size: 25rpx; line-height: 1.6; }
 .state.error, .error { color: #a13e3e; }
-.empty-title { margin-bottom: 8rpx; color: #14283f; font-weight: 650; }
+.empty-title { margin-bottom: 8rpx; color: var(--patient-ink); font-weight: 650; }
 button { min-height: 88rpx; box-sizing: border-box; border-radius: 14rpx; font-size: 25rpx; }
 button::after { border: 0; }
-.primary { margin-top: 20rpx; color: #fff; background: #1756b5; }
-.secondary { margin-top: 14rpx; color: #1756b5; background: #eaf1fb; }
+.primary { margin-top: 20rpx; color: #fff; background: var(--patient-accent); }
+.secondary { margin-top: 14rpx; color: var(--patient-accent); background: var(--patient-accent-soft); }
 .load-more { width: 100%; margin: 18rpx 0; }

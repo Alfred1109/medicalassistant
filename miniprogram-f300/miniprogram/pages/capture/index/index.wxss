@@ -93,5 +93,15 @@ button.tab.active { color: #174b93; background: #fff; box-shadow: 0 2rpx 8rpx rg
 .payload-scroll { max-height: 360rpx; margin-top: 12rpx; white-space: pre-wrap; overflow-wrap: anywhere; }
 .footnote { color: #475d73; font-size: 23rpx; line-height: 1.5; padding: 8rpx 0; }
 
-.capture-page { padding-top: 28rpx; }
+.capture-page { box-sizing: border-box; min-height: 100vh; padding-top: 28rpx; }
 .eyebrow { color: #52667f; font-size: 23rpx; font-weight: 600; margin-bottom: 8rpx; }
+.ecg-description { margin-top: 12rpx; }
+.ecg-progress, .ecg-live { border-top: 1rpx solid var(--line, #dbe5ef); margin-top: 20rpx; padding-top: 20rpx; }
+.capture-tabs button.tab { font-size: 24rpx; white-space: nowrap; }
+.capture-patient { margin-top: 12rpx; font-size: 28rpx; }
+.capture-page button.primary { background-color: var(--accent, #1756b5); }
+.capture-page button.secondary { background-color: var(--accent-soft, #eaf1fc); color: var(--accent, #1756b5); }
+.capture-page button.tab.active, .capture-page .metric-value { color: var(--accent, #1756b5); }
+.capture-page .capture-tabs, .capture-page .capture-feedback, .capture-page .notice:not(.warning) {
+  background-color: var(--accent-soft, #eaf1fc);
+}

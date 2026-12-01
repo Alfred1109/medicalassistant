@@ -27,7 +27,8 @@ Page({
     roleLabel: '', actorId: '', patients: [], visiblePatients: [], patientKeyword: '', patientSkip: 0, patientHasMore: false, selectedPatientId: '', selectedPatientName: '',
     patientLoading: false, detailLoading: false, busy: false, error: '', message: '',
     healthRecord: null, followups: [], hasMore: false, skip: 0, limit: 50,
-    viewMode: 'patients', overviewLoading: false, overviewItems: [], overviewSkip: 0, overviewHasMore: false, chooseForSchedule: false,
+    viewMode: 'patients', overviewLoading: false, overviewItems: [], overviewSkip: 0, overviewHasMore: false, overviewTotal: null,
+    chooseForSchedule: false, chooseForCapture: false,
     detailTab: 'record', returnView: '',
     typeOptions: followupTypes, typeIndex: 0, createOpen: false, scheduledDate: '', scheduledTime: '09:00',
     description: '', completionTarget: null, completionResult: '', completionNotes: '', completionAnswers: [],
@@ -41,11 +42,11 @@ Page({
     const requestedView = options?.view;
     const viewMode = ['workbench', 'followups'].includes(requestedView) ? requestedView : 'patients';
     this.setData({ viewMode });
-    this.syncIdentity();
+    this.syncIdentity(viewMode === 'patients' && options?.intent === 'device');
   },
   onPullDownRefresh() { this.refresh().finally(() => wx.stopPullDownRefresh()); },
   onSelectTopLevel() {
-    if (this.data.selectedPatientId || this.data.chooseForSchedule) this.backToPatients();
+    if (this.data.selectedPatientId || this.data.chooseForSchedule || this.data.chooseForCapture) this.backToPatients();
   },
   onShow() {
     if (!this.identityFrom(getSession()) || this.identityFrom(getSession()).key !== this._identityKey) { this.syncIdentity(); return; }
@@ -79,19 +80,19 @@ Page({
       actorId: '', sessionRole: '', roleLabel: '', patients: [], visiblePatients: [], patientKeyword: '', patientSkip: 0, patientHasMore: false, selectedPatientId: '', selectedPatientName: '',
       healthRecord: null, followups: [], overviewItems: [], skip: 0, overviewSkip: 0, hasMore: false, overviewHasMore: false,
       patientLoading: false, detailLoading: false, overviewLoading: false, busy: false,
-      createOpen: false, completionTarget: null, reviewTarget: null, reviewLoading: false, reviewEvidenceRows: [], reviewEvidenceError: '', reevaluateTarget: null,
+      createOpen: false, completionTarget: null, reviewTarget: null, reviewLoading: false, reviewEvidenceRows: [], reviewEvidenceError: '', reevaluateTarget: null, overviewTotal: null,
       completionAnswers: [], completionResult: '', completionNotes: '', reviewComment: '', description: '',
-      chooseForSchedule: false, detailTab: 'record', returnView: '',
+      chooseForSchedule: false, chooseForCapture: false, detailTab: 'record', returnView: '',
       error: message || '登录已失效，请重新登录后查看患者信息。', message: '',
     });
   },
-  syncIdentity() {
+  syncIdentity(chooseForCapture = false) {
     const identity = this.identityFrom(getSession());
     if (!identity) { this.clearSensitiveState('请先使用已确认的医生或健康管理师账号登录。'); return false; }
     if (identity.key !== this._identityKey) {
       this.clearSensitiveState('账号已切换，已清除上一账号的患者资料。');
       this._identityKey = identity.key;
-      this.setData({ roleLabel: roleLabels[identity.role], actorId: identity.actorId, sessionRole: identity.role, error: '' });
+      this.setData({ roleLabel: roleLabels[identity.role], actorId: identity.actorId, sessionRole: identity.role, chooseForCapture, error: '' });
       this.loadPatients(true);
       if (['workbench', 'followups'].includes(this.data.viewMode)) this.loadFollowupOverview(true);
     }
@@ -143,6 +144,10 @@ Page({
     const patientId = String(event.currentTarget.dataset.id || '');
     if (!patientId || patientId === this.data.selectedPatientId) return;
     const patient = this.data.patients.find((item) => item.id === patientId);
+    if (this.data.chooseForCapture) {
+      if (patient && this.reconcileIdentity(identityKey)) openCapture(patientId);
+      return;
+    }
     if (this.data.chooseForSchedule) {
       const confirmed = await new Promise((resolve) => wx.showModal({
         title: '确认随访对象', content: `将为${patient ? patient.name : '该患者'}安排随访。`,
@@ -180,6 +185,7 @@ Page({
         overviewItems: reset ? rows : this.data.overviewItems.concat(rows),
         overviewSkip: skip + rows.length,
         overviewHasMore: skip + rows.length < Number(page.total || 0),
+        overviewTotal: Number(page.total || 0),
       });
     } catch (error) {
       if (generation === this._overviewGeneration && this.reconcileIdentity(identityKey)) {
@@ -211,15 +217,27 @@ Page({
     await this.loadPatientDetail(true);
   },
   choosePatientForNewFollowup() {
+    if (!this.reconcileIdentity()) return;
     this.setData({ selectedPatientId: '', returnView: this.data.viewMode, viewMode: 'patients', chooseForSchedule: true });
   },
   setDetailTab(event) {
     const tab = event.currentTarget.dataset.tab;
     if (tab === 'record' || tab === 'followups') this.setData({ detailTab: tab });
   },
-  openTasks() { wx.navigateTo({ url: '/pages/clinical/tasks/index' }); },
-  openPatientCapture() {
-    if (this.reconcileIdentity() && this.data.selectedPatientId) openCapture(this.data.selectedPatientId);
+  openDirectory(event) {
+    if (!this.reconcileIdentity()) return;
+    const view = event.currentTarget.dataset.view;
+    if (!['patients', 'followups'].includes(view)) return;
+    const intent = view === 'patients' && event.currentTarget.dataset.intent === 'device' ? '&intent=device' : '';
+    wx.navigateTo({ url: `/pages/clinical/index/index?view=${view}${intent}` });
+  },
+  openTasks() {
+    if (this.reconcileIdentity()) wx.navigateTo({ url: '/pages/clinical/tasks/index' });
+  },
+  openPatientCapture(event) {
+    if (!this.reconcileIdentity() || !this.data.selectedPatientId) return;
+    const intent = event?.currentTarget?.dataset?.intent === 'ecg-history' ? 'ecg-history' : undefined;
+    openCapture(this.data.selectedPatientId, intent);
   },
   openTraining() {
     if (!this.reconcileIdentity()) return;
@@ -269,12 +287,13 @@ Page({
     const type = followupTypes.find((option) => option.value === item.follow_up_type);
     const evidenceSource = item.current_evidence && item.current_evidence.source;
     const manualEvidence = !item.effective_response && (evidenceSource === 'manual_entry' || (item.completion_data && item.completion_data.source === 'manual_entry'));
-    const canReview = item.status === 'in_review' && [item.provider_id, item.created_by].map(String).includes(this.data.actorId);
-    const canApprove = canReview && manualEvidence;
+    const canReview = (item.status === 'in_review' || (item.status === 'completed' && !!item.source_review_required))
+      && [item.provider_id, item.created_by].map(String).includes(this.data.actorId);
+    const canApprove = canReview && item.status === 'in_review' && !item.source_review_required && manualEvidence;
     const canReevaluate = ['completed', 'canceled', 'missed', 'overdue'].includes(item.status) && !item.next_visit_id && !item.next_follow_up_id;
     return {
       ...item,
-      statusLabel: statusLabels[item.status] || valueText(item.status),
+      statusLabel: item.source_review_required ? '来源答卷待复核' : (statusLabels[item.status] || valueText(item.status)),
       typeLabel: type ? type.label : valueText(item.follow_up_type), dateLabel,
       canComplete: ['scheduled', 'awaiting_fill', 'overdue'].includes(item.status),
       canReview, canApprove, canReevaluate,
@@ -290,7 +309,7 @@ Page({
     const returnView = this.data.returnView;
     this.setData({ selectedPatientId: '', selectedPatientName: '', healthRecord: null, followups: [], skip: 0,
       hasMore: false, detailLoading: false, viewMode: returnView || 'patients', returnView: '',
-      chooseForSchedule: false, detailTab: 'record', error: '', message: '' });
+      chooseForSchedule: false, chooseForCapture: false, detailTab: 'record', error: '', message: '' });
     if (returnView && this._overviewNeedsRefresh) {
       this._overviewNeedsRefresh = false;
       this.loadFollowupOverview(true);
@@ -423,7 +442,7 @@ Page({
         evidenceRows = confirmation.answers.map(answer => ({ question: `问题 ${valueText(answer.question_id, '未标识')}`,
           answer: lineText(answer.answer_text) || '未提供' }));
         if (confirmation.fill_mode === 'patient_self') reviewed.evidenceLabel = '患者本人填写的问卷';
-        reviewed.canApprove = true;
+        reviewed.canApprove = reviewed.status === 'in_review' && !reviewed.source_review_required;
       }
       this.setData({ reviewTarget: reviewed, reviewEvidenceRows: evidenceRows });
     } catch (error) {

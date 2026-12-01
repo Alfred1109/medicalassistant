@@ -1,0 +1,42 @@
+<view class="archive {{patient ? 'patient-layout' : 'staff-layout'}}">
+  <view wx:if="{{detailOpen}}" class="top-row">
+    <button class="secondary back" bindtap="showList">全部心电记录</button>
+  </view>
+  <view wx:if="{{error}}" class="notice">
+    <text>{{error}}</text>
+    <button class="secondary" bindtap="retry">重新读取</button>
+  </view>
+  <block wx:if="{{detailOpen}}">
+    <view wx:if="{{loading}}" class="status">正在核对心电记录…</view>
+    <view wx:if="{{detail}}" class="card">
+      <view class="row title"><text>{{detail.kind}}</text><text class="saved">已保存</text></view>
+      <view class="datum"><text>采集编号</text><text selectable="true">{{detail.captureId}}</text></view>
+      <view wx:if="{{detail.watchRecordId !== ''}}" class="datum"><text>手表记录编号</text><text>{{detail.watchRecordId}}</text></view>
+      <view class="datum"><text>{{detail.historical ? '手表测量时间' : '测量完成 · 手机时区'}}</text><text>{{detail.measuredAt || '手表未返回'}}</text></view>
+      <view wx:if="{{detail.readAt}}" class="datum"><text>从手表读取 · 手机时区</text><text>{{detail.readAt}}</text></view>
+      <view class="datum"><text>保存到系统 · 手机时区</text><text>{{detail.savedAt || '未记录'}}</text></view>
+    </view>
+    <view wx:if="{{detail}}" class="card signal">
+      <view class="title">心电波形</view>
+      <canvas wx:if="{{sampleCount > 1}}" canvas-id="ecg-waveform" class="waveform" aria-label="单次心电采集的原始波形概览"></canvas>
+      <view wx:if="{{renderError || sampleCount < 2}}" class="status">{{renderError || '这条记录没有足够的波形采样点。'}}</view>
+      <view wx:else class="hint">{{sampleCount}} 个采样点，按采样顺序展示。幅度为相对刻度。</view>
+    </view>
+  </block>
+  <block wx:else>
+    <view wx:if="{{loading && !records.length}}" class="status">正在读取心电记录…</view>
+    <view wx:elif="{{!records.length && !error}}" class="status">这台设备暂无已上传心电。读取并上传后会显示在这里。</view>
+    <view wx:if="{{records.length}}" class="card">
+      <button wx:for="{{records}}" wx:key="id" class="entry" data-id="{{item.id}}" bindtap="openRecord" disabled="{{loading}}">
+        <view class="item-copy">
+          <view class="title">{{item.kind}}</view>
+          <view wx:if="{{item.measuredAt}}" class="hint">{{item.historical ? '手表测量' : '测量完成（手机时区）'}} {{item.measuredAt}}</view>
+          <view wx:elif="{{item.readAt}}" class="hint">读取（手机时区） {{item.readAt}}</view>
+          <view class="hint">保存（手机时区） {{item.savedAt || '时间未记录'}}</view>
+        </view>
+        <view class="state"><text class="saved">已保存</text><text aria-hidden="true"> ›</text></view>
+      </button>
+    </view>
+    <button wx:if="{{hasMore}}" class="secondary more" bindtap="loadMore" loading="{{loading}}" disabled="{{loading}}">加载更早记录</button>
+  </block>
+</view>

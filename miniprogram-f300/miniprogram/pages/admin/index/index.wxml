@@ -1,35 +1,48 @@
-<view class="page">
-  <view class="header">
-    <view><view class="title">管理员工作台</view><view class="muted">患者、设备接入和问卷任务</view></view>
-    <button wx:if="{{actorId && view !== 'overview'}}" class="small secondary" bindtap="refreshCurrentView" disabled="{{view === 'patients' && patientQueryDirty}}" loading="{{patientLoading || applicationLoading}}">刷新</button>
+<view class="page {{view === 'overview' ? 'staff-home' : ''}}">
+  <view wx:if="{{view === 'overview'}}" class="staff-banner">
+    <view class="staff-title">管理员工作台</view>
+    <view class="staff-subtitle">账号审批与患者服务</view>
   </view>
 
   <view wx:if="{{error}}" class="notice error">{{error}}</view>
 
   <block wx:if="{{actorId && view === 'overview'}}">
-    <view class="card"><view class="section-title">患者业务</view>
-      <button class="primary" data-view="patients" bindtap="onViewChange">查找患者与设备采集</button>
-      <view class="muted">搜索已登记患者，选择对象后进入 F300 连接和采集。</view>
+    <view class="staff-shortcuts">
+      <view class="staff-section-title">常用业务</view>
+      <view class="staff-grid">
+        <button data-view="patients" bindtap="onViewChange" hover-class="staff-press">
+          <view class="staff-symbol blue"><view class="staff-icon people"></view></view><text>患者与设备</text>
+        </button>
+        <button data-view="patients" data-intent="ecg-history" bindtap="onViewChange" hover-class="staff-press">
+          <view class="staff-symbol pink"><view class="staff-icon watch"></view></view><text>手表心电</text>
+        </button>
+        <button bindtap="openQuestionnaires" hover-class="staff-press">
+          <view class="staff-symbol teal"><view class="staff-icon document"></view></view><text>问卷任务</text>
+        </button>
+        <button data-view="applications" bindtap="onViewChange" hover-class="staff-press">
+          <view class="staff-symbol violet"><view class="staff-icon person-card"></view></view><text>账号审批</text>
+        </button>
+      </view>
     </view>
-    <view class="card"><view class="section-title">账号接入</view>
-      <button class="secondary" data-view="applications" bindtap="onViewChange">查看待处理接入申请</button>
-      <view class="muted">审批通过需填写已核实的本地账号 ID 和核验依据。</view>
-    </view>
-    <view class="card"><view class="section-title">问卷任务</view>
-      <button class="secondary" bindtap="openQuestionnaires">管理问卷填报</button>
-      <view class="muted">进入与医护共用的完整填报任务流程。</view>
+    <view class="card staff-queue">
+      <view class="staff-section-title">待办</view>
+      <button class="staff-row" data-view="applications" bindtap="onViewChange" hover-class="staff-press">
+        <text>待审批的接入申请</text>
+        <view class="staff-row-end">
+          <text wx:if="{{applicationsLoaded}}" class="staff-count">{{applications.length}} 项</text>
+          <text wx:elif="{{applicationLoading}}" class="muted">加载中…</text>
+          <text wx:elif="{{applicationError}}" class="muted">查看</text>
+          <text class="staff-arrow" aria-hidden="true">›</text>
+        </view>
+      </button>
     </view>
   </block>
 
   <block wx:if="{{actorId && view !== 'overview'}}">
-    <view class="toolbar"><button class="small secondary" bindtap="onViewChange" data-view="overview">‹ 管理工作台</button>
-      <view wx:if="{{view === 'patients'}}" class="section-title">患者与设备</view>
+    <view class="toolbar"><button class="small secondary" bindtap="onViewChange" data-view="overview">‹ 工作台</button>
+      <view wx:if="{{view === 'patients'}}" class="section-title">{{captureIntent === 'ecg-history' ? '选择患者读取心电' : '患者与设备'}}</view>
       <view wx:elif="{{view === 'applications'}}" class="section-title">待处理接入申请</view>
-    </view>
-    <view class="tabs">
-      <button class="{{view === 'patients' ? 'active' : ''}}" data-view="patients" bindtap="onViewChange">患者</button>
-      <button class="{{view === 'applications' ? 'active' : ''}}" data-view="applications" bindtap="onViewChange">接入申请</button>
-      <button class="secondary" bindtap="openQuestionnaires">问卷填报任务</button>
+      <button class="small secondary toolbar-refresh" bindtap="refreshCurrentView" disabled="{{view === 'patients' && patientQueryDirty}}" loading="{{patientLoading || applicationLoading}}">刷新</button>
     </view>
   </block>
 
@@ -44,7 +57,10 @@
       <view class="muted" wx:if="{{item.email}}">{{item.email}}</view>
       <view class="muted" wx:if="{{item.doctor_assigned}}">负责医生：{{item.doctor_assigned}}</view>
       <view class="muted" wx:if="{{item.diagnosis}}">诊断：{{item.diagnosis}}</view>
-      <button wx:if="{{item.status !== '停用'}}" class="primary" data-patient-id="{{item.id}}" bindtap="startCapture">为此患者连接 F300</button>
+      <view wx:if="{{item.status !== '停用'}}" class="patient-actions">
+        <button wx:if="{{captureIntent !== 'ecg-history'}}" class="primary" data-patient-id="{{item.id}}" bindtap="startCapture">连接 F300</button>
+        <button class="{{captureIntent === 'ecg-history' ? 'primary' : 'secondary'}}" data-patient-id="{{item.id}}" data-intent="ecg-history" bindtap="startCapture">读取手表心电</button>
+      </view>
       <view wx:else class="muted">账号已停用，当前不能发起设备采集。</view>
     </view>
     <button wx:if="{{patientHasMore}}" class="secondary more" loading="{{patientLoading}}" bindtap="loadMorePatients">加载更多患者</button>

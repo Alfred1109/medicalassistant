@@ -12,7 +12,7 @@ function harness(handler) {
   const wx = {
     getStorageSync() { return ''; }, removeStorageSync() {}, stopPullDownRefresh() {},
     showModal(options) { options.success({ confirm: true }); },
-    navigateTo() {},
+    navigateTo({ url }) { calls.push({ navigationUrl: url }); },
     request(options) {
       calls.push({ url: options.url, method: options.method || 'GET', data: options.data });
       Promise.resolve(handler(options, calls.length - 1)).then(
@@ -27,7 +27,7 @@ function harness(handler) {
     encodeURIComponent, JSON,
     require(name) {
       if (name === '../../../services/api') return api;
-      if (name === '../../../services/navigation') return { openCapture: (patientId) => calls.push({ capturePatientId: patientId }) };
+      if (name === '../../../services/navigation') return { openCapture: (patientId, intent) => calls.push({ capturePatientId: patientId, intent }) };
       if (name === '../../../utils/reviewEvidence') return require('../miniprogram/utils/reviewEvidence');
       throw new Error(`Unexpected require: ${name}`);
     },
@@ -63,10 +63,27 @@ test('patient selection from a followup retains the queue and patient context on
   assert.equal(page.data.detailTab, 'followups');
   page.openPatientCapture();
   assert.equal(calls.at(-1).capturePatientId, 'p1');
+  page.openPatientCapture({ currentTarget: { dataset: { intent: 'ecg-history' } } });
+  assert.equal(calls.at(-1).intent, 'ecg-history');
   page.backToPatients();
   assert.equal(page.data.viewMode, 'followups');
   assert.equal(page.data.overviewItems[0].id, 'f1');
   assert.equal(page.data.selectedPatientId, '');
+});
+
+test('device shortcut preselects capture mode and requires a listed patient', async () => {
+  const { page, api, calls } = harness(() => [patient('p1')]);
+  api.setSession({ id: 'manager-1', role: 'health_manager' });
+  page.onLoad({ view: 'patients', intent: 'device' });
+  await new Promise(setImmediate);
+  assert.equal(page.data.chooseForCapture, true);
+  assert.match(calls[0].url, /\/health-managers\/patients\?/);
+  await page.selectPatient({ currentTarget: { dataset: { id: 'unlisted' } } });
+  assert.equal(calls.length, 1);
+  await page.selectPatient({ currentTarget: { dataset: { id: 'p1' } } });
+  assert.equal(calls.at(-1).capturePatientId, 'p1');
+  page.openDirectory({ currentTarget: { dataset: { view: 'patients', intent: 'device' } } });
+  assert.equal(calls.at(-1).navigationUrl, '/pages/clinical/index/index?view=patients&intent=device');
 });
 
 test('doctor directory uses the real list response and keeps paged patients reachable/searchable', async () => {

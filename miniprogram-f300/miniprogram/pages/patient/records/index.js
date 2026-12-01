@@ -8,12 +8,13 @@ const sameSession = (expected) => {
 };
 
 Page({
-  data: { records: [], loading: false, loadingMore: false, loaded: false, hasMore: false, moreError: '', error: '' },
+  data: { records: [], patientAccess: false, loading: false, loadingMore: false, loaded: false, hasMore: false, moreError: '', error: '' },
   onShow() {
     const session = getSession() || {};
     const key = sessionKey(session);
     if (this._sessionKey !== key) this.setData({ records: [], loaded: false, hasMore: false, moreError: '', error: '' });
     this._sessionKey = key;
+    this.setData({ patientAccess: Boolean(session.identityConfirmed && session.role === 'patient') });
     this.loadRecords(true);
   },
   async onPullDownRefresh() { try { await this.loadRecords(true); } finally { wx.stopPullDownRefresh(); } },
@@ -23,9 +24,11 @@ Page({
       wx.navigateTo({ url: '/pages/patient/daily-records/index' });
     }
   },
-  openDeviceHistory() {
+  openDeviceHistory(event) {
     const session = getSession();
-    if (session?.identityConfirmed && session.role === 'patient' && this._sessionKey === sessionKey(session)) openCapture(undefined, 'saved');
+    if (session?.identityConfirmed && session.role === 'patient' && this._sessionKey === sessionKey(session)) {
+      openCapture(undefined, event?.currentTarget.dataset.view === 'ecg-history' ? 'ecg-history' : 'saved');
+    }
   },
   async loadRecords(reset = true) {
     const session = getSession() || {};

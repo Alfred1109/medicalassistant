@@ -2,6 +2,7 @@
   "pages": [
     "pages/index/index",
     "pages/capture/index/index",
+    "pages/capture/ecg/index",
     "pages/admin/index/index",
     "pages/patient/home/index",
     "pages/patient/plans/index",
@@ -28,8 +29,5 @@
     "backgroundColor": "#f3f6fa"
   },
   "style": "v2",
-  "sitemapLocation": "sitemap.json",
-  "usingComponents": {
-    "role-nav": "/components/role-nav/index"
-  }
+  "sitemapLocation": "sitemap.json"
 }

@@ -1,4 +1,7 @@
 {
   "navigationBarTitleText": "问卷任务",
-  "enablePullDownRefresh": true
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "role-nav": "../../../components/role-nav/index"
+  }
 }

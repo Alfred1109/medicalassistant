@@ -14,7 +14,7 @@ async function run() {
     request(o) {
       requests.push(o.url);
       if (o.method === 'POST') uploads.push({ url: o.url, data: o.data });
-      const data = /\/veepoo\/(?:ecg|history)$/.test(o.url) ? { action: 'stored' }
+      const data = /\/veepoo\/(?:ecg|history)$/.test(o.url) ? { action: 'stored', capture_id: o.data.capture_id }
         : o.url.includes('/admin/patients?')
         ? [{ id: 'admin-target', name: '可选患者' }, { id: 'inactive', status: '停用' }]
         : [];
@@ -35,6 +35,8 @@ async function run() {
     veepooSendBloodOxygenControlDataManager(args) { commands.push(['spo2', args]); },
     veepooSendECGmeasureStartDataManager() { commands.push(['ecg']); },
     veepooSendECGmeasureStopDataManager() {},
+    veepooSendReadTestSeavDataIdDataManager(args) { commands.push(['ecgIds', args]); },
+    veepooSendReadIdTestSeavDataManager(args) { commands.push(['ecgRecord', args]); },
     veepooSendReadDailyDataManager(args) { commands.push(['daily', args]); },
   };
   let page;
@@ -103,8 +105,45 @@ async function run() {
   assert.equal(page.data.authenticated, false);
   assert.equal(page.data.bleStatus, '设备标识缺失');
 
-  page.onSdkEvent({ name: '手环功能汇总', FeatureType: { bloodOxygenType: 1, ECGFunction: 1 } });
+  page.readEcgIds();
+  assert.equal(commands.length, 0, 'ECG requires a verified watch');
   page.onSdkEvent({ type: 1, content: { ...authContent, VPDeviceAck: 'successfulVerification' } });
+  assert.equal(page.data.ecgHistoryStatus, 'unknown');
+  assert.equal(page.data.ecgLiveAvailable, false);
+  page.readEcgIds();
+  assert.equal(commands.at(-1)[0], 'ecgIds');
+  assert.equal(commands.at(-1)[1].IdType, '02');
+  page.onSdkEvent({ name: 'ECG 自动测量保存数据ID', type: 41, content: { dataId: 98 } });
+  assert.equal(page.data.ecgRecordId, '');
+  page.onSdkEvent({ name: 'ECG 手动测量保存数据ID', type: 41, content: { dataId: 25 } });
+  assert.equal(page.data.ecgRecordId, '25');
+  page.readEcgRecord();
+  assert.equal(commands.at(-1)[0], 'ecgRecord');
+  assert.equal(commands.at(-1)[1].dataId, 25);
+  page.onSdkEvent({ name: 'ECG根据ID获取手动测量数据', type: 42,
+    content: { time: 'raw-watch-time', wavefrom: Array(15000).fill(10), diagnosticData: ['vendor-only'] } });
+  assert.equal(page.data.pendingRaw.label, '手表心电（ECG）');
+  page.setData({ connected: true, selectedDeviceId: 'record1', confirmUpload: true });
+  await page.uploadReading();
+  assert.equal(uploads.at(-1).url, 'https://test.invalid/api/devices/record1/veepoo/history');
+  assert.equal(uploads.at(-1).data.kind, 'ecgRecord');
+  assert.equal(uploads.at(-1).data.records[0].time, 'raw-watch-time');
+  assert.equal(uploads.at(-1).data.records[0].watch_record_id, 25);
+  assert.equal(uploads.at(-1).data.records[0].wavefrom.length, 15000);
+  assert.equal('diagnosticData' in uploads.at(-1).data.records[0], false);
+  assert.match(page.data.message, /读取时间/);
+
+  page.onSdkEvent({ name: '手环功能汇总', FeatureType: { ECGFunction: 0 } });
+  const count = commands.length;
+  page.readEcgIds();
+  page.startLiveEcg();
+  assert.equal(page.data.ecgHistoryStatus, 'unsupported');
+  assert.equal(commands.length, count, 'an explicit negative ECG flag blocks ECG commands');
+
+  page.onSdkEvent({ name: '手环功能汇总', FeatureType: { bloodOxygenType: 1, ECGFunction: '1' } });
+  page.onSdkEvent({ type: 1, content: { ...authContent, VPDeviceAck: 'successfulVerification' } });
+  assert.equal(page.data.ecgHistoryStatus, 'supported');
+  assert.equal(page.data.ecgLiveAvailable, true);
   page.setData({ connected: true, selectedDeviceId: 'record1' });
   const choose = id => page.selectMeasurement({
     detail: { value: page.data.measurementOptions.findIndex(option => option.id === id) },

@@ -1,7 +1,7 @@
-<view class="page">
+<view class="page {{role === 'patient' ? 'patient-layout' : 'staff-layout'}}">
   <view wx:if="{{user}}" class="profile-content">
     <view class="hero card">
-      <view class="avatar">我</view>
+      <view class="avatar">{{role === 'patient' ? '我' : roleLabel}}</view>
       <view class="identity">
         <view class="title">{{user.name || user.display_name || user.email || '当前用户'}}</view>
         <view wx:if="{{user.email && user.email !== user.name}}" class="email">{{user.email}}</view>
@@ -9,7 +9,7 @@
       </view>
     </view>
 
-    <view wx:if="{{user.role === 'patient'}}" class="card shortcuts-card">
+    <view wx:if="{{role === 'patient'}}" class="card shortcuts-card">
       <view class="section-title">授权与协议</view>
       <view class="shortcut" bindtap="openConsents">
         <view class="shortcut-copy"><view class="shortcut-title">知情同意</view><view class="shortcut-hint">查看已收到的授权文件</view></view>

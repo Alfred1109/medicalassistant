@@ -1,4 +1,7 @@
 {
   "navigationBarTitleText": "管理工作台",
-  "enablePullDownRefresh": true
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "role-nav": "../../../components/role-nav/index"
+  }
 }

@@ -51,13 +51,22 @@ test('role navigation keeps the auth root and returns directly to an existing to
   assert.deepEqual(Array.from(component.data.items, item => item.label), ['工作台', '患者', '随访', '消息', '我的']);
   session = { role: 'admin', identityConfirmed: true };
   component.refresh();
-  assert.deepEqual(Array.from(component.data.items, item => item.label), ['管理', '我的']);
+  assert.deepEqual(Array.from(component.data.items, item => item.label), ['工作台', '我的']);
   assert.equal(context.module.exports.getRoleHome('admin'), '/pages/admin/index/index');
   session = null;
   select('admin');
   component.refresh();
   assert.equal(component.data.items.length, 0);
   assert.deepEqual(calls, []);
+});
+
+test('each page with role navigation resolves the component relative to its page', () => {
+  for (const route of registered) {
+    const base = path.join(miniRoot, route);
+    if (!fs.readFileSync(base + '.wxml', 'utf8').includes('<role-nav')) continue;
+    const component = JSON.parse(fs.readFileSync(base + '.json', 'utf8')).usingComponents['role-nav'];
+    assert.equal(path.resolve(path.dirname(base), component), path.join(miniRoot, 'components/role-nav/index'));
+  }
 });
 
 test('rapid tab taps cannot start a second navigation during an unfinished pop-and-replace', () => {
@@ -98,6 +107,10 @@ test('every role destination is registered and capture retains its caller', () =
   openCapture('p + 1', 'saved');
   assert.equal(launched, '/pages/capture/index/index?patientId=p%20%2B%201&view=saved');
   assert.ok(registered.has(launched.slice(1).split('?')[0]));
+  openCapture(undefined, 'ecg-history');
+  assert.equal(launched, '/pages/capture/index/index?intent=ecg-history');
+  openCapture('p + 1', 'ecg-history');
+  assert.equal(launched, '/pages/capture/index/index?patientId=p%20%2B%201&intent=ecg-history');
 });
 
 

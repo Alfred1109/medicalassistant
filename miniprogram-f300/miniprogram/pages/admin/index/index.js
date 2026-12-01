@@ -3,9 +3,9 @@ const { openCapture } = require('../../../services/navigation');
 
 Page({
   data: {
-    view: 'overview', actorId: '', patients: [], patientQuery: '', patientQueryDirty: false,
+    view: 'overview', captureIntent: '', actorId: '', patients: [], patientQuery: '', patientQueryDirty: false,
     patientSkip: 0, patientLimit: 20, patientHasMore: false, patientLoading: false,
-    applications: [], applicationLoading: false, applicationError: '',
+    applications: [], applicationsLoaded: false, applicationLoading: false, applicationError: '',
     reviewApplication: null, reviewUserId: '',
     evidenceReference: '', rejectionReason: '', decisionLoading: false, error: '',
   },
@@ -18,7 +18,7 @@ Page({
   },
 
   onShow() {
-    this.syncIdentity();
+    if (this.syncIdentity() && this.data.view === 'overview') this.loadApplications();
   },
 
   onSelectTopLevel() {
@@ -36,7 +36,7 @@ Page({
       this._patientGeneration += 1;
       this._applicationGeneration += 1;
       this._identityKey = '';
-      this.setData({ actorId: '', patients: [], applications: [], reviewApplication: null,
+      this.setData({ actorId: '', patients: [], applications: [], applicationsLoaded: false, captureIntent: '', reviewApplication: null,
         reviewUserId: '', evidenceReference: '', rejectionReason: '', decisionLoading: false,
         patientLoading: false, applicationLoading: false, error: '请使用已确认的管理员账号登录。' });
       return false;
@@ -46,7 +46,7 @@ Page({
       this._patientGeneration += 1;
       this._applicationGeneration += 1;
       this._identityKey = '';
-      this.setData({ actorId: '', patients: [], applications: [], reviewApplication: null,
+      this.setData({ actorId: '', patients: [], applications: [], applicationsLoaded: false, captureIntent: '', reviewApplication: null,
         reviewUserId: '', evidenceReference: '', rejectionReason: '', patientLoading: false,
         applicationLoading: false, error: '管理员账号信息无效，请重新登录。' });
       return false;
@@ -54,7 +54,7 @@ Page({
     const identityKey = `${session.role}:${actorId}:${String(session.sessionId || '')}`;
     if (identityKey !== this._identityKey) {
       this._identityKey = identityKey;
-      this.setData({ actorId, patients: [], applications: [], reviewApplication: null,
+      this.setData({ actorId, patients: [], applications: [], applicationsLoaded: false, reviewApplication: null,
         patientSkip: 0, patientQuery: '', patientQueryDirty: false, patientHasMore: false, patientLoading: false,
         applicationLoading: false, applicationError: '', reviewUserId: '',
         evidenceReference: '', rejectionReason: '', decisionLoading: false, error: '' });
@@ -72,24 +72,25 @@ Page({
       && key === `${session.role}:${String(user.id || user._id || user.actor_id || '')}:${String(session.sessionId || '')}`);
   },
 
-  setView(view) {
-    if (!['overview', 'patients', 'applications'].includes(view)) return;
+  setView(view, intent) {
+    if (!this.isCurrent() || !['overview', 'patients', 'applications'].includes(view)) return;
     this._patientGeneration += 1;
     this._applicationGeneration += 1;
-    this.setData({ view, patientLoading: false, applicationLoading: false,
+    const captureIntent = view === 'patients' && intent === 'ecg-history' ? 'ecg-history' : '';
+    this.setData({ view, captureIntent, patientLoading: false, applicationLoading: false,
       reviewApplication: null, applicationError: '', error: '' });
     if (view === 'patients' && !this.data.patientQueryDirty) this.loadPatients(true);
-    else if (view === 'applications') this.loadApplications();
+    else if (view === 'applications' || view === 'overview') this.loadApplications();
   },
 
   refreshCurrentView() {
     if (this.data.view === 'patients') return this.loadPatients(true);
-    if (this.data.view === 'applications') return this.loadApplications();
-    return Promise.resolve();
+    return this.loadApplications();
   },
 
   onViewChange(event) {
-    this.setView(event.currentTarget.dataset.view);
+    const { view, intent } = event.currentTarget.dataset;
+    this.setView(view, intent);
   },
 
   onPatientQuery(event) {
@@ -142,7 +143,8 @@ Page({
     const patientId = String(event.currentTarget.dataset.patientId || '');
     const patient = this.data.patients.find((item) => item.id === patientId);
     if (!patient || patient.status === '停用' || !this.isCurrent()) return;
-    openCapture(patientId);
+    const intent = event.currentTarget.dataset.intent === 'ecg-history' ? 'ecg-history' : undefined;
+    openCapture(patientId, intent);
   },
 
   openQuestionnaires() {
@@ -151,7 +153,7 @@ Page({
   },
 
   async loadApplications() {
-    if (this.data.applicationLoading) return;
+    if (this.data.applicationLoading || !this.isCurrent()) return;
     const generation = ++this._applicationGeneration;
     const identityKey = this._identityKey;
     this.setData({ applicationLoading: true, applicationError: '' });
@@ -159,10 +161,10 @@ Page({
       const result = await request('/auth/access-applications?status=pending');
       if (generation !== this._applicationGeneration || !this.isCurrent(identityKey)) return;
       if (!result || !Array.isArray(result.applications)) throw new Error('接入申请列表格式异常。');
-      this.setData({ applications: result.applications });
+      this.setData({ applications: result.applications, applicationsLoaded: true });
     } catch (error) {
       if (generation === this._applicationGeneration && this.isCurrent(identityKey)) {
-        this.setData({ applicationError: error.message || '接入申请加载失败。' });
+        this.setData({ applicationsLoaded: false, applicationError: error.message || '接入申请加载失败。' });
       }
     } finally {
       if (generation === this._applicationGeneration && this.isCurrent(identityKey)) this.setData({ applicationLoading: false });
