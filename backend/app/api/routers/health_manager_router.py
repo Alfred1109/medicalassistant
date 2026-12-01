@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from typing import List, Optional
+from typing import Annotated, List, Optional
 from app.schemas.user import UserResponse
 from app.schemas.followup import FollowUpRecordCreate, FollowUpRecordResponse
 from app.api.dependencies import get_current_user, get_followup_service, get_database
@@ -23,6 +23,7 @@ async def get_manager_patients(
     limit: Optional[int] = Query(None, description="每页数量（1-200）；缺省不传=一次性全量"),
     current_user: UserResponse = Depends(get_current_user),
     db: AsyncIOMotorDatabase = Depends(get_database),
+    q: Annotated[Optional[str], Query(max_length=100)] = None,
 ):
     """获取健康管理师管理的患者列表
 
@@ -32,7 +33,7 @@ async def get_manager_patients(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="权限不足")
     try:
         return await PatientCRUD(db, Patient).find_assigned_patients(
-            str(current_user.id), current_user.role, skip=skip, limit=limit)
+            str(current_user.id), current_user.role, skip=skip, limit=limit, keyword=q or "")
     except AppBaseException:
         # 适配器的患者标识歧义（PATIENT_IDENTITY_AMBIGUOUS/503）等业务异常
         # 保留全局处理器语义，不降级为 500（与 doctor_router 同一修法）

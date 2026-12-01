@@ -12,9 +12,9 @@ from pymongo.errors import PyMongoError
 from app.db.crud import CRUDBase
 from app.core.patient_access import (
     PatientAccessError, assigned_patient_query, patient_domain_mode)
-from app.core.patient_identity import identity_candidates
-from app.patients.legacy import LegacyPatientRepository
-from app.patients.repository import ClinicalPatientRepository, PatientDomainError
+from app.core.patient_identity import identity_candidates, load_identity_groups
+from app.patients.legacy import LegacyPatientIdentityError, LegacyPatientRepository
+from app.patients.repository import ClinicalPatientRepository, PatientDomainError, patient_directory_search
 from app.models.user import User, Doctor, Patient, HealthManager
 from app.models.organization import Organization
 from app.models.health_record import HealthRecord, FollowUpRecord
@@ -90,18 +90,18 @@ class PatientCRUD(CRUDBase[Patient]):
         """从患者文档提取前端需要的数据"""
         if not patient_doc:
             return {}
-            
+        demographic = patient_doc.get("demographic_info") or {}
         return {
             "id": str(patient_doc["_id"]),
             "name": patient_doc.get("name", "未知患者"),
-            "age": patient_doc.get("age", 0),
-            "gender": patient_doc.get("gender", "未知"),
-            "diagnosis": patient_doc.get("diagnosis", None),
+            "age": patient_doc.get("age", demographic.get("age", 0)),
+            "gender": patient_doc.get("gender", demographic.get("gender", "未知")),
+            "diagnosis": patient_doc.get("diagnosis") or (patient_doc.get("medical_info") or {}).get("diagnosis"),
             "status": patient_doc.get("status", "未知")
         }
     
     async def find_by_doctor_id(self, doctor_id: str, *, skip: int = 0,
-                                limit: Optional[int] = None) -> List[dict]:
+                                limit: Optional[int] = None, keyword: str = "") -> List[dict]:
         """根据医生ID查找其管理的所有患者
 
         数据库/查询异常如实上抛（由路由层转 500），不再吞掉后返回 []，
@@ -110,11 +110,11 @@ class PatientCRUD(CRUDBase[Patient]):
         分页参数语义见 find_assigned_patients（缺省不传=原全量行为）。
         """
         return await self.find_assigned_patients(doctor_id, "doctor",
-                                                 skip=skip, limit=limit)
+                                                 skip=skip, limit=limit, keyword=keyword)
 
     async def find_assigned_patients(self, operator_id: str, operator_role: str, *,
                                      skip: int = 0,
-                                     limit: Optional[int] = None) -> List[dict]:
+                                     limit: Optional[int] = None, keyword: str = "") -> List[dict]:
         """与对象授权同源，返回医护当前管理的患者展示数据。
 
         T55 canonical 演练修复：按域分派。canonical 分支执行于
@@ -141,6 +141,9 @@ class PatientCRUD(CRUDBase[Patient]):
             raise _patient_pagination_error("NEGATIVE_SKIP")
         if limit is not None and not 1 <= limit <= PATIENT_LIST_MAX_LIMIT:
             raise _patient_pagination_error("LIMIT_OUT_OF_RANGE")
+        keyword = keyword.strip()
+        if limit is None and (keyword or operator_role == "admin"):
+            limit = PATIENT_LIST_DEFAULT_LIMIT
         paged = skip > 0 or limit is not None
         # domain-dispatch: 迁移完成后可删
         if await patient_domain_mode(self.db) == "canonical":
@@ -148,7 +151,7 @@ class PatientCRUD(CRUDBase[Patient]):
             effective_limit = PATIENT_LIST_DEFAULT_LIMIT if limit is None else limit
             try:
                 documents = await repository.list_assigned(
-                    operator_id, operator_role, skip=skip, limit=effective_limit)
+                    operator_id, operator_role, skip=skip, limit=effective_limit, keyword=keyword)
             except PatientDomainError as error:
                 if error.code == "INVALID_PATIENT_PAGINATION":
                     raise _patient_pagination_error(error.code) from None
@@ -164,18 +167,27 @@ class PatientCRUD(CRUDBase[Patient]):
                 "diagnosis": (doc.get("medical_info") or {}).get("diagnosis", None),
                 "status": doc.get("status", "未知"),
             } for doc in documents]
-        repository = LegacyPatientRepository(self.db)
-        identifiers = await repository.assigned_ids(
-            assigned_patient_query(operator_id, operator_role))
-        if not identifiers:
-            return []
-        cursor = self.collection.find({"role": "patient",
-                                       "_id": {"$in": identity_candidates(identifiers)}})
+        if operator_role == "admin":
+            query = {"role": "patient", "is_active": {"$ne": False}}
+        else:
+            identifiers = await LegacyPatientRepository(self.db).assigned_ids(assigned_patient_query(operator_id, operator_role))
+            if not identifiers:
+                return []
+            query = {"role": "patient", "_id": {"$in": identity_candidates(identifiers)}}
+        if keyword:
+            query.update(patient_directory_search(keyword, legacy=True))
+        cursor = self.collection.find(query)
         if paged:
             # 分页路径按 _id 升序保证 skip 翻页稳定；缺省路径保持集合自然序不变。
             cursor = cursor.sort("_id", ASCENDING).skip(skip)
             if limit is not None:
                 cursor = cursor.limit(limit)
+        if operator_role == "admin":
+            rows = await cursor.to_list(length=limit)
+            groups = await load_identity_groups(self.db, [row["_id"] for row in rows])
+            if any(len(group) > 1 for group in groups.values()):
+                raise LegacyPatientIdentityError()
+            return [await self._get_patient_data(doc) for doc in rows]
         return [await self._get_patient_data(doc) async for doc in cursor]
 
 

@@ -64,10 +64,14 @@ async def register(request: Request, actor=Depends(operator), service=Depends(co
 
 
 @router.get("/tasks")
-async def listing(offset: int = 0, actor=Depends(operator), service=Depends(coordinator), db=Depends(get_database)):
+async def listing(offset: int = 0, status: Literal["running", "review", "published", "rejected", "cancelled"] | None = None,
+                  actor=Depends(operator), service=Depends(coordinator), db=Depends(get_database)):
     if not 0 <= offset <= 100000:
         raise HTTPException(422, "分页无效")
-    rows = db.research_tasks.find({"authority": settings.FEDERATED_AUTHORITY_PUBLIC},
+    scope = {"authority": settings.FEDERATED_AUTHORITY_PUBLIC}
+    if status:
+        scope["status"] = status
+    rows = db.research_tasks.find(scope,
                                   {"name": 1, "status": 1, "round": 1, "created_at": 1}).sort(
                                       [("created_at", -1), ("_id", 1)]).skip(offset).limit(51)
     items = [dict(id=r["_id"], name=r["name"], status=r["status"], round=r["round"]) async for r in rows]

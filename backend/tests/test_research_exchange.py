@@ -83,6 +83,8 @@ def test_https_exchange_review_and_filtered_publication(tmp_path, monkeypatch):
             author = {"x-test-actor": "author"}
             reviewer = {"x-test-actor": "reviewer"}
             assert web.post("research/tasks", json=manifest, headers=author).status_code == 200
+            assert web.get("research/tasks", params={"status": "running"}, headers=author).json()["items"][0]["id"] == key
+            assert web.get("research/tasks", params={"status": "review"}, headers=author).json()["items"] == []
             path = "research/tasks/" + key
             wrong = {"proof": a.sign(signer, {"role": "custodian", "at": int(time.time())}), "payload": {}}
             assert web.post(f"research/exchange/{key}/bundle", json=wrong).status_code == 403

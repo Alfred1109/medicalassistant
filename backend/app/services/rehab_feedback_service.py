@@ -8,13 +8,15 @@ import json
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from bson import ObjectId
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.core.exceptions import AppBaseException
-from app.core.patient_access import patient_domain_context
+from app.core.patient_access import PatientAccessError, is_domain_state_unavailable, patient_domain_context
+from app.patients.repository import ACCOUNT_LINKS
 from app.schemas.rehab_feedback import (
     ClinicalFeedbackReview, PatientFeedbackCreate, PatientFeedbackPage,
     PatientFeedbackResponse, PatientFeedbackSupplement,
@@ -91,6 +93,43 @@ async def ensure_feedback_indexes(db):
             raise ValueError("unsafe event index")
     except (PyMongoError, ValueError, AttributeError):
         raise _error("REHAB_FEEDBACK_INDEX_UNAVAILABLE", "反馈唯一索引不可用，暂不能保存", 503) from None
+
+
+def _training_review_sources():
+    """Resolve the same frozen item and training day used by review/supplement writes."""
+    return [
+        {"$set": {
+            "plan_oid": {"$convert": {"input": "$plan_id", "to": "objectId", "onError": None, "onNull": None}},
+            "version_oid": {"$convert": {"input": "$version_id", "to": "objectId", "onError": None, "onNull": None}},
+            "day": {"$dateToString": {"date": "$performed_at", "format": "%Y-%m-%d", "timezone": "Asia/Shanghai"}},
+        }},
+        {"$lookup": {"from": "rehab_plans", "localField": "plan_oid", "foreignField": "_id",
+            "let": {"patient": "$patient_id"},
+            "pipeline": [{"$match": {"published_version_id": {"$type": "string"}, "deleted": {"$ne": True},
+                "status": {"$nin": ["cancelled", "canceled", "archived"]},
+                "$expr": {"$eq": ["$patient_id", "$$patient"]}}}, {"$project": {"name": 1}}],
+            "as": "plan"}},
+        {"$unwind": "$plan"},
+        {"$lookup": {"from": "rehab_plan_versions", "localField": "version_oid", "foreignField": "_id",
+            "let": {"plan_id": "$plan_id", "patient": "$patient_id", "item_id": "$prescription_item_id"},
+            "pipeline": [
+                {"$match": {"workflow": "patient_publication", "status": {"$in": ["published", "withdrawn"]},
+                    "$expr": {"$and": [{"$eq": ["$plan_id", "$$plan_id"]}, {"$eq": ["$patient_id", "$$patient"]}]}}},
+                {"$project": {"snapshot.name": 1, "item": {"$filter": {
+                    "input": {"$cond": [{"$isArray": "$items_snapshot"}, "$items_snapshot", []]},
+                    "as": "row", "cond": {"$eq": ["$$row.item_id", "$$item_id"]},
+                }}}},
+                {"$match": {"item": {"$size": 1}, "item.intervention_type": "exercise"}},
+                {"$unwind": "$item"},
+            ], "as": "version"}},
+        {"$unwind": "$version"},
+        {"$lookup": {"from": "rehab_training_cycles", "localField": "plan_id", "foreignField": "plan_id",
+            "let": {"day": "$day"},
+            "pipeline": [{"$match": {"$expr": {"$and": [
+                {"$lte": ["$start_date", "$$day"]}, {"$gte": ["$end_date", "$$day"]},
+            ]}}}, {"$project": {"status": 1}}, {"$limit": 2}], "as": "cycle"}},
+        {"$match": {"cycle.1": {"$exists": False}, "cycle.status": {"$ne": "accepted"}}},
+    ]
 
 
 class RehabFeedbackService:
@@ -378,7 +417,100 @@ class RehabFeedbackService:
             return {"feedback": _response(updated), "created": True}
         return await run_rehab_transaction(self.db, write)
 
-    async def list(self, plan_id, actor, *, version_id=None, prescription_item_id=None, skip=0, limit=20):
+    async def pending_supplements(self, actor):
+        if getattr(actor, "role", None) != "patient":
+            raise _error("REHAB_FEEDBACK_PATIENT_REQUIRED", "仅患者本人可查看待补充训练", 403)
+        context = await patient_domain_context(self.db)
+        patient_id = await context.resolve_self_patient_entity(actor)
+        await self.publication._authorize({"patient_id": patient_id}, actor, None, context=context)
+        # A pending item must belong to the bound account and a currently visible plan.
+        # Filter before projection, independent of publication or feedback list pagination.
+        return await self.events.aggregate([
+            {"$match": {"patient_id": patient_id, "recorded_by": str(actor.id),
+                "event_type": PATIENT_REPORT, "schema_version": REPORT_SCHEMA,
+                "performed_at": {"$type": "date"},
+                "execution_status": {"$in": ["completed", "partial"]},
+                "clinical_review.status": "return_for_supplement"}},
+            *_training_review_sources(),
+            {"$sort": {"clinical_review.reviewed_at": -1, "_id": -1}},
+            {"$limit": 1001},
+            {"$project": {"plan_id": 1, "plan.name": {"$ifNull": ["$version.snapshot.name", "$plan.name"]},
+                "prescription_item_id": 1,
+                "clinical_review.note": 1, "clinical_review.reviewed_at": 1, "created_at": 1}},
+        ]).to_list(length=1001)
+
+    async def _canonical_training_pairs(self, context, filter_query, session):
+        candidate_ids = await self.events.distinct("patient_id", filter_query, session=session)
+        links = self.db[ACCOUNT_LINKS].find({"patient_id": {"$in": candidate_ids}, "status": "verified"},
+            {"patient_id": 1, "account_id": 1}, session=session)
+        pairs = []
+        async for link in links:
+            patient_id, account_id = link.get("patient_id"), link.get("account_id")
+            if not isinstance(patient_id, str) or not isinstance(account_id, str) or not account_id:
+                continue
+            try:
+                patient_actor = SimpleNamespace(id=account_id, role="patient")
+                await context.resolve_self_patient_entity(patient_actor, patient_id)
+            except PatientAccessError as failure:
+                if is_domain_state_unavailable(failure):
+                    raise
+                continue
+            pairs.append({"patient_id": patient_id, "recorded_by": account_id})
+        return pairs
+
+    async def training_review_queue(self, actor, *, skip=0, limit=20):
+        if getattr(actor, "role", None) not in {"doctor", "health_manager"}:
+            raise _error("REHAB_CLINICIAN_REQUIRED", "需要医护核验权限", 403)
+        if skip < 0 or not 1 <= limit <= 100:
+            raise _error("REHAB_FEEDBACK_PAGINATION", "分页参数无效", 422)
+
+        async def read(session):
+            account = await self.publication._account(str(actor.id), session)
+            if not account or account.get("is_active") is not True or account.get("role") != actor.role:
+                raise _error("REHAB_ACCOUNT_UNAVAILABLE", "当前账号不可用", 403)
+            context = await patient_domain_context(self.db, session=session)
+            patients = await context.assigned_scope_ids(str(actor.id), actor.role, extra_query={"is_active": True})
+            if not patients:
+                return {"items": [], "total": 0}
+            query = {
+                "patient_id": {"$in": patients}, "event_type": PATIENT_REPORT, "schema_version": REPORT_SCHEMA,
+                "execution_status": {"$in": ["completed", "partial"]}, "performed_at": {"$type": "date"},
+                "$or": [{"clinical_review.status": "pending"}, {"clinical_review": {"$in": [None, {}]}}],
+            }
+            identity = {"$expr": {"$eq": ["$recorded_by", {"$ifNull": [
+                {"$toString": {"$convert": {"input": "$patient_id", "to": "objectId", "onError": None, "onNull": None}}},
+                "$patient_id",
+            ]}]}}
+            if context.is_canonical:
+                pairs = await self._canonical_training_pairs(context, query, session)
+                if not pairs:
+                    return {"items": [], "total": 0}
+                identity = {"$or": pairs}
+            results = await self.events.aggregate([
+                {"$match": query}, {"$match": identity},
+                *_training_review_sources(),
+                {"$sort": {"performed_at": 1, "_id": 1}},
+                {"$facet": {"items": [{"$skip": skip}, {"$limit": limit}, {"$project": {
+                    "patient_id": 1, "plan_id": 1, "performed_at": 1,
+                    "plan_name": {"$ifNull": ["$version.snapshot.name", {"$ifNull": ["$plan.name", "康复方案"]}]},
+                    "item_name": "$version.item.name",
+                }}], "count": [{"$count": "total"}]}},
+            ], session=session).to_list(length=1)
+            page = results[0]
+            names = {}
+            for patient_id in {row["patient_id"] for row in page["items"]}:
+                patient = await context.load_patient_doc(patient_id)
+                names[patient_id] = patient.get("name") or patient.get("full_name")
+            return {"items": [{
+                "id": str(row["_id"]), "patient_id": row["patient_id"], "patient_name": names[row["patient_id"]],
+                "plan_id": row["plan_id"], "plan_name": row["plan_name"], "item_name": row.get("item_name"),
+                "performed_at": _utc(row["performed_at"]),
+            } for row in page["items"]], "total": page["count"][0]["total"] if page["count"] else 0}
+
+        return await run_rehab_transaction(self.db, read)
+
+    async def list(self, plan_id, actor, *, version_id=None, prescription_item_id=None,
+                   feedback_id=None, review_status=None, skip=0, limit=20):
         plan = await self._plan(plan_id)
         # 域分派一次读取：发布域授权与反馈身份锚点复用同一上下文。
         context = await patient_domain_context(self.db)
@@ -394,6 +526,12 @@ class RehabFeedbackService:
             if not ObjectId.is_valid(prescription_item_id):
                 raise _error("REHAB_FEEDBACK_FILTER", "反馈处方筛选无效", 422)
             query["prescription_item_id"] = str(ObjectId(prescription_item_id))
+        if feedback_id:
+            if not ObjectId.is_valid(feedback_id):
+                raise _error("REHAB_FEEDBACK_FILTER", "反馈记录筛选无效", 422)
+            query["_id"] = ObjectId(feedback_id)
+        if review_status:
+            query["clinical_review.status"] = review_status
         rows = await self.events.aggregate([
             {"$match": query}, {"$sort": {"created_at": -1, "_id": -1}},
             {"$facet": {"items": [{"$skip": skip}, {"$limit": limit}],

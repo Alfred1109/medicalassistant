@@ -15,7 +15,7 @@ from app.clinical.workspace import (
     acknowledge_material, add_course_media, add_finding, add_report, add_voice, assign_course, assign_material,
     complete_course_lesson, course_media_content, create_center_grant, create_course, create_indicator, create_material,
     evaluate_indicators, extract_measurements, guide_material, list_courses, list_materials, list_shares, plan_generation, portrait,
-    recorded_plan_sources, request_share, retire_indicator, review_report, revoke_center_grant, scope_status, withdraw_share,
+    recorded_plan_sources, request_share, retire_indicator, review_report, revoke_center_grant, scope_status, withdraw_share, write_transcript,
 )
 from app.core.patient_access import PatientAccessError
 from app.integrations.forms.sync_runs import list_runs, load_failed_import, record_run, summarize_runs
@@ -486,6 +486,17 @@ class ClinicalWorkspaceTests(unittest.IsolatedAsyncioTestCase):
                                 consent=True, browser_transcript="走路有点喘")
         self.assertEqual(voice["transcription_status"], "browser_suggested")
         self.assertEqual(voice["transcript"], "走路有点喘")
+        legacy_id = ObjectId()
+        db.voice_notes.docs.append({"_id": legacy_id, "patient_id": str(patient_id)})
+
+        async def timeline_states():
+            record = await portrait(db, doctor, str(patient_id))
+            return {item["id"]: item["state"] for item in record["timeline"] if item["kind"] == "voice"}
+
+        self.assertEqual(await timeline_states(), {voice["id"]: "browser_suggested", str(legacy_id): "not_transcribed"})
+        updated = await write_transcript(db, doctor, voice["id"], "医护核对后的文字")
+        self.assertEqual((await timeline_states())[voice["id"]], updated["transcription_status"])
+        self.assertEqual(updated["transcription_status"], "manual")
 
     async def test_indicator_dictionary_compares_only_reviewed_findings(self):
         db, doctor, patient_id = self._pair()

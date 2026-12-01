@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 from app.core.patient_access import resolve_self_patient_entity
 from app.services.rehab_publication_service import RehabPublicationService
+from app.services.rehab_feedback_service import RehabFeedbackService
 from app.integrations.forms import patient_self
 from app.directory.records import list_pending_consent_summaries
 
@@ -128,4 +129,26 @@ class DashboardService:
             source_errors.append("consents_unavailable")
 
         items.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
-        return {"items": items, "source_errors": source_errors}
+        training_items = []
+        try:
+            training = await RehabFeedbackService(db).pending_supplements(actor)
+            if len(training) > 1000:
+                source_errors.append("training_incomplete")
+            for row in training[:1000]:
+                plan_id, feedback_id = row["plan_id"], str(row["_id"])
+                review = row.get("clinical_review") or {}
+                created_at = review.get("reviewed_at") or row.get("created_at")
+                if isinstance(created_at, datetime):
+                    created_at = created_at.replace(tzinfo=created_at.tzinfo or timezone.utc).isoformat()
+                training_items.append({
+                    "id": f"training-supplement:{feedback_id}", "type": "training_supplement",
+                    "title": (row.get("plan") or {}).get("name") or "补交训练视频",
+                    "description": review.get("note") or "请根据医护意见补交训练视频和说明。",
+                    "status": "pending", "created_at": created_at,
+                    "plan_id": plan_id, "feedback_id": feedback_id,
+                    "prescription_item_id": row.get("prescription_item_id"),
+                    "href": f"/app/rehab-plans/{plan_id}#feedback-{feedback_id}",
+                })
+        except Exception:
+            source_errors.append("training_unavailable")
+        return {"items": training_items + items, "source_errors": source_errors}

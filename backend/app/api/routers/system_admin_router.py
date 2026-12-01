@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Response, status, Query
-from typing import List, Optional
+from typing import Annotated, List, Optional
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.schemas.user import (
     UserResponse, DoctorCreate, PatientCreate, HealthManagerCreate,
@@ -11,6 +11,8 @@ from app.patients.legacy import LegacyPatientIdentityError
 from app.services.user_service import UserService
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from app.api.dependencies import get_database
+from app.db.crud_services import PatientCRUD
+from app.models.user import Patient
 from app.directory.records import (
     create_tag, delete_tag, list_tags, set_account_active, set_organization_active,
 )
@@ -140,6 +142,20 @@ async def _patient_search_filter(db: AsyncIOMotorDatabase, keyword: Optional[str
 
 
 # 患者管理
+@router.get("/clinical-patients", response_model=List[dict])
+async def list_clinical_patients(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    q: Annotated[Optional[str], Query(max_length=100)] = None,
+    current_user: UserResponse = Depends(get_current_user),
+    db: AsyncIOMotorDatabase = Depends(get_database),
+):
+    """目录供管理员选择真实临床患者，包含没有登录账号的档案。"""
+    await _require_admin(current_user)
+    return await PatientCRUD(db, Patient).find_assigned_patients(
+        str(current_user.id), "admin", skip=skip, limit=limit, keyword=q or "")
+
+
 @router.get("/patients", response_model=List[dict])
 async def get_patients(
     response: Response,

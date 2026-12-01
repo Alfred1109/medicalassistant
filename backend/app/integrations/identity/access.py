@@ -41,7 +41,10 @@ def mini_bearer_route(method, path):
     """Permit only the mobile workflows; each endpoint still enforces object access."""
     if method == "GET" and path in {
             "/api/users/me", "/api/doctors/patients", "/api/health-managers/patients",
-            "/api/admin/patients", "/api/auth/access-applications",
+            "/api/admin/patients", "/api/admin/clinical-patients",
+            "/api/auth/access-applications", "/api/auth/access-applications/summary",
+            "/api/rehabilitation/plans/training-review-queue", "/api/health/alerts/alerts",
+            "/api/integrations/forms/change-sync", "/api/integrations/forms/change-sync/reconciliation",
             "/api/devices/", "/api/patients/dashboard-data", "/api/patients/health-metrics",
             "/api/patients/todo-items", "/api/patients/todo-center", "/api/patients/daily-records",
             "/api/health-records/patient-context", "/api/health-records",
@@ -55,6 +58,12 @@ def mini_bearer_route(method, path):
         return True
     if method == "GET" and re.fullmatch(
             r"/api/(?:doctors|health-managers)/health-records/[A-Za-z0-9_-]{1,128}", path):
+        return True
+    if method in {"GET", "PUT"} and re.fullmatch(r"/api/health/alerts/alerts/[0-9a-fA-F]{24}", path):
+        return True
+    if method == "GET" and re.fullmatch(r"/api/auth/access-applications/[0-9a-fA-F]{24}/candidates", path):
+        return True
+    if method == "GET" and re.fullmatch(r"/api/rehabilitation/plans/[0-9a-fA-F]{24}", path):
         return True
     if method == "POST" and re.fullmatch(
             r"/api/auth/access-applications/[0-9a-fA-F]{24}/decision", path):

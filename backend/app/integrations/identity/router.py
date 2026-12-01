@@ -3,7 +3,7 @@ import html
 from datetime import datetime
 from urllib.parse import urlencode, urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.encoders import jsonable_encoder
 
@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from app.core.auth import get_current_active_user
 from app.core.exceptions import AppBaseException
 from app.db.mongodb import get_database
-from .applications import decide_application, list_applications, own_application, submit_application
+from .applications import application_candidates, decide_application, list_applications, own_application, submit_application
 from .config import oidc_settings
 from .service import OidcClient, OidcFailure, OidcUnavailable, digest
 from .access import unified_authentication
@@ -416,6 +416,14 @@ async def access_applications(response: Response, status: str = "pending",
 async def access_application_summary(response: Response, _=Depends(require_admin), db=Depends(get_database)):
     headers(response)
     return {"pending_count": await db.access_applications.count_documents({"status": "pending"})}
+
+
+@router.get("/access-applications/{application_id}/candidates")
+async def access_candidates(application_id: str, response: Response, q: str = Query("", max_length=100),
+                            skip: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=50),
+                            _=Depends(require_admin), db=Depends(get_database)):
+    headers(response)
+    return await application_candidates(db, application_id, q, skip, limit)
 
 
 @router.post("/access-applications/{application_id}/decision")

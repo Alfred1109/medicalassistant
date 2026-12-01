@@ -11,7 +11,7 @@ from bson import ObjectId
 from fastapi import HTTPException
 from motor.motor_asyncio import AsyncIOMotorClient
 
-from app.integrations.identity.applications import decide_application, submit_application
+from app.integrations.identity.applications import application_candidates, decide_application, submit_application
 from app.integrations.identity.service import digest
 
 
@@ -134,6 +134,22 @@ class AccessApplicationTransactionTests(unittest.IsolatedAsyncioTestCase):
             self.db, self.admin, self.application_id, approved=approved,
             local_user_id=local_user_id or str(self.actor_id),
             evidence_reference=evidence_reference, reason=reason)
+
+    async def test_candidate_search_limits_role_identity_and_pages_before_a_decision(self):
+        users = [{"_id": ObjectId(), "name": "甲乙", "role": "patient", "is_active": True} for _ in range(3)]
+        await self.db.users.insert_many(users + [
+            {"_id": ObjectId(), "name": "甲乙", "role": "doctor", "is_active": True},
+            {"_id": ObjectId(), "name": "甲乙", "role": "patient", "is_active": False}])
+        await self.db.oidc_principal_bindings.insert_one({"issuer": self.issuer, "actor_id": str(users[0]["_id"])})
+        first = await application_candidates(self.db, self.application_id, "甲", 0, 1)
+        second = await application_candidates(self.db, self.application_id, "甲", 1, 1)
+        self.assertTrue(first["more"])
+        self.assertFalse(second["more"])
+        self.assertEqual({r["id"] for r in first["items"] + second["items"]}, {str(u["_id"]) for u in users[1:]})
+        self.assertEqual(set(first["items"][0]), {"id", "name"})
+        await self.decide(approved=False)
+        with self.assertRaises(HTTPException):
+            await application_candidates(self.db, self.application_id, "", 0, 20)
 
     async def test_approval_commits_application_binding_and_audit_together(self):
         result = await self.decide(approved=True)

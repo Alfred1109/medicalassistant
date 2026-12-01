@@ -113,6 +113,92 @@ class FeedbackReplicaTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("execution_status", plan)
         self.assertNotIn("completed_exercises", plan)
 
+    async def test_pending_supplement_finds_old_feedback_and_exact_lookup_keeps_patient_scope(self):
+        old = (await self.submit()).feedback
+        await self.db.rehab_execution_events.update_one({"_id": ObjectId(old.id)}, {"$set": {
+            "clinical_review.status": "return_for_supplement", "clinical_review.note": "请补交",
+            "created_at": datetime.now(timezone.utc) - timedelta(days=50),
+        }})
+        for _ in range(6):
+            await self.submit()
+        latest = await self.service.list(str(self.plan), self.actor, limit=5)
+        self.assertNotIn(old.id, [item.id for item in latest.items])
+        pending = await self.service.pending_supplements(self.actor)
+        self.assertEqual([str(item["_id"]) for item in pending], [old.id])
+        path = f"/api/rehabilitation/plans/{self.plan}/patient-feedback"
+        exact = await self.client.get(path, params={"feedback_id": old.id, "limit": 1})
+        self.assertEqual(exact.status_code, 200)
+        self.assertEqual([item["id"] for item in exact.json()["items"]], [old.id])
+        pending_page = await self.client.get(path, params={"review_status": "return_for_supplement"})
+        self.assertEqual([item["id"] for item in pending_page.json()["items"]], [old.id])
+        other = SimpleNamespace(id=str(self.other), role="patient", is_active=True)
+        self.assertEqual(await self.service.pending_supplements(other), [])
+        self.actor = other
+        self.assertEqual((await self.client.get(path, params={"feedback_id": old.id})).status_code, 403)
+
+    async def test_review_queue_filters_before_pagination_and_resolves_historical_exercise(self):
+        old = (await self.submit(self.payload(performed_at=datetime.now(timezone.utc) - timedelta(days=60)))).feedback
+        latest = (await self.submit()).feedback
+        await self.db.rehab_execution_events.update_one({"_id": ObjectId(old.id)},
+            {"$unset": {"clinical_review": "", "intervention_type": ""}})
+
+        fixture = await self.db.rehab_execution_events.find_one({"_id": ObjectId(old.id)})
+        test_rows = [
+            {"patient_id": str(self.other)},
+            {"recorded_by": str(self.other)},
+            {"prescription_item_id": str(ObjectId())},
+            {"execution_status": "not_done"},
+            {"clinical_review": {"status": "return_for_supplement"}},
+            {"clinical_review": {"status": "verified"}},
+            {"version_id": str(ObjectId())},
+        ]
+        for change in test_rows:
+            identifier = ObjectId()
+            await self.db.rehab_execution_events.insert_one({**fixture, **change, "_id": identifier,
+                "event_id": f"synthetic-test:{identifier}"})
+
+        self.actor = SimpleNamespace(id=str(self.doctor), role="doctor")
+        path = "/api/rehabilitation/plans/training-review-queue"
+        first = await self.client.get(path, params={"limit": 1})
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.headers["cache-control"], "no-store")
+        self.assertEqual(first.json()["total"], 2)
+        self.assertEqual(first.json()["items"][0]["id"], old.id)
+        self.assertEqual(first.json()["items"][0]["item_name"], "医护确认项目")
+        second = await self.client.get(path, params={"skip": 1, "limit": 1})
+        self.assertEqual(second.json()["items"][0]["id"], latest.id)
+
+        self.actor = SimpleNamespace(id=str(self.manager), role="health_manager")
+        self.assertEqual((await self.client.get(path)).json()["total"], 2)
+        await self.db.users.update_one({"_id": self.patient}, {"$set": {"health_managers": []}})
+        self.assertEqual((await self.client.get(path)).json(), {"items": [], "total": 0})
+        self.actor = SimpleNamespace(id=str(self.patient), role="patient")
+        self.assertEqual((await self.client.get(path)).status_code, 403)
+
+    async def test_review_queue_canonical_binding_must_pass_self_resolution(self):
+        feedback = (await self.submit()).feedback
+        clinical_key = str(ObjectId())
+        await self.db.patient_domain_state.insert_one(
+            {"_id": "clinical-patients-v1", "mode": "canonical", "schema_version": 1})
+        await self.db.clinical_patients.insert_one({"patient_id": clinical_key, "status": "active",
+            "name": "合成患者", "practitioners": [str(self.doctor)]})
+        await self.db.rehab_plans.update_one({"_id": self.plan}, {"$set": {"patient_id": clinical_key}})
+        await self.db.rehab_plan_versions.update_one({"_id": self.version}, {"$set": {"patient_id": clinical_key}})
+        await self.db.rehab_execution_events.update_one({"_id": ObjectId(feedback.id)}, {"$set": {"patient_id": clinical_key}})
+        link = {"account_id": str(self.patient), "patient_id": clinical_key, "source": "explicit_binding",
+            "schema_version": 1, "status": "verified", "account_document_id": self.patient,
+            "audit": [{"operation": "explicit_binding", "reviewer": "test", "evidence_reference": "test",
+                "at": datetime.now(timezone.utc)}]}
+        doctor = SimpleNamespace(id=str(self.doctor), role="doctor")
+        self.assertEqual((await self.service.training_review_queue(doctor))["total"], 0)
+        await self.db.patient_account_links.insert_one(link)
+        queue = await self.service.training_review_queue(doctor)
+        self.assertEqual(queue["total"], 1)
+        self.assertEqual(queue["items"][0]["patient_id"], clinical_key)
+        self.assertEqual(queue["items"][0]["patient_name"], "合成患者")
+        await self.db.patient_account_links.update_one({"_id": link["_id"]}, {"$set": {"audit": []}})
+        self.assertEqual((await self.service.training_review_queue(doctor))["total"], 0)
+
     async def test_same_event_different_content_is_conflict_and_old_success_replays_after_new_publication(self):
         payload = self.payload()
         first = await self.submit(payload)

@@ -1,4 +1,5 @@
 """Access requests from a verified questionnaire login before any clinical role exists."""
+import re
 from datetime import datetime, timezone
 
 from bson import ObjectId
@@ -64,6 +65,30 @@ async def list_applications(db, status="pending"):
         raise HTTPException(422, detail={"code": "INVALID_STATUS"})
     cursor = db.access_applications.find({"status": status}).sort("created_at", 1)
     return [_public(row) async for row in cursor]
+
+
+async def application_candidates(db, application_id, keyword, skip, limit):
+    if not ObjectId.is_valid(application_id):
+        raise HTTPException(422, detail={"code": "INVALID_APPLICATION_ID"})
+    application = await db.access_applications.find_one({"_id": ObjectId(application_id), "status": "pending"})
+    if not application or application["requested_role"] not in REQUESTED_ROLES:
+        raise HTTPException(404, detail={"code": "APPLICATION_NOT_PENDING"})
+    criteria = {"_id": {"$type": "objectId"}, "role": application["requested_role"], "is_active": True}
+    keyword = keyword.strip()
+    if keyword:
+        names = {"name": {"$regex": re.escape(keyword), "$options": "i"}}
+        criteria["$or"] = [names, {"_id": ObjectId(keyword)}] if ObjectId.is_valid(keyword) else [names]
+    rows = await db.users.aggregate([
+        {"$match": criteria},
+        {"$sort": {"name": 1, "_id": 1}},
+        {"$project": {"_id": 0, "id": {"$toString": "$_id"}, "name": {"$ifNull": ["$name", ""]}}},
+        {"$lookup": {"from": "oidc_principal_bindings", "let": {"candidate": "$id"}, "pipeline": [
+            {"$match": {"issuer": application["issuer"], "$expr": {"$eq": ["$actor_id", "$$candidate"]}}},
+            {"$limit": 1}, {"$project": {"_id": 1}}], "as": "bindings"}},
+        {"$match": {"bindings.0": {"$exists": False}}},
+        {"$skip": skip}, {"$limit": limit + 1}, {"$project": {"id": 1, "name": 1}},
+    ]).to_list(length=limit + 1)
+    return {"items": rows[:limit], "more": len(rows) > limit}
 
 
 async def decide_application(db, actor, application_id, *, approved, local_user_id, evidence_reference, reason):

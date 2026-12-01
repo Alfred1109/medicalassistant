@@ -160,8 +160,8 @@ async def portrait(db, actor, patient_id):
         timeline.append({"kind": "education", "id": str(row["_id"]), "state": row.get("status") or "assigned"})
     async for row in db.clinical_reports.find({"patient_id": pid}):
         timeline.append({"kind": "report", "id": str(row["_id"]), "state": row.get("review_status") or "pending"})
-    async for row in db.voice_notes.find({"patient_id": pid}):
-        timeline.append({"kind": "voice", "id": str(row["_id"]), "state": "not_transcribed"})
+    async for row in db.voice_notes.find({"patient_id": pid}, {"transcription_status": 1}):
+        timeline.append({"kind": "voice", "id": str(row["_id"]), "state": _transcription_status(row)})
     return {"recorded_at": now, "patient": _patient_public(patient, pid),
             **followup, "plans": plans, "timeline": timeline}
 
@@ -802,9 +802,13 @@ async def add_voice(db, actor, patient_id, *, content_type, content, consent, br
     return _voice_public(document)
 
 
+def _transcription_status(row):
+    return row.get("transcription_status") or "not_transcribed"
+
+
 def _voice_public(row):
     return {"id": str(row["_id"]), "patient_id": row["patient_id"], "content_type": row["content_type"],
-            "size": row["size"], "transcription_status": row.get("transcription_status") or "not_transcribed",
+            "size": row["size"], "transcription_status": _transcription_status(row),
             "transcript": row.get("transcript")}
 
 

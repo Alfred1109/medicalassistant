@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from typing import Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Optional
 from datetime import datetime
 import json
 from app.schemas.user import UserResponse
@@ -98,7 +98,8 @@ async def get_doctor_patients(
         None, description="每页数量（1-200）；缺省不传=一次性全量（legacy）"
                           "/canonical 域默认前 100 条按 patient_id 排序"),
     current_user: UserResponse = Depends(get_current_user),
-    db: AsyncIOMotorDatabase = Depends(get_database)
+    db: AsyncIOMotorDatabase = Depends(get_database),
+    q: Annotated[Optional[str], Query(max_length=100)] = None,
 ):
     """获取医生管理的患者列表
 
@@ -106,6 +107,7 @@ async def get_doctor_patients(
     行为完全一致。显式分页时两域执行同一约束（skip≥0、1≤limit≤200），
     越界返回 503 INVALID_PATIENT_PAGINATION（校验在服务层统一执行，
     不在 Query 层拦截，保证错误码与 canonical 仓库语义一致）。
+    q 在授权患者中按姓名、编号、诊断或状态查找，匹配后再分页。
     """
     if current_user.role != "doctor":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="权限不足")
@@ -117,7 +119,7 @@ async def get_doctor_patients(
         # 获取当前医生的所有患者
         doctor_id = current_user.id
         patients_data = await patient_crud.find_by_doctor_id(
-            doctor_id, skip=skip, limit=limit)
+            doctor_id, skip=skip, limit=limit, keyword=q or "")
     except AppBaseException:
         # 适配器的患者标识歧义（PATIENT_IDENTITY_AMBIGUOUS/503）等业务异常
         # 保留全局处理器语义，不降级为 500

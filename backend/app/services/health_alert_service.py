@@ -872,7 +872,7 @@ class HealthAlertService:
             query["recorded_at"] = date_query
         
         # 查询数据库
-        cursor = self.alerts.find(query).sort("recorded_at", -1).skip(skip).limit(limit)
+        cursor = self.alerts.find(query).sort([("recorded_at", -1), ("_id", -1)]).skip(skip).limit(limit)
         alert_list = await cursor.to_list(length=limit)
         
         # 转换为响应对象

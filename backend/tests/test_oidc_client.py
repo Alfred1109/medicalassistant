@@ -64,6 +64,19 @@ class OidcConfigurationTests(unittest.TestCase):
         self.assertTrue(mini_bearer_route("GET", "/api/admin/patients"))
         self.assertFalse(mini_bearer_route("POST", "/api/admin/patients"))
         self.assertFalse(mini_bearer_route("GET", "/api/admin/doctors"))
+        for endpoint in ("/api/admin/clinical-patients", "/api/auth/access-applications/summary",
+                         "/api/auth/access-applications/0123456789abcdef01234567/candidates",
+                         "/api/rehabilitation/plans/training-review-queue", "/api/health/alerts/alerts",
+                         "/api/rehabilitation/plans/0123456789abcdef01234567",
+                         "/api/integrations/forms/change-sync", "/api/integrations/forms/change-sync/reconciliation"):
+            self.assertTrue(mini_bearer_route("GET", endpoint), endpoint)
+            self.assertFalse(mini_bearer_route("POST", endpoint), endpoint)
+        alert_path = "/api/health/alerts/alerts/0123456789abcdef01234567"
+        self.assertTrue(mini_bearer_route("GET", alert_path))
+        self.assertTrue(mini_bearer_route("PUT", alert_path))
+        self.assertFalse(mini_bearer_route("PUT", "/api/health/alerts/alerts/invalid"))
+        self.assertFalse(mini_bearer_route("DELETE", alert_path))
+        self.assertFalse(mini_bearer_route("PUT", alert_path + "/resolve"))
         self.assertTrue(mini_bearer_route("GET", "/api/auth/access-applications"))
         self.assertTrue(mini_bearer_route("POST", "/api/auth/access-applications/0123456789abcdef01234567/decision"))
         self.assertFalse(mini_bearer_route("POST", "/api/auth/access-applications"))

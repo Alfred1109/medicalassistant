@@ -352,6 +352,7 @@ async def update_alert(
     db: AsyncIOMotorDatabase = Depends(get_database)
 ):
     """更新健康数据预警状态"""
+    _require_management_role(current_user)
     existing = await service.get_alert(alert_id)
     if not existing:
         raise HTTPException(

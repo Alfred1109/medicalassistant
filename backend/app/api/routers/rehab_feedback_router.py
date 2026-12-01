@@ -1,4 +1,5 @@
 """Patient feedback is separate from editing or publishing clinical plans."""
+from typing import Literal
 from fastapi import APIRouter, Depends, File, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 
@@ -19,6 +20,14 @@ def private(response):
     response.headers["Referrer-Policy"] = "no-referrer"
 
 
+@router.get("/training-review-queue")
+async def training_review_queue(response: Response, skip: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100),
+                                actor=Depends(get_current_active_user), db=Depends(get_database)):
+    result = await RehabFeedbackService(db).training_review_queue(actor, skip=skip, limit=limit)
+    private(response)
+    return result
+
+
 @router.post("/{plan_id}/patient-feedback", response_model=PatientFeedbackResult)
 async def submit_patient_feedback(plan_id: str, payload: PatientFeedbackCreate, response: Response,
                                   actor=Depends(get_current_active_user), db=Depends(get_database)):
@@ -32,10 +41,13 @@ async def submit_patient_feedback(plan_id: str, payload: PatientFeedbackCreate, 
 async def list_patient_feedback(plan_id: str, response: Response,
                                version_id: str | None = Query(None, pattern=r"^[0-9a-fA-F]{24}$"),
                                prescription_item_id: str | None = Query(None, pattern=r"^[0-9a-fA-F]{24}$"),
+                               feedback_id: str | None = Query(None, pattern=r"^[0-9a-fA-F]{24}$"),
+                               review_status: Literal["return_for_supplement"] | None = None,
                                skip: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100),
                                actor=Depends(get_current_active_user), db=Depends(get_database)):
     result = await RehabFeedbackService(db).list(plan_id, actor, version_id=version_id,
-        prescription_item_id=prescription_item_id, skip=skip, limit=limit)
+        prescription_item_id=prescription_item_id, feedback_id=feedback_id, review_status=review_status,
+        skip=skip, limit=limit)
     private(response)
     return result
 

@@ -55,14 +55,17 @@ def test_authenticated_f300_bind_upload_dedup_and_scope():
     async_client = AsyncIOMotorClient(URI, serverSelectionTimeoutMS=3000)
     async_db = async_client[database_name]
 
+    doctor_id = ObjectId()
     patient_id = ObjectId()
     other_patient_id = ObjectId()
     device_hardware_id = "F300-手环-设备-001"
     now = datetime.now(timezone.utc)
     sync_db.users.insert_many([
+        {"_id": doctor_id, "email": f"doctor-{doctor_id}@example.com", "name": "F300 Reviewer",
+         "role": "doctor", "is_active": True, "created_at": now, "updated_at": now},
         {"_id": patient_id, "email": f"f300-{patient_id}@example.com", "name": "F300 Test",
          "role": "patient", "is_active": True, "created_at": now, "updated_at": now,
-         "practitioners": [], "health_managers": []},
+         "practitioners": [str(doctor_id)], "health_managers": []},
         {"_id": other_patient_id, "email": f"other-{other_patient_id}@example.com", "name": "Other",
          "role": "patient", "is_active": True, "created_at": now, "updated_at": now,
          "practitioners": [], "health_managers": []},
@@ -127,6 +130,30 @@ def test_authenticated_f300_bind_upload_dedup_and_scope():
             assert sync_db.device_data.count_documents({"device_id": device_id}) == 1
             assert sync_db.health_data.count_documents({"patient_id": str(patient_id)}) == 1
 
+            # A pre-existing watch recording must be retrievable by its receipt by assigned staff.
+            capture_id = uuid.uuid4().hex
+            samples = [0, 2, 1, -1]
+            history = {"hardware_id": device_hardware_id, "capture_id": capture_id, "kind": "ecgRecord",
+                       "sdk_type": 42, "read_at": timestamp,
+                       "records": [{"time": "2026-11-30-10-00-00", "wavefrom": samples}]}
+            history_url = f"/api/devices/{device_id}/veepoo/history"
+            for expected in ("stored", "duplicate"):
+                receipt = client.post(history_url, headers=patient_headers, json=history)
+                assert receipt.status_code == 200, receipt.text
+                assert receipt.json()["capture_id"] == capture_id
+                assert receipt.json()["action"] == expected
+            doctor_headers = {"Authorization": f"Bearer {_token(doctor_id)}"}
+            archive_url = f"/api/devices/{device_id}/data"
+            selection = {"capture_id": capture_id, "ecg_only": True, "metadata_only": True}
+            archive = client.get(archive_url, headers=doctor_headers, params=selection)
+            assert archive.status_code == 200, archive.text
+            [entry] = archive.json()
+            assert entry["metadata"]["capture_id"] == capture_id
+            detail = client.get(archive_url + "/" + entry["id"], headers=doctor_headers)
+            assert detail.status_code == 200, detail.text
+            assert detail.json()["value"][0]["wavefrom"] == samples
+            assert client.get(archive_url, headers=other_headers, params=selection).status_code == 403
+
             mismatched_hardware = {**payload, "hardware_id": "F3:00:AA:BB:CC:DD"}
             rejected_hardware = client.post(upload_url, headers=patient_headers,
                                             json=mismatched_hardware)
@@ -158,7 +185,7 @@ def test_authenticated_f300_bind_upload_dedup_and_scope():
             denied = client.post(upload_url, headers=other_headers, json=payload)
             assert denied.status_code == 403, denied.text
             assert denied.json()["message"] == "无权访问该患者的数据"
-            assert sync_db.device_data.count_documents({"device_id": device_id}) == 1
+            assert sync_db.device_data.count_documents({"device_id": device_id}) == 2
             assert sync_db.health_data.count_documents({"patient_id": str(patient_id)}) == 1
     finally:
         async_client.close()

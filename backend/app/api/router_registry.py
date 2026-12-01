@@ -31,6 +31,8 @@ def register_routers(app) -> None:
     from app.integrations.identity.router import router as identity_router
 
     app.include_router(user_router, prefix="/api/users", tags=["users"])
+    # The literal feedback queue must precede the general /plans/{plan_id} route.
+    app.include_router(rehab_feedback_router, prefix="/api")
     app.include_router(rehabilitation_router, prefix="/api/rehabilitation", tags=["rehabilitation"])
     app.include_router(agent_router, prefix="/api/agents", tags=["agent"])
     app.include_router(doctor_router, prefix="/api/doctors", tags=["doctors"])
@@ -41,7 +43,6 @@ def register_routers(app) -> None:
     app.include_router(system_admin_router, prefix="/api/admin", tags=["admin"])
     app.include_router(followup_reminder_router, prefix="/api")
     app.include_router(rehab_publication_router, prefix="/api")
-    app.include_router(rehab_feedback_router, prefix="/api")
     app.include_router(quality_monitoring_router, prefix="/api")
     app.include_router(quality_issue_router, prefix="/api")
     app.include_router(health_record_router, prefix="/api")

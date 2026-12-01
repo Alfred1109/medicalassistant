@@ -127,6 +127,19 @@ def assigned_query(operator_id, role):
     return {"status": "active", fields[role]: {"$in": identifiers}}
 
 
+def patient_directory_search(keyword, *, legacy=False):
+    pattern = re.escape(keyword)
+    contains = {"$regex": pattern, "$options": "i"}
+    identifier = ({"$expr": {"$regexMatch": {
+        "input": {"$convert": {"input": "$_id", "to": "string", "onError": "", "onNull": ""}},
+        "regex": pattern, "options": "i",
+    }}} if legacy else {"patient_id": contains})
+    fields = ["name", "medical_info.diagnosis", "status"]
+    if legacy:
+        fields.append("diagnosis")
+    return {"$or": [{field: contains} for field in fields] + [identifier]}
+
+
 class ClinicalPatientRepository:
     def __init__(self, db):
         self.db = db
@@ -212,11 +225,14 @@ class ClinicalPatientRepository:
         document = await self.get(patient_id, active_only=active_only)
         return patient_response(document) if document else None
 
-    async def list_assigned(self, operator_id, role, *, skip=0, limit=100):
+    async def list_assigned(self, operator_id, role, *, skip=0, limit=100, keyword=""):
         await require_canonical(self.db)
         if skip < 0 or not 1 <= limit <= 200:
             raise PatientDomainError("INVALID_PATIENT_PAGINATION")
-        cursor = self.collection.find(assigned_query(operator_id, role)).sort("patient_id", ASCENDING)
+        query = {"status": "active"} if role == "admin" else assigned_query(operator_id, role)
+        if keyword:
+            query.update(patient_directory_search(keyword))
+        cursor = self.collection.find(query).sort("patient_id", ASCENDING)
         return await cursor.skip(skip).limit(limit).to_list(length=limit)
 
     async def matching_name_ids(self, name, *, patient_ids=None, operator_id=None,

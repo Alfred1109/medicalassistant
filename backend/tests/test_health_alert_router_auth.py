@@ -68,7 +68,9 @@ class FakeCursor:
         self.rows = list(rows)
 
     def sort(self, key, direction=1):
-        self.rows.sort(key=lambda doc: str(doc.get(key) or ""), reverse=direction < 0)
+        fields = key if isinstance(key, list) else [(key, direction)]
+        for field, order in reversed(fields):
+            self.rows.sort(key=lambda doc: str(doc.get(field) or ""), reverse=order < 0)
         return self
 
     def skip(self, count):
@@ -425,6 +427,34 @@ class HealthAlertRouterAuthTests(unittest.IsolatedAsyncioTestCase):
             headers=self.auth(), params={"expected_version": 0})
         self.assertEqual(response.status_code, 409, response.text)
         self.assertEqual(response.json()["detail"]["code"], "ALERT_VERSION_CONFLICT")
+
+    async def test_disposition_moves_to_scoped_paginated_history_with_note(self):
+        self.seed_alerts()
+        self.set_operator("doctor", DOCTOR_ID)
+        own_ids = self.own_alert_ids()
+        for row in self.database.health_data_alerts.docs:
+            row["recorded_at"] = datetime(2026, 12, 1)
+        note = "已人工核对设备读数"
+        for alert_id in own_ids:
+            payload = {"status": "ignored", "resolution_notes": note, "expected_version": 0,
+                       "request_id": "review-" + alert_id}
+            action = await self.client.put(f"/api/health/alerts/alerts/{alert_id}",
+                                           json=payload, headers=self.auth())
+            retry = await self.client.put(f"/api/health/alerts/alerts/{alert_id}",
+                                          json=payload, headers=self.auth())
+            self.assertEqual(action.status_code, 200, action.text)
+            self.assertEqual(retry.json(), action.json())
+            self.assertEqual(action.json()["resolution_notes"], note)
+        list_path = "/api/health/alerts/alerts"
+        active = await self.client.get(list_path, params={"status": "active"}, headers=self.auth())
+        self.assertEqual(active.json(), [])
+        for skip, alert_id in enumerate(sorted(own_ids, reverse=True)):
+            history = await self.client.get(list_path, params={"status": "ignored", "skip": skip, "limit": 1},
+                                            headers=self.auth())
+            self.assertEqual(history.status_code, 200, history.text)
+            self.assertEqual(history.json()[0]["id"], alert_id)
+            self.assertEqual(history.json()[0]["resolution_notes"], note)
+            self.assertEqual(history.json()[0]["resolved_by"], DOCTOR_ID)
 
     # ── admin 豁免 ───────────────────────────────────────────────────
 

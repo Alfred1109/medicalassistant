@@ -57,6 +57,9 @@ async def ensure_communication_indexes(db: Any, *, for_write: bool = False) -> b
 # 维护脚本路径），避免双声明收敛前的重复维护点。
 PATIENT_SCOPE_INDEXES = (
     ("devices", [("patient_id", ASCENDING)], "device_patient_query"),
+    ("rehab_execution_events",
+     [("patient_id", ASCENDING), ("recorded_by", ASCENDING), ("clinical_review.status", ASCENDING)],
+     "rehab_feedback_patient_review_query"),
 )
 
 
