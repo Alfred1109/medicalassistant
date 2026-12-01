@@ -12,6 +12,8 @@ Medical Rehabilitation Assistant是一个医疗康复辅助系统，旨在帮助
 
 - [项目架构说明](./structure.md)：详细描述系统架构和功能模块
 - [本轮开发计划](./development-plan-2026-11-07.md)：范围、工作包、依赖、待确认决策与验收标准
+- [目标验收复核（2026-12-01）](./goal-acceptance-2026-12-01.md)：工作包现状、运行环境验收、隔离恢复与迁移演练
+- [研究节点的联邦训练与同态聚合](./federated-training.md)：各角色运行方式、留出集评估、信任边界和恢复
 - [待填决策清单](./pending-decision-checklist.md)：D05、D07、D08 及依赖项的填写表，未填写项不进入实现
 - [统一身份接入契约草案](./identity-integration-contract.md)：注册审核、跨平台身份与授权、嵌入会话及撤权边界
 - [医护填报首轮隔离联调](./first-integration-pilot.md)：当前线上能力、合成测试边界及正式接入前提

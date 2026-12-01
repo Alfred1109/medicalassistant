@@ -127,6 +127,9 @@
   计数与索引清单、`patient_domain_state` 存在性与 mode）。
 - **调度频率建议（RPO）**：≤ 24h 每日全量；高频写入期可收紧至 ≤ 1h；
   备份窗口选低峰（`docs/backup-restore-plan.md` §2.1，建议值待业务确认）。
+- **部署入口**：仓库提供 [独立备份定时器](../deploy/mongodb/README.md#独立备份定时器)。
+  运维在启用前确认调度周期与加密存放位置，填写专用账号、凭据文件和目标目录，
+  先执行一次归档并在隔离实例用 `verify_restore.py` 对账。
 - **告警要求**：备份失败需可见，不能静默失败——现有 `backup_schedule`
   的 except-日志模式即静默失败反例（`docs/backup-restore-plan.md` §6）。
 - **验证命令**（单次手工备份，本机 2026-11-14 演练已验证；本机无
