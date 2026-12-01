@@ -893,11 +893,18 @@ class SinglePatientClosedLoopSourceTests(fill_base.OidcFillInterop):
             f"/api/rehabilitation/publications/my-plans/{plan_id}", headers=patient_headers)
         self.assertEqual(detail.status_code, 200, detail.text)
         self.assertEqual(detail.json()["version_id"], version_id)
+        with patch("app.services.rehab_feedback_service.MEDIA_DIR", self.store / "patient-feedback-media"):
+            attachment = await patient_http.post(
+                f"/api/rehabilitation/plans/{plan_id}/patient-feedback/media",
+                files={"file": ("closed-loop.mp4", b"synthetic video fixture", "video/mp4")},
+                headers=patient_headers)
+        self.assertEqual(attachment.status_code, 200, attachment.text)
         feedback = await patient_http.post(
             f"/api/rehabilitation/plans/{plan_id}/patient-feedback", json={
                 "event_id": str(uuid4()), "version_id": version_id,
                 "prescription_item_id": item_id, "execution_status": "completed",
                 "feelings": "闭环演练的患者执行反馈",
+                "media_ids": [attachment.json()["id"]],
                 "performed_at": datetime.now(timezone.utc).isoformat()},
             headers=patient_headers)
         self.assertEqual(feedback.status_code, 201, feedback.text)

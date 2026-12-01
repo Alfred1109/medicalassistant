@@ -51,10 +51,17 @@ server.serve_forever()
 
 class Inputs(HTMLParser):
     def __init__(self, html):
-        super().__init__();self.values={};self.feed(html)
-    def handle_starttag(self,tag,attrs):
-        values=dict(attrs)
-        if tag=='input' and values.get('name'):self.values[values['name']]=values.get('value','')
+        super().__init__()
+        self.values = {}
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        if tag == "input" and values.get("name"):
+            self.values[values["name"]] = values.get("value", "")
+        if tag == "meta" and values.get("name") == "csrf-token" and values.get("content"):
+            # The source's shared layout injects this value into POST forms in the browser.
+            self.values.setdefault("csrf_token", values["content"])
 
 class SharedTlsTransport(httpx.AsyncHTTPTransport):
     async def aclose(self):pass
