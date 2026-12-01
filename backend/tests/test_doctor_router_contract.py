@@ -236,6 +236,8 @@ class DoctorStatisticsContractTests(DoctorRouterContractTestBase):
 
     async def test_seeded_statistics_aggregated(self):
         """命中数据：患者数和计划状态按真实集合聚合，不读取旧执行集合。"""
+        now = datetime(2026, 12, 1, 8)
+        month_start = datetime(2026, 12, 1)
         db = FakeDatabase()
         db.users.insert({"_id": ObjectId(DOCTOR_ID), "role": "doctor", "name": "医生",
                          "patients": [PATIENT_ID, OTHER_PATIENT_ID]})
@@ -249,20 +251,22 @@ class DoctorStatisticsContractTests(DoctorRouterContractTestBase):
         plans.insert({"_id": "r4", "practitioner_id": str(ObjectId()), "status": "active"})
         # 旧集合即使有记录，也不再冒充新架构中的患者自报。
         db.rehab_progress.insert({"_id": "pg1", "patient_id": PATIENT_ID, "completed": True,
-                                  "date": datetime.utcnow() - timedelta(days=1)})
+                                  "date": month_start})
         reports = db.rehab_execution_events
         reports.insert({"_id": "ev1", "patient_id": PATIENT_ID, "event_type": "patient_report",
                         "schema_version": 1, "source": "patient_self_report",
-                        "execution_status": "completed", "performed_at": datetime.utcnow() - timedelta(days=1)})
+                        "execution_status": "completed", "performed_at": month_start})
         reports.insert({"_id": "ev2", "patient_id": PATIENT_ID, "event_type": "patient_report",
                         "schema_version": 1, "source": "patient_self_report",
-                        "execution_status": "partial", "performed_at": datetime.utcnow()})
+                        "execution_status": "partial", "performed_at": now})
         reports.insert({"_id": "ev3", "patient_id": str(ObjectId()), "event_type": "patient_report",
                         "schema_version": 1, "source": "patient_self_report",
-                        "execution_status": "completed", "performed_at": datetime.utcnow()})
+                        "execution_status": "completed", "performed_at": now})
 
         self._setup(db, _make_user())
-        response = await self._client.get("/api/doctors/statistics")
+        with patch("app.api.routers.doctor_router.datetime", wraps=datetime) as clock:
+            clock.utcnow.return_value = now
+            response = await self._client.get("/api/doctors/statistics")
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json()
         self.assertEqual(body["patientCount"], 2)

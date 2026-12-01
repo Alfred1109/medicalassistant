@@ -13,7 +13,8 @@
 """
 
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime
+from unittest.mock import patch
 
 import httpx
 from bson import ObjectId
@@ -203,18 +204,22 @@ class HealthManagerStatisticsContractTests(HealthManagerStatisticsContractTestBa
                                     "created_by": MANAGER_ID, "status": "scheduled",
                                     "scheduled_date": datetime.utcnow(), "deleted": True})
 
+        now = datetime(2026, 12, 1, 8)
+        month_start = datetime(2026, 12, 1)
         # 历史集合虽有记录，也不应进入新的自报统计。
         db.rehab_progress.insert({"_id": "pg1", "patient_id": PATIENT_ID, "completed": True,
-                                  "date": datetime.utcnow() - timedelta(days=1)})
+                                  "date": month_start})
         db.rehab_execution_events.insert({"_id": "ev1", "patient_id": PATIENT_ID,
             "event_type": "patient_report", "schema_version": 1, "source": "patient_self_report",
-            "execution_status": "not_done", "performed_at": datetime.utcnow() - timedelta(days=1)})
+            "execution_status": "not_done", "performed_at": month_start})
         db.rehab_execution_events.insert({"_id": "ev2", "patient_id": str(ObjectId()),
             "event_type": "patient_report", "schema_version": 1, "source": "patient_self_report",
-            "execution_status": "completed", "performed_at": datetime.utcnow()})
+            "execution_status": "completed", "performed_at": now})
 
         self._setup(db, _make_user())
-        response = await self._client.get("/api/health-managers/statistics")
+        with patch("app.api.routers.doctor_router.datetime", wraps=datetime) as clock:
+            clock.utcnow.return_value = now
+            response = await self._client.get("/api/health-managers/statistics")
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json()
         self.assertTrue(body)

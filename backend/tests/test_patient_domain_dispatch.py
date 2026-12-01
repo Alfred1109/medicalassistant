@@ -76,6 +76,9 @@ def _matches(document, query):
             elif "$exists" in condition:
                 if bool(key in document) is not bool(condition["$exists"]):
                     return False
+            elif "$ne" in condition:
+                if value == condition["$ne"]:
+                    return False
             else:
                 return False
         elif value != condition:

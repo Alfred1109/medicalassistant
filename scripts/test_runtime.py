@@ -248,9 +248,9 @@ class RuntimeTests(unittest.TestCase):
                     os.environ['VITE_API_PREFIX'] = prefix
                     runtime.start()
                     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-                    # The internal development proxy serves /api; a deployment
-                    # reverse proxy strips /medical from its public API route.
-                    with opener.open(f'http://127.0.0.1:{front}/api/runtime-probe', timeout=3) as response:
+                    # The browser uses its configured prefix. The proxy strips
+                    # that prefix before forwarding to the backend.
+                    with opener.open(f'http://127.0.0.1:{front}{prefix}/api/runtime-probe', timeout=3) as response:
                         self.assertEqual(json.load(response), {'path': '/api/runtime-probe'})
                     with opener.open(f'http://127.0.0.1:{front}{prefix}/runtime-env.js', timeout=3) as response:
                         source = response.read().decode()
