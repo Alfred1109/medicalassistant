@@ -121,6 +121,60 @@ class SavePublicationDraft(OperationRequest):
         return self
 
 
+class GenerationBasis(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    followup_id: str = Field(pattern=r"^[0-9a-f]{24}$")
+    review_id: str = Field(pattern=r"^[0-9a-f]{24}$")
+    submission_id: str = Field(pattern=r"^[0-9a-f]{24}$")
+    version: int = Field(ge=0, strict=True)
+    source: Literal["manual_entry", "external_form"]
+    response_id: int | None = Field(default=None, gt=0, strict=True)
+    response_revision: int | None = Field(default=None, gt=0, strict=True)
+
+
+class GenerationDraftRequest(OperationRequest):
+    expected_draft_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{24}$")
+    expected_draft_revision: int | None = Field(default=None, ge=0, strict=True)
+    content: PublicationContent
+    basis: GenerationBasis
+    replace_generated: StrictBool = False
+
+    @model_validator(mode="after")
+    def expectation_pair(self):
+        if (self.expected_draft_id is None) != (self.expected_draft_revision is None):
+            raise ValueError("draft identity and revision must be supplied together")
+        return self
+
+
+class GenerateComprehensiveDraft(GenerationDraftRequest):
+    pass
+
+
+class GeneratePublicationDraft(GenerationDraftRequest):
+    reviewed_summary: str = Field(min_length=1, max_length=2000)
+
+
+class ReviewedDraftRule(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    source: Literal["manual_entry", "external_form"]
+    definition_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    question_id: str = Field(min_length=1, max_length=100)
+    equals: str = Field(min_length=1, max_length=300)
+    clinical_reference: str = Field(min_length=1, max_length=500)
+    item: PublicationItem
+    confirmed: StrictBool
+
+    @model_validator(mode="after")
+    def approved_item(self):
+        if not self.confirmed:
+            raise ValueError("请明确签认规则及其来源")
+        if self.item.item_id is not None or self.item.intervention_type == "questionnaire":
+            raise ValueError("规则须引用饮食、运动、用药或心理候选")
+        if not self.item.description and not self.item.patient_instructions:
+            raise ValueError("规则须提供已经核实的候选内容")
+        return self
+
+
 class PublishDraft(OperationRequest):
     draft_id: str = Field(pattern=r"^[0-9a-f]{24}$")
     expected_draft_revision: int = Field(ge=0, strict=True)
@@ -130,6 +184,7 @@ class PublishDraft(OperationRequest):
     # 传 false 直接拒绝（历史调用方不传仍兼容——发布本身自带的 confirmed
     # 确认是签署行为的最低要求）。
     declaration_acknowledged: StrictBool | None = None
+    medication_reconciled: StrictBool | None = None
     confirmation_note: str = Field(min_length=1, max_length=2000)
 
     @field_validator("confirmed")

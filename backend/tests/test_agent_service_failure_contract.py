@@ -126,12 +126,16 @@ class AgentServiceFailureContractTests(unittest.IsolatedAsyncioTestCase):
         """正常路径不受治理影响：LLM 成功返回时计划正常解析并记录生成过程"""
         constructor = MagicMock()
         constructor.return_value.chat.completions.create.return_value.choices[
-            0].message.content = '{"name":"真实生成计划","exercises":[]}'
+            0].message.content = '{"name":"真实生成计划","exercises":[{"name":"合成动作","duration_minutes":5}]}'
         with patch.object(settings, "LLM_API_KEY", SecretStr(SYNTHETIC_SECRET)), \
                 patch("openai.OpenAI", return_value=constructor.return_value):
             plan = await self.base.generate_rehab_plan({"patient_id": "synthetic"})
         self.assertEqual(plan["name"], "真实生成计划")
         self.assertEqual(plan["metadata"]["generated_by"], "llm")
+        self.assertEqual(plan["exercises"], [{"name": "合成动作"}])
+        self.assertNotIn("phases", plan)
+        with self.assertRaises(ExternalServiceException):
+            self.base._parse_rehab_plan_response("{}", {})
         self.db.llm_generations.insert_one.assert_awaited_once()
 
 

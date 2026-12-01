@@ -285,56 +285,9 @@ class RehabilitationService:
         *, approved_by: str, patient_id: str, expected_updated_at: Optional[datetime] = None,
         expected_revision: Optional[int] = None,
     ) -> Optional[Dict[str, Any]]:
-        """在一个原子写中应用审核内容、证据和既有 active 状态流转。
-
-        active 沿用现有行为，不代表新增的临床签署或发布验收。
-        """
-        if not ObjectId.is_valid(plan_id):
-            return None
-        try:
-            plan = await self.plans_collection.find_one({"_id": ObjectId(plan_id)})
-            if not plan:
-                return None
-            if str(plan.get("patient_id")) != str(patient_id):
-                raise AppBaseException("计划归属已改变，请重新读取", status_code=409,
-                                       error_code="REHAB_PLAN_CONFLICT")
-            if plan.get("status") != "draft":
-                raise AppBaseException("仅草稿计划可审核", status_code=409,
-                                       error_code="REHAB_PLAN_CONFLICT")
-            now = datetime.utcnow()
-            metadata = deepcopy(plan.get("metadata") or {})
-            if not isinstance(metadata, dict):
-                raise AppBaseException("计划审核元数据结构异常，请核查原记录", status_code=409,
-                                       error_code="REHAB_PLAN_INVALID_HISTORY")
-            history = metadata.get("approval_history") or []
-            if not isinstance(history, list):
-                raise AppBaseException("计划审核历史结构异常，请核查原记录", status_code=409,
-                                       error_code="REHAB_PLAN_INVALID_HISTORY")
-            changes = modifications.model_dump(exclude_unset=True, exclude_none=True)
-            metadata.update(is_approved=True, approval_timestamp=now.isoformat(),
-                            approved_by=approved_by,
-                            approval_history=[*history, {"timestamp": now.isoformat(),
-                                "status": "approved", "approved_by": approved_by,
-                                "modifications": bool(changes)}])
-            # Mongo将日期比较值编码为毫秒，与前端JSON往返及BSON存储精度一致。
-            expected = expected_updated_at if expected_updated_at is not None else plan.get("updated_at")
-            query = {"_id": ObjectId(plan_id), "patient_id": plan["patient_id"],
-                     "status": "draft", "updated_at": expected,
-                     "content_revision": (expected_revision if expected_revision is not None
-                                          else plan.get("content_revision")),
-                     "metadata": plan.get("metadata")}
-            updated = await self.plans_collection.find_one_and_update(
-                query, {"$set": {**changes, "metadata": metadata, "status": "active", "updated_at": now},
-                        "$inc": {"content_revision": 1}},
-                return_document=ReturnDocument.AFTER)
-            if updated is None:
-                raise AppBaseException("计划已被其他请求修改，请重新读取后审核", status_code=409,
-                                       error_code="REHAB_PLAN_CONFLICT")
-            updated["_id"] = str(updated["_id"])
-            return updated
-        except PyMongoError as exc:
-            raise AppBaseException("康复计划审核写入失败，请重新读取后重试", status_code=503,
-                                   error_code="REHAB_PLAN_APPROVAL_FAILED") from exc
+        """Retain the internal legacy call contract while preventing unsigned activation."""
+        raise AppBaseException("请在医护康复计划工作台核对草稿后签署发布", status_code=409,
+                               error_code="REHAB_SIGNED_PUBLICATION_REQUIRED")
 
     async def add_exercises_to_plan(self, plan_id: str, exercise_ids: List[str]) -> Optional[Dict[str, Any]]:
         """Add existing exercises to a rehabilitation plan"""

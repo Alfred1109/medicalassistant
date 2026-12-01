@@ -462,99 +462,31 @@ class AgentService:
             )
         
     def _parse_rehab_plan_response(self, llm_response: str, patient_data: Dict[str, Any]) -> Dict[str, Any]:
-        """解析LLM响应为结构化康复计划"""
+        """Parse legacy model output without substituting missing clinical content."""
         try:
-            # 解析JSON响应
-            plan_data = json.loads(llm_response)
-            
-            # 添加患者信息
-            plan_data["patient_id"] = patient_data.get("patient_id", "")
-            plan_data["patient_name"] = patient_data.get("patient_name", "")
-            plan_data["condition"] = patient_data.get("condition", "")
-            plan_data["goal"] = patient_data.get("goal", "")
-            
-            # 确保phases字段存在
-            if "phases" not in plan_data:
-                plan_data["phases"] = [
-                    {
-                        "name": "初始期",
-                        "duration": "2周",
-                        "focus": "适应与基础能力建立",
-                        "description": "初步适应康复训练，建立基础能力"
-                    },
-                    {
-                        "name": "进步期",
-                        "duration": "4周",
-                        "focus": "能力提升",
-                        "description": "提升康复训练强度和复杂度，增强能力"
-                    },
-                    {
-                        "name": "维持期",
-                        "duration": "持续",
-                        "focus": "功能维持与日常融合",
-                        "description": "将康复训练融入日常生活，维持并进一步提升功能"
-                    }
-                ]
-            
-            # 确保progress_tracking字段存在
-            if "progress_tracking" not in plan_data:
-                plan_data["progress_tracking"] = {
-                    "metrics": ["症状改善", "功能恢复", "生活质量提升"],
-                    "methods": ["定期评估", "日志记录", "功能测试"],
-                    "milestones": ["初始期完成", "关键功能恢复", "回归日常活动"]
-                }
-            
-            # 添加元数据
-            plan_data["metadata"] = {
-                "generated_by": "llm",
-                "generation_timestamp": datetime.utcnow().isoformat(),
-                "is_approved": False,  # 初始状态为未审核
-                "approval_history": [],
-                "version": 1,  # 计划版本号
-                "last_updated": datetime.utcnow().isoformat()
-            }
-            
-            # 转换运动为康复计划所需格式
-            exercises = []
-            for ex in plan_data.get("exercises", []):
-                exercise = {
-                    "name": ex.get("name", ""),
-                    "description": ex.get("description", ""),
-                    "body_part": ex.get("body_part", ""),
-                    "difficulty": ex.get("difficulty", "简单"),
-                    "duration_minutes": ex.get("duration_minutes", 5),
-                    "repetitions": ex.get("repetitions", 10),
-                    "sets": ex.get("sets", 3),
-                    "instructions": ex.get("instructions", []),
-                    "precautions": ex.get("precautions", []),
-                    "contraindications": ex.get("contraindications", []),  # 兼容旧格式
-                    "benefits": ex.get("benefits", []),
-                    "adjustments": ex.get("adjustments", {"easier": "", "harder": ""}),
-                    "progression_criteria": ex.get("progression_criteria", ""),
-                    "phase": ex.get("phase", "初始期"),  # 运动所属阶段
-                    "status": "active"  # 运动状态：active, completed, skipped
-                }
-                exercises.append(exercise)
-                
-            plan_data["exercises"] = exercises
-            
-            # 仅保留方案阶段信息，不推测训练执行或依从性。
-            plan_data["execution_status"] = {
-                "current_phase": "初始期",
-                "current_week": 1,
-                "last_updated": datetime.utcnow().isoformat()
-            }
-            
-            # 添加计划调整历史
-            plan_data["adjustment_history"] = []
-
-            return plan_data
-        except Exception as e:
-            # 解析失败必须显式暴露，不得返回空计划冒充成功（REH02）
-            raise ExternalServiceException(
-                message=f"解析LLM康复计划响应失败: {str(e)}",
-                service_name="llm",
-            )
+            plan = json.loads(llm_response)
+            if not isinstance(plan, dict) or not isinstance(plan.get("name"), str) or not plan["name"].strip():
+                raise ValueError("missing plan name")
+            exercises = plan.get("exercises")
+            if not isinstance(exercises, list) or not exercises:
+                raise ValueError("missing exercise candidates")
+            for exercise in exercises:
+                if (not isinstance(exercise, dict) or not isinstance(exercise.get("name"), str)
+                        or not exercise["name"].strip()):
+                    raise ValueError("invalid exercise candidate")
+                # Only clinicians specify dosage in the signed publication workbench.
+                for field in ("duration_minutes", "repetitions", "sets", "schedule", "course"):
+                    exercise.pop(field, None)
+            stamp = datetime.utcnow().isoformat()
+            plan.update({key: patient_data.get(key, "") for key in ("patient_id", "patient_name", "condition", "goal")})
+            plan["metadata"] = {"generated_by": "llm", "generation_timestamp": stamp,
+                                "is_approved": False, "approval_history": [], "version": 1,
+                                "last_updated": stamp}
+            plan.pop("execution_status", None)
+            plan["adjustment_history"] = []
+            return plan
+        except (TypeError, ValueError) as exc:
+            raise ExternalServiceException(message="解析LLM康复计划响应失败", service_name="llm") from exc
 
     async def generate_assessment_analysis(self, assessment_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """生成康复评估分析与建议"""

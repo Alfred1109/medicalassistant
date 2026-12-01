@@ -25,8 +25,11 @@ from app.integrations.forms import patient_self
 # 患者归属态两次复核），命名直指被守护的写域。
 REHAB_PUBLISH_FENCE = "rehab_publish"
 from app.db.transactions import run_transaction
-from app.schemas.rehab_publication import PublicationContent, PublicationItem
+from app.schemas.rehab_publication import GenerateComprehensiveDraft, PublicationContent, PublicationItem, SavePublicationDraft
 from app.services.rehab_clinical_config import load_contraindication_rules, load_signature_declaration
+from app.services.rehab_draft_generation import (
+    DRAFT_CATEGORIES, REVIEWED_RULES, fence_reviewed_rules, matching_reviewed_rules, reviewed_basis, suggest_exercises,
+)
 from app.services.rehab_contraindication_service import (
     build_patient_context, evaluate_contraindications, findings_summary, split_findings,
 )
@@ -258,7 +261,11 @@ class RehabPublicationService:
     def _operation(self, plan_id, actor, kind, payload):
         identity = [plan_id, str(actor.id), payload.request_id]
         key = hashlib.sha256(json_util.dumps(identity).encode()).hexdigest()
-        fingerprint = hashlib.sha256(json_util.dumps([kind, payload.model_dump(mode="json")], sort_keys=True).encode()).hexdigest()
+        body = payload.model_dump(mode="json")
+        if kind == "publish" and body.get("medication_reconciled") is None:
+            # Preserve the operation identity used by existing publication clients.
+            body.pop("medication_reconciled", None)
+        fingerprint = hashlib.sha256(json_util.dumps([kind, body], sort_keys=True).encode()).hexdigest()
         return key, fingerprint
 
     async def _prior(self, key, fingerprint, session):
@@ -292,15 +299,30 @@ class RehabPublicationService:
             entries = await self.items.find({"version_id": identifier, "plan_id": str(plan["_id"])} , session=session).sort("position", 1).to_list(length=201)
             draft = {"id": identifier, "revision": version["draft_revision"], "version_no": version["version_no"],
                      "content": public_content(version["snapshot"]), "items": [public_item(item) for item in entries],
-                     "contraindication_findings": version.get("contraindication_findings")}
+                     "contraindication_findings": version.get("contraindication_findings"),
+                     "generation_basis": version.get("generation_basis"),
+                     "comprehensive_generation": version.get("comprehensive_generation")}
         published = None
         signature = None
+        published_generation = None
+        published_source_review_required = False
         if plan.get("published_version_id") and plan.get("status") not in {"cancelled", "canceled", "archived"}:
             version = await self._published(plan, session)
             published = self._patient_projection(plan, version)
             signature = self._signature_projection(version)
+            published_generation = version.get("comprehensive_generation")
+            if version.get("generation_basis"):
+                try:
+                    await reviewed_basis(self.db, plan["patient_id"], session, expected=version["generation_basis"],
+                                         fence=False)
+                except AppBaseException as exc:
+                    if exc.error_code != "REHAB_GENERATION_BASIS_CHANGED":
+                        raise
+                    published_source_review_required = True
         return {"plan_id": str(plan["_id"]), "draft": draft, "published": published,
                 "published_version_id": plan.get("published_version_id"),
+                "published_generation": published_generation,
+                "published_source_review_required": published_source_review_required,
                 "signature": signature,
                 "publication_revision": plan.get("publication_revision", 0),
                 "has_publication_history": plan.get("has_publication_history") is True}
@@ -327,10 +349,127 @@ class RehabPublicationService:
         return await patient_self.training_task_links(
             self.db, plan["patient_id"], task_ids, plan_id=str(plan["_id"]), session=session)
 
+    async def generation_basis(self, plan_id, actor):
+        self._clinical_writer(actor)
+
+        async def read(session):
+            plan = await self._plan(plan_id, session)
+            await self._authorize(plan, actor, session, write=True)
+            return await reviewed_basis(self.db, plan["patient_id"], session, preview=True)
+
+        return await run_rehab_transaction(self.db, read)
+
+    async def generate_draft(self, plan_id, actor, payload):
+        self._clinical_writer(actor)
+        comprehensive = isinstance(payload, GenerateComprehensiveDraft)
+        if comprehensive:
+            self._generation_rule_doctor(actor)
+        await self.ensure_storage()
+        kind = "generate_comprehensive_draft" if comprehensive else "generate_draft"
+        operation = self._operation(plan_id, actor, kind, payload)
+
+        async def prepare(session):
+            plan = await self._plan(plan_id, session)
+            await self._authorize(plan, actor, session, write=True, fence=True)
+            if await self._prior(*operation, session):
+                return None, None, await self._draft_response(plan, session)
+            draft = (await self._draft_response(plan, session))["draft"]
+            if (plan.get("active_draft_version_id") != payload.expected_draft_id
+                    or (draft and draft["revision"] != payload.expected_draft_revision)):
+                raise error("REHAB_DRAFT_CONFLICT", "康复草稿已变化，请重新读取")
+            if draft and draft["items"]:
+                if not draft.get("generation_basis"):
+                    raise error("REHAB_MANUAL_DRAFT_PRESENT", "当前草稿已有手工干预，请保留并继续编辑", 422)
+                if not payload.replace_generated:
+                    raise error("REHAB_DRAFT_REPLACEMENT_REQUIRED", "请明确确认替换当前干预项", 422)
+            if plan.get("status") in {"cancelled", "canceled", "archived"}:
+                raise error("REHAB_PUBLICATION_STOPPED", "已取消或归档的方案不能生成草稿")
+            basis = await reviewed_basis(self.db, plan["patient_id"], session,
+                                         expected=payload.basis.model_dump(exclude_none=True),
+                                         with_rule_evidence=comprehensive)
+            if comprehensive:
+                basis, evidence = basis
+                items, references = await matching_reviewed_rules(self.db, actor, basis, evidence, session)
+                if not items:
+                    raise error("REHAB_GENERATION_RULES_UNAVAILABLE",
+                        "已审阅随访暂无匹配的签认规则。请核对来源及匹配条件，或手工起草四类干预。", 422)
+                categories = {item.intervention_type for item in items}
+                generation = {"rules": references, "missing_categories": [name for name in DRAFT_CATEGORIES
+                              if name not in categories], "definition_sha256": evidence["definition_sha256"]}
+                return basis, (items, generation), None
+            return basis, None, None
+
+        basis, from_rules, prior = await self._run(prepare)
+        if prior is not None:
+            return prior
+        if from_rules is not None:
+            recommendations, generation = from_rules
+        else:
+            recommendations = await suggest_exercises(payload.reviewed_summary, basis["source"])
+            generation = None
+        save_payload = SavePublicationDraft(request_id=payload.request_id,
+            expected_draft_id=payload.expected_draft_id, expected_draft_revision=payload.expected_draft_revision,
+            content=payload.content, items=recommendations)
+        return await self._save_draft(plan_id, actor, save_payload, basis=basis, operation=operation,
+                                      comprehensive_generation=generation)
+
+    @staticmethod
+    def _generation_rule_doctor(actor):
+        if actor.role != "doctor":
+            raise error("REHAB_GENERATION_DOCTOR_REQUIRED", "请由医生签认或使用综合草案规则", 403)
+
+    async def generation_rules(self, actor, *, skip=0, limit=50):
+        self._generation_rule_doctor(actor)
+        query = {"signed_by": str(actor.id), "active": True}
+        rules = self.db[REVIEWED_RULES]
+        rows = await rules.find(query).sort("_id", -1).skip(skip).limit(limit).to_list(length=limit)
+        return {"items": [{"id": str(row["_id"]), "signed_at": utc_iso(row["signed_at"]), **row["rule"]}
+                          for row in rows], "total": await rules.count_documents(query)}
+
+    async def sign_generation_rule(self, actor, payload):
+        self._generation_rule_doctor(actor)
+        rule = payload.model_dump(exclude_none=True)
+        author = str(actor.id)
+        identity = ObjectId(hashlib.sha256(json_util.dumps([author, rule], sort_keys=True).encode()).hexdigest()[:24])
+        stamp = now_utc()
+        async def sign(session):
+            account = await self._account(author, session)
+            if not account or account.get("is_active") is not True or account.get("role") != "doctor":
+                raise error("REHAB_GENERATION_DOCTOR_REQUIRED", "请由医生签认综合草案规则", 403)
+            context = await patient_domain_context(self.db, session=session)
+            if context.is_canonical:
+                await AccountFenceStore(self.db).bump(str(account["_id"]), REHAB_PUBLISH_FENCE, session=session)
+            else:
+                await self._access_fence(account, session)
+            rules = self.db[REVIEWED_RULES]
+            await rules.update_one({"_id": identity}, {"$setOnInsert": {
+                "signed_by": author, "signed_at": stamp, "rule": rule, "active": True}}, upsert=True, session=session)
+            saved = await rules.find_one({"_id": identity, "signed_by": author, "rule": rule}, session=session)
+            if not saved or not saved.get("active"):
+                raise error("REHAB_GENERATION_RULE_INACTIVE", "同一规则已停用，请核对临床来源并签认新版本")
+            return {"id": str(identity), "signed_at": utc_iso(saved["signed_at"]), **rule}
+        return await self._run(sign)
+
+    async def retire_generation_rule(self, actor, rule_id):
+        self._generation_rule_doctor(actor)
+        if not ObjectId.is_valid(rule_id):
+            raise error("REHAB_GENERATION_RULE_NOT_FOUND", "没有找到签认规则", 404)
+        result = await self.db[REVIEWED_RULES].update_one(
+            {"_id": ObjectId(rule_id), "signed_by": str(actor.id), "active": True},
+            {"$set": {"active": False, "retired_at": now_utc()}})
+        if result.matched_count != 1:
+            raise error("REHAB_GENERATION_RULE_NOT_FOUND", "没有找到可停用的签认规则", 404)
+        return {"id": rule_id, "active": False}
+
     async def save_draft(self, plan_id, actor, payload):
         self._clinical_writer(actor)
         await self.ensure_storage()
-        key, fingerprint = self._operation(plan_id, actor, "save_draft", payload)
+        return await self._save_draft(plan_id, actor, payload)
+
+    async def _save_draft(self, plan_id, actor, payload, *, basis=None, operation=None, comprehensive_generation=None):
+        kind = "generate_comprehensive_draft" if comprehensive_generation is not None else (
+            "generate_draft" if basis is not None else "save_draft")
+        key, fingerprint = operation or self._operation(plan_id, actor, kind, payload)
         async def save(session):
             plan = await self._plan(plan_id, session)
             patient = await self._authorize(plan, actor, session, write=True, fence=True)
@@ -345,13 +484,25 @@ class RehabPublicationService:
                     "workflow": WORKFLOW, "status": "draft", "draft_revision": payload.expected_draft_revision}, session=session)
                 if not existing:
                     raise error("REHAB_DRAFT_CONFLICT", "康复草稿已变化，请重新读取")
+            if basis is not None:
+                if plan.get("status") in {"cancelled", "canceled", "archived"}:
+                    raise error("REHAB_PUBLICATION_STOPPED", "已取消或归档的方案不能生成草稿")
+                verified = await reviewed_basis(self.db, plan["patient_id"], session, expected=basis,
+                                                with_rule_evidence=comprehensive_generation is not None)
+                if comprehensive_generation is not None:
+                    _, evidence = verified
+                    await fence_reviewed_rules(self.db, actor, basis, comprehensive_generation, evidence, session)
             previous_items = await self.items.find({"version_id": identifier, "plan_id": plan_id}, session=session).to_list(length=201) if identifier else []
+            inherited_generation = {}
             if not identifier and plan.get("published_version_id"):
                 # A new draft is an explicit edit of the current immutable
                 # publication. Stable item IDs may cross versions, but only
                 # items in that current publication can be carried forward.
                 published = await self._published(plan, session)
                 previous_items = published["items_snapshot"]
+                if published.get("generation_basis") and any(item.item_id for item in payload.items):
+                    inherited_generation = {key: published[key] for key in
+                                            ("generation_basis", "comprehensive_generation") if key in published}
             known = {row["item_id"] for row in previous_items}
             if any(item.item_id and item.item_id not in known for item in payload.items):
                 raise error("REHAB_ITEM_MISMATCH", "处方项不属于当前草稿", 422)
@@ -372,11 +523,13 @@ class RehabPublicationService:
             # 医护每次读取草稿都能看到当前口径下的命中结果。
             findings = split_findings(await self._contraindication_findings(patient, draft_items))
             findings["checked_at"] = stamp
+            generation = ({"generation_basis": basis, "comprehensive_generation": comprehensive_generation}
+                          if basis is not None else inherited_generation)
             if existing:
                 revision = existing["draft_revision"] + 1
                 await self.versions.update_one({"_id": existing["_id"]}, {"$set": {
                     "snapshot": payload.content.model_dump(), "draft_revision": revision,
-                    "contraindication_findings": findings, "updated_at": stamp}}, session=session)
+                    "contraindication_findings": findings, "updated_at": stamp, **generation}}, session=session)
             else:
                 last = await self.versions.find_one({"plan_id": plan_id}, sort=[("version_no", -1)], session=session)
                 number = last.get("version_no", 0) + 1 if last else 1
@@ -385,7 +538,7 @@ class RehabPublicationService:
                 await self.versions.insert_one({"_id": ObjectId(identifier), "plan_id": plan_id,
                     "patient_id": str(plan["patient_id"]), "workflow": WORKFLOW, "status": "draft",
                     "version_no": number, "draft_revision": revision, "snapshot": payload.content.model_dump(),
-                    "contraindication_findings": findings,
+                    "contraindication_findings": findings, **generation,
                     "created_by": str(actor.id), "created_at": stamp, "updated_at": stamp}, session=session)
             await self.items.delete_many({"plan_id": plan_id, "version_id": identifier}, session=session)
             docs = []
@@ -400,7 +553,7 @@ class RehabPublicationService:
             await self._touch_plan(plan, session, changes={"active_draft_version_id": identifier})
             plan["active_draft_version_id"] = identifier
             result = await self._draft_response(plan, session)
-            await self._record_operation(key, fingerprint, "save_draft", plan_id, actor,
+            await self._record_operation(key, fingerprint, kind, plan_id, actor,
                                          {"draft_id": identifier, "revision": revision}, session)
             return result
         return await self._run(save)
@@ -417,7 +570,7 @@ class RehabPublicationService:
         signature = version.get("signature")
         if not isinstance(signature, dict):
             return None
-        projected = {key: signature[key] for key in ("signed_by", "signed_by_role", "declaration",
+        projected = {key: signature[key] for key in ("signed_by", "signed_by_role", "declaration", "medication_reconciled",
             "declaration_status", "confirmation_note", "snapshot_hash") if key in signature}
         if signature.get("signed_at") is not None:
             projected["signed_at"] = utc_iso(signature["signed_at"])
@@ -477,7 +630,7 @@ class RehabPublicationService:
                     "status_counts": status_counts, "skip": skip, "limit": limit}
         return await run_rehab_transaction(self.db, read)
 
-    def _signature(self, actor, stamp, snapshot, items, payload, declaration):
+    def _signature(self, actor, stamp, snapshot, items, payload, declaration, basis=None, comprehensive=None):
         """签署记录：签署人、时间、签署声明、所签版本的内容快照哈希。
 
         快照哈希覆盖版本 snapshot 与 items_snapshot，绑定「签署的内容版本」；
@@ -485,11 +638,17 @@ class RehabPublicationService:
         publish 请求自带的 confirmed/confirmation_note（与可选的
         declaration_acknowledged）承载。
         """
-        digest = hashlib.sha256(json_util.dumps({"snapshot": snapshot, "items": items},
-            sort_keys=True).encode()).hexdigest()
+        signed = {"snapshot": snapshot, "items": items}
+        if basis is not None:
+            signed["generation_basis"] = basis
+        if comprehensive is not None:
+            signed["comprehensive_generation"] = comprehensive
+            signed["medication_reconciled"] = payload.medication_reconciled is True
+        digest = hashlib.sha256(json_util.dumps(signed, sort_keys=True).encode()).hexdigest()
         return {"signed_by": str(actor.id), "signed_by_role": actor.role, "signed_at": stamp,
                 "declaration": declaration["declaration"], "declaration_status": declaration["status"],
                 "declaration_acknowledged": payload.declaration_acknowledged is True,
+                **({"medication_reconciled": payload.medication_reconciled is True} if comprehensive is not None else {}),
                 "confirmation_note": payload.confirmation_note, "snapshot_hash": digest}
 
     async def publish(self, plan_id, actor, payload):
@@ -515,6 +674,28 @@ class RehabPublicationService:
             if not entries or len(entries) > 200:
                 raise error("REHAB_ITEMS_REQUIRED", "发布前请明确填写至少一项干预内容", 422)
             snapshot_items = [public_item(item) for item in entries]
+            basis = version.get("generation_basis")
+            comprehensive = version.get("comprehensive_generation")
+            if basis is not None:
+                if payload.declaration_acknowledged is not True:
+                    raise error("REHAB_GENERATION_SIGNATURE_REQUIRED", "请明确确认签署声明", 422)
+                result = await reviewed_basis(self.db, plan["patient_id"], session, expected=basis,
+                                              with_rule_evidence=comprehensive is not None)
+                if comprehensive is not None:
+                    self._generation_rule_doctor(actor)
+                    _, evidence = result
+                    await fence_reviewed_rules(self.db, actor, basis, comprehensive, evidence, session)
+                    if (any(item["intervention_type"] == "medication" for item in snapshot_items)
+                            and payload.medication_reconciled is not True):
+                        raise error("REHAB_MEDICATION_RECONCILIATION_REQUIRED",
+                                    "签署前请核对当前处方、过敏史和用药执行安排", 422)
+                for item in snapshot_items:
+                    if item["intervention_type"] != "exercise":
+                        continue
+                    schedule = item.get("schedule") or {}
+                    if not (schedule.get("duration_minutes")
+                            or (schedule.get("sets") and (schedule.get("reps") or schedule.get("repetitions")))):
+                        raise error("REHAB_GENERATION_DOSE_REQUIRED", "请为每项运动明确填写时长或组数和次数后再签署", 422)
             questionnaire_links = await self._questionnaire_links(plan, snapshot_items, session)
             if any(item.get("questionnaire_task_id") not in questionnaire_links
                    or patient_self.patient_task_status(questionnaire_links[item["questionnaire_task_id"]])
@@ -534,7 +715,8 @@ class RehabPublicationService:
                 raise error("REHAB_PUBLICATION_INVALID", "发布修订号异常", 503)
             revision += 1
             declaration = await load_signature_declaration(self.db)
-            signature = self._signature(actor, stamp, version["snapshot"], snapshot_items, payload, declaration)
+            signature = self._signature(actor, stamp, version["snapshot"], snapshot_items, payload, declaration,
+                                        basis, comprehensive)
             findings["checked_at"] = stamp
             pending_tasks = [task["_id"] for task in questionnaire_links.values()
                              if patient_self.patient_task_status(task) == patient_self.PLAN_DRAFT_TASK_STATE]

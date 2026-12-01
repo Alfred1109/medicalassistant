@@ -2,7 +2,10 @@
 from fastapi import APIRouter, Depends, Query, Response
 from app.core.auth import get_current_active_user
 from app.db.mongodb import get_database
-from app.schemas.rehab_publication import SavePublicationDraft, PublishDraft, WithdrawPublication
+from app.schemas.rehab_publication import (
+    GenerateComprehensiveDraft, GeneratePublicationDraft, PublishDraft, ReviewedDraftRule, SavePublicationDraft,
+    WithdrawPublication,
+)
 from app.services.rehab_publication_service import RehabPublicationService
 
 
@@ -39,6 +42,40 @@ async def draft(plan_id: str, actor=Depends(get_current_active_user), svc=Depend
 async def save_draft(plan_id: str, payload: SavePublicationDraft,
                      actor=Depends(get_current_active_user), svc=Depends(service)):
     return await svc.save_draft(plan_id, actor, payload)
+
+
+@router.get("/plans/{plan_id}/draft/generation-basis")
+async def generation_basis(plan_id: str, actor=Depends(get_current_active_user), svc=Depends(service)):
+    return await svc.generation_basis(plan_id, actor)
+
+
+@router.post("/plans/{plan_id}/draft/generate")
+async def generate_draft(plan_id: str, payload: GeneratePublicationDraft,
+                         actor=Depends(get_current_active_user), svc=Depends(service)):
+    return await svc.generate_draft(plan_id, actor, payload)
+
+
+@router.post("/plans/{plan_id}/draft/generate-comprehensive")
+async def generate_comprehensive(plan_id: str, payload: GenerateComprehensiveDraft,
+                                 actor=Depends(get_current_active_user), svc=Depends(service)):
+    return await svc.generate_draft(plan_id, actor, payload)
+
+
+@router.get("/generation-rules")
+async def generation_rules(skip: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100),
+                           actor=Depends(get_current_active_user), svc=Depends(service)):
+    return await svc.generation_rules(actor, skip=skip, limit=limit)
+
+
+@router.post("/generation-rules")
+async def sign_generation_rule(payload: ReviewedDraftRule,
+                               actor=Depends(get_current_active_user), svc=Depends(service)):
+    return await svc.sign_generation_rule(actor, payload)
+
+
+@router.delete("/generation-rules/{rule_id}")
+async def retire_generation_rule(rule_id: str, actor=Depends(get_current_active_user), svc=Depends(service)):
+    return await svc.retire_generation_rule(actor, rule_id)
 
 
 @router.post("/plans/{plan_id}/publish")

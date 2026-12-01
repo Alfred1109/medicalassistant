@@ -104,66 +104,36 @@ async def _check_assessment_access(
                                 str(current_user.id), current_user.role)
     return assessment
 
-# LLM生成相关路由
-@router.post("/plans/generate", response_model=Dict[str, Any])
+@router.post("/plans/generate", deprecated=True)
 async def generate_rehab_plan(
     data: Dict[str, Any],
     current_user: Any = Depends(get_current_active_user),
     db: AsyncIOMotorDatabase = Depends(get_database),
-    rehab_service: RehabilitationService = Depends(get_rehabilitation_service)
 ):
-    """使用LLM生成康复计划"""
-    required_fields = ["patient_id", "patient_name", "condition", "goal"]
-    for field in required_fields:
-        if field not in data:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Missing required field: {field}"
-            )
+    """Guide old clients to the versioned draft workflow after checking ownership."""
+    patient_id = data.get("patient_id")
+    if not isinstance(patient_id, str) or not patient_id:
+        raise HTTPException(status_code=400, detail="Missing required field: patient_id")
+    await ensure_patient_access(db, patient_id, str(current_user.id), current_user.role)
+    raise HTTPException(status_code=409, detail={"code": "REHAB_STRUCTURED_DRAFT_REQUIRED",
+        "message": "请在医护康复计划工作台打开方案后生成结构化草稿"})
 
-    # AUTH01：patient_id 来自请求体，校验操作者与患者归属
-    await ensure_patient_access(db, data["patient_id"],
-                                str(current_user.id), current_user.role)
 
-    plan = await rehab_service.generate_rehab_plan_with_llm(
-        patient_id=data["patient_id"],
-        patient_name=data["patient_name"],
-        condition=data["condition"],
-        goal=data["goal"]
-    )
-    
-    if "error" in plan:
-        raise HTTPException(status_code=500, detail=plan["error"])
-        
-    return plan
-
-@router.post("/plans/{plan_id}/approve", response_model=Dict[str, Any])
+@router.post("/plans/{plan_id}/approve", deprecated=True)
 async def approve_generated_plan(
     plan_id: str,
     data: Optional[GeneratedPlanApprovalRequest] = Body(default=None),
     current_user: Any = Depends(get_current_active_user),
     db: AsyncIOMotorDatabase = Depends(get_database),
-    rehab_service: RehabilitationService = Depends(get_rehabilitation_service)
+    rehab_service: RehabilitationService = Depends(get_rehabilitation_service),
 ):
-    """审核并确认LLM生成的康复计划"""
-    # AUTH01：先加载计划文档取 patient_id，再校验归属（404 优先于 403）
+    """Guide old clients to signed publication without altering the legacy record."""
     if current_user.role not in {"doctor", "health_manager", "admin"}:
         raise HTTPException(status_code=403, detail="需要医疗人员审核权限")
-    plan = await _check_plan_access(plan_id, current_user, rehab_service, db)
-    data = data or GeneratedPlanApprovalRequest()
+    await _check_plan_access(plan_id, current_user, rehab_service, db)
+    raise HTTPException(status_code=409, detail={"code": "REHAB_SIGNED_PUBLICATION_REQUIRED",
+        "message": "请在医护康复计划工作台核对草稿后签署发布"})
 
-    approved_plan = await rehab_service.approve_generated_plan(
-        plan_id, data.modifications, approved_by=str(current_user.id),
-        patient_id=str(plan["patient_id"]), expected_updated_at=data.expected_updated_at,
-        expected_revision=data.expected_revision)
-    
-    if not approved_plan:
-        raise HTTPException(
-            status_code=404,
-            detail="Plan not found or approval failed"
-        )
-        
-    return approved_plan
 
 # 康复计划相关路由
 @router.post("/plans", response_model=Dict[str, Any])

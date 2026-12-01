@@ -429,7 +429,7 @@ class StructureMongoContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stored_item["item_id"], item["item_id"])
         self.assertEqual(stored_item["plan_id"], PLAN_ID)
 
-    async def test_approval_nested_item_id_rejected_and_clean_fields_persist(self):
+    async def test_legacy_approval_does_not_write_nested_items(self):
         from app.services.rehabilitation_service import RehabilitationService
         from app.schemas.rehabilitation import GeneratedPlanEdits
         rehab = RehabilitationService(self.db)
@@ -444,14 +444,10 @@ class StructureMongoContractTests(unittest.IsolatedAsyncioTestCase):
             GeneratedPlanEdits(exercises=[{"_id": str(ObjectId()), "name": "x"}])
         stored_before = await self.db.rehab_plans.find_one({"_id": result.inserted_id})
         self.assertEqual(stored_before["status"], "draft")
-        # 白名单字段审核后正常落库，且存储文档的 exercises 无 _id 键
-        approved = await rehab.approve_generated_plan(
-            plan_id,
-            GeneratedPlanEdits(exercises=[{"exercise_id": "ex-1", "name": "合成动作",
-                                           "schedule": {"sets": 3, "reps": 10}}]),
-            approved_by=OPERATOR_ID, patient_id=PATIENT_ID)
-        self.assertEqual(approved["status"], "active")
-        stored = await self.db.rehab_plans.find_one({"_id": result.inserted_id})
-        for exercise in stored["exercises"]:
-            self.assertNotIn("_id", exercise)
-        self.assertEqual(stored["exercises"][0]["exercise_id"], "ex-1")
+        from app.core.exceptions import AppBaseException
+        with self.assertRaises(AppBaseException) as caught:
+            await rehab.approve_generated_plan(
+                plan_id, GeneratedPlanEdits(exercises=[{"name": "合成动作"}]),
+                approved_by=OPERATOR_ID, patient_id=PATIENT_ID)
+        self.assertEqual(caught.exception.error_code, "REHAB_SIGNED_PUBLICATION_REQUIRED")
+        self.assertEqual(await self.db.rehab_plans.find_one({"_id": result.inserted_id}), stored_before)

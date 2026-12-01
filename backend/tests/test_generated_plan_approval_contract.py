@@ -1,7 +1,7 @@
 from patient_identity_fake import identity_find_from_lookup
 """Generated-plan persistence and atomic approval, without LLM or external data."""
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import datetime
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock
@@ -131,31 +131,13 @@ class GeneratedPlanApprovalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(error.exception.status_code, 409)
         self.assertEqual(plans.writes, 0)
 
-    async def test_database_read_and_approval_write_failure_are_explicit(self):
+    async def test_database_read_failure_is_explicit(self):
         doc = draft()
         service, plans = make_service(doc)
         plans.find_one = AsyncMock(side_effect=AutoReconnect('unavailable'))
         with self.assertRaises(AppBaseException) as error:
             await service.get_rehab_plan(str(doc['_id']))
         self.assertEqual(error.exception.status_code, 503)
-        plans.find_one = AsyncMock(return_value=doc)
-        plans.find_one_and_update = AsyncMock(side_effect=AutoReconnect('unavailable'))
-        with self.assertRaises(AppBaseException) as error:
-            await service.approve_generated_plan(str(doc['_id']), GeneratedPlanEdits(),
-                        approved_by='doctor', patient_id=doc['patient_id'])
-        self.assertEqual(error.exception.status_code, 503)
-        self.assertEqual(plans.doc['status'], 'draft')
-
-    async def test_malformed_approval_history_is_not_overwritten(self):
-        for metadata in ('invalid', {'approval_history': 'invalid'}):
-            doc = draft()
-            doc['metadata'] = metadata
-            service, plans = make_service(doc)
-            with self.assertRaises(AppBaseException) as error:
-                await service.approve_generated_plan(str(doc['_id']), GeneratedPlanEdits(),
-                            approved_by='doctor', patient_id=doc['patient_id'])
-            self.assertEqual(error.exception.status_code, 409)
-            self.assertEqual(plans.writes, 0)
 
     async def test_database_save_failure_never_returns_temporary_plan(self):
         service, plans = make_service()
@@ -166,48 +148,15 @@ class GeneratedPlanApprovalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(error.exception.status_code, 503)
         self.assertEqual(error.exception.error_code, 'REHAB_PLAN_SAVE_FAILED')
         self.assertIsNone(plans.doc)
-    async def test_approval_updates_content_evidence_and_state_once(self):
+    async def test_legacy_service_cannot_activate_a_generated_draft(self):
         doc = draft()
         service, plans = make_service(doc)
-        result = await service.approve_generated_plan(str(doc['_id']), GeneratedPlanEdits(name='edited'),
-                    approved_by='doctor', patient_id=doc['patient_id'], expected_updated_at=doc['updated_at'])
-        self.assertEqual(result['name'], 'edited')
-        self.assertEqual(result['status'], 'active')
-        self.assertEqual(plans.writes, 1)
-        self.assertEqual(plans.doc['_id'], doc['_id'])
-        self.assertEqual(plans.doc['patient_id'], doc['patient_id'])
-        self.assertEqual(plans.doc['metadata']['approved_by'], 'doctor')
-        self.assertEqual(len(plans.doc['metadata']['approval_history']), 1)
-        with self.assertRaises(AppBaseException):
-            await service.approve_generated_plan(str(doc['_id']), GeneratedPlanEdits(),
-                         approved_by='doctor', patient_id=doc['patient_id'])
-        self.assertEqual(plans.writes, 1)
-    async def test_concurrent_change_and_stale_snapshot_conflict(self):
-        for change in ('patient_id', 'status', 'updated_at'):
-            with self.subTest(change=change):
-                doc = draft()
-                service, plans = make_service(doc)
-                plans.before_update = lambda current: current.update({change: 'changed'})
-                with self.assertRaises(AppBaseException) as error:
-                    await service.approve_generated_plan(str(doc['_id']), GeneratedPlanEdits(name='edited'),
-                                approved_by='doctor', patient_id=doc['patient_id'])
-                self.assertEqual(error.exception.status_code, 409)
-                self.assertEqual(plans.writes, 0)
-        doc = draft()
-        service, plans = make_service(doc)
-        with self.assertRaises(AppBaseException):
-            await service.approve_generated_plan(str(doc['_id']), GeneratedPlanEdits(), approved_by='doctor',
-                patient_id=doc['patient_id'], expected_updated_at=doc['updated_at'] - timedelta(seconds=1))
+        with self.assertRaises(AppBaseException) as error:
+            await service.approve_generated_plan(str(doc['_id']), GeneratedPlanEdits(name='edited'),
+                        approved_by='doctor', patient_id=doc['patient_id'])
+        self.assertEqual(error.exception.error_code, 'REHAB_SIGNED_PUBLICATION_REQUIRED')
         self.assertEqual(plans.writes, 0)
-    async def test_legacy_draft_without_timestamps_or_history_is_approvable(self):
-        doc = draft()
-        del doc['updated_at']
-        doc['metadata'] = {'generated_by': 'llm'}
-        service, plans = make_service(doc)
-        result = await service.approve_generated_plan(str(doc['_id']), GeneratedPlanEdits(),
-                    approved_by='doctor', patient_id=doc['patient_id'])
-        self.assertEqual(result['status'], 'active')
-        self.assertEqual(len(result['metadata']['approval_history']), 1)
+        self.assertEqual(plans.doc['status'], 'draft')
 
 class ApprovalRouteTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -230,12 +179,12 @@ class ApprovalRouteTests(unittest.IsolatedAsyncioTestCase):
         self.path = f'/rehabilitation/plans/{self.doc["_id"]}/approve'
     async def asyncTearDown(self):
         await self.client.aclose()
-    async def test_nested_request_matches_actual_frontend_and_records_actor(self):
+    async def test_legacy_approval_requires_signed_workflow(self):
         response = await self.client.post(self.path, json={'modifications': {'name': 'edited'},
                     'expected_updated_at': self.doc['updated_at'].isoformat()})
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()['name'], 'edited')
-        self.assertEqual(response.json()['metadata']['approved_by'], 'doctor')
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertEqual(response.json()['detail']['code'], 'REHAB_SIGNED_PUBLICATION_REQUIRED')
+        self.assertEqual(self.plans.writes, 0)
     async def test_identity_status_and_metadata_injection_rejected(self):
         for key, value in (('_id', str(ObjectId())), ('patient_id', 'other'), ('status', 'active'),
                            ('metadata', {'is_approved': True}), ('$set', {'status': 'active'})):
@@ -276,7 +225,7 @@ class GeneratedPlanMongoApprovalTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.client.drop_database(self.db.name)
         self.client.close()
-    async def test_generation_json_time_roundtrip_and_parallel_approval(self):
+    async def test_generation_concurrent_legacy_approval_never_activates(self):
         self.service.agent_service.generate_rehab_plan = AsyncMock(return_value={
             'name': 'synthetic', 'metadata': {'generated_by': 'llm', 'approval_history': []}})
         generated = await self.service.generate_rehab_plan_with_llm('patient', 'synthetic', 'test', 'test')
@@ -285,25 +234,10 @@ class GeneratedPlanMongoApprovalTests(unittest.IsolatedAsyncioTestCase):
             self.service.approve_generated_plan(generated['_id'], GeneratedPlanEdits(name='reviewed'),
                 approved_by=f'doctor-{i}', patient_id='patient', expected_updated_at=wire_time)
             for i in range(8)], return_exceptions=True)
-        self.assertEqual(sum(isinstance(result, dict) for result in results), 1)
+        self.assertEqual(sum(isinstance(result, dict) for result in results), 0)
         self.assertEqual(sum(isinstance(result, AppBaseException) and result.status_code == 409
-                             for result in results), 7)
+                             for result in results), 8)
         stored = await self.db.rehab_plans.find_one({'_id': ObjectId(generated['_id'])})
-        self.assertEqual(stored['status'], 'active')
-        self.assertEqual(len(stored['metadata']['approval_history']), 1)
-        self.assertEqual(stored['name'], 'reviewed')
-
-    async def test_revision_rejects_stale_content_even_with_identical_millisecond_time(self):
-        doc = draft()
-        doc.update(content_revision=0, generation_source='llm')
-        await self.db.rehab_plans.insert_one(doc)
-        await self.db.rehab_plans.update_one({'_id': doc['_id']},
-            {'$set': {'name': 'concurrent edit'}, '$inc': {'content_revision': 1}})
-        with self.assertRaises(AppBaseException) as error:
-            await self.service.approve_generated_plan(str(doc['_id']), GeneratedPlanEdits(name='stale'),
-                approved_by='doctor', patient_id=doc['patient_id'],
-                expected_updated_at=doc['updated_at'], expected_revision=0)
-        self.assertEqual(error.exception.status_code, 409)
-        stored = await self.db.rehab_plans.find_one({'_id': doc['_id']})
         self.assertEqual(stored['status'], 'draft')
-        self.assertEqual(stored['name'], 'concurrent edit')
+        self.assertEqual(stored['metadata']['approval_history'], [])
+        self.assertEqual(stored['name'], 'synthetic')

@@ -27,17 +27,42 @@ export interface ContraindicationReport {
 export interface PublicationSignature {
   signed_by: string; signed_by_role?: string; signed_at: string;
   declaration: string; declaration_status?: string; declaration_acknowledged?: boolean;
+  medication_reconciled?: boolean;
   confirmation_note?: string; snapshot_hash: string;
 }
 export interface SignatureDeclaration {
   declaration: string; status?: string; source?: string;
 }
+export interface GenerationBasis {
+  followup_id: string; review_id: string; version: number; submission_id: string;
+  source: 'manual_entry' | 'external_form'; response_id?: number; response_revision?: number;
+}
+export interface GenerationBasisPreview {
+  basis: GenerationBasis; reviewed_at?: string | null; visit_type?: string | null;
+  visit_name?: string | null; visit_code?: string | null;
+  matching_definition?: { sha256: string; questions: string[] } | null;
+}
+export type GenerationCategory = Exclude<DraftItem['intervention_type'], 'questionnaire'>;
+export interface ReviewedDraftRule {
+  source: GenerationBasis['source']; definition_sha256: string; question_id: string; equals: string;
+  clinical_reference: string; item: DraftItem; confirmed: true;
+}
+export interface SignedDraftRule extends ReviewedDraftRule { id: string; signed_at: string }
+export interface ComprehensiveGeneration {
+  rules: { id: string; signed_by: string; clinical_reference: string; intervention_type: GenerationCategory }[];
+  missing_categories: GenerationCategory[];
+  definition_sha256: string;
+}
 export interface ClinicalDraft {
   id: string; revision: number; version_no: number; content: DraftContent; items: DraftItem[];
   contraindication_findings?: ContraindicationReport | null;
+  generation_basis?: GenerationBasis | null;
+  comprehensive_generation?: ComprehensiveGeneration | null;
 }
 export interface DraftState {
   plan_id: string; draft: ClinicalDraft | null; published_version_id: string | null;
+  published_source_review_required?: boolean;
+  published_generation?: ComprehensiveGeneration | null;
   publication_revision: number; has_publication_history: boolean;
   published?: PublishedRehabPlan | null; signature?: PublicationSignature | null;
 }
@@ -54,12 +79,14 @@ export interface TrainingCycle {
   acceptance?: { status: 'accepted'; note: string; accepted_at: string };
   pending_reviews_count?: number; feedback_count?: number; verified_count?: number;
 }
-const root = '/rehabilitation/publications/plans';
-const planPath = (id: string) => `${root}/${encodeURIComponent(id)}`;
+const publicationPath = '/rehabilitation/publications';
+const planPath = (id: string) => `${publicationPath}/plans/${encodeURIComponent(id)}`;
+const rulePath = `${publicationPath}/generation-rules`;
 
 export const rehabClinicalWorkbench = {
   plans: (patientId: string, skip: number, limit: number, signal?: AbortSignal) => api.get<ClinicalPlan[]>(
     '/rehabilitation/plans', { params: { patient_id: patientId, skip, limit }, signal }),
+  get: (id: string, signal?: AbortSignal) => api.get<ClinicalPlan>(`/rehabilitation/plans/${encodeURIComponent(id)}`, { signal }),
   create: (patientId: string, content: DraftContent) => api.post<ClinicalPlan>('/rehabilitation/plans', {
     patient_id: patientId, name: content.name, description: content.description, goal: content.goal,
     start_date: content.start_date, end_date: content.end_date || null, frequency: content.frequency || null,
@@ -68,8 +95,22 @@ export const rehabClinicalWorkbench = {
   draft: (id: string, signal?: AbortSignal) => api.get<DraftState>(`${planPath(id)}/draft`, { signal }),
   save: (id: string, body: { request_id: string; expected_draft_id: string | null;
     expected_draft_revision: number | null; content: DraftContent; items: DraftItem[] }) => api.put<DraftState>(`${planPath(id)}/draft`, body),
+  generationBasis: (id: string, signal?: AbortSignal) =>
+    api.get<GenerationBasisPreview>(`${planPath(id)}/draft/generation-basis`, { signal }),
+  generate: (id: string, body: { request_id: string; expected_draft_id: string | null;
+    expected_draft_revision: number | null; content: DraftContent; basis: GenerationBasis; reviewed_summary: string; replace_generated: boolean }) =>
+    api.post<DraftState>(`${planPath(id)}/draft/generate`, body, { timeout: 35000 }),
+  generateComprehensive: (id: string, body: { request_id: string; expected_draft_id: string | null;
+    expected_draft_revision: number | null; content: DraftContent; basis: GenerationBasis; replace_generated: boolean }) =>
+    api.post<DraftState>(`${planPath(id)}/draft/generate-comprehensive`, body, { timeout: 35000 }),
+  generationRules: (skip: number, limit: number, signal?: AbortSignal) =>
+    api.get<{ items: SignedDraftRule[]; total: number }>(rulePath,
+      { params: { skip, limit }, signal }),
+  signGenerationRule: (body: ReviewedDraftRule) => api.post<SignedDraftRule>(rulePath, body),
+  retireGenerationRule: (id: string) => api.delete(`${rulePath}/${encodeURIComponent(id)}`),
   publish: (id: string, body: { request_id: string; draft_id: string; expected_draft_revision: number;
     expected_publication_id: string | null; confirmed: true; declaration_acknowledged?: true;
+    medication_reconciled?: true;
     confirmation_note: string }) => api.post(`${planPath(id)}/publish`, body),
   withdraw: (id: string, body: { request_id: string; expected_publication_id: string;
     reason: string; action: 'withdraw' | 'cancel' | 'archive' }) => api.post(`${planPath(id)}/withdraw`, body),

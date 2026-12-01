@@ -59,7 +59,7 @@ test('training cycle retries reuse request identity until the operation payload 
 
 test('clinical transport sends scoped reads, CAS and explicit withdrawal action', async () => {
   const calls = [];
-  const transport = Object.fromEntries(['get', 'post', 'put'].map(method => [method, async (...args) => {
+  const transport = Object.fromEntries(['get', 'post', 'put', 'delete'].map(method => [method, async (...args) => {
     calls.push({ method, args }); return { data: {} };
   }]));
   const code = transformSync(fs.readFileSync(path.join(root, 'src/services/rehabClinicalWorkbench.ts'), 'utf8'), { loader: 'ts', format: 'cjs' }).code;
@@ -77,4 +77,24 @@ test('clinical transport sends scoped reads, CAS and explicit withdrawal action'
   assert.equal(calls[2].args[1].expected_publication_id, 'prior');
   await api.withdraw('plan', { request_id: 'withdraw', expected_publication_id: 'prior', action: 'archive', reason: 'manual' });
   assert.equal(calls[3].args[1].action, 'archive');
+  const basis = { followup_id: 'approved-followup', review_id: 'review', submission_id: 'submission', version: 3,
+    source: 'external_form', response_id: 24, response_revision: 2 };
+  await api.generationBasis('plan', 'signal');
+  assert.equal(calls[4].args[0], '/rehabilitation/publications/plans/plan/draft/generation-basis');
+  await api.generate('plan', { request_id: 'same-generation', expected_draft_id: 'draft', expected_draft_revision: 2,
+    basis, reviewed_summary: 'anonymized findings', replace_generated: true, content: {} });
+  assert.equal(calls[5].args[0], '/rehabilitation/publications/plans/plan/draft/generate');
+  assert.equal(calls[5].args[1].basis, basis);
+  assert.equal(calls[5].args[1].expected_draft_revision, 2);
+  await api.generateComprehensive('plan', { request_id: 'reviewed-rules', basis, content: {}, replace_generated: false,
+    expected_draft_id: null, expected_draft_revision: null });
+  assert.equal(calls[6].args[0], '/rehabilitation/publications/plans/plan/draft/generate-comprehensive');
+  assert.equal('reviewed_summary' in calls[6].args[1], false);
+  const rule = { source: 'external_form', definition_sha256: '1'.repeat(64), question_id: 'gate', equals: 'verified',
+    clinical_reference: 'signed protocol', confirmed: true, item: { intervention_type: 'diet', name: 'verified candidate' } };
+  await api.signGenerationRule(rule);
+  assert.equal(calls[7].args[0], '/rehabilitation/publications/generation-rules');
+  assert.equal(calls[7].args[1], rule);
+  await api.retireGenerationRule('rule/with reserved characters');
+  assert.deepEqual(calls[8], { method: 'delete', args: ['/rehabilitation/publications/generation-rules/rule%2Fwith%20reserved%20characters'] });
 });

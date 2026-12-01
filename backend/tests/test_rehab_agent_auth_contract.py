@@ -191,7 +191,9 @@ class RehabAgentAuthContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         response = await self.client.post("/api/rehabilitation/plans/generate",
                                           json=self.generate_payload(), headers=self.auth())
-        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertEqual(response.json()["detail"]["code"], "REHAB_STRUCTURED_DRAFT_REQUIRED")
+        self.rehab_service.generate_rehab_plan_with_llm.assert_not_awaited()
         response = await self.client.post("/api/rehabilitation/assessments",
                                           json=self.assessment_payload(), headers=self.auth())
         self.assertEqual(response.status_code, 200, response.text)
@@ -299,7 +301,8 @@ class RehabAgentAuthContractTests(unittest.IsolatedAsyncioTestCase):
         headers = self.auth()
         for method, path, kwargs in self.object_level_endpoints():
             response = await getattr(self.client, method)(path, headers=headers, **kwargs)
-            self.assertIn(response.status_code, (200, 204),
+            allowed = (409,) if path.endswith("/approve") else (200, 204)
+            self.assertIn(response.status_code, allowed,
                           f"{method.upper()} {path}: {response.text}")
         # admin 豁免不查患者档案
         self.database.users.find_one.assert_not_awaited()

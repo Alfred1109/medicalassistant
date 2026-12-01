@@ -4,7 +4,7 @@ import os
 import unittest
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from bson import ObjectId
@@ -16,7 +16,8 @@ from pydantic import ValidationError
 
 from app.core.exceptions import AppBaseException
 from app.integrations.forms import patient_self
-from app.schemas.rehab_publication import PublicationItem, SavePublicationDraft, PublishDraft, WithdrawPublication
+from app.schemas.rehab_publication import (GenerateComprehensiveDraft, GeneratePublicationDraft, PublicationItem,
+    PublishDraft, ReviewedDraftRule, SavePublicationDraft, WithdrawPublication)
 from app.schemas.rehab_plan_structure import PrescriptionItemCreate
 from app.services.rehab_publication_service import RehabPublicationService
 from app.services.rehab_plan_structure_service import RehabPlanStructureService
@@ -27,6 +28,13 @@ URI = os.environ.get("REHAB_TEST_PUBLICATION_MONGO_URI")
 
 
 class PublicationSchemaTests(unittest.TestCase):
+    def test_model_candidates_never_infer_doses(self):
+        from app.services.rehab_draft_generation import SuggestedExercises
+        for response in ('{}', '{"exercises":[]}', '{"exercises":[{"name":"walk","sets":3}]}',
+                         '{"exercises":[{"name":" "}]}'):
+            with self.assertRaises(ValidationError):
+                SuggestedExercises.model_validate_json(response)
+
     def test_confirmation_and_dates_require_explicit_valid_values(self):
         with self.assertRaises(ValidationError):
             PublishDraft(request_id="request-one", draft_id=str(ObjectId()), expected_draft_revision=0,
@@ -106,6 +114,201 @@ class PublicationMongoTests(unittest.IsolatedAsyncioTestCase):
     async def published(self):
         draft = await self.draft()
         return await self.svc.publish(self.plan, self.doctor, self.publish_request(draft))
+
+    async def approved_followup(self):
+        identifier = ObjectId()
+        marker = {"source": "manual_entry", "submission_id": str(ObjectId()), "submitted_version": 2}
+        await self.db.followup_records.insert_one({
+            "_id": identifier, "patient_id": str(self.patient_id), "status": "completed", "mutation_version": 3,
+            "completion_data": {"source": "manual_entry"},
+            "current_evidence": marker, "review": {"decision": "approved", "reviewed_at": datetime.utcnow(),
+                "history": [{"decision": "approved", "review_id": str(ObjectId()), "current_evidence": marker}]},
+        })
+        return identifier
+
+    async def generation_request(self, basis=None):
+        if basis is None:
+            basis = (await self.svc.generation_basis(self.plan, self.doctor))["basis"]
+        return GeneratePublicationDraft(request_id=uuid4().hex, content=self.draft_request().content,
+                                        basis=basis, reviewed_summary="synthetic reviewed summary")
+
+    async def comprehensive_fixture(self, categories=("diet", "exercise", "medication", "psychology")):
+        followup = await self.approved_followup()
+        row = await self.db.followup_records.find_one({"_id": followup})
+        marker = row["current_evidence"]
+        await self.db.followup_records.update_one({"_id": followup}, {"$set": {
+            "template_id": str(ObjectId()), "questions": [{"question_id": "protocol-gate", "question_type": "choice"}],
+            "submission_history": [{**marker, "snapshot": {"answers": [
+                {"question_id": "protocol-gate", "answer_value": "verified"},
+                {"question_id": "ambiguous", "answer_value": "verified"},
+                {"question_id": "ambiguous", "answer_value": "verified"},
+            ]}}],
+            "answers": [{"question_id": "protocol-gate", "answer_value": "mutable-record-does-not-drive-rules"}],
+        }})
+        preview = await self.svc.generation_basis(self.plan, self.doctor)
+        self.assertEqual(preview["matching_definition"]["questions"], ["protocol-gate"])
+        definition = preview["matching_definition"]["sha256"]
+        refs = {}
+        for category in (*categories, "unmatched"):
+            kind = "medication" if category == "unmatched" else category
+            rule = ReviewedDraftRule(source="manual_entry", definition_sha256=definition,
+                question_id="ambiguous" if category == "unmatched" else "protocol-gate",
+                equals="verified", clinical_reference=f"Test protocol {category} v1",
+                item=PublicationItem(intervention_type=kind, name=category, description="Previously verified",
+                    schedule={"duration_minutes": 5} if kind == "exercise" else None), confirmed=True)
+            saved = await self.svc.sign_generation_rule(self.doctor, rule)
+            self.assertEqual(saved, await self.svc.sign_generation_rule(self.doctor, rule))
+            refs[category] = saved
+        return GenerateComprehensiveDraft(request_id=uuid4().hex, content=self.draft_request().content,
+                                          basis=preview["basis"]), refs
+
+    async def test_comprehensive_draft_uses_signed_rules_and_approved_snapshot(self):
+        request, refs = await self.comprehensive_fixture()
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_current_active_user] = lambda: self.doctor
+        app.dependency_overrides[get_database] = lambda: self.db
+        generated = AsyncMock(side_effect=AssertionError("model must never receive patient data"))
+        with patch("app.services.rehab_publication_service.suggest_exercises", generated):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                path = f"/rehabilitation/publications/plans/{self.plan}/draft/generate-comprehensive"
+                response = await client.post(path, json=request.model_dump(mode="json"))
+                self.assertEqual(response.status_code, 200, response.text)
+                draft = response.json()
+                replay = await client.post(path, json=request.model_dump(mode="json"))
+                self.assertEqual(replay.json(), draft)
+        generated.assert_not_awaited()
+        self.assertEqual({item["intervention_type"] for item in draft["draft"]["items"]},
+                         {"diet", "exercise", "medication", "psychology"})
+        self.assertEqual({rule["id"] for rule in draft["draft"]["comprehensive_generation"]["rules"]},
+                         {value["id"] for key, value in refs.items() if key != "unmatched"})
+        self.assertEqual(draft["draft"]["comprehensive_generation"]["missing_categories"], [])
+        saved_items = [{**item, "description": "Reviewer edited this draft"} for item in draft["draft"]["items"]]
+        edited = await self.draft(expected_draft_id=draft["draft"]["id"],
+                                 expected_draft_revision=draft["draft"]["revision"], items=saved_items)
+        with self.assertRaises(AppBaseException) as unsigned:
+            await self.svc.publish(self.plan, self.doctor, self.publish_request(edited))
+        self.assertEqual(unsigned.exception.error_code, "REHAB_GENERATION_SIGNATURE_REQUIRED")
+        with self.assertRaises(AppBaseException) as medication:
+            await self.svc.publish(self.plan, self.doctor,
+                                   self.publish_request(edited, declaration_acknowledged=True))
+        self.assertEqual(medication.exception.error_code, "REHAB_MEDICATION_RECONCILIATION_REQUIRED")
+        await self.svc.publish(self.plan, self.doctor,
+                               self.publish_request(edited, declaration_acknowledged=True, medication_reconciled=True))
+        shown = await self.svc.patient_detail(self.plan, self.patient)
+        self.assertNotIn("comprehensive_generation", shown)
+        self.assertTrue(all(item["description"] == "Reviewer edited this draft" for item in shown["items"]))
+        state = await self.svc.draft(self.plan, self.doctor)
+        self.assertFalse(state["published_source_review_required"])
+        self.assertTrue(state["signature"]["medication_reconciled"])
+        self.assertEqual(state["published_generation"], draft["draft"]["comprehensive_generation"])
+        await self.db.followup_records.update_one({"_id": ObjectId(request.basis.followup_id)},
+                                                  {"$inc": {"mutation_version": 1}})
+        self.assertTrue((await self.svc.draft(self.plan, self.doctor))["published_source_review_required"])
+        self.assertEqual(await self.svc.patient_detail(self.plan, self.patient), shown)
+        copied = await self.draft(items=shown["items"])
+        self.assertEqual(copied["draft"]["generation_basis"], draft["draft"]["generation_basis"])
+        with self.assertRaises(AppBaseException) as stale:
+            await self.svc.publish(self.plan, self.doctor,
+                                   self.publish_request(copied, previous=shown["version_id"],
+                                                        declaration_acknowledged=True))
+        self.assertEqual(stale.exception.error_code, "REHAB_GENERATION_BASIS_CHANGED")
+
+    async def test_partial_comprehensive_draft_lists_missing_and_stale_rule_blocks_signing(self):
+        request, refs = await self.comprehensive_fixture(("diet",))
+        draft = await self.svc.generate_draft(self.plan, self.doctor, request)
+        self.assertEqual(draft["draft"]["comprehensive_generation"]["missing_categories"],
+                         ["exercise", "medication", "psychology"])
+        with self.assertRaises(AppBaseException) as forbidden:
+            await self.svc.sign_generation_rule(self.patient, {})
+        self.assertEqual(forbidden.exception.status_code, 403)
+        await self.svc.retire_generation_rule(self.doctor, refs["diet"]["id"])
+        with self.assertRaises(AppBaseException) as retired:
+            await self.svc.publish(self.plan, self.doctor,
+                                   self.publish_request(draft, declaration_acknowledged=True))
+        self.assertEqual(retired.exception.error_code, "REHAB_GENERATION_RULE_CHANGED")
+
+    async def test_comprehensive_rules_do_not_cross_form_definitions(self):
+        request, _ = await self.comprehensive_fixture()
+        # A fresh clinical template with the same question code and value needs its own sign-off.
+        await self.db.followup_records.update_one(
+            {"_id": ObjectId(request.basis.followup_id)}, {"$set": {"template_id": str(ObjectId())}})
+        with self.assertRaises(AppBaseException) as unmapped:
+            await self.svc.generate_draft(self.plan, self.doctor, request)
+        self.assertEqual(unmapped.exception.error_code, "REHAB_GENERATION_RULES_UNAVAILABLE")
+        self.assertIsNone((await self.svc.draft(self.plan, self.doctor))["draft"])
+
+    async def test_ai_generation_joins_signed_patient_publication(self):
+        followup_id = await self.approved_followup()
+        request = await self.generation_request()
+        later_followup = await self.approved_followup()
+        self.assertNotEqual(followup_id, later_followup)
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_current_active_user] = lambda: self.doctor
+        app.dependency_overrides[get_database] = lambda: self.db
+        message = SimpleNamespace(content='{"exercises":[{"name":"患者动作候选"}]}')
+        model = AsyncMock(return_value=SimpleNamespace(choices=[SimpleNamespace(message=message)]))
+        with patch("app.services.rehab_draft_generation.complete_text", model):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                path = f"/rehabilitation/publications/plans/{self.plan}/draft/generate"
+                response = await client.post(path, json=request.model_dump(mode="json"))
+                self.assertEqual(response.status_code, 200, response.text)
+                draft = response.json()
+                replay = await client.post(path, json=request.model_dump(mode="json"))
+                self.assertEqual(replay.json(), draft)
+        model.assert_awaited_once()
+        sent = model.await_args.kwargs["messages"][1]["content"]
+        self.assertIn("synthetic reviewed summary", sent)
+        self.assertIn("manual_entry", sent)
+        self.assertNotIn(str(self.patient_id), sent)
+        self.assertNotIn(str(followup_id), sent)
+        self.assertEqual(draft["draft"]["generation_basis"]["followup_id"], str(followup_id))
+        item = draft["draft"]["items"][0]
+        self.assertNotIn("schedule", item)
+        self.assertEqual((await self.svc.patient_list(self.patient))["total"], 0)
+        with self.assertRaises(AppBaseException) as caught:
+            await self.svc.publish(self.plan, self.doctor, self.publish_request(draft, declaration_acknowledged=True))
+        self.assertEqual(caught.exception.error_code, "REHAB_GENERATION_DOSE_REQUIRED")
+        updated = await self.draft(expected_draft_id=draft["draft"]["id"], expected_draft_revision=0,
+                                   items=[{**item, "schedule": {"duration_minutes": 12}}])
+        shown = await self.svc.publish(self.plan, self.doctor, self.publish_request(updated, declaration_acknowledged=True))
+        self.assertEqual((await self.svc.patient_detail(self.plan, self.patient))["version_id"], shown["version_id"])
+        self.assertNotIn("generation_basis", shown)
+        published = await self.db.rehab_plan_versions.find_one({"_id": ObjectId(shown["version_id"])})
+        self.assertEqual(published["generation_basis"], draft["draft"]["generation_basis"])
+        self.assertNotIn("reviewed_summary", published)
+
+    async def test_generation_requires_evidence_and_rechecks_drift(self):
+        generated = AsyncMock(return_value=[PublicationItem(intervention_type="exercise", name="动作候选")])
+        with patch("app.services.rehab_publication_service.suggest_exercises", generated):
+            unknown_basis = {"followup_id": str(ObjectId()), "review_id": str(ObjectId()),
+                             "submission_id": str(ObjectId()), "version": 0, "source": "manual_entry"}
+            with self.assertRaises(AppBaseException) as caught:
+                await self.svc.generate_draft(self.plan, self.doctor, await self.generation_request(unknown_basis))
+            self.assertEqual(caught.exception.error_code, "REHAB_GENERATION_BASIS_CHANGED")
+            generated.assert_not_awaited()
+            followup_id = await self.approved_followup()
+            draft = await self.svc.generate_draft(self.plan, self.doctor, await self.generation_request())
+        await self.db.followup_records.update_one({"_id": followup_id}, {"$inc": {"mutation_version": 1}})
+        with self.assertRaises(AppBaseException) as caught:
+            await self.svc.publish(self.plan, self.doctor, self.publish_request(draft, declaration_acknowledged=True))
+        self.assertEqual(caught.exception.error_code, "REHAB_GENERATION_BASIS_CHANGED")
+        self.assertEqual((await self.svc.patient_list(self.patient))["total"], 0)
+
+    async def test_model_result_is_not_saved_when_evidence_changes_during_generation(self):
+        followup_id = await self.approved_followup()
+
+        async def generate(summary, source):
+            await self.db.followup_records.update_one({"_id": followup_id}, {"$inc": {"mutation_version": 1}})
+            return [PublicationItem(intervention_type="exercise", name="待审动作")]
+
+        with patch("app.services.rehab_publication_service.suggest_exercises", side_effect=generate):
+            with self.assertRaises(AppBaseException) as caught:
+                await self.svc.generate_draft(self.plan, self.doctor, await self.generation_request())
+        self.assertEqual(caught.exception.error_code, "REHAB_GENERATION_BASIS_CHANGED")
+        self.assertEqual(await self.db.rehab_plan_versions.count_documents({}), 0)
+        self.assertEqual(await self.db.rehab_prescription_items.count_documents({}), 0)
 
     async def test_active_legacy_and_draft_never_appear_until_explicit_publication(self):
         self.assertEqual((await self.svc.patient_list(self.patient))["total"], 0)

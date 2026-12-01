@@ -135,8 +135,6 @@ class LLMConfigurationTests(unittest.IsolatedAsyncioTestCase):
                     requests = [
                         ("/api/agents/synthetic/query", {"query": "Synthetic"}),
                         ("/api/agents/generate-parameters", {}),
-                        ("/api/rehabilitation/plans/generate", {"patient_id": "synthetic", "patient_name": "Synthetic",
-                                                               "condition": "Synthetic", "goal": "Synthetic"}),
                     ]
                     for path, payload in requests:
                         response = await http.post(path, json=payload, headers=headers)
