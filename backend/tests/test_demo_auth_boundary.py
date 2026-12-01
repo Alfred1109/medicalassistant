@@ -115,7 +115,7 @@ class RealDemoDatabaseTests(unittest.IsolatedAsyncioTestCase):
         mongodb.db.client, mongodb.db.db = self.client, self.db
         mongodb._connection_lock = asyncio.Lock()
         try:
-            with patch.object(main, "setup_websockets"):
+            with patch.object(main, "start_background_services"):
                 await main.startup_db_client()
             self.assertEqual(await self.db.list_collection_names(), [])
         finally:
