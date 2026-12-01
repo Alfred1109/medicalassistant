@@ -1,10 +1,13 @@
 """Portrait, education, reports and voice use stored records and do not invent results."""
+import asyncio
 import unittest
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from bson import ObjectId
 from fastapi import HTTPException
+from pymongo import ReturnDocument
 
 from unittest.mock import AsyncMock, patch
 
@@ -31,7 +34,7 @@ class Collection:
     def __init__(self):
         self.docs = []
 
-    async def insert_one(self, document):
+    async def insert_one(self, document, **kwargs):
         self.docs.append(document)
 
     async def find_one(self, query, **kwargs):
@@ -46,6 +49,18 @@ class Collection:
                 doc.update(update.get("$set") or {})
                 return SimpleNamespace(matched_count=1)
         return SimpleNamespace(matched_count=0)
+
+    async def find_one_and_update(self, query, update, *, return_document):
+        assert return_document == ReturnDocument.AFTER
+        initial, addition = update[0]["$set"]["completed_lessons"]["$setUnion"]
+        field_ref, default = initial["$ifNull"]
+        for doc in self.docs:
+            if all(_value_matches(doc.get(key), value) for key, value in query.items()):
+                current = doc.get(field_ref[1:])
+                completed = current if current is not None else default
+                doc["completed_lessons"] = list(dict.fromkeys(completed + addition["$literal"]))
+                return deepcopy(doc)
+        return None
 
     def find(self, query, projection=None, **kwargs):
         rows = [doc for doc in self.docs if all(_value_matches(doc.get(key), value) for key, value in query.items())]
@@ -269,6 +284,65 @@ class ClinicalWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         voice = await add_voice(db, patient, str(patient_id), content_type="audio/webm;codecs=opus", content=b"abc", consent=True)
         self.assertIsNone(voice["transcript"])
         self.assertEqual(voice["transcription_status"], "not_transcribed")
+
+    async def test_parallel_lesson_completions_preserve_progress_and_retries(self):
+        db = Database()
+        doctor = SimpleNamespace(id=ObjectId(), role="doctor")
+        patient = SimpleNamespace(id=ObjectId(), role="patient")
+        db.users.docs.extend([
+            {"_id": patient.id, "role": "patient", "practitioners": [str(doctor.id)]},
+            {"_id": doctor.id, "role": "doctor"},
+        ])
+        course = await create_course(db, doctor, "康复课程", "", [{"title": "甲"}, {"title": "乙"}])
+        assignment = await assign_course(db, doctor, course["id"], str(patient.id))
+        lesson_ids = [lesson["id"] for lesson in course["lessons"]]
+        assignments = db.education_course_assignments
+        assignments.docs[0]["completed_lessons"] = None
+        find_assignment = assignments.find_one
+        ready = asyncio.Event()
+        read_count = 0
+
+        async def read_snapshot(query):
+            nonlocal read_count
+            snapshot = deepcopy(await find_assignment(query))
+            read_count += 1
+            if read_count == 2:
+                ready.set()
+            await asyncio.wait_for(ready.wait(), timeout=2)
+            return snapshot
+
+        with patch.object(assignments, "find_one", side_effect=read_snapshot):
+            results = await asyncio.gather(*[
+                complete_course_lesson(db, patient, assignment["id"], lesson_id)
+                for lesson_id in lesson_ids
+            ])
+        self.assertEqual(sorted(result["completed_count"] for result in results), [1, 2])
+        self.assertTrue(results[0]["lessons"][0]["done"])
+        self.assertTrue(results[1]["lessons"][1]["done"])
+        retry = await complete_course_lesson(db, patient, assignment["id"], lesson_ids[0])
+        self.assertEqual(retry["status"], "completed")
+        self.assertEqual(retry["completed_count"], 2)
+        self.assertCountEqual(assignments.docs[0]["completed_lessons"], lesson_ids)
+        assignments.docs[0].pop("completed_lessons")
+        from_missing = await complete_course_lesson(db, patient, assignment["id"], lesson_ids[1])
+        self.assertEqual(from_missing["completed_count"], 1)
+
+    async def test_education_assignment_requires_a_clinical_role(self):
+        db = Database()
+        doctor = SimpleNamespace(id=ObjectId(), role="doctor")
+        patient = SimpleNamespace(id=ObjectId(), role="patient")
+        db.users.docs.extend([
+            {"_id": patient.id, "role": "patient", "practitioners": [str(doctor.id)]},
+            {"_id": doctor.id, "role": "doctor"},
+        ])
+        material = await create_material(db, doctor, "康复指导", "医护内容")
+        course = await create_course(db, doctor, "康复课程", "", [{"title": "第一课"}])
+        for assign, content in ((assign_material, material), (assign_course, course)):
+            with self.assertRaises(HTTPException) as denied:
+                await assign(db, patient, content["id"], str(patient.id))
+            self.assertEqual(denied.exception.status_code, 403)
+            self.assertEqual(denied.exception.detail["code"], "ROLE_NOT_ALLOWED")
+            self.assertEqual((await assign(db, doctor, content["id"], str(patient.id)))["status"], "assigned")
 
     async def test_failed_import_can_be_selected_for_retry(self):
         db = Database()

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import PlainTextResponse, Response as BinaryResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -195,9 +195,15 @@ async def patient_portrait(patient_id: str, response: Response, actor=Depends(ge
     return await workspace.portrait(db, actor, patient_id)
 
 
+def _require_patient_education_mobile(request, actor):
+    if getattr(request.state, "identity_transport", None) == "mini_bearer" and actor.role != "patient":
+        raise HTTPException(403, detail={"code": "ROLE_NOT_ALLOWED"})
+
+
 @router.get("/education")
-async def education(response: Response, patient_id: str | None = None, actor=Depends(get_current_active_user),
+async def education(request: Request, response: Response, patient_id: str | None = None, actor=Depends(get_current_active_user),
                     db=Depends(get_database)):
+    _require_patient_education_mobile(request, actor)
     _file(response)
     return {"materials": await workspace.list_materials(db, actor, patient_id),
             "courses": await workspace.list_courses(db, actor, patient_id)}
@@ -255,7 +261,9 @@ async def complete_course_lesson(assignment_id: str, lesson_id: str, response: R
 
 
 @router.get("/education/media/{media_id}")
-async def download_course_media(media_id: str, actor=Depends(get_current_active_user), db=Depends(get_database)):
+async def download_course_media(media_id: str, request: Request, actor=Depends(get_current_active_user),
+                                db=Depends(get_database)):
+    _require_patient_education_mobile(request, actor)
     row = await workspace.course_media_content(db, actor, media_id)
     return BinaryResponse(row["content"], media_type=row["content_type"],
                           headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})

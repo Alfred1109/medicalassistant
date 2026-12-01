@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 
 from bson import ObjectId
 from fastapi import HTTPException
+from pymongo import ReturnDocument
 
 from app.core.csv_export import csv_cell
 from app.core.fences import AccountFenceStore, FenceMismatch, PatientFenceStore
@@ -204,6 +205,8 @@ def _material_public(row):
 
 
 async def assign_material(db, actor, material_id, patient_id):
+    if actor.role not in CLINICAL_ROLES:
+        raise HTTPException(403, detail={"code": "ROLE_NOT_ALLOWED"})
     await _patient_for(db, actor, patient_id)
     if not ObjectId.is_valid(material_id):
         raise HTTPException(422, detail={"code": "INVALID_MATERIAL_ID"})
@@ -358,6 +361,8 @@ async def list_courses(db, actor, patient_id=None):
 
 
 async def assign_course(db, actor, course_id, patient_id):
+    if actor.role not in CLINICAL_ROLES:
+        raise HTTPException(403, detail={"code": "ROLE_NOT_ALLOWED"})
     await _patient_for(db, actor, patient_id)
     if not ObjectId.is_valid(course_id):
         raise HTTPException(422, detail={"code": "INVALID_COURSE"})
@@ -379,20 +384,25 @@ async def complete_course_lesson(db, actor, assignment_id, lesson_id):
         raise HTTPException(403, detail={"code": "PATIENT_PROGRESS_ONLY"})
     if not ObjectId.is_valid(assignment_id):
         raise HTTPException(422, detail={"code": "INVALID_ASSIGNMENT_ID"})
-    assignment = await db.education_course_assignments.find_one(
-        {"_id": ObjectId(assignment_id), "patient_id": await ensure_self_patient_access(db, actor)})
+    assignments = db.education_course_assignments
+    scope = {"_id": ObjectId(assignment_id), "patient_id": await ensure_self_patient_access(db, actor)}
+    assignment = await assignments.find_one(scope)
     if not assignment or not ObjectId.is_valid(assignment.get("course_id", "")):
         raise HTTPException(404, detail={"code": "ASSIGNMENT_NOT_FOUND"})
     course = await db.education_courses.find_one({"_id": ObjectId(assignment["course_id"])})
     if not course or lesson_id not in {lesson["id"] for lesson in course.get("lessons") or []}:
         raise HTTPException(404, detail={"code": "LESSON_NOT_FOUND"})
-    completed = list(assignment.get("completed_lessons") or [])
-    if lesson_id not in completed:
-        completed.append(lesson_id)
-        assignment["completed_lessons"] = completed
-        await db.education_course_assignments.update_one(
-            {"_id": assignment["_id"]}, {"$set": {"completed_lessons": completed}})
-    return _course_public(course, assignment)
+    # Merge into the progress stored at write time, including legacy null or missing progress.
+    updated = await assignments.find_one_and_update(
+        {**scope, "course_id": assignment["course_id"]},
+        [{"$set": {"completed_lessons": {"$setUnion": [
+            {"$ifNull": ["$completed_lessons", []]}, {"$literal": [lesson_id]},
+        ]}}}],
+        return_document=ReturnDocument.AFTER,
+    )
+    if updated is None:
+        raise HTTPException(404, detail={"code": "ASSIGNMENT_NOT_FOUND"})
+    return _course_public(course, updated)
 
 
 async def course_media_content(db, actor, media_id):
