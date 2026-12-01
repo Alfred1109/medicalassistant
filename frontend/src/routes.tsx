@@ -185,7 +185,7 @@ export const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ childr
   const isAuthenticated = Boolean(user && (mode === 'oidc' || token));
   
   if (!isAuthenticated) {
-    return <Navigate to={mode === 'legacy' ? '/auth/login' : '/'} replace />;
+    return <Navigate to="/auth/login" replace />;
   }
   
   return <>{children}</>;
@@ -197,7 +197,7 @@ export const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children 
   if (checking) return <LoadingFallback />;
   const isAuthenticated = Boolean(user && (mode === 'oidc' || token));
   
-  if (isAuthenticated && !new URLSearchParams(window.location.search).has('error')) {
+  if (isAuthenticated) {
     return <Navigate to={getRoleHomePath(user?.role)} replace />;
   }
   
@@ -211,7 +211,7 @@ export const RoleRoute: React.FC<{ children: React.ReactNode, allowedRoles: stri
   const isAuthenticated = Boolean(user && (mode === 'oidc' || token));
   
   if (!isAuthenticated) {
-    return <Navigate to="/auth" replace />;
+    return <Navigate to="/auth/login" replace />;
   }
   
   if (!user || !allowedRoles.includes(user.role)) {

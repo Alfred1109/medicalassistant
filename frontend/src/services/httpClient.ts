@@ -13,6 +13,24 @@ const httpClient = axios.create({
 
 let pendingRefresh: { token: string; refreshToken: string; promise: Promise<string> } | null = null;
 
+let pendingOidcSessionCheck: Promise<void> | null = null;
+
+function checkOidcSessionAfterUnauthorized(): Promise<void> {
+  if (pendingOidcSessionCheck) return pendingOidcSessionCheck;
+  const navigateToLogin = () => {
+    const loginPath = loginPageUrl();
+    if (window.location.pathname !== loginPath) window.location.href = loginPath;
+  };
+  // A business endpoint can reject its own authorization while the cookie
+  // session stays active. Only the identity endpoint may send the user to login.
+  pendingOidcSessionCheck = httpClient.get('/auth/session').then(({ data }) => {
+    if (data?.authenticated === false || data?.clinical_access === false) navigateToLogin();
+  }, error => {
+    if (error.response?.status === 401) navigateToLogin();
+  }).finally(() => { pendingOidcSessionCheck = null; });
+  return pendingOidcSessionCheck;
+}
+
 const isCredentialRequest = (url = '') => /\/users\/(login|refresh-token)(?:[/?]|$)/.test(url);
 
 const isCurrentSession = (token: string, refreshToken: string) =>
@@ -84,8 +102,8 @@ httpClient.interceptors.response.use(
     applyPatientDomainErrorCopy(error);
     const authentication = await getAuthConfig().catch(() => null);
     if (authentication?.mode === 'oidc') {
-      if (error.response?.status === 401 && !/\/auth\//.test(error.config?.url || '')) {
-        window.location.href = loginPageUrl();
+      if (error.response?.status === 401 && error.config?.url && !/\/auth\//.test(error.config.url)) {
+        await checkOidcSessionAfterUnauthorized();
       }
       return Promise.reject(error);
     }

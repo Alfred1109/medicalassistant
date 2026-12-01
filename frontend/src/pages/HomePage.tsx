@@ -10,8 +10,9 @@ import type { RootState } from '../store';
 
 export default function HomePage() {
   const { text } = useInterface();
-  const { user, token, mode, checking, loginUrl, registrationUrl } = useSelector((state: RootState) => state.auth);
+  const { user, token, mode, checking, identityState, loginUrl, registrationUrl } = useSelector((state: RootState) => state.auth);
   const signedIn = !checking && Boolean(user && (mode === 'oidc' || token));
+  const awaitingLinkage = !checking && identityState === 'pending_binding';
   const features = [
     {
       icon: <FactCheckOutlined />,
@@ -70,7 +71,11 @@ export default function HomePage() {
               variant="contained" size="large" endIcon={<ArrowForward />}
               sx={{ borderRadius: '10px', minHeight: 48, px: 2.5, fontWeight: 650, fontSize: 15 }}>
               {text('进入我的工作台', 'Open my workspace')}
-            </Button> : mode === 'legacy' ? <Button component={Link} to="/auth/login"
+            </Button> : awaitingLinkage ? <Button component={Link} to="/auth/login"
+              variant="contained" size="large" endIcon={<ArrowForward />}
+              sx={{ borderRadius: '10px', minHeight: 48, px: 2.5, fontWeight: 650, fontSize: 15 }}>
+              {text('查看接入状态', 'Check access status')}
+            </Button> : mode === 'legacy' || (!mode && !checking) ? <Button component={Link} to="/auth/login"
               variant="contained" size="large" endIcon={<ArrowForward />}
               sx={{ borderRadius: '10px', minHeight: 48, px: 2.5, fontWeight: 650, fontSize: 15 }}>
               {text('登录康复平台', 'Sign in to RehabAssist')}

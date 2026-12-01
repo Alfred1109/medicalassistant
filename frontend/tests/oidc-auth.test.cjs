@@ -134,6 +134,26 @@ test('OIDC shared transport sends Cookie and CSRF for writes, never stale Author
   assert.equal(f.httpCalls.length, 2);
 });
 
+test('concurrent business 401s recheck OneID once and redirect only for a lost session', async () => {
+  for (const [sessionOutcome, shouldRedirect] of [['active', false], ['expired', true], ['unavailable', false]]) {
+    const f = fixture({ session: async () => {
+      await new Promise(resolve => setImmediate(resolve));
+      if (sessionOutcome !== 'active') throw Object.assign(new Error(sessionOutcome), {
+        response: { status: sessionOutcome === 'expired' ? 401 : 503 },
+      });
+      return { data: { authenticated: true, identity_state: 'bound', clinical_access: true, user } };
+    } });
+    window.location.pathname = '/medical/app/doctor';
+    const original = f.http.defaults.adapter;
+    f.http.defaults.adapter = config => config.url === '/auth/session' ? original(config) :
+      Promise.reject(Object.assign(new Error('business request denied'), { config, response: { status: 401 } }));
+    const results = await Promise.allSettled([f.http.get('/patients'), f.http.get('/records')]);
+    assert.ok(results.every(result => result.status === 'rejected'));
+    assert.equal(f.httpCalls.filter(call => call.url === '/auth/session').length, 1);
+    assert.equal(window.location.href, shouldRedirect ? '/medical/auth/login' : '', sessionOutcome);
+  }
+});
+
 test('configuration failure cannot send protected HTTP or fall back to legacy credentials', async () => {
   const f = fixture({ configError: new Error('offline') });
   await assert.rejects(f.http.get('/patients'), /offline/);

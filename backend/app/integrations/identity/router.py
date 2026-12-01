@@ -251,10 +251,52 @@ async def mini_browser_confirmation(transaction_id: str, request: Request,
     csrf = request.cookies.get(CSRF_COOKIE, "")
     action = html.escape(public_api_url(
         "auth/mini/transactions/" + transaction_id + "/approve"), quote=True)
-    page = f"""<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>确认小程序登录</title>
-<h1>确认登录小程序</h1><p>当前 OneID 对应系统账号：<strong>{html.escape(summary['display_name'])}</strong></p><p>角色：{html.escape(summary['role'])}</p>
-<p>请确认这是你要用于登录小程序的账号。</p><button id="approve">确认继续</button><p id="result" role="status"></p>
-<script>document.getElementById('approve').onclick=async()=>{{const r=await fetch('{action}',{{method:'POST',headers:{{'x-csrf-token':'{html.escape(csrf, quote=True)}'}},credentials:'same-origin'}});document.getElementById('result').textContent=r.ok?'已确认，请返回小程序继续。':'确认失败，请返回小程序重新发起。';document.getElementById('approve').disabled=true;}};</script></html>"""
+    role = {"patient": "患者", "doctor": "医生", "health_manager": "健康管理师", "admin": "管理员"}
+    role_label = role.get(summary["role"], summary["role"])
+    page = f"""<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>确认登录 Rehabman</title>
+<style>
+  * {{box-sizing:border-box}}
+  body {{margin:0;padding:24px 16px;background:#f3f6fa;color:#14283f;font:16px/1.55 system-ui,sans-serif}}
+  main {{max-width:420px;margin:0 auto;padding:24px;border:1px solid #dbe5ef;border-radius:16px;background:#fff;overflow-wrap:anywhere}}
+  h1 {{margin:0 0 12px;font-size:24px;line-height:1.3}}
+  p {{margin:0 0 12px}}
+  button {{width:100%;min-height:48px;border:0;border-radius:10px;background:#1756b5;color:#fff;font:inherit;font-weight:600}}
+  button:disabled {{opacity:.6}}
+  #result:not(:empty) {{margin:12px 0 0}}
+</style></head>
+<body><main><h1>确认登录 Rehabman</h1>
+<p>当前账号 <strong>{html.escape(summary['display_name'])}</strong></p>
+<p>角色 {html.escape(role_label)}</p>
+<p>确认后，小程序会自动进入工作台。</p>
+<button type="button" id="approve" data-action="{action}" data-csrf="{html.escape(csrf, quote=True)}">确认登录</button>
+<p id="result" role="status"></p></main>
+<script>
+const button = document.getElementById('approve');
+const result = document.getElementById('result');
+button.addEventListener('click', async () => {{
+  if (button.disabled) return;
+  button.disabled = true;
+  result.textContent = '正在确认…';
+  try {{
+    const response = await fetch(button.dataset.action, {{
+      method:'POST',headers:{{'x-csrf-token':button.dataset.csrf}},credentials:'same-origin'
+    }});
+    if (response.ok) {{
+      result.textContent = '已确认，正在打开小程序工作台。';
+      return;
+    }}
+    if (response.status === 401 || response.status === 403 || response.status === 410) {{
+      result.textContent = '登录确认已失效，请返回小程序重新登录。';
+      return;
+    }}
+  }} catch {{ /* The confirmation can still be retried after a network failure. */ }}
+  result.textContent = '暂时无法确认，请重试。';
+  button.disabled = false;
+}});
+</script></body></html>"""
     return headers(Response(page, media_type="text/html"))
 
 

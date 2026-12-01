@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import {
   Box,
   Button,
@@ -29,9 +29,8 @@ import InfoIcon from '@mui/icons-material/Info';
 
 import httpClient from '../../services/httpClient';
 import { AppDispatch, RootState } from '../../store';
-import { login, clearAuthError, checkAuthStatus, signOut, User } from '../../store/slices/authSlice';
+import { login, clearAuthError, checkAuthStatus, signOut } from '../../store/slices/authSlice';
 import { useInterface } from '../../interface/InterfaceProvider';
-import { getRoleHomePath } from '../../config/appRoutes';
 
 // 演示登录入口仅限本地开发，需同时满足两个条件：
 // 1. dev 构建（import.meta.env.DEV 在生产构建中被 Vite 静态替换为 false，
@@ -72,28 +71,11 @@ const HEALTH_MANAGER_CREDENTIALS = demoCredentials('health_manager');
 // 患者账号信息
 const PATIENT_CREDENTIALS = demoCredentials('patient');
 
-// 添加防抖函数
-const debounce = (func: Function, wait: number) => {
-  let timeout: ReturnType<typeof setTimeout>;
-  return function executedFunction(...args: any[]) {
-    const later = () => {
-      clearTimeout(timeout);
-      func(...args);
-    };
-    clearTimeout(timeout);
-    timeout = setTimeout(later, wait);
-  };
-};
-
 const Login: React.FC = () => {
-  const navigate = useNavigate();
+  const location = useLocation();
   const { text } = useInterface();
   const dispatch = useDispatch<AppDispatch>();
-  const { loginLoading, error, user, token, mode, loginUrl, registrationUrl, identityState } = useSelector((state: RootState) => state.auth);
-
-  // 添加上一次用户状态的引用，用于比较
-  const prevUserRef = useRef<User | null>(null);
-  const prevTokenRef = useRef<string | null>(null);
+  const { loginLoading, error, mode, loginUrl, registrationUrl, identityState } = useSelector((state: RootState) => state.auth);
 
   const isLoading = loginLoading;
 
@@ -176,41 +158,6 @@ const Login: React.FC = () => {
     }
   };
 
-  // 根据用户角色进行跳转，使用useCallback避免无限重渲染
-  const redirectBasedOnRole = useCallback((role: string) => {
-    const targetPath = getRoleHomePath(role);
-
-    // 避免重复导航到相同路径
-    if (window.location.pathname !== targetPath) {
-      console.log(`Login.tsx: 跳转到 ${targetPath}`);
-      navigate(targetPath, { replace: true }); // 使用replace模式避免导航历史堆积
-    } else {
-      console.log('Login.tsx: 已在目标路径，不进行跳转');
-    }
-  }, [navigate]);
-
-  // 使用防抖处理的redirect函数
-  const debouncedRedirect = useCallback(
-    debounce((role: string) => redirectBasedOnRole(role), 300),
-    [redirectBasedOnRole]
-  );
-
-  // 根据已认证用户的角色处理登录后导航
-  useEffect(() => {
-    // 只有当用户或令牌状态实际变化时才执行重定向
-    const userChanged = user !== prevUserRef.current;
-    const tokenChanged = token !== prevTokenRef.current;
-
-    if (user && (mode === 'oidc' || token) && (userChanged || tokenChanged) && !new URLSearchParams(window.location.search).has('error')) {
-      // 更新引用值
-      prevUserRef.current = user;
-      prevTokenRef.current = token;
-
-      // 使用防抖函数来避免短时间内多次导航
-      debouncedRedirect(user.role);
-    }
-  }, [user, token, mode, debouncedRedirect]);
-
   const handleClickShowPassword = () => {
     setShowPassword(!showPassword);
   };
@@ -258,9 +205,9 @@ const Login: React.FC = () => {
   };
 
   if (mode === 'oidc') {
-    const callbackFailed = new URLSearchParams(window.location.search).has('error');
+    const callbackFailed = new URLSearchParams(location.search).has('error');
+    const returnedWithoutSession = location.pathname === '/auth/oidc/complete' && identityState !== 'pending_binding';
     const awaitingLinkage = identityState === 'pending_binding';
-    if (!callbackFailed && !awaitingLinkage && !error) return <Navigate to="/" replace />;
     return <Box>
       <Typography component="h1" variant="h5" fontWeight={700} gutterBottom>
         {awaitingLinkage ? text('申请康复平台接入', 'Request platform access') : text('登录康复平台', 'Sign in to RehabAssist')}
@@ -268,7 +215,7 @@ const Login: React.FC = () => {
       {!awaitingLinkage && <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
         {text('可使用问卷系统的用户名和密码登录。', 'Sign in with your questionnaire username and password.')}
       </Typography>}
-      {(error || callbackFailed) && <Alert severity="error" sx={{ mb: 2 }}>{error || text('登录验证未完成，请重新尝试', 'Sign-in verification did not complete. Please try again.')}</Alert>}
+      {(error || callbackFailed || returnedWithoutSession) && <Alert severity="error" sx={{ mb: 2 }}>{error || text('登录验证未完成，请重新尝试', 'Sign-in verification did not complete. Please try again.')}</Alert>}
       {identityState === 'pending_binding' && <Alert severity="info" sx={{ mb: 2 }}>{text('身份已验证，账号尚待关联或重新审核。完成关联前无法访问业务资料。', 'Your identity is verified, but your account is awaiting linkage or review. Business records are unavailable until it is linked.')}</Alert>}
       {identityState === 'pending_binding' && <Box component="form" sx={{ mb: 2, textAlign: 'left' }} onSubmit={async event => {
         event.preventDefault();
@@ -292,9 +239,9 @@ const Login: React.FC = () => {
         {applicationError && <Alert severity="error" sx={{ mb: 1 }}>{applicationError}</Alert>}
         <Button type="submit" variant="outlined" fullWidth>{text('提交接入申请', 'Submit access request')}</Button>
       </Box>}
-      <Button variant="contained" fullWidth disabled={!loginUrl} sx={{ minHeight: 46 }} onClick={() => { if (loginUrl) window.location.assign(loginUrl); }}>
-        {text('前往登录', 'Continue to sign in')}
-      </Button>
+      {!awaitingLinkage && <Button variant="contained" fullWidth href={loginUrl || undefined} disabled={!loginUrl} sx={{ minHeight: 46 }}>
+        {text('使用 OneID 登录', 'Sign in with OneID')}
+      </Button>}
       {registrationUrl && !awaitingLinkage && (
         <Box sx={{ mt: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap' }}>
           <Typography variant="body2" color="text.secondary">{text('还没有统一账号？', 'New to RehabAssist?')}</Typography>

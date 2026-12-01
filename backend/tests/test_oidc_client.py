@@ -968,6 +968,8 @@ class OidcClientTests(unittest.IsolatedAsyncioTestCase):
                 confirmation = await browser.get(confirm_url)
                 self.assertEqual(confirmation.status_code, 200, confirmation.text)
                 self.assertIn("Reviewed actor", confirmation.text)
+                self.assertIn("确认后，小程序会自动进入工作台", confirmation.text)
+                self.assertIn("暂时无法确认，请重试", confirmation.text)
                 self.assertIn("/medical/api/auth/mini/transactions/", confirmation.text)
 
                 csrf = browser.cookies.get("__Host-rehab_csrf")
