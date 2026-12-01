@@ -70,6 +70,13 @@ async def build_backup(db):
     })
 
 
+def _last_scheduled_export(row):
+    value = row.get("last_scheduled_export_at", row.get("last_backup_at"))
+    if isinstance(value, datetime) and value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
 class BackupSchedule:
     def __init__(self):
         self._task = None
@@ -99,9 +106,7 @@ class BackupSchedule:
         from pathlib import Path
         row = await db.system_settings.find_one({"_id": "system"}) or {}
         hours = {"hourly": 1, "daily": 24, "weekly": 24 * 7, "monthly": 24 * 30}.get(row.get("backup_frequency") or "daily", 24)
-        last = row.get("last_scheduled_export_at", row.get("last_backup_at"))
-        if isinstance(last, datetime) and last.tzinfo is None:
-            last = last.replace(tzinfo=timezone.utc)
+        last = _last_scheduled_export(row)
         if isinstance(last, datetime) and _now() - last < timedelta(hours=hours):
             return
         # T37（D1 修复）：到点后不再 check-then-act（读时间戳→导出→无条件回写），
@@ -145,7 +150,7 @@ class BackupSchedule:
             # （B1 的类型落空形态）。读回区分两者并留日志——此前该分支静默
             # return，类型落空会让定时备份永久停摆而无任何痕迹。
             current = await db.system_settings.find_one({"_id": "system"}) or {}
-            last = current.get("last_scheduled_export_at", current.get("last_backup_at"))
+            last = _last_scheduled_export(current)
             if isinstance(last, datetime) and _now() - last < timedelta(hours=hours):
                 logging.info("定时业务导出被并发进程抢先领取，本轮跳过")
             else:
