@@ -14,9 +14,15 @@
 运行：DEBUG=false .venv/bin/python -m pytest tests/test_backup_restore_tooling.py -q
 """
 import json
+import io
+import os
+import stat
+import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from subprocess import CompletedProcess
 from unittest.mock import patch
 
 from scripts.backup_mongodb import (
@@ -214,6 +220,47 @@ class BackupMainTests(unittest.TestCase):
             self.assertEqual(list(Path(tmp).iterdir()), [])
             fake_connect.assert_not_called()
 
+    def test_private_credential_stays_out_of_argv_and_manifest(self):
+        config_files = []
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            credential = root / "mongodb-uri"
+            credential.write_text(URI + "\n", encoding="utf-8")
+            credential.chmod(0o600)
+            out_dir = root / "output"
+
+            def fake_run(command, **kwargs):
+                self.assertNotIn(URI, command)
+                self.assertNotIn("--uri", command)
+                config_arg = next(item for item in command if item.startswith("--config="))
+                config = Path(config_arg.split("=", 1)[1])
+                config_files.append(config)
+                self.assertEqual(stat.S_IMODE(config.stat().st_mode), 0o600)
+                self.assertEqual(config.read_text(encoding="utf-8"), "uri: " + json.dumps(URI) + "\n")
+                path = next(item for item in command if item.startswith("--archive=")).split("=", 1)[1]
+                Path(path).write_bytes(b"fake archive")
+                return CompletedProcess(command, 0)
+
+            with patch("scripts.backup_mongodb.subprocess.run", side_effect=fake_run), \
+                    patch("scripts.backup_mongodb.connect_client", return_value=self._fake_client()) as fake_open, \
+                    redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()) as stderr:
+                manifest = backup_main(["--uri-file", str(credential), "--output-dir", str(out_dir)])
+            fake_open.assert_called_once_with(URI)
+            self.assertEqual(len(config_files), 1)
+            self.assertFalse(config_files[0].exists())
+            self.assertEqual(manifest["source_uri_masked"], "<credential-file>")
+            self.assertNotIn(URI, stdout.getvalue() + stderr.getvalue())
+
+    def test_rejects_non_private_credential_before_dump(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            credential = Path(tmp) / "mongodb-uri"
+            credential.write_text(URI, encoding="utf-8")
+            credential.chmod(0o644)
+            with patch("scripts.backup_mongodb.subprocess.run") as fake_run:
+                with self.assertRaisesRegex(SystemExit, "私有普通文件"):
+                    backup_main(["--uri-file", str(credential), "--output-dir", tmp])
+            fake_run.assert_not_called()
+
     def test_main_failure_removes_partial_archive(self):
         # 实测回归（2026-11-14 本机演练）：mongodump 中途失败（如源库断连）会
         # 留下半成品归档，不得残留——会被误当作可用备份。失败路径必须清理。
@@ -236,6 +283,73 @@ class BackupMainTests(unittest.TestCase):
     def test_connect_client_signatures_untouched(self):
         # 打桩点存在且可被 patch（真实连接不在单测范围）
         self.assertTrue(callable(connect_client))
+
+
+class ScheduledBackupTests(unittest.TestCase):
+    def setUp(self):
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        root = Path(workspace.name)
+        backend = root / "backend"
+        credentials = root / "credentials"
+        credentials.mkdir()
+        credential = credentials / "mongodb-uri"
+        credential.write_text(URI, encoding="utf-8")
+        credential.chmod(0o440)
+        self.runtime = root / "runtime"
+        self.runtime.mkdir(mode=0o700)
+        self.output = root / "output"
+        self.output.mkdir(mode=0o700)
+        (backend / "scripts").mkdir(parents=True)
+        (backend / "scripts/backup_mongodb.py").touch()
+        self.fake_python = backend / ".venv/bin/python"
+        self.fake_python.parent.mkdir(parents=True)
+        self.environment = {
+            **os.environ,
+            "REHABMAN_BACKUP_BACKEND": str(backend),
+            "REHABMAN_BACKUP_DIR": str(self.output),
+            "CREDENTIALS_DIRECTORY": str(credentials),
+            "TMPDIR": str(self.runtime),
+        }
+
+    def run_backup(self, finish):
+        self.fake_python.write_text(
+            "#!/bin/sh\nset -eu\n"
+            "test \"$3\" = --oplog\n"
+            "test \"$4\" = --uri-file\n"
+            "test \"$(stat -c %a \"$5\")\" = 600\n"
+            "cmp -s \"$5\" \"$CREDENTIALS_DIRECTORY/mongodb-uri\"\n"
+            "test \"$6\" = --output-dir\n"
+            "case \"$7\" in */.backup-*) ;; *) exit 10 ;; esac\n"
+            "touch \"$7/test.archive.gz\"\n"
+            "printf 'private manifest content\\n'\n"
+            + finish,
+            encoding="utf-8",
+        )
+        self.fake_python.chmod(0o700)
+        script = Path(__file__).resolve().parents[2] / "deploy/mongodb/run-scheduled-backup.sh"
+        return subprocess.run([str(script)], env=self.environment, capture_output=True, text=True)
+
+    def test_success_publishes_archive_pair_and_logs_only_the_success_marker(self):
+        result = self.run_backup('touch "$7/test.manifest.json"\n')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "REHABMAN_BACKUP_OK\n")
+        self.assertEqual(list(self.runtime.iterdir()), [])
+        folders = list(self.output.iterdir())
+        self.assertEqual(len(folders), 1)
+        self.assertTrue(folders[0].name.startswith("backup-"))
+        self.assertEqual({item.name for item in folders[0].iterdir()}, {
+            "test.archive.gz", "test.manifest.json",
+        })
+
+    def test_failure_keeps_prior_backup_and_does_not_publish_incomplete_archive(self):
+        prior = self.output / "backup-existing"
+        prior.mkdir()
+        result = self.run_backup("exit 42\n")
+        self.assertEqual(result.returncode, 42, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(list(self.output.iterdir()), [prior])
+        self.assertEqual(list(self.runtime.iterdir()), [])
 
 
 class VerifyTests(unittest.TestCase):

@@ -1,0 +1,11 @@
+[Unit]
+Description=Log a Rehabman MongoDB backup failure alert
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/printf 'REHABMAN_BACKUP_FAILED\n'
+DynamicUser=yes
+NoNewPrivileges=yes
+StandardOutput=journal
+SyslogIdentifier=rehabman-mongodb-backup-alert
+SyslogLevel=err

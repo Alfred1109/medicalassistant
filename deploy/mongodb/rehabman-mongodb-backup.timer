@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule the Rehabman restorable MongoDB backup
+
+[Timer]
+# Set OnCalendar in a site-specific drop-in before starting or enabling the timer.
+Unit=rehabman-mongodb-backup.service
+Persistent=true
+
+[Install]
+WantedBy=timers.target
