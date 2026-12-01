@@ -264,10 +264,13 @@ const deviceGateway = {
     return response.data;
   },
 
-  listArchiveMetadata: async (deviceId: string, dataType: 'ecg_waveform' | 'veepoo_history', range: { start?: string; end?: string }, limit = 12): Promise<DeviceDataItem[]> => {
+  listArchiveMetadata: async (deviceId: string, archive: 'ecg' | 'history', range: { start?: string; end?: string },
+    options: { limit?: number; captureId?: string; beforeId?: string } = {}): Promise<DeviceDataItem[]> => {
     const response = await api.get<DeviceDataItem[]>(`/devices/${deviceId}/data`, {
-      params: { data_type: dataType, start_date: range.start, end_date: range.end,
-        limit, metadata_only: true },
+      params: { data_type: archive === 'history' ? 'veepoo_history' : undefined,
+        ecg_only: archive === 'ecg', start_date: range.start, end_date: range.end,
+        limit: options.limit ?? 12, capture_id: options.captureId, before_id: options.beforeId,
+        metadata_only: true },
     });
     if (!Array.isArray(response.data)) throw new Error('设备归档列表返回的数据格式无效');
     return response.data;

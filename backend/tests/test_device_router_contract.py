@@ -209,6 +209,15 @@ class DeviceRouterContractTests(unittest.IsolatedAsyncioTestCase):
         self.device_service.get_device_data.assert_awaited_with(
             DEVICE_ID, start_date=None, end_date=None, data_type=None, limit=100,
             automated_only=True, exclude_data_types=["ecg_waveform", "veepoo_history"])
+        response = await self.client.get(
+            f"/api/devices/{DEVICE_ID}/data",
+            params={"ecg_only": "true", "capture_id": "history-123", "before_id": observation_id,
+                    "metadata_only": "true"}, headers=self.auth())
+        self.assertEqual(response.status_code, 200, response.text)
+        self.device_service.get_device_data.assert_awaited_with(
+            DEVICE_ID, start_date=None, end_date=None, data_type=None, limit=100,
+            automated_only=False, metadata_only=True, ecg_only=True,
+            capture_id="history-123", before_id=observation_id)
 
     async def test_owner_can_read_single_device_observation(self):
         observation_id = str(ObjectId())

@@ -59,6 +59,48 @@ class DeviceMutationTransactions(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({row['data_type'] for row in rows}, {'ecg_waveform', 'veepoo_history'})
         self.assertTrue(all(row['patient_id'] == str(self.pid) and row['unit'] is None for row in rows))
         self.assertEqual(await self.db.health_data.count_documents({}), 0)
+
+    async def test_unified_ecg_archive_keeps_ids_times_and_observation_boundaries(self):
+        hardware_id = 'AA:BB:CC:DD:EE:01'
+        await self.db.devices.update_one({'_id': self.did}, {
+            '$set': {'settings.veepoo_hardware_id': hardware_id}})
+        device = await self.db.devices.find_one({'_id': self.did})
+        stamp = datetime.now(timezone.utc)
+        ecg = VeePooECGCaptureRequest(hardware_id=hardware_id, capture_id='live-1',
+            sdk_type=42, completed=True, measured_at=stamp, packets=[{'samples': [-1, 1]}])
+        watch_ecg = VeePooHistoryBatchRequest(hardware_id=hardware_id, capture_id='watch-1',
+            kind='ecgRecord', sdk_type=42, read_at=stamp,
+            records=[{'time': '2026-11-22-9-08-07', 'wavefrom': [1, 3, -2]}])
+        non_ecg = VeePooHistoryBatchRequest(hardware_id=hardware_id, capture_id='steps-1',
+            kind='steps', sdk_type=8, read_at=stamp, records=[{'steps': 20}])
+        await store_veepoo_ecg_capture(self.db, device, self.actor, ecg)
+        await store_veepoo_history_batch(self.db, device, self.actor, watch_ecg)
+        await store_veepoo_history_batch(self.db, device, self.actor, non_ecg)
+        foreign = str(ObjectId())
+        await self.db.device_data.insert_one({'device_id': str(self.did), 'data_type': 'ecg_waveform',
+            'metadata': {'source': 'simulated', 'simulated': True}, 'timestamp': stamp})
+        foreign_record = await self.db.device_data.insert_one({'device_id': foreign, 'data_type': 'ecg_waveform',
+            'metadata': {'source': 'veepoo_wechat', 'capture_id': 'watch-1'}, 'timestamp': stamp})
+        did = str(self.did)
+        page_one = await self.service.get_device_data(did, ecg_only=True, metadata_only=True, limit=1)
+        page_two = await self.service.get_device_data(
+            did, ecg_only=True, metadata_only=True, before_id=page_one[0]['_id'], limit=1)
+        self.assertEqual({item['metadata']['capture_id'] for item in page_one + page_two}, {'live-1', 'watch-1'})
+        self.assertTrue(all(item['value'] is None for item in page_one + page_two))
+        self.assertEqual(await self.service.get_device_data(did, ecg_only=True,
+            before_id=str(foreign_record.inserted_id)), [])
+        self.assertIsNone(await self.service.get_device_data_item(did, str(foreign_record.inserted_id)))
+        for capture_id, waveform_key, waveform in [('watch-1', 'wavefrom', [1, 3, -2]), ('live-1', 'samples', [-1, 1])]:
+            [saved] = await self.service.get_device_data(did, ecg_only=True, capture_id=capture_id, metadata_only=True)
+            self.assertEqual(saved['metadata']['sample_count'], len(waveform))
+            detail = await self.service.get_device_data_item(did, saved['_id'])
+            self.assertEqual(detail['value'][0][waveform_key], waveform)
+            if capture_id == 'watch-1':
+                self.assertEqual(saved['metadata']['watch_record_time'], '2026-11-22T09:08:07')
+                self.assertEqual(saved['metadata']['capture_time_source'], 'phone_history_read')
+        [other] = await self.service.get_device_data(did, ecg_only=False, data_type='veepoo_history')
+        self.assertEqual(other['metadata']['capture_id'], 'steps-1')
+
     async def paused_mutation(self, operation, collection_name, identifier, revoke):
         original = AsyncIOMotorCollection.update_one
         reached, proceed = asyncio.Event(), asyncio.Event()

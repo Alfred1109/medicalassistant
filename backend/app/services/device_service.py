@@ -221,6 +221,9 @@ class DeviceService:
         *, automated_only: bool = False,
         exclude_data_types: Optional[List[str]] = None,
         metadata_only: bool = False,
+        ecg_only: Optional[bool] = None,
+        capture_id: Optional[str] = None,
+        before_id: Optional[str] = None,
     ) -> List[Dict]:
         """获取设备数据"""
         db = await self._database()
@@ -240,10 +243,27 @@ class DeviceService:
         elif exclude_data_types:
             query["data_type"] = {"$nin": exclude_data_types}
 
+        ecg_types = [
+            {"data_type": "ecg_waveform"},
+            {"data_type": "veepoo_history", "metadata.kind": "ecgRecord"},
+        ]
+        if ecg_only is not None:
+            query["$or" if ecg_only else "$nor"] = ecg_types
+        if capture_id is not None:
+            query["metadata.capture_id"] = capture_id
+        if before_id is not None:
+            if not ObjectId.is_valid(before_id):
+                return []
+            anchor = await db.device_data.find_one({**query, "_id": ObjectId(before_id)}, {"timestamp": 1})
+            if not anchor:
+                return []
+            query["$and"] = [{"$or": [
+                {"timestamp": {"$lt": anchor["timestamp"]}},
+                {"timestamp": anchor["timestamp"], "_id": {"$lt": anchor["_id"]}},
+            ]}]
+
         cursor = db.device_data.find(query, {"value": 0, "metadata.raw_payload": 0}) if metadata_only else db.device_data.find(query)
-        device_data = await cursor.sort(
-            "timestamp", -1
-        ).limit(limit).to_list(None)
+        device_data = await cursor.sort([("timestamp", -1), ("_id", -1)]).limit(limit).to_list(None)
 
         if metadata_only:
             device_data = [{**data, "value": None} for data in device_data]

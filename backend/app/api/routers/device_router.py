@@ -419,6 +419,9 @@ async def get_device_data(
     automated_only: bool = False,
     exclude_data_types: Optional[str] = None,
     metadata_only: bool = False,
+    ecg_only: Optional[bool] = None,
+    capture_id: Optional[str] = Query(None, min_length=1, max_length=128),
+    before_id: Optional[str] = Query(None, pattern=r"^[0-9a-fA-F]{24}$"),
     current_user: Any = Depends(get_current_active_user),
     db: AsyncIOMotorDatabase = Depends(get_database),
     device_api: Any = Depends(get_device_service),
@@ -440,6 +443,12 @@ async def get_device_data(
         query_options["exclude_data_types"] = excluded_types
     if metadata_only:
         query_options["metadata_only"] = True
+    if ecg_only is not None:
+        query_options["ecg_only"] = ecg_only
+    if capture_id is not None:
+        query_options["capture_id"] = capture_id
+    if before_id is not None:
+        query_options["before_id"] = before_id
     data = await device_api.get_device_data(device_id, **query_options)
     return [_to_device_response(item) for item in data]
 

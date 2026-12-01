@@ -122,7 +122,7 @@ def mini_bearer_route(method, path):
         return True
     if method == "GET" and re.fullmatch(r"/api/devices/[0-9a-fA-F]{24}", path):
         return True
-    if method == "GET" and re.fullmatch(r"/api/devices/[0-9a-fA-F]{24}/data", path):
+    if method == "GET" and re.fullmatch(r"/api/devices/[0-9a-fA-F]{24}/data(?:/[0-9a-fA-F]{24})?", path):
         return True
     if method == "POST" and path == "/api/devices/bind":
         return True

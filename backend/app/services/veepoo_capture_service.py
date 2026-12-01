@@ -1,6 +1,8 @@
 """Store completed Veepoo waveform and history captures as raw device records."""
 import hashlib
 import json
+import math
+import re
 from datetime import datetime, timedelta, timezone
 
 from bson import ObjectId
@@ -125,9 +127,22 @@ async def store_veepoo_history_batch(db, device, actor, payload):
     records = payload.records
     if len(records) > MAX_HISTORY_RECORDS:
         raise DeviceIngestionError("历史记录条数超过单次上报上限", 413)
+    metadata = {"kind": payload.kind, "record_count": len(records)}
+    if payload.kind == "ecgRecord" and len(records) == 1:
+        raw_time = records[0].get("time")
+        if isinstance(raw_time, str) and re.fullmatch(r"\d{4}(?:-\d{1,2}){5}", raw_time):
+            try:
+                metadata["watch_record_time"] = datetime(*map(int, raw_time.split("-"))).isoformat()
+            except ValueError:
+                pass
+        waveform = records[0].get("wavefrom")
+        if isinstance(waveform, list) and all(
+            type(sample) is int or (type(sample) is float and math.isfinite(sample)) for sample in waveform
+        ):
+            metadata["sample_count"] = len(waveform)
     return await _store_raw_bundle(
         db, device, actor, hardware_id=payload.hardware_id,
         capture_id=payload.capture_id, data_type="veepoo_history",
         sdk_type=payload.sdk_type, measured_at=payload.read_at,
         bundle=records, capture_time_source="phone_history_read",
-        metadata_extra={"kind": payload.kind, "record_count": len(records)})
+        metadata_extra=metadata)
