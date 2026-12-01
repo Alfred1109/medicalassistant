@@ -11,12 +11,13 @@ let session = {
   user: { id: 'patient-1', role: 'patient' },
 };
 const requests = [];
+let latestPage = [];
 const api = {
   getSession: () => session,
   clearSession() { session = null; },
   async request(url) {
     requests.push(url);
-    return url.includes('before_id=') ? [{ id: 'earlier', read: true }] : [];
+    return url.includes('before_id=') ? [{ id: 'earlier', read: true }] : latestPage;
   },
 };
 const context = {
@@ -76,6 +77,11 @@ async function flush() {
   await page.loadEarlier();
   assert.deepEqual(Array.from(page.data.messages, row => row.id), ['earlier', 'first', 'latest']);
   assert.equal(page.data.messageAnchor, 'message-first', 'prepend preserves the prior boundary instead of scrolling to latest');
+  latestPage = [{ id: 'latest', read: true }, { id: 'newest', read: true }];
+  await page.loadMessages('conversation-1', true);
+  assert.deepEqual(Array.from(page.data.messages, row => row.id), ['earlier', 'first', 'latest', 'newest']);
+  assert.equal(page.data.messageAnchor, 'message-first', 'background updates must preserve the history reading position');
+  latestPage = [];
   page.setData({ draft: 'private draft for the first recipient', canSend: true,
     conversations: [{ id: 'conversation-2', can_send: true }] });
   await page.selectConversation({ currentTarget: { dataset: { id: 'conversation-2' } } });

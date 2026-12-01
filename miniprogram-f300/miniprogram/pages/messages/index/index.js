@@ -177,7 +177,7 @@ Page({
           this.setData({ activeId: '', mobileListCollapsed: false, activeConversation: null, messages: [], messageAnchor: '', historyLoaded: false });
         }
         this.setActiveConversation(activeConversation);
-        if (activeConversation && (!silent || (!this.data.historyLoaded && !this.data.loadingEarlier))) {
+        if (activeConversation) {
           await this.loadMessages(this.data.activeId, silent);
         }
       }
@@ -215,18 +215,29 @@ Page({
 
   async loadMessages(conversationId, silent = false) {
     if (!conversationId || (silent && this.data.loadingMessages)) return;
-    const version = ++this._requestVersion;
+    const version = this._requestVersion;
     const sessionStamp = this._sessionStamp;
     if (!silent) this.setData({ loadingMessages: true, messagesError: '' });
     try {
       const messages = await api.request(`/communications/conversations/${encodeURIComponent(conversationId)}/messages?limit=${PAGE_SIZE}`);
       if (!this.isCurrentSession(sessionStamp)
-          || version !== this._requestVersion || this.data.activeId !== conversationId
-          || (silent && (this.data.historyLoaded || this.data.loadingEarlier))) return;
+          || version !== this._requestVersion || this.data.activeId !== conversationId) return;
       const rows = Array.isArray(messages) ? messages : [];
-      const latest = rows[rows.length - 1];
-      this.setData({ messages: rows, historyLoaded: false, messageAnchor: latest ? `message-${latest.id}` : '',
-        canLoadEarlier: rows.length === PAGE_SIZE, messagesError: '' });
+      const merged = new Map(this.data.messages.map(item => [item.id, item]));
+      rows.forEach(item => {
+        const previous = merged.get(item.id);
+        if (previous?.deleted) return;
+        merged.set(item.id, { ...item, read: Boolean(previous?.read || item.read) });
+      });
+      const current = Array.from(merged.values()).sort((left, right) => left.id.localeCompare(right.id));
+      const latest = current[current.length - 1];
+      const preserveHistory = this.data.historyLoaded || this.data.loadingEarlier;
+      this.setData({
+        messages: current,
+        messageAnchor: preserveHistory ? this.data.messageAnchor : latest ? `message-${latest.id}` : '',
+        canLoadEarlier: preserveHistory ? this.data.canLoadEarlier : rows.length === PAGE_SIZE,
+        messagesError: '',
+      });
       if (rows.some(message => message.sender_id !== this.data.session.user.id && !message.read)) {
         await api.request(`/communications/conversations/${encodeURIComponent(conversationId)}/read`, { method: 'PUT' });
         if (!this.isCurrentSession(sessionStamp) || version !== this._requestVersion) return;
@@ -254,6 +265,7 @@ Page({
       return;
     }
     this._pendingMessage = null;
+    this._requestVersion += 1;
     this.setData({ activeId: id, mobileListCollapsed: true, messages: [], messagesError: '',
       messageAnchor: '', historyLoaded: false, loadingEarlier: false, draft: '', canSend: false,
       notice: '', canLoadEarlier: false });
