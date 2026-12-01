@@ -358,12 +358,12 @@ class OidcClientTests(unittest.IsolatedAsyncioTestCase):
     async def test_mini_transaction_expiry_and_verifier_possession(self):
         verifier = base64.urlsafe_b64encode(os.urandom(32)).rstrip(b"=").decode()
         transaction_id = await self.service.create_mini_transaction(self.service.mini_challenge(verifier))
-        transaction = await self.db.oidc_mini_login_transactions.find_one({"_id": digest(transaction_id)})
-        await self.db.oidc_mini_login_transactions.update_one(
-            {"_id": transaction["_id"]}, {"$set": {"expires_at": datetime.utcnow() - timedelta(seconds=1)}})
-        stored, status = await self.service.mini_transaction_status(transaction_id, verifier)
-        self.assertEqual(status, "expired")
         self.assertIsNone(await self.service.mini_transaction(transaction_id, "Z" * 43))
+        with patch("app.integrations.identity.service.datetime", wraps=datetime) as clock:
+            # Advance the service clock without racing MongoDB's TTL deletion.
+            clock.utcnow.return_value = datetime.utcnow() + timedelta(seconds=301)
+            _, status = await self.service.mini_transaction_status(transaction_id, verifier)
+            self.assertEqual(status, "expired")
 
     async def test_state_cookie_and_transaction_expiry_are_required(self):
         state, code, browser = await self.begin()
@@ -1010,6 +1010,34 @@ class OidcClientTests(unittest.IsolatedAsyncioTestCase):
                 current = await mini.get("/medical/api/users/me", headers={"authorization": f"Bearer {token}"})
                 self.assertEqual(current.status_code, 200, current.text)
                 self.assertEqual(current.json()["id"], str(patient_id))
+
+                from app.clinical import workspace
+                educator = SimpleNamespace(id=str(ObjectId()), role="admin")
+                course = await workspace.create_course(self.db, educator, "宣教课程", "", [{"title": "课时"}])
+                material = await workspace.create_material(self.db, educator, "宣教材料", "阅读内容")
+                course_assignment = await workspace.assign_course(self.db, educator, course["id"], str(patient_id))
+                material_assignment = await workspace.assign_material(self.db, educator, material["id"], str(patient_id))
+                lesson_id = course["lessons"][0]["id"]
+                media = await workspace.add_course_media(self.db, educator, course["id"], lesson_id,
+                    filename="lesson.png", content_type="image/png", content=b"education-image")
+                prefix = "/medical/api/clinical/education"
+                mini_headers = {"authorization": f"Bearer {token}", "origin": "https://servicewechat.com"}
+                education = await mini.get(prefix, headers=mini_headers)
+                self.assertEqual(education.status_code, 200, education.text)
+                self.assertEqual(education.json()["courses"][0]["assignment_id"], course_assignment["id"])
+                self.assertEqual(education.json()["materials"][0]["assignment_id"], material_assignment["id"])
+                media_response = await mini.get(f"{prefix}/media/{media['id']}", headers=mini_headers)
+                self.assertEqual(media_response.status_code, 200, media_response.text)
+                self.assertEqual(media_response.content, b"education-image")
+                feedback = await mini.post(f"{prefix}/assignments/{material_assignment['id']}/read",
+                    json={"feedback": "已阅读"}, headers=mini_headers)
+                self.assertEqual(feedback.status_code, 200, feedback.text)
+                self.assertEqual(feedback.json()["status"], "read")
+                lesson = await mini.post(
+                    f"{prefix}/courses/assignments/{course_assignment['id']}/lessons/{lesson_id}/complete",
+                    headers=mini_headers)
+                self.assertEqual(lesson.status_code, 200, lesson.text)
+                self.assertEqual(lesson.json()["completed_count"], 1)
 
                 hardware_id = "F300:ONEID:AA:BB:CC:DD"
                 bound = await mini.post("/medical/api/devices/bind", headers={
