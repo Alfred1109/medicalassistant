@@ -371,7 +371,10 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
           onChange={handleMainTabChange}
           indicatorColor="primary"
           textColor="primary"
-          centered
+          variant="scrollable"
+          scrollButtons="auto"
+          allowScrollButtonsMobile
+          aria-label={text('设备功能', 'Device sections')}
         >
           <Tab icon={<DevicesIcon />} iconPosition="start" label={text('设备管理', 'Manage devices')} />
           <Tab icon={<TimelineIcon />} iconPosition="start" label={text('设备数据', 'Device data')} />
@@ -504,13 +507,13 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
 
       {/* 设备数据标签页内容 */}
       {mainTabValue === 1 && (
-        <Paper sx={{ p: 3 }}>
+        <Paper sx={{ p: { xs: 2, sm: 3 } }}>
           <Typography variant="h6" gutterBottom>{text('设备健康数据', 'Device health data')}</Typography>
           <Divider sx={{ mb: 3 }} />
 
           {dataDevice ? (
             <>
-              <TextField select label={text('选择设备', 'Select device')} value={dataDevice.id} onChange={event => setDataDeviceId(event.target.value)} size="small" sx={{ mb: 3, minWidth: 200 }}>
+              <TextField select label={text('选择设备', 'Select device')} value={dataDevice.id} onChange={event => setDataDeviceId(event.target.value)} size="small" sx={{ mb: 3, width: { xs: '100%', sm: 240 } }}>
                 {devices.map(device => <MenuItem key={device.id} value={device.id}>{device.name}</MenuItem>)}
               </TextField>
               <DeviceDataDisplay
@@ -580,10 +583,13 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
               <Tabs
                 value={dialogTabValue}
                 onChange={handleTabChange}
-                variant="fullWidth"
+                variant="scrollable"
+                scrollButtons="auto"
+                allowScrollButtonsMobile
+                aria-label={text('设备详情', 'Device details')}
               >
-                <Tab label={text('设备信息', 'Device information')} icon={<InfoIcon />} iconPosition="start" />
-                <Tab label={text('数据同步', 'Data sync')} icon={<SyncIcon />} iconPosition="start" />
+                <Tab id="device-tab-0" aria-controls="device-tabpanel-0" label={text('设备信息', 'Device information')} icon={<InfoIcon />} iconPosition="start" />
+                <Tab id="device-tab-1" aria-controls="device-tabpanel-1" label={text('数据同步', 'Data sync')} icon={<SyncIcon />} iconPosition="start" />
               </Tabs>
 
               <TabPanel value={dialogTabValue} index={0}>

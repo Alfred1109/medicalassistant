@@ -161,7 +161,7 @@ const DeviceManagement: React.FC = () => {
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+      <Box display="flex" justifyContent="space-between" alignItems="baseline" flexWrap="wrap" gap={1} mb={3}>
         <Typography variant="h5" component="h1">
           {uiLabel("设备管理")}
         </Typography>
@@ -186,7 +186,7 @@ const DeviceManagement: React.FC = () => {
           size="small"
           value={searchTerm}
           onChange={handleSearchChange}
-          sx={{ width: 320 }}
+          sx={{ width: '100%', maxWidth: 320 }}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">

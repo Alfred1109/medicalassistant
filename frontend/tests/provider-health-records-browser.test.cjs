@@ -105,9 +105,9 @@ test('doctor and health-manager records render facts and reject stale patient re
       app.releaseSlow(); await browser.close();
       app.server.closeAllConnections(); await new Promise(resolve => app.server.close(resolve));
     });
-    for (const [role, provider] of [['doctor', 'doctors'], ['health_manager', 'health-managers']]) {
+    for (const [role, provider, width] of [['doctor', 'doctors', 1360], ['health_manager', 'health-managers', 320]]) {
       await t.test(role, async () => {
-        const context = await browser.newContext({ viewport: { width: 1360, height: 1000 } });
+        const context = await browser.newContext({ viewport: { width, height: 1000 } });
         const page = await context.newPage();
         page.setDefaultTimeout(8000);
         const exceptions = [];
@@ -120,6 +120,17 @@ test('doctor and health-manager records render facts and reject stale patient re
           t.diagnostic(JSON.stringify({ calls: app.calls.slice(start), body: await page.locator('body').innerText(), exceptions }));
           throw error;
         });
+        if (width === 320) {
+          const tabs = page.getByRole('tablist', { name: '健康档案标签' });
+          const vitalSignsTab = tabs.getByRole('tab', { name: '生命体征', exact: true });
+          const tabScrollArea = tabs.locator('..');
+          assert.notEqual(await tabScrollArea.evaluate(element => getComputedStyle(element).overflowX), 'hidden');
+          await vitalSignsTab.focus();
+          await page.keyboard.press('Enter');
+          assert.equal(await vitalSignsTab.getAttribute('aria-selected'), 'true');
+          await page.getByText('131 bpm', { exact: true }).waitFor();
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+        }
         await page.getByRole('tab', { name: '生命体征', exact: true }).click();
         await page.getByText('131 bpm', { exact: true }).waitFor();
         await page.getByText('数据质量标记：out_of_range:heart_rate', { exact: true }).waitFor();

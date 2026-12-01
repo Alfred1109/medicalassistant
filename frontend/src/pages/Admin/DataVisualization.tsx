@@ -251,7 +251,7 @@ const DataVisualization: React.FC = () => {
 
       {/* 图表视图选项卡 */}
       <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}>
-        <Tabs value={tabValue} onChange={handleTabChange}>
+        <Tabs value={tabValue} onChange={handleTabChange} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile aria-label={text('分析视图', 'Analytics views')}>
           <Tab label={text('趋势分析', 'Trends')} />
           <Tab label={text('对比分析', 'Comparisons')} />
           <Tab label={text('分布分析', 'Distributions')} />

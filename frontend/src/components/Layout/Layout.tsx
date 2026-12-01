@@ -772,7 +772,7 @@ const Layout: React.FC = () => {
         position="fixed" 
         elevation={0}
         sx={{ 
-          zIndex: (theme) => theme.zIndex.drawer + 1,
+          zIndex: { xs: theme.zIndex.appBar, md: theme.zIndex.drawer + 1 },
           borderBottom: `1px solid ${theme.palette.divider}`,
           backgroundColor: 'background.paper',
           color: 'text.primary',

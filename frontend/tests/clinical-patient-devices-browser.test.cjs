@@ -375,6 +375,7 @@ function createSyntheticApp() {
 
       if (apiPath === '/api/users/me') {
         const users = {
+          admin: { id: 'admin-1', name: '管理员', role: 'admin', email: 'admin@synthetic.local' },
           doctor: { id: 'doctor-1', name: '陈医生', role: 'doctor', email: 'doctor@synthetic.local' },
           patient: { id: 'patient-1', name: '患者本人', role: 'patient', email: 'patient@synthetic.local' },
           health_manager: { id: 'hm-1', name: '健康管理师', role: 'health_manager', email: 'hm@synthetic.local' },
@@ -398,6 +399,17 @@ function createSyntheticApp() {
         if (!patient) return respond(res, 403, {});
         return respond(res, 200, { patient, recorded_at: ISO_NOW, followups: [], plans: [],
           timeline: [], missing_followup_time: 0, overdue_followups: 0 });
+      }
+
+      if (apiPath === '/api/integrations/forms/fill-tasks') {
+        const skip = Number(url.searchParams.get('skip') || 0);
+        const limit = Number(url.searchParams.get('limit') || 20);
+        const items = Array.from({ length: 21 }, (_, index) => ({
+          id: `form-task-${index + 1}`,
+          patientId: 'p1', visitName: '合成随访', status: 'confirmed',
+          remoteRefs: { project_id: 1, center_id: 1, subject_id: 1, questionnaire_id: 1 },
+        }));
+        return respond(res, 200, { items: items.slice(skip, skip + limit), total: items.length });
       }
 
       if (apiPath === '/api/devices/' && method === 'GET') {
@@ -749,9 +761,59 @@ test('医护患者设备管理页真实浏览器验收（Chromium + 实际前端
         '患者列表应走无 patient_id 的自选端点语义');
     });
 
-    // ---------------------------------------------------------------------
-    // 场景 7：控制台无未捕获异常、无 404 静态资源
-    // ---------------------------------------------------------------------
+    await t.test('320px 窄屏的菜单、设备和问卷任务操作均可达', async () => {
+      await browser.session.send('Emulation.setDeviceMetricsOverride', {
+        width: 320, height: 900, deviceScaleFactor: 1, mobile: false,
+      });
+      try {
+        await seedSession('doctor');
+        await navigate(browser, `${base}${DEPLOY_PREFIX}/app/doctor`);
+        const menuClosed = `document.querySelector('button[aria-label="打开菜单"]').getAttribute('aria-expanded') === 'false'`;
+        const drawerInPlace = `Math.abs(document.querySelector('.MuiDrawer-paper').getBoundingClientRect().left) < 0.5`;
+        await clickElement(browser, 'button[aria-label="打开菜单"]');
+        await waitForExpr(browser, drawerInPlace, '导航菜单展开');
+        await clickElement(browser, 'button[aria-label="关闭菜单"]');
+        await waitForExpr(browser, menuClosed, '菜单关闭');
+        await clickElement(browser, 'button[aria-label="打开菜单"]');
+        await clickElement(browser, 'input[aria-label="搜索菜单"]');
+        await browser.session.send('Input.insertText', { text: '患者工作区' });
+        await clickElement(browser, '.MuiListItemButton-root', { exact: '患者工作区' });
+        await waitForExpr(browser, `location.pathname.endsWith('/app/doctor/clinical')`, '患者工作区');
+        await waitForExpr(browser, menuClosed, '跳转后菜单关闭');
+        assert.equal(await evaluate(browser, 'document.documentElement.scrollWidth - document.documentElement.clientWidth'), 0);
+
+        await seedSession('admin');
+        await navigate(browser, `${base}${DEPLOY_PREFIX}/app/admin/devices`);
+        await waitForText(browser, '设备管理');
+        const deviceSearch = 'input[placeholder="搜索设备名称、类型或型号..."]';
+        await waitForExpr(browser, `Boolean(document.querySelector('${deviceSearch}'))`, '设备搜索框');
+        assert.equal(await evaluate(browser, 'document.documentElement.scrollWidth - document.documentElement.clientWidth'), 0);
+
+        await navigate(browser, `${base}${DEPLOY_PREFIX}/app/admin/form-fill`);
+        await waitForText(browser, 'form-task-20');
+        const nextPage = 'button[aria-label="下一页"]';
+        await waitForExpr(browser, `(() => {
+          const next = document.querySelector('${nextPage}');
+          return next && !next.disabled
+            && next.getBoundingClientRect().right <= document.documentElement.clientWidth;
+        })()`, '问卷任务翻页按钮在屏幕内可用');
+        await clickElement(browser, nextPage);
+        await waitForText(browser, 'form-task-21');
+
+        await seedSession('patient');
+        await evaluate(browser, `localStorage.setItem('rehabman.interface-language', 'en-US')`);
+        await navigate(browser, `${base}${DEPLOY_PREFIX}/app/patient/devices`);
+        await waitForExpr(browser, `(() => {
+          const scroller = document.querySelector('[role="tablist"][aria-label="Device sections"]')?.parentElement;
+          return scroller && getComputedStyle(scroller).overflowX !== 'hidden';
+        })()`, '英文版设备标签可滚动');
+        await clickElement(browser, '[role="tab"]', { exact: 'Device data' });
+        await waitForText(browser, 'Device health data');
+      } finally {
+        await browser.session.send('Emulation.clearDeviceMetricsOverride');
+      }
+    });
+
     await t.test('场景7：无未捕获异常与静态资源 404', async () => {
       assert.deepEqual(browser.consoleExceptions, [], '控制台不应有未捕获异常');
       assert.deepEqual([...new Set(browser.staticResourceFailures)], [], '不应有失败的静态资源请求');

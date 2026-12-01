@@ -243,6 +243,21 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
           },
         },
       },
+      MuiTablePagination: {
+        styleOverrides: {
+          toolbar: ({ theme }) => ({
+            [theme.breakpoints.down('sm')]: {
+              flexWrap: 'wrap',
+              columnGap: theme.spacing(1),
+              paddingBlock: theme.spacing(0.5),
+              minHeight: 'auto',
+              '& .MuiTablePagination-spacer': { display: 'none' },
+              '& .MuiTablePagination-input': { marginInline: 0 },
+              '& .MuiTablePagination-actions': { marginInlineStart: 'auto' },
+            },
+          }),
+        },
+      },
       MuiTableCell: {
         styleOverrides: {
           root: {
@@ -374,4 +389,4 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
 
 const theme = createMedicalTheme();
 
-export default theme; 
+export default theme;

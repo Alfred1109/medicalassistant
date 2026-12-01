@@ -17,17 +17,10 @@ import {
   Chip,
   Button,
   IconButton,
-  TextField,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
   CircularProgress,
   Alert,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import EditIcon from '@mui/icons-material/Edit';
-import AddIcon from '@mui/icons-material/Add';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { assignedPatientsApi } from '../../services/api';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -50,11 +43,11 @@ function TabPanel(props: TabPanelProps) {
     <div
       role="tabpanel"
       hidden={value !== index}
-      id={`simple-tabpanel-${index}`}
-      aria-labelledby={`simple-tab-${index}`}
+      id={`health-record-panel-${index}`}
+      aria-labelledby={`health-record-tab-${index}`}
       {...other}
     >
-      {value === index && <Box p={3}>{children}</Box>}
+      {value === index && <Box sx={{ p: { xs: 1.5, sm: 3 } }}>{children}</Box>}
     </div>
   );
 }
@@ -123,12 +116,14 @@ const HealthRecords: React.FC = () => {
   };
 
   return (
-    <Box p={3}>
+    <Box sx={{ p: { xs: 0, sm: 2, lg: 3 }, overflowWrap: 'anywhere' }}>
       <Box display="flex" alignItems="center" justifyContent="space-between" gap={1} mb={3} flexWrap="wrap">
-        <IconButton onClick={() => navigate(patientsPath)} sx={{ mr: 1 }}>
-          <ArrowBackIcon />
-        </IconButton>
-        <Typography variant="h4">{text('患者健康档案', 'Patient Health Record')}</Typography>
+        <Box display="flex" alignItems="center" gap={1}>
+          <IconButton onClick={() => navigate(patientsPath)} aria-label={text('返回患者列表', 'Back to patients')}>
+            <ArrowBackIcon />
+          </IconButton>
+          <Typography component="h1" variant="h5">{text('患者健康档案', 'Patient Health Record')}</Typography>
+        </Box>
         <Button component={Link} to={`${role === 'health_manager' ? '/app/health-manager' : '/app/doctor'}/clinical?patientId=${encodeURIComponent(patientId)}`}>
           {text('返回患者工作区', 'Return to patient workspace')}
         </Button>
@@ -165,14 +160,9 @@ const HealthRecords: React.FC = () => {
           <Grid item xs={12} md={4}>
             <Card>
               <CardContent>
-                <Box display="flex" justifyContent="space-between" alignItems="flex-start">
-                  <Typography variant="h5" gutterBottom>
-                    {record.name || '未知患者'}
-                  </Typography>
-                  <IconButton color="primary">
-                    <EditIcon />
-                  </IconButton>
-                </Box>
+                <Typography variant="h5" gutterBottom>
+                  {record.name || '未知患者'}
+                </Typography>
                 <Typography color="textSecondary" gutterBottom>
                   基本信息
                 </Typography>
@@ -229,20 +219,26 @@ const HealthRecords: React.FC = () => {
 
           <Grid item xs={12} md={8}>
             <Paper sx={{ width: '100%' }}>
-              <Tabs value={tabValue} onChange={handleTabChange} aria-label={text('健康档案标签', 'Health record sections')}>
-                <Tab label={text('病史记录', 'Medical history')} />
-                <Tab label={text('康复记录', 'Rehabilitation history')} />
-                <Tab label={text('用药记录', 'Medications')} />
-                <Tab label={text('生命体征', 'Vital signs')} />
+              <Tabs
+                value={tabValue}
+                onChange={handleTabChange}
+                variant="scrollable"
+                scrollButtons="auto"
+                allowScrollButtonsMobile
+                aria-label={text('健康档案标签', 'Health record sections')}
+              >
+                {[
+                  text('病史记录', 'Medical history'),
+                  text('康复记录', 'Rehabilitation history'),
+                  text('用药记录', 'Medications'),
+                  text('生命体征', 'Vital signs'),
+                ].map((label, index) => (
+                  <Tab key={index} id={`health-record-tab-${index}`} aria-controls={`health-record-panel-${index}`} label={label} />
+                ))}
               </Tabs>
 
               <TabPanel value={tabValue} index={0}>
-                <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-                  <Typography variant="h6">病史记录</Typography>
-                  <Button startIcon={<AddIcon />} variant="outlined" size="small">
-                    添加记录
-                  </Button>
-                </Box>
+                <Typography variant="h6" gutterBottom>病史记录</Typography>
                 {record.medicalHistory && record.medicalHistory.length > 0 ? (
                   <List>
                     {record.medicalHistory.map((history, index) => (
@@ -281,12 +277,7 @@ const HealthRecords: React.FC = () => {
               </TabPanel>
 
               <TabPanel value={tabValue} index={1}>
-                <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-                  <Typography variant="h6">康复记录</Typography>
-                  <Button startIcon={<AddIcon />} variant="outlined" size="small">
-                    添加记录
-                  </Button>
-                </Box>
+                <Typography variant="h6" gutterBottom>康复记录</Typography>
                 {record.rehabHistory && record.rehabHistory.length > 0 ? (
                   <List>
                     {record.rehabHistory.map((rehab, index) => (
@@ -325,12 +316,7 @@ const HealthRecords: React.FC = () => {
               </TabPanel>
 
               <TabPanel value={tabValue} index={2}>
-                <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-                  <Typography variant="h6">用药记录</Typography>
-                  <Button startIcon={<AddIcon />} variant="outlined" size="small">
-                    添加记录
-                  </Button>
-                </Box>
+                <Typography variant="h6" gutterBottom>用药记录</Typography>
                 {record.medications && record.medications.length > 0 ? (
                   <List>
                     {record.medications.map((medication, index) => (
@@ -371,12 +357,7 @@ const HealthRecords: React.FC = () => {
               </TabPanel>
 
               <TabPanel value={tabValue} index={3}>
-                <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-                  <Typography variant="h6">生命体征</Typography>
-                  <Button startIcon={<AddIcon />} variant="outlined" size="small">
-                    添加记录
-                  </Button>
-                </Box>
+                <Typography variant="h6" gutterBottom>生命体征</Typography>
                 {record.vitalSigns && record.vitalSigns.length > 0 ? (
                   <List>
                     {record.vitalSigns.map((vitalSign, index) => (
