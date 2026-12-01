@@ -21,6 +21,7 @@ def register_routers(app) -> None:
     from app.api.routers.rehab_feedback_router import router as rehab_feedback_router
     from app.api.routers.rehab_publication_router import router as rehab_publication_router
     from app.api.routers import report_scheduler_router
+    from app.api.routers.research_router import router as research_router
     from app.clinical.router import router as clinical_router
     from app.directory.router import router as directory_router
     from app.integrations.forms.catalog_router import router as form_catalog_router
@@ -59,6 +60,7 @@ def register_routers(app) -> None:
     app.include_router(form_patient_links_router, prefix="/api")
     app.include_router(form_bindings_router, prefix="/api")
     app.include_router(identity_router, prefix="/api")
+    app.include_router(research_router, prefix="/api")
     app.include_router(clinical_router, prefix="/api")
     app.include_router(directory_router, prefix="/api")
     app.include_router(icf_router, prefix="/api", tags=["icf"])

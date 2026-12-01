@@ -99,6 +99,7 @@ import AdminPatientManagement from './pages/Admin/PatientManagement';
 import PatientLinks from './pages/Admin/PatientLinks';
 import AccountBindings from './pages/Admin/AccountBindings';
 import AccessApplications from './pages/Admin/AccessApplications';
+import ResearchTasks from './pages/Admin/ResearchTasks';
 import IntegrationRuns from './pages/Admin/IntegrationRuns';
 import ClinicalWorkbench from './pages/Clinical/ClinicalWorkbench';
 import IcfWorkbenchPage from './pages/Clinical/IcfWorkbenchPage';
@@ -238,6 +239,7 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'follow-up-detail': <FollowUpDetailPage />,
   'report-schedules': <ReportSchedules />,
   'quality-control': <QualityControlWorkbench />,
+  'research-tasks': <ResearchTasks />,
   'rehab-plans.new': <RehabPlanForm />,
   'rehab-plans.edit': <RehabPlanForm />,
   'rehab-plans.detail': <RehabPlanDetailEntry />,

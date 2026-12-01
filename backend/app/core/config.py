@@ -1,5 +1,5 @@
 from pydantic_settings import BaseSettings
-from pydantic import AnyHttpUrl, SecretStr, field_validator
+from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
 from typing import List, Optional, Union, Dict
 import os
 from dotenv import load_dotenv
@@ -153,6 +153,10 @@ class Settings(BaseSettings):
     FORM_PLATFORM_TIMEOUT_SECONDS: float = float(os.getenv("FORM_PLATFORM_TIMEOUT_SECONDS", "10"))
     # 仅隔离联调的自签名证书场景允许关闭校验；生产必须保持 True
     FORM_PLATFORM_VERIFY_TLS: bool = os.getenv("FORM_PLATFORM_VERIFY_TLS", "True").lower() in ("true", "1", "t")
+    FEDERATED_AUTHORITY_PUBLIC: str = ""
+    FEDERATED_RESEARCH_USERS: str = ""
+    FORM_CHANGE_SYNC_ENABLED: bool = False
+    FORM_CHANGE_SYNC_POLL_SECONDS: int = Field(default=30, ge=1, le=300)
     # Independent secret for source-platform authorization checks on patient-owned fill actions.
     REHAB_SELF_FILL_CALLBACK_SECRET: Optional[SecretStr] = (
         SecretStr(os.getenv("REHAB_SELF_FILL_CALLBACK_SECRET"))

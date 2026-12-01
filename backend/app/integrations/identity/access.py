@@ -150,19 +150,26 @@ class IdentityCsrfMiddleware(BaseHTTPMiddleware):
         mini_proof = mini_proof_route(request.method, route_path)
         mini_api = (mini_bearer_route(request.method, route_path)
                     and (request.headers.get("authorization") or "").lower().startswith("bearer "))
-        # This one machine-to-machine route authenticates its own independent
+        # The machine callback authenticates its own independent
         # service credential; browser cookies cannot authorize the callback.
         self_fill_callback = (request.method == "POST" and
                               route_path == "/api/integrations/forms/patient-self/authorize")
+        # The research exchange authenticates every node operation with a registered
+        # Ed25519 identity. Browser and cookie requests keep the ordinary CSRF checks.
+        signed_exchange = (
+            request.method == "POST" and not any(h in request.headers for h in ("origin", "cookie", "authorization"))
+            and re.fullmatch(r"/api/research/exchange/[0-9a-f]{64}/(?:state|update|bundle|receipt|site)", route_path)
+        )
+        machine_request = self_fill_callback or signed_exchange
         if unified_authentication() and route_path.rstrip("/") in {
                 "/api/users/login", "/api/users/login/refresh", "/api/users/refresh-token"}:
             return JSONResponse({"code": "LOCAL_AUTH_DISABLED"}, status_code=403, headers={"Cache-Control": "no-store"})
         callback = request.method == "GET" and route_path == "/api/auth/oidc/callback"
-        if (unified_authentication() and not callback and not mini_proof and not mini_api and not self_fill_callback and request.headers.get("origin")
+        if (unified_authentication() and not callback and not mini_proof and not mini_api and not machine_request and request.headers.get("origin")
                 and not trusted_origin(request.headers["origin"])):
             return JSONResponse({"code": "ORIGIN_REJECTED"}, status_code=403, headers={"Cache-Control": "no-store"})
         if (unified_authentication() and request.method not in {"GET", "HEAD", "OPTIONS"}
-                and not mini_proof and not mini_api and not self_fill_callback):
+                and not mini_proof and not mini_api and not machine_request):
             if not trusted_origin(request.headers.get("origin")):
                 return JSONResponse({"code": "CSRF_REJECTED"}, status_code=403, headers={"Cache-Control": "no-store"})
             from app.db.mongodb import get_db

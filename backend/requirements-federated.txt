@@ -1,0 +1,3 @@
+# Independent WP7 dependency. Published by CSIRO Data61 under GPLv3.
+phe==1.5.0
+cryptography==50.0.2
