@@ -12,6 +12,7 @@ import {
   ListItem,
   ListItemText,
   ListItemAvatar,
+  ListItemButton,
   ListItemSecondaryAction,
   Avatar,
   TextField,
@@ -38,8 +39,8 @@ import CloseIcon from '@mui/icons-material/Close';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import { useInterface } from '../../interface/InterfaceProvider';
 import type { RootState } from '../../store';
-import { chatApi, isImageAttachment, attachmentUrl, formatAttachmentSize } from '../../services/chatService';
-import type { ConversationDto, MessageDto, AttachmentDto } from '../../services/chatService';
+import { chatApi, isImageAttachment, formatAttachmentSize } from '../../services/chatService';
+import type { ConversationDto, MessageDto, AttachmentDto, CareContactDto } from '../../services/chatService';
 import {
   ChatWsClient,
   applyChatReadReceipt,
@@ -50,6 +51,8 @@ import {
   type PendingChatMessage,
   type WsChatMessage,
 } from '../../services/chatWsService';
+
+import MessageAttachment from './MessageAttachment';
 
 const CONVERSATIONS_PAGE_SIZE = 50;
 const MESSAGES_PAGE_SIZE = 30;
@@ -73,8 +76,6 @@ const viewContent = {
     title: '患者沟通',
     createLabel: '新建会话',
     emptyText: '暂无会话，点击「新建会话」开始沟通',
-    participantHint: '输入患者端的用户ID发起会话（会话对方为患者）。',
-    missingParticipant: '该用户ID不存在，请确认对方已注册',
     ParticipantIcon: PersonIcon,
     roleLabel: (role?: string) => role === 'patient' ? '患者' : role || '',
   },
@@ -82,8 +83,6 @@ const viewContent = {
     title: '医生沟通',
     createLabel: '联系医生/健康管理师',
     emptyText: '暂无会话，点击「联系医生/健康管理师」选择已授权联系人',
-    participantHint: '请选择已授权联系人。',
-    missingParticipant: '当前联系人不可用，请刷新已授权联系人后重试。',
     ParticipantIcon: LocalHospitalIcon,
     roleLabel: (role?: string) => role === 'doctor' ? '医生' : role === 'health_manager' ? '健康管理师' : role || '',
   },
@@ -118,7 +117,9 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
   const imageInputRef = React.useRef<HTMLInputElement | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [createOpen, setCreateOpen] = React.useState(false);
-  const [participantInput, setParticipantInput] = React.useState('');
+  const [contacts, setContacts] = React.useState<CareContactDto[]>([]);
+  const [contactsLoading, setContactsLoading] = React.useState(false);
+  const [activeDetails, setActiveDetails] = React.useState<ConversationDto | null>(null);
   const [creating, setCreating] = React.useState(false);
   const [createError, setCreateError] = React.useState<string | null>(null);
 
@@ -131,29 +132,40 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
   const activeIdRef = React.useRef<string | null>(null);
   const openedDeepLinkRef = React.useRef<string | null>(null);
   const openRevision = React.useRef(0);
-  activeIdRef.current = activeId;
-  React.useEffect(() => () => { openRevision.current += 1; }, [currentUser?.id]);
+  const listRevision = React.useRef(0);
+  const inFlightSend = React.useRef(false);
+  const activeConversation = conversations.find(conversation => conversation.id === activeId) ||
+    (activeDetails?.id === activeId ? activeDetails : null);
+  const canSend = activeConversation?.can_send === true;
+  const conversationPending = pendingMessages.filter(pending => pending.conversationId === activeId);
 
-  // 以服务端消息 upsert：按 id 替换（广播与轮询重复/已读状态刷新），否则追加；
-  // 并按 client_message_id 清掉对应的乐观占位（去重：挂起队列比对）
-  const upsertMessage = React.useCallback((message: WsChatMessage) => {
-    setMessages((prev) => {
-      if (message.conversation_id && message.conversation_id !== activeIdRef.current) {
-        return prev;
-      }
-      const idx = prev.findIndex((m) => m.id === message.id);
-      if (idx >= 0) {
-        const next = [...prev];
-        next[idx] = message;
-        return next;
-      }
-      return [...prev, message];
-    });
-    if (message.client_message_id) {
-      const clientMessageId = message.client_message_id;
-      setPendingMessages((prev) => prev.filter((p) => p.clientMessageId !== clientMessageId));
-    }
+  React.useEffect(() => () => {
+    openRevision.current += 1;
+    listRevision.current += 1;
   }, []);
+
+  const mergeMessages = React.useCallback((conversationId: string, incoming: MessageDto[]) => {
+    const scoped = incoming.filter(message => message.conversation_id === conversationId);
+    setMessages((previous) => {
+      if (activeIdRef.current !== conversationId) return previous;
+      const byId = new Map(previous.map(message => [message.id, message]));
+      for (const message of scoped) {
+        const existing = byId.get(message.id);
+        byId.set(message.id, existing?.deleted ? existing : {
+          ...message,
+          read: Boolean(existing?.read || message.read),
+          read_at: message.read_at || existing?.read_at,
+        });
+      }
+      return Array.from(byId.values()).sort((a, b) => a.id.localeCompare(b.id));
+    });
+    const acknowledged = new Set(scoped.filter(message => message.sender_id === currentUser?.id)
+      .map(message => message.client_message_id).filter(Boolean));
+    if (acknowledged.size) {
+      setPendingMessages(previous => previous.filter(message =>
+        message.conversationId !== conversationId || !acknowledged.has(message.clientMessageId)));
+    }
+  }, [currentUser?.id]);
 
   const markPendingFailed = React.useCallback((clientMessageId: string) => {
     setPendingMessages((prev) =>
@@ -164,15 +176,17 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
   }, []);
 
   const loadConversations = React.useCallback(async (silent = false) => {
+    const revision = ++listRevision.current;
     if (!silent) setConversationsLoading(true);
     try {
       const data = await chatApi.getConversations({ limit: CONVERSATIONS_PAGE_SIZE });
+      if (revision !== listRevision.current) return;
       setConversations(data);
       setConversationsError(null);
     } catch (error: any) {
-      setConversationsError(error?.response?.data?.detail || text('加载会话列表失败', 'Could not load conversations.'));
+      if (revision === listRevision.current) setConversationsError(apiErrorMessage(error, text('加载会话列表失败', 'Could not load conversations.')));
     } finally {
-      setConversationsLoading(false);
+      if (revision === listRevision.current) setConversationsLoading(false);
     }
   }, []);
 
@@ -195,28 +209,30 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
       loadUnreadTotal();
     }, 800);
   }, [loadConversations, loadUnreadTotal]);
+  React.useEffect(() => () => {
+    if (conversationsRefreshTimerRef.current !== null) window.clearTimeout(conversationsRefreshTimerRef.current);
+  }, []);
 
   // WS 接通（含断线重连成功）后用 REST 回补断连窗口内可能漏掉的消息
   const backfillAfterReconnect = React.useCallback(async () => {
     const conversationId = activeIdRef.current;
+    const revision = openRevision.current;
     if (!conversationId) return;
     try {
       const data = await chatApi.getMessages(conversationId, MESSAGES_PAGE_SIZE);
-      if (activeIdRef.current === conversationId) {
-        setMessages(data);
-      }
+      if (revision === openRevision.current) mergeMessages(conversationId, data);
     } catch {
       // 回补失败由消息轮询兜底
     }
     loadConversations(true);
-  }, [loadConversations]);
+  }, [loadConversations, mergeMessages]);
 
   const wsClientRef = React.useRef<ChatWsClient | null>(null);
   const onServerMessageRef = React.useRef<(message: WsChatMessage) => void>(() => {});
   onServerMessageRef.current = (message) => {
     const currentId = activeIdRef.current;
+    mergeMessages(message.conversation_id, [message]);
     if (currentId && message.conversation_id === currentId) {
-      upsertMessage(message);
       if (currentUser && message.sender_id !== currentUser.id) {
         // 查看会话期间收到对方消息：通过 REST 标读，后端落库后向双方广播回执
         chatApi.markConversationAsRead(currentId).catch(() => {});
@@ -266,20 +282,33 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
     client.connect(activeId);
   }, [activeId, currentUser]);
 
-  // 打开会话：拉取最新一页消息（后端会把收到的消息自动置为已读），再显式标记整段已读
-  const openConversation = React.useCallback(async (conversationId: string) => {
+  const selectConversation = React.useCallback((conversationId: string | null) => {
     const revision = ++openRevision.current;
+    activeIdRef.current = conversationId;
     setActiveId(conversationId);
+    setActiveDetails(null);
     setMessages([]);
     setMessagesError(null);
-    setMessagesLoading(true);
-    // 切换会话丢弃未发送的附件引用（附件归属按会话校验，跨会话不可复用）
+    setMessagesLoading(Boolean(conversationId));
+    setLoadingMore(false);
+    setNewMessage('');
     setPendingAttachments([]);
+    setUploadingAttachment(false);
     setUploadError(null);
+    setSendError(null);
+    return revision;
+  }, []);
+
+  // 打开会话后拉取最新一页，并标记已读。
+  const openConversation = React.useCallback(async (conversationId: string) => {
+    const revision = selectConversation(conversationId);
+    void chatApi.getConversation(conversationId).then(details => {
+      if (revision === openRevision.current) setActiveDetails(details);
+    }).catch(() => {});
     try {
       const data = await chatApi.getMessages(conversationId, MESSAGES_PAGE_SIZE);
       if (revision !== openRevision.current) return;
-      setMessages(data);
+      mergeMessages(conversationId, data);
       try {
         await chatApi.markConversationAsRead(conversationId);
       } catch {
@@ -291,7 +320,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
     } finally {
       if (revision === openRevision.current) setMessagesLoading(false);
     }
-  }, [loadConversations, loadUnreadTotal]);
+  }, [loadConversations, loadUnreadTotal, mergeMessages, selectConversation]);
 
   // 初始加载 + REST 轮询（会话列表/未读数恒走 REST，30s 兜底刷新）
   React.useEffect(() => {
@@ -329,29 +358,29 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
     if (!activeId) return;
     const interval = wsStatus === 'connected' ? MESSAGES_POLL_WS_MS : MESSAGES_POLL_FALLBACK_MS;
     const timer = window.setInterval(async () => {
+      if (activeIdRef.current !== activeId) return;
+      const revision = openRevision.current;
       try {
         const data = await chatApi.getMessages(activeId, MESSAGES_PAGE_SIZE);
-        if (activeIdRef.current === activeId) {
-          setMessages(data);
-        }
+        if (revision === openRevision.current && activeIdRef.current === activeId) mergeMessages(activeId, data);
       } catch {
         // 轮询失败静默等待下一轮
       }
     }, interval);
     return () => window.clearInterval(timer);
-  }, [activeId, wsStatus]);
+  }, [activeId, wsStatus, mergeMessages]);
 
   const handleLoadEarlier = async () => {
     if (!activeId || messages.length === 0 || loadingMore) return;
+    const revision = openRevision.current;
     setLoadingMore(true);
     try {
       const earlier = await chatApi.getMessages(activeId, MESSAGES_PAGE_SIZE, messages[0].id);
-      const existingIds = new Set(messages.map((m) => m.id));
-      setMessages([...earlier.filter((m) => !existingIds.has(m.id)), ...messages]);
+      if (revision === openRevision.current) mergeMessages(activeId, earlier);
     } catch (error: any) {
-      setMessagesError(error?.response?.data?.detail || text('加载更早消息失败', 'Could not load earlier messages.'));
+      if (revision === openRevision.current) setMessagesError(apiErrorMessage(error, text('加载更早消息失败', 'Could not load earlier messages.')));
     } finally {
-      setLoadingMore(false);
+      if (revision === openRevision.current) setLoadingMore(false);
     }
   };
 
@@ -360,21 +389,22 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
     const input = kind === 'image' ? imageInputRef.current : fileInputRef.current;
     const file = input?.files?.[0];
     if (input) input.value = '';
-    if (!file || !activeId || uploadingAttachment) return;
+    if (!file || !activeId || !canSend || uploadingAttachment) return;
     const limit = kind === 'image' ? MAX_IMAGE_ATTACHMENT_BYTES : MAX_FILE_ATTACHMENT_BYTES;
     if (file.size > limit) {
       setUploadError(kind === 'image' ? text('图片不能超过 5MB', 'Images must be 5 MB or smaller.') : text('文件不能超过 10MB', 'Files must be 10 MB or smaller.'));
       return;
     }
+    const revision = openRevision.current;
     setUploadingAttachment(true);
     setUploadError(null);
     try {
       const saved = await chatApi.uploadAttachment(activeId, file);
-      setPendingAttachments((prev) => [...prev, saved]);
+      if (revision === openRevision.current) setPendingAttachments((prev) => [...prev, saved]);
     } catch (error: any) {
-      setUploadError(error?.response?.data?.detail || error?.message || text('上传附件失败', 'Attachment upload failed.'));
+      if (revision === openRevision.current) setUploadError(apiErrorMessage(error, text('上传附件失败', 'Attachment upload failed.')));
     } finally {
-      setUploadingAttachment(false);
+      if (revision === openRevision.current) setUploadingAttachment(false);
     }
   };
 
@@ -382,115 +412,82 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
     setPendingAttachments((prev) => prev.filter((a) => a.id !== attachmentId));
   };
 
-  const handleSendMessage = async () => {
-    const content = newMessage.trim();
-    const hasAttachments = pendingAttachments.length > 0;
-    if ((!content && !hasAttachments) || !activeId || sending || uploadingAttachment) return;
-    const client = wsClientRef.current;
-    // 仅发附件时以类型占位文本落库（后端 content 必填）
-    const payloadContent = content
-      || (hasAttachments && isImageAttachment(pendingAttachments[0]) ? '[图片]' : '[附件]');
-
-    if (client && client.isConnected() && !hasAttachments) {
-      // WS 路径：乐观占位 → ack/广播后以服务端落库消息替换；失败保留占位供重试。
-      // 发送守卫（sending）保证同一时刻至多一条在途消息，错误帧可无歧义映射。
-      // 附件不走 WS（协议未扩展）：带附件一律降级到下方 REST 路径。
-      const clientMessageId = generateClientMessageId();
-      setPendingMessages((prev) => [...prev, { clientMessageId, content, status: 'pending' }]);
-      setNewMessage('');
-      setSendError(null);
-      setSending(true);
-      try {
-        const saved = await client.send(content, clientMessageId);
-        upsertMessage(saved);
-      } catch (error: any) {
-        markPendingFailed(clientMessageId);
-        setSendError(
-          error instanceof ChatWsSendError && error.errorCode === 'MESSAGE_PERSIST_FAILED'
-            ? text('消息落库失败，请重试', 'Message could not be saved. Retry.')
-            : text('发送失败，请重试', 'Message failed to send. Retry.')
-        );
-      } finally {
-        setSending(false);
-      }
-      return;
-    }
-
-    // REST 兜底发送（WS 未连接降级/重连期间，或带附件时），同步等待结果
+  const sendPending = async (pending: PendingChatMessage) => {
+    const { conversationId, clientMessageId, content, attachments } = pending;
+    if (inFlightSend.current || !canSend || activeIdRef.current !== conversationId) return;
+    inFlightSend.current = true;
+    const revision = openRevision.current;
     setSending(true);
-    try {
-      const saved = await chatApi.sendMessage(
-        activeId, payloadContent, hasAttachments ? pendingAttachments : undefined
-      );
-      setMessages((prev) => [...prev, saved]);
-      setNewMessage('');
-      setPendingAttachments([]);
-      loadConversations(true);
-    } catch (error: any) {
-      setSendError(error?.response?.data?.detail || error?.message || text('发送失败，请重试', 'Message failed to send. Retry.'));
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const handleRetryPending = async (pending: PendingChatMessage) => {
-    if (sending) return;
-    const client = wsClientRef.current;
-    if (!client || !client.isConnected() || !activeId) {
-      // 降级期重试：改走 REST，成功后移除占位
-      setSending(true);
-      try {
-        const saved = await chatApi.sendMessage(activeId!, pending.content);
-        setMessages((prev) => [...prev, saved]);
-        setPendingMessages((prev) =>
-          prev.filter((p) => p.clientMessageId !== pending.clientMessageId)
-        );
-        setSendError(null);
-        loadConversations(true);
-      } catch (error: any) {
-        setSendError(error?.response?.data?.detail || error?.message || text('发送失败，请重试', 'Message failed to send. Retry.'));
-      } finally {
-        setSending(false);
-      }
-      return;
-    }
     setSendError(null);
-    setPendingMessages((prev) =>
-      prev.map((p) =>
-        p.clientMessageId === pending.clientMessageId ? { ...p, status: 'pending' as const } : p
-      )
-    );
-    setSending(true);
+    setPendingMessages(previous => [
+      ...previous.filter(message => message.clientMessageId !== clientMessageId),
+      { ...pending, status: 'pending' },
+    ]);
     try {
-      // 复用同一 client_message_id：服务端幂等，若首投已落库则直接返回既有消息
-      const saved = await client.send(pending.content, pending.clientMessageId);
-      upsertMessage(saved);
-    } catch {
-      markPendingFailed(pending.clientMessageId);
+      const client = wsClientRef.current;
+      const saved = client?.isConnected(conversationId) && !attachments?.length
+        ? await client.send(conversationId, content, clientMessageId)
+        : await chatApi.sendMessage(conversationId, content, attachments, clientMessageId);
+      if (saved.conversation_id !== conversationId) {
+        throw new Error(text('收到的消息确认与当前会话不符，请重试。', 'The send confirmation belongs to another conversation. Retry.'));
+      }
+      mergeMessages(conversationId, [saved]);
+      setPendingMessages(previous => previous.filter(message => message.clientMessageId !== clientMessageId));
+      scheduleConversationsRefresh();
+    } catch (error) {
+      markPendingFailed(clientMessageId);
+      if (revision === openRevision.current) {
+        setSendError(error instanceof ChatWsSendError && error.errorCode === 'MESSAGE_PERSIST_FAILED'
+          ? text('消息落库失败，请重试', 'Message could not be saved. Retry.')
+          : apiErrorMessage(error, text('发送失败，请重试', 'Message failed to send. Retry.')));
+      }
     } finally {
+      inFlightSend.current = false;
       setSending(false);
     }
   };
 
-  const handleCreateConversation = async () => {
-    const participantId = participantInput.trim();
-    if (!participantId || creating) return;
+  const handleSendMessage = () => {
+    const content = newMessage.trim();
+    if (!activeId || !canSend || activeIdRef.current !== activeId || inFlightSend.current || uploadingAttachment
+        || (!content && !pendingAttachments.length)) return;
+    const payload = content || (isImageAttachment(pendingAttachments[0]) ? '[图片]' : '[附件]');
+    setNewMessage('');
+    setPendingAttachments([]);
+    void sendPending({
+      conversationId: activeId,
+      clientMessageId: generateClientMessageId(),
+      content: payload,
+      attachments: pendingAttachments,
+      status: 'pending',
+    });
+  };
+
+  const openContacts = async () => {
+    setCreateOpen(true);
+    setContactsLoading(true);
+    setCreateError(null);
+    setContacts([]);
+    try {
+      setContacts(await chatApi.getCareContacts());
+    } catch (error) {
+      setCreateError(apiErrorMessage(error, text('加载联系人失败', 'Could not load contacts.')));
+    } finally {
+      setContactsLoading(false);
+    }
+  };
+
+  const handleCreateConversation = async (contact: CareContactDto) => {
+    if (creating) return;
     setCreating(true);
     setCreateError(null);
     try {
-      // participant_id 是对方的用户ID；后端按参与者校验读写权限
-      const { id } = await chatApi.createConversation(participantId);
+      const { id } = await chatApi.createAuthorizedConversation(contact.id);
       setCreateOpen(false);
-      setParticipantInput('');
       await loadConversations(true);
       await openConversation(id);
-    } catch (error: any) {
-      const detail = error?.response?.data?.detail;
-      setCreateError(
-        detail === '指定的参与者不存在'
-          ? text(content.missingParticipant, view === 'patient' ? 'This contact is unavailable. Refresh authorized contacts and try again.' : 'That user ID does not exist. Confirm the person is registered.')
-          : detail || text('创建会话失败', 'Could not create the conversation.')
-      );
+    } catch (error) {
+      setCreateError(apiErrorMessage(error, text('创建会话失败', 'Could not create the conversation.')));
     } finally {
       setCreating(false);
     }
@@ -506,8 +503,6 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
       </Box>
     );
   }
-
-  const activeConversation = conversations.find((c) => c.id === activeId) || null;
 
   const renderWsStatusChip = () => {
     if (!activeId) return null;
@@ -538,7 +533,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
     const isActive = conv.id === activeId;
     return (
       <React.Fragment key={conv.id}>
-        <ListItem button onClick={() => openConversation(conv.id)} selected={isActive}>
+        <ListItem button onClick={() => { if (!isActive) void openConversation(conv.id); }} selected={isActive}>
           <ListItemAvatar>
             <Avatar>
               <ParticipantIcon />
@@ -583,7 +578,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
           )}
         </Typography>
         <Box>
-          <Button startIcon={<AddIcon />} onClick={() => view === 'patient' ? navigate('/app/patient/contact-doctor') : setCreateOpen(true)} sx={{ mr: 1 }}>
+          <Button startIcon={<AddIcon />} onClick={() => view === 'patient' ? navigate('/app/patient/contact-doctor') : void openContacts()} sx={{ mr: 1 }}>
             {text(content.createLabel, view === 'patient' ? 'Contact a doctor or health manager' : 'New conversation')}
           </Button>
           <Button startIcon={<RefreshIcon />} onClick={() => { loadConversations(); loadUnreadTotal(); }}>
@@ -641,7 +636,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                   }}
                 >
                   <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0, gap: 0.5 }}>
-                  <IconButton aria-label={text('返回会话列表', 'Back to conversations')} onClick={() => { setActiveId(null); setMessages([]); }} sx={{ display: { xs: 'inline-flex', md: 'none' } }}>
+                  <IconButton aria-label={text('返回会话列表', 'Back to conversations')} onClick={() => selectConversation(null)} sx={{ display: { xs: 'inline-flex', md: 'none' } }}>
                     <ArrowBackIcon />
                   </IconButton>
                   <Typography variant="h6" noWrap>
@@ -680,7 +675,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                     >
                       {messagesError}
                     </Alert>
-                  ) : messages.length === 0 ? (
+                  ) : messages.length === 0 && conversationPending.length === 0 ? (
                     <Typography color="text.secondary" align="center" sx={{ py: 6 }}>
                     {text('暂无消息记录，发送一条消息开始对话吧', 'No messages yet. Send one to start the conversation.')}
                     </Typography>
@@ -718,47 +713,8 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                               {/* 附件渲染（T76）：图片内联缩略、文件下载链接 */}
                               {!message.deleted && message.attachments && message.attachments.length > 0 && (
                                 <Box sx={{ mt: 1, display: 'flex', flexDirection: 'column', gap: 1 }}>
-                                  {message.attachments.map((att) => (
-                                    isImageAttachment(att) ? (
-                                      <a
-                                        key={att.id}
-                                        href={attachmentUrl(att)}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                      >
-                                        <Box
-                                          component="img"
-                                          src={attachmentUrl(att)}
-                                          alt={att.name || text('图片附件', 'Image attachment')}
-                                          sx={{
-                                            display: 'block',
-                                            maxWidth: 220,
-                                            maxHeight: 160,
-                                            borderRadius: 1,
-                                          }}
-                                        />
-                                      </a>
-                                    ) : (
-                                      <Typography
-                                        key={att.id}
-                                        component="a"
-                                        href={attachmentUrl(att)}
-                                        download={att.name || true}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        variant="body2"
-                                        sx={{
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          gap: 0.5,
-                                          textDecoration: 'underline',
-                                          color: isOwn ? 'inherit' : 'primary.main',
-                                        }}
-                                      >
-                                        <AttachFileIcon sx={{ fontSize: 16 }} />
-                                        {`${att.name || text('附件', 'Attachment')}${formatAttachmentSize(att.size) ? ` (${formatAttachmentSize(att.size)})` : ''}`}
-                                      </Typography>
-                                    )
+                                  {message.attachments.map(att => (
+                                    <MessageAttachment key={att.id || att.url} attachment={att} />
                                   ))}
                                 </Box>
                               )}
@@ -771,7 +727,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                         );
                       })}
                       {/* WS 乐观消息：ack/广播后由服务端落库消息替换（upsert），失败保留重试 */}
-                      {pendingMessages.map((pending) => (
+                      {conversationPending.map((pending) => (
                         <Box
                           key={pending.clientMessageId}
                           sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}
@@ -787,6 +743,11 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                             }}
                           >
                             <Typography variant="body1">{pending.content}</Typography>
+                            {pending.attachments?.map(attachment => (
+                              <Typography key={attachment.id} variant="caption" display="block">
+                                {attachment.name || text('附件', 'Attachment')}
+                              </Typography>
+                            ))}
                             <Box sx={{ mt: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
                               <Typography variant="caption" sx={{ opacity: 0.85 }}>
                                 {pending.status === 'pending' ? text('发送中…', 'Sending…') : text('发送失败', 'Failed to send')}
@@ -795,8 +756,8 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                                 <Button
                                   size="small"
                                   color="inherit"
-                                  disabled={sending}
-                                  onClick={() => handleRetryPending(pending)}
+                                  disabled={sending || !canSend}
+                                  onClick={() => void sendPending(pending)}
                                 >
                                   {text('重试', 'Retry')}
                                 </Button>
@@ -808,6 +769,14 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                     </>
                   )}
                 </Box>
+
+                {activeConversation?.can_send === false && (
+                  <Alert severity="info" sx={{ mx: 2, mb: 1 }}>
+                    {activeConversation.send_block_reason === 'care_relationship_ended'
+                      ? text('医患管理关系已解除，可查看历史消息。', 'The care relationship has ended. Message history remains available.')
+                      : text('当前会话为只读。', 'This conversation is read-only.')}
+                  </Alert>
+                )}
 
                 {sendError && (
                   <Alert severity="error" sx={{ mx: 2, mb: 1 }} onClose={() => setSendError(null)}>
@@ -857,7 +826,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                     aria-label={text('上传图片', 'Upload image')}
                     title={text('上传图片（≤5MB）', 'Upload image (≤5 MB)')}
                     sx={{ minWidth: { xs: 34, sm: 64 }, px: { xs: 0.5, sm: 1 } }}
-                    disabled={!activeId || uploadingAttachment}
+                    disabled={!canSend || uploadingAttachment}
                     onClick={() => imageInputRef.current?.click()}
                   >
                     <ImageIcon />
@@ -866,7 +835,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                     aria-label={text('上传文件', 'Upload file')}
                     title={text('上传文件（≤10MB）', 'Upload file (≤10 MB)')}
                     sx={{ minWidth: { xs: 34, sm: 64 }, px: { xs: 0.5, sm: 1 } }}
-                    disabled={!activeId || uploadingAttachment}
+                    disabled={!canSend || uploadingAttachment}
                     onClick={() => fileInputRef.current?.click()}
                   >
                     <AttachFileIcon />
@@ -877,6 +846,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                     size="small"
                     sx={{ flex: '1 1 auto', minWidth: 0 }}
                     placeholder={text('输入消息...', 'Type a message…')}
+                    disabled={!canSend}
                     variant="outlined"
                     value={newMessage}
                     onChange={(e: React.ChangeEvent<HTMLInputElement>) => setNewMessage(e.target.value)}
@@ -890,7 +860,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                     variant="contained"
                     endIcon={<SendIcon />}
                     sx={{ ml: { xs: 0, sm: 1 }, px: { xs: 1, sm: 2 }, flexShrink: 0 }}
-                    disabled={sending || uploadingAttachment || (!newMessage.trim() && pendingAttachments.length === 0)}
+                    disabled={!canSend || sending || uploadingAttachment || (!newMessage.trim() && pendingAttachments.length === 0)}
                     onClick={handleSendMessage}
                   >
                     {text('发送', 'Send')}
@@ -902,34 +872,33 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
         </Grid>
       </Grid>
 
-      <Dialog open={createOpen} onClose={() => setCreateOpen(false)} fullWidth maxWidth="xs">
-        <DialogTitle>{text(content.createLabel, view === 'patient' ? 'Contact a doctor or care manager' : 'New conversation')}</DialogTitle>
+      <Dialog open={createOpen} onClose={() => !creating && setCreateOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle>{text('选择已授权患者', 'Choose an authorized patient')}</DialogTitle>
         <DialogContent>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            {text(content.participantHint, view === 'patient' ? 'Choose an authorized contact.' : 'Enter the user ID of the patient you want to contact.')}
-          </Typography>
-          <TextField
-            autoFocus
-            fullWidth
-            label={text('对方用户ID', 'Other user ID')}
-            value={participantInput}
-            onChange={(e) => setParticipantInput(e.target.value)}
-          />
-          {createError && (
-            <Alert severity="error" sx={{ mt: 2 }}>
-              {createError}
-            </Alert>
+          {contactsLoading && <CircularProgress size={24} />}
+          {createError && <Alert severity="error" action={
+            <Button color="inherit" onClick={() => void openContacts()}>{text('重试', 'Retry')}</Button>
+          }>{createError}</Alert>}
+          {!contactsLoading && !createError && contacts.length === 0 && (
+            <Typography color="text.secondary">{text('当前没有已授权的患者联系人。', 'No authorized patient contacts.')}</Typography>
           )}
+          <List disablePadding>
+            {contacts.map(contact => (
+              <ListItemButton key={contact.id} disabled={creating} onClick={() => void handleCreateConversation(contact)}>
+                <ListItemText primary={contact.name} />
+              </ListItemButton>
+            ))}
+          </List>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setCreateOpen(false)}>{text('取消', 'Cancel')}</Button>
-          <Button variant="contained" disabled={creating || !participantInput.trim()} onClick={handleCreateConversation}>
-            {creating ? text('创建中...', 'Creating…') : text('创建', 'Create')}
-          </Button>
+          <Button disabled={creating} onClick={() => setCreateOpen(false)}>{text('关闭', 'Close')}</Button>
         </DialogActions>
       </Dialog>
     </Box>
   );
 };
 
-export default CommunicationPage;
+export default function AccountCommunicationPage({ view }: { view: CommunicationView }) {
+  const account = useSelector((state: RootState) => state.auth.user);
+  return <CommunicationPage key={account ? `${account.id}:${account.role}` : 'signed-out'} view={view} />;
+}

@@ -119,6 +119,7 @@ class ConversationPolicy:
             if changed.matched_count != 1:
                 return False
 
+        # domain-dispatch: 迁移完成后可删
         if await patient_domain_mode(db, session=session) == "canonical":
             await PatientFenceStore(db).bump(
                 patient_id, "communication_access", session=session)

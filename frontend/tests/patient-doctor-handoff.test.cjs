@@ -50,7 +50,8 @@ test('handoff loads the scoped contact list and creates or reuses only the selec
 test('communication deep-link errors leave the selected ID active and expose a retry through openConversation', () => {
   const filename = path.resolve(__dirname, '../src/pages/Communication/CommunicationPage.tsx');
   const source = readFileSync(filename, 'utf8');
-  assert.match(source, /setActiveId\(conversationId\);\s*setMessages\(\[\]\);\s*setMessagesError\(null\);/);
+  assert.match(source, /setActiveId\(conversationId\);/);
+  assert.match(source, /setMessages\(\[\]\);\s*setMessagesError\(null\);/);
   assert.match(source, /if \(revision !== openRevision\.current\) return;/);
   assert.match(source, /const requestedConversationId = searchParams\.get\('conversation'\);/);
   assert.match(source, /void openConversation\(requestedConversationId\);/);
@@ -71,6 +72,6 @@ test('contact selection filters doctors and clearly labels health managers as a 
 test('patient inbox new-conversation action opens the same authorized contact route', () => {
   const filename = path.resolve(__dirname, '../src/pages/Communication/CommunicationPage.tsx');
   const source = readFileSync(filename, 'utf8');
-  assert.match(source, /view === 'patient' \? navigate\('\/app\/patient\/contact-doctor'\) : setCreateOpen\(true\)/);
+  assert.match(source, /view === 'patient' \? navigate\('\/app\/patient\/contact-doctor'\) : void openContacts\(\)/);
   assert.doesNotMatch(source, /系统暂无患者可用的联系人目录接口/);
 });

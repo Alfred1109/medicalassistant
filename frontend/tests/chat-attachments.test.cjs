@@ -9,7 +9,12 @@ const ts = require('typescript');
 
 function fixture() {
   const posts = [];
+  const gets = [];
   const apiStub = {
+    async get(url, config) {
+      gets.push({ url, config });
+      return { data: new Blob(['fixture']) };
+    },
     async post(url, body, config) {
       posts.push({ url, body, config });
       return { data: { id: 'att-1', kind: 'image', name: 'photo.png', size: 123,
@@ -29,7 +34,7 @@ function fixture() {
       throw new Error(`Unexpected import: ${name}`);
     },
   }, { filename });
-  return { ...module.exports, posts };
+  return { ...module.exports, posts, gets };
 }
 
 test('isImageAttachment discriminates image vs file refs (kind first, content_type fallback)', () => {
@@ -51,6 +56,18 @@ test('attachmentUrl prefers backend url and falls back to id-based path', () => 
   assert.equal(attachmentUrl({ id: 'a1' }), '/api/communications/attachments/a1');
   assert.equal(attachmentUrl({}), '');
   assert.equal(attachmentUrl(null), '');
+});
+
+test('attachment downloads use the authenticated API route and reject external URLs', async () => {
+  const { chatApi, gets } = fixture();
+  const controller = new AbortController();
+  const attachment = await chatApi.fetchAttachment({ id: 'att-1' }, controller.signal);
+  assert.equal(await attachment.text(), 'fixture');
+  assert.equal(gets[0].url, '/communications/attachments/att-1');
+  assert.equal(gets[0].config.responseType, 'blob');
+  assert.equal(gets[0].config.signal, controller.signal);
+  await assert.rejects(chatApi.fetchAttachment({ url: 'https://other.example/api/communications/attachments/att-1' }));
+  assert.equal(gets.length, 1);
 });
 
 test('formatAttachmentSize renders B/KB/MB labels', () => {

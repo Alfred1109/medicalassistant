@@ -87,6 +87,8 @@ export interface ConversationDto {
   last_message_time?: string;
   last_message_preview?: string;
   unread_count: number;
+  can_send?: boolean;
+  send_block_reason?: string | null;
   other_user?: {
     id: string;
     name: string;
@@ -98,7 +100,7 @@ export interface ConversationDto {
 export interface CareContactDto {
   id: string;
   name: string;
-  role: 'doctor' | 'health_manager';
+  role: 'doctor' | 'health_manager' | 'patient';
 }
 
 // GET /communications/conversations/{id}/messages 与 POST 同路径返回的消息条目
@@ -147,6 +149,16 @@ export const chatApi = {
     }
   },
 
+  async fetchAttachment(attachment: Partial<AttachmentDto>, signal?: AbortSignal): Promise<Blob> {
+    const path = attachment.id ? attachmentUrl({ id: attachment.id }) : attachmentUrl(attachment);
+    const match = path.match(/^\/(?:[^/]+\/)?api\/communications\/attachments\/([a-zA-Z0-9_-]+)$/);
+    if (!match) throw new Error('附件地址无效');
+    const response = await api.get<Blob>(`/communications/attachments/${match[1]}`, {
+      responseType: 'blob', signal,
+    });
+    return response.data;
+  },
+
   // 获取特定对话的消息（后端 GET /communications/conversations/{id}/messages，
   // 分页参数为 limit / before_id）
   async getMessages(conversationId: string, limit = 30, before?: string): Promise<MessageDto[]> {
@@ -186,33 +198,21 @@ export const chatApi = {
 
   // 发送消息（后端 POST /communications/conversations/{id}/messages，
   // body 为 MessageCreate: { content, type?, attachments?, metadata? }，JSON 而非 FormData）
-  async sendMessage(conversationId: string, content: string, attachments?: Array<Record<string, any>>): Promise<MessageDto> {
+  async sendMessage(
+    conversationId: string, content: string, attachments?: AttachmentDto[], clientMessageId?: string,
+  ): Promise<MessageDto> {
     try {
       const response = await api.post(
         `/communications/conversations/${conversationId}/messages`,
         {
           content,
           ...(attachments && attachments.length > 0 ? { attachments } : {}),
+          ...(clientMessageId ? { client_message_id: clientMessageId } : {}),
         }
       );
       return response.data;
     } catch (error) {
       console.error('发送消息失败:', error);
-      throw error;
-    }
-  },
-
-  // 创建新对话（后端 POST /communications/conversations，body 为
-  // ConversationCreate: { participant_id, type? }，单个参与者）
-  async createConversation(participantId: string, type = 'chat'): Promise<{ id: string }> {
-    try {
-      const response = await api.post('/communications/conversations', {
-        participant_id: participantId,
-        type,
-      });
-      return response.data;
-    } catch (error) {
-      console.error('创建对话失败:', error);
       throw error;
     }
   },
@@ -265,7 +265,7 @@ export const chatApi = {
   // 获取特定对话详情（后端 GET /communications/conversations/{conversation_id}）
   async getConversation(conversationId: string): Promise<ConversationDto> {
     try {
-      const response = await api.get(`/communications/conversations/${conversationId}`);
+      const response = await api.get(`/communications/conversations/${encodeURIComponent(conversationId)}`);
       return response.data;
     } catch (error) {
       console.error('获取对话详情失败:', error);

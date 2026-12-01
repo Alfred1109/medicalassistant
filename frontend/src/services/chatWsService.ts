@@ -26,7 +26,7 @@
 
 import { API_BASE_URL } from '../config/api';
 import { authenticatedWebSocketUrl } from './authSession';
-import type { MessageDto } from './chatService';
+import type { AttachmentDto, MessageDto } from './chatService';
 
 // 广播/ack 载荷比 REST MessageDto 多一个可选幂等键
 export interface WsChatMessage extends MessageDto {
@@ -36,7 +36,9 @@ export interface WsChatMessage extends MessageDto {
 /** 页面侧乐观消息占位（WS 与 REST 两条路径共用同一形状） */
 export interface PendingChatMessage {
   clientMessageId: string;
+  conversationId: string;
   content: string;
+  attachments?: AttachmentDto[];
   status: 'pending' | 'failed';
 }
 
@@ -206,8 +208,9 @@ export class ChatWsClient {
     return this.status;
   }
 
-  isConnected(): boolean {
-    return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
+  isConnected(conversationId?: string): boolean {
+    return this.ws !== null && this.ws.readyState === WebSocket.OPEN
+      && (conversationId === undefined || this.conversationId === conversationId);
   }
 
   /**
@@ -285,11 +288,12 @@ export class ChatWsClient {
     const ws = this.ws;
     this.ws = null;
     this.rejectAllPending(new ChatWsSendError('WS_CLOSED', '连接已断开，消息未送达'));
-    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+    if (ws) {
+      ws.onopen = null;
       ws.onclose = null;
       ws.onmessage = null;
       ws.onerror = null;
-      ws.close();
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) ws.close();
     }
     this.conversationId = null;
     this.setStatus('idle');
@@ -299,20 +303,28 @@ export class ChatWsClient {
    * 发送消息，resolve 于服务端 ack（或携带同一 client_message_id 的广播，
    * 两者先到先结算，幂等）。未连接/超时/错误帧时 reject，页面回退 REST 或标记失败。
    */
-  send(content: string, clientMessageId: string): Promise<WsChatMessage> {
+  send(conversationId: string, content: string, clientMessageId: string): Promise<WsChatMessage> {
     const ws = this.ws;
-    if (!ws || ws.readyState !== WebSocket.OPEN || !this.conversationId) {
+    if (!ws || !this.isConnected(conversationId)) {
       return Promise.reject(new ChatWsSendError('WS_NOT_CONNECTED', '实时连接未建立'));
     }
     return new Promise<WsChatMessage>((resolve, reject) => {
-      this.pending.set(clientMessageId, { resolve, reject, settled: false });
-      ws.send(
-        JSON.stringify({
-          type: 'message',
-          content,
-          client_message_id: clientMessageId,
-        })
-      );
+      const timer = window.setTimeout(() => {
+        this.pending.delete(clientMessageId);
+        reject(new ChatWsSendError('WS_ACK_TIMEOUT', '等待发送确认超时'));
+      }, 10_000);
+      this.pending.set(clientMessageId, {
+        resolve: (message) => { window.clearTimeout(timer); resolve(message); },
+        reject: (error) => { window.clearTimeout(timer); reject(error); },
+        settled: false,
+      });
+      try {
+        ws.send(JSON.stringify({ type: 'message', content, client_message_id: clientMessageId }));
+      } catch (error) {
+        window.clearTimeout(timer);
+        this.pending.delete(clientMessageId);
+        reject(error);
+      }
     });
   }
 

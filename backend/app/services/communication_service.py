@@ -308,6 +308,7 @@ class CommunicationService:
         else:
             patient_ids = await assigned_scope_ids(db, user_id, user_role, session=session)
             mode = await patient_domain_mode(db, session=session)
+            # domain-dispatch: 迁移完成后可删
             if mode == "canonical":
                 repository = ClinicalPatientRepository(db)
                 account_ids = []
