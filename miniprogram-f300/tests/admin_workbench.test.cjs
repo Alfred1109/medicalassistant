@@ -8,19 +8,25 @@ async function run() {
   let session = { role: 'doctor', identityConfirmed: true, sessionId: 1, user: { id: 'clinician' } };
   const calls = [];
   const navigation = [];
+  const clipboard = [];
   const context = {
     Page(definition) { pageDefinition = definition; },
-    wx: { stopPullDownRefresh() {}, navigateTo(options) { navigation.push(options.url); } },
+    wx: { stopPullDownRefresh() {}, navigateTo(options) { navigation.push(options.url); }, setClipboardData({ data }) { clipboard.push(data); } },
     Promise, Array, String, Number,
     require(name) {
+      if (name === '../../../config') return { apiBaseUrl: 'https://demo.invalid/medical/api' };
       if (name === '../../../services/api') return {
         getSession: () => session,
         request(url, options) {
           calls.push([url, options]);
-          if (url.startsWith('/admin/patients')) return Promise.resolve([
+          if (url.startsWith('/admin/clinical-patients')) return Promise.resolve([
             { id: 'patient-1', name: '张三' }, { id: 'patient-2', name: '李四' },
           ]);
-          if (url.startsWith('/auth/access-applications?')) return Promise.resolve({ applications: [] });
+          if (url.endsWith('/change-sync')) return Promise.resolve({initialized:true,automatic:{status:'attention_required'}});
+          if (url.endsWith('/change-sync/reconciliation')) return Promise.resolve({status:'ready'});
+          if (url === '/auth/access-applications/summary') return Promise.resolve({ pending_count: 1 });
+          if (url.startsWith('/auth/access-applications?')) return Promise.resolve({ applications: [{ id: 'app-1' }] });
+          if (url.includes('/candidates?')) return Promise.resolve({ items: [{ id: 'actor-a', name: '合成账号' }], more: false });
           return Promise.resolve({ status: 'approved' });
         },
       };
@@ -47,7 +53,7 @@ async function run() {
   page.data.patientLimit = 1;
   page._patientGeneration += 1;
   await page.loadPatients(true);
-  assert.equal(calls.at(-1)[0], '/admin/patients?skip=0&limit=2&q=');
+  assert.equal(calls.at(-1)[0], '/admin/clinical-patients?skip=0&limit=2&q=');
 
   page.setData({ patients: [{ id: 'patient-1', status: '正常' }] });
   page.startCapture({ currentTarget: { dataset: { patientId: 'patient-1' } } });
@@ -63,21 +69,44 @@ async function run() {
   await page.loadMorePatients();
   assert.equal(calls.length, beforeSearch, 'cannot paginate from an older search');
   await page.searchPatients();
-  assert.equal(calls.at(-1)[0], '/admin/patients?skip=0&limit=2&q=' + encodeURIComponent('新患者'));
+  assert.equal(calls.at(-1)[0], '/admin/clinical-patients?skip=0&limit=2&q=' + encodeURIComponent('新患者'));
 
   page.setView('applications');
   await page.loadApplications();
   assert.equal(calls.at(-1)[0], '/auth/access-applications?status=pending');
+  await page.openReview({ currentTarget: { dataset: { id: 'app-1' } } });
+  assert.equal(calls.at(-1)[0], '/auth/access-applications/app-1/candidates?q=&skip=0&limit=20');
+  page.selectCandidate({ currentTarget: { dataset: { id: 'forged' } } });
+  await page.approveApplication();
+  assert.match(page.data.applicationError, /请选择/);
+  page.selectCandidate({ currentTarget: { dataset: { id: 'actor-a' } } });
+  page.onReviewInput({ currentTarget: { dataset: { field: 'evidenceReference' } }, detail: { value: '演示核验依据' } });
+  await page.approveApplication();
+  const decision = calls.find(([url]) => url.endsWith('/decision'))[1].data;
+  assert.deepEqual(JSON.parse(JSON.stringify(decision)), { approved: true, local_user_id: 'actor-a', evidence_reference: '演示核验依据' });
 
   page.onSelectTopLevel();
   assert.equal(page.data.view, 'overview', 'the management tab returns to its overview');
   await new Promise(setImmediate);
   assert.equal(page.data.applicationsLoaded, true, 'the home queue shows the current pending count');
+  assert.equal(page.data.syncAttention, true);
+  assert.equal(page.data.reconciliationAttention, true);
+  page.copyWebOperation({currentTarget:{dataset:{path:'/app/admin/integration-runs#answer-reconciliation'}}});
+  assert.equal(clipboard.pop(), 'https://demo.invalid/medical/app/admin/integration-runs#answer-reconciliation');
   page.onViewChange({ currentTarget: { dataset: { view: 'patients', intent: 'ecg-history' } } });
   assert.equal(page.data.captureIntent, 'ecg-history');
   page.onSelectTopLevel();
   assert.equal(page.data.captureIntent, '');
 
+  page.setView('business');
+  page.copyWebOperation({ currentTarget: { dataset: { path: 'https://unapproved.invalid' } } });
+  page.copyWebOperation({ currentTarget: { dataset: { path: '/app/admin/organizations' } } });
+  page.copyWebOperation({ currentTarget: { dataset: { path: '/app/rehab-progress' } } });
+  page.copyWebOperation({ currentTarget: { dataset: { path: '/app/exercise-recommendations' } } });
+  assert.deepEqual(clipboard, [
+    'https://demo.invalid/medical/app/admin/organizations',
+    'https://demo.invalid/medical/app/exercise-recommendations',
+  ]);
   page.openQuestionnaires();
   assert.deepEqual(navigation, ['/pages/clinical/tasks/index']);
 

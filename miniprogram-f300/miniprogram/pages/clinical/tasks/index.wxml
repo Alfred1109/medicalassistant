@@ -1,5 +1,5 @@
 <view class="page {{createOpen ? 'form-open' : ''}}">
-  <view class="header"><view><view class="title">问卷填报任务</view><view class="muted">{{roleLabel}} · 仅显示当前有权限访问的任务</view></view><button class="primary small" disabled="{{!actorId || saving || candidateLoading}}" bindtap="openCreate">新建</button></view>
+  <view class="header"><view><view class="title">问卷填报任务</view><view class="muted">{{patientId ? '当前患者：' + (patientName || patientId) : roleLabel + ' · 仅显示当前有权限访问的任务'}}</view></view><button class="primary small" disabled="{{!actorId || saving || candidateLoading}}" bindtap="openCreate">新建</button></view>
   <view wx:if="{{!isAdmin}}" class="task-modes"><button class="{{taskMode === 'staff' ? 'primary' : 'secondary'}} small" data-mode="staff" bindtap="selectMode">医护代填</button><button class="{{taskMode === 'patient' ? 'primary' : 'secondary'}} small" data-mode="patient" bindtap="selectMode">患者自填</button></view>
   <view wx:if="{{error && !createOpen}}" class="notice error">{{error}}<button class="secondary small" wx:if="{{actorId && !loading}}" bindtap="refresh">刷新任务</button></view>
   <view wx:if="{{message}}" class="notice success">{{message}}</view>
@@ -43,5 +43,5 @@
     </block>
     <view class="actions"><button class="secondary" disabled="{{saving}}" bindtap="closeCreate">取消</button><button class="primary" loading="{{saving}}" disabled="{{saving || patientIndex < 0 || referenceIndex < 0 || formIndex < 0 || candidateLoading}}" bindtap="createTask">创建任务</button></view>
   </view></view>
-  <role-nav wx:if="{{!createOpen}}" current="{{isAdmin ? 'admin' : ''}}" />
+  <role-nav wx:if="{{!createOpen}}" current="{{isAdmin ? 'admin' : section}}" />
 </view>

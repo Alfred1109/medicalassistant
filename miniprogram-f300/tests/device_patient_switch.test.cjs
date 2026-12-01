@@ -9,13 +9,15 @@ async function run() {
   let disconnects = 0;
   let requests = [];
   let uploads = [];
+  const navigations = [];
   const wx = {
     getStorageSync() { return ''; }, removeStorageSync() {},
+    navigateTo({ url }) { navigations.push(url); },
     request(o) {
       requests.push(o.url);
       if (o.method === 'POST') uploads.push({ url: o.url, data: o.data });
       const data = /\/veepoo\/(?:ecg|history)$/.test(o.url) ? { action: 'stored', capture_id: o.data.capture_id }
-        : o.url.includes('/admin/patients?')
+        : o.url.includes('/admin/clinical-patients?')
         ? [{ id: 'admin-target', name: '可选患者' }, { id: 'inactive', status: '停用' }]
         : [];
       o.success({ statusCode: 200, data });
@@ -86,7 +88,7 @@ async function run() {
   page.setData({ user: admin, patients: [], activePanel: 'home' });
   requests = [];
   await page.loadPatientsAndDevices();
-  assert.deepEqual(requests, ['https://test.invalid/api/admin/patients?skip=0&limit=51']);
+  assert.deepEqual(requests, ['https://test.invalid/api/admin/clinical-patients?skip=0&limit=51']);
   assert.equal(page.data.patientIndex, -1);
   assert.equal(page.data.patients.length, 1);
   assert.equal(page.data.patients[0].id, 'admin-target');
@@ -139,15 +141,20 @@ async function run() {
   page.startLiveEcg();
   assert.equal(page.data.ecgHistoryStatus, 'unsupported');
   assert.equal(commands.length, count, 'an explicit negative ECG flag blocks ECG commands');
+  const choose = id => page.selectMeasurement({
+    detail: { value: page.data.measurementOptions.findIndex(option => option.id === id) },
+  });
+  choose('ecg');
+  assert.equal(page.data.captureTab, 'ecg', 'ECG remains discoverable in measurements even on an unsupported watch');
+  assert.equal(page.data.ecgMode, 'live');
+  assert.equal(commands.length, count, 'opening the ECG view sends no unsupported command');
+  page.setCaptureTab({ currentTarget: { dataset: { tab: 'measure' } } });
 
   page.onSdkEvent({ name: '手环功能汇总', FeatureType: { bloodOxygenType: 1, ECGFunction: '1' } });
   page.onSdkEvent({ type: 1, content: { ...authContent, VPDeviceAck: 'successfulVerification' } });
   assert.equal(page.data.ecgHistoryStatus, 'supported');
   assert.equal(page.data.ecgLiveAvailable, true);
   page.setData({ connected: true, selectedDeviceId: 'record1' });
-  const choose = id => page.selectMeasurement({
-    detail: { value: page.data.measurementOptions.findIndex(option => option.id === id) },
-  });
   choose('oxygen');
   page.startMeasurement();
   assert.equal(commands.at(-1)[1].switch, 'start');
@@ -158,8 +165,12 @@ async function run() {
   assert.equal(commands.at(-1)[1].switch, 'stop');
   page.discardCapture();
 
+  const beforeSelectingEcg = commands.length;
   choose('ecg');
-  page.startMeasurement();
+  assert.equal(page.data.captureTab, 'ecg');
+  assert.equal(page.data.ecgMode, 'live');
+  assert.equal(commands.length, beforeSelectingEcg, 'selecting ECG does not start a measurement');
+  page.startLiveEcg();
   page.onSdkEvent({ name: 'ecg波形数据', type: 42, content: [-1, 0, 1] });
   page.onSdkEvent({ name: 'ecg测量', type: 42, content: { leadOffType: 0, diagParamBuf: [0] } });
   assert.equal(page.data.pendingRaw.count, 1);
@@ -176,6 +187,34 @@ async function run() {
   await page.uploadReading();
   assert.equal(uploads.at(-1).url, 'https://test.invalid/api/devices/record1/veepoo/history');
   assert.equal(uploads.at(-1).data.records[0].date, 'raw-device-time');
+
+  page.setData({ ecgListLoaded: false, ecgRecordId: '', ecgRecordIds: [] });
+  page.setCaptureTab({ currentTarget: { dataset: { tab: 'history' } } });
+  page.setHistoryKind({ detail: { value: page.data.historyOptions.findIndex(option => option.id === 'ecg') } });
+  assert.equal(page.data.captureTab, 'ecg');
+  assert.equal(page.data.ecgMode, 'history');
+  assert.equal(commands.at(-1)[0], 'ecgIds', 'entering ECG with a verified compatible watch discovers available records');
+  page.onSdkEvent({ name: 'ECG 手动测量保存数据ID', type: 41, content: [{ dataId: 12 }, { dataId: 25 }, { dataId: 0 }] });
+  assert.deepEqual(Array.from(page.data.ecgRecordIds), [12, 25]);
+  assert.equal(page.data.ecgRecordId, '', 'multiple records require an explicit selection');
+  page.selectEcgRecord({ currentTarget: { dataset: { id: 25 } } });
+  page.readEcgFromWatch();
+  assert.equal(commands.at(-1)[1].dataId, 25);
+  page.onSdkEvent({ name: 'ECG根据ID获取手动测量数据', type: 42, content: { wavefrom: [1, 2, 3] } });
+  assert.equal(page.data.confirmUpload, false);
+  const beforeUpload = uploads.length;
+  await page.uploadReading();
+  assert.equal(uploads.length, beforeUpload, 'discovering and reading a record cannot upload it');
+  page.setData({ confirmUpload: true });
+  await page.uploadReading();
+  assert.match(navigations.at(-1), /^\/pages\/capture\/ecg\/index\?deviceId=record1&captureId=history-/);
+
+  page.setData({ ecgListLoaded: false, ecgRecordId: '', ecgRecordIds: [] });
+  page.readEcgFromWatch();
+  page.onSdkEvent({ name: 'ECG 手动测量保存数据ID', type: 41, content: { dataId: 33 } });
+  assert.equal(commands.at(-1)[0], 'ecgRecord', 'an explicit read continues automatically when exactly one record is available');
+  assert.equal(commands.at(-1)[1].dataId, 33);
+  page.clearCapture();
   console.log('PASS: capability-gated oxygen, raw ECG and history capture and upload contracts');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

@@ -19,6 +19,10 @@ button.role-nav-item {
 button.role-nav-item::after { border: 0; }
 button.role-nav-item.active { color: var(--selected); font-weight: 650; }
 .symbol { position: relative; width: 44rpx; height: 42rpx; margin-bottom: 4rpx; }
+.unread-indicator {
+  position: absolute; top: -7rpx; left: 24rpx; min-width: 22rpx; padding: 0 5rpx;
+  border-radius: 999rpx; background: #b72f2e; color: #fff; font-size: 17rpx; line-height: 25rpx; text-align: center;
+}
 .shape, .shape::before, .shape::after { position: absolute; box-sizing: border-box; }
 .shape { inset: 6rpx; }
 .shape-plans, .shape-followups { border: 3rpx solid currentColor; border-radius: 5rpx; }

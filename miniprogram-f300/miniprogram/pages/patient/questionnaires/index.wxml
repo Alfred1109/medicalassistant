@@ -4,11 +4,12 @@
   <view wx:elif="{{loading && !items.length}}" class="state">正在读取问卷任务…</view>
   <view wx:elif="{{!items.length}}" class="state empty"><view class="empty-title">暂无问卷任务</view><view>医护分配问卷后，会显示在这里。</view></view>
   <view wx:for="{{items}}" wx:key="id" class="card">
-    <view class="task-title">{{item.visitName || '问卷任务'}}</view>
+    <view class="task-title">{{item.questionnaireTitle || item.visitName || '问卷任务'}}</view>
     <view class="task-meta"><view class="status">{{item.statusLabel}}</view><view wx:if="{{item.createdAt}}" class="muted">创建时间：{{item.createdAt}}</view></view>
     <button wx:if="{{item.canLaunch}}" class="primary" data-id="{{item.id}}" bindtap="launch" loading="{{opening}}" disabled="{{opening}}">{{item.status === 'active' ? '继续填写' : '开始填写'}}</button>
     <button wx:if="{{item.status === 'active'}}" class="secondary" data-id="{{item.id}}" bindtap="refreshStatus" loading="{{opening}}" disabled="{{opening}}">刷新提交状态</button>
   </view>
+  <button wx:if="{{error || (taskDetail && items.length && !items[0].canLaunch)}}" class="secondary load-more" bindtap="goHome">返回首页</button>
   <button wx:if="{{hasMore}}" class="secondary load-more" bindtap="loadMore" loading="{{loading}}" disabled="{{loading}}">加载更多</button>
 </view>
-<role-nav current="" />
+<role-nav current="home" />

@@ -2,6 +2,15 @@ const { request, getSession } = require('../../../services/api');
 const { patientSelfSnapshotDigest } = require('../../../utils/reviewEvidence');
 const { openCapture } = require('../../../services/navigation');
 
+const PATIENT_PAGE_SIZE = 100;
+const WORKBENCH_PREVIEW_SIZE = 3;
+const ALERTS_PATH = '/health/alerts/alerts';
+const alertStatusLabels = { active: '待处置', resolved: '已解决', ignored: '已忽略' };
+const emptyCareWork = {
+  trainingQueue: [], trainingQueueLoading: false, trainingQueueError: '', trainingSkip: 0, trainingHasMore: false,
+  healthAlerts: [], alertsLoading: false, alertsError: '', alertStatus: 'active', alertsSkip: 0, alertsHasMore: false,
+  selectedAlert: null, alertNote: '', alertSaving: false, alertDispositionError: '',
+};
 const roleLabels = { doctor: '医生', health_manager: '健康管理师' };
 const followupTypes = [
   { value: 'phone', label: '电话随访' }, { value: 'online', label: '线上随访' },
@@ -15,19 +24,29 @@ const statusLabels = {
 };
 const valueText = (value, fallback = '未记录') => value === undefined || value === null || value === '' ? fallback : String(value);
 const errorText = (error, fallback) => error && error.message ? error.message : fallback;
+const formatDate = value => {
+  const date = value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '时间未记录';
+};
 const lineText = (value) => {
   if (value === null || value === undefined || value === '') return '';
   if (typeof value !== 'object') return String(value);
   return Object.entries(value).map(([key, item]) => `${key}：${typeof item === 'object' && item !== null ? JSON.stringify(item) : valueText(item, '')}`).filter(Boolean).join('；');
 };
+const formatAlert = alert => ({
+  ...alert, dateLabel: formatDate(alert.recorded_at), valueLabel: lineText(alert.value),
+  statusLabel: alertStatusLabels[alert.status], resolvedDateLabel: formatDate(alert.resolved_at),
+});
 const historyRows = (values) => (Array.isArray(values) ? values : []).map((item) => ({ display: lineText(item) }));
 
 Page({
   data: {
-    roleLabel: '', actorId: '', patients: [], visiblePatients: [], patientKeyword: '', patientSkip: 0, patientHasMore: false, selectedPatientId: '', selectedPatientName: '',
+    roleLabel: '', actorId: '', patients: [], patientKeyword: '', patientSearchPending: false,
+    patientSkip: 0, patientHasMore: false, selectedPatientId: '', selectedPatientName: '',
     patientLoading: false, detailLoading: false, busy: false, error: '', message: '',
     healthRecord: null, followups: [], hasMore: false, skip: 0, limit: 50,
     viewMode: 'patients', overviewLoading: false, overviewItems: [], overviewSkip: 0, overviewHasMore: false, overviewTotal: null,
+    ...emptyCareWork,
     chooseForSchedule: false, chooseForCapture: false,
     detailTab: 'record', returnView: '',
     typeOptions: followupTypes, typeIndex: 0, createOpen: false, scheduledDate: '', scheduledTime: '09:00',
@@ -39,12 +58,27 @@ Page({
     this._patientGeneration = 0;
     this._overviewGeneration = 0;
     this._reviewGeneration = 0;
+    this._careWorkGeneration = 0;
+    this._alertsGeneration = 0;
     const requestedView = options?.view;
     const viewMode = ['workbench', 'followups'].includes(requestedView) ? requestedView : 'patients';
     this.setData({ viewMode });
     this.syncIdentity(viewMode === 'patients' && options?.intent === 'device');
   },
+  onUnload() {
+    this._patientsGeneration += 1;
+    this._patientGeneration += 1;
+    this._overviewGeneration += 1;
+    this._reviewGeneration += 1;
+    this._careWorkGeneration += 1;
+    this._alertsGeneration += 1;
+    this._identityKey = '';
+  },
   onPullDownRefresh() { this.refresh().finally(() => wx.stopPullDownRefresh()); },
+  onPageScroll(event) {
+    if (!this.data.selectedPatientId && this.data.viewMode === 'patients') this._patientScrollTop = event.scrollTop;
+    if (!this.data.selectedPatientId && ['workbench', 'followups'].includes(this.data.viewMode)) this._overviewScrollTop = event.scrollTop;
+  },
   onSelectTopLevel() {
     if (this.data.selectedPatientId || this.data.chooseForSchedule || this.data.chooseForCapture) this.backToPatients();
   },
@@ -52,6 +86,7 @@ Page({
     if (!this.identityFrom(getSession()) || this.identityFrom(getSession()).key !== this._identityKey) { this.syncIdentity(); return; }
     if (this.data.selectedPatientId && !this.data.healthRecord && !this.data.detailLoading && !this.data.busy) this.loadPatientDetail(true);
     else if (['workbench', 'followups'].includes(this.data.viewMode) && !this.data.overviewLoading && !this.data.busy) this.loadFollowupOverview(true);
+    if (this.data.viewMode === 'workbench' && !this.data.selectedPatientId) this.loadCareWork();
   },
   identityFrom(session) {
     const user = session && session.user;
@@ -74,12 +109,19 @@ Page({
     this._patientGeneration += 1;
     this._overviewGeneration += 1;
     this._reviewGeneration += 1;
+    this._careWorkGeneration += 1;
+    this._alertsGeneration += 1;
+    this._alertAttempt = null;
     this._overviewNeedsRefresh = false;
+    this._patientScrollTop = 0;
+    this._overviewScrollTop = 0;
     this._identityKey = '';
     this.setData({
-      actorId: '', sessionRole: '', roleLabel: '', patients: [], visiblePatients: [], patientKeyword: '', patientSkip: 0, patientHasMore: false, selectedPatientId: '', selectedPatientName: '',
+      actorId: '', sessionRole: '', roleLabel: '', patients: [], patientKeyword: '', patientSearchPending: false,
+      patientSkip: 0, patientHasMore: false, selectedPatientId: '', selectedPatientName: '',
       healthRecord: null, followups: [], overviewItems: [], skip: 0, overviewSkip: 0, hasMore: false, overviewHasMore: false,
       patientLoading: false, detailLoading: false, overviewLoading: false, busy: false,
+      ...emptyCareWork,
       createOpen: false, completionTarget: null, reviewTarget: null, reviewLoading: false, reviewEvidenceRows: [], reviewEvidenceError: '', reevaluateTarget: null, overviewTotal: null,
       completionAnswers: [], completionResult: '', completionNotes: '', reviewComment: '', description: '',
       chooseForSchedule: false, chooseForCapture: false, detailTab: 'record', returnView: '',
@@ -93,27 +135,33 @@ Page({
       this.clearSensitiveState('账号已切换，已清除上一账号的患者资料。');
       this._identityKey = identity.key;
       this.setData({ roleLabel: roleLabels[identity.role], actorId: identity.actorId, sessionRole: identity.role, chooseForCapture, error: '' });
-      this.loadPatients(true);
+      if (this.data.viewMode === 'patients') this.loadPatients(true);
       if (['workbench', 'followups'].includes(this.data.viewMode)) this.loadFollowupOverview(true);
+      if (this.data.viewMode === 'workbench') this.loadCareWork();
     }
     return true;
   },
   async refresh() {
-    if (['workbench', 'followups'].includes(this.data.viewMode) && !this.data.selectedPatientId) await this.loadFollowupOverview(true);
-    else if (this.data.selectedPatientId) await this.loadPatientDetail(true);
+    if (this.data.viewMode === 'workbench' && !this.data.selectedPatientId) await Promise.all([this.loadFollowupOverview(true), this.loadCareWork()]);
+    else if (this.data.viewMode === 'followups' && !this.data.selectedPatientId) await this.loadFollowupOverview(true);
+    else if (this.data.selectedPatientId) await Promise.all([
+      this.loadPatientDetail(true), this.refreshSelectedAlert(),
+    ]);
     else if (this.data.viewMode === 'patients') await this.loadPatients(true);
     else await this.loadFollowupOverview(true);
   },
   async loadPatients(reset = false) {
-    if (this.data.patientLoading) return;
+    if (this.data.patientLoading || this.data.patientSearchPending) return;
     if (!this.reconcileIdentity()) return;
     const generation = ++this._patientsGeneration;
     const identityKey = this._identityKey;
     const skip = reset ? 0 : this.data.patientSkip;
+    const keyword = this.data.patientKeyword.trim();
     this.setData({ patientLoading: true, error: '' });
     try {
       const route = this.data.sessionRole === 'doctor' ? '/doctors/patients' : '/health-managers/patients';
-      const rows = await request(`${route}?skip=${skip}&limit=100`);
+      const query = keyword ? `&q=${encodeURIComponent(keyword)}` : '';
+      const rows = await request(`${route}?skip=${skip}&limit=${PATIENT_PAGE_SIZE}${query}`);
       if (generation !== this._patientsGeneration || !this.reconcileIdentity(identityKey)) return;
       if (!Array.isArray(rows)) throw new Error('患者目录响应格式异常。');
       const patients = rows.map((row) => ({
@@ -122,7 +170,7 @@ Page({
         diagnosis: valueText(row.diagnosis || row.primary_diagnosis, ''),
       })).filter((row) => row.id);
       const all = reset ? patients : this.data.patients.concat(patients.filter((row) => !this.data.patients.some((item) => item.id === row.id)));
-      this.setData({ patients: all, visiblePatients: this.filterPatientRows(all, this.data.patientKeyword), patientSkip: skip + rows.length, patientHasMore: rows.length === 100 });
+      this.setData({ patients: all, patientSkip: skip + rows.length, patientHasMore: rows.length === PATIENT_PAGE_SIZE });
     } catch (error) {
       if (generation === this._patientsGeneration && this.reconcileIdentity(identityKey)) {
         if (error.statusCode === 401) this.clearSensitiveState('登录已失效，请重新登录后查看患者信息。');
@@ -130,22 +178,29 @@ Page({
       }
     } finally { if (generation === this._patientsGeneration && this.isCurrentIdentity(identityKey)) this.setData({ patientLoading: false }); }
   },
-  filterPatientRows(rows, keyword) {
-    const query = String(keyword || '').trim().toLocaleLowerCase();
-    return query ? rows.filter((row) => `${row.name} ${row.diagnosis}`.toLocaleLowerCase().includes(query)) : rows;
-  },
   onPatientSearch(event) {
-    const patientKeyword = event.detail.value || '';
-    this.setData({ patientKeyword, visiblePatients: this.filterPatientRows(this.data.patients, patientKeyword) });
+    const patientKeyword = String(event.detail.value || '').slice(0, 100);
+    if (patientKeyword.trim() === this.data.patientKeyword.trim()) {
+      this.setData({ patientKeyword });
+      return;
+    }
+    this._patientsGeneration += 1;
+    this.setData({ patientKeyword, patientSearchPending: true, patients: [], patientSkip: 0, patientHasMore: false, patientLoading: false, error: '' });
+  },
+  searchPatients() {
+    if (!this.reconcileIdentity()) return;
+    this.setData({ patientSearchPending: false });
+    return this.loadPatients(true);
   },
   async loadMorePatients() { await this.loadPatients(false); },
   async selectPatient(event) {
     const identityKey = this._identityKey;
     const patientId = String(event.currentTarget.dataset.id || '');
-    if (!patientId || patientId === this.data.selectedPatientId) return;
+    if (!patientId || patientId === this.data.selectedPatientId || !this.reconcileIdentity(identityKey)) return;
     const patient = this.data.patients.find((item) => item.id === patientId);
+    if (!patient) return;
     if (this.data.chooseForCapture) {
-      if (patient && this.reconcileIdentity(identityKey)) openCapture(patientId);
+      openCapture(patientId);
       return;
     }
     if (this.data.chooseForSchedule) {
@@ -154,18 +209,15 @@ Page({
         confirmText: '继续安排', cancelText: '重新选择', success: (result) => resolve(!!result.confirm), fail: () => resolve(false),
       }));
       if (!confirmed || !this.reconcileIdentity(identityKey)) return;
-      this.setData({ selectedPatientId: patientId, selectedPatientName: patient ? patient.name : '患者', chooseForSchedule: false, viewMode: 'patients', detailTab: 'followups' });
+      this.setData({ selectedPatientId: patientId, selectedPatientName: patient.name, chooseForSchedule: false, viewMode: 'patients', detailTab: 'followups' },
+        () => wx.pageScrollTo?.({ scrollTop: 0, duration: 0 }));
       this.openCreate();
       return;
     }
-    const confirmed = await new Promise((resolve) => wx.showModal({
-      title: '确认患者', content: `即将打开${patient ? patient.name : '该患者'}的健康档案与随访记录。`,
-      confirmText: '继续查看', cancelText: '返回目录', success: (result) => resolve(!!result.confirm), fail: () => resolve(false),
-    }));
-    if (!confirmed || !this.reconcileIdentity(identityKey)) return;
     this._patientGeneration += 1;
-    this.setData({ selectedPatientId: patientId, selectedPatientName: patient ? patient.name : '患者', detailTab: 'record',
-      skip: 0, followups: [], healthRecord: null, detailLoading: false, error: '', message: '' });
+    this.setData({ selectedPatientId: patientId, selectedPatientName: patient.name, detailTab: 'record',
+      skip: 0, followups: [], healthRecord: null, detailLoading: false, error: '', message: '' },
+    () => wx.pageScrollTo?.({ scrollTop: 0, duration: 0 }));
     await this.loadPatientDetail(true);
   },
   async loadFollowupOverview(reset = false) {
@@ -174,10 +226,11 @@ Page({
     const generation = ++this._overviewGeneration;
     const identityKey = this._identityKey;
     const skip = reset ? 0 : this.data.overviewSkip;
+    const workbench = this.data.viewMode === 'workbench';
     this.setData({ overviewLoading: true, error: '' });
     try {
-      const statuses = this.data.viewMode === 'workbench' ? '&status=scheduled&status=awaiting_fill&status=in_review&status=overdue' : '';
-      const page = await request(`/health-records/followup-workbench?skip=${skip}&limit=50${statuses}`);
+      const statuses = workbench ? '&status=awaiting_fill&status=in_review&status=overdue&sort_order=asc' : '';
+      const page = await request(`/health-records/followup-workbench?skip=${skip}&limit=${workbench ? WORKBENCH_PREVIEW_SIZE : 50}${statuses}`);
       if (generation !== this._overviewGeneration || !this.reconcileIdentity(identityKey)) return;
       if (!page || !Array.isArray(page.items)) throw new Error('随访列表响应格式异常。');
       const rows = page.items.map((item) => ({ ...this.formatFollowup(item), patientName: valueText(item.patient_name, '患者'), patientId: String(item.patient_id || '') }));
@@ -200,25 +253,175 @@ Page({
     await this.refresh();
   },
   async loadMoreOverview() { await this.loadFollowupOverview(false); },
-  async viewPatientFromFollowup(event) {
+  async loadCareWork() {
+    await Promise.all([this.loadTrainingQueue(), this.loadAlerts()]);
+  },
+  async loadTrainingQueue(more = false) {
+    if (this.data.trainingQueueLoading || !this.isCurrentIdentity() || (more && !this.data.trainingHasMore)) return;
+    const generation = this._careWorkGeneration;
     const identityKey = this._identityKey;
+    const skip = more ? this.data.trainingSkip : 0;
+    this.setData({ trainingQueueLoading: true, trainingQueueError: '' });
+    try {
+      const result = await request(`/rehabilitation/plans/training-review-queue?skip=${skip}&limit=${WORKBENCH_PREVIEW_SIZE}`);
+      if (generation !== this._careWorkGeneration || !this.reconcileIdentity(identityKey)) return;
+      if (!Array.isArray(result?.items) || !Number.isSafeInteger(result.total) || result.total < 0) {
+        throw new Error('训练待核验列表格式异常。');
+      }
+      const rows = result.items.map(task => ({ ...task, dateLabel: formatDate(task.performed_at) }));
+      const previous = more ? this.data.trainingQueue : [];
+      this.setData({ trainingQueue: [...new Map(previous.concat(rows).map(row => [row.id, row])).values()],
+        trainingSkip: skip + rows.length, trainingHasMore: rows.length > 0 && skip + rows.length < result.total });
+    } catch (error) {
+      if (generation === this._careWorkGeneration && this.reconcileIdentity(identityKey)) {
+        this.setData({ trainingQueueError: errorText(error, '训练待核验暂时无法读取。') });
+      }
+    } finally {
+      if (generation === this._careWorkGeneration && this.isCurrentIdentity(identityKey)) this.setData({ trainingQueueLoading: false });
+    }
+  },
+  async loadAlerts(more = false, replacePending = false) {
+    if ((this.data.alertsLoading && !replacePending) || !this.isCurrentIdentity() || (more && !this.data.alertsHasMore)) return;
+    const generation = ++this._alertsGeneration;
+    const identityKey = this._identityKey;
+    const status = this.data.alertStatus;
+    const skip = more ? this.data.alertsSkip : 0;
+    this.setData({ alertsLoading: true, alertsError: '' });
+    try {
+      const result = await request(`${ALERTS_PATH}?status=${status}&skip=${skip}&limit=${WORKBENCH_PREVIEW_SIZE + 1}`);
+      if (generation !== this._alertsGeneration || !this.reconcileIdentity(identityKey)) return;
+      if (!Array.isArray(result)) throw new Error('健康预警列表格式异常。');
+      const rows = result.slice(0, WORKBENCH_PREVIEW_SIZE).map(formatAlert);
+      const previous = more ? this.data.healthAlerts : [];
+      this.setData({ healthAlerts: [...new Map(previous.concat(rows).map(row => [row.id, row])).values()],
+        alertsSkip: skip + rows.length, alertsHasMore: result.length > WORKBENCH_PREVIEW_SIZE });
+    } catch (error) {
+      if (generation === this._alertsGeneration && this.reconcileIdentity(identityKey)) {
+        this.setData({ alertsError: errorText(error, '健康预警暂时无法读取。') });
+      }
+    } finally {
+      if (generation === this._alertsGeneration && this.isCurrentIdentity(identityKey)) this.setData({ alertsLoading: false });
+    }
+  },
+  loadMoreTraining() { return this.loadTrainingQueue(true); },
+  loadMoreAlerts() { return this.loadAlerts(true); },
+  retryTrainingQueue() { return this.loadTrainingQueue(); },
+  retryAlerts() { return this.loadAlerts(); },
+  selectAlertStatus(event) {
+    const status = event.currentTarget.dataset.status;
+    if (!Object.prototype.hasOwnProperty.call(alertStatusLabels, status) || this.data.alertsLoading || status === this.data.alertStatus) return;
+    this.setData({ alertStatus: status, healthAlerts: [], alertsSkip: 0, alertsHasMore: false });
+    return this.loadAlerts();
+  },
+  openTrainingFromQueue(event) {
+    if (!this.reconcileIdentity()) return;
+    const task = this.data.trainingQueue.find(row => row.id === event.currentTarget.dataset.id);
+    if (!task?.plan_id || !task.patient_id) return;
+    const query = `patientId=${encodeURIComponent(task.patient_id)}&patientName=${encodeURIComponent(task.patient_name || '')}`
+      + `&planId=${encodeURIComponent(task.plan_id)}&feedbackId=${encodeURIComponent(task.id)}&section=home`;
+    wx.navigateTo({ url: `/pages/clinical/training/index?${query}` });
+  },
+  openAlert(event) {
+    if (!this.reconcileIdentity()) return;
+    const alert = this.data.healthAlerts.find(row => row.id === event.currentTarget.dataset.id);
+    if (!alert?.patient_id) return;
+    this._alertAttempt = null;
+    this._patientGeneration += 1;
+    this.setData({ selectedPatientId: alert.patient_id, selectedPatientName: '患者 ' + alert.patient_id,
+      selectedAlert: alert, alertNote: '', alertDispositionError: '', detailTab: 'record', returnView: 'workbench', viewMode: 'patients',
+      skip: 0, followups: [], healthRecord: null, detailLoading: false, error: '', message: '' },
+    () => wx.pageScrollTo?.({ scrollTop: 0, duration: 0 }));
+    return this.loadPatientDetail(true);
+  },
+  onAlertNote(event) {
+    this.setData({ alertNote: event.detail.value, alertDispositionError: '' });
+  },
+  async disposeAlert(event) {
+    const { selectedAlert: alert, alertSaving } = this.data;
+    const status = event.currentTarget.dataset.status;
+    if (alertSaving || alert?.status !== 'active' || !['resolved', 'ignored'].includes(status)
+        || !/^[0-9a-f]{24}$/i.test(alert.id) || !this.reconcileIdentity()) return;
+    const note = this.data.alertNote.trim();
+    if (!note) {
+      this.setData({ alertDispositionError: '请填写处置意见。' });
+      return;
+    }
+    const identityKey = this._identityKey;
+    const version = alert.version ?? 0;
+    if (!Number.isSafeInteger(version) || version < 0) {
+      this.setData({ alertDispositionError: '预警版本无法确认，请重新读取记录。' });
+      return;
+    }
+    const fingerprint = JSON.stringify([alert.id, status, note, version]);
+    if (this._alertAttempt?.fingerprint !== fingerprint) {
+      this._alertAttempt = { fingerprint, id: `alert-${Date.now()}-${Math.random().toString(36).slice(2, 10)}` };
+    }
+    const current = () => this.isCurrentIdentity(identityKey) && this.data.selectedAlert?.id === alert.id;
+    const path = `${ALERTS_PATH}/${alert.id}`;
+    this.setData({ alertSaving: true, alertDispositionError: '', message: '' });
+    try {
+      const updated = await request(path, { method: 'PUT', data: {
+        status, resolution_notes: note, expected_version: version, request_id: this._alertAttempt.id,
+      } });
+      if (!current()) return;
+      if (updated?.id !== alert.id || updated.patient_id !== alert.patient_id
+          || !Object.prototype.hasOwnProperty.call(alertStatusLabels, updated.status)) {
+        throw new Error('处置结果未确认，请重新读取记录。');
+      }
+      this._alertAttempt = null;
+      const confirmed = updated.status === status && updated.version === version + 1 && updated.resolution_notes === note;
+      this.setData({
+        selectedAlert: formatAlert(updated),
+        alertNote: updated.status === 'active' ? note : '',
+        message: confirmed ? '预警处置已记录。' : '',
+        alertDispositionError: confirmed ? '' : '预警状态已经变化，请核对最新记录。',
+      });
+      if (updated.status !== 'active') {
+        this.setData({ healthAlerts: this.data.healthAlerts.filter(row => row.id !== alert.id) });
+      }
+      await this.loadAlerts(false, true);
+    } catch (error) {
+      if (current()) this.setData({ alertDispositionError: error.statusCode === 409
+        ? '预警已被更新。请刷新记录并核对最新状态。' : errorText(error, '处置未确认，请重试。') });
+    } finally {
+      if (current()) this.setData({ alertSaving: false });
+    }
+  },
+  async refreshSelectedAlert() {
+    const alert = this.data.selectedAlert;
+    if (!alert || this.data.alertSaving || !this.reconcileIdentity()) return;
+    const identityKey = this._identityKey;
+    this.setData({ alertSaving: true });
+    try {
+      const updated = await request(`${ALERTS_PATH}/${encodeURIComponent(alert.id)}`);
+      if (!this.isCurrentIdentity(identityKey) || this.data.selectedAlert?.id !== alert.id) return;
+      if (updated?.id !== alert.id || updated.patient_id !== alert.patient_id || !Object.prototype.hasOwnProperty.call(alertStatusLabels, updated.status)) throw new Error('健康预警详情格式异常。');
+      this._alertAttempt = null;
+      this.setData({ selectedAlert: formatAlert(updated), alertDispositionError: '',
+        alertNote: updated.status === 'active' ? this.data.alertNote : '' });
+      await this.loadAlerts(false, true);
+    } catch (error) {
+      if (this.isCurrentIdentity(identityKey)) this.setData({ alertDispositionError: errorText(error, '预警刷新失败。') });
+    } finally {
+      if (this.isCurrentIdentity(identityKey)) this.setData({ alertSaving: false });
+    }
+  },
+  async viewPatientFromFollowup(event) {
     const patientId = String(event.currentTarget.dataset.patientId || '');
-    if (!patientId) return;
+    if (!patientId || !this.reconcileIdentity()) return;
     const patient = this.data.patients.find((item) => item.id === patientId);
     const name = patient ? patient.name : String(event.currentTarget.dataset.patientName || '患者');
-    const confirmed = await new Promise((resolve) => wx.showModal({
-      title: '确认患者', content: `即将打开${name}的健康档案与随访记录。`,
-      confirmText: '继续查看', cancelText: '返回工作台', success: (result) => resolve(!!result.confirm), fail: () => resolve(false),
-    }));
-    if (!confirmed || !this.reconcileIdentity(identityKey)) return;
     this._patientGeneration += 1;
     this.setData({ selectedPatientId: patientId, selectedPatientName: name, skip: 0, followups: [], healthRecord: null,
-      detailLoading: false, detailTab: 'followups', returnView: this.data.viewMode, viewMode: 'patients', error: '', message: '' });
+      detailLoading: false, detailTab: 'followups', returnView: this.data.viewMode, viewMode: 'patients', error: '', message: '' },
+    () => wx.pageScrollTo?.({ scrollTop: 0, duration: 0 }));
     await this.loadPatientDetail(true);
   },
   choosePatientForNewFollowup() {
     if (!this.reconcileIdentity()) return;
-    this.setData({ selectedPatientId: '', returnView: this.data.viewMode, viewMode: 'patients', chooseForSchedule: true });
+    this.setData({ selectedPatientId: '', returnView: this.data.viewMode, viewMode: 'patients', chooseForSchedule: true },
+      () => wx.pageScrollTo?.({ scrollTop: 0, duration: 0 }));
+    if (!this.data.patients.length && !this.data.patientLoading) void this.loadPatients(true);
   },
   setDetailTab(event) {
     const tab = event.currentTarget.dataset.tab;
@@ -232,7 +435,11 @@ Page({
     wx.navigateTo({ url: `/pages/clinical/index/index?view=${view}${intent}` });
   },
   openTasks() {
-    if (this.reconcileIdentity()) wx.navigateTo({ url: '/pages/clinical/tasks/index' });
+    if (!this.reconcileIdentity()) return;
+    const patient = this.data.selectedPatientId;
+    const section = this.detailSection();
+    const context = patient ? `&patientId=${encodeURIComponent(patient)}&patientName=${encodeURIComponent(this.data.selectedPatientName)}` : '';
+    wx.navigateTo({ url: `/pages/clinical/tasks/index?section=${section}${context}` });
   },
   openPatientCapture(event) {
     if (!this.reconcileIdentity() || !this.data.selectedPatientId) return;
@@ -242,7 +449,11 @@ Page({
   openTraining() {
     if (!this.reconcileIdentity()) return;
     if (!this.data.selectedPatientId) return;
-    wx.navigateTo({ url: `/pages/clinical/training/index?patientId=${encodeURIComponent(this.data.selectedPatientId)}&patientName=${encodeURIComponent(this.data.selectedPatientName)}` });
+    wx.navigateTo({ url: `/pages/clinical/training/index?patientId=${encodeURIComponent(this.data.selectedPatientId)}&patientName=${encodeURIComponent(this.data.selectedPatientName)}&section=${this.detailSection()}` });
+  },
+  detailSection() {
+    const source = this.data.returnView || this.data.viewMode;
+    return source === 'workbench' ? 'home' : source === 'followups' ? 'followups' : 'patients';
   },
   async loadPatientDetail(reset) {
     const patientId = this.data.selectedPatientId;
@@ -269,7 +480,8 @@ Page({
       healthRecord.vitalRows = (Array.isArray(healthRecord.vitalSigns) ? healthRecord.vitalSigns : []).map((item) => ({ display: [item.recorded_at, lineText(item.data_content || item.data || item)].filter(Boolean).join('　') }));
       const formatted = followupPage.items.map((item) => this.formatFollowup(item));
       this.setData({
-      healthRecord,
+        healthRecord,
+        ...(typeof healthRecord.name === 'string' && healthRecord.name ? { selectedPatientName: healthRecord.name } : {}),
         followups: reset ? formatted : this.data.followups.concat(formatted),
         skip: skip + formatted.length,
         hasMore: skip + formatted.length < Number(followupPage.total || 0),
@@ -282,8 +494,7 @@ Page({
     } finally { if (generation === this._patientGeneration && this.isCurrentIdentity(identityKey)) this.setData({ detailLoading: false }); }
   },
   formatFollowup(item) {
-    const date = item.scheduled_date ? new Date(item.scheduled_date) : null;
-    const dateLabel = date && !Number.isNaN(date.getTime()) ? date.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '时间未记录';
+    const dateLabel = formatDate(item.scheduled_date);
     const type = followupTypes.find((option) => option.value === item.follow_up_type);
     const evidenceSource = item.current_evidence && item.current_evidence.source;
     const manualEvidence = !item.effective_response && (evidenceSource === 'manual_entry' || (item.completion_data && item.completion_data.source === 'manual_entry'));
@@ -305,11 +516,14 @@ Page({
   },
   async loadMore() { await this.loadPatientDetail(false); },
   backToPatients() {
+    if (this.data.alertSaving) return;
+    this._alertAttempt = null;
     this._patientGeneration += 1;
     const returnView = this.data.returnView;
-    this.setData({ selectedPatientId: '', selectedPatientName: '', healthRecord: null, followups: [], skip: 0,
+    this.setData({ selectedPatientId: '', selectedPatientName: '', selectedAlert: null, alertNote: '', alertDispositionError: '', alertSaving: false, healthRecord: null, followups: [], skip: 0,
       hasMore: false, detailLoading: false, viewMode: returnView || 'patients', returnView: '',
-      chooseForSchedule: false, chooseForCapture: false, detailTab: 'record', error: '', message: '' });
+      chooseForSchedule: false, chooseForCapture: false, detailTab: 'record', error: '', message: '' },
+    () => wx.pageScrollTo?.({ scrollTop: (returnView ? this._overviewScrollTop : this._patientScrollTop) || 0, duration: 0 }));
     if (returnView && this._overviewNeedsRefresh) {
       this._overviewNeedsRefresh = false;
       this.loadFollowupOverview(true);

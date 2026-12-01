@@ -2,7 +2,7 @@
   <view class="capture-header row spread">
     <view>
       <view class="eyebrow">F300 · {{user.role === 'patient' ? '本人采集' : '患者设备采集'}}</view>
-      <view class="title">设备采集</view>
+      <view class="title">{{captureTab === 'ecg' ? '手表心电（ECG）' : '设备采集'}}</view>
     </view>
     <button class="small secondary" disabled="{{busy || measuring}}" bindtap="goBack">返回</button>
   </view>
@@ -20,7 +20,15 @@
       <button class="tab {{captureTab === 'history' ? 'active' : ''}}" data-tab="history" disabled="{{measuring || busy}}" bindtap="setCaptureTab">手表历史</button>
       <button class="tab {{captureTab === 'saved' ? 'active' : ''}}" data-tab="saved" disabled="{{measuring || busy}}" bindtap="setCaptureTab">已上传</button>
     </view>
-    <view wx:if="{{captureTab === 'ecg' && !authenticated}}" class="notice">手表上已经测过心电？先连接 F300 并通过设备验证，之后可直接读取手表里的记录。</view>
+    <view wx:if="{{captureTab === 'ecg'}}" class="card ecg-actions">
+      <view class="ecg-mode-row">
+        <button class="{{ecgMode === 'history' ? 'active' : ''}}" data-mode="history" bindtap="setEcgMode" disabled="{{busy || measuring || pendingRaw || pendingReading}}">手表已有心电</button>
+        <button class="{{ecgMode === 'live' ? 'active' : ''}}" data-mode="live" bindtap="setEcgMode" disabled="{{busy || measuring || pendingRaw || pendingReading}}">新测量</button>
+      </view>
+      <view wx:if="{{!authenticated}}" class="muted ecg-description">{{ecgMode === 'history' ? '在手表上测量并保存后，连接 F300 读取记录。' : '先连接 F300，验证通过后可以开始心电测量。'}}</view>
+      <button class="secondary" disabled="{{!selectedDeviceId || busy || measuring}}" bindtap="openEcgArchive">查看已保存的心电</button>
+      <view wx:if="{{!selectedDeviceId && !busy}}" class="muted">绑定设备后可查看该设备已保存的心电。</view>
+    </view>
     <view class="card">
       <view class="section-title">采集对象</view>
       <view wx:if="{{patients.length && user.role === 'patient'}}" class="capture-patient">本人 · {{selectedPatientName}}</view>
@@ -42,6 +50,55 @@
       <view wx:if="{{!selectedDeviceId && patients[patientIndex]}}" class="muted">连接已验证的 F300 后，可登记并绑定给所选患者。</view>
     </view>
 
+    <view class="card capture-result" wx:if="{{pendingReading || pendingRaw}}">
+      <view class="section-title">待上传</view>
+      <view class="muted">归属患者：{{patients[patientIndex].name}}</view>
+      <view wx:if="{{pendingReading}}" class="notice">
+        <view wx:for="{{pendingReading.readings}}" wx:key="data_type">{{item.value}} {{item.unit}}</view>
+        <view>{{pendingReading.measured_at}}</view>
+      </view>
+      <view wx:if="{{pendingRaw}}" class="notice">{{pendingRaw.label}} · {{pendingRaw.count}} 个数据包</view>
+      <block wx:if="{{pendingReading || pendingRaw}}">
+        <checkbox-group bindchange="onConfirmChange"><label class="confirm"><checkbox value="confirmed" checked="{{confirmUpload}}" />我确认本次数据属于所选患者</label></checkbox-group>
+        <button class="primary" loading="{{busy}}" disabled="{{!confirmUpload || !authenticated || !selectedDeviceId}}" bindtap="uploadReading">上传本次采集</button>
+        <button class="secondary" disabled="{{busy}}" bindtap="confirmDiscardCapture">清除待上传数据</button>
+      </block>
+    </view>
+    <view class="card" wx:if="{{captureTab === 'ecg' && authenticated && !pendingRaw && !pendingReading}}">
+      <block wx:if="{{ecgMode === 'history'}}">
+        <view class="section-title">读取手表已有心电</view>
+        <view wx:if="{{ecgHistoryStatus === 'sdk-unavailable'}}" class="notice warning">当前小程序版本缺少心电历史读取接口。</view>
+        <view wx:elif="{{ecgHistoryStatus === 'unsupported'}}" class="notice warning">当前手表报告不支持心电。请核对连接的设备。</view>
+        <block wx:else>
+          <view wx:if="{{ecgRecordIds.length > 1}}" class="ecg-record-picker">
+            <view class="muted">选择手表记录</view>
+            <button wx:for="{{ecgRecordIds}}" wx:key="*this" class="{{ecgRecordId == item ? 'active' : ''}}"
+              data-id="{{item}}" bindtap="selectEcgRecord" disabled="{{busy || measuring || pendingRaw || pendingReading}}">编号 {{item}}</button>
+          </view>
+          <button class="primary" disabled="{{measuring || busy || pendingReading || pendingRaw || (ecgRecordIds.length > 1 && !ecgRecordId)}}"
+            bindtap="readEcgFromWatch">读取心电</button>
+          <button class="secondary" disabled="{{measuring || busy || pendingRaw || pendingReading}}" bindtap="toggleEcgAdvanced">{{ecgAdvanced ? '收起高级选项' : '高级选项'}}</button>
+          <block wx:if="{{ecgAdvanced}}">
+            <button class="secondary" disabled="{{measuring || busy || pendingReading || pendingRaw}}" bindtap="readEcgIds">重新获取手表记录</button>
+            <label class="field">
+              <view class="field-label">按手表记录编号读取</view>
+              <input class="input" type="number" value="{{ecgRecordId}}" disabled="{{measuring || busy || pendingReading || pendingRaw}}"
+                placeholder="输入手表记录编号" bindinput="setEcgRecordId" />
+            </label>
+          </block>
+        </block>
+      </block>
+      <block wx:else>
+        <view class="section-title">新的心电测量</view>
+        <view wx:if="{{!ecgLiveAvailable}}" class="muted ecg-description">暂未检测到这台手表支持小程序发起心电测量。可在手表上测量并保存后读取。</view>
+        <button wx:else class="primary" disabled="{{measuring || busy || pendingReading || pendingRaw}}" bindtap="startLiveEcg">开始心电测量</button>
+      </block>
+      <view wx:if="{{measuring}}" class="ecg-progress">
+        <progress percent="{{captureProgress}}" activeColor="#1756b5" show-info />
+        <view wx:if="{{waveformPacketCount}}" class="muted">已收到 {{waveformPacketCount}} 个心电波形包</view>
+        <button class="secondary" bindtap="endMeasurement">结束采集</button>
+      </view>
+    </view>
     <view class="card">
       <view class="row spread section-header">
         <view class="section-title">蓝牙连接</view>
@@ -60,64 +117,24 @@
       <button wx:if="{{authenticated && !selectedDeviceId}}" class="primary" loading="{{busy}}" disabled="{{!confirmBinding}}" bindtap="bindConnectedDevice">将此 F300 绑定到所选患者</button>
     </view>
 
-    <view class="card capture-result" wx:if="{{pendingReading || pendingRaw}}">
-      <view class="section-title">待上传</view>
-      <view class="muted">归属患者：{{patients[patientIndex].name}}</view>
-      <view wx:if="{{pendingReading}}" class="notice">
-        <view wx:for="{{pendingReading.readings}}" wx:key="data_type">{{item.value}} {{item.unit}}</view>
-        <view>{{pendingReading.measured_at}}</view>
-      </view>
-      <view wx:if="{{pendingRaw}}" class="notice">{{pendingRaw.label}} · {{pendingRaw.count}} 个数据包</view>
-      <block wx:if="{{pendingReading || pendingRaw}}">
-        <checkbox-group bindchange="onConfirmChange"><label class="confirm"><checkbox value="confirmed" checked="{{confirmUpload}}" />我确认本次数据属于所选患者</label></checkbox-group>
-        <button class="primary" loading="{{busy}}" disabled="{{!confirmUpload || !authenticated || !selectedDeviceId}}" bindtap="uploadReading">上传本次采集</button>
-        <button class="secondary" disabled="{{busy}}" bindtap="confirmDiscardCapture">清除待上传数据</button>
-      </block>
-    </view>
-    <view class="card" wx:if="{{captureTab === 'ecg'}}">
-      <view class="section-title">读取手表心电</view>
-      <button wx:if="{{selectedDeviceId}}" class="secondary" disabled="{{busy || measuring}}" bindtap="openEcgArchive">查看已上传的心电记录</button>
-      <view wx:if="{{!authenticated}}" class="muted ecg-description">完成蓝牙连接后即可读取。</view>
-      <view wx:elif="{{ecgHistoryStatus === 'sdk-unavailable'}}" class="notice warning">当前小程序版本缺少心电历史读取接口。</view>
-      <view wx:elif="{{ecgHistoryStatus === 'unsupported'}}" class="notice warning">当前手表报告不支持心电。请确认连接的是保存了心电记录的 F300。</view>
-      <block wx:else>
-        <view class="muted ecg-description">{{ecgHistoryStatus === 'unknown' ? '手表尚未报告心电能力。若已在手表上完成测量，可以尝试读取。' : '读取编号后，点击“读取这条心电”。'}}</view>
-        <button class="secondary" disabled="{{measuring || busy || pendingReading || pendingRaw}}" bindtap="readEcgIds">获取已保存的心电编号</button>
-        <label class="field">
-          <view class="field-label">手表记录编号</view>
-          <input class="input" type="number" value="{{ecgRecordId}}" disabled="{{measuring || busy || pendingReading || pendingRaw}}"
-            placeholder="读取后自动填入，也可手动输入" bindinput="setEcgRecordId" />
-        </label>
-        <button class="primary" disabled="{{!ecgRecordId || measuring || busy || pendingReading || pendingRaw}}" bindtap="readEcgRecord">读取这条心电</button>
-      </block>
-      <view wx:if="{{measuring}}" class="ecg-progress">
-        <progress percent="{{captureProgress}}" activeColor="#1756b5" show-info />
-        <view wx:if="{{waveformPacketCount}}" class="muted">已收到 {{waveformPacketCount}} 个心电波形包</view>
-        <button class="secondary" bindtap="endMeasurement">结束采集</button>
-      </view>
-      <view wx:if="{{authenticated && ecgLiveAvailable}}" class="ecg-live">
-        <view class="section-title">开始新的心电测量</view>
-        <button class="secondary" disabled="{{measuring || busy || pendingReading || pendingRaw}}" bindtap="startLiveEcg">开始心电测量</button>
-      </view>
-    </view>
     <view class="card" wx:if="{{captureTab === 'measure'}}">
       <view class="section-title">设备测量</view>
       <view wx:if="{{!authenticated}}" class="muted ecg-description">连接手表后可选择测量项目。</view>
       <picker wx:if="{{authenticated && measurementOptions.length}}" range="{{measurementOptions}}" range-key="label"
-        value="{{measurementIndex}}" disabled="{{measuring || pendingReading || pendingRaw}}" bindchange="selectMeasurement">
+        value="{{measurementIndex}}" disabled="{{measuring || busy || pendingReading || pendingRaw}}" bindchange="selectMeasurement">
         <view class="picker">{{measurementOptions[measurementIndex].label}}</view>
       </picker>
       <view wx:if="{{captureValue}}" class="metric-value">{{captureValue}}</view>
       <progress wx:if="{{measuring}}" percent="{{captureProgress}}" activeColor="#1756b5" show-info />
       <view wx:if="{{waveformPacketCount}}" class="muted">已收到 {{waveformPacketCount}} 个 ECG 波形包</view>
-      <button wx:if="{{authenticated}}" class="primary" disabled="{{!measurementOptions.length || measuring || busy || pendingReading || pendingRaw}}" bindtap="startMeasurement">开始测量</button>
+      <button wx:if="{{authenticated}}" class="primary" disabled="{{!measurementOptions.length || measuring || busy || pendingReading || pendingRaw}}" bindtap="startMeasurement">{{measurementOptions[measurementIndex].id === 'ecg' ? '打开心电' : '开始测量'}}</button>
       <button wx:if="{{measuring}}" class="secondary" bindtap="endMeasurement">结束采集</button>
     </view>
     <view class="card" wx:if="{{authenticated && captureTab === 'history'}}">
       <view class="section-title">手环本机历史</view>
       <progress wx:if="{{measuring}}" percent="{{captureProgress}}" activeColor="#1756b5" show-info />
       <button wx:if="{{measuring}}" class="secondary" bindtap="endMeasurement">停止读取</button>
-      <picker range="{{historyOptions}}" range-key="label" value="{{historyIndex}}" disabled="{{measuring}}" bindchange="setHistoryKind">
+      <picker range="{{historyOptions}}" range-key="label" value="{{historyIndex}}" disabled="{{measuring || busy || pendingReading || pendingRaw}}" bindchange="setHistoryKind">
         <view class="picker">{{historyOptions[historyIndex].label}}</view>
       </picker>
       <picker wx:if="{{historyOptions[historyIndex].id === 'daily' || historyOptions[historyIndex].id === 'sleep' || historyOptions[historyIndex].id === 'steps' || historyOptions[historyIndex].id === 'stepActivity' || historyOptions[historyIndex].id === 'temperatureHistory' || historyOptions[historyIndex].id === 'manual'}}"

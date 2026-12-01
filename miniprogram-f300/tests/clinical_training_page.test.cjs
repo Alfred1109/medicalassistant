@@ -208,3 +208,26 @@ test('video download resolves the legacy access token through the shared API cli
   await loading;
   assert.equal(page.data.feedback[0].videoReady, true);
 });
+
+test('a training queue link resolves a plan outside the first page and opens the exact feedback', async () => {
+  const planId = 'b'.repeat(24);
+  const feedbackId = 'c'.repeat(24);
+  const { page, calls } = harness(request => {
+    if (request.url.includes('/rehabilitation/plans?')) return [{ id: 'older-plan', status: 'completed' }];
+    if (request.url.endsWith(planId)) return { id: planId, name: '待核验方案', status: 'active', patient_id: 'patient-1' };
+    if (request.url.endsWith('/training-cycles')) return { items: [], total: 0 };
+    if (request.url.includes('/patient-feedback?')) return {
+      items: [{ id: feedbackId, intervention_type: 'exercise', execution_status: 'completed' }], total: 1,
+    };
+    throw new Error(`Unexpected API call: ${request.url}`);
+  });
+  page.onLoad({ patientId: 'patient-1', patientName: '示例患者', planId, feedbackId, section: 'home' });
+  await new Promise(setImmediate);
+  assert.equal(page.data.selectedPlanId, planId);
+  assert.equal(page.data.section, 'home');
+  assert.equal(page.data.feedback[0].id, feedbackId);
+  assert.match(calls.at(-1).url, new RegExp(`feedback_id=${feedbackId}$`));
+  await page.showAllFeedback();
+  assert.equal(page.data.focusFeedbackId, '');
+  assert.match(calls.at(-1).url, /patient-feedback\?skip=0&limit=20$/);
+});

@@ -6,18 +6,22 @@ const sameSession = (expected) => {
   const current = getSession() || {};
   return !!(current.identityConfirmed && current.role === 'patient' && sessionKey(current) === sessionKey(expected));
 };
+const emptyMetrics = { metrics: [], metricsLoading: false, metricsLoaded: false, metricsError: '' };
 
 Page({
-  data: { records: [], patientAccess: false, loading: false, loadingMore: false, loaded: false, hasMore: false, moreError: '', error: '' },
+  data: { records: [], patientAccess: false, loading: false, loadingMore: false, loaded: false, hasMore: false, moreError: '', error: '', ...emptyMetrics },
   onShow() {
     const session = getSession() || {};
-    const key = sessionKey(session);
-    if (this._sessionKey !== key) this.setData({ records: [], loaded: false, hasMore: false, moreError: '', error: '' });
+    const canLoad = Boolean(session.identityConfirmed && session.role === 'patient');
+    const key = canLoad ? sessionKey(session) : '';
+    if (!canLoad || this._sessionKey !== key) this.setData({
+      records: [], loaded: false, hasMore: false, loading: false, loadingMore: false, moreError: '', error: '', ...emptyMetrics,
+    });
     this._sessionKey = key;
-    this.setData({ patientAccess: Boolean(session.identityConfirmed && session.role === 'patient') });
-    this.loadRecords(true);
+    this.setData({ patientAccess: canLoad });
+    return Promise.all([this.loadRecords(true), this.loadMetrics()]);
   },
-  async onPullDownRefresh() { try { await this.loadRecords(true); } finally { wx.stopPullDownRefresh(); } },
+  async onPullDownRefresh() { try { await this.onShow(); } finally { wx.stopPullDownRefresh(); } },
   openDailyRecords() {
     const session = getSession();
     if (session?.identityConfirmed && session.role === 'patient' && this._sessionKey === sessionKey(session)) {
@@ -27,8 +31,21 @@ Page({
   openDeviceHistory(event) {
     const session = getSession();
     if (session?.identityConfirmed && session.role === 'patient' && this._sessionKey === sessionKey(session)) {
-      openCapture(undefined, event?.currentTarget.dataset.view === 'ecg-history' ? 'ecg-history' : 'saved');
+      const view = event?.currentTarget.dataset.view;
+      openCapture(undefined, view === 'ecg-history' ? 'ecg-history' : view === 'measure' ? undefined : 'saved');
     }
+  },
+  async loadMetrics() {
+    const session = getSession();
+    if (!sameSession(session) || this.data.metricsLoading) return;
+    this.setData({ metricsLoading: true, metricsError: '' });
+    try {
+      const metrics = await request('/patients/health-metrics');
+      if (!Array.isArray(metrics)) throw new Error('指标接口响应格式有误。');
+      if (sameSession(session)) this.setData({ metrics, metricsLoaded: true });
+    } catch (error) {
+      if (sameSession(session)) this.setData({ metricsError: error.message || '健康指标暂时无法读取。' });
+    } finally { if (sameSession(session)) this.setData({ metricsLoading: false }); }
   },
   async loadRecords(reset = true) {
     const session = getSession() || {};
@@ -42,17 +59,18 @@ Page({
     this.setData({ [reset ? 'loading' : 'loadingMore']: true, error: reset ? '' : this.data.error, moreError: '' });
     try {
       const context = await request('/health-records/patient-context');
+      if (!sameSession(session)) return;
       if (!context || !context.patient_id) throw new Error('无法确定当前患者档案，请联系系统管理员。');
       const result = await request(`/health-records?patient_id=${encodeURIComponent(context.patient_id)}&skip=${skip}&limit=${PAGE_SIZE}`);
-      if (!sameSession(session)) return this.setData({ records: [], loaded: true, hasMore: false, error: '登录状态已变化，请重新进入患者页面。' });
+      if (!sameSession(session)) return;
       const items = Array.isArray(result) ? result : [];
       const records = reset ? items : this.data.records.concat(items);
       this.setData({ records, loaded: true, hasMore: items.length === PAGE_SIZE, error: '' });
     } catch (error) {
-      if (!sameSession(session)) return this.setData({ records: [], loaded: true, hasMore: false, error: '登录状态已变化，请重新进入患者页面。' });
+      if (!sameSession(session)) return;
       if (reset) this.setData({ records: [], loaded: true, error: error.message || '暂时无法读取健康档案，请稍后重试。' });
       else this.setData({ moreError: error.message || '加载更多失败，请重试。' });
-    } finally { this.setData({ [reset ? 'loading' : 'loadingMore']: false }); }
+    } finally { if (sameSession(session)) this.setData({ [reset ? 'loading' : 'loadingMore']: false }); }
   },
   loadMore() { return this.loadRecords(false); },
 });

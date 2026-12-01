@@ -4,6 +4,7 @@ const { createPkcePair, miniProgramRandomBytes } = require('../../utils/miniAuth
 const api = require('../../services/api');
 const { request } = api;
 const captureDraft = require('../../services/captureDraft');
+const { rememberTask, openLogin, takeTaskResume, hasTaskResume, clearTaskResume } = require('../../services/taskResume');
 
 const { AUTH_HOME, getRoleHome } = require('../../services/navigation');
 
@@ -11,7 +12,7 @@ Page({
   data: {
     username: '', password: '', passwordVisible: false, authMode: '', authConfigLoading: true, loggedIn: false, user: {}, roleLabel: '',
     identityConfirmed: false, oidcWebviewUrl: '', oidcLoading: false, oidcReadyUser: null, oidcReadyRoleLabel: '', roleHome: '',
-    busy: false, message: '', identityReview: null,
+    busy: false, message: '', identityReview: null, resumeNotice: false,
   },
   _oidcTransaction: null,
   _oidcPollTimer: null,
@@ -22,6 +23,7 @@ Page({
 
   onLoad() {
     this._pageUnloaded = false;
+    this.setData({ resumeNotice: hasTaskResume() });
     if (!apiBaseUrl) this.setData({ message: '需配置公开 HTTPS API 地址后才能连接系统。' });
     this.initializeAuthMode();
   },
@@ -294,13 +296,26 @@ Page({
     this.resumeRoleHome();
   },
   resumeRoleHome() {
-    if (this._openingRoleHome || !this.data.identityConfirmed || !api.getSession()
+    const session = api.getSession();
+    if (this._openingRoleHome || !this.data.identityConfirmed || !session
         || !this.data.roleHome || typeof wx.navigateTo !== 'function') return;
     this._openingRoleHome = true;
+    const originalTask = takeTaskResume(session);
+    const finish = () => { this._openingRoleHome = false; };
     wx.navigateTo({
       url: this.data.roleHome,
-      fail: () => this.setData({ message: '暂时无法进入工作台，请重试。' }),
-      complete: () => { this._openingRoleHome = false; },
+      success: () => {
+        if (!originalTask || api.getSession() !== session) return finish();
+        wx.navigateTo({
+          url: originalTask,
+          fail: () => wx.showToast?.({ title: '原任务暂时无法打开，已进入工作台。', icon: 'none' }),
+          complete: finish,
+        });
+      },
+      fail: () => {
+        this.setData({ message: '暂时无法进入工作台，请重试。' });
+        finish();
+      },
     });
   },
   async confirmOneIdIdentity() {
@@ -347,23 +362,27 @@ Page({
     const transaction = this._oidcTransaction;
     this._oidcTransaction = null;
     if (this._oidcPollTimer) clearTimeout(this._oidcPollTimer);
-    this.setData({ oidcWebviewUrl: '', oidcReadyUser: null, oidcReadyRoleLabel: '', message: '已取消 OneID 登录。' });
+    clearTaskResume();
+    this.setData({ oidcWebviewUrl: '', oidcReadyUser: null, oidcReadyRoleLabel: '', resumeNotice: false, message: '已取消 OneID 登录。' });
     await this.cancelOneIdTransaction(transaction, true);
   },
   expireOneIdSession() {
     if (this._miniExpiryTimer) clearTimeout(this._miniExpiryTimer);
     this._miniExpiryTimer = null;
+    this._openingRoleHome = false;
+    const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
+    rememberTask(api.getSession(), pages);
     api.clearSession();
     wx.removeStorageSync('rehab_access_token');
     this.setData({ loggedIn: false, identityConfirmed: false, user: {}, identityReview: null, roleHome: '',
-      oidcWebviewUrl: '', oidcReadyUser: null, oidcReadyRoleLabel: '',
+      oidcWebviewUrl: '', oidcReadyUser: null, oidcReadyRoleLabel: '', resumeNotice: hasTaskResume(),
       message: '登录已失效或会话已到期，请重新登录。' });
-    const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
-    if (pages.length !== 1 && typeof wx.reLaunch === 'function') wx.reLaunch({ url: AUTH_HOME });
+    if (pages.length !== 1) openLogin(wx);
   },
   async logout() {
     const oldMiniToken = api.getMiniToken();
     api.clearSession();
+    clearTaskResume();
     captureDraft.clearForLogout();
     if (this._miniExpiryTimer) clearTimeout(this._miniExpiryTimer);
     this._miniExpiryTimer = null;
@@ -372,7 +391,7 @@ Page({
     this._oidcTransaction = null;
     if (this._oidcPollTimer) clearTimeout(this._oidcPollTimer);
     this.setData({ loggedIn: false, identityConfirmed: false, oidcWebviewUrl: '', oidcReadyUser: null,
-      oidcReadyRoleLabel: '', user: {}, identityReview: null, roleHome: '', message: '已退出登录。' });
+      oidcReadyRoleLabel: '', user: {}, identityReview: null, roleHome: '', resumeNotice: false, message: '已退出登录。' });
     if (transaction) await this.cancelOneIdTransaction(transaction, true);
     if (oldMiniToken) {
       await request('/auth/mini/session/logout', { method: 'POST', noAuth: true,

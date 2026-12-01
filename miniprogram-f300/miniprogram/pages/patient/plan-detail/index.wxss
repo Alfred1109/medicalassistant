@@ -8,7 +8,7 @@
 .section-title { margin-bottom: 18rpx; color: var(--patient-ink); font-size: 30rpx; font-weight: 650; }
 .body, .instructions { color: #4d626f; font-size: 25rpx; line-height: 1.65; white-space: pre-wrap; }
 .instructions { margin-top: 18rpx; padding: 18rpx; border-radius: 12rpx; background: #eff8f6; }
-.label, .subheading { margin-bottom: 8rpx; color: var(--patient-accent); font-size: 24rpx; font-weight: 650; }
+.label { margin-bottom: 8rpx; color: var(--patient-accent); font-size: 24rpx; font-weight: 650; }
 .meta { margin-top: 12rpx; color: var(--patient-muted); font-size: 22rpx; }
 .item { margin-top: 20rpx; padding-top: 20rpx; border-top: 1rpx solid var(--patient-line); }
 .questionnaire-item { margin-top: 8rpx; padding: 12rpx 16rpx; border-radius: 12rpx; background: #f4f8fb; }
@@ -25,4 +25,8 @@
 .inline-error, .error { color: #a13e3e; }
 .state { color: var(--patient-muted); font-size: 25rpx; line-height: 1.6; }
 .retry { margin-top: 20rpx; color: var(--patient-accent); background: var(--patient-accent-soft); font-size: 24rpx; }
-.subheading { margin-top: 28rpx; }
+
+.awaiting-supplement { border: 1rpx solid #edcea1; }
+.awaiting-supplement .section-title { color: #835519; }
+.supplement-box + .supplement-box { margin-top: 20rpx; padding-top: 20rpx; border-top: 1rpx solid #edcea1; }
+.feedback-entry button.primary { margin-top: 0; }

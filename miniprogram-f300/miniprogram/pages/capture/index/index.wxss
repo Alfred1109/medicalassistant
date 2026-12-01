@@ -105,3 +105,10 @@ button.tab.active { color: #174b93; background: #fff; box-shadow: 0 2rpx 8rpx rg
 .capture-page .capture-tabs, .capture-page .capture-feedback, .capture-page .notice:not(.warning) {
   background-color: var(--accent-soft, #eaf1fc);
 }
+
+.ecg-mode-row { display: flex; gap: 10rpx; }
+.ecg-mode-row button, .ecg-record-picker button { min-height: 76rpx; color: var(--accent, #1756b5); background: #f2f5f7; font-size: 24rpx; }
+.ecg-mode-row button { flex: 1; margin: 0; padding: 12rpx; }
+.ecg-mode-row .active, .ecg-record-picker .active { color: #fff; background: var(--accent, #1756b5); }
+.ecg-record-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 10rpx; margin: 12rpx 0; }
+.ecg-record-picker button { width: auto; margin: 0; padding: 8rpx 16rpx; }

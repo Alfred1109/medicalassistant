@@ -1,9 +1,20 @@
 const { apiBaseUrl } = require('../config');
+const { recoverExpiredTask } = require('./taskResume');
 
 function createClient(baseUrl, getWx = () => wx) {
   let miniToken = '';
   let session = null;
   let sessionSequence = 0;
+
+  function expireCurrentSession(runtime, token, sequence) {
+    if (!token || sequence !== sessionSequence || token !== (miniToken || runtime.getStorageSync('rehab_access_token'))) return;
+    const expired = session;
+    sessionSequence += 1;
+    miniToken = '';
+    session = null;
+    runtime.removeStorageSync('rehab_access_token');
+    if (expired) recoverExpiredTask(runtime, expired);
+  }
 
   function request(path, options = {}) {
     const base = String(baseUrl || '').replace(/\/+$/, '');
@@ -11,6 +22,7 @@ function createClient(baseUrl, getWx = () => wx) {
     const runtime = getWx();
     return new Promise((resolve, reject) => {
       const token = options.accessToken || miniToken || runtime.getStorageSync('rehab_access_token');
+      const sequence = sessionSequence;
       const headers = { ...(options.header || {}) };
       if (token && (!options.noAuth || options.accessToken)) headers.Authorization = `Bearer ${token}`;
       runtime.request({
@@ -19,11 +31,7 @@ function createClient(baseUrl, getWx = () => wx) {
         success(response) {
           if (response.statusCode >= 200 && response.statusCode < 300) return resolve(response.data);
           // A response from an old login must not sign out a newer session.
-          if (response.statusCode === 401 && !options.noAuth && token === miniToken) {
-            miniToken = '';
-            session = null;
-            runtime.removeStorageSync('rehab_access_token');
-          }
+          if (response.statusCode === 401 && !options.noAuth) expireCurrentSession(runtime, token, sequence);
           const detail = response.data && (response.data.detail || response.data.message || response.data.code);
           const message = typeof detail === 'string' ? detail : (detail && (detail.message || detail.code));
           const error = new Error(typeof message === 'string' ? message : `请求失败（HTTP ${response.statusCode}）`);
@@ -55,9 +63,7 @@ function createClient(baseUrl, getWx = () => wx) {
             try { payload = JSON.parse(payload); } catch (_) { payload = null; }
           }
           if (response.statusCode >= 200 && response.statusCode < 300) return resolve(payload);
-          if (response.statusCode === 401 && token === miniToken) {
-            miniToken = ''; session = null; runtime.removeStorageSync('rehab_access_token');
-          }
+          if (response.statusCode === 401) expireCurrentSession(runtime, token, sequence);
           const detail = payload && (payload.detail || payload.message || payload.code);
           const message = typeof detail === 'string' ? detail : (detail && (detail.message || detail.code));
           const error = new Error(typeof message === 'string' ? message : `上传失败（HTTP ${response.statusCode}）`);

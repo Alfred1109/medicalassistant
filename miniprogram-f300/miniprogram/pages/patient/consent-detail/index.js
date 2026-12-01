@@ -1,4 +1,5 @@
 const { request, getSession } = require('../../../services/api');
+const { returnToRoleHome } = require('../../../services/navigation');
 
 const sessionKey = (session) => `${String(session && session.user && (session.user.id || session.user.actor_id) || '')}|${String(session && session.sessionId || '')}`;
 const sameSession = (expected) => {
@@ -77,5 +78,6 @@ Page({
       if (listPage && typeof listPage.loadDocuments === 'function') await listPage.loadDocuments(session);
     } finally { this.setData({ submitting: false }); }
   },
-  backToList() { wx.navigateBack(); },
+  retryDocument() { return this.loadDocument(); },
+  goHome() { returnToRoleHome(getSession()?.role); },
 });

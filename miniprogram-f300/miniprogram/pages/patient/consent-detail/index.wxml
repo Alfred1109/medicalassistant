@@ -1,6 +1,6 @@
 <view class="page">
   <view wx:if="{{loading && !loaded}}" class="state">正在读取同意书…</view>
-  <view wx:elif="{{error && !document}}" class="state error"><view>{{error}}</view><button class="retry" bindtap="loadDocument">重试</button><button class="secondary" bindtap="backToList">返回列表</button></view>
+  <view wx:elif="{{error && !document}}" class="state error"><view>{{error}}</view><button class="retry" bindtap="retryDocument">重试</button><button class="secondary" bindtap="goHome">返回首页</button></view>
   <block wx:elif="{{document}}">
     <view class="card header"><view class="title">{{document.title}}</view><view class="status">{{document.status_label}}</view></view>
     <view class="card">

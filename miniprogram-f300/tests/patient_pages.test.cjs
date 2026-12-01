@@ -40,7 +40,7 @@ function loadPage(relativePath, { session, respond, upload, accessToken, wxStub 
   global.getCurrentPages = previousGetPages;
   const instance = {
     data: structuredClone(definition.data || {}),
-    setData(patch) { Object.assign(this.data, patch); },
+    setData(patch, callback) { Object.assign(this.data, patch); callback?.(); },
   };
   Object.keys(definition).forEach((key) => {
     if (typeof definition[key] === 'function') instance[key] = definition[key];
@@ -144,6 +144,35 @@ test('patient questionnaire list only requests own assigned tasks and discards p
   finish({ items: [{ id: 'old-task', status: 'assigned' }], total: 1 });
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(page.data.items, []);
+});
+
+test('returning from an embedded patient questionnaire verifies that exact task and updates the visible row', async () => {
+  const taskId = '0123456789abcdef01234567';
+  const task = { id: taskId, status: 'active' };
+  const baseUrl = require('../miniprogram/config').apiBaseUrl;
+  const { page, calls } = loadPage('pages/patient/questionnaires/index.js', {
+    session: patientSession(),
+    respond: (url, options) => {
+      if (options.method === 'POST') {
+        return { taskId, webviewUrl: baseUrl + '/integrations/forms/patient-self/launch-bridge/local-test' };
+      }
+      if (url.endsWith(taskId)) return { ...task, status: 'submitted' };
+      return { items: [task], total: 1 };
+    },
+  });
+  const nav = [];
+  const previousWx = global.wx;
+  global.wx = { navigateTo: ({ url }) => nav.push(url) };
+  try {
+    page.onLoad();
+    await page.onShow();
+    await page.launch({ currentTarget: { dataset: { id: taskId } } });
+    assert.match(nav[0], /questionnaires\/webview\/index/);
+    await page.onShow();
+    assert.equal(calls.at(-1).url, '/integrations/forms/patient-self/tasks/' + taskId);
+    assert.equal(page.data.items[0].statusLabel, '已提交');
+    assert.equal(page.data.items[0].canLaunch, false);
+  } finally { global.wx = previousWx; }
 });
 
 test('feedback retry preserves the original submission identity and time after a timeout', async () => {
@@ -278,19 +307,129 @@ test('published questionnaire items open their own task and never enter executio
 test('returned training feedback accepts a video supplement and sends the review request', async () => {
   const calls = [];
   const session = patientSession();
+  const id = '1123456789abcdef01234567';
   const { page } = loadPage('pages/patient/plan-detail/index.js', {
     session,
     upload: async () => ({ id: 'c'.repeat(32), content_type: 'video/mp4', name: 'extra.mp4' }),
-    respond: async (url, options) => { calls.push({ url, options }); return { items: [], total: 0 }; },
+    respond: async (url, options) => {
+      calls.push({ url, options });
+      return options.method === 'POST'
+        ? { created: true, feedback: { id, clinical_review: { status: 'pending' } } }
+        : { items: [], total: 0 };
+    },
   });
   page.data.planId = '0123456789abcdef01234567';
   page.data.plan = { version_id: 'v1', items: [] };
-  page.data.feedback = [{ id: '1123456789abcdef01234567', clinical_review: { status: 'return_for_supplement', note: '请补拍完整动作' }, supplementNote: '已按要求补拍', supplementVideoPath: '/tmp/extra.mp4' }];
-  await page.submitSupplement({ currentTarget: { dataset: { index: '0' } } });
+  page.data.supplementRows = [{ id, canSupplement: true, clinical_review: { status: 'return_for_supplement', note: '请补拍完整动作' }, supplementNote: '已按要求补拍', supplementVideoPath: '/tmp/extra.mp4' }];
+  const previousWx = global.wx;
+  global.wx = { showToast() {} };
+  try { await page.submitSupplement({ currentTarget: { dataset: { id } } }); }
+  finally { global.wx = previousWx; }
   const submission = calls.find(call => call.options.method === 'POST');
   assert.match(submission.url, /patient-feedback\/1123456789abcdef01234567\/supplements$/);
   assert.deepEqual(submission.options.data.media_ids, ['c'.repeat(32)]);
   assert.equal(submission.options.data.note, '已按要求补拍');
+  assert.deepEqual(page.data.supplementRows, []);
+});
+
+test('patient home opens the exact training supplement and the plan focuses it even outside the first history page', async () => {
+  const planId = '0123456789abcdef01234567';
+  const feedbackId = '1123456789abcdef01234567';
+  const todo = { id: 'training-supplement:' + feedbackId, type: 'training_supplement', plan_id: planId, feedback_id: feedbackId };
+  const home = loadPage('pages/patient/home/index.js', {
+    session: patientSession(),
+    respond: (url) => url === '/patients/todo-center' ? { items: [todo], source_errors: [] }
+      : url.includes('my-plans') ? { items: [], total: 0 } : [],
+  });
+  const details = loadPage('pages/patient/plan-detail/index.js', {
+    session: patientSession(),
+    respond: (url) => {
+      if (url.includes('my-plans')) return { id: planId, version_id: 'v1', items: [] };
+      if (url.includes('feedback_id=')) return { items: [{ id: feedbackId, version_id: 'v1', execution_status: 'partial',
+        intervention_type: 'exercise', clinical_review: { status: 'return_for_supplement' } }], total: 1 };
+      return { items: [], total: 0 };
+    },
+  });
+  const previousWx = global.wx;
+  const opened = [];
+  const scrolls = [];
+  global.wx = { navigateTo: ({ url }) => opened.push(url), pageScrollTo: ({ selector }) => scrolls.push(selector) };
+  try {
+    await home.page.onShow();
+    assert.equal(home.page.data.nextTodo.actionLabel, '去补交训练材料');
+    home.page.openTodo({ currentTarget: { dataset: { id: todo.id } } });
+    assert.equal(opened[0], `/pages/patient/plan-detail/index?plan_id=${planId}&feedback_id=${feedbackId}`);
+    details.page.onLoad({ plan_id: planId, feedback_id: feedbackId });
+    await details.page.loadPlan();
+    assert.deepEqual(scrolls, ['#supplement-' + feedbackId]);
+    assert.equal(details.page.data.supplementRows[0].id, feedbackId);
+    assert.equal(details.page.data.feedbackSkip, 0);
+    details.page.onSupplementNoteInput({ currentTarget: { dataset: { id: feedbackId } }, detail: { value: '已录入补交说明' } });
+    await details.page.loadPlan();
+    assert.equal(details.page.data.supplementRows[0].supplementNote, '已录入补交说明', 'a filtered deep link can remain pinned on refresh without changing either offset');
+  } finally { global.wx = previousWx; }
+});
+
+test('normal plan entry pages older returns independently of history and preserves unsent inputs after a supplement', async () => {
+  const planId = '0123456789abcdef01234567';
+  const item = { item_id: 'training-item', intervention_type: 'exercise' };
+  const history = Array.from({ length: 105 }, (_, index) => ({ id: `history-${index}`, version_id: 'v1',
+    execution_status: 'completed', prescription_item_id: item.item_id, clinical_review: { status: 'verified' } }));
+  const returned = Array.from({ length: 21 }, (_, index) => ({ id: `older-${index}`, version_id: 'previous',
+    execution_status: 'partial', intervention_type: 'exercise', clinical_review: { status: 'return_for_supplement', revision: 2 } }));
+  let failSupplements = false;
+  const { page, calls } = loadPage('pages/patient/plan-detail/index.js', {
+    session: patientSession(),
+    respond(url, options) {
+      if (url.includes('/my-plans/')) return { id: planId, version_id: 'v1', items: [item] };
+      if (url.endsWith('/training-cycles')) return { items: [], total: 0 };
+      if (options.method === 'POST') {
+        assert.match(url, /\/older-0\/supplements$/);
+        const feedback = returned.shift();
+        return { created: true, feedback: { ...feedback, clinical_review: { status: 'pending', revision: 3 } } };
+      }
+      const query = new URL(url, 'https://system.test').searchParams;
+      const isSupplement = query.has('review_status');
+      if (isSupplement && failSupplements) throw new Error('待补交暂时不可用');
+      const source = isSupplement ? returned : history;
+      const skip = Number(query.get('skip'));
+      const limit = Number(query.get('limit'));
+      return { items: source.slice(skip, skip + limit), total: source.length };
+    },
+  });
+  const previousWx = global.wx;
+  global.wx = { showToast() {} };
+  try {
+    page.onLoad({ plan_id: planId });
+    await page.onShow();
+    assert.equal(page.data.plan.items[0].typeLabel, '运动');
+    assert.equal(page.data.feedbackSkip, 100);
+    assert.equal(page.data.supplementRows[0].id, 'older-0', 'older returned items appear on the normal plan detail');
+    assert.equal(page.data.supplementRows.length, 20);
+    assert.equal(page.data.supplementHasMore, true);
+    assert.ok(calls.some(call => call.url.includes('review_status=return_for_supplement')));
+    await page.loadMoreFeedback();
+    await page.loadMoreSupplements();
+    assert.equal(page.data.feedbackSkip, 105);
+    assert.equal(page.data.supplementRows.at(-1).id, 'older-20');
+    page.onSupplementNoteInput({ currentTarget: { dataset: { id: 'older-20' } }, detail: { value: '保留此条草稿' } });
+    page.updateSupplementRow('older-0', { supplementNote: '已重新拍摄', supplementVideoPath: '/tmp/test.mp4' });
+    await page.submitSupplement({ currentTarget: { dataset: { id: 'older-0' } } });
+    assert.equal(page.data.supplementRows.some(row => row.id === 'older-0'), false);
+    assert.equal(page.data.supplementRows.at(-1).supplementNote, '保留此条草稿');
+    assert.equal(page.data.feedbackSkip, 105, 'supplement updates do not reset history pagination');
+    failSupplements = true;
+    await page.retrySupplements();
+    assert.equal(page.data.supplementsError, '待补交暂时不可用');
+    assert.equal(page.data.feedbackError, '');
+    assert.equal(page.data.supplementRows.at(-1).supplementNote, '保留此条草稿');
+    failSupplements = false;
+    returned.length = 0;
+    await page.retrySupplements();
+    assert.equal(page.data.supplementsError, '');
+    assert.deepEqual(page.data.supplementRows, []);
+    assert.equal(page.data.feedbackSkip, 105);
+  } finally { global.wx = previousWx; }
 });
 
 test('patient plan reads cycle status and discards cycles from a previous login session', async () => {

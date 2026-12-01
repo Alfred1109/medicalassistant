@@ -40,12 +40,11 @@ vm.runInNewContext(
 );
 
 function createPage() {
-  const page = {
+  return {
+    ...definition,
     data: JSON.parse(JSON.stringify(definition.data)),
     setData(values) { Object.assign(this.data, values); },
   };
-  Object.assign(page, definition);
-  return page;
 }
 
 async function flush() {
@@ -56,7 +55,8 @@ async function flush() {
   const page = createPage();
   page.loadSession();
   await flush();
-  page.setData({ activeId: 'conversation-1', draft: 'unsent text', canSend: true });
+  page.setData({ activeId: 'conversation-1', sendAllowed: true });
+  page.onDraftInput({ detail: { value: 'unsent text' } });
   page.setActiveConversation({
     id: 'conversation-1',
     can_send: false,
@@ -82,11 +82,31 @@ async function flush() {
   assert.deepEqual(Array.from(page.data.messages, row => row.id), ['earlier', 'first', 'latest', 'newest']);
   assert.equal(page.data.messageAnchor, 'message-first', 'background updates must preserve the history reading position');
   latestPage = [];
-  page.setData({ draft: 'private draft for the first recipient', canSend: true,
-    conversations: [{ id: 'conversation-2', can_send: true }] });
-  await page.selectConversation({ currentTarget: { dataset: { id: 'conversation-2' } } });
-  assert.equal(page.data.draft, '', 'switching conversations must clear the previous recipient’s draft');
+  const rows = [{ id: 'conversation-1', can_send: true, other_user: { name: '张医生' } },
+    { id: 'conversation-2', can_send: true, other_user: { name: '刘医生' } }];
+  page.setConversations(rows);
+  page.setActiveConversation(rows[0]);
+  page.onDraftInput({ detail: { value: 'private draft for the first recipient' } });
+  const open = (target, id) => target.selectConversation({ currentTarget: { dataset: { id } } });
+  await open(page, 'conversation-2');
+  assert.equal(page.data.draft, '', 'switching does not copy a draft to the new recipient');
   assert.equal(page.data.canSend, false);
+  page.onDraftInput({ detail: { value: 'a different draft' } });
+  await open(page, 'conversation-1');
+  assert.equal(page.data.draft, 'private draft for the first recipient');
+  page.toggleConversationList();
+  await open(page, 'conversation-1');
+  assert.equal(page.data.draft, 'private draft for the first recipient');
+  page.onSearchInput({ detail: { value: '刘'} });
+  assert.deepEqual(Array.from(page.data.visibleConversations, row => row.id), ['conversation-2']);
+
+  page.onUnload();
+  const returned = createPage();
+  returned.loadSession();
+  await flush();
+  returned.setConversations(rows);
+  await open(returned, 'conversation-2');
+  assert.equal(returned.data.draft, 'a different draft', 'switching top-level tabs retains each draft within this login');
 
   session = {
     identityConfirmed: true,
@@ -94,13 +114,16 @@ async function flush() {
     sessionId: 2,
     user: { id: 'doctor-2', role: 'doctor' },
   };
-  page.loadSession();
+  returned.loadSession();
   await flush();
-  assert.equal(page.data.session.user.id, 'doctor-2');
-  assert.equal(page.data.activeId, '', 'a new session cannot inherit the previous conversation');
-  assert.equal(page.data.activeConversation, null);
-  assert.equal(page.data.sendAllowed, false);
-  assert.equal(page.data.messages.length, 0);
+  assert.equal(returned.data.session.user.id, 'doctor-2');
+  assert.equal(returned.data.activeId, '', 'a new session cannot inherit the previous conversation');
+  assert.equal(returned.data.activeConversation, null);
+  assert.equal(returned.data.sendAllowed, false);
+  assert.equal(returned.data.messages.length, 0);
+  returned.setConversations(rows);
+  await open(returned, 'conversation-2');
+  assert.equal(returned.data.draft, '', 'a new login never restores an old recipient draft');
 
   const template = fs.readFileSync(
     path.join(__dirname, '../miniprogram/pages/messages/index/index.wxml'), 'utf8');

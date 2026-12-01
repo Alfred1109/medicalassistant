@@ -32,6 +32,7 @@ async function testMiniLoginFlow() {
   const storage = new Map();
   let exchangeAttempts = 0;
   let delayedPoll;
+  let pages = [];
   const pollStatuses = ['oidc_started', 'awaiting_confirmation', 'ready'];
   const routes = {
     '/auth/config': { mode: 'oidc' },
@@ -47,8 +48,8 @@ async function testMiniLoginFlow() {
     getStorageSync(key) { return storage.get(key); },
     setStorageSync(key, value) { storage.set(key, value); },
     removeStorageSync(key) { storage.delete(key); },
-    navigateTo({ url, complete }) { navigations.push(url); complete?.(); },
-    reLaunch({ url }) { navigations.push(url); },
+    navigateTo({ url, success, complete }) { navigations.push(url); success?.(); complete?.(); },
+    reLaunch({ url, complete }) { navigations.push(url); complete?.(); },
     request(options) {
       const pathName = new URL(options.url).pathname.replace('/api', '');
       calls.push({ path: pathName, method: options.method, data: options.data, header: options.header });
@@ -71,6 +72,7 @@ async function testMiniLoginFlow() {
   let page;
   const context = {
     wx,
+    getCurrentPages: () => pages,
     Page(definition) { page = definition; },
     setTimeout() { return 1; },
     clearTimeout() {},
@@ -84,6 +86,7 @@ async function testMiniLoginFlow() {
       if (request === '../../config') return apiConfig;
       if (request === '../../services/api') return require('../miniprogram/services/api').createClient(apiConfig.apiBaseUrl, () => wx);
       if (request === '../../services/captureDraft') return require('../miniprogram/services/captureDraft');
+      if (request === '../../services/taskResume') return require('../miniprogram/services/taskResume');
       if (request === '../../services/navigation') return {
         AUTH_HOME: '/pages/index/index',
         getRoleHome(role) { return role === 'patient' ? '/pages/patient/home/index' : '/pages/index/index'; },
@@ -115,6 +118,11 @@ async function testMiniLoginFlow() {
   assert.equal(Object.hasOwn(page.data, 'patients'), false, 'auth page does not load patient records before opening the role workspace');
   assert.equal(navigations.at(-1), '/pages/patient/home/index', 'confirmed identity opens its canonical role home');
   assert.equal(storage.has('rehab_access_token'), false, 'mini credential must not be persisted');
+  const planId = '0123456789abcdef01234567';
+  const feedbackId = '1123456789abcdef01234567';
+  pages = [{ route: 'pages/index/index' }, {
+    route: 'pages/patient/plan-detail/index', options: { plan_id: planId, feedback_id: feedbackId },
+  }];
   page.expireOneIdSession();
   assert.equal(page.data.identityConfirmed, false, 'expired identity returns to login');
   assert.equal(navigations.at(-1), '/pages/index/index');
@@ -122,7 +130,10 @@ async function testMiniLoginFlow() {
   page._oidcTransaction = { id: 'txn_retry', verifier, readyUser: resumedUser };
   page.data.oidcReadyUser = resumedUser;
   await page.exchangeOneIdTransaction(page._oidcTransaction);
-  assert.equal(navigations.at(-1), '/pages/patient/home/index', 'same identity returns to its canonical workspace');
+  assert.deepEqual(navigations.slice(-2), ['/pages/patient/home/index',
+    `/pages/patient/plan-detail/index?plan_id=${planId}&feedback_id=${feedbackId}`],
+    'same authenticated account opens the exact training feedback after the workspace');
+  pages = [];
   const start = calls.find(call => call.path === '/auth/mini/transactions');
   assert.equal(start.method, 'POST');
   assert.equal(start.data.code_challenge.length, 43);

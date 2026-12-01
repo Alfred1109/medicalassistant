@@ -1,5 +1,5 @@
 {
-  "navigationBarTitleText": "医患沟通",
+  "navigationBarTitleText": "消息",
   "enablePullDownRefresh": true,
   "usingComponents": {
     "role-nav": "../../../components/role-nav/index"

@@ -1,33 +1,38 @@
 <view class="page {{session.role === 'patient' ? 'patient-layout' : 'staff-layout'}}">
-  <view class="header">
-    <view>
-      <view class="title">医患沟通</view>
-      <view wx:if="{{session}}" class="subtitle">{{session.user.name || session.user.display_name || session.user.email}} · {{roleLabel}}</view>
-    </view>
-    <button class="refresh" loading="{{loading}}" bindtap="refreshCurrent">刷新</button>
-  </view>
-
   <view wx:if="{{error}}" class="notice error">{{error}}</view>
   <view wx:if="{{notice}}" class="notice">{{notice}}</view>
 
   <view wx:if="{{session}}" class="layout">
     <view class="list-card {{mobileListCollapsed ? 'list-collapsed' : ''}}">
-      <view class="list-heading"><view class="list-title"><text>会话</text><text class="count">{{conversations.length}}</text></view><button class="new-chat" bindtap="showContactDirectoryNotice">新建</button></view>
+      <button wx:if="{{session.role === 'patient'}}" class="assistant-link" bindtap="openAssistant">
+        <view><view class="name">康复助手</view><view class="muted">AI 问答 · 就康复安排提问</view></view><text aria-hidden="true">›</text>
+      </button>
+      <view class="list-heading">
+        <view class="list-title">{{session.role === 'patient' ? '我的医护' : '医患会话'}}</view>
+        <view class="list-actions">
+          <button class="refresh" loading="{{loading}}" disabled="{{loading}}" bindtap="refreshCurrent">刷新</button>
+          <button class="new-chat" bindtap="showContactDirectoryNotice">{{session.role === 'patient' ? '联系医护' : '新建会话'}}</button>
+        </view>
+      </view>
+      <input wx:if="{{conversations.length}}" class="conversation-search" value="{{searchQuery}}" placeholder="按姓名查找已加载会话" confirm-type="search" bindinput="onSearchInput" />
       <view wx:if="{{loading && !conversations.length}}" class="empty">正在加载会话…</view>
       <view wx:elif="{{!conversations.length}}" class="empty">
         <view>还没有沟通会话</view>
         <view class="muted">从当前系统已授权的联系人中发起沟通。</view>
-        <button class="contact-button" bindtap="showContactDirectoryNotice">联系医护 / 新建会话</button>
       </view>
+      <view wx:elif="{{!visibleConversations.length}}" class="empty">已加载的会话中没有匹配结果。</view>
       <view wx:else class="conversation-list">
-        <view wx:for="{{conversations}}" wx:key="id" class="conversation {{activeId === item.id ? 'selected' : ''}}" data-id="{{item.id}}" bindtap="selectConversation">
+        <button wx:for="{{visibleConversations}}" wx:key="id" class="conversation {{activeId === item.id ? 'selected' : ''}}" data-id="{{item.id}}" bindtap="selectConversation" disabled="{{sending}}">
           <view class="conversation-top">
             <text class="name">{{item.other_user.name || '系统用户'}}</text>
-            <text wx:if="{{item.unread_count > 0}}" class="badge">{{item.unread_count}}</text>
+            <text wx:if="{{item.lastMessageLabel}}" class="conversation-time">{{item.lastMessageLabel}}</text>
           </view>
-          <view class="preview">{{item.last_message_preview || '暂无消息'}}</view>
+          <view class="conversation-preview">
+            <view class="preview">{{item.last_message_preview || '暂无消息'}}</view>
+            <text wx:if="{{item.unread_count > 0}}" class="badge">{{item.unread_count > 99 ? '99+' : item.unread_count}}</text>
+          </view>
           <view wx:if="{{item.can_send === false}}" class="read-only-label">仅查看 · {{item.send_block_reason === 'care_relationship_ended' ? '管理关系已解除' : item.send_block_reason === 'account_invalid' ? '账号不可用' : '当前不可发送'}}</view>
-        </view>
+        </button>
       </view>
       <button wx:if="{{hasMoreConversations}}" class="older" loading="{{loadingMoreConversations}}" bindtap="loadMoreConversations">加载更多会话</button>
     </view>
@@ -53,7 +58,7 @@
             <view class="bubble {{item.sender_id === session.user.id ? 'mine-bubble' : ''}}">
               <view wx:if="{{item.deleted}}" class="message-content muted">此消息已被删除</view>
               <view wx:else class="message-content">{{item.content}}</view>
-              <view class="timestamp">{{item.timestamp}}</view>
+              <view wx:if="{{item.displayTime}}" class="timestamp">{{item.displayTime}}</view>
             </view>
           </view>
           <view wx:if="{{messagesError && messages.length}}" class="inline-error">{{messagesError}}</view>
@@ -62,7 +67,7 @@
           {{activeConversation.send_status_text}}
         </view>
         <view wx:else class="composer">
-          <textarea class="input" value="{{draft}}" maxlength="2000" auto-height="true" placeholder="输入消息" bindinput="onDraftInput" />
+          <textarea class="input" value="{{draft}}" maxlength="2000" auto-height="true" placeholder="输入消息" disabled="{{sending}}" bindinput="onDraftInput" />
           <button class="send" loading="{{sending}}" disabled="{{sending || !canSend || !sendAllowed}}" bindtap="sendMessage">发送</button>
         </view>
       </block>
@@ -87,5 +92,5 @@
   </view>
 
 
-  <role-nav current="messages" />
+  <role-nav current="messages" unread-revision="{{unreadRevision}}" />
 </view>

@@ -16,8 +16,8 @@ const otherAttachments = (row) => [
 
 Page({
   data: {
-    patientId: '', patientName: '', plans: [], selectedPlanId: '', selectedPlanName: '', selectedPlanIndex: 0,
-    cycles: [], feedback: [], feedbackSkip: 0, feedbackHasMore: false,
+    patientId: '', patientName: '', section: 'patients', plans: [], selectedPlanId: '', selectedPlanName: '', selectedPlanIndex: 0,
+    cycles: [], feedback: [], feedbackSkip: 0, feedbackHasMore: false, focusFeedbackId: '',
     loading: false, saving: false, error: '', message: '', cycleTitle: '', cycleStart: '', cycleEnd: '',
     cycleNotes: {}, editingCycle: null,
   },
@@ -29,7 +29,10 @@ Page({
     if (!patientId) return this.setData({ error: '缺少患者信息，请从授权患者档案进入。' });
     let patientName = String(options.patientName || '');
     try { patientName = decodeURIComponent(patientName); } catch (_) {}
-    this.setData({ patientId, patientName });
+    const section = ['home', 'patients', 'followups'].includes(options.section) ? options.section : 'patients';
+    this._requestedPlanId = /^[0-9a-f]{24}$/i.test(options.planId || '') ? options.planId : '';
+    const focusFeedbackId = this._requestedPlanId && /^[0-9a-f]{24}$/i.test(options.feedbackId || '') ? options.feedbackId : '';
+    this.setData({ patientId, patientName, section, focusFeedbackId });
     this.loadPlans();
   },
   onShow() {
@@ -51,8 +54,9 @@ Page({
     this.abortVideoDownloads();
     this._generation += 1;
     this._identity = '';
+    this._requestedPlanId = '';
     this.setData({ patientId: '', patientName: '', plans: [], cycles: [], feedback: [], selectedPlanId: '', selectedPlanName: '', selectedPlanIndex: 0, feedbackSkip: 0, feedbackHasMore: false,
-      cycleNotes: {}, editingCycle: null, cycleTitle: '', cycleStart: '', cycleEnd: '', loading: false, saving: false, message: '', error: '登录身份已变化，请返回并重新进入。' });
+      focusFeedbackId: '', cycleNotes: {}, editingCycle: null, cycleTitle: '', cycleStart: '', cycleEnd: '', loading: false, saving: false, message: '', error: '登录身份已变化，请返回并重新进入。' });
   },
   current(generation) {
     return !!this._identity && this.identity() === this._identity && generation === this._generation;
@@ -64,11 +68,22 @@ Page({
       const plans = await request(`/rehabilitation/plans?patient_id=${encodeURIComponent(this.data.patientId)}&skip=0&limit=100`);
       if (!this.current(generation)) return;
       if (!Array.isArray(plans)) throw new Error('康复方案响应格式异常。');
+      if (this._requestedPlanId && !plans.some(plan => idOf(plan) === this._requestedPlanId)) {
+        const requested = await request(`/rehabilitation/plans/${encodeURIComponent(this._requestedPlanId)}`);
+        if (!this.current(generation)) return;
+        if (!requested || idOf(requested) !== this._requestedPlanId || requested.patient_id !== this.data.patientId) {
+          throw new Error('无法核对当前患者的康复方案。');
+        }
+        plans.unshift(requested);
+      }
       const visiblePlans = plans.filter(plan => plan && plan.status !== 'draft' && idOf(plan)).map(plan => ({ ...plan,
         displayName: `${plan.name || plan.content?.name || '康复方案'}${plan.status && plan.status !== 'active' ? '（历史）' : ''}`,
       }));
       this.setData({ plans: visiblePlans, selectedPlanId: '', selectedPlanName: '', selectedPlanIndex: 0, cycles: [], feedback: [] });
-      if (visiblePlans.length) await this.selectPlan({ currentTarget: { dataset: { id: idOf(visiblePlans[0]) } } });
+      const requestedPlan = this._requestedPlanId
+        ? visiblePlans.find(plan => idOf(plan) === this._requestedPlanId)
+        : visiblePlans[0];
+      if (requestedPlan) await this.selectPlan({ currentTarget: { dataset: { id: idOf(requestedPlan) } } });
       else this.setData({ message: '该患者暂无可管理的康复方案。' });
     } catch (error) {
       if (this.current(generation)) this.setData({ error: error.message || '康复方案加载失败，请重试。' });
@@ -80,13 +95,14 @@ Page({
     const planId = String(event.currentTarget.dataset.id || '');
     const plan = this.data.plans.find(row => idOf(row) === planId);
     if (!plan) return;
+    const focusFeedbackId = planId === this._requestedPlanId ? this.data.focusFeedbackId : '';
     this.abortVideoDownloads();
     const generation = ++this._generation;
-    this.setData({ selectedPlanId: planId, selectedPlanName: plan.name || plan.content?.name || '康复方案', selectedPlanIndex: this.data.plans.findIndex(row => idOf(row) === planId), cycles: [], feedback: [], feedbackSkip: 0, feedbackHasMore: false, loading: true, error: '', message: '', cycleNotes: {}, editingCycle: null, cycleTitle: '', cycleStart: '', cycleEnd: '' });
+    this.setData({ selectedPlanId: planId, focusFeedbackId, selectedPlanName: plan.name || plan.content?.name || '康复方案', selectedPlanIndex: this.data.plans.findIndex(row => idOf(row) === planId), cycles: [], feedback: [], feedbackSkip: 0, feedbackHasMore: false, loading: true, error: '', message: '', cycleNotes: {}, editingCycle: null, cycleTitle: '', cycleStart: '', cycleEnd: '' });
     try {
       const [cycles, feedback] = await Promise.all([
         request(`/rehabilitation/plans/${encodeURIComponent(planId)}/training-cycles`),
-        request(`/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback?skip=0&limit=20`),
+        request(`/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback?skip=0&limit=20${focusFeedbackId ? '&feedback_id=' + encodeURIComponent(focusFeedbackId) : ''}`),
       ]);
       if (!this.current(generation)) return;
       if (!cycles || !Array.isArray(cycles.items) || !feedback || !Array.isArray(feedback.items) || typeof feedback.total !== 'number') throw new Error('训练记录响应格式异常。');
@@ -109,6 +125,10 @@ Page({
   onPlanChange(event) {
     const plan = this.data.plans[Number(event.detail.value)];
     if (plan) this.selectPlan({ currentTarget: { dataset: { id: idOf(plan) } } });
+  },
+  showAllFeedback() {
+    this.setData({ focusFeedbackId: '' });
+    return this.selectPlan({ currentTarget: { dataset: { id: this.data.selectedPlanId } } });
   },
   async loadFeedbackVideos(event) {
     const index = Number(event.currentTarget.dataset.index);

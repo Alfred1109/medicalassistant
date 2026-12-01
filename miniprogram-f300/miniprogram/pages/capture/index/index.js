@@ -15,7 +15,7 @@ const ADMIN_PATIENT_PAGE_SIZE = 50;
 const HISTORY_OPTIONS = [
   { id: 'daily', label: '日常数据' }, { id: 'sleep', label: '睡眠' },
   { id: 'steps', label: '步数' }, { id: 'stepActivity', label: '步数、距离和热量' },
-  { id: 'battery', label: '手环电量' },
+  { id: 'battery', label: '手环电量' }, { id: 'ecg', label: '手表心电（ECG）' },
 ];
 const MANUAL_HISTORY_LABELS = ['血压', '心率', '血糖', '压力', '血氧', '体温'];
 const ECG_HISTORY_IDS = { id: 'ecgIds', label: '手表心电编号' };
@@ -31,7 +31,8 @@ Page({
     historyOptions: HISTORY_OPTIONS, historyIndex: 0, historyDay: 0, historyCount: 0,
     historyDays: ['今天', '昨天', '前天'], manualHistoryLabels: MANUAL_HISTORY_LABELS, manualHistoryIndex: 0,
     historyRecordId: '', motionModule: 0, motionModules: ['第一组', '第二组', '第三组'],
-    ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgRecordId: '',
+    ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgRecordId: '', ecgRecordIds: [],
+    ecgListLoaded: false, ecgAdvanced: false, ecgMode: 'history',
     confirmUpload: false, confirmBinding: false, pendingReading: null, pendingRaw: null,
     historyResult: '', showRawHistory: false, recentReadings: [], ecgReceipt: null, busy: false, message: '', captureTab: 'measure',
   },
@@ -141,6 +142,7 @@ Page({
     const tab = event.currentTarget.dataset.tab;
     if (this.data.measuring || this.data.busy) return;
     if (['measure', 'ecg', 'history', 'saved'].includes(tab)) this.setData({ captureTab: tab });
+    if (tab === 'ecg') this.loadEcgIdsOnConnect();
     if (tab === 'saved' && this.data.selectedDeviceId) return this.loadRecentReadings(this.data.selectedDeviceId, { preserveMessage: true });
   },
   openEcgArchive(event) {
@@ -155,7 +157,7 @@ Page({
   async loadAdminPatients(page) {
     const session = api.getSession();
     if (!session || session.role !== 'admin' || !this.data.identityConfirmed) return;
-    const rows = asArray(await request(`/admin/patients?skip=${page * ADMIN_PATIENT_PAGE_SIZE}&limit=${ADMIN_PATIENT_PAGE_SIZE + 1}`));
+    const rows = asArray(await request(`/admin/clinical-patients?skip=${page * ADMIN_PATIENT_PAGE_SIZE}&limit=${ADMIN_PATIENT_PAGE_SIZE + 1}`));
     if (api.getSession() !== session) return;
     this.selectPatient(-1);
     this.setData({ patients: rows.slice(0, ADMIN_PATIENT_PAGE_SIZE)
@@ -168,7 +170,7 @@ Page({
     if (!this.isCurrentSession(session)) return false;
     let patient = null;
     if (session.role === 'admin') {
-      const rows = asArray(await request(`/admin/patients?q=${encodeURIComponent(patientId)}&skip=0&limit=20`));
+      const rows = asArray(await request(`/admin/clinical-patients?q=${encodeURIComponent(patientId)}&skip=0&limit=20`));
       if (!this.isCurrentSession(session)) return false;
       patient = rows.find(row => idOf(row) === patientId && row.status !== '停用');
     } else if (session.role === 'doctor' || session.role === 'health_manager') {
@@ -271,7 +273,7 @@ Page({
       devices: [], selectedDeviceId: '', pendingReading: null, pendingRaw: null, ecgReceipt: null, historyResult: '', recentReadings: [],
       confirmUpload: false, confirmBinding: false, scanning: false, scanResults: [], connected: false,
       authenticated: false, hardwareId: '', firmware: '', captureValue: '', measuring: false, bleStatus: '未连接',
-      ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgRecordId: '' });
+      ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgRecordId: '', ecgRecordIds: [], ecgListLoaded: false, ecgAdvanced: false });
   },
   onDeviceChange(event) {
     if (this.data.busy || this.data.measuring || this.data.pendingReading || this.data.pendingRaw) return;
@@ -284,7 +286,7 @@ Page({
     const device = this.data.devices[deviceIndex];
     this.setData({ message: '', deviceIndex, selectedDeviceId: idOf(device), pendingReading: null, pendingRaw: null, ecgReceipt: null, historyResult: '', recentReadings: [], confirmUpload: false,
       hardwareId: '', firmware: '', connected: false, authenticated: false, bleStatus: '未连接',
-      ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgRecordId: '' });
+      ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgRecordId: '', ecgRecordIds: [], ecgListLoaded: false, ecgAdvanced: false });
     this.loadRecentReadings(idOf(device));
   },
   async onPullDownRefresh() {
@@ -341,7 +343,7 @@ Page({
     this._features = {};
     this.setData({ scanning: false, connected: false, authenticated: false, hardwareId: '', firmware: '',
       measurementOptions: [], measurementIndex: 0, historyOptions: HISTORY_OPTIONS, historyIndex: 0,
-      ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgRecordId: '',
+      ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgRecordId: '', ecgRecordIds: [], ecgListLoaded: false, ecgAdvanced: false,
       bleStatus: '连接中', message: '' });
     veepooBle.veepooWeiXinSDKBleConnectionServicesCharacteristicsNotifyManager(device, (result) => {
       if (generation !== this._connectionGeneration) {
@@ -371,6 +373,8 @@ Page({
   refreshCaptureOptions() {
     const features = this._features || {};
     const options = availableMeasurements(features, veepooFeature);
+    const ecgLiveAvailable = options.some((entry) => entry.id === 'ecg');
+    if (!ecgLiveAvailable) options.push({ id: 'ecg', label: getMeasurement('ecg').label });
     const selected = this.data.measurementOptions[this.data.measurementIndex];
     const index = selected ? options.findIndex((entry) => entry.id === selected.id) : 0;
     const historyOptions = HISTORY_OPTIONS.filter((entry) => entry.id !== 'sleep' || features.sleepFlagBitType !== 2);
@@ -391,7 +395,8 @@ Page({
     else if (features.ECGFunction !== undefined) ecgHistoryStatus = features.ECGFunction === 1 ? 'supported' : 'unsupported';
     this.setData({ measurementOptions: options, measurementIndex: Math.max(0, index), historyOptions,
       historyIndex: Math.max(0, historyOptions.findIndex((entry) => entry.id === selectedHistory?.id)),
-      ecgHistoryStatus, ecgLiveAvailable: options.some((entry) => entry.id === 'ecg') });
+      ecgHistoryStatus, ecgLiveAvailable });
+    this.loadEcgIdsOnConnect();
   },
   onSdkEvent(event) {
     if (!event) return;
@@ -425,12 +430,14 @@ Page({
       if (!result) return;
       this.setData({ captureProgress: result.progress });
       if (result.complete) {
+        const shouldReadSingleEcg = this._readSingleEcgAfterLookup;
         this.clearCapture();
         if (result.kind === 'ecgIds') {
-          const recordId = result.records[0]?.dataId;
-          const found = !result.truncated && isEcgRecordId(recordId);
-          this.setData({ ecgRecordId: found ? String(recordId) : '', message: found
-            ? '已填入手表返回的编号。点击“读取这条心电”继续。' : '这次未读到有效的手表心电编号。' });
+          const ids = result.truncated ? [] : [...new Set(result.records.map(record => record.dataId).filter(isEcgRecordId))];
+          this.setData({ ecgRecordIds: ids, ecgRecordId: ids.length === 1 ? String(ids[0]) : '', ecgListLoaded: true,
+            message: result.truncated ? '手表记录过多。请在高级选项中按编号读取。'
+              : ids.length ? '已找到手表心电。' : '手表未返回已保存的心电。请确认手表端已保存后重试。' });
+          if (shouldReadSingleEcg && ids.length === 1) this.readEcgRecord();
           return;
         }
         if (result.kind === 'ecgRecord') {
@@ -501,20 +508,24 @@ Page({
     if (result.complete) this.stopMeasurement(true);
   },
   selectMeasurement(event) {
-    if (this.data.measuring || this.data.pendingReading || this.data.pendingRaw) return;
-    this.setData({ measurementIndex: Number(event.detail.value), captureValue: '', captureProgress: 0, waveformPacketCount: 0 });
+    if (this.data.busy || this.data.measuring || this.data.pendingReading || this.data.pendingRaw) return;
+    const measurementIndex = Number(event.detail.value);
+    const option = this.data.measurementOptions[measurementIndex];
+    if (!option) return;
+    if (option.id === 'ecg') return this.openEcgMode('live');
+    this.setData({ measurementIndex, captureValue: '', captureProgress: 0, waveformPacketCount: 0 });
   },
   startLiveEcg() {
-    const measurementIndex = this.data.measurementOptions.findIndex((entry) => entry.id === 'ecg');
-    if (measurementIndex < 0 || this.data.measuring || this.data.busy || this.data.pendingReading || this.data.pendingRaw) return;
-    this.setData({ measurementIndex });
-    this.startMeasurement();
+    if (this.data.ecgLiveAvailable) this.beginMeasurement(getMeasurement('ecg'));
   },
   startMeasurement() {
-    if (!this.data.identityConfirmed || !this.data.authenticated || this.data.measuring || this.data.busy
-        || this.data.pendingReading || this.data.pendingRaw) return;
     const option = this.data.measurementOptions[this.data.measurementIndex];
-    const entry = option && getMeasurement(option.id);
+    if (option?.id === 'ecg') return this.openEcgMode('live');
+    if (option) this.beginMeasurement(getMeasurement(option.id));
+  },
+  beginMeasurement(entry) {
+    if (!this.isCurrentSession() || !this.data.identityConfirmed || !this.data.authenticated || this.data.measuring || this.data.busy
+        || this.data.pendingReading || this.data.pendingRaw) return;
     if (!entry) return;
     this._measurement = entry;
     if (entry.mode === 'waveform') {
@@ -560,25 +571,55 @@ Page({
     if (this._history) this._history.cancel();
     this._ecg = null;
     this._history = null;
+    this._readSingleEcgAfterLookup = false;
     this.setData({ measuring: false });
   },
-  setHistoryKind(event) { this.setData({ historyIndex: Number(event.detail.value) }); },
+  setHistoryKind(event) {
+    if (this.data.busy || this.data.measuring || this.data.pendingReading || this.data.pendingRaw) return;
+    const historyIndex = Number(event.detail.value);
+    const option = this.data.historyOptions[historyIndex];
+    if (!option) return;
+    if (option.id === 'ecg') return this.openEcgMode('history');
+    this.setData({ historyIndex });
+  },
   setHistoryDay(event) { this.setData({ historyDay: Number(event.detail.value) }); },
   setManualHistoryKind(event) { this.setData({ manualHistoryIndex: Number(event.detail.value) }); },
   setHistoryRecordId(event) { this.setData({ historyRecordId: event.detail.value }); },
   setMotionModule(event) { this.setData({ motionModule: Number(event.detail.value) }); },
+  setEcgMode(event) {
+    this.openEcgMode(event.currentTarget.dataset.mode);
+  },
+  openEcgMode(mode) {
+    if (this.data.busy || this.data.measuring || this.data.pendingRaw || this.data.pendingReading) return;
+    if (!['history', 'live'].includes(mode)) return;
+    this.setData({ captureTab: 'ecg', ecgMode: mode });
+    if (mode === 'history') this.loadEcgIdsOnConnect();
+  },
+  toggleEcgAdvanced() { this.setData({ ecgAdvanced: !this.data.ecgAdvanced }); },
   setEcgRecordId(event) { this.setData({ ecgRecordId: event.detail.value }); },
+  selectEcgRecord(event) {
+    const id = Number(event.currentTarget.dataset.id);
+    if (this.data.ecgRecordIds.includes(id)) this.setData({ ecgRecordId: String(id) });
+  },
+  loadEcgIdsOnConnect() {
+    const { captureTab, ecgMode, ecgListLoaded, ecgHistoryStatus } = this.data;
+    if (captureTab === 'ecg' && ecgMode === 'history' && !ecgListLoaded && ecgHistoryStatus === 'supported') this.readEcgIds();
+  },
+  readEcgFromWatch() {
+    if (this.data.ecgRecordId) this.readEcgRecord();
+    else this.readEcgHistory(ECG_HISTORY_IDS, true);
+  },
   readEcgIds() { this.readEcgHistory(ECG_HISTORY_IDS); },
   readEcgRecord() { this.readEcgHistory(ECG_HISTORY_RECORD); },
-  readEcgHistory(option) {
+  readEcgHistory(option, readSingle = false) {
     if (['sdk-unavailable', 'unsupported'].includes(this.data.ecgHistoryStatus)) return;
-    this.startHistoryRead(option, Number(this.data.ecgRecordId));
+    this.startHistoryRead(option, Number(this.data.ecgRecordId), readSingle);
   },
   readHistory() {
     this.startHistoryRead(this.data.historyOptions[this.data.historyIndex], Number(this.data.historyRecordId));
   },
-  startHistoryRead(option, dataId) {
-    if (!this.data.identityConfirmed || !this.data.authenticated || this.data.measuring || this.data.busy
+  startHistoryRead(option, dataId, readSingle = false) {
+    if (!this.isCurrentSession() || !this.data.identityConfirmed || !this.data.authenticated || this.data.measuring || this.data.busy
         || this.data.pendingReading || this.data.pendingRaw) return;
     if (!option) return;
     const history = createVeepooHistory();
@@ -590,6 +631,7 @@ Page({
       return this.setData({ message: '请核对读取参数，或选择此 SDK 支持的数据项。' });
     }
     this._history = history;
+    this._readSingleEcgAfterLookup = readSingle;
     this.setData({ historyCount: 0, historyResult: '', showRawHistory: false });
     this.beginCapture(option.label, 60000);
     try { veepooFeature[command.manager](command.args); }
@@ -649,7 +691,7 @@ Page({
         message: 'F300 已登记到所选患者。后端首次上传时还会核对并固定手环 MAC。' });
     });
   },
-  uploadReading() {
+  async uploadReading() {
     if (!this.data.loggedIn || !this.data.identityConfirmed) return this.setData({ message: '请先完成登录身份确认。' });
     const { pendingReading, pendingRaw, selectedDeviceId, hardwareId } = this.data;
     const rawCapture = pendingRaw ? this._rawCapture : null;
@@ -658,7 +700,7 @@ Page({
     if (capturedHardwareId && capturedHardwareId !== hardwareId) {
       return this.setData({ message: '请重连采集这条数据的手环后再上传。' });
     }
-    return this.withBusy(async () => {
+    const shouldOpenEcg = await this.withBusy(async () => {
       const session = this._session;
       if (rawCapture) {
         const receipt = await request(`/devices/${encodeURIComponent(selectedDeviceId)}/veepoo/${rawCapture.route}`, {
@@ -678,7 +720,7 @@ Page({
           ecgReceipt: isEcg ? { deviceId: selectedDeviceId, captureId: receipt.capture_id } : null,
           message: `${pendingRaw.label}${saved}。采集编号 ${receipt.capture_id}，${timeLabel} ${completedAt}。` });
         if (this.data.captureTab === 'saved') await this.loadRecentReadings(selectedDeviceId, { preserveMessage: true });
-        return;
+        return isEcg && this.data.captureTab === 'ecg';
       }
       const payload = { hardware_id: hardwareId, readings: pendingReading.readings || [pendingReading] };
       const result = await request(`/devices/${encodeURIComponent(selectedDeviceId)}/veepoo/readings`, { method: 'POST', data: payload,
@@ -736,6 +778,7 @@ Page({
       }
       await this.loadRecentReadings(selectedDeviceId);
     });
+    if (shouldOpenEcg) this.openEcgArchive({ currentTarget: { dataset: { receipt: true } } });
   },
   disconnect() {
     this._connectionGeneration += 1;

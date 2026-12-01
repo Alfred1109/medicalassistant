@@ -31,6 +31,12 @@ function getRoleHome(role) {
   return getRoleNavigation(role)[0]?.url || AUTH_HOME;
 }
 
+function returnToRoleHome(role) {
+  const home = getRoleHome(role);
+  if (home === AUTH_HOME) wx.reLaunch({ url: home });
+  else switchTopLevel(home);
+}
+
 function openCapture(patientId, view) {
   const query = [];
   if (patientId) query.push('patientId=' + encodeURIComponent(patientId));
@@ -71,4 +77,4 @@ function switchTopLevel(url) {
   else wx.navigateBack({ delta: current - 1, success: redirect, fail: () => { complete(); fail(); } });
 }
 
-module.exports = { AUTH_HOME, getRoleHome, getRoleNavigation, openCapture, switchTopLevel };
+module.exports = { AUTH_HOME, getRoleHome, getRoleNavigation, returnToRoleHome, openCapture, switchTopLevel };

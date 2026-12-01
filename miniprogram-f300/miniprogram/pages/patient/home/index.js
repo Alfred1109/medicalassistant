@@ -7,10 +7,24 @@ const sameSession = (expected) => {
 };
 
 const emptySections = {
-  todos: [], todoLoading: false, todoLoaded: false, todoError: '', todoWarning: '',
+  todos: [], nextTodo: null, todoLoading: false, todoLoaded: false, todoError: '', todoWarning: '',
   metrics: [], metricsLoading: false, metricsLoaded: false, metricsError: '',
   plans: [], plansTotal: null, plansLoading: false, plansLoaded: false, plansError: '',
 };
+
+function resolveTodo(item) {
+  if (item?.type === 'training_supplement'
+      && /^[a-f\d]{24}$/i.test(item.plan_id || '') && /^[a-f\d]{24}$/i.test(item.feedback_id || '')) {
+    return { label: '去补交训练材料',
+      url: `/pages/patient/plan-detail/index?plan_id=${item.plan_id}&feedback_id=${item.feedback_id}` };
+  }
+  const match = /^(questionnaire|consent):([0-9a-fA-F]{24})$/.exec(item?.id || '');
+  if (!match || item.type !== match[1]) return null;
+  const [_, kind, id] = match;
+  return kind === 'consent'
+    ? { label: '查看并处理同意书', url: `/pages/patient/consent-detail/index?document_id=${id}` }
+    : { label: '去填写问卷', url: `/pages/patient/questionnaires/index?task_id=${id}` };
+}
 
 Page({
   data: {
@@ -38,29 +52,34 @@ Page({
     try { await this.onShow(); } finally { wx.stopPullDownRefresh(); }
   },
   async loadTodos(expected = getSession() || {}) {
-    if (!sameSession(expected)) return this.setData({ todos: [], todoLoaded: true, todoError: '请重新登录后查看。' });
+    if (!sameSession(expected)) return this.setData({ todos: [], nextTodo: null, todoLoaded: true, todoError: '请重新登录后查看。' });
     this.setData({ todoLoading: true, todoError: '', todoWarning: '' });
     try {
       const result = await request('/patients/todo-center');
       if (!sameSession(expected)) return;
       if (!Array.isArray(result?.items) || !Array.isArray(result?.source_errors)) throw new Error('待办接口响应有误。');
-      this.setData({ todos: result.items, todoLoaded: true,
+      let nextTodo = null;
+      for (const item of result.items) {
+        const action = resolveTodo(item);
+        if (action) {
+          nextTodo = { ...item, actionLabel: action.label };
+          break;
+        }
+      }
+      this.setData({ todos: result.items, nextTodo, todoLoaded: true,
         todoWarning: result.source_errors.length ? '部分待办来源暂时无法读取，以下为目前已加载的事项。' : '' });
     } catch (error) {
       if (!sameSession(expected)) return;
-      this.setData({ todos: [], todoLoaded: true, todoError: error.message || '待办事项加载失败。', todoWarning: '' });
+      this.setData({ todos: [], nextTodo: null, todoLoaded: true, todoError: error.message || '待办事项加载失败。', todoWarning: '' });
     } finally { if (sameSession(expected)) this.setData({ todoLoading: false }); }
   },
   openTodo(event) {
     const session = getSession();
     if (!sameSession(session) || sessionKey(session) !== this._sessionKey) return;
     const item = this.data.todos.find(row => row.id === event.currentTarget.dataset.id);
-    const match = /^(questionnaire|consent):([0-9a-fA-F]{24})$/.exec(item?.id || '');
-    if (!match || item.type !== match[1]) return wx.showToast({ title: '该事项暂不能从此处打开', icon: 'none' });
-    const url = match[1] === 'consent'
-      ? `/pages/patient/consent-detail/index?document_id=${match[2]}`
-      : `/pages/patient/questionnaires/index?task_id=${match[2]}`;
-    wx.navigateTo({ url });
+    const action = resolveTodo(item);
+    if (!action) return wx.showToast({ title: '该事项暂不能从此处打开', icon: 'none' });
+    wx.navigateTo({ url: action.url });
   },
   async loadMetrics(expected = getSession() || {}) {
     if (!sameSession(expected)) return this.setData({ metrics: [], metricsLoaded: true, metricsError: '请重新登录后查看。' });
@@ -83,7 +102,10 @@ Page({
       if (!sameSession(expected)) return;
       if (!result || !Array.isArray(result.items)) throw new Error('康复方案响应有误。');
       const total = Number.isSafeInteger(result.total) && result.total >= result.items.length ? result.total : null;
-      this.setData({ plans: result.items, plansTotal: total, plansLoaded: true, plansError: '' });
+      const plans = result.items.map(plan => ({
+        ...plan, hasExercise: plan.items?.some(item => item?.intervention_type === 'exercise') === true,
+      }));
+      this.setData({ plans, plansTotal: total, plansLoaded: true, plansError: '' });
     } catch (error) {
       if (!sameSession(expected)) return;
       this.setData({ plans: [], plansTotal: null, plansLoaded: true, plansError: error.message || '康复方案加载失败。' });
@@ -101,8 +123,6 @@ Page({
     if (!sameSession(session) || sessionKey(session) !== this._sessionKey) return;
     const key = event.currentTarget.dataset.key;
     const routes = {
-      assistant: '/pages/patient/assistant/index',
-      education: '/pages/patient/education/index',
       tasks: '/pages/patient/home/index?view=tasks',
       plans: '/pages/patient/plans/index',
       records: '/pages/patient/records/index',
@@ -123,6 +143,8 @@ Page({
     const session = getSession();
     if (!sameSession(session) || sessionKey(session) !== this._sessionKey) return;
     const id = String(event.currentTarget.dataset.id || '');
-    if (id) wx.navigateTo({ url: `/pages/patient/plan-detail/index?plan_id=${encodeURIComponent(id)}` });
+    if (!this.data.plans.some(plan => plan.id === id)) return;
+    const view = event.currentTarget.dataset.view === 'feedback' ? '&view=feedback' : '';
+    wx.navigateTo({ url: `/pages/patient/plan-detail/index?plan_id=${encodeURIComponent(id)}${view}` });
   },
 });

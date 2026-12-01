@@ -18,9 +18,9 @@ async function createPage(actor, query, responseForRequest) {
         { id: 'patient-1', name: '患者一' },
         { id: 'patient-2', name: '患者二' },
       ];
-      if (options.url.includes('/admin/patients?q=admin-outside-list')) data = [{ id: 'admin-outside-list', name: '列表外授权患者' }];
-      else if (options.url.includes('/admin/patients?q=')) data = [];
-      else if (options.url.includes('/admin/patients')) data = [{ id: 'admin-patient', name: '管理员可见患者' }];
+      if (options.url.includes('/admin/clinical-patients?q=admin-outside-list')) data = [{ id: 'admin-outside-list', name: '列表外授权患者' }];
+      else if (options.url.includes('/admin/clinical-patients?q=')) data = [];
+      else if (options.url.includes('/admin/clinical-patients')) data = [{ id: 'admin-patient', name: '管理员可见患者' }];
       if (options.url.includes('/doctors/health-records/patient-3')) data = { id: 'record-3', name: '目录外授权患者' };
       if (options.url.includes('/devices/')) data = [{ id: 'f300-1', model: 'Veepoo F300', name: 'F300' }];
       if (options.url.includes('/data?data_type=heart_rate')) data = [];
@@ -110,7 +110,7 @@ async function run() {
   const directAdmin = await createPage({ id: 'admin-1', role: 'admin', identityConfirmed: true, user: { id: 'admin-1', role: 'admin' } },
     { patientId: 'admin-outside-list' });
   assert.equal(directAdmin.page.data.selectedPatientName, '列表外授权患者');
-  assert.ok(directAdmin.requests.some(url => url.includes('/admin/patients?q=admin-outside-list')));
+  assert.ok(directAdmin.requests.some(url => url.includes('/admin/clinical-patients?q=admin-outside-list')));
   assert.ok(directAdmin.requests.some(url => url.endsWith('/devices/?patient_id=admin-outside-list')));
 
   const capturedUploads = [];

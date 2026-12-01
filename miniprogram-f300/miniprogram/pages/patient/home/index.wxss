@@ -12,7 +12,6 @@
   border-top: 1rpx solid var(--patient-line);
 }
 .row-title { min-width: 0; color: var(--patient-ink); font-size: 28rpx; font-weight: 600; overflow-wrap: anywhere; }
-.row-action { flex: none; color: var(--patient-accent); font-size: 24rpx; }
 .data-value { flex: none; color: var(--patient-accent); font-size: 26rpx; font-weight: 650; }
 .data-meta, .quality { margin-top: 7rpx; color: var(--patient-muted); font-size: 23rpx; line-height: 1.5; overflow-wrap: anywhere; }
 .quality { color: #815523; }
@@ -20,4 +19,17 @@
 .retry { min-height: 72rpx; color: var(--patient-accent); background: var(--patient-accent-soft); font-size: 24rpx; }
 .state { margin: 18rpx 22rpx; padding: 22rpx 24rpx; border-radius: 14rpx; background: #fff; font-size: 26rpx; line-height: 1.6; }
 .error { color: #a13e3e; }
-.tap-active { background: #edf2ef; }
+
+.next-task, .home-shortcuts { margin-top: 22rpx; }
+.next-task {
+  margin-right: 22rpx;
+  margin-left: 22rpx;
+  overflow: hidden;
+  border: 1rpx solid #cbe5d9;
+  border-radius: 16rpx;
+  background: #fff;
+}
+.next-task-content { padding: 26rpx; }
+.next-label { color: var(--patient-accent); font-size: 24rpx; font-weight: 650; }
+.next-title { margin-top: 8rpx; color: var(--patient-ink); font-size: 34rpx; font-weight: 650; overflow-wrap: anywhere; }
+button.next-action { margin: 18rpx 0 0; color: #fff; background: var(--patient-accent); font-size: 28rpx; }

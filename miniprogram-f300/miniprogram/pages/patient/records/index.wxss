@@ -12,3 +12,10 @@
 .footnote { padding: 18rpx; color: var(--patient-muted); text-align: center; font-size: 23rpx; }
 .load-more { padding: 18rpx 22rpx; text-align: center; }
 .error-text { font-size: 23rpx; }
+
+.metric-row, .metric-state { padding: 22rpx 24rpx; font-size: 26rpx; }
+.metric-state { color: var(--patient-muted); }
+.metric-state.error { color: #a13e3e; }
+.metric-row + .metric-row { border-top: 1rpx solid var(--patient-line); }
+.metric-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16rpx; }
+.metric-value { color: var(--patient-accent); font-weight: 650; text-align: right; overflow-wrap: anywhere; }

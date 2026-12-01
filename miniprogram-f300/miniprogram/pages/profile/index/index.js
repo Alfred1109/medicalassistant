@@ -1,6 +1,7 @@
 const api = require('../../../services/api');
 const { AUTH_HOME } = require('../../../services/navigation');
 const captureDraft = require('../../../services/captureDraft');
+const { clearTaskResume } = require('../../../services/taskResume');
 Page({
   data: { user: null, role: '', roleLabel: '' },
   onShow() {
@@ -31,6 +32,7 @@ Page({
       const token = api.getMiniToken();
       api.clearSession();
       captureDraft.clearForLogout();
+      clearTaskResume();
       wx.removeStorageSync('rehab_access_token');
       if (token) api.request('/auth/mini/session/logout', { method: 'POST', noAuth: true, accessToken: token }).catch(() => {});
     }

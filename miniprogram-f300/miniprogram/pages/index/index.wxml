@@ -5,6 +5,7 @@
       <view class="subtitle">登录 Rehabman</view>
     </view>
     <view wx:if="{{message}}" class="notice warning">{{message}}</view>
+    <view wx:elif="{{resumeNotice}}" class="notice">会话已到期，请用同一账号登录并继续原任务。</view>
     <block wx:if="{{authMode === 'legacy'}}">
       <label class="field">
         <view class="field-label">用户名或邮箱</view>

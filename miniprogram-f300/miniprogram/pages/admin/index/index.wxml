@@ -7,7 +7,24 @@
   <view wx:if="{{error}}" class="notice error">{{error}}</view>
 
   <block wx:if="{{actorId && view === 'overview'}}">
-    <view class="staff-shortcuts">
+    <view class="card staff-queue">
+      <view class="staff-section-title">待办</view>
+      <button wx:if="{{pendingApplicationCount > 0}}" class="staff-row" data-view="applications" bindtap="onViewChange" hover-class="staff-press">
+        <text>待审批的接入申请</text>
+        <view class="staff-row-end">
+          <text wx:if="{{applicationsLoaded}}" class="staff-count">{{pendingApplicationCount}} 项</text>
+          <text wx:elif="{{applicationLoading}}" class="muted">加载中…</text>
+          <text wx:elif="{{applicationError}}" class="muted">查看</text>
+          <text class="staff-arrow" aria-hidden="true">›</text>
+        </view>
+      </button>
+      <button wx:if="{{syncAttention}}" class="staff-row" data-path="/app/admin/integration-runs" bindtap="copyWebOperation"><text>处理同步异常</text><text class="staff-count">复制电脑端链接</text></button>
+      <button wx:if="{{reconciliationAttention}}" class="staff-row" data-path="/app/admin/integration-runs#answer-reconciliation" bindtap="copyWebOperation"><text>核对来源答卷</text><text class="staff-count">复制电脑端链接</text></button>
+      <view wx:if="{{applicationLoading || syncLoading}}" class="muted">正在读取待办…</view>
+      <button wx:if="{{applicationError || syncFailed}}" class="staff-row" bindtap="refreshCurrentView"><text>部分待办状态暂不可用</text><text class="staff-count">重试</text></button>
+      <view wx:if="{{applicationsLoaded && !pendingApplicationCount && !applicationLoading && !applicationError && !syncLoading && !syncFailed && !syncAttention && !reconciliationAttention}}" class="muted">目前没有待处理事项。</view>
+    </view>
+    <view class="staff-shortcuts staff-shortcuts-after-queue">
       <view class="staff-section-title">常用业务</view>
       <view class="staff-grid">
         <button data-view="patients" bindtap="onViewChange" hover-class="staff-press">
@@ -25,15 +42,8 @@
       </view>
     </view>
     <view class="card staff-queue">
-      <view class="staff-section-title">待办</view>
-      <button class="staff-row" data-view="applications" bindtap="onViewChange" hover-class="staff-press">
-        <text>待审批的接入申请</text>
-        <view class="staff-row-end">
-          <text wx:if="{{applicationsLoaded}}" class="staff-count">{{applications.length}} 项</text>
-          <text wx:elif="{{applicationLoading}}" class="muted">加载中…</text>
-          <text wx:elif="{{applicationError}}" class="muted">查看</text>
-          <text class="staff-arrow" aria-hidden="true">›</text>
-        </view>
+      <button class="staff-row business-entry" data-view="business" bindtap="onViewChange" hover-class="staff-press">
+        <text>全部业务</text><text class="staff-arrow" aria-hidden="true">›</text>
       </button>
     </view>
   </block>
@@ -42,12 +52,30 @@
     <view class="toolbar"><button class="small secondary" bindtap="onViewChange" data-view="overview">‹ 工作台</button>
       <view wx:if="{{view === 'patients'}}" class="section-title">{{captureIntent === 'ecg-history' ? '选择患者读取心电' : '患者与设备'}}</view>
       <view wx:elif="{{view === 'applications'}}" class="section-title">待处理接入申请</view>
-      <button class="small secondary toolbar-refresh" bindtap="refreshCurrentView" disabled="{{view === 'patients' && patientQueryDirty}}" loading="{{patientLoading || applicationLoading}}">刷新</button>
+      <view wx:elif="{{view === 'business'}}" class="section-title">全部业务</view>
+      <button wx:if="{{view !== 'business'}}" class="small secondary toolbar-refresh" bindtap="refreshCurrentView" disabled="{{view === 'patients' && patientQueryDirty}}" loading="{{patientLoading || applicationLoading}}">刷新</button>
+    </view>
+  </block>
+
+  <block wx:if="{{actorId && view === 'business'}}">
+    <view class="card">
+      <view class="section-title">小程序可办理</view>
+      <button class="staff-row" data-view="applications" bindtap="onViewChange">账号接入审批<text class="staff-arrow" aria-hidden="true">›</text></button>
+      <button class="staff-row" data-view="patients" bindtap="onViewChange">患者与设备<text class="staff-arrow" aria-hidden="true">›</text></button>
+      <button class="staff-row" data-view="patients" data-intent="ecg-history" bindtap="onViewChange">读取手表心电<text class="staff-arrow" aria-hidden="true">›</text></button>
+      <button class="staff-row" bindtap="openQuestionnaires">问卷任务<text class="staff-arrow" aria-hidden="true">›</text></button>
+    </view>
+    <view class="muted business-intro">在电脑端办理。选择业务可复制对应链接。</view>
+    <view wx:for="{{webOperations}}" wx:key="title" class="card">
+      <view class="section-title">{{item.title}}</view>
+      <button wx:for="{{item.links}}" wx:for-item="link" wx:key="path" class="staff-row" data-path="{{link.path}}" bindtap="copyWebOperation">
+        <text>{{link.title}}</text><text class="staff-count">复制链接</text>
+      </button>
     </view>
   </block>
 
   <block wx:if="{{actorId && view === 'patients'}}">
-    <view class="search-row"><input class="search" value="{{patientQuery}}" placeholder="姓名、患者编号、诊断或医生" maxlength="100" confirm-type="search" bindinput="onPatientQuery" bindconfirm="searchPatients" /><button class="primary small" bindtap="searchPatients">搜索</button></view>
+    <view class="search-row"><input class="search" value="{{patientQuery}}" placeholder="姓名、患者编号或诊断" maxlength="100" confirm-type="search" bindinput="onPatientQuery" bindconfirm="searchPatients" /><button class="primary small" bindtap="searchPatients">搜索</button></view>
     <view wx:if="{{patients.length}}" class="muted count">已显示 {{patients.length}} 位患者</view>
     <view wx:if="{{patientLoading && !patients.length}}" class="empty">正在加载患者…</view>
     <view wx:elif="{{patientQueryDirty}}" class="empty">点击搜索查看结果。</view>
@@ -79,8 +107,20 @@
     </view>
     <view wx:if="{{reviewApplication}}" class="modal-mask"><view class="modal">
       <view class="patient-name">处理接入申请</view>
-      <view class="notice">请先独立核对申请人身份。通过审批会绑定所填本地账号并授予申请角色。</view>
-      <input class="field" placeholder="已核对的本地账号 ID" value="{{reviewUserId}}" data-field="reviewUserId" bindinput="onReviewInput" maxlength="240" />
+      <view class="notice">请先独立核对申请人身份。通过审批会绑定所选本地账号并授予申请角色。</view>
+      <view class="search-row">
+        <input class="search" placeholder="搜索姓名或账号编号" value="{{candidateQuery}}" bindinput="onCandidateQuery" bindconfirm="searchCandidates" maxlength="100" confirm-type="search" disabled="{{decisionLoading}}" />
+        <button class="primary small" bindtap="searchCandidates" loading="{{candidateLoading}}" disabled="{{decisionLoading || candidateLoading}}">搜索</button>
+      </view>
+      <view wx:if="{{selectedCandidate}}" class="muted selected-candidate">已选择：{{selectedCandidate.name}} · {{selectedCandidate.id}}</view>
+      <view wx:if="{{candidateError}}" class="notice error">{{candidateError}}</view>
+      <view wx:if="{{!candidateLoading && candidateLoaded && !candidates.length}}" class="muted">没有可绑定的匹配账号。</view>
+      <view wx:if="{{!selectedCandidate && candidates.length}}" class="candidate-list">
+        <button wx:for="{{candidates}}" wx:key="id" class="staff-row" data-id="{{item.id}}" bindtap="selectCandidate" disabled="{{decisionLoading}}">
+          <view><view>{{item.name}}</view><view class="muted">{{item.id}}</view></view><text class="staff-count">选择</text>
+        </button>
+        <button wx:if="{{candidateMore}}" class="secondary small more" bindtap="loadMoreCandidates" loading="{{candidateLoading}}" disabled="{{decisionLoading || candidateLoading}}">更多账号</button>
+      </view>
       <input class="field" placeholder="身份核验依据（通过时必填）" value="{{evidenceReference}}" data-field="evidenceReference" bindinput="onReviewInput" maxlength="240" />
       <input class="field" placeholder="拒绝原因（拒绝时必填）" value="{{rejectionReason}}" data-field="rejectionReason" bindinput="onReviewInput" maxlength="500" />
       <view wx:if="{{applicationError}}" class="notice error">{{applicationError}}</view>

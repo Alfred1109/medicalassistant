@@ -132,6 +132,7 @@ test('profile uses the existing login root and clears local state when opened st
     require(name) {
       if (name === '../../../services/navigation') return { AUTH_HOME: '/pages/index/index' };
       if (name === '../../../services/captureDraft') return { clearForLogout() { calls.push('clear draft'); } };
+      if (name === '../../../services/taskResume') return { clearTaskResume() { calls.push('clear task resume'); } };
       if (name === '../../../services/api') return {
         getMiniToken: () => '', clearSession() { calls.push('clear session'); },
       };
@@ -144,6 +145,6 @@ test('profile uses the existing login root and clears local state when opened st
   assert.deepEqual(calls.splice(0), ['root logout', ['back', 1]]);
   pages = [{ route: 'pages/profile/index/index' }];
   page.logout();
-  assert.deepEqual(calls, ['clear session', 'clear draft', ['clear storage', 'rehab_access_token'],
+  assert.deepEqual(calls, ['clear session', 'clear draft', 'clear task resume', ['clear storage', 'rehab_access_token'],
     ['relaunch', '/pages/index/index']]);
 });

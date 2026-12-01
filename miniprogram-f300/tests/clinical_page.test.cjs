@@ -86,24 +86,33 @@ test('device shortcut preselects capture mode and requires a listed patient', as
   assert.equal(calls.at(-1).navigationUrl, '/pages/clinical/index/index?view=patients&intent=device');
 });
 
-test('doctor directory uses the real list response and keeps paged patients reachable/searchable', async () => {
-  const { page, api, calls } = harness((_request, index) => index === 0
-    ? Array.from({ length: 100 }, (_, i) => patient(`p${i}`))
-    : [patient('p100')]);
-  api.setSession({ id: 'doctor-1', role: 'doctor' });
-  page._identityKey = 'doctor:doctor-1:1';
-  page.data.sessionRole = 'doctor';
+test('care directories search the authorized result set before pagination', async () => {
+  for (const [role, prefix] of [['doctor', '/doctors'], ['health_manager', '/health-managers']]) {
+    const all = Array.from({ length: 101 }, (_, i) => patient(`p${i}`));
+    const { page, api, calls } = harness(request => {
+      const url = new URL(request.url, 'https://test.invalid');
+      const query = url.searchParams.get('q');
+      const rows = query ? all.filter(row => row.id === query) : all;
+      const skip = Number(url.searchParams.get('skip'));
+      return rows.slice(skip, skip + Number(url.searchParams.get('limit')));
+    });
+    api.setSession({ id: 'staff-1', role });
+    page._identityKey = `${role}:staff-1:1`;
+    page.data.sessionRole = role;
 
-  await page.loadPatients(true);
-  assert.equal(page.data.patients.length, 100);
-  assert.equal(page.data.patientHasMore, true);
-  page.onPatientSearch({ detail: { value: 'p100' } });
-  assert.equal(page.data.visiblePatients.length, 0);
-  await page.loadMorePatients();
-  assert.equal(page.data.patients.length, 101);
-  assert.equal(page.data.visiblePatients.length, 1);
-  assert.match(calls[0].url, /\/doctors\/patients\?skip=0&limit=100$/);
-  assert.match(calls[1].url, /\/doctors\/patients\?skip=100&limit=100$/);
+    await page.loadPatients(true);
+    assert.equal(page.data.patients.length, 100);
+    assert.equal(page.data.patientHasMore, true);
+    page.onPatientSearch({ detail: { value: 'p100' } });
+    assert.equal(page.data.patients.length, 0);
+    await page.loadMorePatients();
+    assert.equal(calls.length, 1, 'draft search does not paginate an unrelated result');
+    await page.searchPatients();
+    assert.equal(page.data.patients[0].id, 'p100');
+    assert.equal(page.data.patientHasMore, false);
+    assert.equal(calls[0].url, `https://rehab.example/api${prefix}/patients?skip=0&limit=100`);
+    assert.equal(calls[1].url, `https://rehab.example/api${prefix}/patients?skip=0&limit=100&q=p100`);
+  }
 });
 
 test('followup creation follows FollowUpRecordCreate and refreshes the workbench response shape', async () => {
@@ -268,4 +277,184 @@ test('a patient detail response from a prior login cannot repopulate the new acc
   assert.equal(page.data.followups.length, 0);
   assert.deepEqual(page.data.patients.map((item) => item.id), ['new-patient']);
   assert.equal(page.data.actorId, 'doctor-new');
+});
+
+test('care workbench opens the exact scoped training task and patient alert, and retains its queue on return', async () => {
+  const planId = 'b'.repeat(24);
+  const feedbackId = 'c'.repeat(24);
+  const { page, api, calls } = harness(request => {
+    if (request.url.includes('training-review-queue')) return {
+      items: [{ id: feedbackId, plan_id: planId, patient_id: 'patient-1', patient_name: '示例患者' }], total: 1,
+    };
+    if (request.url.includes('/health/alerts/alerts')) return [{ id: 'alert-1', patient_id: 'patient-1', value: 12 }];
+    if (request.url.includes('/health-records/followup-workbench')) return workbenchPage();
+    if (request.url.includes('/health-records/patient-1')) return { name: '示例患者' };
+    throw new Error(`Unexpected API call: ${request.url}`);
+  });
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  page.onLoad({ view: 'workbench' });
+  await new Promise(setImmediate);
+  assert.equal(page.data.trainingQueue[0].id, feedbackId);
+  assert.equal(page.data.healthAlerts[0].id, 'alert-1');
+  page.openTrainingFromQueue({ currentTarget: { dataset: { id: feedbackId } } });
+  assert.equal(calls.at(-1).navigationUrl,
+    `/pages/clinical/training/index?patientId=patient-1&patientName=${encodeURIComponent('示例患者')}&planId=${planId}&feedbackId=${feedbackId}&section=home`);
+  await page.openAlert({ currentTarget: { dataset: { id: 'alert-1' } } });
+  assert.equal(page.data.selectedPatientName, '示例患者');
+  assert.equal(page.data.selectedAlert.id, 'alert-1');
+  page.backToPatients();
+  assert.equal(page.data.viewMode, 'workbench');
+  assert.equal(page.data.selectedAlert, null);
+  assert.equal(page.data.healthAlerts[0].id, 'alert-1');
+});
+
+test('care workbench paginates training and alerts, records a disposition once, and can reopen it from history', async () => {
+  const targetId = 'a'.repeat(24);
+  const target = { id: targetId, patient_id: 'patient-1', value: 120, status: 'active', version: 1 };
+  const otherAlerts = [1, 2, 3, 4].map(number => ({ ...target, id: String(number).repeat(24) }));
+  const training = Array.from({ length: 5 }, (_, index) => ({ id: 'feedback-' + index }));
+  let receipt;
+  const { page, api, calls } = harness(request => {
+    const url = new URL(request.url);
+    const skip = Number(url.searchParams.get('skip'));
+    const limit = Number(url.searchParams.get('limit'));
+    if (url.pathname.endsWith('/training-review-queue')) {
+      return { items: training.slice(skip, skip + limit), total: training.length };
+    }
+    if (url.pathname.endsWith('/health/alerts/alerts/' + targetId) && request.method === 'PUT') {
+      if (!receipt) {
+        receipt = { ...target, status: request.data.status, resolution_notes: request.data.resolution_notes,
+          resolved_at: '2026-12-01T10:00:00Z', version: 2 };
+        throw new Error('连接中断，请重试');
+      }
+      return receipt;
+    }
+    if (url.pathname.endsWith('/health/alerts/alerts')) {
+      const status = url.searchParams.get('status');
+      if (status === 'ignored') return receipt ? [receipt] : [];
+      if (status === 'resolved') return [];
+      const active = receipt ? otherAlerts : [...otherAlerts.slice(0, 3), target, otherAlerts[3]];
+      return active.slice(skip, skip + limit);
+    }
+    if (url.pathname.endsWith('/followup-workbench')) return workbenchPage();
+    return { name: '示例患者' };
+  });
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  page.onLoad({ view: 'workbench' });
+  await new Promise(setImmediate);
+  assert.equal(page.data.trainingHasMore, true);
+  assert.equal(page.data.alertsHasMore, true);
+  await Promise.all([page.loadMoreTraining(), page.loadMoreAlerts()]);
+  assert.equal(page.data.trainingQueue.length, 5);
+  assert.equal(page.data.trainingHasMore, false);
+  assert.equal(page.data.healthAlerts.length, 5);
+  assert.equal(page.data.alertsHasMore, false);
+  await page.openAlert({ currentTarget: { dataset: { id: targetId } } });
+  const ignore = { currentTarget: { dataset: { status: 'ignored' } } };
+  await page.disposeAlert(ignore);
+  assert.match(page.data.alertDispositionError, /填写处置意见/);
+  page.onAlertNote({ detail: { value: ' 记录了处置意见 ' } });
+  await page.disposeAlert(ignore);
+  assert.equal(page.data.selectedAlert.status, 'active');
+  assert.match(page.data.alertDispositionError, /连接中断/);
+  await page.disposeAlert(ignore);
+  assert.equal(page.data.selectedAlert.status, 'ignored');
+  assert.equal(page.data.selectedAlert.resolution_notes, '记录了处置意见');
+  assert.equal(page.data.healthAlerts.some(alert => alert.id === targetId), false);
+  const writes = calls.filter(call => call.method === 'PUT');
+  assert.equal(writes.length, 2);
+  assert.deepEqual({ ...writes[0].data }, { ...writes[1].data });
+  assert.equal(writes[0].data.expected_version, 1);
+  assert.equal(new URL(writes[0].url).search, '');
+  await page.disposeAlert(ignore);
+  assert.equal(calls.filter(call => call.method === 'PUT').length, 2);
+
+  page.backToPatients();
+  await page.selectAlertStatus({ currentTarget: { dataset: { status: 'ignored' } } });
+  await page.openAlert({ currentTarget: { dataset: { id: targetId } } });
+  assert.equal(page.data.selectedAlert.status, 'ignored');
+  assert.equal(page.data.selectedAlert.resolution_notes, '记录了处置意见');
+});
+
+test('stale alert dispositions reload the current record without dropping the note', async () => {
+  const id = 'b'.repeat(24);
+  const alert = { id, patient_id: 'patient-1', value: 12, status: 'active', version: 2 };
+  const { page, api } = harness(request => {
+    if (request.url.endsWith('/health/alerts/alerts/' + id)) {
+      if (request.method === 'PUT') throw Object.assign(new Error('版本变化'), { statusCode: 409 });
+      return { ...alert, version: 3 };
+    }
+    if (request.url.includes('/health/alerts/alerts?')) return [alert];
+    if (request.url.includes('training-review')) return { items: [], total: 0 };
+    if (request.url.includes('followup-workbench')) return workbenchPage();
+    return { name: '示例患者' };
+  });
+  api.setSession({ id: 'health-1', role: 'health_manager' });
+  page.onLoad({ view: 'workbench' });
+  await new Promise(setImmediate);
+  await page.openAlert({ currentTarget: { dataset: { id } } });
+  page.onAlertNote({ detail: { value: '复核后记录' } });
+  await page.disposeAlert({ currentTarget: { dataset: { status: 'resolved' } } });
+  assert.match(page.data.alertDispositionError, /已被更新/);
+  await page.refreshSelectedAlert();
+  assert.equal(page.data.selectedAlert.version, 3);
+  assert.equal(page.data.alertNote, '复核后记录');
+  assert.equal(page.data.alertDispositionError, '');
+});
+
+test('a receipt showing a later disposition displays its history without claiming this write succeeded', async () => {
+  const id = 'd'.repeat(24);
+  const alert = { id, patient_id: 'patient-1', value: 12, status: 'active', version: 2 };
+  const { page, api } = harness(request => {
+    if (request.method === 'PUT') return { ...alert, version: 4, status: 'ignored', resolution_notes: '其他处置意见' };
+    if (request.url.includes('/health/alerts/alerts?')) return page.data.selectedAlert?.status === 'ignored' ? [] : [alert];
+    if (request.url.includes('training-review')) return { items: [], total: 0 };
+    if (request.url.includes('followup-workbench')) return workbenchPage();
+    return { name: '示例患者' };
+  });
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  page.onLoad({ view: 'workbench' });
+  await new Promise(setImmediate);
+  await page.openAlert({ currentTarget: { dataset: { id } } });
+  page.onAlertNote({ detail: { value: '标记已处理' } });
+  await page.disposeAlert({ currentTarget: { dataset: { status: 'resolved' } } });
+  assert.equal(page.data.selectedAlert.status, 'ignored');
+  assert.equal(page.data.selectedAlert.resolution_notes, '其他处置意见');
+  assert.equal(page.data.message, '');
+  assert.match(page.data.alertDispositionError, /状态已经变化/);
+  page.backToPatients();
+  assert.equal(page.data.selectedAlert, null);
+  assert.equal(page.data.alertSaving, false);
+});
+
+test('a pending alert page cannot reinsert a disposed alert after the queue refreshes', async () => {
+  const id = 'e'.repeat(24);
+  const alert = { id, patient_id: 'patient-1', value: 12, status: 'active', version: 0 };
+  const otherAlerts = [1, 2, 3].map(number => ({ ...alert, id: String(number).repeat(24) }));
+  let releaseOldPage;
+  let saved = false;
+  const { page, api } = harness(request => {
+    if (request.method === 'PUT') {
+      saved = true;
+      return { ...alert, version: 1, status: 'resolved', resolution_notes: request.data.resolution_notes };
+    }
+    if (request.url.includes('/health/alerts/alerts?')) {
+      if (request.url.includes('skip=3')) return new Promise(resolve => { releaseOldPage = resolve; });
+      return saved ? otherAlerts : [alert, ...otherAlerts];
+    }
+    if (request.url.includes('training-review')) return { items: [], total: 0 };
+    if (request.url.includes('followup-workbench')) return workbenchPage();
+    return { name: '示例患者' };
+  });
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  page.onLoad({ view: 'workbench' });
+  await new Promise(setImmediate);
+  const oldPage = page.loadMoreAlerts();
+  await page.openAlert({ currentTarget: { dataset: { id } } });
+  page.onAlertNote({ detail: { value: '已复核' } });
+  await page.disposeAlert({ currentTarget: { dataset: { status: 'resolved' } } });
+  releaseOldPage([alert]);
+  await oldPage;
+  assert.equal(page.data.healthAlerts.some(row => row.id === id), false);
+  assert.equal(page.data.alertsLoading, false);
 });

@@ -1,8 +1,37 @@
 <view class="page">
   <view wx:if="{{loading && !loaded}}" class="state">正在读取方案…</view>
-  <view wx:elif="{{error}}" class="state error"><view>{{error}}</view><button class="retry" bindtap="loadPlan">重试</button></view>
+  <view wx:elif="{{error}}" class="state error">
+    <view>{{error}}</view>
+    <button class="retry" bindtap="retryPlan">重试</button>
+    <button class="retry" bindtap="goHome">返回首页</button>
+  </view>
   <block wx:elif="{{plan}}">
     <view class="hero"><view class="title">{{plan.content.name}}</view><view class="goal">{{plan.content.goal}}</view><view class="meta">发布于 {{plan.published_at}}</view></view>
+    <view wx:if="{{requestedFeedbackStatus}}" class="card">
+      <view class="hint">{{requestedFeedbackStatus}}</view>
+      <button class="retry" bindtap="retryRequestedFeedback">重新读取</button>
+      <button class="retry" bindtap="goHome">返回首页</button>
+    </view>
+    <view wx:if="{{feedbackItems.length && !supplementRows.length}}" class="card feedback-entry">
+      <button class="primary" bindtap="goToFeedback">记录本次执行反馈</button>
+    </view>
+    <view wx:if="{{supplementsLoading || supplementsError || supplementRows.length || supplementHasMore}}" class="card awaiting-supplement">
+      <view class="section-title">待补充的训练材料</view>
+      <view wx:if="{{supplementsLoading && !supplementRows.length}}" class="hint">正在读取待补交材料…</view>
+      <view wx:if="{{supplementsError}}" class="inline-error">
+        <view>{{supplementsError}}</view><button class="retry" bindtap="retrySupplements">重试待补交清单</button>
+      </view>
+      <view wx:for="{{supplementRows}}" wx:key="id" class="supplement-box" id="supplement-{{item.id}}">
+        <view class="item-name">{{item.prescription_item_name || '训练反馈'}} · {{item.performed_at}}</view>
+        <view class="body">{{item.clinical_review.note || '请补充训练视频和说明。'}}</view>
+        <button class="retry" disabled="{{item.supplementSubmitting}}" data-id="{{item.id}}" bindtap="chooseSupplementVideo">{{item.supplementVideoName ? '重新选择补充视频' : '选择补充视频'}}</button>
+        <view wx:if="{{item.supplementVideoName}}" class="meta">已选择：{{item.supplementVideoName}}</view>
+        <textarea class="textarea" maxlength="1000" placeholder="说明补充内容" value="{{item.supplementNote}}" disabled="{{item.supplementSubmitting}}" data-id="{{item.id}}" bindinput="onSupplementNoteInput" />
+        <button class="primary" loading="{{item.supplementSubmitting}}" disabled="{{item.supplementSubmitting}}" data-id="{{item.id}}" bindtap="submitSupplement">提交补充材料</button>
+        <view wx:if="{{item.supplementError}}" class="inline-error">{{item.supplementError}}</view>
+      </view>
+      <button wx:if="{{supplementHasMore}}" class="retry" loading="{{supplementsLoading}}" disabled="{{supplementsLoading}}" bindtap="loadMoreSupplements">加载更多待补交</button>
+    </view>
     <view class="card">
       <view class="section-title">方案安排</view><navigator class="retry" url="/pages/patient/assistant/index?version={{plan.version_id}}">就此方案提问</navigator>
       <view class="body">{{plan.content.description}}</view>
@@ -16,7 +45,7 @@
       <view wx:if="{{!plan.items.length}}" class="empty">此方案暂无处方项目。</view>
       <view wx:for="{{plan.items}}" wx:key="item_id" class="item">
         <view class="item-name">{{item.name}}</view>
-        <view class="tag">{{item.intervention_type === 'questionnaire' ? '问卷' : item.intervention_type}}</view>
+        <view class="tag">{{item.typeLabel}}</view>
         <view wx:if="{{item.intervention_type === 'questionnaire'}}" class="questionnaire-item">
           <view wx:if="{{item.questionnairePhaseLabel}}" class="meta">安排阶段：{{item.questionnairePhaseLabel}}</view>
           <view class="meta">问卷状态：{{item.questionnaireStatusLabel || item.questionnaire_status || '状态待同步'}}</view>
@@ -28,12 +57,13 @@
         <view wx:for="{{item.execution_requirements}}" wx:for-item="requirement" wx:key="index" class="requirement">· {{requirement}}</view>
         <view wx:if="{{item.schedule.sets || item.schedule.reps || item.schedule.duration_minutes}}" class="meta">训练安排：{{item.schedule.sets}} 组　{{item.schedule.reps}} 次　{{item.schedule.duration_minutes}} 分钟</view>
         <video wx:if="{{item.guidance_video_url}}" class="video" src="{{item.guidance_video_url}}" controls show-center-play-btn="true" />
+        <button wx:if="{{item.feedbackIndex !== undefined}}" class="retry" data-index="{{item.feedbackIndex}}" bindtap="openItemFeedback">记录此项目的执行情况</button>
       </view>
     </view>
     <view class="card">
       <view class="section-title">训练周期与验收</view>
       <view wx:if="{{cycleLoading && !trainingCycles.length}}" class="state">正在读取训练周期…</view>
-      <view wx:if="{{cycleError}}" class="inline-error">{{cycleError}} <button class="retry" bindtap="loadTrainingCycles">重试</button></view>
+      <view wx:if="{{cycleError}}" class="inline-error">{{cycleError}} <button class="retry" bindtap="retryTrainingCycles">重试</button></view>
       <view wx:if="{{!cycleLoading && !cycleError && !trainingCycles.length}}" class="empty">医护还没有为此方案设置训练周期。</view>
       <view wx:for="{{trainingCycles}}" wx:key="id" class="cycle-item">
         <view class="item-name">{{item.title}}</view>
@@ -46,8 +76,8 @@
         <view class="meta">训练视频：{{item.verified_count}} 条已核验，{{item.pending_reviews_count}} 条待核验</view>
       </view>
     </view>
-    <view class="card">
-      <view class="section-title">执行反馈</view>
+    <view class="card" id="execution-feedback">
+      <view class="section-title">记录执行反馈</view>
       <view class="hint">记录你对当前方案的实际执行情况，医护可据此了解反馈。自我报告不代表系统已核验训练完成。</view>
       <block wx:if="{{feedbackItems.length}}">
         <picker range="{{feedbackItems}}" range-key="name" value="{{selectedItemIndex}}" bindchange="onItemChange"><view class="picker">处方项目：{{feedbackItems[selectedItemIndex].name}}</view></picker>
@@ -61,10 +91,14 @@
         <button class="primary" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submitFeedback">提交执行反馈</button>
       </block>
       <view wx:else class="empty">此方案没有可填写执行反馈的训练或其他处方项目。</view>
-      <view wx:if="{{feedbackError}}" class="inline-error">{{feedbackError}}</view>
-      <view class="subheading">历史反馈</view>
-      <view wx:if="{{!feedbackError && !feedback.length}}" class="empty">目前没有这版方案的执行反馈。</view>
-      <view wx:for="{{feedback}}" wx:key="id" class="feedback-item">
+      <view wx:if="{{submitError}}" class="inline-error">{{submitError}}</view>
+    </view>
+    <view class="card">
+      <view class="section-title">历史反馈</view>
+      <view wx:if="{{feedbackLoading && !feedback.length}}" class="hint">正在读取历史反馈…</view>
+      <view wx:elif="{{feedbackError}}" class="inline-error">{{feedbackError}}<button class="retry" bindtap="retryFeedback">重试历史反馈</button></view>
+      <view wx:elif="{{!feedback.length}}" class="empty">目前没有执行反馈。</view>
+      <view wx:for="{{feedback}}" wx:key="id" class="feedback-item" id="feedback-{{item.id}}">
         <view class="row"><view>{{item.statusLabel}}</view><view class="meta">{{item.performed_at}}</view></view>
         <view class="body">{{item.feelings}}</view>
         <view wx:if="{{item.needsTrainingReview}}" class="meta">训练视频核验：{{item.reviewStatusLabel}}</view>
@@ -73,14 +107,6 @@
           <view class="meta">补充时间：{{supplement.submitted_at}}</view>
           <view class="body">补充说明：{{supplement.note}}</view>
           <view wx:if="{{supplement.attachmentNames}}" class="meta">附件：{{supplement.attachmentNames}}</view>
-        </view>
-        <view wx:if="{{item.needsTrainingReview && item.clinical_review.status === 'return_for_supplement'}}" class="supplement-box">
-          <view class="hint">请按医护意见补充训练视频和说明。</view>
-          <button class="retry" disabled="{{item.supplementSubmitting}}" data-index="{{index}}" bindtap="chooseSupplementVideo">{{item.supplementVideoName ? '重新选择补充视频' : '选择补充视频'}}</button>
-          <view wx:if="{{item.supplementVideoName}}" class="meta">已选择：{{item.supplementVideoName}}</view>
-          <textarea class="textarea" maxlength="1000" placeholder="说明补充内容" value="{{item.supplementNote}}" data-index="{{index}}" bindinput="onSupplementNoteInput" />
-          <button class="primary" loading="{{item.supplementSubmitting}}" disabled="{{item.supplementSubmitting}}" data-index="{{index}}" bindtap="submitSupplement">提交补充材料</button>
-          <view wx:if="{{item.supplementError}}" class="inline-error">{{item.supplementError}}</view>
         </view>
       </view>
       <button wx:if="{{feedbackHasMore}}" class="retry" loading="{{feedbackLoading}}" disabled="{{feedbackLoading}}" bindtap="loadMoreFeedback">加载更多反馈</button>
