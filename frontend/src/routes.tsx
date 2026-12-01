@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { Navigate, Route, useLocation, useParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { RootState } from './store';
 import { CircularProgress, Box } from '@mui/material';
@@ -7,6 +7,7 @@ import { CircularProgress, Box } from '@mui/material';
 // Layout
 import Layout from './components/Layout/Layout';
 import { APP_ROUTES, AppRouteNode, getRoleHomePath } from './config/appRoutes';
+import { clearLoginReturn, readLoginReturn, rememberLoginReturn } from './services/authSession';
 
 // IndexPage - 新添加的入口页面
 import IndexPage from './pages/IndexPage';
@@ -180,6 +181,20 @@ export const ForceLoadComponent = (
   );
 };
 
+function ReturnToLogin() {
+  const { pathname, search, hash } = useLocation();
+  React.useLayoutEffect(() => {
+    rememberLoginReturn(pathname + search + hash);
+  }, [pathname, search, hash]);
+  return <Navigate to="/auth/login" replace />;
+}
+
+function ResumeAfterLogin({ role }: { role?: string }) {
+  const [destination] = React.useState(() => readLoginReturn() ?? getRoleHomePath(role));
+  React.useLayoutEffect(clearLoginReturn, []);
+  return <Navigate to={destination} replace />;
+}
+
 // Protected Route Component
 export const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { token, user, checking, mode } = useSelector((state: RootState) => state.auth);
@@ -187,7 +202,7 @@ export const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ childr
   const isAuthenticated = Boolean(user && (mode === 'oidc' || token));
   
   if (!isAuthenticated) {
-    return <Navigate to="/auth/login" replace />;
+    return <ReturnToLogin />;
   }
   
   return <>{children}</>;
@@ -200,7 +215,7 @@ export const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children 
   const isAuthenticated = Boolean(user && (mode === 'oidc' || token));
   
   if (isAuthenticated) {
-    return <Navigate to={getRoleHomePath(user?.role)} replace />;
+    return <ResumeAfterLogin role={user?.role} />;
   }
   
   return <>{children}</>;
@@ -213,7 +228,7 @@ export const RoleRoute: React.FC<{ children: React.ReactNode, allowedRoles: stri
   const isAuthenticated = Boolean(user && (mode === 'oidc' || token));
   
   if (!isAuthenticated) {
-    return <Navigate to="/auth/login" replace />;
+    return <ReturnToLogin />;
   }
   
   if (!user || !allowedRoles.includes(user.role)) {
@@ -355,9 +370,8 @@ function renderConfiguredRoutes(nodes: AppRouteNode[]): React.ReactNode {
   });
 }
 
-// 创建应用路由组件
-const AppRoutes: React.FC = () => (
-  <Routes>
+export const appRouteElements = (
+  <>
     <Route path="/" element={<HomePage />} />
 
     {/* 兼容线上历史链接，目标仍受 /app 身份和角色检查。 */}
@@ -397,9 +411,5 @@ const AppRoutes: React.FC = () => (
     
     {/* Not Found route */}
     <Route path="*" element={<NotFound />} />
-  </Routes>
+  </>
 );
-
-// 导出路由组件
-export { AppRoutes };
-export default AppRoutes;

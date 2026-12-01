@@ -76,6 +76,7 @@ import {
 import { MenuIconKey, NAV_BASE, NAV_SECTIONS, ResolvedNavItem, getRoleHomePath, resolveNavEntry } from '../../config/appRoutes';
 import { AppDispatch, RootState } from '../../store';
 import { signOut } from '../../store/slices/authSlice';
+import { useDraftExitRequest } from './DraftExitGuard';
 import { showSnackbar } from '../../store/slices/uiSlice';
 import NotificationPusher from '../common/NotificationPusher';
 import { useInterface } from '../../interface/InterfaceProvider';
@@ -396,14 +397,19 @@ const Layout: React.FC = () => {
     setAnchorEl(null);
   };
   
-  const handleLogout = async () => {
-    handleMenuClose();
+  const requestDraftExit = useDraftExitRequest();
+  const signOutCurrentAccount = async () => {
     try {
       await dispatch(signOut()).unwrap();
       navigate('/auth');
     } catch {
       dispatch(showSnackbar({ message: text('退出失败，请重试。', 'Could not sign out. Try again.'), severity: 'error' }));
     }
+  };
+  const handleLogout = () => {
+    handleMenuClose();
+    if (requestDraftExit) requestDraftExit(signOutCurrentAccount);
+    else void signOutCurrentAccount();
   };
   
   const handleNavigate = (path: string) => {

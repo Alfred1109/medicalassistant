@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { formatAppDate } from '../../utils/dateTime';
 import { timelineMeasurement } from '../../utils/healthTimeline';
 import { useSelector } from 'react-redux';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Box,
   Typography,
@@ -15,6 +16,9 @@ import {
   Chip,
   CircularProgress,
   Button,
+  Stack,
+  TextField,
+  MenuItem,
 } from '@mui/material';
 import type { RootState } from '../../store';
 import { apiService } from '../../services/api';
@@ -44,7 +48,11 @@ interface HealthTimelineItem {
   title: string;
   description?: string | null;
   timestamp?: string | null;
-  data?: { source?: { view?: string; orphan?: boolean; ambiguous?: boolean }; metadata?: { source?: string; quality_flags?: unknown; values?: Record<string, unknown> } };
+  data?: {
+    original_timestamp?: string | null;
+    source?: { view?: string; orphan?: boolean; ambiguous?: boolean };
+    metadata?: { source?: string; quality_flags?: unknown; values?: Record<string, unknown> };
+  };
 }
 
 // 患者端随访只读呈现（T73）：状态与小结均为后端 FollowUpRecordResponse 投影
@@ -87,135 +95,119 @@ const PanelEmpty = ({ text }: { text: string }) => (
   </Box>
 );
 
-const HealthRecords: React.FC = () => {
-  const { text } = useInterface();
-  const [tabValue, setTabValue] = useState(0);
-  const currentUser = useSelector((state: RootState) => state.auth.user);
+const sections = ['timeline', 'records', 'follow-ups'] as const;
+const sourceFilters: Record<string, { zh: string; en: string; types: string[] }> = {
+  all: { zh: '全部来源', en: 'All sources', types: [] },
+  records: { zh: '医护档案', en: 'Clinical records', types: ['health_record'] },
+  measurements: { zh: '健康测量', en: 'Health measurements', types: ['vital_sign', 'lab_result', 'health_data_activity', 'health_data_sleep', 'health_data_diet'] },
+  followups: { zh: '随访', en: 'Follow-ups', types: ['follow_up'] },
+  assessments: { zh: '康复评估', en: 'Rehabilitation assessments', types: ['rehabilitation_assessment', 'icf_assessment'] },
+  medication: { zh: '用药记录', en: 'Medication records', types: ['medication'] },
+};
 
-  // 真实数据状态：健康档案列表、医疗时间线与随访安排（T73 患者端只读）
+function PatientHealth({ accountId }: { accountId: string }) {
+  const { text } = useInterface();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedSection = searchParams.get('section');
+  const section = sections.find(value => value === requestedSection) ?? 'timeline';
+  const timelineView = searchParams.get('view') === 'history' ? 'history' : 'current';
+  const sourceFilter = Object.keys(sourceFilters).find(value => value === searchParams.get('source')) ?? 'all';
+  const rawPage = Number(searchParams.get('page'));
+  const timelinePage = Number.isSafeInteger(rawPage) && rawPage > 1 && rawPage <= 201 ? rawPage - 1 : 0;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [reload, setReload] = useState(0);
   const [records, setRecords] = useState<HealthRecordItem[]>([]);
   const [timeline, setTimeline] = useState<HealthTimelineItem[]>([]);
-  const [timelineView, setTimelineView] = useState<'current' | 'history'>('current');
-  const [timelinePage, setTimelinePage] = useState(0);
   const [followUps, setFollowUps] = useState<FollowUpRecord[]>([]);
 
-  const patientId = currentUser?.id;
+  const updateSearch = (key: string, value: string | null) => {
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (value === null) next.delete(key);
+      else next.set(key, value);
+      if (key !== 'page') next.delete('page');
+      return next;
+    }, { replace: true });
+  };
 
-  // 从真实后端拉取健康档案与时间线；患者本人 ID 取自认证 store
   React.useEffect(() => {
-    if (!patientId) {
-      // 未登录 / 用户信息未就绪时不发请求，如实提示
-      setRecords([]);
-      setTimeline([]);
-      setFollowUps([]);
-      setError(false);
-      setLoading(false);
-      return;
-    }
-
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     setLoading(true);
     setError(false);
 
     const loadData = async () => {
-      let targetPatientId: string;
-      try {
-        const context = await apiClient.get<{ patient_id: string }>('/health-records/patient-context');
-        if (cancelled) return;
-        if (!context || typeof context.patient_id !== 'string' || !context.patient_id) throw new Error('invalid patient context');
-        targetPatientId = context.patient_id;
-      } catch {
-        if (!cancelled) { setRecords([]); setTimeline([]); setFollowUps([]); setError(true); setLoading(false); }
-        return;
-      }
-      const [recordsRes, timelineRes, followUpsRes] = await Promise.allSettled([
-        apiService.getHealthRecords(targetPatientId),
-        apiClient.get<HealthTimelineItem[]>(`/health-records/timeline/${encodeURIComponent(targetPatientId)}`, {
-          params: { view: timelineView, skip: timelinePage * 50, limit: 50 },
-        }),
-        apiService.getFollowUps(targetPatientId),
-      ]);
-
-      if (cancelled) return;
-
-      if (recordsRes.status === 'fulfilled' && Array.isArray(recordsRes.value?.data)) {
-        setRecords(recordsRes.value.data);
+      const context = await apiClient.get<{ patient_id: string }>('/health-records/patient-context', { signal });
+      if (!context || typeof context.patient_id !== 'string' || !context.patient_id) throw new Error('invalid patient context');
+      if (signal.aborted) return;
+      if (section === 'records') {
+        const { data } = await apiService.getHealthRecords(context.patient_id);
+        if (!Array.isArray(data)) throw new Error('invalid records');
+        if (!signal.aborted) setRecords(data);
+      } else if (section === 'follow-ups') {
+        const { data } = await apiService.getFollowUps(context.patient_id);
+        if (!Array.isArray(data)) throw new Error('invalid follow-ups');
+        if (!signal.aborted) setFollowUps(data);
       } else {
-        setRecords([]);
-        setError(true);
+        const params = new URLSearchParams({ view: timelineView, skip: String(timelinePage * 50), limit: '50' });
+        sourceFilters[sourceFilter].types.forEach(value => params.append('item_types', value));
+        const items = await apiClient.get<HealthTimelineItem[]>(`/health-records/timeline/${encodeURIComponent(context.patient_id)}`, { params, signal });
+        if (!Array.isArray(items)) throw new Error('invalid timeline');
+        if (!signal.aborted) setTimeline(items);
       }
-
-      if (timelineRes.status === 'fulfilled' && Array.isArray(timelineRes.value)) {
-        setTimeline(timelineRes.value);
-      } else {
-        setTimeline([]);
-        setError(true);
-      }
-
-      if (followUpsRes.status === 'fulfilled' && Array.isArray(followUpsRes.value?.data)) {
-        setFollowUps(followUpsRes.value.data);
-      } else {
-        setFollowUps([]);
-        setError(true);
-      }
-
-      setLoading(false);
     };
 
-    loadData();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [patientId, timelineView, timelinePage]);
-
-  const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
-    setTabValue(newValue);
-  };
+    loadData().catch(() => { if (!signal.aborted) setError(true); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [accountId, section, timelineView, timelinePage, sourceFilter, reload]);
 
   return (
     <Box>
-      <Typography variant="h5" gutterBottom>
-        {text('健康档案', 'Health records')}
-      </Typography>
-
-      {!patientId ? (
-        // 用户信息未就绪时统一提示，不渲染任何假数据
-        <Paper sx={{ mt: 2 }}>
-          <PanelEmpty text={text('未登录或用户信息加载中，暂时无法获取健康档案', 'You are signed out or your account is still loading. Health records are not available yet.')} />
-        </Paper>
-      ) : (
-        <Paper sx={{ width: '100%', mt: 2 }}>
-          <Tabs
-            value={tabValue}
-            onChange={handleTabChange}
-            indicatorColor="primary"
-            textColor="primary"
-            variant="fullWidth"
-          >
-            <Tab label={text('健康档案', 'Health records')} />
-            <Tab label={text('健康时间线', 'Health timeline')} />
-            <Tab label={text('随访安排', 'Follow-up schedule')} />
-          </Tabs>
-
-          <Box sx={{ p: 3 }}>
-            {tabValue === 1 && <Box sx={{ mb: 2 }}>
-              <Button disabled={loading || timelineView === 'current'} onClick={() => { setTimelineView('current'); setTimelinePage(0); }}>{text('当前事实', 'Current records')}</Button>
-              <Button disabled={loading || timelineView === 'history'} onClick={() => { setTimelineView('history'); setTimelinePage(0); }}>{text('只读历史快照', 'Read-only history snapshots')}</Button>
+      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" gap={1}>
+        <Typography component="h1" variant="h5">{text('我的健康', 'My health')}</Typography>
+        <Stack direction="row" flexWrap="wrap" gap={0.5}>
+          <Button component={Link} to="/app/patient/daily-records">{text('日常记录', 'Daily log')}</Button>
+          <Button component={Link} to="/app/patient/health-status">{text('指标与预警', 'Indicators and alerts')}</Button>
+          <Button component={Link} to="/app/patient/devices">{text('设备与采集记录', 'Devices and readings')}</Button>
+        </Stack>
+      </Stack>
+      <Paper sx={{ width: '100%', mt: 2 }}>
+        <Tabs value={section} onChange={(_, value: string) => updateSearch('section', value)}
+          variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile aria-label={text('健康内容', 'Health sections')}>
+          <Tab value="timeline" label={text('健康时间线', 'Health timeline')} />
+          <Tab value="records" label={text('医护档案', 'Clinical records')} />
+          <Tab value="follow-ups" label={text('随访安排', 'Follow-up schedule')} />
+        </Tabs>
+        <Box sx={{ p: { xs: 1.5, sm: 3 } }}>
+            {section === 'timeline' && <Box sx={{ mb: 2 }}>
+              <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5} mb={1}>
+                <TextField select size="small" label={text('记录视图', 'Record view')} value={timelineView}
+                  onChange={event => updateSearch('view', event.target.value)} sx={{ minWidth: 185 }}>
+                  <MenuItem value="current">{text('当前记录', 'Current records')}</MenuItem>
+                  <MenuItem value="history">{text('只读历史快照', 'Read-only history snapshots')}</MenuItem>
+                </TextField>
+                <TextField select size="small" label={text('记录来源', 'Record source')} value={sourceFilter}
+                  onChange={event => updateSearch('source', event.target.value)} sx={{ minWidth: 185 }}>
+                  {Object.entries(sourceFilters).map(([value, source]) => <MenuItem key={value} value={value}>{text(source.zh, source.en)}</MenuItem>)}
+                </TextField>
+              </Stack>
               <Typography variant="body2" color="text.secondary">{timelineView === 'history'
                 ? text('历史快照保留当时记录，可能与当前事实不同；包含已删除来源的原快照。', 'History snapshots preserve records as they were and may differ from current records. They include original snapshots from deleted sources.')
                 : text('实时读取健康数据、随访与评估；无法核实来源的历史条目单独标识。健康记录按最近更新时间排列，原始时间保留在来源数据中。', 'Shows current health data, follow-ups, and assessments. Historical items with unverified sources are marked separately. Records are sorted by last update; original timestamps remain in source data.')}</Typography>
-              <Button disabled={loading || timelinePage === 0} onClick={() => setTimelinePage(page => page - 1)}>{text('上一页', 'Previous')}</Button>
+              <Button disabled={loading || timelinePage === 0} onClick={() => updateSearch('page', String(timelinePage))}>{text('上一页', 'Previous')}</Button>
               <Typography component="span" variant="body2">{text(`第 ${timelinePage + 1} 页`, `Page ${timelinePage + 1}`)}</Typography>
-              <Button disabled={loading || timeline.length < 50} onClick={() => setTimelinePage(page => page + 1)}>{text('下一页', 'Next')}</Button>
+              <Button disabled={loading || error || timeline.length < 50 || timelinePage >= 200} onClick={() => updateSearch('page', String(timelinePage + 2))}>{text('下一页', 'Next')}</Button>
             </Box>}
             {loading ? (
               <PanelLoading />
             ) : error ? (
-              <PanelError text={text('健康档案数据加载失败，请稍后重试', 'Could not load health records. Please try again later.')} />
-            ) : tabValue === 2 ? (
+              <Box>
+                <PanelError text={text('当前内容加载失败，请重试。', 'Could not load this section. Please retry.')} />
+                <Button onClick={() => setReload(value => value + 1)}>{text('重试', 'Retry')}</Button>
+              </Box>
+            ) : section === 'follow-ups' ? (
               // 随访安排（只读，T73）：状态徽章区分系统自动/手工来源，含随访小结
               followUps.length === 0 ? (
                 <PanelEmpty text={text('暂无随访安排', 'No follow-ups are scheduled.')} />
@@ -227,6 +219,7 @@ const HealthRecords: React.FC = () => {
                       <React.Fragment key={item.id ?? `followup-${index}`}>
                         <ListItem alignItems="flex-start" sx={{ px: 0 }}>
                           <ListItemText
+                            secondaryTypographyProps={{ component: 'div' }}
                             primary={
                               <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap">
                                 <Box display="flex" alignItems="center">
@@ -271,7 +264,7 @@ const HealthRecords: React.FC = () => {
                   })}
                 </List>
               )
-            ) : tabValue === 0 ? (
+            ) : section === 'records' ? (
               // 健康档案列表（真实数据）
               records.length === 0 ? (
                 <PanelEmpty text={text('暂无健康档案记录', 'No health record entries yet.')} />
@@ -281,6 +274,7 @@ const HealthRecords: React.FC = () => {
                     <React.Fragment key={record.id ?? `record-${index}`}>
                       <ListItem alignItems="flex-start" sx={{ px: 0 }}>
                         <ListItemText
+                          secondaryTypographyProps={{ component: 'div' }}
                           primary={
                             <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap">
                               <Box display="flex" alignItems="center">
@@ -338,6 +332,7 @@ const HealthRecords: React.FC = () => {
                     <React.Fragment key={item.id ?? `timeline-${index}`}>
                       <ListItem alignItems="flex-start" sx={{ px: 0 }}>
                         <ListItemText
+                          secondaryTypographyProps={{ component: 'div' }}
                           primary={
                             <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap">
                               <Box display="flex" alignItems="center">
@@ -362,6 +357,10 @@ const HealthRecords: React.FC = () => {
                               <Typography variant="body2" component="span" color="text.primary">
                                 {item.data?.source?.view === 'history' ? `${item.data.source.ambiguous ? text('来源关联有歧义的历史快照', 'Historical snapshot with ambiguous source links') : item.data.source.orphan ? text('孤儿历史快照', 'Orphaned historical snapshot') : text('历史快照', 'Historical snapshot')}: ` : ''}{timelineMeasurement(item.data?.metadata?.values) ?? item.description}
                               </Typography>
+                              {item.data?.original_timestamp && formatDateTime(item.data.original_timestamp) !== formatDateTime(item.timestamp) &&
+                                <Typography variant="caption" component="span" display="block">
+                                  {text('原始记录时间 ', 'Original record time ')}{formatDateTime(item.data.original_timestamp)}
+                                </Typography>}
                               {item.data?.metadata?.source && <Typography variant="caption" component="span" display="block">{text('来源：', 'Source: ')}{item.data.metadata.source}</Typography>}
                               {Array.isArray(item.data?.metadata?.quality_flags) && item.data.metadata.quality_flags.length > 0 && <Typography variant="body2" component="span" display="block" color="warning.main">{text('读数质量待核实：', 'Reading quality needs review: ')}{item.data.metadata.quality_flags.map(String).join('、')}</Typography>}
                               {item.data?.metadata?.quality_flags != null && !Array.isArray(item.data.metadata.quality_flags) && <Typography variant="body2" component="span" display="block" color="warning.main">{text('读数质量标志格式异常，请核实原始记录。', 'Reading quality flags have an invalid format. Check the original record.')}</Typography>}
@@ -376,10 +375,12 @@ const HealthRecords: React.FC = () => {
               )
             )}
           </Box>
-        </Paper>
-      )}
+      </Paper>
     </Box>
   );
-};
+}
 
-export default HealthRecords;
+export default function HealthRecords() {
+  const actor = useSelector((state: RootState) => state.auth.user);
+  return actor ? <PatientHealth key={actor.id} accountId={actor.id} /> : null;
+}

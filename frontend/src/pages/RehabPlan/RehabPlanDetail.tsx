@@ -2,7 +2,7 @@ import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import {
   Box,
   Button,
@@ -42,6 +42,9 @@ const RehabPlanDetail: React.FC = () => {
   const dispatch = useDispatch<AppDispatch>();
   const navigate = useNavigate();
   const theme = useTheme();
+  const { state } = useLocation();
+  const returnTo = typeof state?.returnTo === 'string' && state.returnTo.split('?')[0] === '/app/rehab-plans'
+    ? state.returnTo : '/app/rehab-plans';
 
   const { selectedPlan, loading } = useSelector((state: RootState) => state.rehab);
 
@@ -52,9 +55,9 @@ const RehabPlanDetail: React.FC = () => {
     if (id && id !== 'undefined' && id !== 'null') {
       dispatch(fetchRehabPlanById(id));
     } else {
-      navigate('/app/rehab-plans');
+      navigate(returnTo);
     }
-  }, [dispatch, id, navigate]);
+  }, [dispatch, id, navigate, returnTo]);
 
   const handleDeleteClick = () => {
     setDeleteDialogOpen(true);
@@ -69,7 +72,7 @@ const RehabPlanDetail: React.FC = () => {
       dispatch(deleteRehabPlan(id))
         .unwrap()
         .then(() => {
-          navigate('/app/rehab-plans');
+          navigate(returnTo);
         });
     }
     setDeleteDialogOpen(false);
@@ -104,7 +107,7 @@ const RehabPlanDetail: React.FC = () => {
       <Box sx={{ mb: 3 }}>
         <Button
           startIcon={<ArrowBackIcon />}
-          onClick={() => navigate('/app/rehab-plans')}
+          onClick={() => navigate(returnTo)}
           sx={{ mb: 2 }}
         >
           {uiLabel("返回康复计划列表")}{' '}</Button>
@@ -116,7 +119,7 @@ const RehabPlanDetail: React.FC = () => {
           <Box>
             <IconButton
               color="primary"
-              onClick={() => navigate(`/app/rehab-plans/edit/${id}`)}
+              onClick={() => navigate(`/app/rehab-plans/edit/${id}`, {state:{returnTo}})}
               sx={{ mr: 1 }}
             >
               <EditIcon />

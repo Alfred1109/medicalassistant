@@ -1,15 +1,17 @@
+import { patientWorkspaceReturn } from '../../utils/clinicalNavigation';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
-import React, { useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useBlocker, useLocation, useSearchParams, type BlockerFunction } from 'react-router-dom';
 import { Alert, Box, Button, Card, CardContent, Checkbox, Chip, CircularProgress, Container, Dialog,
   DialogActions, DialogContent, DialogTitle, Divider, FormControlLabel, MenuItem, Paper, Stack,
-  TablePagination, TextField, Typography } from '@mui/material';
+  Tab, Tabs, TablePagination, TextField, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
 import httpClient from '../../services/httpClient';
-import { usePatientOptions, useScopedPatientOption, type PatientOption } from '../../hooks/usePatientOptions';
+import { useScopedPatientOption, type PatientOption } from '../../hooks/usePatientOptions';
 import PatientSelect from '../../components/common/PatientSelect';
+import { useDraftExitGuard } from '../../components/Layout/DraftExitGuard';
 import { rehabClinicalWorkbench as api, type ClinicalPlan, type ClinicalFeedback, type ContraindicationReport, type TrainingCycle,
   type DraftItem, type DraftState, type GenerationBasisPreview, type PublicationSignature, type SignatureDeclaration } from '../../services/rehabClinicalWorkbench';
 import { contentForm, contentPayload, emptyContent, findingLines, interventionLabels, operationId, validateItems,
@@ -304,7 +306,7 @@ function TrainingCycles({ planId, refreshToken }: { planId: string; refreshToken
   </Stack></Paper>;
 }
 
-function FeedbackList({ planId, publication, refreshCycles }: { planId: string; publication: DraftState['published']; refreshCycles: () => void }) {
+function FeedbackList({ planId, feedbackId, publication, refreshCycles }: { planId: string; feedbackId?: string; publication: DraftState['published']; refreshCycles: () => void }) {
   const { label: uiLabel } = useInterface();
   const [rows, setRows] = useState<ClinicalFeedback[]>([]);
   const [total, setTotal] = useState(0);
@@ -317,7 +319,7 @@ function FeedbackList({ planId, publication, refreshCycles }: { planId: string; 
   useEffect(() => {
     const controller = new AbortController();
     setRows([]); setTotal(0); setLoading(true); setError('');
-    api.feedback(planId, page * LIMIT, LIMIT, controller.signal).then(({ data }) => {
+    api.feedback(planId, page * LIMIT, LIMIT, controller.signal, feedbackId).then(({ data }) => {
       if (controller.signal.aborted) return;
       if (!Array.isArray(data.items) || !Number.isSafeInteger(data.total) || data.total < data.items.length ||
           data.items.some(item => item.plan_id !== planId)) throw new Error('invalid feedback response');
@@ -327,7 +329,7 @@ function FeedbackList({ planId, publication, refreshCycles }: { planId: string; 
     }).catch(failure => { if (!controller.signal.aborted) setError(workbenchError(failure, '患者反馈加载失败，请重试。')); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [planId, page, reload]);
+  }, [planId, page, reload, feedbackId]);
   const labels = { completed: '已执行', partial: '部分执行', not_done: '未执行' };
   const refreshFeedback = () => {
     setReload(value => value + 1);
@@ -375,10 +377,18 @@ function FeedbackList({ planId, publication, refreshCycles }: { planId: string; 
   </Stack>;
 }
 
-function PlanEditor({ plan, onClose, onChanged, progress = false, isDoctor }: {
-  plan: ClinicalPlan; onClose: () => void; onChanged: () => void; progress?: boolean; isDoctor: boolean;
+function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, isDoctor }: {
+  plan: ClinicalPlan; patientName:string; onClose: () => void; onChanged: () => void; progress?: boolean; isDoctor: boolean;
 }) {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
+  const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const feedbackId = params.get('feedbackId') || undefined;
+  const showAllFeedback = () => {
+    const next = new URLSearchParams(params); next.delete('feedbackId');
+    setParams(next, {replace:true, state:location.state});
+  };
+  const [stage, setStage] = useState<'basis' | 'edit' | 'publish' | 'progress'>(progress ? 'progress' : 'basis');
   const [snapshot, setSnapshot] = useState<DraftState | null>(null);
   const [form, setForm] = useState(emptyContent);
   const [items, setItems] = useState<DraftItem[]>([]);
@@ -431,6 +441,27 @@ function PlanEditor({ plan, onClose, onChanged, progress = false, isDoctor }: {
   }, [plan.patient_id, plan._id, progress, hasQuestionnaireItems, questionnaireTasksRevision]);
   const [editing, setEditing] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const blockExit: BlockerFunction = useCallback(({ currentLocation, nextLocation }) => {
+    if (!dirty) return false;
+    const current = new URLSearchParams(currentLocation.search);
+    const next = new URLSearchParams(nextLocation.search);
+    return currentLocation.pathname !== nextLocation.pathname
+      || current.get('patientId') !== next.get('patientId')
+      || current.get('planId') !== next.get('planId');
+  }, [dirty]);
+  const blocker = useBlocker(blockExit);
+  const [pendingLocalExit, setPendingLocalExit] = useState<(() => void) | null>(null);
+  const confirmLocalExit = useCallback((action: () => void) => setPendingLocalExit(() => action), []);
+  useDraftExitGuard(dirty, confirmLocalExit);
+  useEffect(() => {
+    if (!dirty) return;
+    const confirmUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', confirmUnload);
+    return () => window.removeEventListener('beforeunload', confirmUnload);
+  }, [dirty]);
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -522,7 +553,7 @@ function PlanEditor({ plan, onClose, onChanged, progress = false, isDoctor }: {
       content: contentPayload(form), items: validateItems(items) };
     const response = await api.save(plan._id, { ...body, request_id: requestId('save', body) });
     if (!alive.current) return;
-    apply(response.data); attempt.current = null; setMessage('草稿已保存，患者尚看不到这次修改。'); onChanged();
+    apply(response.data); setStage('publish'); attempt.current = null; setMessage('草稿已保存，患者尚看不到这次修改。'); onChanged();
   });
   const generate = () => mutation(async () => {
     if (!snapshot || !generationBasis || (items.length > 0 && !replaceGenerated)) return;
@@ -541,7 +572,7 @@ function PlanEditor({ plan, onClose, onChanged, progress = false, isDoctor }: {
     if (!alive.current) return;
     apply(response.data);
     attempt.current = null;
-    setGenerationOpen(false);
+    setGenerationOpen(false); setStage('edit');
     setReviewedSummary('');
     setReplaceGenerated(false);
     setMessage(uiLabel(generationMode === 'comprehensive'
@@ -570,17 +601,43 @@ function PlanEditor({ plan, onClose, onChanged, progress = false, isDoctor }: {
     if (!alive.current) return;
     attempt.current = null; setReason(''); setMessage('操作已处理，正在刷新方案状态。历史记录仍保留。'); setReload(value => value + 1); onChanged();
   });
-  return <Dialog open fullWidth maxWidth="md" onClose={() => { if (!pending) onClose(); }}>
-    <DialogTitle>{progress ? '训练进度' : '方案管理'} · {plan.name}</DialogTitle>
-    <DialogContent dividers><Stack spacing={2.5}>
+  const keepEditing = () => {
+    setPendingLocalExit(null);
+    if (blocker.state === 'blocked') blocker.reset();
+  };
+  const discardChanges = () => {
+    setPendingLocalExit(null);
+    if (blocker.state === 'blocked') blocker.proceed();
+    else pendingLocalExit?.();
+  };
+  return <Paper component="section" variant="outlined" sx={{ p: {xs: 1.5, md: 3} }}>
+    <Stack spacing={2}>
+      <Box sx={{position:{md:'sticky'}, top:64, zIndex:2, bgcolor:'background.paper', py:1}}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
+        <Box><Typography variant="body2" color="text.secondary">{patientName}</Typography>
+          <Typography variant="h5" component="h2">{plan.name}</Typography></Box>
+        <Button disabled={pending} onClick={onClose}>{uiLabel('返回方案列表')}</Button>
+      </Stack>
+      {!progress && <Tabs value={stage} onChange={(_, next) => setStage(next)} variant="scrollable" scrollButtons="auto" aria-label={uiLabel('方案办理步骤')}>
+        <Tab disabled={pending} value="basis" label={uiLabel('核对依据')} />
+        <Tab disabled={pending} value="edit" label={uiLabel('编辑草稿')} />
+        <Tab disabled={pending} value="publish" label={uiLabel('确认发布')} />
+        <Tab disabled={pending} value="progress" label={uiLabel('训练反馈')} />
+      </Tabs>}
+      {snapshot && !progress && <Stack direction="row" spacing={1} flexWrap="wrap"><Chip label={snapshot.published_version_id ? '已发布 · 患者可见' : '未发布 · 患者不可见'} color={snapshot.published_version_id ? 'success' : 'default'} />
+          {snapshot.draft && <Chip label={`草稿第 ${snapshot.draft.version_no} 版`} />}{dirty && <Chip label={uiLabel("有未保存修改")} color="warning" />}</Stack>}
+      </Box>
       {loading && <CircularProgress size={24} aria-label={uiLabel("正在读取方案")} />}{error && <Alert severity="error">{error}</Alert>}
       {message && <Alert severity="success">{message}</Alert>}
-      <Box><Button disabled={pending || loading} onClick={() => setReload(value => value + 1)}>{uiLabel("重新加载方案")}</Button>
+      <Box><Button disabled={pending || loading} onClick={() => {
+        const reloadDraft = () => setReload(value => value + 1);
+        if (dirty) confirmLocalExit(reloadDraft);
+        else reloadDraft();
+      }}>{uiLabel("重新加载方案")}</Button>
         {!progress && <Button disabled={loading} onClick={() => setHistoryOpen(true)}>{uiLabel("版本历史")}</Button>}</Box>
       {snapshot && <>
         {!progress && <>
-        <Stack direction="row" spacing={1} flexWrap="wrap"><Chip label={snapshot.published_version_id ? '已发布 · 患者可见' : '未发布 · 患者不可见'} color={snapshot.published_version_id ? 'success' : 'default'} />
-          {snapshot.draft && <Chip label={`草稿第 ${snapshot.draft.version_no} 版`} />}{dirty && <Chip label={uiLabel("有未保存修改")} color="warning" />}</Stack>
+
         {snapshot.draft && <ContraindicationNotice report={snapshot.draft.contraindication_findings} />}
         {snapshot.signature && <SignatureRecord signature={snapshot.signature} />}
         {snapshot.published_generation && <Alert severity="info">
@@ -594,15 +651,12 @@ function PlanEditor({ plan, onClose, onChanged, progress = false, isDoctor }: {
         {snapshot.published_source_review_required && <Alert severity="warning">
           {uiLabel('已发布版本所依据的随访或答卷发生变化。请在随访工作台复核后重新起草，或按临床判断撤回现行版本。')}
         </Alert>}
-        {!editing && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-          {snapshot.published && <Button disabled={pending} onClick={() => { setForm(contentForm(snapshot.published!.content)); setItems(snapshot.published!.items); setEditing(true); changed(); }}>{uiLabel("以当前发布内容起草")}</Button>}
-          <Button disabled={pending} onClick={() => { setForm(emptyContent()); setItems([]); setEditing(true); changed(); }}>{uiLabel("建立空白草稿")}</Button>
+        {!editing && (stage === 'basis' || stage === 'edit') && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+          {snapshot.published && <Button disabled={pending} onClick={() => { setForm(contentForm(snapshot.published!.content)); setItems(snapshot.published!.items); setEditing(true); setStage('edit'); changed(); }}>{uiLabel("以当前发布内容起草")}</Button>}
+          <Button disabled={pending} onClick={() => { setForm(emptyContent()); setItems([]); setEditing(true); setStage('edit'); changed(); }}>{uiLabel("建立空白草稿")}</Button>
         </Stack>}
         {editing && <>
-          <Typography variant="h6">{uiLabel("医护草稿")}</Typography>
-          <ClinicalContentFields value={form} disabled={pending || needsReload} onChange={next => { setForm(next); changed(); }} />
-          <Typography variant="h6">{uiLabel("干预内容")}</Typography>
-          <Typography variant="body2" color="text.secondary">{uiLabel("逐项填写经核实的内容和执行说明；未配置的干预不会自动生成。")}</Typography>
+          {stage === 'basis' && <>
           {snapshot.draft?.generation_basis && <Alert severity="info">
             {uiLabel(snapshot.draft.comprehensive_generation ? '已按临床签认规则生成' : 'AI 辅助草稿')} · {uiLabel('随访修订')} {snapshot.draft.generation_basis.version}
             {snapshot.draft.generation_basis.response_revision != null &&
@@ -654,6 +708,13 @@ function PlanEditor({ plan, onClose, onChanged, progress = false, isDoctor }: {
               || (generationMode === 'exercise' ? !reviewedSummary.trim() : !generationBasis.matching_definition?.questions.length)}
               onClick={generate}>{uiLabel('生成待审核候选')}</Button></Box>
           </Stack>}
+          <Box><Button variant="contained" onClick={() => setStage('edit')}>{uiLabel('继续编辑草稿')}</Button></Box>
+          </>}
+          {stage === 'edit' && <>
+          <Typography variant="h6">{uiLabel("医护草稿")}</Typography>
+          <ClinicalContentFields value={form} disabled={pending || needsReload} onChange={next => { setForm(next); changed(); }} />
+          <Typography variant="h6">{uiLabel("干预内容")}</Typography>
+          <Typography variant="body2" color="text.secondary">{uiLabel("逐项填写经核实的内容和执行说明；未配置的干预不会自动生成。")}</Typography>
           <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">{Object.entries(interventionLabels).filter(([type]) => type !== 'questionnaire').map(([type, label]) => <Button key={type} variant="outlined" disabled={pending || needsReload || items.length >= 200}
             onClick={() => { setItems(value => [...value, { intervention_type: type as DraftItem['intervention_type'], name: '' }]); changed(); }}>{uiLabel("添加")}{label}{uiLabel("干预")}</Button>)}</Stack>
           <Button variant="outlined" disabled={pending || needsReload || items.length >= 200} onClick={() => {
@@ -667,7 +728,12 @@ function PlanEditor({ plan, onClose, onChanged, progress = false, isDoctor }: {
             change={next => { setItems(value => value.map((entry, position) => position === index ? next : entry)); changed(); }}
             remove={() => { setItems(value => value.filter((_, position) => position !== index)); changed(); }} />)}
           <Box><Button variant="contained" disabled={pending || needsReload} onClick={save}>{uiLabel("保存医护草稿")}</Button></Box>
-          <Divider /><Typography variant="h6">{uiLabel("确认发布给患者（医护签署）")}</Typography>
+          </>}
+          {stage === 'publish' && <>
+          <Typography variant="h6">{uiLabel("确认发布给患者（医护签署）")}</Typography>
+          <Typography>{form.name} · {items.length} {uiLabel('项干预')}</Typography>
+          {items.map((item, i) => <Typography key={item.item_id || i} variant="body2">{interventionLabels[item.intervention_type]} · {item.name}</Typography>)}
+          {(!snapshot.draft || dirty) && <Alert severity="info" action={<Button onClick={() => setStage('edit')}>{uiLabel('编辑草稿')}</Button>}>{uiLabel('请先保存当前草稿。')}</Alert>}
           <FormControlLabel control={<Checkbox checked={confirmed} disabled={pending || dirty || !snapshot.draft || needsReload}
             onChange={event => setConfirmed(event.target.checked)} />} label={uiLabel("我已核对以上完整方案和干预内容，确认发布给患者")} />
           <TextField label={uiLabel("确认说明")} multiline minRows={2} value={note} disabled={pending || needsReload} inputProps={{ maxLength: 2000 }} onChange={event => setNote(event.target.value)} />
@@ -684,8 +750,9 @@ function PlanEditor({ plan, onClose, onChanged, progress = false, isDoctor }: {
           <Box><Button variant="contained" disabled={pending || needsReload || dirty || !snapshot.draft || !items.length
             || !confirmed || !declarationAcknowledged || !note.trim() || (needsMedicationReview && !medicationReconciled)
             || (!!snapshot.draft.comprehensive_generation && !isDoctor)} onClick={publish}>{uiLabel("确认并签署发布方案")}</Button></Box>
+          </>}
         </>}
-        {snapshot.published_version_id && <>
+        {stage === 'publish' && snapshot.published_version_id && <>
           <Divider /><Typography variant="h6">{uiLabel("停止患者查看")}</Typography>
           <Typography variant="body2">{uiLabel("撤回、取消或归档后，患者立即不能查看该方案，历史记录仍保留。")}</Typography>
           <TextField select label={uiLabel("处理方式")} value={withdrawAction} disabled={pending || needsReload} onChange={event => setWithdrawAction(event.target.value as typeof withdrawAction)}>
@@ -695,12 +762,20 @@ function PlanEditor({ plan, onClose, onChanged, progress = false, isDoctor }: {
           <Box><Button color="error" disabled={pending || needsReload || !reason.trim()} onClick={withdraw}>{uiLabel("确认停止患者查看")}</Button></Box>
         </>}
         </>}
-        <Divider /><TrainingCycles key={`${plan._id}:training-cycles`} planId={plan._id} refreshToken={cycleRefresh} />
-        <FeedbackList key={`${plan._id}:${snapshot.published_version_id}`} planId={plan._id} publication={snapshot.published}
-          refreshCycles={() => setCycleRefresh(value => value + 1)} />
+        {stage === 'progress' && <>{feedbackId && <Button onClick={showAllFeedback}>{uiLabel('查看此方案全部训练反馈')}</Button>}
+        {!feedbackId && <TrainingCycles key={`${plan._id}:training-cycles`} planId={plan._id} refreshToken={cycleRefresh} />}
+        <FeedbackList feedbackId={feedbackId} key={`${plan._id}:${snapshot.published_version_id}`} planId={plan._id} publication={snapshot.published}
+          refreshCycles={() => setCycleRefresh(value => value + 1)} /></>}
       </>}
-    </Stack></DialogContent>
-    <DialogActions><Button disabled={pending} onClick={onClose}>{uiLabel("关闭")}</Button></DialogActions>
+    </Stack>
+    <Dialog open={Boolean(pendingLocalExit) || blocker.state === 'blocked'} onClose={keepEditing} aria-labelledby="discard-plan-draft-title">
+      <DialogTitle id="discard-plan-draft-title">{text('草稿有未保存的修改', 'Draft changes are unsaved')}</DialogTitle>
+      <DialogContent>{text('你可以继续编辑并保存草稿，或放弃本次修改。', 'Keep editing to save your draft, or discard these changes.')}</DialogContent>
+      <DialogActions>
+        <Button autoFocus onClick={keepEditing}>{text('继续编辑', 'Keep editing')}</Button>
+        <Button color="error" disabled={pending} onClick={discardChanges}>{text('放弃修改', 'Discard changes')}</Button>
+      </DialogActions>
+    </Dialog>
     <PatientSelfTaskCreateDialog open={questionnaireDialogOpen} patientId={plan.patient_id} planId={plan._id} onClose={() => setQuestionnaireDialogOpen(false)} onCreated={task => {
       setQuestionnaireTasks(value => [...value.filter(entry => entry.id !== task.id), task]);
       setItems(value => value.map((entry, index) => index === questionnaireTargetIndex ? {
@@ -713,7 +788,7 @@ function PlanEditor({ plan, onClose, onChanged, progress = false, isDoctor }: {
     {historyOpen && (
       <PlanVersionHistoryDialog planId={plan._id} open={historyOpen} onClose={() => setHistoryOpen(false)} />
     )}
-  </Dialog>;
+  </Paper>;
 }
 
 function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreating }: {
@@ -721,7 +796,20 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
 }) {
   const { label: uiLabel } = useInterface();
   const [plans, setPlans] = useState<ClinicalPlan[]>([]);
-  const [page, setPage] = useState(0);
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
+  const rawPage = Number(params.get('page'));
+  const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage - 1 : 0;
+  const setPage = (update: (value: number) => number) => {
+    const next = new URLSearchParams(params);
+    next.set('page', String(update(page) + 1)); setParams(next, {state:location.state});
+  };
+  const selectPlan = (plan: ClinicalPlan | null) => {
+    const next = new URLSearchParams(params); next.delete('create'); next.delete('feedbackId');
+    if (plan) next.set('planId', plan._id); else next.delete('planId');
+    if (plan) setSelected(plan);
+    setParams(next, {replace: !plan, state:location.state});
+  };
   const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -741,7 +829,7 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
     api.plans(patient.id, page * LIMIT, LIMIT, controller.signal).then(({ data }) => {
       if (controller.signal.aborted) return;
       if (!Array.isArray(data) || data.some(plan => plan.patient_id !== patient.id || !plan._id)) throw new Error('invalid plan scope');
-      if (!data.length && page) { setPage(value => value - 1); return; }
+      if (!data.length && page) { setPage(() => 0); return; }
       setPlans(data);
     }).catch(failure => { if (!controller.signal.aborted) setError(workbenchError(failure, '方案列表加载失败，请重试。')); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -749,7 +837,8 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
   }, [patient.id, page, reload]);
   const [deepLinkError, setDeepLinkError] = useState('');
   useEffect(() => {
-    if (!initialPlanId) return;
+    setDeepLinkError('');
+    if (!initialPlanId) { setSelected(null); return; }
     const controller = new AbortController();
     api.get(initialPlanId, controller.signal).then(({ data }) => {
       if (controller.signal.aborted) return;
@@ -768,7 +857,7 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
       const { data } = await api.create(patient.id, body);
       if (!alive.current) return;
       if (!data._id || data.patient_id !== patient.id) throw new Error('invalid creation response');
-      setCreating(false); setSelected(data); setPage(0); setReload(value => value + 1);
+      setCreating(false); selectPlan(data); setReload(value => value + 1);
     } catch (failure) {
       if (!alive.current) return;
       const status = (failure as { response?: { status?: number } })?.response?.status;
@@ -776,6 +865,11 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
       else setCreateError(workbenchError(failure, '方案创建失败，请检查输入。'));
     } finally { if (alive.current) setPending(false); }
   };
+  if (initialPlanId && selected?._id === initialPlanId) {
+    return <PlanEditor key={selected._id} plan={selected} patientName={patient.name} progress={progress} isDoctor={actor.role === 'doctor'}
+      onClose={() => selectPlan(null)} onChanged={() => setReload(value => value + 1)} />;
+  }
+  if (initialPlanId && !deepLinkError) return <CircularProgress aria-label={uiLabel('正在读取方案')} />;
   return <Stack spacing={2}>
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
       <Typography variant="h6">{uiLabel('康复方案')} · {patient.name}</Typography>
@@ -788,14 +882,13 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
     {plans.map(plan => <Card variant="outlined" key={plan._id}><CardContent><Stack spacing={1}>
       <Typography variant="h6">{plan.name}</Typography><Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{plan.description}</Typography>
       <Typography variant="body2" color="text.secondary">{uiLabel("目标：")}{plan.goal || uiLabel("未填写")}{uiLabel("；发布情况以管理页核验结果为准。")}</Typography>
-      <Box><Button onClick={() => setSelected(plan)}>{progress ? uiLabel("查看训练反馈与周期") : uiLabel("管理内容、发布与患者反馈")}</Button>
+      <Box><Button onClick={() => selectPlan(plan)}>{progress ? uiLabel("查看训练反馈与周期") : uiLabel("管理内容、发布与患者反馈")}</Button>
         {!progress && <Button onClick={() => setVersionHistoryPlan(plan)}>{uiLabel("版本历史")}</Button>}</Box>
     </Stack></CardContent></Card>)}
     <Stack direction="row" spacing={2} alignItems="center" justifyContent="flex-end">
       <Button disabled={loading || !page} onClick={() => setPage(value => value - 1)}>{uiLabel("上一页")}</Button><Typography>第 {page + 1} 页</Typography>
       <Button disabled={loading || plans.length < LIMIT} onClick={() => setPage(value => value + 1)}>{uiLabel("下一页")}</Button>
     </Stack>
-    {selected && <PlanEditor key={`${actor.id}:${selected._id}`} plan={selected} progress={progress} isDoctor={actor.role === 'doctor'} onClose={() => setSelected(null)} onChanged={() => setReload(value => value + 1)} />}
     {versionHistoryPlan && (
       <PlanVersionHistoryDialog
         planId={versionHistoryPlan._id}
@@ -829,18 +922,17 @@ export default function ClinicianPlanWorkbench({ progress = false }: { progress?
 function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
   const { label: uiLabel } = useInterface();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [patientId, setPatientId] = useState('');
-  const { patients, loading, error: patientFailure, reload } = usePatientOptions(actor.role, actor.id);
-  const error = patientFailure ? workbenchError(patientFailure, '患者列表加载失败，请重试。') : '';
-  const directoryPatient = patients.find(item => item.id === patientId);
-  const scoped = useScopedPatientOption(actor.role, actor.id, !loading && !directoryPatient ? patientId : '');
-  const patient = directoryPatient ?? scoped.data;
-  const workspaceRolePath = actor.role === 'health_manager' ? 'health-manager' : 'doctor';
-  useEffect(() => { setPatientId(searchParams.get('patientId') || ''); }, [searchParams]);
-  const changePatient = (id: string) => {
-    setPatientId(id);
+  const location = useLocation();
+  const patientId = searchParams.get('patientId') || '';
+  const [picked, setPicked] = useState<PatientOption | null>(null);
+  const selected = picked?.id === patientId ? picked : null;
+  const scoped = useScopedPatientOption(actor.role, actor.id, selected ? '' : patientId);
+  const patient = selected || scoped.data;
+  const returnPatient = patientWorkspaceReturn(actor.role, patient?.id || '', location.state?.returnTo);
+  const changePatient = (option: PatientOption | null) => {
+    const id = option?.id || ''; setPicked(option);
     const next = new URLSearchParams(searchParams);
-    if (next.get('patientId') && next.get('patientId') !== id) next.delete('planId');
+    if (!id || next.get('patientId') !== id) { next.delete('planId'); next.delete('page'); next.delete('create'); next.delete('feedbackId'); }
     if (id) next.set('patientId', id);
     else next.delete('patientId');
     setSearchParams(next, { replace: true });
@@ -849,18 +941,18 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1}>
       <Typography variant="h4" component="h1">{progress ? uiLabel("康复进度报告") : uiLabel("康复方案工作台")}</Typography>
       {patient && <Button component={Link}
-        to={`/app/${workspaceRolePath}/clinical?patientId=${encodeURIComponent(patient.id)}`}>
+        to={returnPatient} state={{patientDirectory:location.state?.patientDirectory}}>
         {uiLabel("返回患者工作区")}
       </Button>}
     </Stack>
-    <Typography color="text.secondary">{progress ? uiLabel("选择患者和方案，查看训练反馈、视频核验与周期验收。") : uiLabel("选择患者，填写并确认方案内容后发布。患者只能查看已发布内容，草稿调整不会直接改变患者看到的安排。")}</Typography>
-    {(loading || scoped.loading) && <CircularProgress size={24} aria-label={uiLabel("正在加载患者")} />}{error && <Alert severity="error" action={<Button onClick={reload}>{uiLabel("重试")}</Button>}>{error}</Alert>}
-    {!!scoped.error && <Alert severity="error" action={<Button onClick={scoped.reload}>{uiLabel("重试")}</Button>}>{workbenchError(scoped.error, '所选患者没有加载成功。')}</Alert>}
-    {!loading && !error && !patients.length && <Alert severity="info">{uiLabel("当前没有分配给您的患者。")}</Alert>}
-    {patient && searchParams.get('patientId') === patient.id
-      ? <Typography color="text.secondary">{uiLabel("当前患者：")}{patient.name}</Typography>
-      : <PatientSelect label={uiLabel("选择已授权患者")} value={patientId} patients={patients} loading={loading}
-        disabled={!patients.length} onChange={changePatient} sx={{ maxWidth: 450 }} />}
+    {!searchParams.has('planId') && <Typography color="text.secondary">{progress ? uiLabel("选择患者和方案，查看训练反馈、视频核验与周期验收。") : uiLabel("选择患者，填写并确认方案内容后发布。患者只能查看已发布内容，草稿调整不会直接改变患者看到的安排。")}</Typography>}
+    {scoped.loading && <CircularProgress size={24} aria-label={uiLabel("正在加载患者")} />}
+    {!!scoped.error && <Alert severity="error" action={<Stack direction="row">
+      <Button onClick={scoped.reload}>{uiLabel("重试")}</Button>
+      <Button onClick={() => changePatient(null)}>{uiLabel("重新选择患者")}</Button>
+    </Stack>}>{workbenchError(scoped.error, '所选患者没有加载成功。')}</Alert>}
+    {(!searchParams.has('planId') || !patientId) && <PatientSelect role={actor.role} actorId={actor.id} label={uiLabel("选择已授权患者")}
+          value={patient || undefined} onChange={changePatient} sx={{maxWidth:450}} />}
     {patient && <PatientWorkspace key={`${actor.id}:${patient.id}`} actor={actor} patient={patient} progress={progress}
       initialPlanId={searchParams.get('planId') || undefined} startCreating={!progress && searchParams.get('create') === '1'} />}
   </Stack></Container>;

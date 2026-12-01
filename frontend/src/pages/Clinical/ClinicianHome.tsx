@@ -1,131 +1,110 @@
-import React from 'react';
-import { Alert, Box, Button, Card, CardActionArea, CardContent, CircularProgress, Stack, Typography } from '@mui/material';
+import { useCallback } from 'react';
+import { Alert, Box, Button, CircularProgress, Divider, Paper, Stack, Typography } from '@mui/material';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
-import AssignmentTurnedInOutlinedIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
-import EventNoteOutlinedIcon from '@mui/icons-material/EventNoteOutlined';
-import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
-import MonitorHeartOutlinedIcon from '@mui/icons-material/MonitorHeartOutlined';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
 import { useInterface } from '../../interface/InterfaceProvider';
-import { usePatientOptions } from '../../hooks/usePatientOptions';
 import { useFollowUpWorkbench } from '../../hooks/useFollowUpWorkbench';
+import { getFollowUpTypeLabel } from '../../constants/followup';
+import { formatAppDate } from '../../utils/dateTime';
+import { canReviewFollowUp } from '../../utils/followupReview';
+import PatientSelect from '../../components/common/PatientSelect';
 
-const EMPTY_FILTERS = {};
+import ClinicalReviewQueue, { useClinicalReviewQueue } from './ClinicalReviewQueues';
+
+const REVIEW = { status: 'in_review' };
+const OVERDUE = { status: 'overdue' };
 
 export default function ClinicianHome() {
-  const { text, preferences } = useInterface();
   const actor = useSelector((state: RootState) => state.auth.user);
+  return actor ? <ClinicianDashboard key={actor.role + ':' + actor.id} actor={actor} /> : null;
+}
+
+function ClinicianDashboard({actor}: {actor:NonNullable<RootState['auth']['user']>}) {
+  const { text } = useInterface();
+  const navigate = useNavigate();
   const isManager = actor?.role === 'health_manager';
   const basePath = isManager ? '/app/health-manager' : '/app/doctor';
   const identity = actor ? `${actor.id}:${actor.role}` : '';
-  const { patients, loading: patientsLoading, error: patientsError, reload: reloadPatients } =
-    usePatientOptions(actor?.role, actor?.id);
-  const noPageChange = React.useCallback(() => {}, []);
-  const { total: followUpTotal, statusCounts, hasStatusCounts, loading: followUpsLoading, error: followUpsError, reload: reloadFollowUps } =
-    useFollowUpWorkbench(identity, '', EMPTY_FILTERS, 0, 1, noPageChange);
+  const noPageChange = useCallback(() => {}, []);
+  const review = useFollowUpWorkbench(identity, '', REVIEW, 0, 3, noPageChange);
+  const overdue = useFollowUpWorkbench(identity, '', OVERDUE, 0, 3, noPageChange);
 
-  const numbers = new Intl.NumberFormat(preferences.language);
-  const followUpsPath = `${basePath}/follow-ups`;
+  const training = useClinicalReviewQueue('training');
+  const alerts = useClinicalReviewQueue('alerts');
+  const followupsPath = `${basePath}/follow-ups`;
+  const queues = [
+    { id: REVIEW.status, caption: text('待医护审阅', 'Awaiting clinical review'), resource: review },
+    { id: OVERDUE.status, caption: text('逾期随访', 'Overdue follow-ups'), resource: overdue },
+  ];
+  const visibleFollowups = queues.filter(({resource}) => resource.loading || resource.error || resource.total);
+  const empty = !visibleFollowups.length && alerts.data?.rows.length === 0 && training.data?.rows.length === 0;
   const links = [
-    {
-      title: text('患者管理', 'Patients'),
-      description: text('查看名下患者，并进入个人档案。', 'Review your assigned patients and open their records.'),
-      path: `${basePath}/patients`,
-      icon: <GroupsOutlinedIcon color="primary" fontSize="large" />,
-    },
-    {
-      title: text('随访管理', 'Follow-ups'),
-      description: text('查看计划、待填写和待审阅的随访。', 'Review scheduled, awaiting completion, and awaiting review follow-ups.'),
-      path: followUpsPath,
-      icon: <EventNoteOutlinedIcon color="primary" fontSize="large" />,
-    },
-    {
-      title: text('数据监测', 'Monitoring'),
-      description: text('查看患者监测数据和趋势。', 'Review patient measurements and trends.'),
-      path: `${basePath}/monitoring`,
-      icon: <MonitorHeartOutlinedIcon color="primary" fontSize="large" />,
-    },
-    {
-      title: text('患者记录', 'Clinical records'),
-      description: text('记录并查看患者的临床资料。', 'Record and review patient clinical information.'),
-      path: `${basePath}/clinical`,
-      icon: <AssignmentTurnedInOutlinedIcon color="primary" fontSize="large" />,
-    },
+    [text('安排或查看随访', 'Schedule or view follow-ups'), followupsPath],
+    [text('问卷填报任务', 'Questionnaire tasks'), `${basePath}/form-fill`],
+    [text('康复方案与训练核验', 'Rehabilitation plans and training review'), '/app/rehab-plans'],
+    [text('数据监测', 'Monitoring'), `${basePath}/monitoring`],
+    [text('医患沟通', 'Care messages'), `${basePath}/communications`],
   ];
 
-  const patientCount = patients.length === 100 ? `${numbers.format(100)}+` : numbers.format(patients.length);
-  const metrics = [
-    { id: 'review', label: text('待医护审阅', 'Awaiting clinical review'), value: hasStatusCounts ? numbers.format(statusCounts.in_review ?? 0) : '—',
-      loading: followUpsLoading, failed: Boolean(followUpsError), path: `${followUpsPath}?status=in_review` },
-    { id: 'fill', label: text('待填写随访', 'Follow-ups awaiting completion'), value: hasStatusCounts ? numbers.format(statusCounts.awaiting_fill ?? 0) : '—',
-      loading: followUpsLoading, failed: Boolean(followUpsError), path: `${followUpsPath}?status=awaiting_fill` },
-    { id: 'patients', label: text('名下患者', 'Assigned patients'), value: patientCount,
-      loading: patientsLoading, failed: Boolean(patientsError), path: `${basePath}/patients` },
-    { id: 'follow-ups', label: text('随访记录', 'Follow-up records'), value: numbers.format(followUpTotal),
-      loading: followUpsLoading, failed: Boolean(followUpsError), path: followUpsPath },
-  ];
-
-  return (
-    <Box sx={{ maxWidth: 1180, mx: 'auto' }}>
-      <Stack spacing={{ xs: 2.5, md: 3.5 }}>
-        <Box>
-          <Typography variant="h4" component="h1" fontWeight={700} gutterBottom>
-            {text(isManager ? '健康管理工作台' : '医生工作台', isManager ? 'Care management dashboard' : 'Doctor dashboard')}
-          </Typography>
-          <Typography color="text.secondary">
-            {text('从这里继续处理患者管理、随访和临床记录。数据来自当前账号可访问的患者范围。', 'Continue with patient care, follow-ups, and clinical records. Data reflects the patients available to your account.')}
-          </Typography>
-        </Box>
-
-        {Boolean(patientsError || followUpsError) && (
-          <Stack spacing={1}>
-            {Boolean(patientsError) ? <Alert severity="error" action={<Button color="inherit" size="small" onClick={reloadPatients}>{text('重试', 'Retry')}</Button>}>
-              {text('患者数据加载失败。', 'Could not load patient data.')}
-            </Alert> : null}
-            {followUpsError ? <Alert severity="error" action={<Button color="inherit" size="small" onClick={reloadFollowUps}>{text('重试', 'Retry')}</Button>}>
-              {text('随访数据加载失败。', 'Could not load follow-up data.')}
-            </Alert> : null}
-          </Stack>
-        )}
-
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' }, gap: 2 }}>
-          {metrics.map(metric => (
-            <Card key={metric.id} variant="outlined" sx={{ borderColor: metric.id === 'review' ? 'primary.main' : 'divider' }}>
-              <CardActionArea component={Link} to={metric.path} aria-label={metric.label} aria-describedby={`metric-${metric.id}`} sx={{ height: '100%' }}>
-                <CardContent sx={{ height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                  <Typography color="text.secondary" variant="body2">{metric.label}</Typography>
-                  <Stack mt={1} direction="row" alignItems="center" justifyContent="space-between">
-                    <Typography id={`metric-${metric.id}`} variant="h4" component="p" fontWeight={700}>
-                      {metric.loading ? <CircularProgress size={22} aria-label={text('加载中', 'Loading')} /> : metric.failed ? '—' : metric.value}
-                    </Typography>
-                    <ArrowForwardIcon color="action" fontSize="small" />
-                  </Stack>
-                </CardContent>
-              </CardActionArea>
-            </Card>
-          ))}
-        </Box>
-
-        <Box>
-          <Typography variant="h5" component="h2" fontWeight={650} sx={{ mb: 1.5 }}>{text('快捷入口', 'Quick access')}</Typography>
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gap: 2 }}>
-            {links.map(item => (
-              <Card key={item.path} variant="outlined">
-                <CardActionArea component={Link} to={item.path} aria-label={item.title} sx={{ height: '100%', alignItems: 'stretch' }}>
-                  <CardContent sx={{ height: '100%', minHeight: { xs: 122, md: 165 }, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-                    {item.icon}
-                    <Typography variant="h6" component="h3" sx={{ mt: 1.5 }}>{item.title}</Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, flexGrow: 1 }}>{item.description}</Typography>
-                    <ArrowForwardIcon color="primary" fontSize="small" sx={{ mt: 2 }} />
-                  </CardContent>
-                </CardActionArea>
-              </Card>
-            ))}
-          </Box>
-        </Box>
-      </Stack>
+  return <Stack spacing={2.5} sx={{ maxWidth: 1180, mx: 'auto' }}>
+    <Typography variant="h4" component="h1" fontWeight={700}>
+      {text(isManager ? '健康管理工作台' : '医生工作台', isManager ? 'Care management dashboard' : 'Doctor dashboard')}
+    </Typography>
+    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1.55fr) minmax(260px, 1fr)' }, gap: 2, alignItems: 'start' }}>
+      <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2.5 } }}>
+        <Typography variant="h6" component="h2" fontWeight={700}>{text('待处理工作', 'Work to do')}</Typography>
+        <Stack spacing={2} sx={{ mt: 2 }}>
+          {empty && <Typography variant="body2" color="text.secondary">{text('目前没有待处理事项。','You are all caught up.')}</Typography>}
+          <ClinicalReviewQueue kind="alerts" basePath={basePath} queue={alerts} />
+          {visibleFollowups.map(({ id, caption, resource }) => <Box key={id} component="section" aria-label={caption}>
+            <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
+              <Typography variant="subtitle1" component="h3" fontWeight={650}>
+                {caption}{!resource.loading && !resource.error ? ` · ${resource.total}` : ''}
+              </Typography>
+              <Button component={Link} to={`${followupsPath}?status=${id}`} size="small">{text('查看全部', 'View all')}</Button>
+            </Stack>
+            {resource.loading && <CircularProgress size={20} aria-label={text('正在读取随访', 'Loading follow-ups')} />}
+            {resource.error && <Alert severity="warning" action={<Button color="inherit" size="small" onClick={resource.reload}>{text('重试', 'Retry')}</Button>}>
+              {resource.error}
+            </Alert>}
+            {resource.records.map(record => {
+              const reviewable = canReviewFollowUp(record, actor);
+              const query = new URLSearchParams({ patientId: record.patient_id, status: id, followUp: record.id, action: reviewable ? 'review' : 'details' });
+              const action = reviewable ? text('审阅', 'Review') : text('查看', 'View');
+              return <Stack key={record.id} direction="row" justifyContent="space-between" alignItems="center" gap={1}
+                sx={{ py: 1, borderTop: '1px solid', borderColor: 'divider' }}>
+                <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                  <Typography variant="body2" fontWeight={600}>{record.patient_name || text('患者', 'Patient')} · {getFollowUpTypeLabel(record.follow_up_type)}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {formatAppDate(record.scheduled_date, 'minute', { empty: text('时间未记录', 'Time unavailable') })}
+                  </Typography>
+                </Box>
+                <Button component={Link} to={`${followupsPath}?${query}`} size="small" sx={{ flexShrink: 0 }}>{action}</Button>
+              </Stack>;
+            })}
+          </Box>)}
+          <ClinicalReviewQueue kind="training" basePath={basePath} queue={training} />
+        </Stack>
+      </Paper>
+      <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2.5 } }}>
+        <Typography variant="h6" component="h2" fontWeight={700} sx={{ mb: 1.5 }}>{text('患者管理', 'Patients')}</Typography>
+        {actor && <PatientSelect key={identity} role={actor.role} actorId={actor.id} size="small" fullWidth
+          label={text('搜索患者', 'Search patients')} onChange={patient => {
+            if (patient) navigate(`${basePath}/clinical?patientId=${encodeURIComponent(patient.id)}`,
+              { state: { workspacePatient: patient } });
+          }} />}
+        <Button component={Link} to={`${basePath}/patients`} size="small" endIcon={<ArrowForwardIcon />} sx={{ mt: 0.75 }}>
+          {text('打开患者目录', 'Open patient directory')}
+        </Button>
+        <Divider sx={{ my: 1.5 }} />
+        <Typography variant="subtitle1" component="h3" fontWeight={650}>{text('常用业务', 'Common tasks')}</Typography>
+        <Stack>
+          {links.map(([label, to]) => <Button key={to} component={Link} to={to} endIcon={<ArrowForwardIcon />}
+            sx={{ justifyContent: 'space-between', textAlign: 'left', px: 0.5, minHeight: 42 }}>{label}</Button>)}
+        </Stack>
+      </Paper>
     </Box>
-  );
+  </Stack>;
 }

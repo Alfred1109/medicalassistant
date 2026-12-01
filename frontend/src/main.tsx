@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { createBrowserRouter, createRoutesFromElements, Route, RouterProvider } from 'react-router-dom';
 import { Provider } from 'react-redux';
 import { Alert, Box, CssBaseline } from '@mui/material';
 import App from './App';
@@ -14,7 +14,8 @@ import { persistor } from './store';
 // 导入路由配置和工具函数
 import {
   LoadingFallback,
-  ErrorBoundary
+  ErrorBoundary,
+  appRouteElements,
 } from './routes';
 
 
@@ -44,17 +45,20 @@ const startApp = () => {
 
   console.log('✅ 找到root元素，开始渲染React应用');
 
-  // 应用组件
+  const router = createBrowserRouter(createRoutesFromElements(
+    <Route element={<App />} errorElement={<AppLoadError />}>
+      {appRouteElements}
+    </Route>,
+  ), { basename: API_PREFIX || undefined });
+
   const ApplicationRoot = () => (
     <Provider store={store}>
       <PersistGate loading={<LoadingFallback />} persistor={persistor}>
         <InterfaceRoot>
           <CssBaseline />
-          <BrowserRouter basename={API_PREFIX || undefined}>
-            <ErrorBoundary fallback={<AppLoadError />}>
-              <App />
-            </ErrorBoundary>
-          </BrowserRouter>
+          <ErrorBoundary fallback={<AppLoadError />}>
+            <RouterProvider router={router} />
+          </ErrorBoundary>
         </InterfaceRoot>
       </PersistGate>
     </Provider>

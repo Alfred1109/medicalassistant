@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Link, useParams, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useParams, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import {
   Box,
@@ -29,6 +29,7 @@ import { PatientHealthRecord } from '../../types/patient.types';
 import { healthDataPayload, healthDataQualityFlags, healthDataType, healthDataValueText } from '../../utils/healthDataFacts';
 import { formatAppDate } from '../../utils/dateTime';
 import { useInterface } from '../../interface/InterfaceProvider';
+import { patientWorkspaceReturn, type PatientDirectoryContext } from '../../utils/clinicalNavigation';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -71,6 +72,8 @@ const emptyHealthRecord: PatientHealthRecord = {
 
 const HealthRecords: React.FC = () => {
   const { text } = useInterface();
+  const location = useLocation();
+  const workspaceState = location.state as { returnTo?: string; patientDirectory?: PatientDirectoryContext } | null;
   const { patientId } = useParams<{ patientId: string }>();
   const navigate = useNavigate();
   const [tabValue, setTabValue] = useState(0);
@@ -119,12 +122,13 @@ const HealthRecords: React.FC = () => {
     <Box sx={{ p: { xs: 0, sm: 2, lg: 3 }, overflowWrap: 'anywhere' }}>
       <Box display="flex" alignItems="center" justifyContent="space-between" gap={1} mb={3} flexWrap="wrap">
         <Box display="flex" alignItems="center" gap={1}>
-          <IconButton onClick={() => navigate(patientsPath)} aria-label={text('返回患者列表', 'Back to patients')}>
+          <IconButton onClick={() => navigate(patientsPath, { state: { patientDirectory: workspaceState?.patientDirectory } })} aria-label={text('返回患者列表', 'Back to patients')}>
             <ArrowBackIcon />
           </IconButton>
           <Typography component="h1" variant="h5">{text('患者健康档案', 'Patient Health Record')}</Typography>
         </Box>
-        <Button component={Link} to={`${role === 'health_manager' ? '/app/health-manager' : '/app/doctor'}/clinical?patientId=${encodeURIComponent(patientId)}`}>
+        <Button component={Link} to={patientWorkspaceReturn(role ?? '', patientId, workspaceState?.returnTo)}
+          state={{ patientDirectory: workspaceState?.patientDirectory }}>
           {text('返回患者工作区', 'Return to patient workspace')}
         </Button>
         

@@ -1,0 +1,223 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { Link } from 'react-router-dom';
+import http from '../../services/httpClient';
+import { formatAppDate } from '../../utils/dateTime';
+import { dataTypeLabelMap } from '../../utils/healthDataTimeline';
+import { patientDomainErrorCopy } from '../../services/patientErrors';
+import { operationId } from '../../utils/rehabClinicalWorkbench';
+import { useInterface } from '../../interface/InterfaceProvider';
+
+const PAGE_SIZE = 3;
+
+interface TrainingReview {
+  id: string; patient_id: string; patient_name?: string; plan_id: string; plan_name: string;
+  item_name?: string; performed_at: string;
+}
+interface MonitoringAlert {
+  id: string; patient_id: string; vital_type?: string; test_name?: string; data_type: string;
+  value: number | Record<string, number>; unit?: string; recorded_at: string; alert_level: string;
+  status: AlertStatus; version: number; resolved_at?: string; resolved_by?: string; resolution_notes?: string;
+}
+type AlertStatus = 'active' | Disposition;
+type Disposition = 'resolved' | 'ignored';
+interface WorkItem {
+  id: string; title: string; description: string; to?: string; alert?: MonitoringAlert;
+}
+type Queue = 'training' | 'alerts';
+
+function alertReading(alert: MonitoringAlert) {
+  const value = typeof alert.value === 'number' ? alert.value
+    : Object.entries(alert.value).map(([key, number]) =>
+        (key === 'systolic' ? '收缩压' : key === 'diastolic' ? '舒张压' : key) + ' ' + number).join(' / ');
+  return [value, alert.unit].filter(part => part != null && part !== '').join(' ');
+}
+
+function alertTitle(alert: MonitoringAlert) {
+  return alert.test_name || dataTypeLabelMap[alert.vital_type || alert.data_type] || alert.vital_type || alert.data_type;
+}
+
+async function loadQueue(kind: Queue, page: number, signal: AbortSignal, status: AlertStatus) {
+  const skip = page * PAGE_SIZE;
+  if (kind === 'training') {
+    const {data} = await http.get<{items:TrainingReview[];total:number}>('/rehabilitation/plans/training-review-queue',
+      {params:{skip, limit:PAGE_SIZE}, signal});
+    const rows = data.items.map((row): WorkItem => ({
+      id: row.id, title: [row.patient_name, row.item_name || row.plan_name].filter(Boolean).join(' · '),
+      description: formatAppDate(row.performed_at, 'minute'),
+      to: '/app/rehab-progress?' + new URLSearchParams({patientId:row.patient_id, planId:row.plan_id, feedbackId:row.id}),
+    }));
+    return {rows, more: skip + rows.length < data.total, total:data.total};
+  }
+  const {data} = await http.get<MonitoringAlert[]>('/health/alerts/alerts',
+    {params:{status, skip, limit:PAGE_SIZE + 1}, signal});
+  const rows = data.slice(0, PAGE_SIZE).map((alert): WorkItem => ({
+    id: alert.id, title: alertTitle(alert) + ' · ' + alertReading(alert),
+    description: formatAppDate(alert.recorded_at, 'minute', {assumeUtc:true}), alert,
+  }));
+  return {rows, more:data.length > PAGE_SIZE, total:null};
+}
+
+export function useClinicalReviewQueue(kind: Queue, status: AlertStatus = 'active') {
+  const [page, setPage] = useState(0);
+  const resource = useAsyncResource(useCallback((signal: AbortSignal) => loadQueue(kind, page, signal, status), [kind, page, status]));
+  useEffect(() => {
+    if (page > 0 && resource.data && !resource.data.rows.length) setPage(page - 1);
+  }, [page, resource.data]);
+  return {...resource, page, setPage};
+}
+
+export default function ClinicalReviewQueue({kind, basePath, queue}: {
+  kind:Queue; basePath:string; queue:ReturnType<typeof useClinicalReviewQueue>;
+}) {
+  const {text} = useInterface();
+  const {data:result, error, page, setPage, reload} = queue;
+  const failed = Boolean(error);
+  const [selected, setSelected] = useState<MonitoringAlert | null>(null);
+  const [history, setHistory] = useState(false);
+  const [receipt, setReceipt] = useState('');
+  if (kind === 'training' && result && !result.rows.length) return null;
+  const caption = kind === 'training' ? text('待核验训练', 'Training awaiting review') : text('待处置监测预警', 'Active monitoring alerts');
+  return <Box component="section" aria-label={caption}>
+    <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
+      <Typography variant="subtitle1" component="h3" fontWeight={650}>{caption}{result?.total != null ? ' · ' + result.total : ''}</Typography>
+      {kind === 'alerts' && <Button size="small" onClick={() => setHistory(true)}>{text('处置历史', 'Disposition history')}</Button>}
+    </Stack>
+    {receipt && <Alert severity="success" onClose={() => setReceipt('')}>{receipt}</Alert>}
+    {kind === 'alerts' && result?.rows.length === 0 &&
+      <Typography variant="body2" color="text.secondary">{text('暂无待处置预警。', 'No active alerts.')}</Typography>}
+    {!result && !failed && <CircularProgress size={20} aria-label={caption} />}
+    {failed && <Alert severity="warning" action={<Button size="small" onClick={reload}>{text('重试','Retry')}</Button>}>{text('列表读取失败。','Could not load this list.')}</Alert>}
+    {result?.rows.map(row => <Stack key={row.id} direction="row" alignItems="center" justifyContent="space-between" gap={1}
+      sx={{ py:1, borderTop:'1px solid', borderColor:'divider' }}>
+      <Box sx={{minWidth:0,overflowWrap:'anywhere'}}><Typography variant="body2" fontWeight={600}>{row.title}</Typography>
+        <Typography variant="caption" color="text.secondary">{row.description}</Typography></Box>
+      {row.to ? <Button component={Link} to={row.to} size="small">{text('核验','Review')}</Button>
+        : <Button size="small" onClick={() => { setReceipt(''); setSelected(row.alert || null); }}>{text('查看预警','View alert')}</Button>}
+    </Stack>)}
+    {(page > 0 || result?.more) && <Stack direction="row" justifyContent="flex-end" spacing={1}>
+      <Button size="small" disabled={!result || page === 0} onClick={() => setPage(page-1)}>{text('上一页','Previous')}</Button>
+      <Button size="small" disabled={!result?.more} onClick={() => setPage(page+1)}>{text('下一页','Next')}</Button></Stack>}
+    {selected && <AlertDetails alert={selected} basePath={basePath} close={() => setSelected(null)}
+      refresh={() => { setSelected(null); reload(); }} onSaved={status => {
+        setReceipt(status === 'resolved' ? text('已标记解决。', 'Alert resolved.') : text('已忽略预警。', 'Alert ignored.'));
+        setSelected(null);
+        reload();
+      }} />}
+    {history && <AlertHistory close={() => setHistory(false)} basePath={basePath} />}
+  </Box>;
+}
+
+function AlertFacts({alert}: {alert: MonitoringAlert}) {
+  const {text} = useInterface();
+  return <Stack spacing={1}>
+    <Typography>{text('测量值', 'Reading')} · {alertReading(alert)}</Typography>
+    <Typography>{text('记录时间', 'Recorded at')} · {formatAppDate(alert.recorded_at, 'minute', {assumeUtc:true})}</Typography>
+    <Typography>{text('预警级别', 'Alert level')} · {alert.alert_level === 'critical' ? text('严重', 'Critical') : alert.alert_level === 'warning' ? text('警告', 'Warning') : alert.alert_level}</Typography>
+    <Typography variant="body2" color="text.secondary">{text('患者编号', 'Patient ID')} · {alert.patient_id}</Typography>
+  </Stack>;
+}
+
+function AlertDetails({alert, basePath, close, refresh, onSaved}: {
+  alert: MonitoringAlert; basePath: string; close: () => void; refresh: () => void; onSaved: (status: Disposition) => void;
+}) {
+  const {text} = useInterface();
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [conflict, setConflict] = useState(false);
+  const attempt = useRef<{status: Disposition; notes: string; id: string} | null>(null);
+  const save = async (status: Disposition) => {
+    const trimmed = notes.trim();
+    if (saving || conflict || !trimmed) return;
+    if (attempt.current?.status !== status || attempt.current.notes !== trimmed) {
+      attempt.current = {status, notes:trimmed, id:operationId()};
+    }
+    setSaving(true);
+    setError('');
+    try {
+      const {data} = await http.put<MonitoringAlert>('/health/alerts/alerts/' + encodeURIComponent(alert.id), {
+        status, resolution_notes:trimmed, expected_version:alert.version ?? 0, request_id:attempt.current.id,
+      });
+      if (data.id !== alert.id || data.status !== status || data.version !== (alert.version ?? 0) + 1) {
+        setConflict(true);
+        setError(text('预警状态已变化，请刷新列表核对。', 'The alert changed. Refresh the list to verify its status.'));
+        return;
+      }
+      onSaved(status);
+    } catch (failure) {
+      const statusCode = (failure as {response?:{status?:number}}).response?.status;
+      const stale = statusCode === 409 || statusCode === 403 || statusCode === 404;
+      setConflict(stale);
+      setError(patientDomainErrorCopy(failure) || (stale
+        ? text('预警已变化或权限已更新，请刷新列表。', 'The alert or your access changed. Refresh the list.')
+        : text('处置结果未确认，请重试同一操作。', 'Disposition is unconfirmed. Retry the same action.')));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return <Dialog open onClose={() => { if (!saving) close(); }} fullWidth maxWidth="xs">
+    <DialogTitle>{alertTitle(alert)}</DialogTitle>
+    <DialogContent>
+      <Stack spacing={2}>
+        <AlertFacts alert={alert} />
+        <TextField label={text('处置意见', 'Disposition note')} value={notes} multiline minRows={2} required
+          disabled={saving || conflict} inputProps={{maxLength:1000}} onChange={event => setNotes(event.target.value)} />
+        {error && <Alert severity="warning">{error}</Alert>}
+      </Stack>
+    </DialogContent>
+    <DialogActions sx={{flexWrap:'wrap'}}>
+      <Button disabled={saving} onClick={close}>{text('关闭', 'Close')}</Button>
+      <Button disabled={saving} component={Link} to={basePath + '/monitoring/' + encodeURIComponent(alert.patient_id)}>
+        {text('打开患者监测', 'Open patient monitoring')}
+      </Button>
+      {conflict ? <Button onClick={refresh}>{text('刷新预警列表', 'Refresh alerts')}</Button> : <>
+        <Button color="warning" disabled={saving || !notes.trim()} onClick={() => void save('ignored')}>{text('忽略预警', 'Ignore alert')}</Button>
+        <Button variant="contained" disabled={saving || !notes.trim()} onClick={() => void save('resolved')}>{text('标记解决', 'Mark resolved')}</Button>
+      </>}
+    </DialogActions>
+  </Dialog>;
+}
+
+function AlertHistory({close, basePath}: {close: () => void; basePath: string}) {
+  const {text} = useInterface();
+  const [status, setStatus] = useState<Disposition>('resolved');
+  return <Dialog open onClose={close} fullWidth maxWidth="sm">
+    <DialogTitle>{text('预警处置历史', 'Alert disposition history')}</DialogTitle>
+    <DialogContent dividers>
+      <Tabs value={status} onChange={(_, next: Disposition) => setStatus(next)}>
+        <Tab label={text('已解决', 'Resolved')} value="resolved" />
+        <Tab label={text('已忽略', 'Ignored')} value="ignored" />
+      </Tabs>
+      <AlertHistoryRows key={status} status={status} basePath={basePath} />
+    </DialogContent>
+    <DialogActions><Button onClick={close}>{text('关闭', 'Close')}</Button></DialogActions>
+  </Dialog>;
+}
+
+function AlertHistoryRows({status, basePath}: {status: Disposition; basePath: string}) {
+  const {text} = useInterface();
+  const {data, loading, error, reload, page, setPage} = useClinicalReviewQueue('alerts', status);
+  return <Stack spacing={2} sx={{mt:2}}>
+    {loading && <CircularProgress size={20} aria-label={text('正在读取处置历史', 'Loading disposition history')} />}
+    {Boolean(error) && <Alert severity="warning" action={<Button size="small" onClick={reload}>{text('重试', 'Retry')}</Button>}>
+      {text('处置历史读取失败。', 'Could not load alert history.')}
+    </Alert>}
+    {data?.rows.length === 0 && <Typography color="text.secondary">{text('此状态下暂无预警。', 'No alerts in this status.')}</Typography>}
+    {data?.rows.map(({alert}) => alert && <Stack key={alert.id} spacing={1} sx={{pb:2, borderBottom:'1px solid', borderColor:'divider'}}>
+      <Typography component="h3" fontWeight={650}>{alertTitle(alert)}</Typography>
+      <AlertFacts alert={alert} />
+      {alert.resolved_at && <Typography variant="body2">{text('处置时间', 'Processed at')} · {formatAppDate(alert.resolved_at, 'minute', {assumeUtc:true})}</Typography>}
+      {alert.resolved_by && <Typography variant="body2">{text('处置人编号', 'Handled by')} · {alert.resolved_by}</Typography>}
+      {alert.resolution_notes && <Typography sx={{whiteSpace:'pre-wrap', overflowWrap:'anywhere'}}>{alert.resolution_notes}</Typography>}
+      <Box><Button size="small" component={Link} to={basePath + '/monitoring/' + encodeURIComponent(alert.patient_id)}>
+        {text('打开患者监测', 'Open patient monitoring')}
+      </Button></Box>
+    </Stack>)}
+    {(page > 0 || data?.more) && <Stack direction="row" spacing={1}>
+      <Button disabled={!data || page === 0} onClick={() => setPage(page - 1)}>{text('上一页', 'Previous')}</Button>
+      <Button disabled={!data?.more} onClick={() => setPage(page + 1)}>{text('下一页', 'Next')}</Button>
+    </Stack>}
+  </Stack>;
+}

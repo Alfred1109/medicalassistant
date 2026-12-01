@@ -1,6 +1,6 @@
-import { usePatientOptions, type PatientOption } from '../../hooks/usePatientOptions';
+import { useScopedPatientOption, type PatientOption } from '../../hooks/usePatientOptions';
 import PatientSelect from '../../components/common/PatientSelect';
-import { apiErrorMessage } from '../../services/patientErrors';
+import { patientWorkspaceReturn } from '../../utils/clinicalNavigation';
 import { healthDataVitalDisplay, healthDataLabDisplay, healthDataType, healthDataQualityFlags, healthDataNumber, healthObservations, isTrendObservation, healthDataTimestamp, type HealthDataFact, type HealthObservation } from '../../utils/healthDataFacts';
 import HealthDataQualityNotice from '../../components/common/HealthDataQualityNotice';
 import React from 'react';
@@ -33,7 +33,7 @@ import FavoriteIcon from '@mui/icons-material/Favorite';
 import OpacityIcon from '@mui/icons-material/Opacity';
 import LocalHospitalIcon from '@mui/icons-material/LocalHospital';
 import MonitorWeightIcon from '@mui/icons-material/MonitorWeight';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { apiService, assignedPatientsApi } from '../../services/api';
 import AnalyticsChart from '../../components/Analytics/AnalyticsChart';
@@ -149,29 +149,28 @@ const vitalValueText = (value: any): string => {
 };
 
 // 患者下拉项展示文案
-const patientLabel = (p: PatientOption): string => {
-  const traits: string[] = [];
-  if (p.age !== undefined) traits.push(`${p.age}岁`);
-  if (p.gender) traits.push(p.gender);
-  return traits.length > 0 ? `${p.name} (${traits.join(', ')})` : p.name;
+const DataMonitoring: React.FC = () => {
+  const actor = useSelector((state: RootState) => state.auth.user);
+  return <MonitoringForActor key={`${actor?.id}:${actor?.role}`} actor={actor} />;
 };
 
-const DataMonitoring: React.FC = () => {
+function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
   const { text } = useInterface();
-  const actor = useSelector((state: RootState) => state.auth.user);
   const role = actor?.role;
+  const location = useLocation();
   const recordsBase = role === 'health_manager' ? '/app/health-manager' : '/app/doctor';
   const { patientId: routePatientId } = useParams<{ patientId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const requestedPatient = searchParams.get('patientId') || routePatientId || '';
+  const requestedPatient = searchParams.get('patientId') ?? routePatientId ?? '';
   // 状态管理
   const [tabValue, setTabValue] = React.useState(0);
   const [selectedPatient, setSelectedPatient] = React.useState<string>('');
   const selectedPatientRef = React.useRef('');
   const requestGeneration = React.useRef(0);
   const [loadedPatientId, setLoadedPatientId] = React.useState('');
-  const { patients, loading: patientsLoading, error: patientFailure, reload: loadPatients } = usePatientOptions(role, actor?.id);
-  const patientsError = patientFailure ? apiErrorMessage(patientFailure, '获取患者列表失败') : null;
+  const [chosen, setChosen] = React.useState<PatientOption | null>(null);
+  const scoped = useScopedPatientOption(role, actor?.id, chosen?.id === requestedPatient ? '' : requestedPatient);
+  const patientName = (chosen?.id === requestedPatient ? chosen?.name : scoped.data?.name) || requestedPatient;
 
   React.useEffect(() => {
     selectedPatientRef.current = requestedPatient;
@@ -357,13 +356,16 @@ const DataMonitoring: React.FC = () => {
     if (requestedPatient && selectedPatient === requestedPatient) void loadPatientData();
   }, [requestedPatient, selectedPatient]);
 
-  const changePatient = (id: string) => {
+  const changePatient = (patient: PatientOption | null) => {
+    const id = patient?.id || '';
+    setChosen(patient);
     selectedPatientRef.current = id;
     setSelectedPatient(id);
     const next = new URLSearchParams(searchParams);
     if (id) next.set('patientId', id);
+    else if (routePatientId) next.set('patientId', '');
     else next.delete('patientId');
-    setSearchParams(next, { replace: true });
+    setSearchParams(next, { replace: true, state: location.state });
   };
 
   // 处理选项卡变更
@@ -389,8 +391,8 @@ const DataMonitoring: React.FC = () => {
         {text('患者数据监测', 'Patient Data Monitoring')}
       </Typography>
       {requestedPatient && selectedPatient === requestedPatient && <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
-        <Typography color="text.secondary">{text('当前患者：', 'Current patient: ')}{patients.find(patient => patient.id === selectedPatient)?.name || selectedPatient}</Typography>
-        <Button size="small" component={Link} to={`${recordsBase}/clinical?patientId=${encodeURIComponent(selectedPatient)}`}>
+        <Typography color="text.secondary">{text('当前患者：', 'Current patient: ')}{patientName}</Typography>
+        <Button size="small" component={Link} to={patientWorkspaceReturn(role ?? '', selectedPatient, location.state?.returnTo)} state={{ patientDirectory: location.state?.patientDirectory }}>
           {text('返回患者工作区', 'Return to patient workspace')}
         </Button>
       </Stack>}
@@ -398,22 +400,10 @@ const DataMonitoring: React.FC = () => {
       <Paper sx={{ p: 3, mb: 3 }}>
         <Grid container spacing={2} alignItems="center">
           <Grid item xs={12} sm={6} md={4}>
-            {requestedPatient && selectedPatient === requestedPatient
-              ? <Typography>{patients.find(patient => patient.id === selectedPatient)?.name || selectedPatient}</Typography>
-              : <PatientSelect fullWidth label={text('选择患者', 'Select a patient')} value={selectedPatient} onChange={changePatient}
-                patients={patients.map(patient => ({ ...patient, name: patientLabel(patient) }))} loading={patientsLoading} />}
+            {actor && <PatientSelect fullWidth size="small" label={text('选择患者', 'Select a patient')} role={actor.role} actorId={actor.id}
+              value={requestedPatient ? { id: requestedPatient, name: patientName } : undefined} onChange={changePatient} />}
           </Grid>
           <Grid item xs={12} sm={6} md={8} textAlign="right">
-            <Button
-              variant="outlined"
-              size="small"
-              startIcon={<RefreshIcon />}
-              onClick={loadPatients}
-              disabled={patientsLoading}
-              sx={{ mr: 1 }}
-            >
-              {text('刷新患者', 'Refresh patients')}
-            </Button>
             <Button
               variant="contained"
               color="primary"
@@ -436,11 +426,6 @@ const DataMonitoring: React.FC = () => {
           )}
           </Grid>
         </Grid>
-        {patientsError && (
-          <Alert severity="error" sx={{ mt: 2 }}>
-            {patientsError}
-          </Alert>
-        )}
       </Paper>
 
       {!selectedPatient ? (

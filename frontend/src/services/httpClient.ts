@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { API_BASE_URL } from '../config/api';
 import { STORAGE_KEYS } from '../config/constants';
-import { assertSameOrigin, csrfHeaders, getAuthConfig, loginPageUrl } from './authSession';
+import { assertSameOrigin, csrfHeaders, getAuthConfig, redirectToLogin } from './authSession';
 import { applyPatientDomainErrorCopy } from './patientErrors';
 
 // Response and data-only API adapters share one authentication boundary.
@@ -17,16 +17,12 @@ let pendingOidcSessionCheck: Promise<void> | null = null;
 
 function checkOidcSessionAfterUnauthorized(): Promise<void> {
   if (pendingOidcSessionCheck) return pendingOidcSessionCheck;
-  const navigateToLogin = () => {
-    const loginPath = loginPageUrl();
-    if (window.location.pathname !== loginPath) window.location.href = loginPath;
-  };
   // A business endpoint can reject its own authorization while the cookie
   // session stays active. Only the identity endpoint may send the user to login.
   pendingOidcSessionCheck = httpClient.get('/auth/session').then(({ data }) => {
-    if (data?.authenticated === false || data?.clinical_access === false) navigateToLogin();
+    if (data?.authenticated === false || data?.clinical_access === false) redirectToLogin();
   }, error => {
-    if (error.response?.status === 401) navigateToLogin();
+    if (error.response?.status === 401) redirectToLogin();
   }).finally(() => { pendingOidcSessionCheck = null; });
   return pendingOidcSessionCheck;
 }
@@ -40,7 +36,7 @@ const isCurrentSession = (token: string, refreshToken: string) =>
 function clearAuthentication(): void {
   for (const key of [STORAGE_KEYS.TOKEN, STORAGE_KEYS.REFRESH_TOKEN,
     STORAGE_KEYS.USER, STORAGE_KEYS.TOKEN_EXPIRY]) localStorage.removeItem(key);
-  if (!window.location.pathname.includes('/login')) window.location.href = loginPageUrl();
+  redirectToLogin();
 }
 
 async function refreshAccessToken(token: string, refreshToken: string): Promise<string> {

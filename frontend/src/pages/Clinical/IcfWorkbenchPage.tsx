@@ -7,9 +7,9 @@ import {
   Stack, Switch, Tab, Tabs, TextField, Typography,
 } from '@mui/material';
 import { useSelector } from 'react-redux';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import type { RootState } from '../../store';
-import { usePatientOptions, useScopedPatientOption } from '../../hooks/usePatientOptions';
+import { useScopedPatientOption } from '../../hooks/usePatientOptions';
 import PatientSelect from '../../components/common/PatientSelect';
 import {
   ICF_DOMAINS, ICF_DOMAIN_LABELS, ICF_PENDING_CONFIRMATION_NOTE,
@@ -22,11 +22,13 @@ import {
   type IcfReport,
 } from '../../services/icfService';
 import { useInterface } from '../../interface/InterfaceProvider';
+import { patientWorkspaceReturn } from '../../utils/clinicalNavigation';
 
 export default function IcfWorkbenchPage() {
   const { text } = useInterface();
   const actor = useSelector((state: RootState) => state.auth.user);
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   if (!actor || !['doctor', 'health_manager', 'admin'].includes(actor.role)) {
     return <Alert severity="error">{text('当前账号无权访问 ICF 工作台。', 'Your account cannot access the ICF workbench.')}</Alert>;
   }
@@ -35,7 +37,7 @@ export default function IcfWorkbenchPage() {
     const next = new URLSearchParams(searchParams);
     if (id) next.set('patientId', id);
     else next.delete('patientId');
-    setSearchParams(next, { replace: true });
+    setSearchParams(next, { replace: true, state: location.state });
   };
   return <IcfWorkspace key={`${actor.id}:${actor.role}:${patientId}`} role={actor.role}
     actorId={actor.id} patientId={patientId} setPatient={setPatient} />;
@@ -45,17 +47,15 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
   role: string; actorId: string; patientId: string; setPatient: (id: string) => void;
 }) {
   const { text } = useInterface();
-  const { patients, error: patientFailure, loading: patientsLoading } = usePatientOptions(role, actorId);
-  const patientError = patientFailure ? icfError(patientFailure, '患者目录加载失败。') : '';
-  const [patientId, setPatientId] = useState(initialPatientId);
+  const patientId = initialPatientId;
+  const location = useLocation();
   const [tab, setTab] = useState(0);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
   const medical = role === 'doctor' || role === 'health_manager';
-  const directoryPatient = patients.find(patient => patient.id === initialPatientId);
-  const scoped = useScopedPatientOption(role, actorId, !patientsLoading && !directoryPatient ? initialPatientId : '');
-  const scopedPatient = directoryPatient ?? scoped.data;
+  const scoped = useScopedPatientOption(role, actorId, initialPatientId);
+  const scopedPatient = scoped.data;
   const activePatientId = medical && initialPatientId ? scopedPatient?.id || '' : patientId;
 
 
@@ -74,7 +74,7 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
         <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1}>
           <Typography variant="h4" component="h1">{text('ICF 评估工作台', 'ICF Assessment Workbench')}</Typography>
           {medical && patientId && <Button component={Link}
-            to={`/app/${role === 'health_manager' ? 'health-manager' : 'doctor'}/clinical?patientId=${encodeURIComponent(patientId)}`}>
+            to={patientWorkspaceReturn(role, patientId, location.state?.returnTo)} state={{ patientDirectory: location.state?.patientDirectory }}>
             {text('返回患者工作区', 'Return to patient workspace')}
           </Button>}
         </Stack>
@@ -82,21 +82,20 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
         {medical && scopedPatient && <Typography color="text.secondary">
           {text('当前患者：', 'Current patient: ')}{scopedPatient.name}
         </Typography>}
-        {medical && !scopedPatient && (
+        {
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }}>
               <PatientSelect label={text('选择患者', 'Select a patient')} size="small" sx={{ minWidth: 240 }}
-                value={patientId} patients={patients} loading={patientsLoading}
-                onChange={value => { setPatientId(value); setPatient(value); setError(''); setMessage(''); }} />
-              {patientError && <Typography color="error" variant="body2">{patientError}</Typography>}
+                role={role} actorId={actorId} value={scopedPatient ?? (patientId ? { id: patientId, name: patientId } : undefined)}
+                onChange={patient => setPatient(patient?.id ?? '')} />
               {scoped.loading && <Typography variant="body2" role="status">{text('正在核对患者范围…', 'Checking patient access…')}</Typography>}
               {!!scoped.error && <Typography color="error" variant="body2">{icfError(scoped.error, text('无法读取所选患者。', 'Could not load the selected patient.'))}</Typography>}
             </Stack>
           </Paper>
-        )}
+        }
         {role === 'admin' && (
           <Alert severity="warning">
-            {text('管理员可在患者编号框中显式输入患者 ID 进行查看；评估录入、审核与预警评估由获授权医护操作。', 'Administrators can enter a patient ID to view records. Authorized care staff enter and review assessments and alerts.')}
+            {text('管理员可查看评估。评估录入、审核与预警评估由获授权医护操作。', 'Administrators can view assessments. Authorized care staff enter and review assessments and alerts.')}
           </Alert>
         )}
         {error && <Alert severity="error">{error}</Alert>}

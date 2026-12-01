@@ -1,8 +1,12 @@
 import React from 'react';
+import PatientSelect from '../../components/common/PatientSelect';
+import { useSelector } from 'react-redux';
+import type { RootState } from '../../store';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
   IconButton, InputAdornment, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableContainer,
-  TableHead, TableRow, TextField, Typography,
+  Tab, Tabs, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import VisibilityIcon from '@mui/icons-material/Visibility';
@@ -36,16 +40,22 @@ const InformedConsent: React.FC = () => {
   const { text } = useInterface();
   const [documents, setDocuments] = React.useState<ConsentDocument[]>([]);
   const [templates, setTemplates] = React.useState<ConsentTemplate[]>([]);
-  const [patients, setPatients] = React.useState<PatientOption[]>([]);
+  const actor = useSelector((state: RootState) => state.auth.user);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState('');
   const [notice, setNotice] = React.useState('');
+  const location = useLocation();
+  const [query, setQuery] = useSearchParams();
+  const requested = query.get('view') || '';
+  const view = ['send','templates','pending','responded','all'].includes(requested) ? requested : (location.pathname.endsWith('/informed-consent') ? 'send' : 'pending');
+  const setView = (next: string) => setQuery({ view: next });
+  const listVisible = ['pending', 'responded', 'all'].includes(view);
   const [search, setSearch] = React.useState('');
   const [templateTitle, setTemplateTitle] = React.useState('');
   const [templateBody, setTemplateBody] = React.useState('');
   const [selectedTemplate, setSelectedTemplate] = React.useState('');
-  const [selectedPatient, setSelectedPatient] = React.useState('');
+  const [selectedPatient, setSelectedPatient] = React.useState<PatientOption | null>(null);
   const [selectedDocument, setSelectedDocument] = React.useState<ConsentDocument | null>(null);
   const [documentLoading, setDocumentLoading] = React.useState(false);
 
@@ -53,15 +63,12 @@ const InformedConsent: React.FC = () => {
     setLoading(true);
     setError('');
     try {
-      const [documentResponse, templateResponse, patientResponse] = await Promise.all([
-        api.get('/doctors/informed-consents'), api.get('/consent/templates'), api.get('/doctors/patients'),
+      const [documentResponse, templateResponse] = await Promise.all([
+        api.get('/doctors/informed-consents'), api.get('/consent/templates'),
       ]);
-      if (!Array.isArray(documentResponse.data) || !Array.isArray(templateResponse.data?.templates) ||
-          !Array.isArray(patientResponse.data)) throw new Error('知情同意接口返回的数据格式异常，请刷新重试。');
+      if (!Array.isArray(documentResponse.data) || !Array.isArray(templateResponse.data?.templates)) throw new Error('知情同意接口返回的数据格式异常，请刷新重试。');
       setDocuments(documentResponse.data);
       setTemplates(templateResponse.data.templates);
-      setPatients(patientResponse.data.filter((row: any) =>
-        typeof row?.id === 'string' && typeof row?.name === 'string'));
     } catch (failure) {
       setError(errorMessage(failure, '加载知情同意、模板或授权患者失败。'));
     } finally { setLoading(false); }
@@ -69,6 +76,7 @@ const InformedConsent: React.FC = () => {
   React.useEffect(() => { void load(); }, [load]);
 
   const filtered = documents.filter((document) => {
+    if ((view === 'pending' && document.status !== 'pending') || (view === 'responded' && document.status === 'pending')) return false;
     const keyword = search.trim().toLocaleLowerCase();
     return !keyword || [document.patient_name, document.patient_id, document.title, statusLabels[document.status]]
       .some((value) => value?.toLocaleLowerCase().includes(keyword));
@@ -80,7 +88,7 @@ const InformedConsent: React.FC = () => {
       const { data } = await api.post('/consent/templates', { title: templateTitle.trim(), body: templateBody.trim() });
       if (!data?.id) throw new Error('模板保存结果未确认，请刷新检查。');
       setTemplateTitle(''); setTemplateBody('');
-      await load(); setSelectedTemplate(data.id); setNotice('同意书模板已保存。');
+      await load(); setSelectedTemplate(data.id); setView('send'); setNotice('同意书模板已保存。');
     } catch (failure) { setError(errorMessage(failure, '保存模板失败，请检查内容后重试。')); }
     finally { setSaving(false); }
   };
@@ -88,9 +96,9 @@ const InformedConsent: React.FC = () => {
   const issueDocument = async () => {
     setSaving(true); setError(''); setNotice('');
     try {
-      const { data } = await api.post('/consent/documents', { template_id: selectedTemplate, patient_id: selectedPatient });
+      const { data } = await api.post('/consent/documents', { template_id: selectedTemplate, patient_id: selectedPatient?.id });
       if (!data?.id) throw new Error('发出结果未确认，请刷新检查列表。');
-      setSelectedPatient(''); await load(); setNotice('知情同意已发给患者。');
+      setSelectedPatient(null); await load(); setView('pending'); setNotice('知情同意已发给患者。');
     } catch (failure) { setError(errorMessage(failure, '发出知情同意失败，请检查患者和模板后重试。')); }
     finally { setSaving(false); }
   };
@@ -115,7 +123,6 @@ const InformedConsent: React.FC = () => {
     } catch (failure) { setError(errorMessage(failure, '下载知情同意失败。')); }
   };
 
-  const patientNames = new Map(patients.map((patient) => [patient.id, patient.name]));
   return <Box>
     <Typography variant="h5" component="h1" gutterBottom>{text('知情同意书管理', 'Informed Consent')}</Typography>
     <Typography color="text.secondary" sx={{ mb: 3 }}>
@@ -123,8 +130,14 @@ const InformedConsent: React.FC = () => {
     </Typography>
     {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
     {notice && <Alert severity="success" sx={{ mb: 2 }}>{notice}</Alert>}
-    <Stack spacing={2} sx={{ mb: 3 }}>
-      <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={1.5}>
+    <Tabs value={view} onChange={(_, next) => setView(next)} variant="scrollable" scrollButtons="auto" sx={{mb:2}} aria-label={text('文档与知情同意','Documents and consent')}>
+      <Tab value="pending" label={text('待签署','Pending')} /><Tab value="responded" label={text('已回应','Responded')} />
+      <Tab value="all" label={text('全部记录','All records')} /><Tab value="send" label={text('发给患者','Send request')} />
+      <Tab value="templates" label={text('模板','Templates')} />
+    </Tabs>
+    <Stack spacing={2} sx={{ mb: 2 }}>
+      {view === 'templates' && <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={1.5}>
+        {templates.map(template => <Typography key={template.id}>{template.title}</Typography>)}
         <Typography variant="h6">{text('新建模板', 'Create a template')}</Typography>
         <TextField label={text('模板标题', 'Template title')} value={templateTitle} disabled={saving} inputProps={{ maxLength: 120 }}
           onChange={(event) => setTemplateTitle(event.target.value)} />
@@ -132,29 +145,27 @@ const InformedConsent: React.FC = () => {
           inputProps={{ maxLength: 20000 }} onChange={(event) => setTemplateBody(event.target.value)} />
         <Box><Button startIcon={<AddIcon />} variant="outlined" disabled={saving || !templateTitle.trim() || !templateBody.trim()}
           onClick={() => void createTemplate()}>{text('保存模板', 'Save template')}</Button></Box>
-      </Stack></Paper>
-      <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={1.5}>
+      </Stack></Paper>}
+      {view === 'send' && <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={1.5}>
         <Typography variant="h6">{text('发给患者', 'Send to a patient')}</Typography>
         {loading ? <CircularProgress size={22} /> : <>
           <TextField select label={text('选择模板', 'Select a template')} value={selectedTemplate} onChange={(event) => setSelectedTemplate(event.target.value)}>
             {templates.map((template) => <MenuItem key={template.id} value={template.id}>{template.title}</MenuItem>)}
           </TextField>
-          <TextField select label={text('选择已授权患者', 'Select an authorized patient')} value={selectedPatient} onChange={(event) => setSelectedPatient(event.target.value)}>
-            {patients.map((patient) => <MenuItem key={patient.id} value={patient.id}>{patient.name}</MenuItem>)}
-          </TextField>
+          {actor && <PatientSelect role={actor.role} actorId={actor.id} value={selectedPatient || undefined}
+            label={text('选择已授权患者', 'Select an authorized patient')} onChange={setSelectedPatient} />}
           <Box><Button variant="contained" disabled={saving || !selectedTemplate || !selectedPatient}
             onClick={() => void issueDocument()}>{text('发出知情同意', 'Send consent request')}</Button></Box>
           {!templates.length && <Typography color="text.secondary">{text('先创建一份模板。', 'Create a template first.')}</Typography>}
-          {!patients.length && <Typography color="text.secondary">{text('当前没有已分配给你的患者。', 'No patients are assigned to you.')}</Typography>}
         </>}
-      </Stack></Paper>
+      </Stack></Paper>}
     </Stack>
-    <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
+    {listVisible && <><Stack direction="row" spacing={1} sx={{ mb: 2 }}>
       <TextField placeholder={text('搜索患者、同意书或状态', 'Search patients, consent forms, or status')} size="small" value={search} onChange={(event) => setSearch(event.target.value)}
         InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment> }} />
       <Button variant="outlined" disabled={loading} onClick={() => void load()}>{text('刷新', 'Refresh')}</Button>
     </Stack>
-    <TableContainer component={Paper} variant="outlined"><Table>
+    <TableContainer component={Paper} variant="outlined" sx={{'@media(max-width:599px)': {'& th:nth-of-type(2), & td:nth-of-type(2), & th:nth-of-type(4), & td:nth-of-type(4), & th:nth-of-type(6), & td:nth-of-type(6)': {display:'none'}, '& td, & th': {px:0.75}}}}><Table>
       <TableHead><TableRow>
         <TableCell>{text('患者', 'Patient')}</TableCell><TableCell>{text('患者编号', 'Patient ID')}</TableCell><TableCell>{text('同意书', 'Consent form')}</TableCell>
         <TableCell>{text('签署/回应时间', 'Signed / response time')}</TableCell><TableCell>{text('状态', 'Status')}</TableCell><TableCell>{text('签署姓名', 'Signer')}</TableCell><TableCell align="right">{text('操作', 'Actions')}</TableCell>
@@ -165,7 +176,7 @@ const InformedConsent: React.FC = () => {
             {search ? text('没有匹配的知情同意。', 'No consent forms match your search.') : text('暂无知情同意记录。', 'No consent records yet.')}
           </TableCell></TableRow>
           : filtered.map((document) => <TableRow key={document.id}>
-            <TableCell>{document.patient_name || patientNames.get(document.patient_id) || '患者'}</TableCell>
+            <TableCell>{document.patient_name || '患者'}</TableCell>
             <TableCell>{document.patient_id}</TableCell><TableCell>{document.title}</TableCell>
             <TableCell>{document.signed_at ? new Date(document.signed_at).toLocaleString() : '—'}</TableCell>
             <TableCell><Chip size="small" label={statusLabels[document.status] || '状态未知'}
@@ -176,13 +187,13 @@ const InformedConsent: React.FC = () => {
             </TableCell>
           </TableRow>)}
       </TableBody>
-    </Table></TableContainer>
+    </Table></TableContainer></>}
     <Dialog open={!!selectedDocument} onClose={() => setSelectedDocument(null)} maxWidth="md" fullWidth>
       <DialogTitle>{selectedDocument?.title || '知情同意'}</DialogTitle>
       <DialogContent dividers>
         {documentLoading ? <CircularProgress /> : selectedDocument && <Stack spacing={2}>
           <Typography color="text.secondary">{text('患者：', 'Patient: ')}{selectedDocument.patient_name ||
-            patientNames.get(selectedDocument.patient_id) || selectedDocument.patient_id}
+            selectedDocument.patient_id}
             {' · '}{statusLabels[selectedDocument.status] || '状态未知'}</Typography>
           <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{selectedDocument.body}</Typography>
           {selectedDocument.signed_name && <Typography>{text('签署姓名：', 'Signer: ')}{selectedDocument.signed_name}</Typography>}

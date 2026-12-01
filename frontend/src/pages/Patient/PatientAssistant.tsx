@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Container, Paper, Stack, TextField, Typography } from '@mui/material';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
 import httpClient from '../../services/httpClient';
 import { useInterface } from '../../interface/InterfaceProvider';
+import PatientDoctorHandoff from '../../components/Communication/PatientDoctorHandoff';
 
 const path = '/patient-assistant/conversation';
 interface Message { id: string; role: 'user' | 'assistant'; content: string; plan_version_id?: string }
@@ -65,8 +66,10 @@ function Conversation({ version }: { version: string }) {
     return () => { active.current?.abort(); active.current = null; };
   }, []);
   return <Container maxWidth="md"><Stack spacing={2} sx={{ py: 2 }}>
-    <Typography variant="h5">{text('康复助手', 'Rehabilitation assistant')}</Typography>
-    <Button sx={{alignSelf:'start'}} component={Link} to="/app/patient/contact-doctor">{text('联系医护', 'Contact care team')}</Button>
+    <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" gap={1}>
+      <Typography component="h1" variant="h5">{text('康复助手', 'Rehabilitation assistant')}</Typography>
+      <PatientDoctorHandoff compact />
+    </Stack>
     {busy && <Typography role="status">{text('正在处理…', 'Working…')}</Typography>}
     {!loaded && !busy && <Button onClick={() => void request('read')}>{text('重新读取对话', 'Reload conversation')}</Button>}
     {before && <Button disabled={busy} onClick={() => void request('older')}>{text('查看更早对话', 'Load older messages')}</Button>}

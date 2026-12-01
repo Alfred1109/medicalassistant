@@ -1,7 +1,7 @@
 import React from 'react';
 import { formatAppDate } from '../../utils/dateTime';
 import { useSelector } from 'react-redux';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { apiErrorMessage } from '../../services/patientErrors';
 import {
   Box,
@@ -53,6 +53,7 @@ import {
 } from '../../services/chatWsService';
 
 import MessageAttachment from './MessageAttachment';
+import PatientDoctorHandoff from '../../components/Communication/PatientDoctorHandoff';
 
 const CONVERSATIONS_PAGE_SIZE = 50;
 const MESSAGES_PAGE_SIZE = 30;
@@ -70,6 +71,8 @@ const MAX_FILE_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const formatTime = (iso?: string) => formatAppDate(iso, 'localeShort');
 
 type CommunicationView = 'medical-staff' | 'patient';
+type ConversationDraft = { text: string; attachments: AttachmentDto[] };
+const EMPTY_DRAFT: ConversationDraft = { text: '', attachments: [] };
 
 const viewContent = {
   'medical-staff': {
@@ -80,7 +83,7 @@ const viewContent = {
     roleLabel: (role?: string) => role === 'patient' ? '患者' : role || '',
   },
   patient: {
-    title: '医生沟通',
+    title: '医患消息',
     createLabel: '联系医生/健康管理师',
     emptyText: '暂无会话，点击「联系医生/健康管理师」选择已授权联系人',
     ParticipantIcon: LocalHospitalIcon,
@@ -90,7 +93,6 @@ const viewContent = {
 
 const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const navigate = useNavigate();
   const { text } = useInterface();
   const content = viewContent[view];
   const { ParticipantIcon } = content;
@@ -109,11 +111,13 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
   const [loadingMore, setLoadingMore] = React.useState(false);
   const [sending, setSending] = React.useState(false);
 
-  const [newMessage, setNewMessage] = React.useState('');
-  // 附件（T76）：先传后引——选中文件即上传，发送时随消息引用
-  const [pendingAttachments, setPendingAttachments] = React.useState<AttachmentDto[]>([]);
-  const [uploadingAttachment, setUploadingAttachment] = React.useState(false);
+  // Component lifetime is scoped to the account. Clinical drafts stay in memory.
+  const [drafts, setDrafts] = React.useState(new Map<string, ConversationDraft>());
+  const { text: newMessage, attachments: pendingAttachments } = activeId ? drafts.get(activeId) ?? EMPTY_DRAFT : EMPTY_DRAFT;
+  const [attachmentUploads, setAttachmentUploads] = React.useState(new Set<string>());
+  const uploadingAttachment = !!activeId && attachmentUploads.has(activeId);
   const [uploadError, setUploadError] = React.useState<string | null>(null);
+  const readOnlyConversations = React.useRef(new Set<string>());
   const imageInputRef = React.useRef<HTMLInputElement | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [createOpen, setCreateOpen] = React.useState(false);
@@ -130,7 +134,6 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
   const [sendError, setSendError] = React.useState<string | null>(null);
 
   const activeIdRef = React.useRef<string | null>(null);
-  const openedDeepLinkRef = React.useRef<string | null>(null);
   const openRevision = React.useRef(0);
   const listRevision = React.useRef(0);
   const inFlightSend = React.useRef(false);
@@ -138,6 +141,33 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
     (activeDetails?.id === activeId ? activeDetails : null);
   const canSend = activeConversation?.can_send === true;
   const conversationPending = pendingMessages.filter(pending => pending.conversationId === activeId);
+
+  const updateDraft = React.useCallback((conversationId: string, update: (draft: ConversationDraft) => ConversationDraft) => {
+    setDrafts(previous => {
+      const next = new Map(previous);
+      const draft = update(previous.get(conversationId) ?? EMPTY_DRAFT);
+      if (draft.text || draft.attachments.length) next.set(conversationId, draft);
+      else next.delete(conversationId);
+      return next;
+    });
+  }, []);
+
+  React.useEffect(() => {
+    const scoped = new Map(conversations.map(item => [item.id, item]));
+    if (activeDetails && !scoped.has(activeDetails.id)) scoped.set(activeDetails.id, activeDetails);
+    scoped.forEach(item => {
+      if (item.can_send === false) readOnlyConversations.current.add(item.id);
+      else if (item.can_send === true) readOnlyConversations.current.delete(item.id);
+    });
+    const blocked = [...scoped.values()].filter(item => item.can_send === false);
+    if (!blocked.length) return;
+    setDrafts(previous => {
+      if (!blocked.some(item => previous.has(item.id))) return previous;
+      const next = new Map(previous);
+      blocked.forEach(item => next.delete(item.id));
+      return next;
+    });
+  }, [conversations, activeDetails]);
 
   React.useEffect(() => () => {
     openRevision.current += 1;
@@ -291,9 +321,6 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
     setMessagesError(null);
     setMessagesLoading(Boolean(conversationId));
     setLoadingMore(false);
-    setNewMessage('');
-    setPendingAttachments([]);
-    setUploadingAttachment(false);
     setUploadError(null);
     setSendError(null);
     return revision;
@@ -334,24 +361,25 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
     return () => window.clearInterval(timer);
   }, [currentUser, loadConversations, loadUnreadTotal]);
 
-  // Assistant handoff opens the existing authorized conversation directly.
-  // The query is consumed after the inbox has loaded; no assistant transcript
-  // or message content is passed through this navigation.
-  const requestedConversationId = searchParams.get('conversation');
-  React.useEffect(() => {
-    if (!requestedConversationId) {
-      openedDeepLinkRef.current = null;
-      return;
-    }
-    if (!currentUser || conversationsLoading || openedDeepLinkRef.current === requestedConversationId) return;
-    openedDeepLinkRef.current = requestedConversationId;
-    if (/^[a-f\d]{24}$/i.test(requestedConversationId)) void openConversation(requestedConversationId);
-    setSearchParams((previous) => {
+  const selectConversationLink = (id: string | null) => {
+    setSearchParams(previous => {
       const next = new URLSearchParams(previous);
-      next.delete('conversation');
+      if (id) next.set('conversation', id);
+      else next.delete('conversation');
       return next;
     }, { replace: true });
-  }, [requestedConversationId, currentUser, conversationsLoading, openConversation, setSearchParams]);
+  };
+
+  // The URL identifies the conversation. All read/write access stays with the chat API.
+  const requestedConversationId = searchParams.get('conversation');
+  React.useEffect(() => {
+    if (!currentUser || requestedConversationId === activeIdRef.current) return;
+    if (requestedConversationId && /^[a-f\d]{24}$/i.test(requestedConversationId)) {
+      void openConversation(requestedConversationId);
+    } else if (activeIdRef.current) {
+      selectConversation(null);
+    }
+  }, [requestedConversationId, currentUser, openConversation, selectConversation]);
 
   // 当前会话消息轮询：WS 在线时 60s 仅作漂移修正；断连/降级时恢复 15s 兜底
   React.useEffect(() => {
@@ -396,20 +424,28 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
       return;
     }
     const revision = openRevision.current;
-    setUploadingAttachment(true);
+    setAttachmentUploads(previous => new Set(previous).add(activeId));
     setUploadError(null);
     try {
       const saved = await chatApi.uploadAttachment(activeId, file);
-      if (revision === openRevision.current) setPendingAttachments((prev) => [...prev, saved]);
+      if (!readOnlyConversations.current.has(activeId)) {
+        updateDraft(activeId, draft => ({ ...draft, attachments: [...draft.attachments, saved] }));
+      }
     } catch (error: any) {
       if (revision === openRevision.current) setUploadError(apiErrorMessage(error, text('上传附件失败', 'Attachment upload failed.')));
     } finally {
-      if (revision === openRevision.current) setUploadingAttachment(false);
+      setAttachmentUploads(previous => {
+        const next = new Set(previous);
+        next.delete(activeId);
+        return next;
+      });
     }
   };
 
   const removePendingAttachment = (attachmentId: string) => {
-    setPendingAttachments((prev) => prev.filter((a) => a.id !== attachmentId));
+    if (activeId) updateDraft(activeId, draft => ({
+      ...draft, attachments: draft.attachments.filter(item => item.id !== attachmentId),
+    }));
   };
 
   const sendPending = async (pending: PendingChatMessage) => {
@@ -452,8 +488,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
     if (!activeId || !canSend || activeIdRef.current !== activeId || inFlightSend.current || uploadingAttachment
         || (!content && !pendingAttachments.length)) return;
     const payload = content || (isImageAttachment(pendingAttachments[0]) ? '[图片]' : '[附件]');
-    setNewMessage('');
-    setPendingAttachments([]);
+    updateDraft(activeId, () => EMPTY_DRAFT);
     void sendPending({
       conversationId: activeId,
       clientMessageId: generateClientMessageId(),
@@ -485,7 +520,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
       const { id } = await chatApi.createAuthorizedConversation(contact.id);
       setCreateOpen(false);
       await loadConversations(true);
-      await openConversation(id);
+      selectConversationLink(id);
     } catch (error) {
       setCreateError(apiErrorMessage(error, text('创建会话失败', 'Could not create the conversation.')));
     } finally {
@@ -533,7 +568,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
     const isActive = conv.id === activeId;
     return (
       <React.Fragment key={conv.id}>
-        <ListItem button onClick={() => { if (!isActive) void openConversation(conv.id); }} selected={isActive}>
+        <ListItem button onClick={() => { if (!isActive) selectConversationLink(conv.id); }} selected={isActive}>
           <ListItemAvatar>
             <Avatar>
               <ParticipantIcon />
@@ -555,7 +590,16 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                 )}
               </Box>
             }
-            secondary={conv.last_message_preview || text('暂无消息', 'No messages yet')}
+            secondary={
+              <Box component="span" sx={{ display: 'flex', gap: 1, justifyContent: 'space-between' }}>
+                <Typography component="span" variant="body2" noWrap>
+                  {drafts.has(conv.id) ? text('有未发送草稿', 'Unsent draft') : conv.last_message_preview || text('暂无消息', 'No messages yet')}
+                </Typography>
+                {conv.last_message_time && <Typography component="span" variant="caption" sx={{ flexShrink: 0 }}>
+                  {formatTime(conv.last_message_time)}
+                </Typography>}
+              </Box>
+            }
           />
           {conv.unread_count > 0 && (
             <ListItemSecondaryAction>
@@ -578,9 +622,14 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
           )}
         </Typography>
         <Box>
-          <Button startIcon={<AddIcon />} onClick={() => view === 'patient' ? navigate('/app/patient/contact-doctor') : void openContacts()} sx={{ mr: 1 }}>
-            {text(content.createLabel, view === 'patient' ? 'Contact a doctor or health manager' : 'New conversation')}
-          </Button>
+          {view === 'patient' ? <>
+            <Button component={Link} to="/app/patient/assistant" sx={{ mr: 1 }}>
+              {text('康复助手', 'Rehab assistant')}
+            </Button>
+            <PatientDoctorHandoff compact />
+          </> : <Button variant="outlined" startIcon={<AddIcon />} onClick={() => void openContacts()} sx={{ mr: 1 }}>
+            {text(content.createLabel, 'New conversation')}
+          </Button>}
           <Button startIcon={<RefreshIcon />} onClick={() => { loadConversations(); loadUnreadTotal(); }}>
             {text('刷新', 'Refresh')}
           </Button>
@@ -636,7 +685,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                   }}
                 >
                   <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0, gap: 0.5 }}>
-                  <IconButton aria-label={text('返回会话列表', 'Back to conversations')} onClick={() => selectConversation(null)} sx={{ display: { xs: 'inline-flex', md: 'none' } }}>
+                  <IconButton aria-label={text('返回会话列表', 'Back to conversations')} onClick={() => selectConversationLink(null)} sx={{ display: { xs: 'inline-flex', md: 'none' } }}>
                     <ArrowBackIcon />
                   </IconButton>
                   <Typography variant="h6" noWrap>
@@ -849,7 +898,10 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                     disabled={!canSend}
                     variant="outlined"
                     value={newMessage}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setNewMessage(e.target.value)}
+                    onChange={event => {
+                      const value = event.target.value;
+                      updateDraft(activeId, draft => ({ ...draft, text: value }));
+                    }}
                     onKeyDown={event => {
                       if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return;
                       event.preventDefault();
@@ -880,12 +932,12 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
             <Button color="inherit" onClick={() => void openContacts()}>{text('重试', 'Retry')}</Button>
           }>{createError}</Alert>}
           {!contactsLoading && !createError && contacts.length === 0 && (
-            <Typography color="text.secondary">{text('当前没有已授权的患者联系人。', 'No authorized patient contacts.')}</Typography>
+            <Typography color="text.secondary">{text('当前没有已授权联系人。', 'No authorized contacts.')}</Typography>
           )}
           <List disablePadding>
             {contacts.map(contact => (
               <ListItemButton key={contact.id} disabled={creating} onClick={() => void handleCreateConversation(contact)}>
-                <ListItemText primary={contact.name} />
+                <ListItemText primary={contact.name} secondary={content.roleLabel(contact.role)} />
               </ListItemButton>
             ))}
           </List>

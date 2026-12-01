@@ -1,251 +1,136 @@
-import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  Box,
-  Typography,
-  Button,
-  TextField,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Paper,
-  IconButton,
-  Chip,
-  InputAdornment,
-  CircularProgress,
-  Alert,
+  Alert, Box, Button, Chip, CircularProgress, InputAdornment, Paper, Stack,
+  Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
-import VisibilityIcon from '@mui/icons-material/Visibility';
-import { useNavigate } from 'react-router-dom';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import { assignedPatientsApi } from '../../services/api';
+import { usePatientDirectory } from '../../hooks/usePatientDirectory';
 import { patientDomainErrorCopy } from '../../services/patientErrors';
-import {
-  mergePatientBatches,
-  patientBatchComplete,
-  patientLoadMoreAvailable,
-  PATIENT_LIST_ONE_SHOT_CAP,
-  PATIENT_LIST_PAGE_SIZE,
-} from '../../services/patientList';
-import { useAsyncResource } from '../../hooks/useAsyncResource';
-import { RootState } from '../../store';
-import { Patient } from '../../types/patient.types';
+import { PATIENT_LIST_PAGE_SIZE } from '../../services/patientList';
+import type { RootState } from '../../store';
 import { useInterface } from '../../interface/InterfaceProvider';
 
-const PatientDirectory: React.FC<{ role: string }> = ({ role }) => {
-  const navigate = useNavigate();
+import type { PatientDirectoryContext } from '../../utils/clinicalNavigation';
+
+let lastDirectory: { locationKey: string; context: PatientDirectoryContext } | undefined;
+
+function PatientDirectory({ role, actorId }: { role: string; actorId: string }) {
   const { text } = useInterface();
   const basePath = role === 'health_manager' ? '/app/health-manager' : '/app/doctor';
-  const [searchTerm, setSearchTerm] = useState('');
-  // T59 分页预适配：缺省仍为一次性全量拉取；「加载更多」为可选追加路径，
-  // 仅在一次性结果达到上限阈值（canonical 域缺省截断场景）时出现。
-  const [morePatients, setMorePatients] = useState<Patient[]>([]);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState('');
-  const [allLoaded, setAllLoaded] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const saved = (location.state as { patientDirectory?: PatientDirectoryContext } | null)?.patientDirectory
+    ?? (lastDirectory?.locationKey === location.key ? lastDirectory.context : undefined);
+  const restore = saved?.actorId === actorId && saved.role === role ? saved : undefined;
+  const [searchTerm, setSearchTerm] = useState(restore?.keyword ?? '');
+  const [keyword, setKeyword] = useState(restore?.keyword ?? '');
+  const [page, setPage] = useState(restore?.page ?? 0);
+  const searchChanged = searchTerm.trim() !== keyword;
+  const { data, loading, error, reload } = usePatientDirectory(role, actorId, keyword, page, PATIENT_LIST_PAGE_SIZE, !searchChanged);
 
-  const loadPatients = useCallback(async () => {
-    const { data } = await assignedPatientsApi(role).getPatients();
-    if (!Array.isArray(data)) throw new Error('患者目录响应格式无效');
-    return data;
-  }, [role]);
-  const { data: patients, loading, error, reload } = useAsyncResource(loadPatients);
-
-  // 一次性全量 + 「加载更多」追加的合并视图；未追加时与原全量行为一致。
-  const allPatients = useMemo(
-    () => mergePatientBatches<Patient>(patients, morePatients),
-    [patients, morePatients]
-  );
-
-  // 基础列表刷新（首次/重试）时清空追加批次与加载完成标记
   useEffect(() => {
-    setMorePatients([]);
-    setMoreError('');
-    setAllLoaded(false);
-  }, [patients]);
+    if (!searchChanged) return;
+    const timer = window.setTimeout(() => {
+      setPage(0);
+      setKeyword(searchTerm.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm, searchChanged]);
 
-  const keyword = searchTerm.trim().toLowerCase();
-  const filteredPatients = keyword
-    ? allPatients.filter(patient => [patient.name, patient.diagnosis, patient.status]
-      .some(value => value?.toLowerCase().includes(keyword)))
-    : allPatients;
+  useEffect(() => {
+    if (!data?.patients.some(patient => patient.id === restore?.patientId) || keyword !== restore?.keyword || page !== restore.page) return;
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-directory-patient]'));
+    rows.find(row => row.dataset.directoryPatient === restore.patientId && row.offsetParent)?.scrollIntoView({ block: 'nearest' });
+  }, [data, keyword, page, restore]);
 
-  const totalLoaded = allPatients.length;
-  const showLoadMore = patientLoadMoreAvailable(totalLoaded, allLoaded);
-
-  const handleLoadMore = async () => {
-    if (loadingMore || loading) return;
-    setLoadingMore(true);
-    setMoreError('');
-    try {
-      const { data } = await assignedPatientsApi(role).getPatients(
-        { skip: totalLoaded, limit: PATIENT_LIST_PAGE_SIZE });
-      const batch = Array.isArray(data) ? data : [];
-      setMorePatients((prev) => mergePatientBatches<Patient>(prev, batch));
-      if (patientBatchComplete(batch.length)) setAllLoaded(true);
-    } catch (err) {
-      // 患者域错误（含 503 INVALID_PATIENT_PAGINATION）走统一文案映射
-      setMoreError(patientDomainErrorCopy(err) ?? text('加载更多患者失败，请重试。', 'Could not load more patients. Please retry.'));
-    } finally {
-      setLoadingMore(false);
-    }
-  };
-  
-  // 状态显示样式
-  const getStatusChipColor = (status: string) => {
-    switch (status?.toLowerCase()) {
-      case '在治疗':
-        return 'primary';
-      case '已完成':
-        return 'success';
-      case '随访中':
-        return 'info';
-      default:
-        return 'default';
-    }
+  const statusLabel = (status?: string) => status === 'active' ? text('启用', 'Active') : status || text('未记录', 'Not recorded');
+  const genderLabel = (gender: string) => gender === 'male' ? text('男', 'Male') : gender === 'female' ? text('女', 'Female') : gender;
+  const patients = data?.patients ?? [];
+  const openPatient = (patientId: string, patientName: string) => {
+    const context = { actorId, role, keyword, page, patientId, patientName };
+    lastDirectory = { locationKey: location.key, context };
+    navigate(`${basePath}/clinical?patientId=${encodeURIComponent(patientId)}`, { state: { patientDirectory: context } });
   };
 
-  return (
-    <Box p={3}>
-      <Typography variant="h4" gutterBottom>
-        {text('患者管理', 'Patient management')}
-      </Typography>
-      
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-        <TextField
-          placeholder={text('搜索患者', 'Search patients')}
-          variant="outlined"
-          size="small"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon />
-              </InputAdornment>
-            ),
-          }}
-          sx={{ width: '300px' }}
-        />
-      </Box>
+  return <Stack spacing={2} sx={{ p: { xs: 0, sm: 1 }, maxWidth: 1180, mx: 'auto' }}>
+    <Typography component="h1" variant="h5" fontWeight={700}>{text('患者管理', 'Patient management')}</Typography>
+    <Box component="form" onSubmit={event => {
+      event.preventDefault();
+      if (searchChanged) {
+        setPage(0);
+        setKeyword(searchTerm.trim());
+      } else reload();
+    }} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+      <TextField label={text('搜索患者', 'Search patients')} placeholder={text('姓名、患者编号或诊断', 'Name, patient ID or diagnosis')}
+        variant="outlined" size="small" value={searchTerm}
+        onChange={event => setSearchTerm(event.target.value)}
+        inputProps={{ maxLength: 100 }}
+        InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment> }}
+        sx={{ width: { xs: '100%', sm: 340 } }} />
+    </Box>
 
-      <Alert severity="info" sx={{ mb: 2 }}>
-        {text('患者由管理员关联后显示在此列表中。', 'Patients appear here after an administrator links them to your account.')}
-      </Alert>
-
-      {!!error && (
-        <Alert 
-          severity="error" 
-          sx={{ mb: 3 }}
-          action={
-            <Button color="inherit" size="small" onClick={reload}>
-              {text('重试', 'Retry')}
-            </Button>
-          }
-        >
-          {patientDomainErrorCopy(error) ?? text('患者列表加载失败，请重试。', 'Could not load patients. Please retry.')}
-        </Alert>
-      )}
-
-      <TableContainer component={Paper}>
+    {(loading || searchChanged) && <Box role="status" sx={{ p: 3, display: 'flex', alignItems: 'center', gap: 1 }}>
+      <CircularProgress size={22} />{text('正在搜索患者…', 'Searching patients…')}
+    </Box>}
+    {Boolean(error) && <Alert severity="error" action={<Button color="inherit" onClick={reload}>{text('重试', 'Retry')}</Button>}>
+      {patientDomainErrorCopy(error) ?? text('患者列表加载失败，请重试。', 'Could not load patients. Please retry.')}
+    </Alert>}
+    {data && !patients.length && <Typography color="text.secondary" sx={{ py: 3 }}>
+      {keyword ? text('没有找到可访问的患者。', 'No matching patients in your directory.')
+        : text('当前账号还没有关联患者。', 'Your account has no assigned patients.')}
+    </Typography>}
+    {patients.length > 0 && <>
+      <TableContainer component={Paper} variant="outlined" sx={{ display: { xs: 'none', md: 'block' } }}>
         <Table>
-          <TableHead>
-            <TableRow>
-              <TableCell>{text('患者姓名', 'Name')}</TableCell>
-              <TableCell>{text('年龄', 'Age')}</TableCell>
-              <TableCell>{text('性别', 'Gender')}</TableCell>
-              <TableCell>{text('诊断', 'Diagnosis')}</TableCell>
-              <TableCell>{text('状态', 'Status')}</TableCell>
-              <TableCell align="right">{text('操作', 'Actions')}</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {loading ? (
-              <TableRow>
-                <TableCell colSpan={6} align="center">
-                  <CircularProgress size={24} />
-                  <Typography variant="body2" sx={{ ml: 1 }}>
-                    {text('加载中...', 'Loading...')}
-                  </Typography>
-                </TableCell>
-              </TableRow>
-            ) : filteredPatients.length > 0 ? (
-              filteredPatients.map((patient) => (
-                <TableRow key={patient.id}>
-                  <TableCell>{patient.name}</TableCell>
-                  <TableCell>{patient.age}</TableCell>
-                  <TableCell>{patient.gender}</TableCell>
-                  <TableCell>{patient.diagnosis}</TableCell>
-                  <TableCell>
-                    <Chip
-                      label={patient.status || text('未知', 'Unknown')}
-                      color={getStatusChipColor(patient.status || '')}
-                      size="small"
-                    />
-                  </TableCell>
-                  <TableCell align="right">
-                    <IconButton
-                      color="primary"
-                      aria-label={text('打开患者工作区', 'Open patient workspace')}
-                      onClick={() => navigate(`${basePath}/clinical?patientId=${encodeURIComponent(patient.id)}`)}
-                    >
-                      <VisibilityIcon />
-                    </IconButton>
-                  </TableCell>
-                </TableRow>
-              ))
-            ) : (
-              <TableRow>
-                <TableCell colSpan={6} align="center">
-                  {error ? text('加载数据失败，请点击重试按钮', 'Unable to load patients. Select Retry to try again.') : text('没有找到匹配的患者', 'No matching patients found')}
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
+          <TableHead><TableRow>
+            <TableCell>{text('患者姓名', 'Name')}</TableCell>
+            <TableCell>{text('年龄', 'Age')}</TableCell>
+            <TableCell>{text('性别', 'Gender')}</TableCell>
+            <TableCell>{text('诊断', 'Diagnosis')}</TableCell>
+            <TableCell>{text('状态', 'Status')}</TableCell>
+            <TableCell align="right">{text('操作', 'Actions')}</TableCell>
+          </TableRow></TableHead>
+          <TableBody>{patients.map(patient => <TableRow key={patient.id} data-directory-patient={patient.id} hover>
+            <TableCell component="th" scope="row">{patient.name}</TableCell>
+            <TableCell>{patient.age ?? '—'}</TableCell>
+            <TableCell>{genderLabel(patient.gender) || '—'}</TableCell>
+            <TableCell>{patient.diagnosis || '—'}</TableCell>
+            <TableCell><Chip label={statusLabel(patient.status)} size="small"
+              color={patient.status === 'active' || patient.status === '在治疗' ? 'primary'
+                : patient.status === '已完成' ? 'success' : patient.status === '随访中' ? 'info' : 'default'} /></TableCell>
+            <TableCell align="right"><Button onClick={() => openPatient(patient.id, patient.name)} endIcon={<ArrowForwardIcon />}
+              aria-label={text('打开患者工作区', 'Open patient workspace')}>
+              {text('打开患者工作区', 'Open patient workspace')}
+            </Button></TableCell>
+          </TableRow>)}</TableBody>
         </Table>
       </TableContainer>
-
-      {moreError && (
-        <Alert
-          severity="error"
-          sx={{ mt: 2 }}
-          action={
-            <Button color="inherit" size="small" onClick={handleLoadMore}>
-              {text('重试', 'Retry')}
-            </Button>
-          }
-        >
-          {moreError}
-        </Alert>
-      )}
-      {showLoadMore && (
-        <Box display="flex" flexDirection="column" alignItems="center" mt={2}>
-          <Typography variant="body2" color="text.secondary" gutterBottom>
-            {text(`已加载 ${totalLoaded} 名患者，可能还有更多`, `${totalLoaded} patients loaded; more may be available`)}
-          </Typography>
-          <Button
-            variant="outlined"
-            onClick={handleLoadMore}
-            disabled={loadingMore}
-          >
-            {loadingMore ? text('加载中...', 'Loading...') : text('加载更多患者', 'Load more patients')}
+      <Stack sx={{ display: { xs: 'flex', md: 'none' } }} spacing={1}>
+        {patients.map(patient => <Paper key={patient.id} data-directory-patient={patient.id} variant="outlined" sx={{ p: 1.5 }}>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
+            <Typography component="h2" variant="subtitle1" fontWeight={700} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{patient.name}</Typography>
+            <Chip label={statusLabel(patient.status)} size="small" />
+          </Stack>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{[patient.diagnosis, patient.age ? text(`${patient.age} 岁`, `Age ${patient.age}`) : '', genderLabel(patient.gender)].filter(Boolean).join(' · ')}</Typography>
+          <Button onClick={() => openPatient(patient.id, patient.name)} size="small" endIcon={<ArrowForwardIcon />} sx={{ mt: 0.5 }}>
+            {text('打开患者工作区', 'Open patient workspace')}
           </Button>
-        </Box>
-      )}
-      {!showLoadMore && allLoaded && totalLoaded >= PATIENT_LIST_ONE_SHOT_CAP && (
-        <Typography variant="body2" color="text.secondary" align="center" mt={2}>
-          {text('已加载全部患者', 'All patients loaded')}
-        </Typography>
-      )}
-    </Box>
-  );
-};
+        </Paper>)}
+      </Stack>
+    </>}
+    {data && (page > 0 || data.hasMore) && <Stack direction="row" justifyContent="center" alignItems="center" spacing={1}>
+      <Button variant="outlined" disabled={page === 0} onClick={() => setPage(current => current - 1)}>{text('上一页', 'Previous')}</Button>
+      <Typography variant="body2" aria-live="polite">{text(`第 ${page + 1} 页`, `Page ${page + 1}`)}</Typography>
+      <Button variant="outlined" disabled={!data.hasMore} onClick={() => setPage(current => current + 1)}>{text('下一页', 'Next')}</Button>
+    </Stack>}
+  </Stack>;
+}
 
 export default function PatientManagement() {
   const actor = useSelector((state: RootState) => state.auth.user);
   if (!actor || (actor.role !== 'doctor' && actor.role !== 'health_manager')) return null;
-  return <PatientDirectory key={`${actor.role}:${actor.id}`} role={actor.role} />;
+  return <PatientDirectory key={`${actor.role}:${actor.id}`} role={actor.role} actorId={actor.id} />;
 }

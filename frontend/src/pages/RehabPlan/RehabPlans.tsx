@@ -1,7 +1,7 @@
 import { useInterface } from '../../interface/InterfaceProvider';
 import React from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import {
   Box,
   Button,
@@ -70,10 +70,10 @@ const selectRehabPlans = createSelector(
 );
 
 // 定义状态类型
-type PlanStatus = 'all' | 'active' | 'completed' | 'archived';
+
 
 // 定义视图类型
-type ViewMode = 'grid' | 'list';
+
 
 /**
  * 康复计划列表页面组件
@@ -89,11 +89,19 @@ const RehabPlans: React.FC = () => {
   const loading = useSelector((state: RootState) => state.rehab.loading);
 
   // 本地状态
-  const [searchTerm, setSearchTerm] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<PlanStatus>('all');
-  const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
+  const setFilter = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value); else next.delete(key);
+    setParams(next, {replace:true});
+  };
+  const searchTerm = params.get('q') || '';
+  const statusFilter = params.get('status') || 'all';
+  const viewMode = params.get('view') === 'list' ? 'list' : 'grid';
+  const sortBy = params.get('sort') || 'startDate';
   const [selectedPlans, setSelectedPlans] = useState<string[]>([]);
-  const [sortBy, setSortBy] = useState<string>('startDate');
+  const listState = {returnTo:location.pathname + location.search};
   const [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false);
   const [planToDelete, setPlanToDelete] = useState<string | null>(null);
   const [menuAnchorEl, setMenuAnchorEl] = useState<null | HTMLElement>(null);
@@ -331,13 +339,13 @@ const RehabPlans: React.FC = () => {
           <Button
             size="small"
             component={Link}
-            to={`/app/rehab-plans/${planId}`}
+            to={`/app/rehab-plans/${planId}`} state={listState}
           >
             {uiLabel("查看详情")}{' '}</Button>
           <Button
             size="small"
             component={Link}
-            to={`/app/rehab-plans/edit/${planId}`}
+            to={`/app/rehab-plans/edit/${planId}`} state={listState}
           >
             {uiLabel("编辑")}{' '}</Button>
         </CardActions>
@@ -396,7 +404,7 @@ const RehabPlans: React.FC = () => {
                 <IconButton
                   size="small"
                   component={Link}
-                  to={`/app/rehab-plans/${planId}`}
+                  to={`/app/rehab-plans/${planId}`} state={listState}
                 >
                   <SearchIcon fontSize="small" />
                 </IconButton>
@@ -405,7 +413,7 @@ const RehabPlans: React.FC = () => {
                 <IconButton
                   size="small"
                   component={Link}
-                  to={`/app/rehab-plans/edit/${planId}`}
+                  to={`/app/rehab-plans/edit/${planId}`} state={listState}
                 >
                   <EditIcon fontSize="small" />
                 </IconButton>
@@ -437,7 +445,7 @@ const RehabPlans: React.FC = () => {
           color="primary"
           startIcon={<AddIcon />}
           component={Link}
-          to="/app/rehab-plans/new"
+          to="/app/rehab-plans/new" state={listState}
         >
           {uiLabel("新建计划")}{' '}</Button>
       </Box>
@@ -450,7 +458,7 @@ const RehabPlans: React.FC = () => {
               fullWidth
               placeholder={uiLabel("搜索康复计划...")}
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => setFilter('q', e.target.value)}
               variant="outlined"
               InputProps={{
                 startAdornment: (
@@ -466,7 +474,7 @@ const RehabPlans: React.FC = () => {
               <InputLabel>{uiLabel("状态")}</InputLabel>
               <Select
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as PlanStatus)}
+                onChange={(e) => setFilter('status', e.target.value)}
                 label={uiLabel("状态")}
               >
                 <MenuItem value="all">{uiLabel("所有状态")}</MenuItem>
@@ -481,7 +489,7 @@ const RehabPlans: React.FC = () => {
               <InputLabel>{uiLabel("排序方式")}</InputLabel>
               <Select
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
+                onChange={(e) => setFilter('sort', e.target.value)}
                 label={uiLabel("排序方式")}
               >
                 <MenuItem value="startDate">{uiLabel("按开始日期")}</MenuItem>
@@ -531,7 +539,7 @@ const RehabPlans: React.FC = () => {
           <Tooltip title={uiLabel("网格视图")}>
             <IconButton
               color={viewMode === 'grid' ? 'primary' : 'default'}
-              onClick={() => setViewMode('grid')}
+              onClick={() => setFilter('view', 'grid')}
             >
               <GridViewIcon />
             </IconButton>
@@ -539,7 +547,7 @@ const RehabPlans: React.FC = () => {
           <Tooltip title={uiLabel("列表视图")}>
             <IconButton
               color={viewMode === 'list' ? 'primary' : 'default'}
-              onClick={() => setViewMode('list')}
+              onClick={() => setFilter('view', 'list')}
             >
               <ViewListIcon />
             </IconButton>
@@ -642,14 +650,14 @@ const RehabPlans: React.FC = () => {
       >
         <MenuItem
           component={Link}
-          to={`/app/rehab-plans/${activePlanId}`}
+          to={`/app/rehab-plans/${activePlanId}`} state={listState}
           onClick={handleMenuClose}
         >
           <SearchIcon fontSize="small" sx={{ mr: 1 }} />
           {uiLabel("查看详情")}{' '}</MenuItem>
         <MenuItem
           component={Link}
-          to={`/app/rehab-plans/edit/${activePlanId}`}
+          to={`/app/rehab-plans/edit/${activePlanId}`} state={listState}
           onClick={handleMenuClose}
         >
           <EditIcon fontSize="small" sx={{ mr: 1 }} />

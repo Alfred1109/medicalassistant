@@ -33,6 +33,8 @@ import {
   DescriptionOutlined as NoteIcon
 } from '@mui/icons-material';
 import { Link } from 'react-router-dom';
+import { useSelector } from 'react-redux';
+import type { RootState } from '../../store';
 
 // 后端 health_metrics 为 MongoDB 原始文档，字段形状可能不固定，渲染时防御性取值
 interface RawHealthMetric {
@@ -100,7 +102,7 @@ const PanelEmpty = ({ text }: { text: string }) => (
   </Box>
 );
 
-const PatientMainDashboard: React.FC = () => {
+function PatientHome() {
   const { text, preferences } = useInterface();
   const formatDateTime = (value?: string | null) => {
     if (!value) return null;
@@ -118,6 +120,8 @@ const PatientMainDashboard: React.FC = () => {
   // 主面板各区块的真实数据状态
   const [healthMetrics, setHealthMetrics] = React.useState<RawHealthMetric[]>([]);
   const [healthMetricsError, setHealthMetricsError] = React.useState(false);
+  const [todoLoading, setTodoLoading] = React.useState(true);
+  const [todoReload, setTodoReload] = React.useState(0);
   const [todoItems, setTodoItems] = React.useState<ActionableTodo[]>([]);
   const [todoError, setTodoError] = React.useState(false);
   const [todoSourceErrors, setTodoSourceErrors] = React.useState<string[]>([]);
@@ -134,23 +138,19 @@ const PatientMainDashboard: React.FC = () => {
     const fetchNotifications = async () => {
       try {
         setNotificationsLoading(true);
-        console.log('开始获取通知数据...');
 
         const response = await notificationApi.getNotifications({ limit: 5 });
 
-        console.log('通知数据API响应:', response);
 
         if (Array.isArray(response)) {
           setNotifications(response);
           setNotificationsError(false);
         } else {
           // 如果API返回为空，使用空数组
-          console.log('API返回数据为空');
           setNotifications([]);
           setNotificationsError(false);
         }
-      } catch (error) {
-        console.error('获取通知失败:', error);
+      } catch {
         setNotifications([]);
         setNotificationsError(true);
       } finally {
@@ -161,14 +161,33 @@ const PatientMainDashboard: React.FC = () => {
     fetchNotifications();
   }, []);
 
-  // 一次性拉取主面板事实：健康指标 / 待办 / 已发布康复方案 / 绑定设备。
+  React.useEffect(() => {
+    const controller = new AbortController();
+    setTodoLoading(true);
+    setTodoError(false);
+    dashboardService.getTodoCenter(controller.signal).then(data => {
+      if (controller.signal.aborted) return;
+      if (!Array.isArray(data?.items)) throw new Error('Invalid task list');
+      setTodoItems(data.items);
+      setTodoSourceErrors(data.source_errors ?? []);
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        setTodoItems([]);
+        setTodoError(true);
+      }
+    }).finally(() => {
+      if (!controller.signal.aborted) setTodoLoading(false);
+    });
+    return () => controller.abort();
+  }, [todoReload]);
+
+  // 一次性拉取主面板事实：健康指标 / 已发布康复方案 / 绑定设备。
   React.useEffect(() => {
     let cancelled = false;
 
     const loadData = async () => {
-      const [metricsRes, todosRes, plansRes, devicesRes] = await Promise.allSettled([
+      const [metricsRes, plansRes, devicesRes] = await Promise.allSettled([
         dashboardService.getHealthMetrics() as unknown as Promise<RawHealthMetric[]>,
-        dashboardService.getTodoCenter(),
         rehabPublications.myPlans(0, 5),
         deviceService.getUserDevices(),
       ]);
@@ -182,17 +201,6 @@ const PatientMainDashboard: React.FC = () => {
       } else {
         setHealthMetrics([]);
         setHealthMetricsError(true);
-      }
-
-      // 待办事项
-      if (todosRes.status === 'fulfilled' && Array.isArray(todosRes.value.items)) {
-        setTodoItems(todosRes.value.items);
-        setTodoSourceErrors(todosRes.value.source_errors ?? []);
-        setTodoError(false);
-      } else {
-        setTodoItems([]);
-        setTodoSourceErrors([]);
-        setTodoError(true);
       }
 
       if (plansRes.status === 'fulfilled' && Array.isArray(plansRes.value.data?.items)) {
@@ -232,51 +240,67 @@ const PatientMainDashboard: React.FC = () => {
     };
   }, []);
 
+  const nextTodo = todoItems[0];
+  const nextAction = !todoLoading && nextTodo ? {
+    title: nextTodo.title,
+    label: nextTodo.type === 'training_supplement'
+      ? text('补交训练视频', 'Add training evidence')
+      : nextTodo.type === 'questionnaire'
+        ? text('填写问卷', 'Complete questionnaire')
+        : text('查看知情同意', 'Review consent'),
+    description: nextTodo.description,
+    href: nextTodo.href,
+  } : null;
+  const homeReturn = { returnTo: '/app/patient/main-dashboard' };
+
   return (
     <Box>
       {/* 页面标题 */}
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: { xs: 'stretch', sm: 'center' }, flexDirection: { xs: 'column', sm: 'row' }, gap: 2, mb: 3 }}>
-        <Box>
-          <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }}>
-            {text('患者首页', 'Patient home')}
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            {text('查看待办、康复方案和最近更新', 'Your tasks, care plans, and latest updates')}
-          </Typography>
-        </Box>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-          <Button variant="contained" component={Link} to="/app/patient/todos" endIcon={<ArrowForwardIcon />}>
-            {text('去完成待办', 'Open tasks')}
-          </Button>
-          <Button variant="outlined" component={Link} to="/app/patient/communications" startIcon={<ChatIcon />}>
-            {text('联系医护', 'Contact care team')}
-          </Button>
-        </Stack>
+        <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }}>
+          {text('患者首页', 'Patient home')}
+        </Typography>
+        <Button variant="outlined" component={Link} to="/app/patient/communications" startIcon={<ChatIcon />}>
+          {text('联系医护', 'Contact care team')}
+        </Button>
       </Box>
+
+      {nextAction && <Paper variant="outlined" sx={{ px: { xs: 2, md: 3 }, py: 2, mb: 2.5, borderColor: 'primary.light' }}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1.5}>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography variant="body2" color="primary.main">{text('下一步', 'Next action')}</Typography>
+            <Typography component="h2" variant="h6" sx={{ overflowWrap: 'anywhere' }}>{nextAction.title}</Typography>
+            {nextAction.description && <Typography variant="body2" color="text.secondary">{nextAction.description}</Typography>}
+          </Box>
+          <Button variant="contained" component={Link} to={nextAction.href} state={homeReturn}
+            endIcon={<ArrowForwardIcon />} sx={{ flexShrink: 0 }}>{nextAction.label}</Button>
+        </Stack>
+      </Paper>}
 
       <Grid container spacing={3}>
         {/* 待办事项 */}
-        <Grid item xs={12} md={6}>
+        {(todoLoading || todoError || todoSourceErrors.length > 0 || todoItems.length > 1) && <Grid item xs={12} md={6}>
           <Paper sx={{ p: 2, height: '100%' }}>
             <Typography component="h2" variant="h6" sx={{ mb: 2 }}>
-              {text('待办事项', 'To-do items')}
+              {nextAction ? text('其他待办', 'Other tasks') : text('待办事项', 'To-do items')}
             </Typography>
 
-            {loading ? (
+            {todoLoading ? (
               <PanelLoading label={text('加载中...', 'Loading…')} />
             ) : todoError ? (
-              <PanelError text={text('待办事项加载失败，请稍后重试', 'To-do items failed to load. Please retry.')} />
-            ) : todoItems.length === 0 ? (
-              todoSourceErrors.length > 0
-                ? <PanelError text={text('部分待办来源暂时不可用，当前列表可能不完整。', 'Some to-do sources are temporarily unavailable, so this list may be incomplete.')} />
-                : <PanelEmpty text={text('暂无待处理事项', 'No pending items')} />
+              <Stack alignItems="flex-start">
+                <PanelError text={text('待办事项加载失败，请稍后重试', 'To-do items failed to load. Please retry.')} />
+                <Button size="small" onClick={() => setTodoReload(value => value + 1)}>{text('重试', 'Retry')}</Button>
+              </Stack>
+            ) : todoItems.length <= 1 ? (
+              <PanelError text={text('部分待办来源暂时不可用，当前列表可能不完整。', 'Some to-do sources are temporarily unavailable, so this list may be incomplete.')} />
             ) : (
               <>
                 {todoSourceErrors.length > 0 && <Typography variant="body2" color="warning.main" mb={1}>{text('部分待办来源暂时不可用，当前列表可能不完整。', 'Some to-do sources are temporarily unavailable, so this list may be incomplete.')}</Typography>}
                 <List sx={{ width: '100%' }}>
-                  {todoItems.slice(0, 3).map((item, index) => (
+                  {todoItems.slice(1, 4).map((item, index) => (
                     <React.Fragment key={item.id}>
-                      <ListItem component={Link} to={item.href} sx={{ borderRadius: 1, color: 'inherit', textDecoration: 'none' }}>
+                      <ListItem component={Link} to={item.href} state={homeReturn} sx={{ borderRadius: 1, color: 'inherit', textDecoration: 'none' }}>
                         <ListItemIcon>
                           {item.type === 'questionnaire' ? <NoteIcon /> : <CheckCircleIcon />}
                         </ListItemIcon>
@@ -285,7 +309,7 @@ const PatientMainDashboard: React.FC = () => {
                           secondary={item.description}
                         />
                       </ListItem>
-                      {index < Math.min(todoItems.length, 3) - 1 && <Divider component="li" />}
+                      {index < Math.min(todoItems.length - 1, 3) - 1 && <Divider component="li" />}
                     </React.Fragment>
                   ))}
                 </List>
@@ -303,7 +327,7 @@ const PatientMainDashboard: React.FC = () => {
               </>
             )}
           </Paper>
-        </Grid>
+        </Grid>}
 
         {/* 已发布方案与患者本人提交的执行自述 */}
         <Grid item xs={12} md={6}>
@@ -325,7 +349,7 @@ const PatientMainDashboard: React.FC = () => {
                   {rehabPlans.map(plan => <ListItem key={plan.id} alignItems="flex-start" divider>
                     <ListItemText primary={plan.content.name || text('康复方案', 'Rehabilitation plan')}
                       secondary={text(`发布时间：${formatDateTime(plan.published_at) ?? '未提供'}`, `Published: ${formatDateTime(plan.published_at) ?? 'Not provided'}`)} />
-                    <Button size="small" component={Link} to={`/app/rehab-plans/${plan.id}`}>{text('查看方案与反馈', 'View plan and progress')}</Button>
+                    <Button size="small" component={Link} to={`/app/rehab-plans/${plan.id}`} state={homeReturn}>{text('查看方案与反馈', 'View plan and progress')}</Button>
                   </ListItem>)}
                 </List>}
                 <Typography component="h3" variant="subtitle2" sx={{ mt: 2 }}>{text('最近的执行自述', 'Recent self-reported progress')}</Typography>
@@ -572,4 +596,7 @@ const PatientMainDashboard: React.FC = () => {
   );
 };
 
-export default PatientMainDashboard;
+export default function PatientMainDashboard() {
+  const actor = useSelector((state: RootState) => state.auth.user);
+  return actor ? <PatientHome key={actor.id} /> : null;
+}

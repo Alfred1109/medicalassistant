@@ -24,7 +24,7 @@ import { chatApi, type CareContactDto } from '../../services/chatService';
 import { apiErrorMessage } from '../../services/patientErrors';
 
 /** A deliberate handoff into the existing, manually composed patient inbox. */
-export default function PatientDoctorHandoff() {
+export default function PatientDoctorHandoff({ compact = false }: { compact?: boolean }) {
   const { label: uiLabel } = useInterface();
   const navigate = useNavigate();
   const [open, setOpen] = React.useState(false);
@@ -81,7 +81,9 @@ export default function PatientDoctorHandoff() {
 
   return (
     <>
-      <Paper variant="outlined" sx={{ p: 2 }}>
+      {compact ? <Button variant="outlined" startIcon={<ManagerIcon />} onClick={loadContacts}>
+        {uiLabel("联系医护")}
+      </Button> : <Paper variant="outlined" sx={{ p: 2 }}>
         <Box sx={{ display: 'flex', alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between', gap: 2, flexDirection: { xs: 'column', sm: 'row' } }}>
           <Box>
             <Typography variant="subtitle1">{uiLabel("需要医生帮助？")}</Typography>
@@ -93,7 +95,7 @@ export default function PatientDoctorHandoff() {
             {uiLabel("转人工 / 联系医生")}
           </Button>
         </Box>
-      </Paper>
+      </Paper>}
 
       <Dialog open={open} onClose={() => !openingConversation && setOpen(false)} fullWidth maxWidth="sm">
         <DialogTitle>{uiLabel("选择已授权的联系人")}</DialogTitle>

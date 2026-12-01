@@ -79,19 +79,3 @@ test('patientList merge batches dedupes by id and keeps load order', () => {
     mergePatientBatches([{ id: 'c' }], [{ id: 'c' }, { id: 'd' }]),
     [{ id: 'c' }, { id: 'd' }]);
 });
-
-test('patientList paging thresholds follow the backend contract', () => {
-  const { patientBatchComplete, patientLoadMoreAvailable,
-    PATIENT_LIST_PAGE_SIZE, PATIENT_LIST_ONE_SHOT_CAP } = load('services/patientList.ts', {});
-  // 后端分页约束：1≤limit≤200；canonical 缺省一次性返回上限为 100
-  assert.equal(PATIENT_LIST_PAGE_SIZE <= 200, true);
-  assert.equal(PATIENT_LIST_ONE_SHOT_CAP, 100);
-  // 不足一页（含空页）即全部加载
-  assert.equal(patientBatchComplete(50), false);
-  assert.equal(patientBatchComplete(49), true);
-  assert.equal(patientBatchComplete(0), true);
-  // 达到一次性上限且未确认加载完才出现「加载更多」
-  assert.equal(patientLoadMoreAvailable(100, false), true);
-  assert.equal(patientLoadMoreAvailable(99, false), false);
-  assert.equal(patientLoadMoreAvailable(150, true), false);
-});

@@ -1,12 +1,13 @@
-import { usePatientOptions } from '../../hooks/usePatientOptions';
 import PatientSelect from '../../components/common/PatientSelect';
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Alert, Box, Button, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import httpClient from '../../services/httpClient';
 import { patientDomainErrorCopy } from '../../services/patientErrors';
 import type { RootState } from '../../store';
+import type { PatientOption } from '../../hooks/usePatientOptions';
+import { CLINICAL_RECORD_TABS, type PatientDirectoryContext } from '../../utils/clinicalNavigation';
 import { useInterface } from '../../interface/InterfaceProvider';
 import EducationCoursePanel from './EducationCoursePanel';
 
@@ -53,9 +54,17 @@ async function sendFile(url: string, body: FormData) {
 }
 
 export default function ClinicalWorkbench() {
-  const { text } = useInterface();
   const actor = useSelector((state: RootState) => state.auth.user);
-  const { patients, loading: patientsLoading, error: patientFailure } = usePatientOptions(actor?.role, actor?.id);
+  return actor ? <ClinicalWorkspace key={`${actor.role}:${actor.id}`} actor={actor} /> : null;
+}
+
+function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['user']> }) {
+  const { text } = useInterface();
+  const location = useLocation();
+  const [chosen, setChosen] = useState<PatientOption | null>(null);
+  const routeState = location.state as { patientDirectory?: PatientDirectoryContext; workspacePatient?: PatientOption } | null;
+  const previousDirectory = routeState?.patientDirectory;
+  const returnDirectory = previousDirectory?.actorId === actor.id && previousDirectory.role === actor.role ? previousDirectory : null;
   const [searchParams, setSearchParams] = useSearchParams();
   const requestGeneration = useRef<Record<string, number>>({});
   const [self, setSelf] = useState<{ accountId: string; patientId: string }>();
@@ -66,7 +75,8 @@ export default function ClinicalWorkbench() {
   const [contextError, setContextError] = useState('');
   const [contextRevision, setContextRevision] = useState(0);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState('portrait');
+  const queryTab = searchParams.get('tab') || '';
+  const tab = CLINICAL_RECORD_TABS.includes(queryTab) ? queryTab : 'portrait';
   const [portrait, setPortrait] = useState<Portrait | null>(null);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [feedback, setFeedback] = useState('');
@@ -105,7 +115,14 @@ export default function ClinicalWorkbench() {
     const next = new URLSearchParams(searchParams);
     if (id) next.set('patientId', id);
     else next.delete('patientId');
-    setSearchParams(next, { replace: true });
+    setSearchParams(next, { replace: true, state: location.state });
+  };
+
+  const handleTabChange = (_event: React.SyntheticEvent, nextTab: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextTab === 'portrait') next.delete('tab');
+    else next.set('tab', nextTab);
+    setSearchParams(next, { replace: true, state: location.state });
   };
 
   const load = async (id: string, resource = tab) => {
@@ -178,53 +195,64 @@ export default function ClinicalWorkbench() {
     setRule({ label: '', source_label: '', unit: '', low: '', high: '', icf_code: '' });
   }, [patientId]);
 
-  if (!actor) return null;
   const selected = patientId;
-  const selectedPatientName = patients.find(patient => patient.id === selected)?.name
-    || (resourceStatus.portrait?.patientId === selected ? portrait?.patient.name : '') || selected;
+  const selectedPatientName = (chosen?.id === selected ? chosen?.name : '')
+    || (returnDirectory?.patientId === selected ? returnDirectory?.patientName : '')
+    || (routeState?.workspacePatient?.id === selected ? routeState?.workspacePatient?.name : '')
+    || (resourceStatus.portrait?.patientId === selected && portrait?.patient?.id === selected ? portrait?.patient.name : '') || selected;
   const workspacePath = actor.role === 'health_manager' ? '/app/health-manager' : '/app/doctor';
   const patientDataReady = Boolean(selected && resourceStatus[tab]?.patientId === selected && !resourceStatus[tab]?.loading && !resourceStatus[tab]?.error);
 
   const isCareStaff = actor.role === 'doctor' || actor.role === 'health_manager';
+  const patientQuery = encodeURIComponent(selected);
+  const returnTo = location.pathname + location.search;
+  const actions = [
+    [text('健康档案', 'Health record'), `${workspacePath}/health-records/${patientQuery}`],
+    [text('患者随访', 'Patient follow-ups'), `${workspacePath}/follow-ups?patientId=${patientQuery}`],
+    [text('康复训练方案', 'Rehabilitation plan'), `/app/rehab-plans?patientId=${patientQuery}`],
+    [text('数据监测', 'Monitoring'), `${workspacePath}/monitoring/${patientQuery}`],
+    [text('医患沟通', 'Care messages'), `${workspacePath}/communications/${patientQuery}`],
+  ];
+  const secondaryActions = [
+    [text('ICF 评估', 'ICF assessment'), `${workspacePath}/icf?patientId=${patientQuery}`],
+    [text('训练进度', 'Training progress'), `/app/rehab-progress?patientId=${patientQuery}`],
+    [text('患者设备', 'Patient devices'), `${workspacePath}/devices?patientId=${patientQuery}`],
+  ];
 
   return <Box>
+    {returnDirectory && <Button component={Link} to={`${workspacePath}/patients`}
+      state={{ patientDirectory: returnDirectory }} size="small" sx={{ mb: 1 }}>
+      {text('返回患者目录', 'Back to patient directory')}
+    </Button>}
     <Typography variant="h5" component="h1" sx={{ mb: 2 }}>
       {isCareStaff ? text('患者工作区', 'Patient workspace') : text('患者记录', 'Clinical records')}
     </Typography>
-    {isCareStaff && <PatientSelect size="small" label={text('选择患者', 'Select a patient')} value={selected}
-      InputLabelProps={{ shrink: true }} sx={{ mb: 2, minWidth: 240, width: { xs: '100%', sm: 'auto' } }}
-      patients={patients} loading={patientsLoading} onChange={handlePatientChange} emptyLabel={text('选择患者', 'Select a patient')} />}
-    {Boolean(patientFailure) && <Alert severity="warning" sx={{ mb: 2 }}>{patientDomainErrorCopy(patientFailure) ?? '患者名单没有加载出来。'}</Alert>}
-    {actor.role === 'admin' && <TextField size="small" label="患者编号" value={patientId} sx={{ mb: 2 }}
-      onChange={event => handlePatientChange(event.target.value)} />}
-    {selected && isCareStaff && <Box sx={{ mb: 2 }}>
+    {(isCareStaff || actor.role === 'admin') && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }}>
+      <PatientSelect size="small" label={text('选择患者', 'Select a patient')} role={actor.role} actorId={actor.id}
+        value={selected ? { id: selected, name: selectedPatientName } : undefined}
+        sx={{ width: { xs: '100%', sm: 340 } }} onChange={patient => {
+          setChosen(patient);
+          handlePatientChange(patient?.id ?? '');
+        }} />
+      {actor.role === 'admin' && <TextField size="small" label="患者编号" value={patientId}
+        onChange={event => handlePatientChange(event.target.value)} />}
+    </Stack>}
+    {selected && isCareStaff && <Paper variant="outlined" sx={{ mb: 2, p: { xs: 1.5, sm: 2 }, position: { xs: 'static', sm: 'sticky' }, top: 64, zIndex: 1 }}>
       <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 1 }}>
         {text('当前患者：', 'Current patient: ')}{selectedPatientName}
       </Typography>
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-        <Button size="small" variant="outlined" component={Link} to={`${workspacePath}/health-records/${encodeURIComponent(selected)}`}>
-          {text('健康档案', 'Health record')}
-        </Button>
-        <Button size="small" variant="outlined" component={Link} to={`${workspacePath}/follow-ups?patientId=${encodeURIComponent(selected)}`}>
-          {text('患者随访', 'Patient follow-ups')}
-        </Button>
-        <Button size="small" variant="outlined" component={Link} to={`${workspacePath}/monitoring/${encodeURIComponent(selected)}`}>
-          {text('数据监测', 'Monitoring')}
-        </Button>
-        <Button size="small" variant="outlined" component={Link} to={`${workspacePath}/icf?patientId=${encodeURIComponent(selected)}`}>
-          {text('ICF 评估', 'ICF assessment')}
-        </Button>
-        <Button size="small" variant="outlined" component={Link} to={`/app/rehab-plans?patientId=${encodeURIComponent(selected)}`}>
-          {text('康复训练方案', 'Rehabilitation plan')}
-        </Button>
-        <Button size="small" variant="outlined" component={Link} to={`/app/rehab-progress?patientId=${encodeURIComponent(selected)}`}>
-          {text('训练进度', 'Training progress')}
-        </Button>
-        <Button size="small" variant="outlined" component={Link} to={`${workspacePath}/devices?patientId=${encodeURIComponent(selected)}`}>
-          {text('患者设备', 'Patient devices')}
-        </Button>
+        {actions.map(([label, to]) => <Button key={to} size="small" variant="outlined" component={Link} to={to}
+          state={{ returnTo, patientDirectory: returnDirectory }}>{label}</Button>)}
       </Stack>
-    </Box>}
+      <Box component="details" sx={{ mt: 1, '& summary': { cursor: 'pointer', color: 'text.secondary', fontSize: '0.875rem' } }}>
+        <summary>{text('评估、进度与设备', 'Assessment, progress and devices')}</summary>
+        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+          {secondaryActions.map(([label, to]) => <Button key={to} size="small" component={Link} to={to}
+            state={{ returnTo, patientDirectory: returnDirectory }}>{label}</Button>)}
+        </Stack>
+      </Box>
+    </Paper>}
     {contextError && <Alert severity="warning" sx={{ mb: 2 }}>{contextError}
       <Button size="small" onClick={() => setContextRevision(value => value + 1)}>重试</Button>
     </Alert>}
@@ -241,11 +269,12 @@ export default function ClinicalWorkbench() {
     {!selected && actor.role !== 'admin' && actor.role !== 'patient' && <Alert severity="info" sx={{ mb: 2 }}>
       {text('选择患者后查看档案、报告、宣教和健康指标。', 'Select a patient to view records, reports, education and health indicators.')}
     </Alert>}
-    <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable" scrollButtons="auto" sx={{ mb: 2 }}>
+    {selected && <Tabs aria-label={text('患者资料', 'Patient information')} value={tab} onChange={handleTabChange}
+      variant="scrollable" scrollButtons="auto" sx={{ mb: 2 }}>
       <Tab value="portrait" label={text('画像', 'Overview')} /><Tab value="education" label={text('宣教', 'Education')} />
       <Tab value="reports" label={text('报告', 'Reports')} /><Tab value="voice" label={text('语音', 'Voice')} />
       <Tab value="indicators" label={text('指标', 'Indicators')} /><Tab value="scope" label={text('项目范围', 'Project scope')} />
-    </Tabs>
+    </Tabs>}
     {patientDataReady && tab === 'portrait' && portrait && <Stack spacing={1}>
       <Typography>{portrait.patient.name}，来源项目 {portrait.patient.source_project_id ?? '未标记'}，读取时间 {portrait.recorded_at}</Typography>
       <Typography>缺少可用时间的随访：{portrait.missing_followup_time}；计划已过仍未完成：{portrait.overdue_followups}</Typography>

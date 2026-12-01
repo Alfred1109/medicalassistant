@@ -1,12 +1,13 @@
 import React from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { useLocation } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { RootState, AppDispatch } from './store';
 import { checkAuthStatus } from './store/slices/authSlice';
 import { closeSnackbar } from './store/slices/uiSlice';
 import { Snackbar, Alert, Box, Button } from '@mui/material';
-import AppRoutes, { LoadingFallback } from './routes';
+import { LoadingFallback } from './routes';
 import { useInterface } from './interface/InterfaceProvider';
+import { DraftExitProvider } from './components/Layout/DraftExitGuard';
 
 const App: React.FC = () => {
   const { text } = useInterface();
@@ -27,7 +28,7 @@ const App: React.FC = () => {
 
   return (
     <>
-      <AppRoutes />
+      <DraftExitProvider><Outlet /></DraftExitProvider>
       <Snackbar
         open={snackbar.open}
         autoHideDuration={snackbar.duration || 6000}

@@ -32,7 +32,7 @@ test('a failed message can be retried only in its original patient conversation 
   const requestedAttachments = [];
   let respondToRetry;
   const retryGate = new Promise(resolve => { respondToRetry = resolve; });
-  const contacts = [['patient-a', '甲患者'], ['patient-b', '乙患者']].map(([id, name]) => ({
+  const contacts = [['00000000000000000000000a', '甲患者'], ['00000000000000000000000b', '乙患者']].map(([id, name]) => ({
     id,
     participant1_id: 'doctor',
     participant2_id: id,
@@ -44,7 +44,7 @@ test('a failed message can be retried only in its original patient conversation 
 
   await page.routeWebSocket('**/ws/chat/*', socket => {
     const conversationId = new URL(socket.url()).pathname.split('/').at(-1);
-    if (conversationId === 'patient-a' && !originalSocketOpened) {
+    if (conversationId === '00000000000000000000000a' && !originalSocketOpened) {
       originalSocketOpened = true;
       socket.onMessage(payload => {
         const body = JSON.parse(payload);
@@ -75,7 +75,7 @@ test('a failed message can be retried only in its original patient conversation 
     });
     if (relative === '/api/communications/authorized-conversations') {
       openedContacts.push(request.postDataJSON());
-      return route.fulfill({ status: 201, json: { id: 'patient-a' } });
+      return route.fulfill({ status: 201, json: { id: '00000000000000000000000a' } });
     }
     if (relative === '/api/communications/attachments/fixture-pdf') {
       requestedAttachments.push(url.pathname);
@@ -117,27 +117,31 @@ test('a failed message can be retried only in its original patient conversation 
 
   await composer.fill('甲患者尚未提交的输入');
   await page.getByText('乙患者', { exact: true }).click();
+  await page.getByText('与 乙患者 的对话', { exact: true }).waitFor();
   assert.equal(await composer.inputValue(), '');
   assert.equal(await page.getByText(originalMessage).count(), 0);
   assert.equal(await page.getByRole('button', { name: '重试', exact: true }).count(), 0);
 
   await page.getByText('甲患者', { exact: true }).click();
   await page.getByText('轮询模式', { exact: true }).waitFor();
+  assert.equal(await composer.inputValue(), '甲患者尚未提交的输入');
+  assert.equal(new URL(page.url()).searchParams.get('conversation'), '00000000000000000000000a');
   const retryRequest = page.waitForRequest(request =>
-    request.method() === 'POST' && request.url().includes('/communications/conversations/patient-a/messages'));
+    request.method() === 'POST' && request.url().includes('/communications/conversations/00000000000000000000000a/messages'));
   await page.getByRole('button', { name: '重试', exact: true }).click();
   await retryRequest;
 
   await page.getByText('乙患者', { exact: true }).click();
+  await page.getByText('与 乙患者 的对话', { exact: true }).waitFor();
   await composer.fill('乙患者自己的输入');
   const saved = page.waitForResponse(response =>
-    response.request().method() === 'POST' && response.url().includes('/conversations/patient-a/messages'));
+    response.request().method() === 'POST' && response.url().includes('/conversations/00000000000000000000000a/messages'));
   respondToRetry();
   await saved;
   await page.getByRole('button', { name: '发送', exact: true }).waitFor();
   assert.equal(await composer.inputValue(), '乙患者自己的输入');
   assert.equal(await page.getByText(originalMessage).count(), 0);
-  assert.deepEqual(sends, [{ conversationId: 'patient-a', body: {
+  assert.deepEqual(sends, [{ conversationId: '00000000000000000000000a', body: {
     content: originalMessage, client_message_id: socketKey,
   } }]);
 
@@ -154,7 +158,7 @@ test('a failed message can be retried only in its original patient conversation 
   await page.getByRole('button', { name: '新建会话', exact: true }).click();
   await page.getByRole('dialog').getByText('甲患者', { exact: true }).click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
-  assert.deepEqual(openedContacts, [{ participant_id: 'patient-a', type: 'chat' }]);
+  assert.deepEqual(openedContacts, [{ participant_id: '00000000000000000000000a', type: 'chat' }]);
 
   contacts[0].can_send = false;
   contacts[0].send_block_reason = 'care_relationship_ended';

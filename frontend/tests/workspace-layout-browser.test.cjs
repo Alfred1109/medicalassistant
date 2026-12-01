@@ -1,0 +1,103 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { existsSync } = require('node:fs');
+const path = require('node:path');
+let chromium;
+try { ({ chromium } = require(process.env.REHAB_PLAYWRIGHT_MODULE || 'playwright')); } catch {}
+const dist = process.env.REHAB_WEB_DIST || path.resolve(__dirname, '../dist');
+const origin = 'https://workspace.example.test';
+
+test('admin actions fit a narrow viewport and clinician editor preserves the selected patient', {
+  skip: !chromium || !existsSync(path.join(dist, 'index.html')), timeout: 45000,
+}, async t => {
+  const browser = await chromium.launch({executablePath:process.env.CHROME_BIN || '/usr/bin/google-chrome', args:['--no-sandbox']});
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport:{width:390, height:844} });
+  let role = 'admin';
+  let pending = 0;
+  let focusedFeedback = '';
+  const item = { _id:'plan-a', name:'步行安排', patient_id:'patient-a', description:'指引', goal:'目标', start_date:'2026-12-01' };
+  const draft = { plan_id:item._id, publication_revision:0, has_publication_history:false, published_version_id:null,
+    draft:{revision:1, version_no:1, content:item, items:[{item_id:'first', intervention_type:'exercise', name:'短距离步行'}]} };
+  await page.route('**/*', async route => {
+    const request = route.request();
+    const url = new URL(request.url()).pathname.replace(/^\/medical/,'');
+    let json;
+    if (url === '/api/auth/config') json = {mode:'oidc',login_url:origin+'/medical/api/auth/oidc/start'};
+    else if (url === '/api/auth/session') json={authenticated:true,clinical_access:true,identity_state:'bound',user:{id:'layout-'+role,role,name:'示例',is_active:true}};
+    else if (url.endsWith('/access-applications/summary')) json={pending_count:pending};
+    else if (url.endsWith('/access-applications')) json={applications:[{id:'example',requested_role:'doctor',status:'pending',note:'模拟申请'}]};
+    else if (url.endsWith('/example/candidates')) json={items:[{id:'1234',name:'候选医生'}],more:false};
+    else if (url.endsWith('/change-sync/reconciliation')) json=null;
+    else if (url.endsWith('/change-sync')) json={initialized:true,automatic:{status:'succeeded'}};
+    else if (url.endsWith('/visualization/overview')) json={data:{patientCount:5,doctorCount:1,totalDevices:2}};
+    else if (url.endsWith('/health-records/patient-a')) json={name:'模拟患者',id:'patient-a'};
+    else if (url.endsWith('/doctors/patients')) json=[{id:'patient-a',name:'模拟患者'}];
+    else if (url.endsWith('/training-review-queue')) json={items:[{id:'feedback-a',patient_id:'patient-a',
+      patient_name:'模拟患者',plan_id:'plan-a',plan_name:'步行安排',item_name:'短距离步行',performed_at:'2026-12-01T06:00:00Z'}],total:1};
+    else if (url.endsWith('/health/alerts/alerts')) json=[{id:'alert-a',patient_id:'patient-a',data_type:'heart_rate',
+      value:123,unit:'bpm',alert_level:'warning',recorded_at:'2026-12-01T06:00:00Z'}];
+    else if (url.endsWith('/patient-feedback')) {
+      focusedFeedback=new URL(request.url()).searchParams.get('feedback_id');
+      json={items:[{id:'feedback-a',plan_id:'plan-a',version_id:'first-version',prescription_item_id:'first',intervention_type:'exercise',
+        performed_at:'2026-12-01T06:00:00Z',execution_status:'partial',feelings:'模拟训练自述',clinical_review:{status:'pending',revision:0}}],total:1};
+    }
+    else if (url.endsWith('/rehabilitation/plans')) json=[item];
+    else if (url.endsWith('/rehabilitation/plans/plan-a')) json=item;
+    else if (url.endsWith('/plans/plan-a/draft')) json=draft;
+    else if (url.endsWith('/signature-declaration')) json={declaration:'测试声明'};
+    else if (url.startsWith('/api/')) json=[];
+    else if (url.startsWith('/assets/')) return route.fulfill({path:path.join(dist,url)});
+    else return route.fulfill({path:path.join(dist,'index.html')});
+    return route.fulfill({body:JSON.stringify(json),contentType:'application/json'});
+  });
+  await page.goto(origin+'/medical/app/admin');
+  await page.getByText('目前没有待处理事项。').waitFor();
+  const patients = page.getByRole('main').getByRole('link',{name:'患者管理',exact:true});
+  const bounds = await patients.boundingBox();
+  assert.ok(bounds && bounds.y + bounds.height < 844);
+  const directory = page.getByRole('navigation', { name: '全部管理业务' });
+  for (const [label, path] of [
+    ['康复计划', '/app/rehab-plans'], ['康复评估', '/app/rehab-assessment'], ['练习库', '/app/exercises'],
+    ['智能问答', '/app/agents'], ['训练推荐', '/app/exercise-recommendations'], ['权限审计', '/app/admin/permission-audit'],
+  ]) {
+    assert.equal(await directory.getByRole('link', { name: label, exact: true }).getAttribute('href'), '/medical' + path);
+  }
+  assert.equal(await directory.getByRole('link', { name: '进度报告', exact: true }).count(), 0);
+  pending=1;
+  await page.reload();
+  await page.getByRole('link',{name:/审核接入申请/}).click();
+  await page.getByRole('button',{name:/模拟申请/}).click();
+  await page.getByRole('combobox').fill('候选');
+  await page.getByRole('option',{name:/候选医生/}).click();
+  assert.equal(await page.getByRole('button',{name:'通过',exact:true}).isDisabled(),true);
+  await page.getByLabel('通过时的核实依据').fill('模拟核验记录');
+  assert.equal(await page.getByRole('button',{name:'通过',exact:true}).isEnabled(),true);
+
+  role='doctor';
+  await page.setViewportSize({width:1440,height:900});
+  await page.goto(origin+'/medical/app/doctor');
+  await page.getByRole('button',{name:'查看预警'}).click();
+  const alertDetail = page.getByRole('dialog');
+  assert.match(await alertDetail.innerText(), /123 bpm/);
+  assert.equal(await alertDetail.getByRole('link',{name:'打开患者监测'}).getAttribute('href'), '/medical/app/doctor/monitoring/patient-a');
+  await alertDetail.getByRole('button',{name:'关闭'}).click();
+  await page.getByRole('link',{name:'核验',exact:true}).click();
+  await page.getByText('模拟训练自述').waitFor();
+  assert.equal(focusedFeedback,'feedback-a');
+  assert.equal(await page.getByLabel('本次核验意见').isVisible(),true);
+  await page.getByRole('button',{name:'查看此方案全部训练反馈'}).click();
+  await page.waitForFunction(() => !new URL(location.href).searchParams.has('feedbackId'));
+  await page.goto(origin+'/medical/app/rehab-plans?patientId=patient-a');
+  await page.getByRole('button',{name:'管理内容、发布与患者反馈'}).click();
+  assert.equal(new URL(page.url()).searchParams.get('planId'),item._id);
+  await page.reload();
+  await page.getByRole('tab',{name:'编辑草稿'}).click();
+  assert.equal(await page.getByLabel('干预名称').inputValue(),'短距离步行');
+  await page.getByRole('tab',{name:'确认发布',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:'确认并签署发布方案'}).isDisabled(),true);
+  await page.getByRole('button',{name:'返回方案列表'}).click();
+  await page.getByRole('button',{name:'管理内容、发布与患者反馈'}).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('patientId'),'patient-a');
+  assert.equal(new URL(page.url()).searchParams.has('planId'),false);
+});

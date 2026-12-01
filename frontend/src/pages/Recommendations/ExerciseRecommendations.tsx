@@ -22,7 +22,7 @@ import { AppDispatch, RootState } from '../../store';
 import { getRecommendations } from '../../store/slices/rehabSlice';
 import { Exercise } from '../../types/rehab';
 import PatientSelect from '../../components/common/PatientSelect';
-import { usePatientOptions } from '../../hooks/usePatientOptions';
+import { useScopedPatientOption, type PatientOption } from '../../hooks/usePatientOptions';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { apiErrorMessage } from '../../services/patientErrors';
 import httpClient from '../../services/httpClient';
@@ -53,9 +53,8 @@ function StaffRecommendations({ role, accountId }: { role: string; accountId: st
 
   // URL ?patientId= 优先，医护也可从各自授权的患者目录中选择。
   const patientId = searchParams.get('patientId') || '';
-  const { patients, loading: patientsLoading, error: patientFailure } = usePatientOptions(role, accountId, true);
-  const patientsError = patientFailure
-    ? apiErrorMessage(patientFailure, '获取患者列表失败') : null;
+  const [chosen, setChosen] = useState<PatientOption | null>(null);
+  const scoped = useScopedPatientOption(role, accountId, chosen?.id === patientId ? '' : patientId);
   const [draftNotice, setDraftNotice] = useState('');
 
   // 过滤条件（均为可选，后端对应可选查询参数）
@@ -78,8 +77,9 @@ function StaffRecommendations({ role, accountId }: { role: string; accountId: st
   const submitCriteria = () => setCriteria({ condition: condition.trim(), goal: goal.trim() });
 
   // 选中患者即以默认条件发起查询，并同步 URL
-  const handlePatientChange = (pid: string) => {
-    setSearchParams(pid ? { patientId: pid } : {});
+  const handlePatientChange = (patient: PatientOption | null) => {
+    setChosen(patient);
+    setSearchParams(patient ? { patientId: patient.id } : {});
     setDraftNotice('');
     submitCriteria();
   };
@@ -101,8 +101,9 @@ function StaffRecommendations({ role, accountId }: { role: string; accountId: st
         {/* 查询控件：患者（必填，后端 patient_id 必填） + 病症/目标（可选过滤） */}
         <Grid container spacing={2} alignItems="center">
           <Grid item xs={12} sm={4}>
-            <PatientSelect fullWidth label={uiLabel("选择患者")} value={patientId} patients={patients}
-              loading={patientsLoading} onChange={handlePatientChange} />
+            <PatientSelect fullWidth label={uiLabel("选择患者")} role={role} actorId={accountId}
+              value={patientId ? (chosen?.id === patientId ? chosen : scoped.data ?? { id: patientId, name: patientId }) : undefined}
+              onChange={handlePatientChange} />
           </Grid>
           <Grid item xs={12} sm={3}>
             <TextField
@@ -132,19 +133,7 @@ function StaffRecommendations({ role, accountId }: { role: string; accountId: st
           </Grid>
         </Grid>
 
-        {patientsLoading && (
-          <Box sx={{ display: 'flex', alignItems: 'center', mt: 1 }}>
-            <CircularProgress size={16} sx={{ mr: 1 }} />
-            <Typography variant="caption" color="text.secondary">
-              正在加载患者列表...
-            </Typography>
-          </Box>
-        )}
-        {patientsError && (
-          <Alert severity="info" sx={{ mt: 1 }}>
-            {patientsError}
-          </Alert>
-        )}
+
       </Paper>
 
       {/* 未选择患者 */}

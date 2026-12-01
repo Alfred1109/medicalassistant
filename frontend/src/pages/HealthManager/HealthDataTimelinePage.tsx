@@ -20,6 +20,10 @@ import Badge from '@mui/material/Badge';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import WarningIcon from '@mui/icons-material/Warning';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useSelector } from 'react-redux';
+import type { RootState } from '../../store';
+import PatientSelect from '../../components/common/PatientSelect';
+import { useScopedPatientOption } from '../../hooks/usePatientOptions';
 
 // 导入组件
 import HealthDataTimeline from '../../components/HealthManager/HealthDataTimeline';
@@ -141,7 +145,15 @@ function jpegPagesToPdf(pages: Array<{ jpeg: Uint8Array; width: number; height: 
 }
 
 // 健康数据时间线页面组件
-const HealthDataTimelinePage: React.FC = () => {
+function HealthDataTimelinePage() {
+  const actor = useSelector((state: RootState) => state.auth.user);
+  const { patientId: routePatientId } = useParams<{ patientId?: string }>();
+  const [searchParams] = useSearchParams();
+  const patientId = routePatientId || searchParams.get('patientId') || '';
+  return <TimelineForPatient key={`${actor?.id}:${patientId}`} patientId={patientId} actorId={actor?.id || ''} />;
+}
+
+function TimelineForPatient({ patientId, actorId }: { patientId: string; actorId: string }) {
   const { text } = useInterface();
   // 状态
   const [loading, setLoading] = useState<boolean>(false);
@@ -156,11 +168,12 @@ const HealthDataTimelinePage: React.FC = () => {
     severity: 'info' as 'info' | 'warning' | 'error'
   });
 
-  // 患者ID：路由参数优先，其次查询串 ?patientId=，均缺失时给出诚实提示
-  const { patientId: routePatientId } = useParams<{ patientId?: string }>();
-  const [searchParams] = useSearchParams();
-  const patientId = routePatientId || searchParams.get('patientId') || '';
   const navigate = useNavigate();
+  const scoped = useScopedPatientOption('health_manager', actorId, patientId);
+  const patientSelect = <PatientSelect size="small" role="health_manager" actorId={actorId} label={text('选择患者', 'Select a patient')}
+    value={patientId ? scoped.data ?? { id: patientId, name: patientId } : undefined}
+    onChange={patient => navigate('/app/health-manager/health-data-timeline' + (patient ? '/' + encodeURIComponent(patient.id) : ''))}
+    sx={{ maxWidth: 370, mb: 2 }} />;
 
   // 加载健康数据与预警数据（均为真实接口）
   const loadHealthData = async () => {
@@ -304,17 +317,15 @@ const HealthDataTimelinePage: React.FC = () => {
     setSnackbar({ ...snackbar, open: false });
   };
 
-  // 未指定患者时的诚实提示（后端接口要求必填 patient_id，且无患者列表接口可默认）
+  // 由健管师从授权目录选择患者后读取时间线。
   if (!patientId) {
     return (
       <Box>
         <Typography variant="h5" gutterBottom>
           {text('健康数据时间线', 'Health Data Timeline')}
         </Typography>
-        <Divider sx={{ mb: 3 }} />
-        <Alert severity="info">
-          {text('请先指定患者（通过患者列表进入，或在地址后附加 ?patientId=患者ID）后查看健康数据时间线。本页面不预设默认患者。', 'Select a patient first, either from the patient list or by adding ?patientId=PATIENT_ID to the URL. This page does not choose a default patient.')}
-        </Alert>
+        {patientSelect}
+        <Alert severity="info">{text('选择患者后查看健康数据和预警。', 'Select a patient to view health data and alerts.')}</Alert>
       </Box>
     );
   }
@@ -333,13 +344,11 @@ const HealthDataTimelinePage: React.FC = () => {
           </Badge>
         )}
       </Typography>
-      <Typography variant="body2" color="text.secondary" paragraph>
-        {text('查看患者（ID: ', 'View the health data timeline for patient (ID: ')}{patientId}{text('）健康数据的时间线视图，了解健康指标的变化趋势和关键时间点。实时监测异常数据并提供预警通知。', ') to review trends and key events. Abnormal readings are monitored and may trigger alerts.')}
-      </Typography>
+      {patientSelect}
       <Divider sx={{ mb: 3 }} />
 
       {/* 操作按钮 */}
-      <Box sx={{ mb: 3, display: 'flex', justifyContent: 'space-between' }}>
+      <Box sx={{ mb: 3, display: 'flex', flexWrap: 'wrap', gap: 1, justifyContent: 'space-between' }}>
         <Stack direction="row" spacing={2}>
           <Button
             variant="outlined"

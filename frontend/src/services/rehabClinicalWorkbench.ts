@@ -119,9 +119,9 @@ export const rehabClinicalWorkbench = {
   contraindicationRules: (signal?: AbortSignal) => api.get<{ rules: { rule_id?: string;
     level?: string; scope?: string; description?: string; status?: string; source?: string }[] }>(
     '/rehabilitation/publications/contraindication-rules', { signal }),
-  feedback: (id: string, skip: number, limit: number, signal?: AbortSignal) => api.get<{
+  feedback: (id: string, skip: number, limit: number, signal?: AbortSignal, feedbackId?: string) => api.get<{
     items: ClinicalFeedback[]; total: number; skip: number; limit: number;
-  }>(`/rehabilitation/plans/${encodeURIComponent(id)}/patient-feedback`, { params: { skip, limit }, signal }),
+  }>(`/rehabilitation/plans/${encodeURIComponent(id)}/patient-feedback`, { params: { skip, limit, feedback_id:feedbackId }, signal }),
   reviewFeedback: (planId: string, feedbackId: string, body: { expected_revision: number;
     status: 'verified' | 'return_for_supplement'; note: string }) => api.post<{ feedback: ClinicalFeedback }>(
     `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/${encodeURIComponent(feedbackId)}/review`, body),

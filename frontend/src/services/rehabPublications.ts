@@ -92,8 +92,10 @@ export const rehabPublications = {
     execution_status: PatientRehabFeedback['execution_status']; feelings: string; performed_at: string; media_ids?: string[] }) =>
     api.post<{ feedback: PatientRehabFeedback; created: boolean }>(
       `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback`, body),
-  feedback: (planId: string, skip: number, limit: number, signal?: AbortSignal) => api.get<{ items: PatientRehabFeedback[]; total: number }>(
-    `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback`, { params: { skip, limit }, signal }),
+  feedback: (planId: string, skip: number, limit: number, signal?: AbortSignal,
+             filter?: { feedback_id: string } | { review_status: 'return_for_supplement' }) =>
+    api.get<{ items: PatientRehabFeedback[]; total: number }>(
+      `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback`, { params: { skip, limit, ...filter }, signal }),
   supplement: (planId: string, feedbackId: string, body: { event_id: string; note: string; media_ids: string[] }) =>
     api.post(`/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/${encodeURIComponent(feedbackId)}/supplements`, body),
   trainingCycles: (planId: string, signal?: AbortSignal) => api.get<{ items: PatientTrainingCycle[] }>(

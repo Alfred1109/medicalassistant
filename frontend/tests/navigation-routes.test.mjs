@@ -45,12 +45,12 @@ const patientRoute = flattenRoutes().find(route => route.id === 'patient');
 const patientHomeRoute = flattenRoutes().find(route => route.id === 'patient.main-dashboard');
 const patientClinicalRoute = flattenRoutes().find(route => route.id === 'patient.clinical');
 const agentRoute = flattenRoutes().find(route => route.id === 'agents');
-const assistantMenu = resolveNavEntry(NAV_BASE.find(entry => entry.id === 'ai-assistant'));
+const assistantMenu = resolveNavEntry(NAV_SECTIONS.find(entry => entry.id === 'patient-messages'));
 if (APP_ROUTE_PATHS['patient.contact-doctor'] !== 'patient/contact-doctor'
     || !handoffRoute || !patientRoute?.allowedRoles?.includes('patient')
     || !handoffRoute.menu?.roles?.includes('patient')
     || assistantMenu.children?.find(child => child.path === '/app/patient/contact-doctor')?.roles?.includes('patient') !== true) {
-  throw new Error('患者转人工页面必须在患者保护路由和智能助手菜单中可达');
+  throw new Error('患者转人工页面必须在患者保护路由和消息菜单中可达');
 }
 if (APP_ROUTE_PATHS['patient.main-dashboard'] !== 'patient/main-dashboard'
     || !patientHomeRoute?.hidden

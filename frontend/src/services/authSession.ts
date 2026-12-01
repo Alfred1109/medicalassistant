@@ -20,6 +20,48 @@ export function clearLegacyCredentials(): void {
 
 export function loginPageUrl(): string { return `${API_PREFIX}/auth/login`; }
 
+// OneID returns to a fixed callback on the same origin. The initiating tab
+// keeps the requested app route without sending that route to the provider.
+const LOGIN_RETURN_KEY = 'rehab.login.return';
+const LOGIN_RETURN_TTL = 30 * 60 * 1000;
+
+function validAppReturnPath(path: unknown): path is string {
+  if (typeof path !== 'string' || path.length > 2048 || /[\\\u0000-\u0020]/.test(path)) return false;
+  const pathname = path.split(/[?#]/, 1)[0];
+  if (!/^\/app(?:\/|$)/.test(pathname) || /%(?:2f|5c|2e|25)/i.test(pathname)) return false;
+  return !pathname.split('/').some(segment => segment === '.' || segment === '..');
+}
+
+export function rememberLoginReturn(path: string): void {
+  if (!validAppReturnPath(path)) return;
+  try {
+    window.sessionStorage.setItem(LOGIN_RETURN_KEY, JSON.stringify({ path, expires: Date.now() + LOGIN_RETURN_TTL }));
+  } catch { /* Storage restrictions leave the normal role landing page available. */ }
+}
+
+export function readLoginReturn(): string | null {
+  try {
+    const target = JSON.parse(window.sessionStorage.getItem(LOGIN_RETURN_KEY) || 'null');
+    return validAppReturnPath(target?.path) && typeof target.expires === 'number' &&
+      target.expires > Date.now() && target.expires <= Date.now() + LOGIN_RETURN_TTL ? target.path : null;
+  } catch { return null; }
+}
+
+export function clearLoginReturn(): void {
+  try { window.sessionStorage.removeItem(LOGIN_RETURN_KEY); }
+  catch { /* No usable stored return path. */ }
+}
+
+export function redirectToLogin(): void {
+  const { pathname, search = '', hash = '' } = window.location;
+  const loginPath = loginPageUrl();
+  if (pathname === loginPath) return;
+  if (!API_PREFIX || pathname.startsWith(API_PREFIX + '/')) {
+    rememberLoginReturn(pathname.slice(API_PREFIX.length) + search + hash);
+  }
+  window.location.href = loginPath;
+}
+
 /** OIDC credentials only belong to this origin; a configured remote API cannot receive them. */
 export function assertSameOrigin(url: string): URL {
   const parsed = new URL(url, window.location.origin);

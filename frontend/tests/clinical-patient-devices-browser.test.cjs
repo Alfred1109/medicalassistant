@@ -19,7 +19,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 
-const DIST_DIR = path.resolve(__dirname, '../dist');
+const DIST_DIR = process.env.REHAB_WEB_DIST || path.resolve(__dirname, '../dist');
 const DEPLOY_PREFIX = '/medical';
 
 // ---------------------------------------------------------------------------
@@ -384,7 +384,12 @@ function createSyntheticApp() {
       }
 
       if (apiPath === '/api/doctors/patients' || apiPath === '/api/health-managers/patients') {
-        return respond(res, 200, state.limitPatientDirectory ? state.patients.slice(0, 1) : state.patients);
+        const keyword = (url.searchParams.get('q') || '').trim();
+        const patients = keyword ? state.patients.filter(item => item.name.includes(keyword) || item.id === keyword)
+          : state.limitPatientDirectory ? state.patients.slice(0, 1) : state.patients;
+        const skip = Number(url.searchParams.get('skip') || 0);
+        const limit = Number(url.searchParams.get('limit') || patients.length);
+        return respond(res, 200, patients.slice(skip, skip + limit));
       }
 
       const patientRecord = /^\/api\/(?:doctors|health-managers)\/health-records\/([^/]+)$/.exec(apiPath);
@@ -554,10 +559,12 @@ test('医护患者设备管理页真实浏览器验收（Chromium + 实际前端
       await waitForText(browser, '患者一');
       await clickElement(browser, 'button[aria-label="打开患者工作区"]');
       await waitForExpr(browser, `window.location.pathname.endsWith('/app/${prefix}/clinical') && new URLSearchParams(window.location.search).get('patientId') === 'p1'`, '患者工作区');
-      await openSelect(browser, '.MuiSelect-select');
-      assert.deepEqual(await readSelectOptions(browser), ['选择患者', '患者一', '患者二'],
+      await openSelect(browser, 'input[role="combobox"]');
+      await waitForExpr(browser, `document.querySelectorAll('li[role="option"]').length === 2`, '加载授权患者');
+      assert.deepEqual(await readSelectOptions(browser), ['患者一', '患者二'],
         '患者选择器应只包含 API 返回的已授权患者');
       await clickElement(browser, 'li[role="option"]', { exact: '患者一' });
+      await clickElement(browser, 'summary', { exact: '评估、进度与设备' });
       await clickElement(browser, 'a', { exact: '患者设备' });
       await waitForText(browser, '患者设备管理');
       await waitForExpr(browser,
@@ -705,7 +712,7 @@ test('医护患者设备管理页真实浏览器验收（Chromium + 实际前端
       await navigate(browser, `${base}${DEPLOY_PREFIX}/app/doctor/devices`);
       // 切换患者触发 DeviceBinding 重新挂载并加载失败。
       // 只认 Alert 提示（场景 4 的失败 snackbar 也含同样文案，不能以整页文本判断）。
-      await chooseSelectOption(browser, '.MuiSelect-select', '患者二');
+      await chooseSelectOption(browser, 'input[role="combobox"]', '患者二');
       await waitForExpr(browser,
         `[...document.querySelectorAll('.MuiAlert-message')].some(el => el.textContent.includes('患者档案标识存在歧义'))`,
         '设备列表加载失败的明确提示');
@@ -731,10 +738,22 @@ test('医护患者设备管理页真实浏览器验收（Chromium + 实际前端
 
     await t.test('分组入口可以打开不在首批目录中的已授权患者设备', async () => {
       state.limitPatientDirectory = true;
-      await navigate(browser, `${base}${DEPLOY_PREFIX}/app/health-manager/devices?patientId=p2`);
-      await waitForText(browser, '当前患者：患者二');
-      await waitForText(browser, '合成手环');
-      state.limitPatientDirectory = false;
+      try {
+        await navigate(browser, `${base}${DEPLOY_PREFIX}/app/health-manager/patients`);
+        await waitForText(browser, '患者一');
+        assert.ok(!(await bodyText(browser)).includes('患者二'));
+        await fillField(browser, '搜索患者', '患者二');
+        await waitForText(browser, '患者二');
+        assert.ok(state.calls.some(call => call.path === '/api/health-managers/patients' && call.query.q === '患者二' && call.query.skip === '0'));
+        await clickElement(browser, 'button[aria-label="打开患者工作区"]');
+        await waitForText(browser, '当前患者：患者二');
+        await clickElement(browser, 'summary', { exact: '评估、进度与设备' });
+        await clickElement(browser, 'a', { exact: '患者设备' });
+        await waitForText(browser, '合成手环');
+        await clickElement(browser, 'a', { exact: '返回患者工作区' });
+        await clickElement(browser, 'a', { exact: '返回患者目录' });
+        await waitForExpr(browser, `document.querySelector('input[placeholder="姓名、患者编号或诊断"]').value === "患者二"`, '返回目录保留关键词');
+      } finally { state.limitPatientDirectory = false; }
     });
 
     // ---------------------------------------------------------------------

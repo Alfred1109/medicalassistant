@@ -33,7 +33,7 @@ import { RehabPlan } from '../../types/rehab';
 const RehabPlanForm: React.FC = () => {
   const { label: uiLabel } = useInterface();
   const navigate = useNavigate();
-  const { search } = useLocation();
+  const { search, state } = useLocation();
   const role = useSelector((state: RootState) => state.auth.user?.role);
   const clinician = role === 'doctor' || role === 'health_manager';
   const dispatch = useDispatch<AppDispatch>();
@@ -82,7 +82,7 @@ const RehabPlanForm: React.FC = () => {
       dispatch(updateRehabPlan({ id: id!, planData }))
         .unwrap()
         .then(() => {
-          navigate(`/app/rehab-plans/${id}`);
+          navigate(`/app/rehab-plans/${id}`, {state});
         })
         .catch(err => {
           setError(err.message || '更新康复计划失败');
@@ -92,7 +92,7 @@ const RehabPlanForm: React.FC = () => {
       dispatch(createRehabPlan(planData))
         .unwrap()
         .then((response) => {
-          navigate(`/app/rehab-plans/${response._id}`);
+          navigate(`/app/rehab-plans/${response._id}`, {state});
         })
         .catch(err => {
           setError(err.message || '创建康复计划失败');

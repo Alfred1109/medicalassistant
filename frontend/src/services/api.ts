@@ -12,6 +12,15 @@ export function assignedPatientsApi(role?: string | null) {
   return role === 'health_manager' ? apiService.healthManager : apiService.doctor;
 }
 
+interface AssignedPatientQuery { skip?: number; limit?: number; q?: string }
+
+function getAssignedPatients(path: string, query?: AssignedPatientQuery, signal?: AbortSignal) {
+  const params = query && (query.skip !== undefined || query.limit !== undefined || query.q)
+    ? { skip: query.skip, limit: query.limit, ...(query.q && { q: query.q }) } : undefined;
+  return params || signal ? api.get<Patient[]>(path, { ...(params && { params }), ...(signal && { signal }) })
+    : api.get<Patient[]>(path);
+}
+
 export const apiService = {
   // 设备相关API
   // 后端 GET /api/devices 返回当前登录用户有权访问的患者设备。
@@ -66,12 +75,8 @@ export const apiService = {
     // 请求不变（请求形态与历史完全一致）。显式分页时后端两域执行同一约束
     // （skip≥0、1≤limit≤200），越界返回 503 INVALID_PATIENT_PAGINATION
     // （文案映射见 services/patientErrors）。
-    getPatients: (options?: { skip?: number; limit?: number }): Promise<AxiosResponse<Patient[]>> => {
-      const params = options && (options.skip !== undefined || options.limit !== undefined)
-        ? { skip: options.skip, limit: options.limit }
-        : undefined;
-      return params ? api.get('/doctors/patients', { params }) : api.get('/doctors/patients');
-    },
+    getPatients: (query?: AssignedPatientQuery, signal?: AbortSignal) =>
+      getAssignedPatients('/doctors/patients', query, signal),
     
     getPatientHealthRecord: (patientId: string, signal?: AbortSignal): Promise<AxiosResponse<PatientHealthRecord>> =>
       api.get(`/doctors/health-records/${encodeURIComponent(patientId)}`, signal ? { signal } : undefined),
@@ -83,12 +88,8 @@ export const apiService = {
   },
   
   healthManager: {
-    getPatients: (options?: { skip?: number; limit?: number }): Promise<AxiosResponse<Patient[]>> => {
-      const params = options && (options.skip !== undefined || options.limit !== undefined)
-        ? { skip: options.skip, limit: options.limit }
-        : undefined;
-      return params ? api.get('/health-managers/patients', { params }) : api.get('/health-managers/patients');
-    },
+    getPatients: (query?: AssignedPatientQuery, signal?: AbortSignal) =>
+      getAssignedPatients('/health-managers/patients', query, signal),
     getPatientHealthRecord: (patientId: string, signal?: AbortSignal): Promise<AxiosResponse<PatientHealthRecord>> =>
       api.get(`/health-managers/health-records/${encodeURIComponent(patientId)}`, signal ? { signal } : undefined),
     getPatientMonitoring: (patientId: string, startDate?: string, endDate?: string): Promise<AxiosResponse<any>> =>

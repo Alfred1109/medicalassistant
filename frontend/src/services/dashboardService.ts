@@ -26,7 +26,7 @@ export interface TodoItem {
 
 export interface ActionableTodo {
   id: string;
-  type: 'questionnaire' | 'consent';
+  type: 'questionnaire' | 'consent' | 'training_supplement';
   title: string;
   description: string;
   status: 'pending';

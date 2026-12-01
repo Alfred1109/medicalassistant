@@ -69,9 +69,11 @@ test('contact selection filters doctors and clearly labels health managers as a 
   assert.doesNotMatch(source, /response\?\.data\?\.detail/);
 });
 
-test('patient inbox new-conversation action opens the same authorized contact route', () => {
+test('patient inbox and assistant reuse the authorized contact picker', () => {
   const filename = path.resolve(__dirname, '../src/pages/Communication/CommunicationPage.tsx');
   const source = readFileSync(filename, 'utf8');
-  assert.match(source, /view === 'patient' \? navigate\('\/app\/patient\/contact-doctor'\) : void openContacts\(\)/);
+  assert.match(source, /<PatientDoctorHandoff compact \/>/);
+  const assistant = readFileSync(path.resolve(__dirname, '../src/pages/Patient/PatientAssistant.tsx'), 'utf8');
+  assert.match(assistant, /<PatientDoctorHandoff compact \/>/);
   assert.doesNotMatch(source, /系统暂无患者可用的联系人目录接口/);
 });

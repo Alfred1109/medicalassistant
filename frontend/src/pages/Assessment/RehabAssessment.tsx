@@ -29,7 +29,7 @@ import { patientClinical } from '../../services/patientClinical';
 import { apiErrorMessage } from '../../services/patientErrors';
 import PatientSelect from '../../components/common/PatientSelect';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
-import { usePatientOptions } from '../../hooks/usePatientOptions';
+import { useScopedPatientOption, type PatientOption } from '../../hooks/usePatientOptions';
 import type { RootState } from '../../store';
 
 interface AssessmentRecord {
@@ -106,10 +106,12 @@ function PatientReports() {
 function AssessmentWorkspace({ role, accountId }: { role: string; accountId: string }) {
   const { label: uiLabel } = useInterface();
   const [searchParams, setSearchParams] = useSearchParams();
-  const patients = usePatientOptions(role, accountId, true);
   const requested = searchParams.get('patientId') || '';
-  const changePatient = (patientId: string) => {
-    setSearchParams(patientId ? { patientId } : {});
+  const [chosen, setChosen] = useState<PatientOption | null>(null);
+  const scoped = useScopedPatientOption(role, accountId, chosen?.id === requested ? '' : requested);
+  const changePatient = (patient: PatientOption | null) => {
+    setChosen(patient);
+    setSearchParams(patient ? { patientId: patient.id } : {});
   };
 
   return <Container maxWidth="lg">
@@ -119,13 +121,9 @@ function AssessmentWorkspace({ role, accountId }: { role: string; accountId: str
         <Typography variant="h5" component="h1">{uiLabel("康复评估报告")}</Typography>
       </Stack>
       <Box sx={{ maxWidth: 420, mt: 2 }}>
-        <PatientSelect fullWidth label={uiLabel("选择患者")} value={requested} patients={patients.patients}
-          loading={patients.loading} onChange={changePatient} />
-        {!!patients.error && <Alert severity="error" sx={{ mt: 1 }} action={<Button onClick={patients.reload}>{uiLabel("重试")}</Button>}>
-          {apiErrorMessage(patients.error, '获取患者列表失败')}
-        </Alert>}
-        {!patients.loading && !patients.error && !patients.patients.length && !requested &&
-          <Alert severity="info" sx={{ mt: 1 }}>{uiLabel("暂无可选患者。")}</Alert>}
+        <PatientSelect fullWidth label={uiLabel("选择患者")} role={role} actorId={accountId}
+          value={requested ? (chosen?.id === requested ? chosen : scoped.data ?? { id: requested, name: requested }) : undefined}
+          onChange={changePatient} />
       </Box>
     </Paper>
     {requested && <AssessmentRecords key={requested} patientId={requested} />}

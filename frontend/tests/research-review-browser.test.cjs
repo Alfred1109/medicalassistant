@@ -39,7 +39,13 @@ test('researcher imports a manifest and exports only the independently reviewed 
   });
   await page.goto(origin+'/medical/app/research');
   await page.locator('input[type=file]').setInputFiles({name:'manifest.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({body:{kind:'example'},signature:'test'}))});
-  await page.getByLabel('审核或停止原因').fill('各中心已核对');
+  await page.getByRole('button',{name:'停止任务',exact:true}).click();
+  await page.getByLabel('停止原因').fill('独立停止说明');
+  await page.getByRole('button',{name:'继续任务'}).click();
+  assert.equal(await page.getByLabel('审核意见').inputValue(),'');
+  assert.equal(new URL(page.url()).searchParams.get('task'),entry.id);
+  await page.reload();
+  await page.getByLabel('审核意见').fill('各中心已核对');
   await page.getByLabel('联合评价',{exact:true}).check();
   await page.getByRole('button',{name:'批准所选内容'}).click();
   const downloaded=page.waitForEvent('download');

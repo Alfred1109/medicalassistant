@@ -14,6 +14,8 @@ const sourceMessage: Record<string, string> = {
   questionnaires_unavailable: '问卷任务暂时无法读取。',
   questionnaires_incomplete: '问卷任务较多，本次未能完整读取。',
   consents_unavailable: '知情同意文档暂时无法读取。',
+  training_unavailable: '训练补交任务暂时无法读取。',
+  training_incomplete: '部分训练补交任务暂未列出。',
 };
 
 function PatientTodos() {
@@ -32,7 +34,7 @@ function PatientTodos() {
       <Box>
         <Typography variant="h5" component="h1">{text('待办中心', 'To-do center')}</Typography>
         <Typography color="text.secondary" variant="body2" sx={{ mt: 0.5 }}>
-          {text('这里汇总当前需要你处理的问卷和知情同意文档。状态以各业务记录为准。', 'Questionnaires and consent documents that need your attention appear here. Statuses come from their source records.')}
+          {text('查看待补交的训练视频、待填写问卷和待签署的知情同意。', 'Find requested training evidence, pending questionnaires and consent documents.')}
         </Typography>
       </Box>
       {loading && <Box role="status"><CircularProgress size={24} aria-label={text('正在加载待办事项', 'Loading to-do items')} /></Box>}
@@ -40,7 +42,7 @@ function PatientTodos() {
       {data?.source_errors.length ? <Alert severity="warning">
         {data.source_errors.map(code => text(
           sourceMessage[code] || '部分待办来源暂时不可用。',
-          ({ questionnaires_unavailable: 'Questionnaire tasks are temporarily unavailable.', questionnaires_incomplete: 'There are too many questionnaire tasks to load them all right now.', consents_unavailable: 'Consent documents are temporarily unavailable.' } as Record<string, string>)[code] || 'Some to-do sources are temporarily unavailable.'
+          ({ questionnaires_unavailable: 'Questionnaire tasks are temporarily unavailable.', questionnaires_incomplete: 'There are too many questionnaire tasks to load them all right now.', consents_unavailable: 'Consent documents are temporarily unavailable.', training_unavailable: 'Training requests are temporarily unavailable.', training_incomplete: 'Some training requests could not be listed.' } as Record<string, string>)[code] || 'Some to-do sources are temporarily unavailable.'
         )).join(' ')} {text('当前列表可能不完整。', 'This list may be incomplete.')}
       </Alert> : null}
       {data?.items.length === 0 && data.source_errors.length === 0 && <Alert severity="info">{text('目前没有待处理事项。', 'There are no pending items right now.')}</Alert>}
@@ -56,7 +58,7 @@ function PatientTodos() {
                 {text('创建时间：', 'Created: ')}{formatAppDate(item.created_at, 'minute', { invalid: text('时间无效', 'Invalid time') })}
               </Typography>}
             </Box>
-            <Button component={Link} to={item.href} size="small" aria-label={`${text('处理：', 'Handle: ')}${item.title}`}>{text('去处理', 'Open')}</Button>
+            <Button component={Link} to={item.href} state={{ returnTo: '/app/patient/todos' }} size="small" aria-label={`${text('处理：', 'Handle: ')}${item.title}`}>{text('去处理', 'Open')}</Button>
           </Stack>
         </Box>;
       })}

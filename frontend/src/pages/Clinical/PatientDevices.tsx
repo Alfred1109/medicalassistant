@@ -1,149 +1,64 @@
-import PatientSelect from '../../components/common/PatientSelect';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
-import { apiService } from '../../services/api';
 import { patientDomainErrorCopy } from '../../services/patientErrors';
-import {
-  mergePatientBatches,
-  patientBatchComplete,
-  patientLoadMoreAvailable,
-  PATIENT_LIST_ONE_SHOT_CAP,
-  PATIENT_LIST_PAGE_SIZE,
-} from '../../services/patientList';
 import DeviceBinding from '../Patient/DeviceBinding';
 import { useInterface } from '../../interface/InterfaceProvider';
-import { useScopedPatientOption } from '../../hooks/usePatientOptions';
+import { useScopedPatientOption, type PatientOption } from '../../hooks/usePatientOptions';
+import PatientSelect from '../../components/common/PatientSelect';
+import { patientWorkspaceReturn, type PatientDirectoryContext } from '../../utils/clinicalNavigation';
 
-type PatientChoice = { id: string; name: string };
-
-const PatientDevices: React.FC = () => {
-  const { text } = useInterface();
+export default function PatientDevices() {
   const actor = useSelector((state: RootState) => state.auth.user);
+  const { text } = useInterface();
+  if (!actor || (actor.role !== 'doctor' && actor.role !== 'health_manager')) return <Alert severity="warning">
+    {text('请从医护工作站进入患者设备管理。', 'Open patient device management from a clinical workspace.')}
+  </Alert>;
+  return <PatientDevicesWorkspace key={`${actor.id}:${actor.role}`} actorId={actor.id} role={actor.role} />;
+}
+
+function PatientDevicesWorkspace({ actorId, role }: { actorId: string; role: string }) {
+  const { text } = useInterface();
+  const location = useLocation();
+  const workspaceState = location.state as { returnTo?: string; patientDirectory?: PatientDirectoryContext } | null;
   const [searchParams, setSearchParams] = useSearchParams();
-  const [patients, setPatients] = useState<PatientChoice[]>([]);
-  // T59 分页预适配：缺省仍为一次性全量拉取；「加载更多」为可选追加路径，
-  // 仅在一次性结果达到上限阈值（canonical 域缺省截断场景）时出现。
-  const [morePatients, setMorePatients] = useState<PatientChoice[]>([]);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState('');
-  const [allLoaded, setAllLoaded] = useState(false);
-  const [selectedId, setSelectedId] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [retry, setRetry] = useState(0);
+  const [chosen, setChosen] = useState<PatientOption | null>(null);
   const [managing, setManaging] = useState(false);
-  const generation = useRef(0);
-  const medical = actor?.role === 'doctor' || actor?.role === 'health_manager';
-  const scopedPatientId = searchParams.get('patientId') || '';
+  const patientId = searchParams.get('patientId') || '';
+  const selectedHere = chosen?.id === patientId ? chosen : null;
+  const scoped = useScopedPatientOption(role, actorId, selectedHere ? '' : patientId);
+  const selected = selectedHere ?? scoped.data;
 
-  useEffect(() => {
-    const request = ++generation.current;
-    setPatients([]); setMorePatients([]); setMoreError(''); setAllLoaded(false);
-    setManaging(false); setError('');
-    if (!medical) return;
-    setLoading(true);
-    const fetch = actor.role === 'doctor' ? apiService.doctor.getPatients : apiService.healthManager.getPatients;
-    fetch().then(({ data }) => {
-      if (generation.current !== request) return;
-      if (!Array.isArray(data) || data.some(patient => !patient || typeof patient.id !== 'string' || !patient.id)
-          || new Set(data.map(patient => patient.id)).size !== data.length) {
-        throw new Error('患者名单无效');
-      }
-      setPatients(data.map(patient => ({ id: patient.id, name: patient.name || '未命名患者' })));
-    }).catch(error => {
-      if (generation.current === request) setError(patientDomainErrorCopy(error) ?? '授权患者名单没有加载成功，请重试。');
-    }).finally(() => {
-      if (generation.current === request) setLoading(false);
-    });
-    return () => { generation.current += 1; };
-  }, [actor?.id, actor?.role, medical, retry]);
-
-  // 一次性全量 + 「加载更多」追加的合并视图；未追加时与原全量行为一致。
-  const choices = useMemo(
-    () => mergePatientBatches<PatientChoice>(patients, morePatients),
-    [patients, morePatients]);
-  const scopedChoice = choices.find(patient => patient.id === scopedPatientId);
-  const scoped = useScopedPatientOption(actor?.role, actor?.id, !loading && !scopedChoice ? scopedPatientId : '');
-
-  useEffect(() => {
-    const requestedPatient = searchParams.get('patientId') || '';
-    setSelectedId(choices.some(patient => patient.id === requestedPatient) ? requestedPatient : '');
-  }, [choices, searchParams]);
-
-  const handlePatientChange = (id: string) => {
-    setSelectedId(id);
+  const changePatient = (patient: PatientOption | null) => {
+    setChosen(patient);
     const next = new URLSearchParams(searchParams);
-    if (id) next.set('patientId', id);
+    if (patient) next.set('patientId', patient.id);
     else next.delete('patientId');
-    setSearchParams(next, { replace: true });
+    setSearchParams(next, { replace: true, state: location.state });
   };
 
-  const handleLoadMore = async () => {
-    if (loadingMore || loading || managing) return;
-    const request = generation.current;
-    setLoadingMore(true);
-    setMoreError('');
-    try {
-      const { data } = await apiService.doctor.getPatients(
-        { skip: choices.length, limit: PATIENT_LIST_PAGE_SIZE });
-      const batch = Array.isArray(data) ? data : [];
-      if (generation.current !== request) return;
-      const fresh = batch
-        .filter(patient => patient && typeof patient.id === 'string' && patient.id)
-        .map(patient => ({ id: patient.id, name: patient.name || '未命名患者' }));
-      setMorePatients(prev => mergePatientBatches<PatientChoice>(prev, fresh));
-      if (patientBatchComplete(batch.length)) setAllLoaded(true);
-    } catch (err) {
-      // 患者域错误（含 503 INVALID_PATIENT_PAGINATION）走统一文案映射
-      if (generation.current === request) setMoreError(patientDomainErrorCopy(err) ?? '加载更多患者失败，请重试。');
-    } finally {
-      if (generation.current === request) setLoadingMore(false);
-    }
-  };
-
-  if (!medical) return <Alert severity="warning">{text('请从医护工作站进入患者设备管理。', 'Open patient device management from a clinical workspace.')}</Alert>;
-  const selected = scopedPatientId ? scopedChoice ?? scoped.data : choices.find(patient => patient.id === selectedId);
-  const scopedSelection = Boolean(selected && selected.id === scopedPatientId);
-  const workspacePath = actor?.role === 'health_manager' ? '/app/health-manager' : '/app/doctor';
-  // 分页追加仅面向医生端点：/health-managers/patients 尚未提供分页参数
-  // （本任务范围仅覆盖 doctor find_assigned_patients 路径）。
-  const doctorPaged = actor?.role === 'doctor';
-  const showLoadMore = doctorPaged && patientLoadMoreAvailable(choices.length, allLoaded);
   return <Box>
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1} sx={{ mb: 2 }}>
-      <Typography variant="h5">{text('患者设备管理', 'Patient devices')}</Typography>
-      {scopedSelection && <Button component={Link} size="small"
-        to={`${workspacePath}/clinical?patientId=${encodeURIComponent(selected!.id)}`}>
+      <Typography variant="h5" component="h1">{text('患者设备管理', 'Patient devices')}</Typography>
+      {selected && <Button component={Link} size="small"
+        to={patientWorkspaceReturn(role, selected.id, workspaceState?.returnTo)}
+        state={{ patientDirectory: workspaceState?.patientDirectory }}>
         {text('返回患者工作区', 'Return to patient workspace')}
       </Button>}
     </Stack>
     <Stack spacing={2} sx={{ mb: 3 }}>
-      <Typography color="text.secondary">{text('请选择您负责的患者，查看或管理该患者的设备绑定。', 'Select an assigned patient to view or manage their linked devices.')}</Typography>
-      {(loading || scoped.loading) && <CircularProgress size={24} />}
+      {selected && <Typography color="text.secondary">{text('当前患者：', 'Current patient: ')}{selected.name}</Typography>}
+      <PatientSelect role={role} actorId={actorId} size="small" label={text('选择患者', 'Select a patient')}
+        value={selected ?? undefined} onChange={changePatient} disabled={managing} sx={{ maxWidth: 400 }} />
+      {scoped.loading && <CircularProgress size={24} />}
       {!!scoped.error && <Alert severity="error" action={<Button onClick={scoped.reload}>{text('重试', 'Retry')}</Button>}>
         {patientDomainErrorCopy(scoped.error) ?? text('无法读取所选患者，请核对患者范围。', 'The selected patient could not be loaded.')}
       </Alert>}
-      {error && <Alert severity="error" action={<Button color="inherit" onClick={() => setRetry(value => value + 1)}>{text('重试', 'Retry')}</Button>}>{error}</Alert>}
-      {!loading && !error && choices.length === 0 && <Alert severity="info">{text('当前没有已分配的患者。', 'No assigned patients are available.')}</Alert>}
-      {scopedSelection
-        ? <Typography color="text.secondary">{text('当前患者：', 'Current patient: ')}{selected!.name}</Typography>
-        : choices.length > 0 && <PatientSelect label={text('患者', 'Patient')} value={selectedId} disabled={managing}
-          onChange={handlePatientChange} patients={choices} emptyLabel={text('选择患者', 'Select a patient')} sx={{ maxWidth: 400 }} />}
-      {moreError && <Alert severity="error" action={<Button color="inherit" onClick={handleLoadMore}>{text('重试', 'Retry')}</Button>}>{moreError}</Alert>}
-      {showLoadMore && <Button variant="outlined" onClick={handleLoadMore}
-        disabled={loadingMore || managing} sx={{ alignSelf: 'flex-start' }}>
-        {loadingMore ? text('加载中...', 'Loading…') : text('加载更多患者', 'Load more patients')}
-      </Button>}
-      {!showLoadMore && allLoaded && choices.length >= PATIENT_LIST_ONE_SHOT_CAP
-        && <Typography variant="body2" color="text.secondary">{text('已加载全部患者', 'All patients loaded')}</Typography>}
     </Stack>
-    {selected ? <DeviceBinding key={`${actor.id}:${selected.id}`} patientId={selected.id}
-      patientName={selected.name} onManagingChange={setManaging} /> :
-      !loading && !error && choices.length > 0 && <Alert severity="info">{text('选择患者后显示该患者的设备。', 'Select a patient to view their devices.')}</Alert>}
+    {selected && <DeviceBinding key={selected.id} patientId={selected.id}
+      patientName={selected.name} onManagingChange={setManaging} />}
+    {!patientId && <Alert severity="info">{text('选择患者后显示该患者的设备。', 'Select a patient to view their devices.')}</Alert>}
   </Box>;
-};
-
-export default PatientDevices;
+}
