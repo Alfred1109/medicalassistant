@@ -280,7 +280,7 @@ class IcfDomainTests(unittest.IsolatedAsyncioTestCase):
         by_key = {row["metric_key"]: row for row in disabled["metrics"]}
         self.assertEqual(by_key["followup_completion_rate"]["state"], "disabled")
 
-    async def test_metric_alert_trigger_and_dedup(self):
+    async def test_provisional_metric_evaluation_creates_no_alerts(self):
         db = Database()
         patient_id, doctor = _clinical_pair(db)
         _assess(db, doctor, patient_id, assessed_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
@@ -291,20 +291,10 @@ class IcfDomainTests(unittest.IsolatedAsyncioTestCase):
             {"_id": ObjectId(), "patient_id": str(patient_id), "status": "scheduled"})
         with patch("app.services.icf_service._load_followups", _fake_followups(db, patient_id)):
             result = await evaluate_metrics_and_alert(db, doctor, str(patient_id))
-        keys = sorted(row["metric_key"] for row in result["triggered"])
-        self.assertEqual(keys, ["attainment_rate", "followup_completion_rate",
-                                "qualifier_improvement"])
-        self.assertEqual(len(db.health_data_alerts.docs), 3)
-        alert = db.health_data_alerts.docs[0]
-        self.assertEqual(alert["data_type"], "icf_metric")
-        self.assertEqual(alert["status"], "active")
-        self.assertIn("待临床确认", alert["metadata"]["note"])
-        # 去重：已有未处理预警不再重复创建
-        with patch("app.services.icf_service._load_followups", _fake_followups(db, patient_id)):
-            second = await evaluate_metrics_and_alert(db, doctor, str(patient_id))
-        self.assertEqual(len(second["triggered"]), 0)
-        self.assertEqual(len(second["skipped"]), 3)
-        self.assertEqual(len(db.health_data_alerts.docs), 3)
+        self.assertEqual(result["triggered"], [])
+        self.assertEqual(sorted(row["metric_key"] for row in result["skipped"]),
+                         ["attainment_rate", "followup_completion_rate", "qualifier_improvement"])
+        self.assertEqual(db.health_data_alerts.docs, [])
 
     async def test_report_generation_review_and_export_gating(self):
         db = Database()

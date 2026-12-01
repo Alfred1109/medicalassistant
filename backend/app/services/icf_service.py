@@ -28,17 +28,12 @@ from fastapi import HTTPException
 from app.models.icf import (
     ICF_ASSESSMENT_SOURCES, ICF_DOMAINS, IcfAssessment, IcfCategory,
     IcfMetricConfig, IcfReport)
-from app.schemas.health_data_threshold import AlertCreate
 from app.core.followup_semantics import FOLLOWUP_COMPLETION_POLICY, followup_completion
-from app.services.health_alert_service import HealthAlertService
 from app.services.review_state_machine import (
     append_review_history, check_review_version, commit_review, export_gate,
     review_event, review_note)
 
 CLINICAL_ROLES = {"admin", "doctor", "health_manager"}
-
-# ICF 预警在 health_data_alerts 中的 data_type 标识（供列表过滤与去重）
-ICF_ALERT_DATA_TYPE = "icf_metric"
 
 DICTIONARY_NOTE = "字典口径待临床确认，可后台维护。"
 METRIC_NOTE = "指标定义与阈值为可配置默认口径，待临床确认。"
@@ -75,7 +70,7 @@ DEFAULT_METRIC_CONFIGS = [
         "metric_key": "qualifier_improvement",
         "name": "类目限定值改善幅度",
         "description": "同一类目首次与最近一次数值限定值之差（正值=改善）；"
-                       "改善幅度低于 min_improvement 触发预警。",
+                       "改善幅度低于 min_improvement 记为试算超阈值。",
         "enabled": True,
         "params": {"min_improvement": 1},
     },
@@ -83,7 +78,7 @@ DEFAULT_METRIC_CONFIGS = [
         "metric_key": "attainment_rate",
         "name": "类目达标率",
         "description": "最近一次数值限定值不劣于 target_qualifier 的类目占比；"
-                       "低于 min_rate 触发预警。",
+                       "低于 min_rate 记为试算超阈值。",
         "enabled": True,
         "params": {"target_qualifier": 1, "min_rate": 0.6},
     },
@@ -610,46 +605,14 @@ async def _compute_metrics_for(db, patient_id):
 
 
 async def evaluate_metrics_and_alert(db, actor, patient_id):
-    """计算指标并对越界项触发预警：复用 health_alert_service.create_alert
-    （health_data_alerts 集合；医护通知由该服务统一经 NotificationService
-    产生），同一患者同一指标存在未处理预警时去重，不重复轰炸。"""
+    """Keep existing clients' calculation response while rules are pending review."""
     _require_clinical(actor)
-    patient = await _patient_for(db, actor, patient_id)
-    pid = str(patient["_id"])
-    result = await _compute_metrics_for(db, pid)
-    alert_service = HealthAlertService(db)
-    triggered, skipped = [], []
-    latest_assessment_id = ""
-    if result["metrics"]:
-        latest = await db.icf_assessments.find_one(
-            {"patient_id": pid}, sort=[("assessed_at", -1)])
-        if latest:
-            latest_assessment_id = str(latest["_id"])
-    for row in result["metrics"]:
-        if row["state"] != "alert" or row["value"] is None:
-            continue
-        metric_key = row["metric_key"]
-        dedup_query = {"patient_id": pid, "data_type": ICF_ALERT_DATA_TYPE,
-                       "status": "active", "metadata.metric_key": metric_key}
-        if await alert_service.alerts.find_one(dedup_query):
-            skipped.append({"metric_key": metric_key,
-                            "message": "已存在同指标未处理预警，本次不重复创建。"})
-            continue
-        data = AlertCreate(
-            health_data_id=latest_assessment_id or pid,
-            patient_id=pid,
-            data_type=ICF_ALERT_DATA_TYPE,
-            value=float(row["value"]),
-            alert_level="warning",
-            recorded_at=_now(),
-            metadata={"metric_key": metric_key, "metric_name": row.get("name") or metric_key,
-                      "threshold": row.get("threshold"), "message": row.get("message") or "",
-                      "source": "icf_metric_evaluation", "note": METRIC_NOTE},
-        )
-        alert = await alert_service.create_alert(data)
-        triggered.append({"metric_key": metric_key, "alert_id": alert.id})
-    return {**result, "triggered": triggered, "skipped": skipped}
-
+    result = await compute_patient_metrics(db, actor, patient_id)
+    skipped = [
+        {"metric_key": row["metric_key"], "message": "待确认口径仅供试算"}
+        for row in result["metrics"] if row["state"] == "alert" and row["value"] is not None
+    ]
+    return {**result, "triggered": [], "skipped": skipped}
 
 # ------------------------------------------------------------------
 # 正式 ICF 报告

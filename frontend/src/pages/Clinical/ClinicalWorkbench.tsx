@@ -24,7 +24,7 @@ interface Finding { label: string; value: string; unit: string; source: string }
 interface Extracted { label: string; value: string; unit: string; source: string }
 interface ReportRow { review_history?: { action: string; note?: string; content_revision?: number | null; accepted?: boolean; at?: string }[]; mutation_version: number; review_current: boolean; id: string; filename: string; report_date: string; parse_status: string; review_status: string; review_note: string; findings: Finding[]; extracted_values?: Extracted[] }
 interface VoiceRow { id: string; transcription_status: string; transcript: string | null; size: number }
-interface IndicatorRow { id: string; label: string; source_label: string; unit: string; low: number | null; high: number | null; icf_code: string; state?: string; value?: string | null }
+interface IndicatorRow { id: string; label: string; source_label: string; unit: string; low: number | null; high: number | null; icf_code: string; state?: string; source_unit?: string; report_date?: string; value?: string | null }
 interface IndicatorResult { configured: boolean; message: string; indicators: IndicatorRow[]; coverage?: { matched: number; defined: number } | null; within_bounds?: { inside: number; compared: number } | null }
 interface VoiceEvent { id: string; kind: string }
 interface ShareRow { id: string; target_project_id: number; status: string; can_withdraw?: boolean }
@@ -41,6 +41,7 @@ const displayLabel: Record<string, string> = {
   assigned: '已分配', read: '已阅读', pending: '待审核', reviewed: '已审核', rejected: '已退回',
   not_transcribed: '未转写', browser_suggested: '浏览器识别，待医护确认', manual: '人工确认',
   published: '已发布', draft: '草稿', lost: '已失访',
+  unit_mismatch: '报告与参考单位不符，未参与统计', invalid_bounds: '参考范围待核实',
   missing: '没有已审核结果', unbounded: '已记录，未设上下限', not_numeric: '结果不是数字',
   inside: '在录入的上下限内', outside: '超出录入的上下限',
 };
@@ -367,7 +368,7 @@ export default function ClinicalWorkbench() {
       <Alert severity="info">{indicators?.message || '还没有对照结果。'}</Alert>
       {indicators?.coverage && <Typography>已有审核结果的指标 {indicators.coverage.matched} / {indicators.coverage.defined}</Typography>}
       {indicators?.within_bounds && <Typography>落在医护录入上下限内的 {indicators.within_bounds.inside} / {indicators.within_bounds.compared}</Typography>}
-      {(indicators?.indicators || []).map(item => <Typography key={item.id}>{item.label}：{item.value || '无已审核结果'} {item.unit}，{displayLabel[item.state || ''] || item.state}{item.icf_code ? `，ICF 编码 ${item.icf_code}（只保存，不评分）` : ''}</Typography>)}
+      {(indicators?.indicators || []).map(item => <Typography key={item.id}>{item.label}：{item.value ?? '无已审核结果'} {item.source_unit}{item.report_date && `（报告日期 ${item.report_date}）`}，{displayLabel[item.state || ''] || item.state}{item.icf_code ? `，ICF 编码 ${item.icf_code}（只保存，不评分）` : ''}</Typography>)}
       {clinical && <>
         <TextField size="small" label="指标名称" value={rule.label} onChange={event => setRule(current => ({ ...current, label: event.target.value }))} />
         <TextField size="small" label="对应的已审核项目名" value={rule.source_label} onChange={event => setRule(current => ({ ...current, source_label: event.target.value }))} />
@@ -376,10 +377,21 @@ export default function ClinicalWorkbench() {
         <TextField size="small" label="上限（选填）" value={rule.high} onChange={event => setRule(current => ({ ...current, high: event.target.value }))} />
         <TextField size="small" label="ICF 编码（选填，不参与评分）" value={rule.icf_code} onChange={event => setRule(current => ({ ...current, icf_code: event.target.value }))} />
         <Button variant="outlined" onClick={async () => {
-          await httpClient.post('/clinical/indicators', {
-            label: rule.label, source_label: rule.source_label, unit: rule.unit, icf_code: rule.icf_code,
-            low: rule.low === '' ? null : Number(rule.low), high: rule.high === '' ? null : Number(rule.high),
-          });
+          const low = rule.low.trim() === '' ? null : Number(rule.low);
+          const high = rule.high.trim() === '' ? null : Number(rule.high);
+          if ((low !== null && !Number.isFinite(low)) || (high !== null && !Number.isFinite(high))
+              || (low !== null && high !== null && low > high)) {
+            setError('请核对上下限，输入有效数字并确保下限不超过上限。');
+            return;
+          }
+          try {
+            await httpClient.post('/clinical/indicators', {
+              label: rule.label, source_label: rule.source_label, unit: rule.unit, icf_code: rule.icf_code, low, high,
+            });
+          } catch {
+            setError('指标保存未确认，请核对输入并刷新字典。');
+            return;
+          }
           setRule({ label: '', source_label: '', unit: '', low: '', high: '', icf_code: '' });
           if (selected) await load(selected);
         }}>保存这条指标</Button>

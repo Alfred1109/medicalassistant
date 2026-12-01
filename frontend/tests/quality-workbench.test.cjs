@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const {buildSync, transformSync} = require('esbuild');
+const XLSX = require('xlsx');
 const root = path.resolve(__dirname, '..');
 const code = buildSync({entryPoints:[path.join(root,'src/utils/quality.ts')],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text;
 const loaded = {exports:{}};
@@ -60,9 +61,48 @@ test('quality transport sends scoped paginated reads, evidence, CAS and fixed CS
   const api=module.exports.qualityApi;
   await api.facts('rehab_plan',{patient_id:'patient'},20,20,'signal');
   assert.equal(calls[0].args[0],'/quality-monitoring/plans');assert.equal(calls[0].args[1].params.patient_id,'patient');assert.equal(calls[0].args[1].params.skip,20);
-  await api.report({start_date:'explicit'});assert.equal(calls[1].args[0],'/quality-monitoring/report.csv');assert.equal(calls[1].args[1].responseType,'blob');
+  await api.report({start_date:'explicit',patient_id:'patient'},'export-signal');
+  assert.equal(calls[1].args[0],'/quality-monitoring/report.csv');assert.equal(calls[1].args[1].responseType,'blob');
+  assert.equal(calls[1].args[1].params.patient_id,'patient');assert.equal(calls[1].args[1].signal,'export-signal');
   await api.resolve('id',{request_id:'same-key',expected_version:3,resolution:'manual',evidence_refs:['ref']});
   assert.equal(calls[2].args[1].expected_version,3);assert.equal(calls[2].args[1].request_id,'same-key');
   await api.review('id',{request_id:'review-key',expected_version:4,decision:'return',note:'manual',evidence_refs:['ref']});
   assert.equal(calls[3].args[1].decision,'return');
+});
+
+test('Excel process report preserves authorized data and writes numeric counts without formulas', () => {
+  const source = transformSync(fs.readFileSync(path.join(root, 'src/pages/Quality/processReportExcel.ts'), 'utf8'),
+    { loader: 'ts', format: 'cjs' }).code;
+  const module = { exports: {} };
+  vm.runInNewContext(source, { module, exports: module.exports, require });
+  const csv = [
+    '\uFEFFsection,metric,value,context',
+    'report,title,康复过程统计报告,仅过程事实',
+    'scope,patient_id,000124,已授权患者',
+    'scope,scope_kind,selected_patient,选定患者',
+    'scope,start_date,2026-11-01T16:00:00+00:00,包含起点',
+    'scope,followup_source,followup_records,计划时间',
+    'scope,plan_source,rehab_plans,方案创建时间',
+    'followups,missing_date_count,1,"无法归入时间窗口,覆盖完整范围"',
+    'followups,completion:value,0.75,待临床确认',
+    'plans,publication:published,12,当前状态',
+    'plans,status:untrusted,=1+1,文本',
+  ].join('\r\n');
+  const bytes = Buffer.from(module.exports.processReportExcel(csv));
+  assert.equal(bytes.subarray(0, 2).toString(), 'PK');
+  const output = XLSX.read(bytes, { type: 'buffer' });
+  const sheet = output.Sheets['康复过程统计'];
+  const values = XLSX.utils.sheet_to_json(sheet);
+  const byMetric = Object.fromEntries(values.map(row => [row.metric, row.value]));
+  assert.equal(byMetric.patient_id, '000124');
+  assert.equal(byMetric.start_date, '2026-11-01T16:00:00+00:00');
+  assert.equal(byMetric.followup_source, 'followup_records');
+  assert.equal(byMetric.plan_source, 'rehab_plans');
+  assert.equal(byMetric.missing_date_count, 1);
+  assert.equal(byMetric['completion:value'], 0.75);
+  assert.equal(byMetric['publication:published'], 12);
+  assert.equal(byMetric['status:untrusted'], '=1+1');
+  assert.equal(sheet.C11.t, 's');
+  assert.equal(sheet.C11.f, undefined);
+  assert.throws(() => module.exports.processReportExcel('<html>failed</html>'), /Invalid process report/);
 });

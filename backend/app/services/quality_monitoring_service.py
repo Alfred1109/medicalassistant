@@ -48,12 +48,15 @@ def process_csv(overview, patient_id):
     stream = io.StringIO(newline="")
     writer = csv.writer(stream)
     writer.writerow(["section", "metric", "value", "context"])
+    report_scope = patient_id or ("全部来源记录" if overview.scope_kind == "all_source_records" else "当前分配且有效的患者")
     rows = [
         ("report", "title", "康复过程统计报告", "仅过程事实，不含临床达标或ICF评分"),
         ("report", "generated_at", overview.generated_at.isoformat(), "统计生成时间"),
-        ("scope", "patient_id", patient_id or "当前账号全部授权患者", "按当前患者权限查询"),
+        ("scope", "patient_id", report_scope, "按当前患者权限查询"),
         ("scope", "start_date", overview.window.start_date.isoformat() if overview.window.start_date else "不限", "包含起点"),
         ("scope", "end_date", overview.window.end_date.isoformat() if overview.window.end_date else "不限", "不包含终点"),
+        ("scope", "followup_source", "followup_records", "随访领域服务读取当前状态，排除已软删除记录"),
+        ("scope", "plan_source", "rehab_plans", "康复发布服务读取方案及发布引用的当前状态"),
         ("scope", "followup_date_field", "scheduled_date", "随访按计划时间筛选"),
         ("scope", "plan_date_field", "created_at", "方案按创建时间筛选，发布指标为当前状态，不是窗口内发布次数"),
         ("scope", "date_quality_scope", "当前完整源数据范围", "缺失和非日期数据不能归入日期窗口，单列计数；管理员全源可包含无法核实患者引用的记录"),

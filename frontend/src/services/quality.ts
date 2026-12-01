@@ -8,7 +8,8 @@ export const qualityApi = {
   overview: (params: QualityFilters, signal?: AbortSignal) => api.get<QualityOverview>('/quality-monitoring/overview', { params, signal }),
   facts: (source: QualitySource, params: QualityFilters, skip: number, limit: number, signal?: AbortSignal) =>
     api.get<QualityFactPage>(`/quality-monitoring/${source === 'followup' ? 'followups' : 'plans'}`, { params: { ...params, skip, limit }, signal }),
-  report: (params: QualityFilters) => api.get<Blob>('/quality-monitoring/report.csv', { params, responseType: 'blob' }),
+  report: (params: QualityFilters, signal?: AbortSignal) =>
+    api.get<Blob>('/quality-monitoring/report.csv', { params, responseType: 'blob', signal }),
   issues: (params: { patient_id?: string; status?: string; assignee_id?: string; skip: number; limit: number }, signal?: AbortSignal) =>
     api.get<QualityPage<QualityIssue>>(issueRoot, { params, signal }),
   issue: (id: string, signal?: AbortSignal) => api.get<QualityIssueDetail>(issuePath(id), { signal }),

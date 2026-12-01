@@ -9,6 +9,7 @@ project must share that project.
 """
 from copy import deepcopy
 import hashlib
+import math
 import re
 from datetime import datetime, timezone
 
@@ -17,9 +18,9 @@ from fastapi import HTTPException
 from pymongo import ReturnDocument
 
 from app.core.csv_export import csv_cell
-from app.core.fences import AccountFenceStore, FenceMismatch, PatientFenceStore
+from app.core.fences import AccountFenceStore, FenceMismatch, PatientFenceStore, legacy_document_fence
 from app.core.patient_access import (
-    PatientAccessError, ensure_self_patient_access, load_patient_doc, patient_domain_context)
+    PatientAccessError, ensure_self_patient_access, patient_domain_context)
 from app.services.followup_service import FollowupService
 
 CLINICAL_ROLES = {"admin", "doctor", "health_manager"}
@@ -664,6 +665,7 @@ async def _fence_report_access(db, actor, patient_id, session):
     viewer = await _actor(db, actor, session=session)
     if (not viewer or viewer.get("role") != actor.role or viewer.get("is_active", True) is False):
         raise HTTPException(403, detail={"code": "ACCOUNT_CHANGED"})
+    # domain-dispatch: 迁移完成后可删
     if context.is_canonical:
         try:
             await AccountFenceStore(db).bump(str(viewer["_id"]), "report_access", session=session)
@@ -932,20 +934,29 @@ def _share_public(row):
 
 async def list_shares(db, actor, patient_id):
     await _patient_for(db, actor, patient_id)
-    rows = [row async for row in db.share_requests.find({"patient_id": str(patient_id)})]
-    for row in rows:
+    query = {"patient_id": str(patient_id)}
+    rows = []
+    pending = "pending_source_authorization"
+    stored_rows = [row async for row in db.share_requests.find(query)]
+    for row in stored_rows:
         remote_id = row.get("remote_share_id")
-        if not remote_id or row.get("status") != "pending_source_authorization":
-            continue
-        remote = await _contact_source("read", remote_id)
-        if remote is None:
-            continue
-        mapped = _remote_share_status(remote)
-        if mapped != row["status"]:
-            await db.share_requests.update_one(
-                {"_id": row["_id"]}, {"$set": {"status": mapped, "source_checked_at": _now()}})
-            row["status"] = mapped
-    return [{**_share_public(row), "can_withdraw": row.get("status") == "pending_source_authorization"
+        if remote_id and row.get("status") == pending:
+            remote = await _contact_source("read", remote_id)
+            mapped = _remote_share_status(remote) if remote is not None else pending
+            identity = {**query, "_id": row["_id"]}
+            if mapped != pending:
+                result = await db.share_requests.update_one(
+                    {**identity, "remote_share_id": remote_id, "status": pending},
+                    {"$set": {"status": mapped, "source_checked_at": _now()}})
+                if result.matched_count == 1:
+                    rows.append({**row, "status": mapped})
+                    continue
+            # A concurrent withdrawal or another refresh may already have changed
+            # the local state while the source request was outstanding.
+            row = await db.share_requests.find_one(identity)
+        if row is not None:
+            rows.append(row)
+    return [{**_share_public(row), "can_withdraw": row.get("status") == pending
              and (actor.role == "admin" or row.get("requested_by") == str(actor.id))} for row in rows]
 
 
@@ -956,34 +967,70 @@ def _grant_public(row):
             "share_request_id": row["share_request_id"]}
 
 
+async def _fence_center_grant_patient(context, patient):
+    center = {"source_center_id": patient.get("source_center_id")}
+    # domain-dispatch: 迁移完成后可删
+    if context.is_canonical:
+        try:
+            await PatientFenceStore(context.db).bump(
+                context.entity_id(patient), "center_grant", session=context.session,
+                extra_query={**center, "_id": patient["_id"], "status": "active"})
+        except FenceMismatch as exc:
+            raise HTTPException(409, detail={"code": "CENTER_GRANT_PATIENT_CHANGED"}) from exc
+    else:
+        await legacy_document_fence(
+            context.db.users, patient, "_center_grant_fence", session=context.session,
+            extra_query={**center, "role": "patient", "is_active": patient.get("is_active")},
+            error_code="CENTER_GRANT_FENCE_INVALID", error_message="跨中心授权并发状态无效",
+            mismatch_code="CENTER_GRANT_PATIENT_CHANGED", mismatch_message="患者归属已变化，请重新核实")
+
+
+async def _run_center_grant_transaction(db, operation):
+    from app.db.transactions import run_transaction
+
+    return await run_transaction(
+        db, operation, error_code="CENTER_GRANT_TRANSACTION_UNAVAILABLE",
+        error_message="跨中心授权变更未能确认提交，请刷新状态后核实")
+
+
 async def create_center_grant(db, actor, request_id, target_center_id, purpose, expires_at):
     """Open one cross-center grant from a source-approved share. Approval alone grants nothing."""
     if actor.role != "admin":
         raise HTTPException(403, detail={"code": "ROLE_NOT_ALLOWED"})
     if not ObjectId.is_valid(request_id):
         raise HTTPException(422, detail={"code": "INVALID_SHARE_ID"})
-    share = await db.share_requests.find_one({"_id": ObjectId(request_id)})
-    if not share or share.get("status") != "source_approved":
-        raise HTTPException(409, detail={"code": "SHARE_NOT_APPROVED",
-                                         "message": "来源尚未批准共享，不能建立跨中心授权"})
-    patient_id = share["patient_id"]
-    patient = await load_patient_doc(db, patient_id)
-    source_center = _center_id(patient.get("source_center_id"))
     target_center = _center_id(target_center_id)
     purpose = purpose.strip() if isinstance(purpose, str) else ""
-    if source_center is None or target_center is None or source_center == target_center or not purpose or len(purpose) > 500:
+    if (target_center is None or not purpose or len(purpose) > 500
+            or not isinstance(expires_at, datetime) or expires_at.tzinfo is None):
         raise HTTPException(422, detail={"code": "INVALID_CENTER_GRANT"})
-    if not isinstance(expires_at, datetime) or expires_at.tzinfo is None or expires_at <= _now():
-        raise HTTPException(422, detail={"code": "INVALID_CENTER_GRANT"})
-    if await _active_center_grants(db, patient_id, source_center, target_center):
-        raise HTTPException(409, detail={"code": "CENTER_GRANT_EXISTS"})
-    document = {"_id": ObjectId(), "patient_id": str(patient_id),
-                "source_center_id": source_center, "target_center_id": target_center,
-                "purpose": purpose, "status": "active", "expires_at": expires_at,
-                "share_request_id": str(share["_id"]), "granted_by": str(actor.id),
-                "created_at": _now()}
-    await db.center_grants.insert_one(document)
-    return _grant_public(document)
+
+    async def persist(session):
+        share = await db.share_requests.find_one({"_id": ObjectId(request_id)}, session=session)
+        if not share or share.get("status") != "source_approved":
+            raise HTTPException(409, detail={"code": "SHARE_NOT_APPROVED",
+                                             "message": "来源尚未批准共享，不能建立跨中心授权"})
+        context = await patient_domain_context(db, session=session)
+        patient = await context.load_patient_doc(share["patient_id"])
+        patient_id = context.entity_id(patient)
+        source_center = _center_id(patient.get("source_center_id"))
+        now = _now()
+        if source_center is None or source_center == target_center or expires_at <= now:
+            raise HTTPException(422, detail={"code": "INVALID_CENTER_GRANT"})
+        # Writes to the same patient serialize the absence check across all
+        # requests for this patient. A competing transaction retries its snapshot.
+        await _fence_center_grant_patient(context, patient)
+        if await _active_center_grants(db, patient_id, source_center, target_center, session=session):
+            raise HTTPException(409, detail={"code": "CENTER_GRANT_EXISTS"})
+        document = {"_id": ObjectId(), "patient_id": patient_id,
+                    "source_center_id": source_center, "target_center_id": target_center,
+                    "purpose": purpose, "status": "active", "expires_at": expires_at,
+                    "share_request_id": str(share["_id"]), "granted_by": str(actor.id),
+                    "created_at": now}
+        await db.center_grants.insert_one(document, session=session)
+        return _grant_public(document)
+
+    return await _run_center_grant_transaction(db, persist)
 
 
 async def revoke_center_grant(db, actor, grant_id):
@@ -991,14 +1038,28 @@ async def revoke_center_grant(db, actor, grant_id):
         raise HTTPException(403, detail={"code": "ROLE_NOT_ALLOWED"})
     if not ObjectId.is_valid(grant_id):
         raise HTTPException(422, detail={"code": "INVALID_GRANT_ID"})
-    row = await db.center_grants.find_one({"_id": ObjectId(grant_id), "status": "active"})
-    if not row:
-        raise HTTPException(404, detail={"code": "GRANT_NOT_ACTIVE"})
-    await db.center_grants.update_one({"_id": row["_id"], "status": "active"},
-                                      {"$set": {"status": "revoked", "revoked_at": _now(),
-                                                "revoked_by": str(actor.id)}})
-    row["status"] = "revoked"
-    return _grant_public(row)
+    async def persist(session):
+        query = {"_id": ObjectId(grant_id), "status": "active"}
+        row = await db.center_grants.find_one(query, session=session)
+        if not row:
+            raise HTTPException(404, detail={"code": "GRANT_NOT_ACTIVE"})
+        context = await patient_domain_context(db, session=session)
+        try:
+            patient = await context.load_patient_doc(row["patient_id"])
+        except PatientAccessError as exc:
+            # A removed or deactivated patient cannot be accessed. Administrators
+            # can still revoke grants that reference that patient.
+            if exc.error_code != "PATIENT_NOT_FOUND":
+                raise
+        else:
+            await _fence_center_grant_patient(context, patient)
+        result = await db.center_grants.update_one(query,
+            {"$set": {"status": "revoked", "revoked_at": _now(), "revoked_by": str(actor.id)}}, session=session)
+        if result.matched_count != 1:
+            raise HTTPException(404, detail={"code": "GRANT_NOT_ACTIVE"})
+        return _grant_public({**row, "status": "revoked"})
+
+    return await _run_center_grant_transaction(db, persist)
 
 
 async def plan_generation(db, actor, patient_id):
@@ -1058,7 +1119,8 @@ def _plain(value):
 
 def _number(value):
     try:
-        return float(str(value).strip())
+        parsed = float(str(value).strip())
+        return parsed if math.isfinite(parsed) else None
     except (TypeError, ValueError):
         return None
 
@@ -1073,8 +1135,12 @@ async def dictionary_status(db):
 
 
 def _rule(row):
+    low, high = _number(row.get("low")), _number(row.get("high"))
+    invalid = ((row.get("low") is not None and low is None)
+               or (row.get("high") is not None and high is None)
+               or (low is not None and high is not None and low > high))
     return {"id": str(row["_id"]), "label": row["label"], "source_label": row["source_label"],
-            "unit": row.get("unit") or "", "low": row.get("low"), "high": row.get("high"),
+            "unit": row.get("unit") or "", "low": low, "high": high, "invalid_bounds": invalid,
             "icf_code": row.get("icf_code") or ""}
 
 
@@ -1085,7 +1151,8 @@ async def create_indicator(db, actor, *, label, source_label, unit, low, high, i
     unit, icf_code = (unit or "").strip(), (icf_code or "").strip()
     if not label or not source_label or len(label) > 80 or len(source_label) > 80 or len(unit) > 40 or len(icf_code) > 20:
         raise HTTPException(422, detail={"code": "INVALID_INDICATOR"})
-    if low is not None and high is not None and low > high:
+    if (any(bound is not None and _number(bound) is None for bound in (low, high))
+            or (low is not None and high is not None and low > high)):
         raise HTTPException(422, detail={"code": "INVALID_BOUNDS"})
     document = {"_id": ObjectId(), "label": label, "source_label": source_label, "unit": unit,
                 "low": low, "high": high, "icf_code": icf_code, "active": True,
@@ -1113,26 +1180,34 @@ async def evaluate_indicators(db, actor, patient_id):
     if not rules:
         return {"configured": False, "indicators": [], "coverage": None, "within_bounds": None,
                 "message": "还没有医护录入的指标字典，这里不计算达标率或 ICF 评分。"}
-    findings = []
-    async for report in db.clinical_reports.find({"patient_id": str(patient_id), "review_status": "reviewed"}):
-        findings.extend(_reviewed_findings(report) or [])
+    latest = {}
+    cursor = db.clinical_reports.find({"patient_id": str(patient_id), "review_status": "reviewed"})
+    async for report in cursor.sort([("report_date", 1), ("_id", 1)]):
+        for item in _reviewed_findings(report) or []:
+            latest[item["label"]] = (item, str(report["_id"]), report.get("report_date"))
     rows = []
     for rule in rules:
-        matches = [item for item in findings if item.get("label") == rule["source_label"]]
-        if not matches:
+        entry = latest.get(rule["source_label"])
+        source_unit = _plain(entry[0].get("unit")) if entry else ""
+        if not entry:
             state, value = "missing", None
         else:
-            value = matches[-1].get("value")
+            value = entry[0].get("value")
             number = _number(value)
-            if rule["low"] is None and rule["high"] is None:
+            if rule["invalid_bounds"]:
+                state = "invalid_bounds"
+            elif rule["low"] is None and rule["high"] is None:
                 state = "unbounded"
+            elif source_unit != rule["unit"]:
+                state = "unit_mismatch"
             elif number is None:
                 state = "not_numeric"
             elif (rule["low"] is not None and number < rule["low"]) or (rule["high"] is not None and number > rule["high"]):
                 state = "outside"
             else:
                 state = "inside"
-        rows.append({**rule, "state": state, "value": value})
+        rows.append({**rule, "source_unit": source_unit, "state": state, "value": value,
+                     "source_report_id": entry[1] if entry else None, "report_date": entry[2] if entry else None})
     compared = [row for row in rows if row["state"] in {"inside", "outside"}]
     return {"configured": True, "indicators": rows,
             "coverage": {"matched": sum(row["state"] != "missing" for row in rows), "defined": len(rows)},
@@ -1141,10 +1216,11 @@ async def evaluate_indicators(db, actor, patient_id):
 
 
 def indicators_csv(result):
-    lines = ["指标,来源项目,结果,单位,下限,上限,ICF编码,对照状态", f"# {result['message']}"]
+    lines = ["指标,来源项目,结果,报告单位,参考单位,下限,上限,ICF编码,对照状态,报告日期,报告编号", f"# {result['message']}"]
     for row in result["indicators"]:
         lines.append(",".join(_csv(row.get(key)) for key in
-                              ("label", "source_label", "value", "unit", "low", "high", "icf_code", "state")))
+                              ("label", "source_label", "value", "source_unit", "unit", "low", "high", "icf_code",
+                               "state", "report_date", "source_report_id")))
     return "\n".join(lines) + "\n"
 
 

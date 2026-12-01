@@ -50,7 +50,10 @@ export interface PatientIndicatorRow {
   low: number | null;
   high: number | null;
   icf_code: string;
-  state: 'inside' | 'outside' | 'missing' | 'unbounded' | 'not_numeric';
+  source_unit?: string;
+  report_date?: string | null;
+  source_report_id?: string | null;
+  state: 'inside' | 'outside' | 'missing' | 'unbounded' | 'not_numeric' | 'unit_mismatch' | 'invalid_bounds';
   value: string | null;
 }
 

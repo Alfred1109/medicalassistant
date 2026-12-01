@@ -28,6 +28,8 @@ export function indicatorStateLabel(state: string, text: (zh: string, en: string
     outside: text('超出范围', 'Out of range'),
     missing: text('暂无数据', 'No data'),
     unbounded: text('未设上下限', 'No limits set'),
+    unit_mismatch: text('报告与参考单位不符', 'Units do not match'),
+    invalid_bounds: text('参考范围待核实', 'Reference range needs review'),
     not_numeric: text('数值无法对照', 'Cannot compare value'),
   };
   return labels[state] ?? state;
@@ -136,7 +138,7 @@ const HealthStatus: React.FC = () => {
                   {indicators.map(row => (
                     <TableRow key={row.id}>
                       <TableCell>{row.label}</TableCell>
-                      <TableCell>{row.value ?? '—'}{row.unit ? ` ${row.unit}` : ''}</TableCell>
+                      <TableCell>{row.value ?? '—'}{row.source_unit ? ` ${row.source_unit}` : ''}{row.report_date && <Typography variant="caption" display="block">{row.report_date}</Typography>}</TableCell>
                       <TableCell>{boundsText(row.low, row.high, row.unit, text)}</TableCell>
                       <TableCell>
                         <Chip size="small" color={row.state === 'inside' ? 'success' : row.state === 'outside' ? 'error' : 'default'}

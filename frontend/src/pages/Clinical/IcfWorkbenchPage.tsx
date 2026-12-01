@@ -105,7 +105,7 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
           <Tabs value={tab} onChange={(_, next) => setTab(next)}>
             <Tab label={text('ICF 评估', 'ICF assessment')} />
             <Tab label={text('指标与预警', 'Indicators and alerts')} />
-            <Tab label={text('正式报告', 'Reports')} />
+            <Tab label={text('患者评估报告', 'Assessment reports')} />
           </Tabs>
           <Divider />
           <Box sx={{ p: 2 }}>
@@ -279,14 +279,6 @@ function MetricsTab({ patientId, run, onMessage }: {
     setMetrics(data);
   });
 
-  const evaluate = () => run(async () => {
-    if (!patientId) throw new Error('请先选择患者。');
-    const { data } = await icfApi.evaluateMetrics(patientId);
-    setMetrics(data);
-    const count = data.triggered?.length ?? 0;
-    onMessage(count > 0 ? `已触发 ${count} 条预警（复用健康预警链路）。` : '本次无新增预警。');
-  });
-
   const toggleConfig = (config: IcfMetricConfig, enabled: boolean) => run(async () => {
     await icfApi.updateMetricConfig(config.metric_key, { enabled });
     await loadConfigs();
@@ -309,17 +301,16 @@ function MetricsTab({ patientId, run, onMessage }: {
       {patientId && (
         <Stack direction="row" spacing={1}>
           <Button variant="outlined" onClick={compute}>计算指标</Button>
-          <Button variant="contained" onClick={evaluate}>计算并评估预警</Button>
         </Stack>
       )}
       <Typography variant="body2" color="text.secondary">
-        阈值与判定为可配置默认口径，待临床确认；预警复用既有健康预警（health_data_alerts）链路。
+        本页使用待确认的阈值进行试算。已签认口径可在质控工作台生成报告。
       </Typography>
       {metrics?.metrics.map(metric => (
         <Paper key={metric.metric_key} variant="outlined" sx={{ p: 2 }}>
           <Stack direction="row" spacing={1} alignItems="center">
             <Chip size="small" color={metric.state === 'alert' ? 'warning' : metric.state === 'ok' ? 'success' : 'default'}
-              label={icfMetricStateLabel(metric.state)} />
+              label={metric.state === 'alert' ? '试算超阈值' : icfMetricStateLabel(metric.state)} />
             <Typography variant="body1">{metric.name ?? metric.metric_key}</Typography>
             <Typography variant="body2" color="text.secondary">{icfMetricValueText(metric)}</Typography>
           </Stack>
@@ -410,7 +401,7 @@ function ReportTab({ patientId, medical, run, onMessage }: {
         报告由已审核评估生成，经医护审核后可导出（结构化 JSON / 打印友好 HTML）。{ICF_PENDING_CONFIRMATION_NOTE}
       </Typography>
       {reports.length === 0 && (
-        <Typography variant="body2">{loadedPatient ? '暂无正式报告。' : '请先选择患者。'}</Typography>
+        <Typography variant="body2">{loadedPatient ? '暂无患者评估报告。' : '请先选择患者。'}</Typography>
       )}
       {reports.map(report => (
         <Paper key={report.id} variant="outlined" sx={{ p: 2 }}>

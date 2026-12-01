@@ -31,7 +31,7 @@ class IndicatorsCsvTests(unittest.TestCase):
             "message": "对照说明",
             "indicators": [{
                 "label": "血压", "source_label": "手工记录", "value": "=1+1",
-                "unit": "mmHg", "low": 90, "high": 140, "icf_code": "b455",
+                "source_unit": "mmHg", "unit": "mmHg", "low": 90, "high": 140, "icf_code": "b455",
                 "state": "outside",
             }],
         }
@@ -44,12 +44,12 @@ class IndicatorsCsvTests(unittest.TestCase):
             "message": "对照说明",
             "indicators": [{
                 "label": "血压", "source_label": "手工记录", "value": 128,
-                "unit": "mmHg", "low": 90, "high": 140, "icf_code": "b455",
+                "source_unit": "mmHg", "unit": "mmHg", "low": 90, "high": 140, "icf_code": "b455",
                 "state": "inside",
             }],
         }
         text = workspace.indicators_csv(result)
-        self.assertIn(",128,mmHg,90,140,", text)
+        self.assertIn(",128,mmHg,mmHg,90,140,", text)
 
 
 class CsvTextTests(unittest.TestCase):

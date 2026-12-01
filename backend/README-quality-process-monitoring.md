@@ -120,3 +120,13 @@ backend/.venv/bin/python -m pytest -q backend/tests/test_quality_monitoring.py
 Only a disposable local Mongo should be used. Tests create and delete uniquely
 named synthetic databases. This read-only aggregation suite does not need a
 replica set; the separate incident workflow does require transactions.
+
+## 正式临床质控报告
+
+在 Web 的「质量监管」进入「正式质控」，查询来源项目。管理员按已有机构文件为医护登记项目与中心权限，记录授权依据，也可在同一入口撤销。规则草案须填写临床依据、中心和明确的指标阈值。每个适用中心由具备对应权限且未创建该版本的医生签认。规则更改采用新版本，停用后保留历史报告。
+
+选择已签认版本、中心和日期范围，生成跨中心或单患者报告。跨中心报告含合计和分中心分子、分母及缺失数。医护按当前授权和患者归属查询已核验的患者。存在多套项目或中心身份的患者须先核实归属。报告固定来源记录、版本、统计日期、规则签认、权限范围和生成时点。人工复算人员提交底稿编号和每项指标的分子、分母。差异留在报告历史里，核对一致后可以导出 Excel、CSV，或打印为 PDF。
+
+对于已确认的单患者报告，医生可另行确认向责任医护发出越阈值提醒。预警和收件箱通知同事务提交。失效的规则停止生成新报告、发送患者提醒。患者 ICF 工作台保留示例阈值试算，正式规则和对应报告从质量监管入口维护。
+
+本地 Mongo 副本集可验证两个患者域的签认、权限撤销和报告流程。尚未批准的临床类目、阈值及纳排策略需由临床负责人按实际机构流程签认。

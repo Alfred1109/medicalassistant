@@ -503,7 +503,7 @@ class HealthAlertService:
         
     # -------- 健康数据异常检测相关方法 --------
 
-    async def _responsible_staff(self, patient_id: str):
+    async def _responsible_staff(self, patient_id: str, *, session=None):
         """该患者的责任医护账号（doctor / health_manager）。
 
         归属判定复用内核 app.core.patient_access：患者文档按当前域读取
@@ -512,7 +512,7 @@ class HealthAlertService:
         解析走 core.patient_identity.resolve_unique_account（同键多文档
         fail-closed）。此处不新增任何归属规则。
         """
-        patient = await load_patient_doc(self.db, patient_id)
+        patient = await load_patient_doc(self.db, patient_id, session=session)
         accounts = []
         for role in ("doctor", "health_manager"):
             field = patient_assignment_field(role)
@@ -520,7 +520,7 @@ class HealthAlertService:
             if not isinstance(assignments, list):
                 continue
             for identifier in assignments:
-                account = await resolve_unique_account(self.db, identifier)
+                account = await resolve_unique_account(self.db, identifier, session=session)
                 if (account and account.get("is_active") is True
                         and account.get("role") == role):
                     accounts.append(account)
@@ -697,8 +697,16 @@ class HealthAlertService:
         Returns:
             AlertResponse: 创建成功的预警响应
         """
-        # 创建预警对象
-        alert = HealthDataAlert(
+        alert = self._new_alert(data)
+        document = alert.to_mongo()
+        result = await self.alerts.insert_one(document)
+        alert._id = str(result.inserted_id)
+        await self._notify_responsible_staff(document)
+        return self._map_alert_to_response(alert)
+
+    @staticmethod
+    def _new_alert(data: AlertCreate):
+        return HealthDataAlert(
             health_data_id=data.health_data_id,
             patient_id=data.patient_id,
             data_type=data.data_type,
@@ -713,18 +721,26 @@ class HealthAlertService:
             metadata=data.metadata
         )
         
-        # 插入数据库
-        document = alert.to_mongo()
-        result = await self.alerts.insert_one(document)
-
-        # 更新ID
-        alert._id = str(result.inserted_id)
-
-        # 触达责任医护（统一经 NotificationService；失败不影响预警本身）
-        await self._notify_responsible_staff(document)
-
-        # 返回响应
-        return self._map_alert_to_response(alert)
+    async def write_quality_alert(self, data: AlertCreate, alert_id: ObjectId, *, session):
+        """Write one signed-quality alert and its inbox notifications in the same transaction."""
+        existing = await self.alerts.find_one({"_id": alert_id}, {"_id": 1}, session=session)
+        if existing is not None:
+            return []
+        patient, accounts = await self._responsible_staff(data.patient_id, session=session)
+        if not accounts:
+            return []
+        alert = self._new_alert(data).to_mongo()
+        alert["_id"] = alert_id
+        await self.alerts.insert_one(alert, session=session)
+        recipients = {str(account["_id"]) for account in accounts}
+        return [await NotificationService.create_notification(
+            self.db, title="健康预警", content=self._alert_content(alert, patient.get("name")),
+            sender_id=ALERT_SENDER_ID, sender_name=ALERT_SENDER_NAME, sender_role="system",
+            recipient_id=recipient, notification_type="health_alert",
+            priority=ALERT_PRIORITIES.get(_alert_level(alert), "normal"),
+            related_entity_id=str(alert_id), related_entity_type="health_alert",
+            time=data.recorded_at, session=session)
+            for recipient in sorted(recipients)]
     
     async def get_alert(self, alert_id: str) -> Optional[AlertResponse]:
         """获取预警详情

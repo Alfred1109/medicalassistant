@@ -23,8 +23,10 @@ from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorClient
 
 from app.models.health_data_threshold import HealthDataThreshold
+from app.schemas.clinical_quality import CenterAuthorization, GenerateRequest, ReconcileRequest, RuleDraft
 from app.schemas.health_data_threshold import AlertCreate
 from app.services import followup_reminder_service, icf_service
+from app.services.clinical_quality_service import ClinicalQualityService
 from app.services.followup_reminder_service import (
     FollowupReminderService, ensure_reminder_storage)
 from app.services.health_alert_service import HealthAlertService
@@ -189,14 +191,36 @@ class AlertDeliveryTests(StaffFixture):
 
 
 class IcfAlertDeliveryTests(StaffFixture):
-    async def test_icf_metric_alert_notifies_staff(self):
+    async def test_signed_clinical_quality_alert_notifies_staff_once(self):
+        service = ClinicalQualityService(self.db)
+        admin = SimpleNamespace(id=str(ObjectId()), role="admin")
+        doctor = SimpleNamespace(id=str(self.doctor), role="doctor")
+        patient = str(self.patient)
         async def followups(_db, _patient_id):
             return [{"status": "scheduled"}]
         with patch.object(icf_service, "_load_followups", followups):
-            result = await icf_service.evaluate_metrics_and_alert(
-                self.db, SimpleNamespace(id=self.doctor, role="doctor"),
-                str(self.patient))
-        self.assertTrue(result["triggered"])
+            result = await icf_service.evaluate_metrics_and_alert(self.db, doctor, patient)
+        self.assertFalse(result["triggered"])
+        self.assertEqual(await self.notifications(), [])
+        await self.db.users.insert_one({"_id": ObjectId(admin.id), "role": "admin", "is_active": True})
+        await self.db.users.update_one({"_id": self.patient}, {"$set": {"source_project_id": 8, "source_center_id": 3}})
+        await self.db.followup_records.insert_one({"patient_id": patient, "status": "scheduled",
+                                                   "scheduled_date": datetime(2026, 11, 2)})
+        await service.set_authorization(admin, CenterAuthorization(
+            project_id=8, center_id=3, account_id=doctor.id, evidence_reference="质控组组长授权文件",
+            active=True, operation_id=uuid4().hex))
+        rule = await service.create_rule(admin, RuleDraft(title="中心完成率规则", project_id=8,
+            center_ids=[3], evidence_reference="质控会议决议", operation_id=uuid4().hex,
+            followup={"completion_rate": 0.8, "overdue_rate": 0.8, "lost_rate": 0.8}))
+        await service.sign(doctor, rule["id"], 3, "对照会议签认口径")
+        report = await service.generate(doctor, GenerateRequest(
+            rule_id=rule["id"], center_ids=[3], patient_id=patient, start="2026-11-01T00:00:00Z",
+            end="2026-11-10T00:00:00Z", operation_id=uuid4().hex))
+        await service.compare(doctor, report["id"], ReconcileRequest(
+            counts=[{"metric": row["metric"], "numerator": 0, "denominator": 1} for row in report["metrics"]],
+            evidence_reference="人工复算质控底稿", operation_id=uuid4().hex))
+        result = await service.notify_findings(doctor, report["id"], "确认按签认口径提醒")
+        self.assertEqual([row["metric_key"] for row in result["triggered"]], ["followup_completion"])
         rows = await self.notifications()
         self.assertEqual(len(rows), 2)
         for row in rows:
@@ -204,14 +228,8 @@ class IcfAlertDeliveryTests(StaffFixture):
             self.assertEqual(row["related_entity_type"], "health_alert")
             self.assertIn("患者甲", row["content"])
             self.assertIn("随访完成率", row["content"])
-        await _drain_tasks()
-
-        # 同一指标已有未处理预警 → 不重复创建，也不重复通知
-        with patch.object(icf_service, "_load_followups", followups):
-            again = await icf_service.evaluate_metrics_and_alert(
-                self.db, SimpleNamespace(id=self.doctor, role="doctor"),
-                str(self.patient))
-        self.assertEqual(again["triggered"], [])
+        again = await service.notify_findings(doctor, report["id"], "确认按签认口径提醒")
+        self.assertEqual(again, result)
         self.assertEqual(await self.db.health_data_alerts.count_documents({}), 1)
         self.assertEqual(await self.db.notifications.count_documents({}), 2)
         await _drain_tasks()

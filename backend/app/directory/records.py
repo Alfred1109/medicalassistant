@@ -205,6 +205,7 @@ async def sign_consent(db, actor, document_id, signed_name, accepted):
         # transaction as the consent transition. Canonical link revocation is
         # an atomic verified -> disabled update on this exact document; touching
         # it here makes concurrent revocation conflict with this transaction.
+        # domain-dispatch: 迁移完成后可删
         if context.is_canonical:
             account_id = str(actor.id)
             account = await db.users.find_one({"_id": _id(account_id)}, session=session)

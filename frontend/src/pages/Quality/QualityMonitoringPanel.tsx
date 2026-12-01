@@ -25,10 +25,18 @@ export default function QualityMonitoringPanel({ filters, source, patientNames, 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<'csv' | 'xlsx' | null>(null);
   const [exportError, setExportError] = useState('');
-  const alive = useRef(true);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const activeExport = useRef<AbortController | null>(null);
+  const exportScope = JSON.stringify(filters);
+  useEffect(() => {
+    setExporting(null);
+    setExportError('');
+    return () => {
+      activeExport.current?.abort();
+      activeExport.current = null;
+    };
+  }, [exportScope]);
   const queryKey = JSON.stringify([filters, source, page, limit]);
   const [responseKey, setResponseKey] = useState('');
   useEffect(() => {
@@ -52,31 +60,51 @@ export default function QualityMonitoringPanel({ filters, source, patientNames, 
   }, [queryKey, reload]);
   const visibleOverview = responseKey === queryKey ? overview : null;
   const visibleResult = responseKey === queryKey ? result : null;
-  const exportReport = async () => {
-    setExporting(true); setExportError('');
+  const exportReport = async (format: 'csv' | 'xlsx') => {
+    if (activeExport.current) return;
+    const controller = new AbortController();
+    activeExport.current = controller;
+    setExporting(format); setExportError('');
     try {
-      const response = await qualityApi.report(filters);
-      if (!alive.current) return;
+      const response = await qualityApi.report(filters, controller.signal);
+      if (controller.signal.aborted) return;
       const contentType = String(response.headers['content-type'] || response.data.type || '');
       if (!contentType.includes('text/csv')) throw new Error('invalid report format');
-      const url = URL.createObjectURL(response.data);
-      const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'quality-process-report.csv';
+      let file = response.data;
+      if (format === 'xlsx') {
+        const { processReportExcel, XLSX_MEDIA_TYPE } = await import('./processReportExcel');
+        const csv = await response.data.text();
+        if (controller.signal.aborted) return;
+        file = new Blob([processReportExcel(csv)], { type: XLSX_MEDIA_TYPE });
+      }
+      const url = URL.createObjectURL(file);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `quality-process-report.${format}`;
       anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (failure) {
-      if (alive.current) {
+      if (!controller.signal.aborted) {
         const status = (failure as {response?: {status?: number}})?.response?.status;
         if (status === 403 || status === 404) { setOverview(null); setResult(null); setResponseKey(''); }
         setExportError(qualityError(failure, '报告导出失败，请重试。'));
       }
     }
-    finally { if (alive.current) setExporting(false); }
+    finally {
+      if (activeExport.current === controller) {
+        activeExport.current = null;
+        setExporting(null);
+      }
+    }
   };
   const summary = source === 'followup' ? visibleOverview?.followups : visibleOverview?.plans;
   return <Stack spacing={2}>
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between">
       <Typography variant="h6">{source === 'followup' ? text('随访过程事实', 'Follow-up process facts') : text('康复方案过程事实', 'Rehabilitation plan process facts')}</Typography>
-      <Stack direction="row" spacing={1}><Button disabled={loading} onClick={() => setReload(value => value + 1)}>{text('刷新过程数据', 'Refresh process data')}</Button>
-        <Button disabled={exporting} onClick={exportReport}>{text('导出过程统计报告', 'Export process report')}</Button></Stack>
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+        <Button disabled={loading} onClick={() => setReload(value => value + 1)}>{text('刷新过程数据', 'Refresh process data')}</Button>
+        <Button disabled={exporting !== null} onClick={() => void exportReport('csv')}>{exporting === 'csv' ? text('正在导出 CSV…', 'Exporting CSV…') : text('导出 CSV', 'Export CSV')}</Button>
+        <Button disabled={exporting !== null} onClick={() => void exportReport('xlsx')}>{exporting === 'xlsx' ? text('正在导出 Excel…', 'Exporting Excel…') : text('导出 Excel', 'Export Excel')}</Button>
+      </Stack>
     </Stack>
     {exportError && <Alert severity="error">{exportError}</Alert>}
     <Typography variant="body2" color="text.secondary">{text('随访按计划时间统计；方案按创建时间统计，发布情况表示这些方案当前的状态。页面不据此判定临床达标、疗效、逾期或失访。', 'Follow-ups are grouped by scheduled time; plans by creation time. Publication reflects their current state. This page does not determine clinical outcomes, overdue status, or loss to follow-up.')}</Typography>

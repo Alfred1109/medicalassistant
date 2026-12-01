@@ -504,6 +504,32 @@ class ClinicalWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         empty = await evaluate_indicators(db, doctor, str(patient_id))
         self.assertFalse(empty["configured"])
 
+    async def test_indicator_preserves_latest_report_unit_and_excludes_incomparable_results(self):
+        db, doctor, patient_id = self._pair()
+        for label in ("A", "B"):
+            await create_indicator(db, doctor, label=label, source_label=label, unit="mg/L",
+                                   low=0, high=10, icf_code="")
+        for date, unit in (("2026-11-20", "g/L"), ("2026-11-10", "mg/L")):
+            report = await add_report(db, doctor, str(patient_id), filename="a.pdf", content_type="application/pdf",
+                                      content=b"%PDF", report_date=date, stated_patient_id=str(patient_id))
+            await add_finding(db, doctor, report["id"], "A", "4", unit, expected_version=0)
+            await add_finding(db, doctor, report["id"], "B", "NaN", "mg/L", expected_version=1)
+            await review_report(db, doctor, report["id"], accepted=True, note="已确认", expected_version=2)
+        result = await evaluate_indicators(db, doctor, str(patient_id))
+        a, b = result["indicators"]
+        self.assertEqual((a["state"], a["source_unit"], a["unit"]), ("unit_mismatch", "g/L", "mg/L"))
+        self.assertEqual(a["report_date"], "2026-11-20")
+        self.assertEqual(a["source_report_id"], str(db.clinical_reports.docs[0]["_id"]))
+        self.assertEqual(b["state"], "not_numeric")
+        self.assertIsNone(result["within_bounds"])
+        with self.assertRaises(HTTPException):
+            await create_indicator(db, doctor, label="C", source_label="C", unit="",
+                                   low=float("inf"), high=None, icf_code="")
+        db.clinical_indicator_rules.docs[0]["low"] = float("nan")
+        legacy = (await evaluate_indicators(db, doctor, str(patient_id)))["indicators"][0]
+        self.assertEqual(legacy["state"], "invalid_bounds")
+        self.assertIsNone(legacy["low"])
+
     async def test_recorded_plan_leaves_missing_topics_blank(self):
         db, doctor, patient_id = self._pair()
         db.users.docs[0]["medical_info"] = {"diagnosis": "慢性肾病"}
