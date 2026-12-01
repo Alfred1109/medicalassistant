@@ -82,6 +82,7 @@ import PatientEducation from './pages/Patient/Education';
 import PatientHealthStatus from './pages/Patient/HealthStatus';
 import PatientMyFollowUps from './pages/Patient/MyFollowUps';
 import DoctorContact from './pages/Patient/DoctorContact';
+import PatientAssistant from './pages/Patient/PatientAssistant';
 import PatientAssistantRecommendations from './pages/Patient/PatientAssistantRecommendations';
 
 // 知情同意文档相关页面
@@ -300,6 +301,7 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'patient.clinical': <ClinicalWorkbench />,
   'patient.daily-records': <DailyRecords />,
   'patient.devices': <DeviceBinding />,
+  'patient.assistant': <PatientAssistant />,
   'patient.communications': <PatientCommunication />,
   'patient.contact-doctor': <DoctorContact />,
   'patient.statistics': <PatientStatistics />,

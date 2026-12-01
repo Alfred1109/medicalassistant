@@ -399,7 +399,7 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
     return () => controller.abort();
   }, [plan, historyReload, historyPage, accountId]);
   return <Container maxWidth="md"><Stack spacing={2}>
-    <Stack direction="row" spacing={1}><Button onClick={() => navigate('/app/rehab-plans')}>{uiLabel("返回我的方案")}</Button><Button disabled={loading} onClick={() => setReload(value => value + 1)}>{uiLabel("刷新方案")}</Button></Stack>
+    <Stack direction="row" spacing={1}><Button onClick={() => navigate('/app/rehab-plans')}>{uiLabel("返回我的方案")}</Button>{plan && <Button component={RouterLink} to={'/app/patient/assistant?version=' + plan.version_id}>{uiLabel("就此方案提问")}</Button>}<Button disabled={loading} onClick={() => setReload(value => value + 1)}>{uiLabel("刷新方案")}</Button></Stack>
     {loading && <CircularProgress size={24} aria-label={uiLabel("正在加载方案")} />}
     {error && <Alert severity="error" action={<Button onClick={() => setReload(value => value + 1)}>{uiLabel("重试")}</Button>}>{error}</Alert>}
     {plan && <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}><PlanSummary plan={plan}

@@ -1,0 +1,94 @@
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Button, Container, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useSelector } from 'react-redux';
+import type { RootState } from '../../store';
+import httpClient from '../../services/httpClient';
+import { useInterface } from '../../interface/InterfaceProvider';
+
+const path = '/patient-assistant/conversation';
+interface Message { id: string; role: 'user' | 'assistant'; content: string; plan_version_id?: string }
+interface History { messages: Message[]; next_before: string | null }
+function Conversation({ version }: { version: string }) {
+  const { text } = useInterface();
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [before, setBefore] = useState<string | null>(null);
+  const [input, setInput] = useState('');
+  const [attach, setAttach] = useState(Boolean(version));
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState('');
+  const active = useRef<AbortController | null>(null);
+  const pending = useRef<{content: string; request_id: string; plan_version_id?: string} | null>(null);
+
+  async function request(action: 'read' | 'older' | 'send') {
+    if (active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setBusy(true);
+    setError('');
+    try {
+      if (action === 'send') {
+        const content = input.trim();
+        if (!content) return;
+        const plan_version_id = attach ? version : undefined;
+        if (pending.current?.content !== content || pending.current.plan_version_id !== plan_version_id) {
+          pending.current = { content, request_id: crypto.randomUUID(), plan_version_id };
+        }
+        const { data } = await httpClient.post<{messages: Message[]}>(path + '/messages', pending.current,
+          { signal: controller.signal, timeout: 120000 });
+        if (controller.signal.aborted) return;
+        setMessages(old => [...old.filter(m => !data.messages.some(n => n.id === m.id)), ...data.messages]);
+        setInput('');
+        pending.current = null;
+      } else {
+        const { data } = await httpClient.get<History>(path, {
+          params: action === 'older' ? { before } : undefined, signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        setMessages(old => action === 'older' ? [...data.messages.filter(m => !old.some(n => n.id === m.id)), ...old] : data.messages);
+        setBefore(data.next_before);
+        setLoaded(true);
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        const detail = (err as {response?: {data?: {detail?: {message?: string} | string}}}).response?.data?.detail;
+        setError((typeof detail === 'string' ? detail : detail?.message) ||
+          text('请求失败，请重试或联系医护。', 'Request failed. Retry or contact your care team.'));
+      }
+    } finally {
+      if (active.current === controller) { active.current = null; setBusy(false); }
+    }
+  }
+  useEffect(() => {
+    void request('read');
+    return () => { active.current?.abort(); active.current = null; };
+  }, []);
+  return <Container maxWidth="md"><Stack spacing={2} sx={{ py: 2 }}>
+    <Typography variant="h5">{text('康复助手', 'Rehabilitation assistant')}</Typography>
+    <Button sx={{alignSelf:'start'}} component={Link} to="/app/patient/contact-doctor">{text('联系医护', 'Contact care team')}</Button>
+    {busy && <Typography role="status">{text('正在处理…', 'Working…')}</Typography>}
+    {!loaded && !busy && <Button onClick={() => void request('read')}>{text('重新读取对话', 'Reload conversation')}</Button>}
+    {before && <Button disabled={busy} onClick={() => void request('older')}>{text('查看更早对话', 'Load older messages')}</Button>}
+    {messages.map(m => <Paper variant="outlined" key={m.id} sx={{p:2, alignSelf:m.role === 'user' ? 'end':'start', maxWidth:'95%'}}>
+      <Typography variant="caption">{m.role === 'user' ? text('我','Me') : text('康复助手','Assistant')}</Typography>
+      <Typography sx={{whiteSpace:'pre-wrap', overflowWrap:'anywhere'}}>{m.content}</Typography>
+    </Paper>)}
+    {error && <Alert severity="error">{error}</Alert>}
+    {attach && <Button disabled={busy} onClick={() => setAttach(false)}>{text('已引用当前发布方案 · 移除', 'Published plan attached · Remove')}</Button>}
+    <Typography variant="body2" color="text.secondary">{text('模型服务会处理本次提问和相关对话。请勿输入姓名、证件号或联系方式。', 'The model processes your question and related conversation. Please omit names, ID numbers and contact details.')}</Typography>
+    <TextField multiline minRows={2} value={input} disabled={!loaded || busy}
+      inputProps={{maxLength:1200}} label={text('向康复助手提问','Ask the rehabilitation assistant')}
+      onChange={e => setInput(e.target.value)} />
+    <Button variant="contained" disabled={!loaded || busy || !input.trim()} onClick={() => void request('send')}>
+      {text('发送','Send')}</Button>
+  </Stack></Container>;
+}
+
+export default function PatientAssistant() {
+  const user = useSelector((s:RootState) => s.auth.user);
+  const [params] = useSearchParams();
+  const v = params.get('version') || '';
+  const version = /^[a-f0-9]{24}$/i.test(v) ? v : '';
+  return user?.role === 'patient' ? <Conversation key={user.id + ':' + version} version={version}/> : null;
+}

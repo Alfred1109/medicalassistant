@@ -47,11 +47,11 @@ def mini_bearer_route(method, path):
             "/api/health-records/patient-context", "/api/health-records",
             "/api/health-records/followups", "/api/health-records/followup-workbench",
             "/api/rehabilitation/publications/my-plans", "/api/rehabilitation/plans",
-            "/api/consent/documents",
+            "/api/consent/documents", "/api/clinical/education",
             "/api/integrations/forms/fill-candidates", "/api/integrations/forms/fill-tasks",
             "/api/integrations/forms/patient-self/tasks",
             "/api/communications/conversations", "/api/communications/unread-count",
-            "/api/communications/contacts"}:
+            "/api/communications/contacts", "/api/patient-assistant/conversation"}:
         return True
     if method == "GET" and re.fullmatch(
             r"/api/(?:doctors|health-managers)/health-records/[A-Za-z0-9_-]{1,128}", path):
@@ -63,6 +63,12 @@ def mini_bearer_route(method, path):
             r"/api/rehabilitation/publications/my-plans/[0-9a-fA-F]{24}", path):
         return True
     if method == "GET" and re.fullmatch(r"/api/consent/documents/[0-9a-fA-F]{24}", path):
+        return True
+    if method == "GET" and re.fullmatch(r"/api/clinical/education/media/[0-9a-fA-F]{24}", path):
+        return True
+    if method == "POST" and re.fullmatch(
+            r"/api/clinical/education/(?:assignments/[0-9a-fA-F]{24}/read|"
+            r"courses/assignments/[0-9a-fA-F]{24}/lessons/[0-9a-fA-F]{24}/complete)", path):
         return True
     if method == "POST" and re.fullmatch(r"/api/consent/documents/[0-9a-fA-F]{24}/signature", path):
         return True
@@ -97,7 +103,8 @@ def mini_bearer_route(method, path):
     if method == "POST" and path in {"/api/patients/daily-records", "/api/health-records/followups",
                                       "/api/integrations/forms/fill-tasks",
                                       "/api/integrations/forms/patient-self/tasks",
-                                      "/api/communications/authorized-conversations"}:
+                                      "/api/communications/authorized-conversations",
+                                      "/api/patient-assistant/conversation/messages"}:
         return True
     if method in {"PUT", "DELETE"} and re.fullmatch(
             r"/api/patients/daily-records/(?:object:[0-9a-fA-F]{24}|string:[^/\x00-\x1f]+)", path):
