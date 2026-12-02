@@ -137,7 +137,7 @@ const DeviceConnectionTest: React.FC<DeviceConnectionTestProps> = ({
     }
 
     // data: 读取最近一条数据记录验证数据链路
-    const list = await deviceService.getDeviceData(deviceId, { limit: 1 });
+    const list = await deviceService.getDeviceData(deviceId, { limit: 1, metadataOnly: true });
     if (list.length > 0) {
       const latest = list[0];
       return {

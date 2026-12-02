@@ -146,6 +146,7 @@ class RehabTrainingCycleService:
                 return {"cycle": self._projection(cycle, await self._count_cycle_feedback(str(plan["_id"]), cycle, session=session)), "created": False}
             if not plan.get("published_version_id"):
                 raise _error("REHAB_TRAINING_CYCLE_PUBLICATION_REQUIRED", "请先发布康复方案，再设置训练周期")
+            self.publication.require_open_for_completion(plan)
             overlaps = await self.cycles.find_one({"plan_id": str(plan["_id"]),
                 "start_date": {"$lte": payload.end_date.isoformat()},
                 "end_date": {"$gte": payload.start_date.isoformat()}}, session=session)

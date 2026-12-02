@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from app.core.auth import get_current_active_user
 from app.db.mongodb import get_database
 from app.schemas.rehab_publication import (
-    GenerateComprehensiveDraft, GeneratePublicationDraft, PublishDraft, ReviewedDraftRule, SavePublicationDraft,
+    CompletePublication, GenerateComprehensiveDraft, GeneratePublicationDraft, PublishDraft, ReviewedDraftRule, SavePublicationDraft,
     WithdrawPublication,
 )
 from app.services.rehab_publication_service import RehabPublicationService
@@ -88,6 +88,17 @@ async def publish(plan_id: str, payload: PublishDraft,
 async def withdraw(plan_id: str, payload: WithdrawPublication,
                    actor=Depends(get_current_active_user), svc=Depends(service)):
     return await svc.withdraw(plan_id, actor, payload)
+
+
+@router.get("/plans/{plan_id}/completion-reassessments")
+async def completion_reassessments(plan_id: str, actor=Depends(get_current_active_user), svc=Depends(service)):
+    return await svc.completion_reassessments(plan_id, actor)
+
+
+@router.post("/plans/{plan_id}/complete")
+async def complete(plan_id: str, payload: CompletePublication,
+                   actor=Depends(get_current_active_user), svc=Depends(service)):
+    return await svc.complete(plan_id, actor, payload)
 
 
 @router.get("/signature-declaration")

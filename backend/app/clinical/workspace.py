@@ -25,6 +25,7 @@ from app.services.followup_service import FollowupService
 
 CLINICAL_ROLES = {"admin", "doctor", "health_manager"}
 REPORT_TYPES = {"application/pdf", "image/jpeg", "image/png"}
+REPORT_MAX_BYTES = 5 * 1024 * 1024
 VOICE_TYPES = {"audio/webm", "audio/ogg", "audio/wav", "audio/mp4"}
 IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 VIDEO_TYPES = {"video/mp4", "video/webm"}
@@ -458,7 +459,7 @@ async def add_report(db, actor, patient_id, *, filename, content_type, content, 
         parsed_date = datetime.fromisoformat(report_date)
     except ValueError:
         raise HTTPException(422, detail={"code": "INVALID_REPORT_DATE"}) from None
-    stored = _store_file("report", content_type, content, REPORT_TYPES, 5 * 1024 * 1024)
+    stored = _store_file("report", content_type, content, REPORT_TYPES, REPORT_MAX_BYTES)
     document = {"_id": ObjectId(), "patient_id": str(patient_id), "filename": (filename or "report")[:180],
                 "report_date": parsed_date.date().isoformat(), "uploaded_by": str(actor.id),
                 "parse_status": "not_parsed", "extracted_values": [], "review_status": "pending",

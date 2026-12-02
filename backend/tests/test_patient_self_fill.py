@@ -321,6 +321,41 @@ class PatientSelfMongoTests(unittest.IsolatedAsyncioTestCase):
         updated = await patient_self.refresh_remote_status(self.db, remote, task)
         self.assertEqual(updated["patient_self"]["status"], "submitted")
         self.assertIsNotNone(updated["patient_self"]["submitted_at"])
+        saved = await self.db[models.COLLECTION_NAME].find_one({"_id": self.task_id})
+        refreshed = await patient_self.refresh_remote_status(self.db, remote, saved)
+        self.assertEqual(refreshed["patient_self"]["submitted_at"], saved["patient_self"]["submitted_at"])
+
+    async def test_self_task_status_groups_filter_before_pagination_and_preserve_scope(self):
+        confirmed_id, submitted_id, archived_id = ObjectId(), ObjectId(), ObjectId()
+        additional = [
+            (confirmed_id, self.patient_id, self.doctor_id, "confirmed", "submitted"),
+            (submitted_id, self.patient_id, self.doctor_id, "session_created", "submitted"),
+            (archived_id, self.patient_id, self.doctor_id, "session_created", "revoked"),
+            (ObjectId(), self.patient_id, self.doctor_id, "session_created", "pending_plan_publication"),
+            (ObjectId(), self.patient_id, str(ObjectId()), "session_created", "submitted"),
+            (ObjectId(), str(ObjectId()), self.doctor_id, "session_created", "submitted"),
+        ]
+        await self.db[models.COLLECTION_NAME].insert_many([
+            {"_id": identifier, "task_type": patient_self.TASK_TYPE, "patient_id": owner,
+             "operator": {"user_id": operator}, "status": status, "patient_self": {"status": source},
+             "created_at": datetime.utcnow()}
+            for identifier, owner, operator, status, source in additional
+        ])
+        patient = SimpleNamespace(id=self.patient_id, role="patient")
+        doctor = SimpleNamespace(id=self.doctor_id, role="doctor")
+        for actor in (patient, doctor):
+            for group, identifier in (("pending", self.task_id), ("submitted", submitted_id),
+                                      ("confirmed", confirmed_id), ("closed", archived_id)):
+                if actor is patient and group == "submitted":
+                    continue  # Patients can see their own tasks from every authorized assigning clinician.
+                result = await patient_self.list_tasks(self.db, actor, patient_id=self.patient_id,
+                                                       status_group=group, limit=1)
+                self.assertEqual(result["total"], 1)
+                self.assertEqual(result["items"][0]["id"], str(identifier))
+        submitted = await patient_self.list_tasks(self.db, patient, status_group="submitted", limit=1)
+        self.assertEqual(submitted["total"], 2)
+        outside = await patient_self.list_tasks(self.db, doctor, patient_id=additional[-1][1], status_group="submitted")
+        self.assertEqual(outside["total"], 0)
 
     async def _seed_followup_for_confirmation(self):
         record = FollowUpRecord(patient_id=self.patient_id, created_by=self.doctor_id,
@@ -387,6 +422,10 @@ class PatientSelfMongoTests(unittest.IsolatedAsyncioTestCase):
         staff_summary = patient_self.serialize_patient_task(confirmed, include_staff=True)
         staff_detail = patient_self.serialize_patient_task(confirmed, include_staff=True, include_evidence=True)
         self.assertEqual(patient_view["status"], "confirmed")
+        self.assertEqual(patient_view["submittedAt"], "2026-11-17T10:00:00Z")
+        self.assertTrue(patient_view["confirmedAt"])
+        self.assertNotIn("responseId", patient_view)
+        self.assertEqual(staff_summary["responseId"], 42)
         self.assertNotIn("verifiedEvidence", patient_view)
         self.assertNotIn("verifiedEvidence", staff_summary)
         self.assertEqual(staff_detail["verifiedEvidence"]["fill_mode"], "patient_self")

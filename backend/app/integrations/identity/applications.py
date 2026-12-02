@@ -60,11 +60,16 @@ async def own_application(db, session):
     return _public(row) if row else None
 
 
-async def list_applications(db, status="pending"):
+async def list_applications(db, status="pending", *, skip=0, limit=None):
     if status not in {"pending", "approved", "rejected"}:
         raise HTTPException(422, detail={"code": "INVALID_STATUS"})
-    cursor = db.access_applications.find({"status": status}).sort("created_at", 1)
-    return [_public(row) async for row in cursor]
+    order = [("created_at", 1), ("_id", 1)] if status == "pending" else [("decided_at", -1), ("_id", -1)]
+    cursor = db.access_applications.find({"status": status}).sort(order)
+    if skip:
+        cursor = cursor.skip(skip)
+    if limit is not None:
+        cursor = cursor.limit(limit)
+    return [dict(_public(row), decided_at=row.get("decided_at")) async for row in cursor]
 
 
 async def application_candidates(db, application_id, keyword, skip, limit):

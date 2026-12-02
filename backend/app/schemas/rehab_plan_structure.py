@@ -6,9 +6,13 @@
 """
 from datetime import datetime
 from enum import Enum
+import re
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer, model_validator
+
+
+DOSE_TIME_PATTERN = r"^(?:[01]\d|2[0-3]):[0-5]\d$"
 
 
 class InterventionType(str, Enum):
@@ -53,6 +57,21 @@ class MedicationInterventionFields(BaseModel):
     route: Optional[str] = None
     # 监测要求（结构位；指标与阈值待定 D05）
     monitoring: Optional[Dict[str, Any]] = None
+    daily_dose_times: list[str] | None = Field(default=None, min_length=1, max_length=24)
+
+    @field_validator("daily_dose_times")
+    @classmethod
+    def explicit_dose_times(cls, value):
+        if value is not None and (len(value) != len(set(value)) or any(not re.fullmatch(DOSE_TIME_PATTERN, slot) for slot in value)):
+            raise ValueError("用药打卡时点须为不重复的 HH:MM（北京时间）")
+        return sorted(value) if value is not None else None
+
+    @model_serializer(mode="wrap")
+    def preserve_legacy_shape(self, handler):
+        data = handler(self)
+        if self.daily_dose_times is None:
+            data.pop("daily_dose_times", None)
+        return data
 
 
 class PsychologyInterventionFields(BaseModel):

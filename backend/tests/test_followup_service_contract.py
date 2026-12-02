@@ -49,11 +49,17 @@ DOCTOR_ID = str(ObjectId())
 def _match(doc: Dict[str, Any], query: Dict[str, Any]) -> bool:
     """极简 Mongo 查询匹配：等值 / $ne / $in / $gte / $lte，列表字段包含匹配。"""
     for key, cond in query.items():
+        if key == "$or":
+            if not any(_match(doc, branch) for branch in cond):
+                return False
+            continue
         actual = doc
         for component in key.split("."):
             actual = actual.get(component) if isinstance(actual, dict) else None
         if isinstance(cond, dict) and cond and all(k.startswith("$") for k in cond):
             for op, val in cond.items():
+                if op == "$type" and val == "string" and not isinstance(actual, str):
+                    return False
                 if op == "$ne" and actual == val:
                     return False
                 if op == "$in" and actual not in val:
@@ -133,7 +139,7 @@ class FakeCollection:
     async def count_documents(self, query: Dict[str, Any]):
         return sum(1 for doc in self.docs.values() if _match(doc, query))
 
-    def find(self, query: Dict[str, Any], projection=None):
+    def find(self, query: Dict[str, Any], projection=None, **kwargs):
         return FakeCursor([dict(d) for d in self.docs.values() if _match(d, query)])
 
     def aggregate(self, pipeline: List[Dict[str, Any]]):
@@ -155,11 +161,12 @@ def _make_service():
     collections = {name: FakeCollection() for name in (
         FollowUpRecord.collection_name, "medical_timelines", "audit_logs",
         "integration_fill_tasks", "external_patient_links", "external_form_bindings",
-        "integration_change_events",
+        "integration_change_events", "users",
     )}
     service = FollowupService(FakeTransactionalDatabase(collections))
     service.db.external_patient_links = collections["external_patient_links"]
     service.db.external_form_bindings = collections["external_form_bindings"]
+    service.db.users = collections["users"]
     return service, collections
 
 
@@ -1029,19 +1036,21 @@ class FollowupServiceContractTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(error.exception.status_code, 409)
         self.assertEqual(len(self.followup_records.docs), 4)
 
-    async def test_re_evaluate_provider_override(self):
-        """复评显式指定新责任医护时，子节点 provider_id 覆盖、created_by 保留原值。"""
+    async def test_re_evaluate_cannot_bypass_handoff_to_override_provider(self):
         followup_id = await self._seed_with_status("completed")
         new_provider = str(ObjectId())
-        response = await self.service.re_evaluate_followup(
-            followup_id,
-            ReEvaluateFollowUpRequest(
-                scheduled_date=datetime.utcnow() + timedelta(days=7),
-                provider_id=new_provider),
-            operator_id=DOCTOR_ID)
-        child = self.followup_records.docs[ObjectId(response.id)]
-        self.assertEqual(child["provider_id"], new_provider)
-        self.assertEqual(child["created_by"], DOCTOR_ID)
+        with self.assertRaises(AppBaseException) as error:
+            await self.service.re_evaluate_followup(followup_id, ReEvaluateFollowUpRequest(
+                scheduled_date=datetime.utcnow() + timedelta(days=7), provider_id=new_provider), operator_id=DOCTOR_ID)
+        self.assertEqual(error.exception.status_code, 403)
+        self.assertEqual(len(self.followup_records.docs), 1)
+
+    async def test_creation_cannot_bypass_handoff_to_assign_another_provider(self):
+        with self.assertRaises(AppBaseException) as error:
+            await self.service.create_followup_record(FollowUpRecordCreate(
+                patient_id=PATIENT_ID, provider_id=str(ObjectId()), created_by=DOCTOR_ID,
+                follow_up_type="phone", scheduled_date=datetime.utcnow(), description="新随访"))
+        self.assertEqual(error.exception.error_code, "FOLLOWUP_HANDOFF_TARGET_FORBIDDEN")
 
     async def test_select_effective_response_follows_selection_rule(self):
         """有效答卷规则：仅 confirmed 任务参与、voided 排除、取最新修订、可解释。"""

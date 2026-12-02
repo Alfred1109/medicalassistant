@@ -20,6 +20,7 @@ def register_routers(app) -> None:
     from app.api.routers.quality_monitoring_router import router as quality_monitoring_router
     from app.api.routers.rehab_feedback_router import router as rehab_feedback_router
     from app.api.routers.rehab_publication_router import router as rehab_publication_router
+    from app.api.routers.service_package_router import router as service_package_router
     from app.api.routers import report_scheduler_router
     from app.api.routers.research_router import router as research_router
     from app.clinical.router import router as clinical_router
@@ -40,6 +41,7 @@ def register_routers(app) -> None:
     app.include_router(patient_router, prefix="/api/patients", tags=["patients"])
     app.include_router(patient_account_binding_router, prefix="/api", tags=["patient-account-bindings"])
     app.include_router(patient_assistant_router, prefix="/api")
+    app.include_router(service_package_router, prefix="/api")
     app.include_router(system_admin_router, prefix="/api/admin", tags=["admin"])
     app.include_router(followup_reminder_router, prefix="/api")
     app.include_router(rehab_publication_router, prefix="/api")

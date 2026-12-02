@@ -33,6 +33,7 @@ export interface PublishedRehabPlan {
   version_id: string;
   publication_revision: number;
   published_at: string;
+  completion?: { completed_at: string; note: string };
   content: { name: string; description?: string | null; goal?: string | null;
     start_date?: string | null; end_date?: string | null; frequency?: string | null;
     patient_instructions?: string | null };
@@ -53,6 +54,17 @@ export interface PatientRehabAttachment {
   name: string;
 }
 
+export interface DietDiaryEntry {
+  meal_type: 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'other';
+  food_and_portions: string;
+}
+
+export interface MedicationDoseEntry {
+  scheduled_date: string;
+  scheduled_time: string;
+  status: 'taken' | 'skipped';
+}
+
 export interface PatientRehabFeedback {
   id: string;
   version_id: string;
@@ -63,6 +75,8 @@ export interface PatientRehabFeedback {
   attachments?: PatientRehabAttachment[];
   cycle_id?: string | null;
   intervention_type?: RehabInterventionType | null;
+  diet_log?: DietDiaryEntry | null;
+  medication_log?: MedicationDoseEntry | null;
   clinical_review?: { status: 'pending' | 'verified' | 'return_for_supplement'; revision: number; note?: string | null; reviewed_at?: string | null } | null;
   supplements?: { id: string; note: string; submitted_at: string; attachments?: PatientRehabAttachment[] }[];
 }
@@ -89,7 +103,8 @@ export const rehabPublications = {
     `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/media/${encodeURIComponent(mediaId)}`,
     { responseType: 'blob' }),
   submitFeedback: (planId: string, body: { event_id: string; version_id: string; prescription_item_id: string;
-    execution_status: PatientRehabFeedback['execution_status']; feelings: string; performed_at: string; media_ids?: string[] }) =>
+    execution_status: PatientRehabFeedback['execution_status']; feelings: string; performed_at: string; media_ids?: string[];
+    diet_log?: DietDiaryEntry; medication_log?: MedicationDoseEntry }) =>
     api.post<{ feedback: PatientRehabFeedback; created: boolean }>(
       `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback`, body),
   feedback: (planId: string, skip: number, limit: number, signal?: AbortSignal,

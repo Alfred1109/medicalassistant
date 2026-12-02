@@ -301,6 +301,13 @@ def _visit_is_writable(visit):
                                    error_code="FOLLOWUP_VISIT_TERMINAL", status_code=409)
 
 
+def _visit_accepts_delegated_operator(visit, operator_id):
+    if ((visit.get("handoff_operation") or visit.get("provider_assignment_verified"))
+            and str(visit.get("provider_id")) != operator_id):
+        raise FormIntegrationError("请由当前责任医护为该随访创建代填问卷",
+                                   error_code="FOLLOWUP_VISIT_PROVIDER_REQUIRED", status_code=403)
+
+
 async def _write_task(db, snapshot, fields, *, session=None):
     result = await db[models.COLLECTION_NAME].update_one(
         _task_version_filter(snapshot),
@@ -537,6 +544,7 @@ async def create_fill_task(db: AsyncIOMotorDatabase, client: FormPlatformClient,
                 status_code=409,
                 details={"node_patient_id": str(followup_visit.get("patient_id")),
                          "task_patient_id": patient_id})
+        _visit_accepts_delegated_operator(followup_visit, operator_id)
 
     refs = _extract_remote_refs(payload)
     refs, reviewed_link, reviewed_binding, reviewed_reference = await _reviewed_fill_context(
@@ -649,6 +657,7 @@ async def create_fill_task(db: AsyncIOMotorDatabase, client: FormPlatformClient,
             if not visit or str(visit.get("patient_id")) != patient_id:
                 raise followup_conflict("随访节点已改变，不能绑定填报任务")
             _visit_is_writable(visit)
+            _visit_accepts_delegated_operator(visit, operator_id)
             if visit.get("visit_code") != followup_visit.get("visit_code"):
                 raise followup_conflict("随访访视标识已改变")
             result = await db[FollowUpRecord.collection_name].update_one(
@@ -790,9 +799,19 @@ async def launch_fill_task(db, client, task_id, operator, *, delegation):
     if (not isinstance(delegation, FillDelegation) or delegation.actor_id != str(operator.id)
             or delegation.role != operator.role or delegation.client.settings.issuer != source_origin):
         raise FormIntegrationError("请重新登录后继续填写", error_code="SOURCE_IDENTITY_REQUIRED", status_code=403)
-    sid = models.active_session(doc).get("session_uuid")
+    session_ref = models.active_session(doc)
+    sid = session_ref.get("session_uuid")
     if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sid):
         raise FormIntegrationError("任务会话引用无效，请重新核实", error_code="TASK_SESSION_INVALID", status_code=409)
+    expiry_value = session_ref.get("expires_at")
+    if isinstance(expiry_value, str):
+        try:
+            expires_at = datetime.fromisoformat(expiry_value.replace("Z", "+00:00"))
+        except ValueError:
+            expires_at = None
+        if expires_at and expires_at.tzinfo and expires_at <= datetime.now(timezone.utc):
+            raise FormIntegrationError("来源问卷会话已过期，请为同一患者新建填报任务",
+                                       error_code="TASK_SESSION_EXPIRED", status_code=410)
     identity = doc.get("identity_context")
     if (not isinstance(identity, dict) or (doc.get("operator") or {}).get("user_id") != str(operator.id)
             or any(identity.get(key) != delegation.record.get(key)
@@ -1163,7 +1182,10 @@ async def cancel_fill_task(db: AsyncIOMotorDatabase, client: FormPlatformClient,
         try:
             await client.cancel_fill_session(session_uuid)
         except FormPlatformError as exc:
-            raise _map_remote_error(exc, "取消远端会话失败") from exc
+            # The source checks submitted status before recognizing an expired session.
+            # Its explicit expired response already guarantees there is no active session to revoke.
+            if exc.status_code != 409 or exc.remote_code != "session_expired":
+                raise _map_remote_error(exc, "取消远端会话失败") from exc
     task.set_status(models.TASK_STATUS_CANCELLED)
     await _write_task(db, doc, {"status": task.status, "updated_at": task.doc["updated_at"]})
     return task.doc

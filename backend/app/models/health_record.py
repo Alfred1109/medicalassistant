@@ -268,9 +268,10 @@ class HealthData:
         if not mongo_doc:
             return None
             
-        data = mongo_doc.copy()
-        data["_id"] = str(data["_id"])
-        
+        fields = ("patient_id", "data_type", "data", "source", "device_id", "recorded_by",
+                  "recorded_at", "created_at", "updated_at", "metadata")
+        data = {field: mongo_doc[field] for field in fields if field in mongo_doc}
+        data["_id"] = str(mongo_doc["_id"])
         return cls(**data)
     
     def to_mongo(self):

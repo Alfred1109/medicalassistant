@@ -35,6 +35,7 @@ import NotFound from './pages/NotFound';
 import NotificationsPage from './pages/NotificationsPage';
 import FollowUpDetailPage from './pages/FollowUpDetailPage';
 import QualityControlWorkbench from './pages/Quality/QualityControlWorkbench';
+import ContentReviewRegistry from './pages/Clinical/ContentReviewRegistry';
 
 function RehabPlansEntry() {
   const role = useSelector((state: RootState) => state.auth.user?.role);
@@ -74,6 +75,7 @@ import HealthThresholdPage from './pages/HealthManager/HealthThresholdPage';
 import PatientDashboard from './pages/Patient/PatientDashboard';
 import PatientMainDashboard from './pages/Patient/PatientMainDashboard';
 import PatientHealthRecords from './pages/Patient/HealthRecords';
+import PatientServicePackages from './pages/Patient/ServicePackages';
 import DailyRecords from './pages/Patient/DailyRecords';
 import DeviceBinding from './pages/Patient/DeviceBinding';
 import PatientDevices from './pages/Clinical/PatientDevices';
@@ -106,6 +108,7 @@ import ClinicalWorkbench from './pages/Clinical/ClinicalWorkbench';
 import IcfWorkbenchPage from './pages/Clinical/IcfWorkbenchPage';
 import HealthManagerManagement from './pages/Admin/HealthManagerManagement';
 import OrganizationManagement from './pages/Admin/OrganizationManagement';
+import AdminServicePackages from './pages/Admin/ServicePackages';
 import TagManagement from './pages/Admin/TagManagement';
 import DeviceManagement from './pages/Admin/DeviceManagement';
 import DataVisualization from './pages/Admin/DataVisualization';
@@ -254,6 +257,7 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'follow-up-detail': <FollowUpDetailPage />,
   'report-schedules': <ReportSchedules />,
   'quality-control': <QualityControlWorkbench />,
+  'content-review': <ContentReviewRegistry />,
   'research-tasks': <ResearchTasks />,
   'rehab-plans.new': <RehabPlanForm />,
   'rehab-plans.edit': <RehabPlanForm />,
@@ -315,6 +319,7 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'patient.questionnaires': <Questionnaires />,
   'patient.questionnaires.detail': <Questionnaires />,
   'patient.health-records': <PatientHealthRecords />,
+  'patient.service-packages': <PatientServicePackages />,
   'patient.clinical': <ClinicalWorkbench />,
   'patient.daily-records': <DailyRecords />,
   'patient.devices': <DeviceBinding />,
@@ -342,6 +347,7 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'admin.clinical': <ClinicalWorkbench />,
   'admin.health-managers': <HealthManagerManagement />,
   'admin.organizations': <OrganizationManagement />,
+  'admin.service-packages': <AdminServicePackages />,
   'admin.tags': <TagManagement />,
   'admin.devices': <DeviceManagement />,
   'admin.visualization': <DataVisualization />,

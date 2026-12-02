@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Autocomplete, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, List, ListItemButton, ListItemText, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { Alert, Autocomplete, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, List, ListItemButton, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { ChevronRight, Refresh } from '@mui/icons-material';
+import { isAxiosError } from 'axios';
 import httpClient from '../../services/httpClient';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 
 type Status = 'pending' | 'approved' | 'rejected';
 type Candidate = { id: string; name: string };
-interface Application { id: string; requested_role: string; note: string; status: Status; local_user_id?: string; reason?: string }
-const roles: Record<string, [string, string]> = { patient: ['患者','Patient'], doctor: ['医生','Doctor'], health_manager: ['健管师','Care manager'] };
+interface Application { id: string; requested_role: string; note: string; status: Status; created_at?: string; local_user_id?: string; reason?: string }
+const roles: Record<string, [string, string]> = { patient: ['患者', 'Patient'], doctor: ['医生', 'Doctor'], health_manager: ['健管师', 'Care manager'] };
+const states: Record<Status, [string, string]> = { pending: ['待审核', 'Pending'], approved: ['已通过', 'Approved'], rejected: ['已拒绝', 'Rejected'] };
 
-function Review({ row, close, completed }: { row: Application; close: () => void; completed: () => void }) {
+function Review({ row, close, completed, refresh }: { row: Application; close: () => void; completed: () => void; refresh: () => void }) {
   const { text } = useInterface();
   const [candidate, select] = useState<Candidate | null>(null);
   const [query, setQuery] = useState('');
+  const [accountInput, setAccountInput] = useState('');
+  const accountLabel = (item: Candidate) => (item.name || text('未命名', 'Unnamed')) + ' · ' + item.id;
   const [offset, setOffset] = useState(0);
   const [options, setOptions] = useState<Candidate[]>([]);
   const [more, setMore] = useState(false);
@@ -21,20 +26,24 @@ function Review({ row, close, completed }: { row: Application; close: () => void
   const [retry, setRetry] = useState(0);
   const [evidence, setEvidence] = useState('');
   const [reason, setReason] = useState('');
+  const [decision, setDecision] = useState<'approve' | 'reject'>('approve');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState('');
+  const [resolvedElsewhere, setResolvedElsewhere] = useState(false);
   const endpoint = '/auth/access-applications/' + encodeURIComponent(row.id);
   useEffect(() => {
     if (row.status !== 'pending') return;
     const controller = new AbortController();
-    setLoading(true); setLookupFailed(false); setMore(false);
+    setLoading(true);
+    setLookupFailed(false);
     const timer = window.setTimeout(async () => {
       try {
         const { data } = await httpClient.get<{items: Candidate[]; more: boolean}>(endpoint + '/candidates', {
           params: {q:query, skip:offset, limit:20}, signal:controller.signal,
         });
         if (!controller.signal.aborted) {
-          setOptions(previous => offset ? [...previous, ...data.items] : data.items); setMore(data.more);
+          setOptions(previous => offset ? [...previous, ...data.items] : data.items);
+          setMore(data.more);
         }
       } catch { if (!controller.signal.aborted) setLookupFailed(true); }
       finally { if (!controller.signal.aborted) setLoading(false); }
@@ -50,37 +59,86 @@ function Review({ row, close, completed }: { row: Application; close: () => void
         reason: approved ? '' : reason.trim(),
       });
       completed();
-    } catch { setBusy(false); setFailed(text('处理结果未确认，请核对人员和申请状态后再试。','Decision unconfirmed. Check the account and application status before retrying.')); }
+    } catch (error) {
+      setBusy(false);
+      if (isAxiosError(error) && error.response?.data?.detail?.code === 'APPLICATION_NOT_PENDING') {
+        setResolvedElsewhere(true);
+        setFailed(text('该申请已离开待审核队列。', 'This application has left the pending queue.'));
+      } else {
+        setFailed(text('处理结果未确认，请核对人员和申请状态后再试。', 'Decision unconfirmed. Check the account and application status before retrying.'));
+      }
+    }
   };
-  return <Dialog open fullWidth maxWidth="sm" onClose={() => { if (!busy) close(); }}>
-    <DialogTitle>{text('接入申请详情','Access application details')}</DialogTitle>
-    <DialogContent><Stack spacing={2} sx={{pt:1}}>
-      <Typography>{text(...(roles[row.requested_role] || [row.requested_role,row.requested_role] as [string,string]))} · {row.note || text('未填写说明','No note')}</Typography>
-      {row.status === 'pending' ? <>
-        <Autocomplete options={options} loading={loading} disabled={busy} value={candidate}
-          filterOptions={items => items} isOptionEqualToValue={(a,b) => a.id === b.id}
-          getOptionLabel={item => (item.name || text('未命名','Unnamed')) + ' · ' + item.id}
-          onChange={(_, value) => select(value)} onInputChange={(_, value, why) => {
-            if (why === 'input' || why === 'clear') { select(null); setOffset(0); setQuery(value); setOptions([]); }
-          }} noOptionsText={text('没有匹配的可绑定账号','No matching available account')}
-          renderInput={params => <TextField {...params} inputProps={{...params.inputProps,maxLength:100}}
-            label={text('按姓名或编号选择本地人员','Find a local account by name or ID')} />} />
-        {lookupFailed && <Alert severity="warning" action={<Button onClick={() => setRetry(x => x+1)}>{text('重试','Retry')}</Button>}>{text('账号目录读取失败','Could not load accounts')}</Alert>}
-        {more && <Button disabled={loading || busy} onClick={() => setOffset(options.length)}>{text('更多匹配人员','More matches')}</Button>}
-        <TextField label={text('通过时的核实依据','Verification evidence for approval')} value={evidence} disabled={busy} onChange={e => setEvidence(e.target.value)} />
-        <TextField label={text('拒绝原因','Reason for rejection')} value={reason} disabled={busy} onChange={e => setReason(e.target.value)} />
-      </> : <Typography>{row.local_user_id || row.reason}</Typography>}
-      {failed && <Alert severity="error">{failed}</Alert>}
-    </Stack></DialogContent>
-    <DialogActions><Button disabled={busy} onClick={close}>{text('关闭','Close')}</Button>
-      {row.status === 'pending' && <><Button color="warning" disabled={busy || !reason.trim()} onClick={() => void decide(false)}>{text('拒绝','Reject')}</Button>
-        <Button variant="contained" disabled={busy || !candidate || !evidence.trim()} onClick={() => void decide(true)}>{text('通过','Approve')}</Button></>}
+  return <Dialog open fullWidth maxWidth="sm" aria-labelledby="application-review-title" onClose={() => { if (!busy) (resolvedElsewhere ? refresh : close)(); }}>
+    <DialogTitle id="application-review-title">{text('接入申请详情', 'Access application details')}</DialogTitle>
+    <DialogContent dividers>
+      <Stack spacing={2.5}>
+        <Stack spacing={1} sx={{ bgcolor: 'action.hover', borderRadius: 2, p: 2, overflowWrap: 'anywhere' }}>
+          <Stack direction="row" gap={1} flexWrap="wrap" alignItems="center">
+            <Typography variant="subtitle1" fontWeight={700}>{text(...(roles[row.requested_role] || [row.requested_role, row.requested_role]))}</Typography>
+            <Chip size="small" label={text(...states[row.status])} />
+          </Stack>
+          <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{row.note || text('未填写说明', 'No note')}</Typography>
+        </Stack>
+        {row.status === 'pending' && !resolvedElsewhere && <>
+          <Tabs value={decision} onChange={(_, next) => { setDecision(next); setFailed(''); }} aria-label={text('处理方式', 'Decision type')}>
+            <Tab disabled={busy} sx={{ minWidth: 0 }} value="approve" label={text('核实并通过', 'Verify and approve')} />
+            <Tab disabled={busy} sx={{ minWidth: 0 }} value="reject" label={text('拒绝申请', 'Reject request')} />
+          </Tabs>
+          {decision === 'approve' ? <Stack spacing={1.5}>
+            <Autocomplete options={options} loading={loading} disabled={busy} value={candidate} inputValue={accountInput} clearOnBlur={false}
+              filterOptions={items => items} isOptionEqualToValue={(a, b) => a.id === b.id}
+              getOptionLabel={accountLabel}
+              onChange={(_, value) => {
+                select(value);
+                if (value) setAccountInput(accountLabel(value));
+              }} onInputChange={(_, value, why) => {
+                if (why !== 'input' && why !== 'clear') return;
+                setAccountInput(value);
+                select(null);
+                if (value === query) return;
+                setOffset(0);
+                setQuery(value);
+                setOptions([]);
+                setMore(false);
+              }} noOptionsText={text('没有匹配的可绑定账号', 'No matching available account')}
+              renderOption={(props, item) => <Box component="li" {...props} sx={{ overflowWrap: 'anywhere' }}>
+                {accountLabel(item)}
+              </Box>}
+              renderInput={params => <TextField {...params} inputProps={{ ...params.inputProps, maxLength: 100 }}
+                label={text('按姓名或编号选择本地人员', 'Find a local account by name or ID')} />} />
+            {lookupFailed && <Alert severity="warning" action={<Button disabled={busy} onClick={() => setRetry(x => x + 1)}>{text('重试', 'Retry')}</Button>}>{text('账号目录读取失败', 'Could not load accounts')}</Alert>}
+            {more && !lookupFailed && <Button disabled={loading || busy} onClick={() => setOffset(offset + 20)} sx={{ alignSelf: 'flex-start' }}>{text('更多匹配人员', 'More matches')}</Button>}
+            <TextField label={text('通过时的核实依据', 'Verification evidence for approval')} multiline minRows={2} value={evidence} disabled={busy} onChange={e => setEvidence(e.target.value)} />
+          </Stack> : <TextField label={text('拒绝原因', 'Reason for rejection')} multiline minRows={2} value={reason} disabled={busy} onChange={e => setReason(e.target.value)} />}
+        </>}
+        {row.status === 'approved' && row.local_user_id && <Box sx={{ overflowWrap: 'anywhere' }}>
+          <Typography color="text.secondary" variant="body2">{text('已绑定本地账号', 'Linked local account')}</Typography>
+          <Typography>{row.local_user_id}</Typography>
+        </Box>}
+        {row.status === 'rejected' && row.reason && <Box sx={{ overflowWrap: 'anywhere' }}>
+          <Typography color="text.secondary" variant="body2">{text('拒绝原因', 'Reason for rejection')}</Typography>
+          <Typography sx={{ whiteSpace: 'pre-wrap' }}>{row.reason}</Typography>
+        </Box>}
+        {failed && <Alert severity={resolvedElsewhere ? 'info' : 'error'}>{failed}</Alert>}
+      </Stack>
+    </DialogContent>
+    <DialogActions sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+      {resolvedElsewhere
+        ? <Button onClick={refresh}>{text('返回并刷新列表', 'Return and refresh')}</Button>
+        : <Button disabled={busy} onClick={close}>{text('关闭', 'Close')}</Button>}
+      {row.status === 'pending' && !resolvedElsewhere && <Button variant="contained"
+        color={decision === 'reject' ? 'error' : 'primary'}
+        disabled={busy || (decision === 'approve' ? !candidate || !evidence.trim() : !reason.trim())}
+        onClick={() => void decide(decision === 'approve')}>
+        {busy ? text('提交中…', 'Submitting…') : decision === 'approve' ? text('通过', 'Approve') : text('拒绝', 'Reject')}
+      </Button>}
     </DialogActions>
   </Dialog>;
 }
 
 export default function AccessApplications() {
-  const { text } = useInterface();
+  const { text, preferences } = useInterface();
   const [status, setStatus] = useState<Status>('pending');
   const [selected, select] = useState<Application | null>(null);
   const load = useCallback(async (signal: AbortSignal) => {
@@ -89,18 +147,43 @@ export default function AccessApplications() {
     return data.applications;
   }, [status]);
   const rows = useAsyncResource(load);
-  return <Stack spacing={2}>
-    <Typography variant="h5" component="h1">{text('接入申请','Access applications')}</Typography>
-    <Tabs value={status} onChange={(_, next) => setStatus(next)}>
-      <Tab value="pending" label={text('待审核','Pending')} /><Tab value="approved" label={text('已通过','Approved')} /><Tab value="rejected" label={text('已拒绝','Rejected')} />
-    </Tabs>
-    {rows.loading && <CircularProgress size={22} />}
-    {!!rows.error && <Alert severity="error" action={<Button onClick={rows.reload}>{text('重试','Retry')}</Button>}>{text('暂时无法读取接入申请。','Could not load applications.')}</Alert>}
-    {rows.data?.length === 0 && <Typography>{text('当前状态没有申请。','No applications with this status.')}</Typography>}
-    <Box><List disablePadding>{rows.data?.map(row => <ListItemButton divider key={row.id} onClick={() => select(row)}>
-      <ListItemText primary={text(...(roles[row.requested_role] || [row.requested_role,row.requested_role] as [string,string]))} secondary={row.note} />
-      {status === 'pending' ? text('审核','Review') : text('详情','Details')}
-    </ListItemButton>)}</List></Box>
-    {selected && <Review key={selected.id} row={selected} close={() => select(null)} completed={() => { select(null); rows.reload(); }} />}
+  const [notice, setNotice] = useState('');
+  const dateFormat = new Intl.DateTimeFormat(preferences.language, { dateStyle: 'medium', timeStyle: 'short' });
+  return <Stack spacing={2} sx={{ maxWidth: 1120, mx: 'auto' }}>
+    <Stack direction="row" justifyContent="space-between" flexWrap="wrap" gap={1} alignItems="center">
+      <Typography variant="h5" component="h1">{text('接入申请', 'Access applications')}</Typography>
+      <Button startIcon={<Refresh />} disabled={rows.loading} onClick={rows.reload}>{text('刷新列表', 'Refresh list')}</Button>
+    </Stack>
+    {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
+    <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
+      <Tabs value={status} variant="fullWidth" aria-label={text('申请状态', 'Application status')}
+        onChange={(_, next) => { setStatus(next); setNotice(''); }} sx={{ borderBottom: 1, borderColor: 'divider' }}>
+        {Object.entries(states).map(([value, label]) => <Tab key={value} value={value} label={text(...label)} sx={{ minWidth: 0 }} />)}
+      </Tabs>
+      <Box aria-live="polite" aria-busy={rows.loading}>
+        {rows.loading && <LinearProgress aria-label={text('正在读取申请', 'Loading applications')} />}
+        {!!rows.error && <Alert severity="error" sx={{ m: 2 }} action={<Button onClick={rows.reload}>{text('重试', 'Retry')}</Button>}>{text('暂时无法读取接入申请。', 'Could not load applications.')}</Alert>}
+        {rows.data?.length === 0 && <Typography color="text.secondary" sx={{ py: 5, px: 2, textAlign: 'center' }}>
+          {status === 'pending' ? text('没有待审核的申请。', 'No applications need review.') : text('当前状态没有申请。', 'No applications with this status.')}
+        </Typography>}
+      </Box>
+      <List disablePadding>{rows.data?.map((row, index) => {
+        const createdAt = row.created_at && new Date(row.created_at);
+        return <ListItemButton divider={index < rows.data!.length - 1} key={row.id} onClick={() => select(row)}
+          sx={{ gap: 2, px: { xs: 2, sm: 3 }, py: 2 }}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{text(...(roles[row.requested_role] || [row.requested_role, row.requested_role]))}</Typography>
+            <Typography variant="body2" color="text.secondary" noWrap>{row.note || text('未填写说明', 'No note')}</Typography>
+            {createdAt && Number.isFinite(createdAt.valueOf()) && <Typography variant="caption" color="text.secondary">{dateFormat.format(createdAt)}</Typography>}
+          </Box>
+          <Stack direction="row" alignItems="center" gap={0.25} color="primary.main" sx={{ flexShrink: 0 }}>
+            <Typography variant="body2">{status === 'pending' ? text('审核', 'Review') : text('详情', 'Details')}</Typography><ChevronRight fontSize="small" />
+          </Stack>
+        </ListItemButton>;
+      })}</List>
+    </Paper>
+    {selected && <Review key={selected.id} row={selected} close={() => select(null)}
+      refresh={() => { select(null); rows.reload(); }}
+      completed={() => { select(null); rows.reload(); setNotice(text('审批结果已保存。', 'Decision saved.')); }} />}
   </Stack>;
 }

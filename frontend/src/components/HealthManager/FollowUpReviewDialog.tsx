@@ -2,6 +2,7 @@ import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Stack, TextField, Typography } from '@mui/material';
 import { apiService } from '../../services/api';
+import httpClient from '../../services/httpClient';
 import { formIntegrationService, type FillTask } from '../../services/formIntegrationService';
 import type { FollowUpRecord } from '../../types/followup';
 import { buildFollowUpReviewRequest, canReviewFollowUp, followUpError, followUpEvidenceSource, loadFollowUpReviewTask, verifiedReviewTask, type ReviewEvidenceTask } from '../../utils/followupReview';
@@ -106,12 +107,16 @@ export default function FollowUpReviewDialog({ followUpId, actor, onClose, onRev
             setEvidenceError('未提供可核实的答卷任务引用，当前不能批准。');
           } else {
             try {
-              const loadedTask = await loadFollowUpReviewTask(data, taskId, {
+              const loadedTask = data.provider_handed_off && actor?.id === data.provider_id
+                ? (await httpClient.get<ReviewEvidenceTask & { mutationVersion: number }>(
+                    `/health-records/followups/${encodeURIComponent(followUpId)}/handoff-review-evidence`)).data
+                : await loadFollowUpReviewTask(data, taskId, {
                 getFillTask: id => formIntegrationService.getFillTask(id),
                 getPatientSelfTask: id => formIntegrationService.getPatientSelfTask(id),
               });
               if (cancelled) return;
-              if (!verifiedReviewTask(data, loadedTask) || !loadedTask.confirmation?.answers.length) {
+              if (('mutationVersion' in loadedTask && loadedTask.mutationVersion !== data.mutation_version)
+                  || !verifiedReviewTask(data, loadedTask) || !loadedTask.confirmation?.answers.length) {
                 setEvidenceError('无法核实当前答卷内容，或确认快照没有可见回答。请核查源表单，当前不能批准。');
               } else setTask(loadedTask);
             } catch (taskError) {
@@ -125,7 +130,7 @@ export default function FollowUpReviewDialog({ followUpId, actor, onClose, onRev
     };
     void load();
     return () => { cancelled = true; };
-  }, [followUpId, reload]);
+  }, [actor?.id, followUpId, reload]);
 
   const eligible = record && canReviewFollowUp(record, actor);
   const versionReady = record && Number.isInteger(record.mutation_version);

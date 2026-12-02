@@ -18,6 +18,7 @@ export function buildFollowUpWorkbenchQuery(patientId: string, filters: FollowUp
   if (filters.start_date && filters.end_date && filters.start_date > filters.end_date) throw new Error('开始日期不能晚于结束日期');
   return {
     patient_id: patientId && patientId !== 'all' ? patientId : undefined,
+    ...(filters.source_alert_id && { source_alert_id: filters.source_alert_id }),
     status: filters.status || undefined,
     follow_up_type: filters.follow_up_type || undefined,
     start_date: filters.start_date ? localDayBoundary(filters.start_date) : undefined,

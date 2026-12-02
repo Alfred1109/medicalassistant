@@ -4,6 +4,7 @@ import os
 import unittest
 from copy import deepcopy
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 from unittest.mock import patch
 
@@ -13,8 +14,8 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from app.core.exceptions import AppBaseException
 from app.models.health_record import FollowUpRecord, MedicalTimeline
 from app.schemas.followup import (
-    CancelFollowUpRequest, CompleteFollowUpRequest, FollowUpRecordUpdate,
-    ReEvaluateFollowUpRequest, RescheduleFollowUpRequest,
+    CancelFollowUpRequest, CompleteFollowUpRequest, FollowUpRecordCreate, FollowUpRecordUpdate,
+    ReEvaluateFollowUpRequest, RescheduleFollowUpRequest, FollowUpHandoffRequest,
     ReviewDecision, ReviewFollowUpRequest,
 )
 from app.services.followup_service import FollowupService
@@ -104,6 +105,20 @@ class FollowupMongoTransactionTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(AppBaseException):
                 await operation
 
+    async def test_reschedule_and_cancel_cannot_both_write_from_one_read_version(self):
+        new_date = datetime.utcnow() + timedelta(days=3)
+        results = await asyncio.gather(
+            self.service.reschedule_followup(
+                self.followup_id, RescheduleFollowUpRequest(new_date=new_date, reason="改期", expected_version=0)),
+            self.service.cancel_followup(
+                self.followup_id, CancelFollowUpRequest(cancel_reason="取消", expected_version=0)),
+            return_exceptions=True,
+        )
+        self.assertEqual(sum(isinstance(value, AppBaseException) and value.status_code == 409 for value in results), 1)
+        current = await self.db.followup_records.find_one({"_id": self.doc["_id"]})
+        self.assertEqual(current["mutation_version"], 1)
+        self.assertIn(current["status"], {"rescheduled", "canceled"})
+
     async def test_default_completion_time_does_not_break_request_retry(self):
         first = await self.service.complete_followup(self.followup_id, CompleteFollowUpRequest(expected_version=0))
         second = await self.service.complete_followup(self.followup_id, CompleteFollowUpRequest(expected_version=0))
@@ -162,6 +177,107 @@ class FollowupMongoTransactionTests(unittest.IsolatedAsyncioTestCase):
             {"$set": {"status": "in_review",
                       "effective_response": {"task_id": str(task_id), "response_id": "resp-1"}}})
         self.doc = await self.db.followup_records.find_one({"_id": self.doc["_id"]})
+
+    async def test_handoff_preserves_alert_and_form_provenance_and_enables_only_new_owner_review(self):
+        patient_id, sender_id = ObjectId(self.doc["patient_id"]), ObjectId(self.doc["created_by"])
+        target_id, unassigned_id, retired_id, alert_id = (ObjectId() for _ in range(4))
+        await self.db.users.insert_many([
+            {"_id": patient_id, "role": "patient", "is_active": True,
+             "practitioners": [str(sender_id)], "health_managers": [target_id, retired_id]},
+            {"_id": sender_id, "role": "doctor", "is_active": True},
+            {"_id": target_id, "role": "health_manager", "is_active": True, "name": "同患者医护"},
+            {"_id": unassigned_id, "role": "health_manager", "is_active": True},
+            {"_id": retired_id, "role": "health_manager", "is_active": False},
+        ])
+        await self.db.followup_records.update_one({"_id": self.doc["_id"]}, {"$set": {
+            "provider_id": str(sender_id), "source_alert_id": str(alert_id),
+        }})
+        await self._seed_in_review()
+        await self.db.integration_fill_tasks.update_one({"followup_visit_id": self.followup_id}, {"$set": {
+            "confirmation.answers": [{"question_id": 1, "answer_text": "已保存回答"}],
+        }})
+        sender = SimpleNamespace(id=str(sender_id), role="doctor")
+        recipient = SimpleNamespace(id=str(target_id), role="health_manager")
+        choices = await self.service.handoff_candidates(self.followup_id, sender)
+        self.assertEqual([row.id for row in choices], [recipient.id])
+        with self.assertRaises(AppBaseException) as not_owner:
+            await self.service.handoff_candidates(self.followup_id, recipient)
+        self.assertEqual(not_owner.exception.status_code, 403)
+        for invalid in (retired_id, unassigned_id):
+            with self.assertRaises(AppBaseException) as invalid_target:
+                await self.service.handoff_followup(self.followup_id, FollowUpHandoffRequest(
+                    provider_id=str(invalid), reason="演练", expected_version=0), sender)
+            self.assertEqual(invalid_target.exception.status_code, 403)
+
+        request = FollowUpHandoffRequest(provider_id=recipient.id, reason="团队轮班", expected_version=0)
+        pending_id, patient_self_id = ObjectId(), ObjectId()
+        await self.db.integration_fill_tasks.insert_many([
+            {"_id": pending_id, "followup_visit_id": self.followup_id, "patient_id": str(patient_id), "status": "waiting_fill"},
+            {"_id": patient_self_id, "followup_visit_id": self.followup_id, "patient_id": str(patient_id),
+             "status": "waiting_fill", "task_type": "patient_self"},
+        ])
+        with self.assertRaises(AppBaseException) as blocked:
+            await self.service.handoff_followup(self.followup_id, request, sender)
+        self.assertEqual(blocked.exception.error_code, "FOLLOWUP_HANDOFF_FILL_IN_PROGRESS")
+        self.assertEqual(blocked.exception.details["task_id"], str(pending_id))
+        await self.db.integration_fill_tasks.update_one({"_id": pending_id}, {"$set": {"status": "cancelled"}})
+        results = await asyncio.gather(*(self.service.handoff_followup(self.followup_id, request, sender) for _ in range(3)))
+        for result in results:
+            self.assertEqual((result.provider_id, result.created_by, result.source_alert_id, result.mutation_version),
+                             (recipient.id, sender.id, str(alert_id), 1))
+            self.assertTrue(result.provider_handed_off)
+            self.assertEqual(result.effective_response["response_id"], "resp-1")
+        events = await self.db.audit_logs.find({"action": "followup_handoff"}).to_list(length=2)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["details"]["reason"], "团队轮班")
+        self.assertEqual(events[0]["details"]["related_alert_id"], str(alert_id))
+        self.assertEqual(await self.service.list_followups_for_provider(sender.id), [])
+        self.assertEqual([item.id for item in await self.service.list_followups_for_provider(recipient.id)], [self.followup_id])
+
+        with self.assertRaises(AppBaseException) as denied_evidence:
+            await self.service.handoff_review_evidence(self.followup_id, sender)
+        self.assertEqual(denied_evidence.exception.status_code, 403)
+        evidence = await self.service.handoff_review_evidence(self.followup_id, recipient)
+        self.assertEqual(evidence["confirmation"]["answers"], [{"question_id": 1, "answer_text": "已保存回答"}])
+        review = ReviewFollowUpRequest(expected_version=1, decision=ReviewDecision.APPROVED)
+        with self.assertRaises(AppBaseException) as denied_review:
+            await self.service.review_followup(self.followup_id, review, reviewer_id=sender.id)
+        self.assertEqual(denied_review.exception.error_code, "FOLLOWUP_REVIEW_FORBIDDEN")
+        approved = await self.service.review_followup(self.followup_id, review,
+            reviewer_id=recipient.id, reviewer_role=recipient.role)
+        self.assertEqual(approved.status.value, "completed")
+        self.assertEqual(approved.review["reviewer_id"], recipient.id)
+        self.assertEqual(approved.source_alert_id, str(alert_id))
+
+    async def test_create_and_re_evaluate_allow_only_verified_direct_assignment(self):
+        patient_id, creator_id, target_id, unrelated_id, inactive_id = (ObjectId() for _ in range(5))
+        await self.db.users.insert_many([
+            {"_id": patient_id, "role": "patient", "is_active": True, "practitioners": [str(creator_id)],
+             "health_managers": [str(target_id), str(inactive_id)]},
+            {"_id": creator_id, "role": "doctor", "is_active": True},
+            {"_id": target_id, "role": "health_manager", "is_active": True},
+            {"_id": unrelated_id, "role": "health_manager", "is_active": True},
+            {"_id": inactive_id, "role": "health_manager", "is_active": False},
+        ])
+        create = FollowUpRecordCreate(patient_id=str(patient_id), provider_id=str(target_id), created_by=str(creator_id),
+            follow_up_type="phone", scheduled_date=datetime.utcnow(), description="跨角色协作")
+        for invalid in (unrelated_id, inactive_id):
+            with self.assertRaises(AppBaseException) as failure:
+                await self.service.create_followup_record(create.model_copy(update={"provider_id": str(invalid)}))
+            self.assertEqual(failure.exception.status_code, 403)
+        assigned = await self.service.create_followup_record(create)
+        self.assertTrue(assigned.provider_handed_off)
+        self.assertEqual((assigned.provider_id, assigned.created_by), (str(target_id), str(creator_id)))
+        self_created = await self.service.create_followup_record(create.model_copy(update={"provider_id": str(creator_id)}))
+        await self.db.followup_records.update_one({"_id": ObjectId(self_created.id)}, {"$set": {"status": "completed"}})
+        re_evaluate = ReEvaluateFollowUpRequest(scheduled_date=datetime.utcnow() + timedelta(days=1), provider_id=str(target_id))
+        with self.assertRaises(AppBaseException) as failure:
+            await self.service.re_evaluate_followup(self_created.id, re_evaluate.model_copy(update={"provider_id": str(unrelated_id)}),
+                                                     operator_id=str(creator_id))
+        self.assertEqual(failure.exception.status_code, 403)
+        successor = await self.service.re_evaluate_followup(self_created.id, re_evaluate, operator_id=str(creator_id))
+        self.assertEqual((successor.provider_id, successor.created_by), (str(target_id), str(creator_id)))
+        self.assertTrue(successor.provider_handed_off)
 
     async def test_review_approval_and_cancel_race_one_conflicts(self):
         """in_review 节点上审阅通过与取消并发：一个 409，节点停在唯一终态。"""

@@ -607,6 +607,46 @@ class NotificationRouterContractTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(deleted.status_code, 200)
             self.assertEqual(len(db.notifications.docs), 1)
 
+    async def test_business_inbox_excludes_private_messages_and_shields_alert_preview(self):
+        db = FakeDB()
+        recipient, stranger = str(ObjectId()), str(ObjectId())
+        alert_id = ObjectId()
+        rows = [
+            (alert_id, recipient, "health_alert", "health_alert", False),
+            (ObjectId(), recipient, "followup", "followup", True),
+            (ObjectId(), recipient, "message", "conversation", False),
+            (ObjectId(), recipient, "general", "conversation", False),
+            (ObjectId(), stranger, "followup", "followup", False),
+        ]
+        for identifier, owner, kind, related, read in rows:
+            db.notifications.docs.append({
+                "_id": identifier, "recipient_id": owner, "notification_type": kind,
+                "related_entity_type": related, "related_entity_id": str(ObjectId()),
+                "sender_id": "system", "sender_name": "synthetic", "sender_role": "system",
+                "title": "original title", "content": "original detail", "read": read,
+                "time": datetime(2026, 11, 20),
+            })
+        actor = UserResponse(id=recipient, name="synthetic", email="actor@example.com", role="doctor",
+                             is_active=True, createdAt=datetime.utcnow(), updatedAt=datetime.utcnow())
+        app.dependency_overrides[get_database] = lambda: db
+        app.dependency_overrides[get_current_user] = lambda: actor
+        async with httpx.AsyncClient(app=app, base_url="http://test") as client:
+            default = await client.get("/api/notifications/")
+            self.assertEqual(default.status_code, 200, default.text)
+            self.assertEqual(len(default.json()), 4)
+            self.assertEqual(default.json()[0]["content"], "original detail")
+            count_path = "/api/notifications/unread/count?business_only=true"
+            listing = await client.get("/api/notifications/?business_only=true")
+            self.assertEqual(listing.status_code, 200, listing.text)
+            self.assertEqual([item["title"] for item in listing.json()], ["健康预警", "随访提醒"])
+            self.assertEqual((await client.get(count_path)).json(), 1)
+            filtered = await client.get("/api/notifications/?business_only=true&type=message")
+            self.assertEqual(filtered.json(), [])
+            response = await client.put(f"/api/notifications/{alert_id}/read")
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual((await client.get(count_path)).json(), 0)
+            self.assertEqual((await client.get("/api/notifications/unread/count")).json(), 2)
+
 
 # ---------------------------------------------------------------------------
 # 真实业务事件触发点（communication_service）

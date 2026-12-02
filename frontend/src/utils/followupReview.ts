@@ -24,7 +24,8 @@ export interface ReviewEvidenceTask {
 export function canReviewFollowUp(record: FollowUpRecord, actor: { id: string; role: string } | null): boolean {
   return !!actor && ['admin', 'doctor', 'health_manager'].includes(actor.role) &&
     (record.status === 'in_review' || (record.status === 'completed' && !!record.source_review_required)) &&
-    (actor.role === 'admin' || [record.provider_id, record.created_by].includes(actor.id));
+    (actor.role === 'admin' || (record.provider_handed_off
+      ? record.provider_id === actor.id : [record.provider_id, record.created_by].includes(actor.id)));
 }
 
 /** Return only the confirmed snapshot bound to the viewed node; no fallback to another task. */

@@ -42,7 +42,7 @@ async def list_patient_feedback(plan_id: str, response: Response,
                                version_id: str | None = Query(None, pattern=r"^[0-9a-fA-F]{24}$"),
                                prescription_item_id: str | None = Query(None, pattern=r"^[0-9a-fA-F]{24}$"),
                                feedback_id: str | None = Query(None, pattern=r"^[0-9a-fA-F]{24}$"),
-                               review_status: Literal["return_for_supplement"] | None = None,
+                               review_status: Literal["pending", "return_for_supplement", "verified"] | None = None,
                                skip: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100),
                                actor=Depends(get_current_active_user), db=Depends(get_database)):
     result = await RehabFeedbackService(db).list(plan_id, actor, version_id=version_id,

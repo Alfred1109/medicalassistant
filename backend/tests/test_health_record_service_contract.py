@@ -38,7 +38,9 @@ DOCTOR_ID = str(ObjectId())
 def _match(doc: Dict[str, Any], query: Dict[str, Any]) -> bool:
     """极简 Mongo 查询匹配：等值 / $ne / $in / $gte / $lte，列表字段包含匹配。"""
     for key, cond in query.items():
-        actual = doc.get(key)
+        actual = doc
+        for part in key.split("."):
+            actual = actual.get(part) if isinstance(actual, dict) else None
         if isinstance(cond, dict) and cond and all(k.startswith("$") for k in cond):
             for op, val in cond.items():
                 if op == "$ne" and actual == val:
@@ -63,7 +65,10 @@ class FakeCursor:
     def __init__(self, docs: List[Dict[str, Any]]):
         self._docs = list(docs)
 
-    def sort(self, *args, **kwargs):
+    def sort(self, keys, direction=1):
+        order = [(keys, direction)] if isinstance(keys, str) else keys
+        for key, direction in reversed(order):
+            self._docs.sort(key=lambda row: (key in row, row.get(key)), reverse=direction < 0)
         return self
 
     def skip(self, n: int):
@@ -267,6 +272,35 @@ class HealthRecordServiceContractTests(unittest.IsolatedAsyncioTestCase):
         # metadata 为第一代独有字段，停止写入（模型默认空 dict 兜底）
         self.assertEqual(doc.get("metadata"), {})
         self.assertEqual(self.timelines.docs, {})
+
+    async def test_vital_history_filters_patient_type_and_dates_before_stable_paging(self):
+        end = datetime(2026, 12, 1, 12, 0)
+        start = end - timedelta(days=7)
+        other_patient = str(ObjectId())
+        cases = [
+            (1, PATIENT_ID, "vital_sign", "blood_pressure", end, False, 1),
+            (2, PATIENT_ID, "vital_sign", "blood_pressure", end, False, {"systolic": 115, "diastolic": 80}),
+            (3, PATIENT_ID, "vital_sign", "blood_pressure", start, False, 3),
+            (4, PATIENT_ID, "vital_sign", "blood_pressure", start - timedelta(seconds=1), False, 4),
+            (5, PATIENT_ID, "vital_sign", "blood_pressure", end + timedelta(seconds=1), False, 5),
+            (6, other_patient, "vital_sign", "blood_pressure", end, False, 6),
+            (7, PATIENT_ID, "vital_sign", "heart_rate", end, False, 7),
+            (8, PATIENT_ID, "vital_sign", "blood_pressure", end, True, 8),
+            (9, PATIENT_ID, "device_measurement", "blood_pressure", end, False, 9),
+        ]
+        for sequence, patient_id, data_type, vital_type, recorded_at, deleted, value in cases:
+            await self.health_data_col.insert_one({
+                "_id": ObjectId(f"{sequence:024x}"), "patient_id": patient_id, "data_type": data_type,
+                "data": {"type": vital_type, "value": value, "unit": "mmHg"}, "recorded_at": recorded_at,
+                "source": "device", "created_at": end, "updated_at": end, "deleted": deleted,
+            })
+
+        filters = {"patient_id": PATIENT_ID, "vital_type": "blood_pressure", "start_date": start, "end_date": end}
+        first = await self.service.list_health_data(**filters, limit=2)
+        second = await self.service.list_health_data(**filters, skip=2, limit=2)
+        self.assertEqual([int(row.id, 16) for row in first + second], [2, 1, 3])
+        self.assertEqual(first[0].data_content["value"], {"systolic": 115, "diastolic": 80})
+        self.assertEqual(await self.service.list_health_data(**filters, data_type="device_measurement"), [])
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 全部端点要求登录用户（get_current_active_user）；患者归属校验在 service 层。
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
 from datetime import datetime
 from urllib.parse import urlsplit
 
@@ -393,6 +393,7 @@ async def list_patient_self_tasks(
     skip: int = Query(0, ge=0, le=10_000), limit: int = Query(20, ge=1, le=100),
     patient_id: str | None = Query(None, min_length=1, max_length=128),
     rehab_plan_id: str | None = Query(None, pattern=r"^[0-9a-f]{24}$"),
+    status_group: Literal["all", "pending", "submitted", "confirmed", "closed"] | None = None,
     current_user: Any = Depends(get_current_active_user),
     db: AsyncIOMotorDatabase = Depends(get_database),
 ):
@@ -400,7 +401,8 @@ async def list_patient_self_tasks(
         if current_user.role == "patient":
             _require_patient_session(request, current_user)
         return await patient_self.list_tasks(db, current_user, skip=skip, limit=limit,
-                                             patient_id=patient_id, rehab_plan_id=rehab_plan_id)
+                                             patient_id=patient_id, rehab_plan_id=rehab_plan_id,
+                                             status_group=status_group)
     except FormIntegrationError as exc:
         raise _form_error_response(exc) from exc
 

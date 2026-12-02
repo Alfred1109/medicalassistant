@@ -107,7 +107,7 @@ const deviceService = {
   // 获取设备数据（GET /api/devices/{id}/data，支持 start_date / end_date / data_type / limit）
   getDeviceData: async (
     deviceId: string,
-    params?: { startDate?: string; endDate?: string; limit?: number; dataType?: string }
+    params?: { startDate?: string; endDate?: string; limit?: number; dataType?: string; excludeDataTypes?: string; metadataOnly?: boolean }
   ): Promise<DeviceDataItem[]> => {
     try {
       const response = await apiService.getDeviceData(deviceId, params);
@@ -264,11 +264,11 @@ const deviceGateway = {
     return response.data;
   },
 
-  listArchiveMetadata: async (deviceId: string, archive: 'ecg' | 'history', range: { start?: string; end?: string },
+  listArchiveMetadata: async (deviceId: string, archive: 'ecg' | 'history' | 'capture', range: { start?: string; end?: string },
     options: { limit?: number; captureId?: string; beforeId?: string } = {}): Promise<DeviceDataItem[]> => {
     const response = await api.get<DeviceDataItem[]>(`/devices/${deviceId}/data`, {
       params: { data_type: archive === 'history' ? 'veepoo_history' : undefined,
-        ecg_only: archive === 'ecg', start_date: range.start, end_date: range.end,
+        ecg_only: archive === 'capture' ? undefined : archive === 'ecg', start_date: range.start, end_date: range.end,
         limit: options.limit ?? 12, capture_id: options.captureId, before_id: options.beforeId,
         metadata_only: true },
     });

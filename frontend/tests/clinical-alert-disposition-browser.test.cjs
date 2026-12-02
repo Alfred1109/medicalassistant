@@ -22,6 +22,8 @@ test('clinician retries an unconfirmed alert disposition and finds the receipt i
     status: 'active', version: 0,
   }));
   const submitted = [];
+  const followUpQueries = [];
+  const followUps = [];
   await page.route('**/*', async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -56,7 +58,20 @@ test('clinician retries an unconfirmed alert disposition and finds the receipt i
       if (submitted.length === 1) return route.abort('failed');
       return route.fulfill({ json: row });
     }
-    if (pathname.includes('followup-workbench')) return route.fulfill({ json: { items: [], total: 0, skip: 0, limit: 3 } });
+    if (pathname === '/api/health-records/followups' && request.method() === 'POST') {
+      const body = request.postDataJSON();
+      const now = '2026-12-01T08:00:00Z';
+      const record = { ...body, id: 'c'.repeat(24), status: 'scheduled', mutation_version: 0,
+        created_at: now, updated_at: now };
+      followUps.push(record);
+      return route.fulfill({ json: record });
+    }
+    if (pathname.includes('followup-workbench')) {
+      const params = Object.fromEntries(url.searchParams);
+      followUpQueries.push(params);
+      const items = followUps.filter(row => row.patient_id === params.patient_id && row.source_alert_id === params.source_alert_id);
+      return route.fulfill({ json: { items, total: items.length, skip: Number(params.skip), limit: Number(params.limit) } });
+    }
     if (pathname.endsWith('/training-review-queue')) return route.fulfill({ json: { items: [], total: 0 } });
     if (pathname.startsWith('/api/')) return route.fulfill({ json: [] });
     if (pathname.startsWith('/assets/')) return route.fulfill({ path: path.join(dist, pathname) });
@@ -105,7 +120,36 @@ test('clinician retries an unconfirmed alert disposition and finds the receipt i
   assert.equal(await resolve.count(), 0);
   await detail.getByRole('button', { name: '刷新预警列表' }).click();
   await active.getByRole('button', { name: '处置历史' }).click();
-  await history.getByText('另一位医生已处理').waitFor();
+  const processed = history.getByText('另一位医生已处理');
+  await processed.waitFor();
+  assert.match(await processed.locator('..').getByRole('link', {name:'查看关联随访'}).getAttribute('href'),
+    /patientId=patient-1&sourceAlertId=111111111111111111111111$/);
   await history.getByRole('tab', { name: '已忽略' }).click();
   await history.getByText('重复预警，已合并处理').waitFor();
+  await history.getByRole('button', { name: '关闭' }).click();
+
+  await openReading(143);
+  await detail.getByRole('link', { name: '查看关联随访' }).click();
+  await page.getByText('当前显示此预警的随访。新建随访时将同时保存来源预警。').waitFor();
+  assert.match(page.url(), /\/doctor\/follow-ups\?patientId=patient-2&sourceAlertId=222222222222222222222222$/);
+  assert.equal(followUpQueries.at(-1).patient_id, 'patient-2');
+  assert.equal(followUpQueries.at(-1).source_alert_id, rows[2].id);
+  await page.getByRole('button', { name: '新建随访' }).click();
+  const create = page.getByRole('dialog', { name: '新建随访' });
+  await create.getByText('来源预警 · ' + rows[2].id).waitFor();
+  assert.equal(await create.getByRole('combobox', { name: '患者' }).isDisabled(), true);
+  await create.getByRole('textbox', { name: '随访说明' }).fill('核对来源预警后随访');
+  await create.getByRole('button', { name: '创建' }).click();
+  await page.getByText('随访创建成功').waitFor();
+  assert.equal(followUps.length, 1);
+  assert.equal(followUps[0].patient_id, 'patient-2');
+  assert.equal(followUps[0].source_alert_id, rows[2].id);
+  await Promise.all([
+    page.waitForResponse(response => response.url().includes('followup-workbench') &&
+      !new URL(response.url()).searchParams.has('source_alert_id')),
+    page.getByRole('button', { name: '取消预警筛选' }).click(),
+  ]);
+  await page.waitForURL(/\/doctor\/follow-ups\?patientId=patient-2$/);
+  assert.equal(followUpQueries.at(-1).patient_id, 'patient-2');
+  assert.equal(followUpQueries.at(-1).source_alert_id, undefined);
 });

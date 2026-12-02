@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
+  Alert,
   Box,
   Typography,
   Button,
@@ -118,32 +119,6 @@ const PatientManagement: React.FC = () => {
     return String(value);
   };
 
-  // 加载中
-  if (isLoading && patients.length === 0) {
-    return (
-      <Box display="flex" justifyContent="center" alignItems="center" height="300px">
-        <CircularProgress />
-        <Typography variant="body1" sx={{ ml: 2 }}>
-          {text('患者数据加载中...', 'Loading patient data…')}
-        </Typography>
-      </Box>
-    );
-  }
-
-  // 加载失败：真实错误状态 + 重试
-  if (error && patients.length === 0) {
-    return (
-      <Box display="flex" flexDirection="column" justifyContent="center" alignItems="center" height="300px">
-        <Typography color="error" variant="body1" gutterBottom>
-          {error}
-        </Typography>
-        <Button variant="outlined" onClick={() => setReloadKey(key => key + 1)}>
-          {text('重试', 'Retry')}
-        </Button>
-      </Box>
-    );
-  }
-
   return (
     <Box>
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
@@ -158,9 +133,10 @@ const PatientManagement: React.FC = () => {
       </Box>
 
       <Paper sx={{ p: 2, mb: 3 }}>
-        {error && <Typography color="error" role="alert" sx={{ mb: 2 }}>{error}</Typography>}
+        {error && <Alert severity="error" sx={{ mb: 2 }} action={
+          <Button color="inherit" onClick={() => setReloadKey(key => key + 1)}>{text('重试', 'Retry')}</Button>
+        }>{error}</Alert>}
         {actionError && <Typography color="error" role="alert" sx={{ mb: 2 }}>{actionError}</Typography>}
-        {isLoading && <CircularProgress size={20} sx={{ mb: 1 }} />}
         <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
           <TextField
             placeholder={text('搜索患者姓名、ID、诊断或医生...', 'Search by name, ID, diagnosis, or doctor…')}
@@ -181,16 +157,19 @@ const PatientManagement: React.FC = () => {
         </Box>
 
         {patients.length === 0 ? (
-          <Box sx={{ p: 4, textAlign: 'center' }}>
+          isLoading ? <Box role="status" sx={{ py: 3, textAlign: 'center' }}>
+            <CircularProgress size={20} aria-label={text('患者数据加载中', 'Loading patients')} />
+          </Box> : !error && <Box sx={{ p: 4, textAlign: 'center' }}>
             <Typography variant="body1" color="text.secondary">
-              {text('暂无患者数据', 'No patient data yet')}
+              {searchTerm.trim() ? text('没有符合搜索条件的患者', 'No patients match your search') : text('暂无患者数据', 'No patient data yet')}
             </Typography>
-            <Typography variant="caption" color="text.disabled" display="block" sx={{ mt: 1 }}>
-              {searchTerm ? text('没有符合搜索条件的患者', 'No patients match your search') : text('患者账号会显示在这里', 'Patient accounts will appear here')}
-            </Typography>
+            {searchTerm.trim() && <Button onClick={() => { setSearchTerm(''); setPage(0); }}>
+              {text('清除搜索', 'Clear search')}
+            </Button>}
           </Box>
         ) : (
           <>
+          {isLoading && <CircularProgress size={20} aria-label={text('正在更新患者列表', 'Updating patient list')} />}
           <Stack spacing={1.5} sx={{ display: { xs: 'flex', md: 'none' } }}>
             {patients.map((patient, index) => (
               <Card key={patient.id || `patient-card-${index}`} variant="outlined">

@@ -49,6 +49,10 @@ def make_operator(role="patient", user_id=PATIENT_ID):
 
 def _match(doc, query):
     for key, expected in query.items():
+        if key == "attachments.id":
+            if not any(item.get("id") == expected for item in doc.get("attachments", [])):
+                return False
+            continue
         value = doc.get(key)
         if isinstance(expected, dict) and any(op.startswith("$") for op in expected):
             if "$in" in expected:
@@ -219,10 +223,10 @@ class CommunicationAttachmentTests(unittest.TestCase):
         return {}
 
     def upload(self, filename="photo.png", content=PNG_BYTES,
-               content_type="image/png", conversation_id=CONVERSATION_ID):
+               content_type="image/png", conversation_id=CONVERSATION_ID, **form):
         return self.client.post(
             f"/api/communications/conversations/{conversation_id}/attachments",
-            files={"file": (filename, content, content_type)})
+            files={"file": (filename, content, content_type)}, data=form)
 
     # ── 上传鉴权与限制 ───────────────────────────────────────────────
 
@@ -351,6 +355,56 @@ class CommunicationAttachmentTests(unittest.TestCase):
         self.assertEqual(replay.status_code, 201, replay.text)
         self.assertEqual(replay.json()["id"], first.json()["id"])
         self.assertEqual(len(self.database.messages.docs), 1)
+
+    def test_mini_upload_preserves_the_document_name_without_using_it_as_a_path(self):
+        response = self.upload("wechat-temp.pdf", PDF_BYTES, "application/pdf",
+                               display_name="../复诊记录.pdf")
+        self.assertEqual(response.status_code, 201, response.text)
+        ref = response.json()
+        self.assertEqual(ref["name"], "复诊记录.pdf")
+        self.assertEqual(os.listdir(self.storage_dir), [ref["id"] + ".pdf"])
+
+    def test_revoked_care_pair_can_read_old_attachments_but_cannot_upload(self):
+        from app.services.conversation_policy import ConversationPolicy
+
+        uploaded = self.upload()
+        self.assertEqual(uploaded.status_code, 201, uploaded.text)
+        ref = uploaded.json()
+        self.assertEqual(self._send([{"id": ref["id"]}]).status_code, 201)
+
+        self.database.users.docs[0]["role"] = "patient"
+        with patch.object(ConversationPolicy, "_authorize_patient_staff_pair", AsyncMock(return_value=True)):
+            allowed = self.upload()
+        self.assertEqual(allowed.status_code, 201, allowed.text)
+
+        with patch.object(ConversationPolicy, "_authorize_patient_staff_pair", AsyncMock(return_value=False)):
+            blocked = self.upload()
+            self.assertEqual(blocked.status_code, 403, blocked.text)
+            self.assertEqual(len(self.database.communication_attachments.docs), 2)
+
+            self.switch_user("doctor", DOCTOR_ID)
+            old = self.client.get(ref["url"])
+            self.assertEqual(old.status_code, 200, old.text)
+            self.assertEqual(old.content, PNG_BYTES)
+
+    def test_recipient_only_downloads_attachments_with_a_live_message_reference(self):
+        uploaded = self.upload()
+        self.assertEqual(uploaded.status_code, 201, uploaded.text)
+        ref = uploaded.json()
+        self.switch_user("doctor", DOCTOR_ID)
+        self.assertEqual(self.client.get(ref["url"]).status_code, 404)
+
+        self.switch_user("patient", PATIENT_ID)
+        sent = self._send([{"id": ref["id"]}])
+        self.assertEqual(sent.status_code, 201, sent.text)
+        self.switch_user("doctor", DOCTOR_ID)
+        self.assertEqual(self.client.get(ref["url"]).content, PNG_BYTES)
+
+        self.database.communication_attachments.docs[0]["bound_message_id"] = None
+        self.assertEqual(self.client.get(ref["url"]).content, PNG_BYTES)
+
+        self.database.messages.docs[0]["deleted"] = True
+        self.assertEqual(self.client.get(ref["url"]).status_code, 404)
 
     def test_download_attachment_scoped_to_conversation(self):
         upload = self.upload()

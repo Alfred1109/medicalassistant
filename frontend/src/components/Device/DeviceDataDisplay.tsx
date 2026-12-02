@@ -25,6 +25,7 @@ import { deviceService, DeviceDataItem } from '../../services/deviceService';
 // 组件属性接口
 interface DeviceDataDisplayProps {
   deviceId?: string;
+  excludeArchives?: boolean;
   showChart?: boolean;
   height?: number | string;
   timeRange?: 'day' | 'week' | 'month';
@@ -65,6 +66,7 @@ const getDataTypeLabel = (type: string): string => DATA_TYPE_LABELS[type] || typ
 const DeviceDataDisplay: React.FC<DeviceDataDisplayProps> = ({
   deviceId,
   showChart = true,
+  excludeArchives = false,
   height = 'auto',
   timeRange = 'day',
   onError
@@ -100,6 +102,7 @@ const DeviceDataDisplay: React.FC<DeviceDataDisplayProps> = ({
         const data = await deviceService.getDeviceData(deviceId, {
           startDate: startDate.toISOString(),
           limit: 200,
+          excludeDataTypes: excludeArchives ? 'ecg_waveform,veepoo_history' : undefined,
         });
         if (cancelled) return;
         setItems(data);
@@ -119,7 +122,7 @@ const DeviceDataDisplay: React.FC<DeviceDataDisplayProps> = ({
 
     loadData();
     return () => { cancelled = true; };
-  }, [deviceId, timeRangeValue, reloadTick]);
+  }, [deviceId, timeRangeValue, reloadTick, excludeArchives]);
 
   // 处理数据类型切换
   const handleTypeChange = (

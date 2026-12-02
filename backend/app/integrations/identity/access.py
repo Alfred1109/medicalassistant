@@ -39,22 +39,26 @@ def mini_proof_route(method, path):
 
 def mini_bearer_route(method, path):
     """Permit only the mobile workflows; each endpoint still enforces object access."""
+    if method in {"GET", "POST"} and path == "/api/clinical/patient-reports":
+        return True
     if method == "GET" and path in {
             "/api/users/me", "/api/doctors/patients", "/api/health-managers/patients",
             "/api/admin/patients", "/api/admin/clinical-patients",
             "/api/auth/access-applications", "/api/auth/access-applications/summary",
             "/api/rehabilitation/plans/training-review-queue", "/api/health/alerts/alerts",
             "/api/integrations/forms/change-sync", "/api/integrations/forms/change-sync/reconciliation",
-            "/api/devices/", "/api/patients/dashboard-data", "/api/patients/health-metrics",
+            "/api/devices/", "/api/devices/inventory", "/api/patients/dashboard-data", "/api/patients/health-metrics",
             "/api/patients/todo-items", "/api/patients/todo-center", "/api/patients/daily-records",
-            "/api/health-records/patient-context", "/api/health-records",
-            "/api/health-records/followups", "/api/health-records/followup-workbench",
+            "/api/health-records/patient-context", "/api/health-records", "/api/health-records/health-data",
+            "/api/health-records/followups", "/api/health-records/followups/upcoming",
+            "/api/health-records/followup-workbench",
             "/api/rehabilitation/publications/my-plans", "/api/rehabilitation/plans",
             "/api/consent/documents", "/api/clinical/education",
             "/api/integrations/forms/fill-candidates", "/api/integrations/forms/fill-tasks",
             "/api/integrations/forms/patient-self/tasks",
             "/api/communications/conversations", "/api/communications/unread-count",
-            "/api/communications/contacts", "/api/patient-assistant/conversation"}:
+            "/api/communications/contacts", "/api/patient-assistant/conversation",
+            "/api/notifications/", "/api/notifications/unread/count"}:
         return True
     if method == "GET" and re.fullmatch(
             r"/api/(?:doctors|health-managers)/health-records/[A-Za-z0-9_-]{1,128}", path):
@@ -125,7 +129,8 @@ def mini_bearer_route(method, path):
             r"/api/integrations/forms/patient-self/tasks/[0-9a-fA-F]{24}/(?:launch|revoke|confirm)", path):
         return True
     if method == "POST" and re.fullmatch(
-            r"/api/health-records/followups/[0-9a-fA-F]{24}/(?:complete|review|re-evaluate)", path):
+            r"/api/health-records/followups/[0-9a-fA-F]{24}/"
+            r"(?:complete|review|re-evaluate|appointment-response|appointment-decision)", path):
         return True
     if method in {"GET", "POST"} and re.fullmatch(
             r"/api/communications/conversations/[0-9a-fA-F]{24}/messages", path):
@@ -135,6 +140,8 @@ def mini_bearer_route(method, path):
         return True
     if method == "PUT" and re.fullmatch(
             r"/api/communications/conversations/[0-9a-fA-F]{24}/read", path):
+        return True
+    if method == "PUT" and re.fullmatch(r"/api/notifications/[0-9a-fA-F]{24}/read", path):
         return True
     if method == "GET" and re.fullmatch(r"/api/devices/[0-9a-fA-F]{24}", path):
         return True

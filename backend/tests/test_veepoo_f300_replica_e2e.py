@@ -110,16 +110,25 @@ def test_authenticated_f300_bind_upload_dedup_and_scope():
             assert "veepoo_hardware_id" not in sync_db.devices.find_one(
                 {"_id": ObjectId(device_id)}).get("settings", {})
 
+            scalar_capture_id = uuid.uuid4().hex
+            payload.update(expected_patient_id=str(patient_id), capture_id=scalar_capture_id)
             first = client.post(upload_url, headers=patient_headers, json=payload)
             assert first.status_code == 200, first.text
             assert first.json()["accepted_count"] == 1
             assert first.json()["clinical_facts_created"] == 1
+            assert first.json()["patient_id"] == str(patient_id)
+            assert first.json()["capture_id"] == scalar_capture_id
 
             stored_device = sync_db.devices.find_one({"_id": ObjectId(device_id)})
             raw = list(sync_db.device_data.find({"device_id": device_id}))
             facts = list(sync_db.health_data.find({"patient_id": str(patient_id)}))
             assert stored_device["settings"]["veepoo_hardware_id"] == device_hardware_id
             assert len(raw) == 1 and raw[0]["metadata"]["source"] == "veepoo_wechat"
+            assert raw[0]["metadata"]["capture_id"] == scalar_capture_id
+            assert first.json()["readings"][0]["data_id"] == str(raw[0]["_id"])
+            assert first.json()["readings"][0]["capture_id"] == scalar_capture_id
+            assert first.json()["saved_at"] == raw[0]["created_at"].replace(
+                tzinfo=timezone.utc).isoformat(timespec="milliseconds")
             assert len(facts) == 1
             assert facts[0]["data"]["type"] == "heart_rate"
             assert facts[0]["data"]["value"] == 82
@@ -127,6 +136,35 @@ def test_authenticated_f300_bind_upload_dedup_and_scope():
             duplicate = client.post(upload_url, headers=patient_headers, json=payload)
             assert duplicate.status_code == 200, duplicate.text
             assert duplicate.json()["duplicate_count"] == 1
+            assert duplicate.json()["saved_at"] == first.json()["saved_at"]
+            assert duplicate.json()["readings"][0]["data_id"] == first.json()["readings"][0]["data_id"]
+            assert duplicate.json()["readings"][0]["capture_id"] == scalar_capture_id
+            replay_id = uuid.uuid4().hex
+            replay = client.post(upload_url, headers=patient_headers, json={**payload, "capture_id": replay_id})
+            assert replay.status_code == 200, replay.text
+            assert replay.json()["capture_id"] == replay_id
+            assert replay.json()["readings"][0]["capture_id"] == scalar_capture_id
+            archive_url = f"/api/devices/{device_id}/data"
+            assert client.get(archive_url, headers=patient_headers, params={"capture_id": replay_id}).json() == []
+            [matched] = client.get(archive_url, headers=patient_headers,
+                params={"capture_id": replay.json()["readings"][0]["capture_id"]}).json()
+            assert matched["id"] == replay.json()["readings"][0]["data_id"]
+
+            conflict = client.post(upload_url, headers=patient_headers, json={**payload,
+                "readings": [{**payload["readings"][0], "value": 99}]})
+            assert conflict.status_code == 200, conflict.text
+            assert conflict.json()["accepted_count"] == conflict.json()["duplicate_count"] == 0
+            [failure] = conflict.json()["rejected"]
+            assert failure["error_code"] == "VEEPOO_READING_CONFLICT"
+            assert "data_id" not in failure and "capture_id" not in failure
+
+            legacy = client.post(upload_url, headers=patient_headers, json={
+                key: value for key, value in payload.items()
+                if key not in {"expected_patient_id", "capture_id"}
+            })
+            assert legacy.status_code == 200, legacy.text
+            assert legacy.json()["duplicate_count"] == 1
+            assert "capture_id" not in legacy.json()
             assert sync_db.device_data.count_documents({"device_id": device_id}) == 1
             assert sync_db.health_data.count_documents({"patient_id": str(patient_id)}) == 1
 
@@ -134,20 +172,49 @@ def test_authenticated_f300_bind_upload_dedup_and_scope():
             capture_id = uuid.uuid4().hex
             samples = [0, 2, 1, -1]
             history = {"hardware_id": device_hardware_id, "capture_id": capture_id, "kind": "ecgRecord",
+                       "expected_patient_id": str(patient_id),
                        "sdk_type": 42, "read_at": timestamp,
                        "records": [{"time": "2026-11-30-10-00-00", "wavefrom": samples}]}
             history_url = f"/api/devices/{device_id}/veepoo/history"
+            for records, status in [
+                ([{"time": "2026-11-30-10-00-00"}], 422),
+                ([{"wavefrom": []}], 422),
+                ([{"wavefrom": [False]}], 422),
+                (history["records"] * 2, 422),
+                ([{"wavefrom": [0] * 120001}], 413),
+            ]:
+                invalid = client.post(history_url, headers=patient_headers,
+                                      json={**history, "records": records})
+                assert invalid.status_code == status
+            assert sync_db.device_data.count_documents({"device_id": device_id}) == 1
+            history_receipts = []
             for expected in ("stored", "duplicate"):
                 receipt = client.post(history_url, headers=patient_headers, json=history)
                 assert receipt.status_code == 200, receipt.text
                 assert receipt.json()["capture_id"] == capture_id
                 assert receipt.json()["action"] == expected
+                assert receipt.json()["patient_id"] == str(patient_id)
+                history_receipts.append(receipt.json())
+            assert history_receipts[1] == {**history_receipts[0], "action": "duplicate"}
+            assert datetime.fromisoformat(history_receipts[0]["saved_at"]).tzinfo is not None
+
+            ecg_url = f"/api/devices/{device_id}/veepoo/ecg"
+            ecg = {"hardware_id": device_hardware_id, "capture_id": uuid.uuid4().hex,
+                   "expected_patient_id": str(patient_id), "sdk_type": 42, "completed": True,
+                   "measured_at": timestamp, "packets": [{"samples": samples}]}
+            live = client.post(ecg_url, headers=patient_headers, json=ecg)
+            assert live.status_code == 200, live.text
+            assert live.json()["action"] == "stored"
+            assert live.json()["device_id"] == device_id
+            assert live.json()["patient_id"] == str(patient_id)
+            live_retry = client.post(ecg_url, headers=patient_headers, json=ecg)
+            assert live_retry.json() == {**live.json(), "action": "duplicate"}
             doctor_headers = {"Authorization": f"Bearer {_token(doctor_id)}"}
-            archive_url = f"/api/devices/{device_id}/data"
             selection = {"capture_id": capture_id, "ecg_only": True, "metadata_only": True}
             archive = client.get(archive_url, headers=doctor_headers, params=selection)
             assert archive.status_code == 200, archive.text
             [entry] = archive.json()
+            assert history_receipts[0]["data_id"] == entry["id"]
             assert entry["metadata"]["capture_id"] == capture_id
             detail = client.get(archive_url + "/" + entry["id"], headers=doctor_headers)
             assert detail.status_code == 200, detail.text
@@ -185,8 +252,44 @@ def test_authenticated_f300_bind_upload_dedup_and_scope():
             denied = client.post(upload_url, headers=other_headers, json=payload)
             assert denied.status_code == 403, denied.text
             assert denied.json()["message"] == "无权访问该患者的数据"
-            assert sync_db.device_data.count_documents({"device_id": device_id}) == 2
+
+            # Simulate an administrative data correction that changes the
+            # patient on an existing device record. The new owner has access to
+            # the device but cannot attach the old capture or claim its receipt.
+            sync_db.devices.update_one(
+                {"_id": ObjectId(device_id)},
+                {"$set": {"patient_id": str(other_patient_id),
+                          "settings.veepoo_hardware_id": device_hardware_id}})
+            for url, body in [(upload_url, payload), (history_url, history), (ecg_url, ecg)]:
+                mismatch = client.post(url, headers=other_headers, json=body)
+                assert mismatch.status_code == 409, mismatch.text
+                assert "设备所属患者已变化" in mismatch.text
+                cross_patient_duplicate = client.post(url, headers=other_headers, json={
+                    **body, "expected_patient_id": str(other_patient_id),
+                })
+                assert cross_patient_duplicate.status_code == 409, cross_patient_duplicate.text
+                assert "已关联其他患者" in cross_patient_duplicate.text
+            assert client.get(archive_url, headers=other_headers).json() == []
+            assert client.get(archive_url, headers=other_headers, params=selection).json() == []
+            assert client.get(archive_url + "/" + entry["id"], headers=other_headers).status_code == 404
+            assert sync_db.device_data.count_documents({"device_id": device_id}) == 3
             assert sync_db.health_data.count_documents({"patient_id": str(patient_id)}) == 1
+            assert sync_db.health_data.count_documents({"patient_id": str(other_patient_id)}) == 0
+
+            unbound = client.delete(f"/api/devices/{device_id}/unbind", headers=other_headers)
+            assert unbound.status_code == 200, unbound.text
+            rebound = client.post("/api/devices/bind", headers=other_headers, json={
+                "device_type": "手环", "name": "F300 rebound", "model": "F300",
+                "settings": {"claimed_hardware_id": device_hardware_id},
+            })
+            assert rebound.status_code == 200, rebound.text
+            rebound_device_id = rebound.json()["id"]
+            assert rebound_device_id != device_id
+            for url, body in [(upload_url, payload), (history_url, history), (ecg_url, ecg)]:
+                assert client.post(url, headers=other_headers, json=body).status_code == 409
+                mismatch = client.post(url.replace(device_id, rebound_device_id), headers=other_headers, json=body)
+                assert mismatch.status_code == 409, mismatch.text
+            assert sync_db.device_data.count_documents({"device_id": rebound_device_id}) == 0
     finally:
         async_client.close()
         sync_client.drop_database(database_name)

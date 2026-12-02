@@ -26,6 +26,7 @@ import apiClient from '../../services/apiClient';
 import type { FollowUpRecord } from '../../types/followup';
 import { getFollowUpStatusBadge, getFollowUpSummaryRows, getFollowUpTypeLabel } from '../../constants/followup';
 import { useInterface } from '../../interface/InterfaceProvider';
+import { summarizeWeeklyHealth, WeeklyHealthSummary, weeklyHealthItemTypes, weeklyHealthWindow, weeklyTimelineLimit } from './WeeklyHealthSummary';
 
 // GET /api/health-records 返回的 HealthRecordResponse 关键字段
 // （见 backend/app/schemas/health_record.py，content 为字符串，tags / attachments 为数组）
@@ -95,7 +96,7 @@ const PanelEmpty = ({ text }: { text: string }) => (
   </Box>
 );
 
-const sections = ['timeline', 'records', 'follow-ups'] as const;
+const sections = ['timeline', 'weekly', 'records', 'follow-ups'] as const;
 const sourceFilters: Record<string, { zh: string; en: string; types: string[] }> = {
   all: { zh: '全部来源', en: 'All sources', types: [] },
   records: { zh: '医护档案', en: 'Clinical records', types: ['health_record'] },
@@ -119,6 +120,7 @@ function PatientHealth({ accountId }: { accountId: string }) {
   const [reload, setReload] = useState(0);
   const [records, setRecords] = useState<HealthRecordItem[]>([]);
   const [timeline, setTimeline] = useState<HealthTimelineItem[]>([]);
+  const [weekly, setWeekly] = useState<ReturnType<typeof summarizeWeeklyHealth> | null>(null);
   const [followUps, setFollowUps] = useState<FollowUpRecord[]>([]);
 
   const updateSearch = (key: string, value: string | null) => {
@@ -150,11 +152,17 @@ function PatientHealth({ accountId }: { accountId: string }) {
         if (!Array.isArray(data)) throw new Error('invalid follow-ups');
         if (!signal.aborted) setFollowUps(data);
       } else {
-        const params = new URLSearchParams({ view: timelineView, skip: String(timelinePage * 50), limit: '50' });
-        sourceFilters[sourceFilter].types.forEach(value => params.append('item_types', value));
+        const week = section === 'weekly' ? weeklyHealthWindow() : null;
+        const params = week
+          ? new URLSearchParams({ view: 'current', start_date: week.start, end_date: week.end, limit: String(weeklyTimelineLimit) })
+          : new URLSearchParams({ view: timelineView, skip: String(timelinePage * 50), limit: '50' });
+        (week ? weeklyHealthItemTypes : sourceFilters[sourceFilter].types).forEach(value => params.append('item_types', value));
         const items = await apiClient.get<HealthTimelineItem[]>(`/health-records/timeline/${encodeURIComponent(context.patient_id)}`, { params, signal });
         if (!Array.isArray(items)) throw new Error('invalid timeline');
-        if (!signal.aborted) setTimeline(items);
+        if (!signal.aborted) {
+          if (week) setWeekly(summarizeWeeklyHealth(items, week));
+          else setTimeline(items);
+        }
       }
     };
 
@@ -177,6 +185,7 @@ function PatientHealth({ accountId }: { accountId: string }) {
         <Tabs value={section} onChange={(_, value: string) => updateSearch('section', value)}
           variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile aria-label={text('健康内容', 'Health sections')}>
           <Tab value="timeline" label={text('健康时间线', 'Health timeline')} />
+          <Tab value="weekly" label={text('近 7 天概览', '7-day overview')} />
           <Tab value="records" label={text('医护档案', 'Clinical records')} />
           <Tab value="follow-ups" label={text('随访安排', 'Follow-up schedule')} />
         </Tabs>
@@ -207,6 +216,13 @@ function PatientHealth({ accountId }: { accountId: string }) {
                 <PanelError text={text('当前内容加载失败，请重试。', 'Could not load this section. Please retry.')} />
                 <Button onClick={() => setReload(value => value + 1)}>{text('重试', 'Retry')}</Button>
               </Box>
+            ) : section === 'weekly' ? (
+              weekly && <WeeklyHealthSummary summary={weekly} onTimeline={() => setSearchParams(previous => {
+                const next = new URLSearchParams(previous);
+                next.set('section', 'timeline');
+                ['view', 'source', 'page'].forEach(key => next.delete(key));
+                return next;
+              }, { replace: true })} />
             ) : section === 'follow-ups' ? (
               // 随访安排（只读，T73）：状态徽章区分系统自动/手工来源，含随访小结
               followUps.length === 0 ? (

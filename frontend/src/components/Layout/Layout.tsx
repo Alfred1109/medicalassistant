@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import {
@@ -26,7 +26,6 @@ import {
   Chip,
   TextField,
   InputAdornment,
-  Paper,
   Breadcrumbs,
   Link as MuiLink,
 } from '@mui/material';
@@ -334,7 +333,6 @@ const Layout: React.FC = () => {
     }
   });
   const [searchQuery, setSearchQuery] = useState('');
-  const [isSearching, setIsSearching] = useState(false);
   const [recentOpen, setRecentOpen] = useState(false);
 
   const { visibleBaseMenuItems, filteredRoleMenuItems, navigationLinks } = useMemo(() => {
@@ -414,6 +412,7 @@ const Layout: React.FC = () => {
   
   const handleNavigate = (path: string) => {
     navigate(path);
+    setSearchQuery('');
     setSidebarOpen(false);
   };
   
@@ -426,12 +425,11 @@ const Layout: React.FC = () => {
   // 新增：搜索菜单处理
   const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     setSearchQuery(event.target.value);
-    setIsSearching(true);
   };
   
   const query = searchQuery.trim().toLowerCase();
   const searchResults = query ? navigationLinks.filter(item =>
-    item.name.toLowerCase().includes(query) || label(item.name).toLowerCase().includes(query)).slice(0, 5) : [];
+    item.name.toLowerCase().includes(query) || label(item.name).toLowerCase().includes(query)) : [];
 
   // 新增：角色个性化配置
   const roleConfig = {
@@ -487,43 +485,6 @@ const Layout: React.FC = () => {
     });
   }, [openSubmenu, handleSubmenuToggle, handleNavigate]);
   
-  // 优化菜单滚动性能
-  const drawerContentRef = useRef<HTMLDivElement>(null);
-  
-  // 优化：使用ResizeObserver监听窗口尺寸变化
-  useEffect(() => {
-    function updateDrawerScroll() {
-      if (drawerContentRef.current) {
-        const content = drawerContentRef.current;
-        content.style.maxHeight = `${window.innerHeight - 200}px`;
-      }
-    }
-    
-    // 初始更新
-    updateDrawerScroll();
-    
-    // 创建ResizeObserver
-    if (typeof ResizeObserver !== 'undefined') {
-      const resizeObserver = new ResizeObserver(() => {
-        updateDrawerScroll();
-      });
-      
-      if (drawerContentRef.current) {
-        resizeObserver.observe(drawerContentRef.current);
-      }
-      
-      return () => {
-        resizeObserver.disconnect();
-      };
-    } else {
-      // 降级处理：使用传统resize事件
-      window.addEventListener('resize', updateDrawerScroll);
-      return () => {
-        window.removeEventListener('resize', updateDrawerScroll);
-      };
-    }
-  }, [drawerContentRef]);
-  
   // 抽屉内容
   const drawerContent = (
     <>
@@ -539,28 +500,23 @@ const Layout: React.FC = () => {
         </Box>
       ) : <Toolbar />}
 
-      <Box sx={{ mb: 1, px: 2, pt: 1.5, position: 'relative' }}
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setIsSearching(false);
-        }}>
+      <Box sx={{ mb: 1, px: 2, pt: 1.5 }}>
         <TextField
           fullWidth
           placeholder={text('搜索菜单…', 'Search menu…')}
           size="small"
+          type="search"
           variant="outlined"
           value={searchQuery}
           onChange={handleSearchChange}
-          onFocus={() => setIsSearching(true)}
           inputProps={{ 'aria-label': text('搜索菜单', 'Search menu') }}
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
               setSearchQuery('');
-              setIsSearching(false);
             }
-            if (event.key === 'Enter' && searchResults.length === 1) {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing && searchResults.length === 1) {
               event.preventDefault();
               handleNavigate(searchResults[0].path);
-              setSearchQuery('');
             }
           }}
           InputProps={{
@@ -577,155 +533,35 @@ const Layout: React.FC = () => {
           }}
         />
         
-        {isSearching && searchQuery && (
-          <Paper 
-            elevation={3} 
-            sx={{ 
-              position: 'absolute', 
-              width: 'calc(100% - 32px)', 
-              mt: 0.5, 
-              zIndex: 1100,
-              maxHeight: 300,
-              overflow: 'auto'
-            }}
-          >
-            <List dense>
-              {searchResults.map(item => (
-                <ListItem key={item.path} disablePadding>
-                  <ListItemButton 
-                    onClick={() => {
-                      handleNavigate(item.path);
-                      setSearchQuery('');
-                    }}
-                    sx={{ py: 1 }}
-                  >
-                    <ListItemIcon sx={{ minWidth: 36 }}>
-                      {item.icon}
-                    </ListItemIcon>
-                    <ListItemText 
-                      primary={label(item.name)}
-                      primaryTypographyProps={{ fontSize: '0.875rem' }}
-                    />
-                  </ListItemButton>
-                </ListItem>
-              ))}
-              {searchResults.length === 0 && (
-                <ListItem sx={{ py: 1 }}>
-                  <ListItemText 
-                    primary={text('无匹配结果', 'No matching results')}
-                    primaryTypographyProps={{ 
-                      fontSize: '0.875rem',
-                      fontStyle: 'italic',
-                      color: 'text.secondary',
-                      textAlign: 'center'
-                    }}
-                  />
-                </ListItem>
-              )}
-            </List>
-          </Paper>
-        )}
       </Box>
-      
-      {/* 最近访问 */}
-      {recentPages.length > 0 && (
-        <Box sx={{ mb: 2 }}>
-          <ListItemButton
-            onClick={() => setRecentOpen(open => !open)}
-            aria-expanded={recentOpen}
-            sx={{ py: 0.75, minHeight: 36 }}
-          >
-            <ListItemText
-              primary={text('最近访问', 'Recently visited')}
-              primaryTypographyProps={{
-                variant: 'caption',
-                color: 'text.secondary',
-                fontWeight: 'medium',
-                textTransform: 'uppercase',
-                letterSpacing: '0.5px',
-              }}
-            />
-            {recentOpen ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}
-          </ListItemButton>
-          <Collapse in={recentOpen} timeout="auto" unmountOnExit>
-          <List dense>
-            {recentPages.map(page => (
-              <ListItem key={page.path} disablePadding>
-                <ListItemButton 
-                  onClick={() => handleNavigate(page.path)}
-                  selected={location.pathname === page.path}
-                  sx={{ 
-                    pl: 3,
-                    minHeight: 42,
-                    '&.Mui-selected': {
-                      backgroundColor: alpha(theme.palette.primary.main, 0.1),
-                    }
-                  }}
-                >
-                  <ListItemIcon sx={{ 
-                    minWidth: 36,
-                    color: location.pathname === page.path ? 'primary.main' : 'inherit' 
-                  }}>
-                    <HistoryIcon fontSize="small" />
-                  </ListItemIcon>
-                  <ListItemText 
-                    primary={label(page.name)}
-                    primaryTypographyProps={{ 
-                      fontSize: '0.8125rem',
-                      fontWeight: location.pathname === page.path ? 'medium' : 'normal'
-                    }}
-                  />
-                </ListItemButton>
-              </ListItem>
-            ))}
+      <Box sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }}>
+        {query ? (
+          <List component="nav" aria-label={text('菜单搜索结果', 'Menu search results')} dense>
+            {searchResults.map(item => <MenuItemComponent key={item.path} item={item} onNavigate={handleNavigate} />)}
+            {!searchResults.length && <ListItem role="status">{text('无匹配结果', 'No matching results')}</ListItem>}
           </List>
-          </Collapse>
-          <Divider sx={{ mx: 2, my: 1 }} />
-        </Box>
-      )}
-      
-      <Box 
-        ref={drawerContentRef}
-        sx={{ 
-          overflowY: 'auto',
-          overflowX: 'hidden',
-          flexGrow: 1,
-          // 采用硬件加速，优化滚动性能
-          WebkitOverflowScrolling: 'touch',
-          '&::-webkit-scrollbar': {
-            width: 6,
-          },
-          '&::-webkit-scrollbar-thumb': {
-            backgroundColor: alpha(theme.palette.text.secondary, 0.2),
-            borderRadius: 3,
-          }
-        }}
-      >
-        <List component="nav" aria-label={text('主导航', 'Main navigation')} sx={{ py: 1 }}>
-          {renderMenuItems(visibleBaseMenuItems)}
-        
-          {filteredRoleMenuItems.length > 0 && (
-            <>
-              <Divider sx={{ mx: 2, my: 1.5 }} />
-              <ListItem sx={{ mt: 1, mb: 0.5 }}>
-                 <ListItemText
-                   primary={text('角色功能', 'Role tools')}
-                   primaryTypographyProps={{
-                     variant: 'caption',
-                     sx: {
-                       px: 1,
-                       color: 'text.secondary',
-                       fontWeight: 'medium',
-                       textTransform: 'uppercase',
-                       letterSpacing: '0.5px'
-                     }
-                   }}
-                 />
-              </ListItem>
+        ) : (
+          <>
+            <List component="nav" aria-label={text('主导航', 'Main navigation')} sx={{ py: 1 }}>
+              {renderMenuItems(visibleBaseMenuItems.filter(item => item.path === roleHome))}
               {renderMenuItems(filteredRoleMenuItems)}
-            </>
-          )}
-        </List>
+              {renderMenuItems(visibleBaseMenuItems.filter(item => item.path !== roleHome))}
+            </List>
+            {recentPages.length > 0 && <>
+              <Divider />
+              <ListItemButton onClick={() => setRecentOpen(open => !open)} aria-expanded={recentOpen}>
+                <ListItemIcon><HistoryIcon fontSize="small" /></ListItemIcon>
+                <ListItemText primary={text('最近访问', 'Recently visited')} />
+                {recentOpen ? <ExpandLess /> : <ExpandMore />}
+              </ListItemButton>
+              <Collapse in={recentOpen} timeout="auto" unmountOnExit>
+                <List dense>
+                  {recentPages.map(page => <MenuItemComponent key={page.path} item={page} isNested onNavigate={handleNavigate} />)}
+                </List>
+              </Collapse>
+            </>}
+          </>
+        )}
       </Box>
       
       <Divider sx={{ mt: 'auto' }} />

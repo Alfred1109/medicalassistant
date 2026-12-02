@@ -138,6 +138,50 @@ class WorkbenchMongoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.json()["total"], 0)
         self.assertEqual(result.json()["items"], [])
 
+    async def test_alert_followup_is_persisted_and_filter_stays_in_patient_scope(self):
+        from app.models.health_data_threshold import HealthDataAlert
+
+        alert = ObjectId()
+        await self.db[HealthDataAlert.collection_name].insert_one({"_id": alert, "patient_id": self.patient})
+        await self.insert()
+        create = {
+            "patient_id": self.patient, "source_alert_id": str(alert),
+            "provider_id": self.doctor, "follow_up_type": "phone", "description": "核对该预警后随访",
+            "scheduled_date": "2026-11-12T08:00:00Z",
+        }
+        path = "/api/health-records/followups"
+        mismatch = await self.client.post(path, json={**create, "patient_id": self.second})
+        self.assertEqual(mismatch.status_code, 404, mismatch.text)
+        outside = await self.client.post(path, json={**create, "patient_id": self.outside})
+        self.assertEqual(outside.status_code, 403, outside.text)
+        saved = await self.client.post(path, json=create)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json()["source_alert_id"], str(alert))
+        doc = await self.db.followup_records.find_one({"_id": ObjectId(saved.json()["id"])})
+        self.assertEqual(doc["source_alert_id"], str(alert))
+        result = await self.get(patient_id=self.patient, source_alert_id=str(alert))
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual([row["id"] for row in result.json()["items"]], [saved.json()["id"]])
+        self.assertEqual((await self.get(patient_id=self.second, source_alert_id=str(alert))).status_code, 404)
+        self.assertEqual((await self.get(source_alert_id=str(alert))).status_code, 422)
+
+        visit_path = f"{path}/{saved.json()['id']}"
+        submitted = await self.client.post(visit_path + "/complete", json={
+            "expected_version": 0, "actual_date": "2026-11-12T08:00:00Z", "notes": "已记录复核结果",
+        })
+        self.assertEqual(submitted.status_code, 200, submitted.text)
+        reviewed = await self.client.post(visit_path + "/review", json={
+            "expected_version": submitted.json()["mutation_version"], "decision": "approved",
+        })
+        self.assertEqual(reviewed.status_code, 200, reviewed.text)
+        reassessed = await self.client.post(visit_path + "/re-evaluate", json={
+            "scheduled_date": "2026-11-13T08:00:00Z", "reason": "回看复查结果",
+        })
+        self.assertEqual(reassessed.status_code, 200, reassessed.text)
+        self.assertEqual(reassessed.json()["source_alert_id"], str(alert))
+        result = await self.get(patient_id=self.patient, source_alert_id=str(alert))
+        self.assertEqual([row["id"] for row in result.json()["items"]], [reassessed.json()["id"], saved.json()["id"]])
+
     async def test_health_manager_uses_own_assignment_and_doctor_empty_scope_is_empty(self):
         await self.insert()
         await self.insert(self.second)

@@ -34,6 +34,8 @@ from app.schemas.followup import (
     ReviewFollowUpRequest, ReEvaluateFollowUpRequest, FollowUpType, FollowUpStatus,
     FollowUpDispositionRequest, FollowUpWorkbenchPage,
     FollowUpSummaryPayload, FollowUpDispositionRules, FollowUpDispositionRulesUpdate,
+    FollowUpAppointmentResponseRequest, FollowUpAppointmentDecisionRequest,
+    FollowUpHandoffCandidate, FollowUpHandoffRequest,
 )
 
 router = APIRouter(prefix="/health-records", tags=["健康档案"])
@@ -242,6 +244,7 @@ async def create_followup_record(
 async def get_followup_workbench(
     response: Response,
     patient_id: Optional[str] = Query(None, min_length=1, max_length=128),
+    source_alert_id: Optional[str] = Query(None, pattern=r"^[0-9a-fA-F]{24}$"),
     status: Optional[List[FollowUpStatus]] = Query(None),
     follow_up_type: Optional[FollowUpType] = Query(None),
     start_date: Optional[datetime] = Query(None, description="包含此时刻；必须带时区"),
@@ -250,6 +253,7 @@ async def get_followup_workbench(
     skip: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
     sort_order: Literal["asc", "desc"] = Query("desc"),
+    include_appointment_requests: bool = Query(False),
     current_user: User = Depends(get_current_user),
     followup_service: FollowupService = Depends(get_followup_service),
 ):
@@ -271,12 +275,14 @@ async def get_followup_workbench(
     response.headers["Referrer-Policy"] = "no-referrer"
     return await followup_service.list_workbench(
         patient_ids=scope, patient_id=patient_id,
+        source_alert_id=source_alert_id,
         status=[value.value for value in status] if status else None,
         follow_up_type=follow_up_type.value if follow_up_type else None,
         start_date=start_date.astimezone(timezone.utc).replace(tzinfo=None) if start_date else None,
         end_date=end_date.astimezone(timezone.utc).replace(tzinfo=None) if end_date else None,
         patient_name=patient_name.strip() if patient_name else None,
         skip=skip, limit=limit, sort_order=sort_order,
+        include_appointment_requests=include_appointment_requests,
     )
 
 
@@ -495,7 +501,8 @@ async def mark_followup_overdue(
     if not followup:
         raise HTTPException(status_code=404, detail="随访记录不存在")
     await ensure_followup_patient_access(followup_service.db, followup.patient_id, current_user, write=True)
-    result = await followup_service.mark_overdue(followup_id, operator_id=current_user.id, reason=data.reason)
+    result = await followup_service.mark_overdue(
+        followup_id, operator_id=current_user.id, reason=data.reason, expected_version=data.expected_version)
     if not result:
         raise HTTPException(status_code=404, detail="随访记录不存在")
     return result
@@ -514,7 +521,8 @@ async def mark_followup_lost(
     if not followup:
         raise HTTPException(status_code=404, detail="随访记录不存在")
     await ensure_followup_patient_access(followup_service.db, followup.patient_id, current_user, write=True)
-    result = await followup_service.mark_lost(followup_id, operator_id=current_user.id, reason=data.reason)
+    result = await followup_service.mark_lost(
+        followup_id, operator_id=current_user.id, reason=data.reason, expected_version=data.expected_version)
     if not result:
         raise HTTPException(status_code=404, detail="随访记录不存在")
     return result
@@ -537,7 +545,8 @@ async def restore_followup_lost(
     if not followup:
         raise HTTPException(status_code=404, detail="随访记录不存在")
     await ensure_followup_patient_access(followup_service.db, followup.patient_id, current_user, write=True)
-    result = await followup_service.restore_lost(followup_id, operator_id=current_user.id, reason=data.reason)
+    result = await followup_service.restore_lost(
+        followup_id, operator_id=current_user.id, reason=data.reason, expected_version=data.expected_version)
     if not result:
         raise HTTPException(status_code=404, detail="随访记录不存在")
     return result
@@ -645,6 +654,61 @@ async def reschedule_followup(
     
     return result
 
+@router.get("/followups/{followup_id}/handoff-candidates", response_model=List[FollowUpHandoffCandidate])
+async def get_handoff_candidates(followup_id: str, response: Response,
+                                 current_user: User = Depends(get_current_user),
+                                 service: FollowupService = Depends(get_followup_service)):
+    result = await service.handoff_candidates(followup_id, current_user)
+    if result is None:
+        raise HTTPException(status_code=404, detail="随访记录不存在")
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
+@router.post("/followups/{followup_id}/handoff", response_model=FollowUpRecordResponse)
+async def handoff_followup(followup_id: str, data: FollowUpHandoffRequest, response: Response,
+                           current_user: User = Depends(get_current_user),
+                           service: FollowupService = Depends(get_followup_service)):
+    result = await service.handoff_followup(followup_id, data, current_user)
+    if result is None:
+        raise HTTPException(status_code=404, detail="随访记录不存在")
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
+@router.get("/followups/{followup_id}/handoff-review-evidence")
+async def get_handoff_review_evidence(followup_id: str, response: Response,
+                                      current_user: User = Depends(get_current_user),
+                                      service: FollowupService = Depends(get_followup_service)):
+    result = await service.handoff_review_evidence(followup_id, current_user)
+    if result is None:
+        raise HTTPException(status_code=404, detail="随访记录不存在")
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
+@router.post("/followups/{followup_id}/appointment-response", response_model=FollowUpRecordResponse)
+async def respond_to_appointment(followup_id: str, data: FollowUpAppointmentResponseRequest, response: Response,
+                                 current_user: User = Depends(get_current_user),
+                                 service: FollowupService = Depends(get_followup_service)):
+    result = await service.respond_to_appointment(followup_id, data, current_user)
+    if not result:
+        raise HTTPException(status_code=404, detail="随访记录不存在")
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
+@router.post("/followups/{followup_id}/appointment-decision", response_model=FollowUpRecordResponse)
+async def decide_appointment_request(followup_id: str, data: FollowUpAppointmentDecisionRequest, response: Response,
+                                     current_user: User = Depends(get_current_user),
+                                     service: FollowupService = Depends(get_followup_service)):
+    result = await service.decide_appointment_request(followup_id, data, current_user)
+    if not result:
+        raise HTTPException(status_code=404, detail="随访记录不存在")
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
 @router.get("/related-followups/{record_id}", response_model=List[FollowUpRecordResponse])
 async def get_followups_by_health_record(
     record_id: str = Path(..., description="健康档案ID"),
@@ -721,6 +785,7 @@ async def get_health_data(
 async def list_health_data(
     patient_id: str = Query(..., description="患者ID"),
     data_type: Optional[str] = Query(None, description="数据类型"),
+    vital_type: Optional[str] = Query(None, min_length=1, max_length=100),
     start_date: Optional[datetime] = Query(None, description="开始日期"),
     end_date: Optional[datetime] = Query(None, description="结束日期"),
     skip: int = Query(0, description="分页偏移量"),
@@ -745,7 +810,8 @@ async def list_health_data(
         start_date=start_date,
         end_date=end_date,
         skip=skip,
-        limit=limit
+        limit=limit,
+        vital_type=vital_type,
     )
     
     return result

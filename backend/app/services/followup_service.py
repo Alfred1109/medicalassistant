@@ -32,10 +32,14 @@ from typing import List, Dict, Any, Optional
 from datetime import datetime, timedelta, timezone
 from copy import deepcopy
 from hashlib import sha256
+from types import SimpleNamespace
 from app.patients.legacy import LegacyPatientRepository
 from app.patients.repository import ClinicalPatientRepository
-from app.core.fences import legacy_document_fence
-from app.core.patient_access import patient_domain_mode
+from app.core.fences import AccountFenceStore, PatientFenceStore, legacy_document_fence
+from app.core.followup_access import ensure_followup_patient_access
+from app.core.patient_access import patient_domain_context, patient_domain_mode
+from app.core.patient_identity import identity_key, load_identity_groups, resolve_unique_account
+from app.core.utc_time import as_utc
 from bson import encode
 from app.core.exceptions import AppBaseException
 from app.core.followup_semantics import (
@@ -47,12 +51,14 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from bson import ObjectId
 
 from app.models.health_record import FollowUpRecord
+from app.models.health_data_threshold import HealthDataAlert
 from app.schemas.followup import (
     FollowUpRecordCreate, FollowUpRecordUpdate, FollowUpRecordResponse,
     CompleteFollowUpRequest, CancelFollowUpRequest, RescheduleFollowUpRequest,
     ReviewDecision, ReviewFollowUpRequest, ReEvaluateFollowUpRequest,
     FollowUpWorkbenchItem, FollowUpWorkbenchPage,
     FollowUpSummaryPayload, FollowUpDispositionRulesUpdate,
+    FollowUpHandoffCandidate,
 )
 
 
@@ -67,13 +73,15 @@ _FOLLOWUP_FORMAL_FIELDS = (
     # FU01 S3 节点字段增强（schemas/followup.py FollowUpRecordDB）+ 迁移打标，
     # 同样只在读取侧摘出挂回，models.FollowUpRecord 构造器不认识这些顶层键
     "visit_code", "form_binding", "fill_task_ids", "effective_response",
+    "source_alert_id",
     "review", "previous_visit_id", "next_visit_id",
     "legacy_source", "deleted", "deleted_at", "deleted_by",
     "mutation_version", "cancellation_operation", "completion_operation", "reschedule_operation",
-    "review_operation", "re_evaluate_operation",
+    "review_operation", "re_evaluate_operation", "handoff_operation", "provider_assignment_verified",
     # legacy-shape: 存量形态，不随域切换删除
     "current_evidence", "submission_history",
     "followup_summary",  # T73 随访小结（结论/下次计划建议/异常记录），增量字段兼容存量文档
+    "appointment_response", "appointment_response_history",
     "_reminder_fence",  # Internal concurrency fence, never a clinical revision.
     "_access_fence",  # Internal source/authorization fence, not patient content.
 )
@@ -113,6 +121,7 @@ _AUTOMATED_OVERDUE_SOURCE_STATUSES = ("scheduled", "awaiting_fill", "rescheduled
 # One source of truth for reminder discovery and dispatch. Rescheduled nodes are
 # still active follow-ups; their new scheduled_date must receive the same reminder.
 FOLLOWUP_REMINDER_STATUSES = ("scheduled", "awaiting_fill", "rescheduled")
+HANDOFF_STATUSES = (*FOLLOWUP_REMINDER_STATUSES, "overdue", "in_review")
 _FOLLOWUP_DISPLAY_OPEN_STATUSES = frozenset({
     *FOLLOWUP_REMINDER_STATUSES, "pending", "planned",
 })
@@ -181,6 +190,14 @@ _EFFECTIVE_REMOTE_STATUSES = {"submitted", "restored", None}
 def _as_optional_str(value):
     """ObjectId / str 兼容转 Optional[str]（响应契约字段均为 str）。"""
     return None if value is None else str(value)
+
+
+def _followup_provider(doc):
+    return str(doc.get("provider_id", (doc.get("metadata") or {}).get("provider_id")) or doc.get("created_by") or "")
+
+
+def _exclusive_provider(doc):
+    return bool(doc.get("handoff_operation") or doc.get("provider_assignment_verified"))
 
 
 def _request_fingerprint(kind, payload):
@@ -306,11 +323,14 @@ def map_followup_record_to_response(followup_record: FollowUpRecord) -> FollowUp
         description=followup_record.notes,  # 存储字段 notes -> 响应字段 description
         questions=followup_record.questions,
         related_records=followup_record.health_record_ids,
+        source_alert_id=getattr(followup_record, "source_alert_id", None),
         metadata=followup_record.metadata,
         created_at=followup_record.created_at,
         updated_at=followup_record.updated_at,
         status=followup_record.status,
         mutation_version=getattr(followup_record, "mutation_version", 0) or 0,
+        provider_handed_off=bool(getattr(followup_record, "handoff_operation", None)
+                                  or getattr(followup_record, "provider_assignment_verified", False)),
         actual_date=followup_record.actual_date,
         answers=followup_record.answers,
         notes=followup_record.notes,
@@ -336,6 +356,8 @@ def map_followup_record_to_response(followup_record: FollowUpRecord) -> FollowUp
         submission_history=getattr(followup_record, "submission_history", None) or [],
         # T73 随访小结：存量文档无该顶层字段时映射为 None（增量兼容，无 metadata 回退键）
         followup_summary=formal_or_meta("followup_summary", "followup_summary"),
+        appointment_response=getattr(followup_record, "appointment_response", None),
+        appointment_response_history=getattr(followup_record, "appointment_response_history", None) or [],
     )
 
 
@@ -479,7 +501,8 @@ class FollowupService:
         status: Optional[List[str]] = None, follow_up_type: Optional[str] = None,
         start_date: Optional[datetime] = None, end_date: Optional[datetime] = None,
         patient_name: Optional[str] = None, skip: int = 0, limit: int = 20,
-        sort_order: str = "desc",
+        sort_order: str = "desc", include_appointment_requests: bool = False,
+        source_alert_id: Optional[str] = None,
     ) -> FollowUpWorkbenchPage:
         """Query the authorized workbench once, with an exact filtered total.
 
@@ -496,7 +519,15 @@ class FollowupService:
         query = {"deleted": {"$ne": True}}
         if scope is not None:
             query["patient_id"] = {"$in": scope}
-        if status:
+        if source_alert_id is not None:
+            query["source_alert_id"] = await self._verified_source_alert(patient_id, source_alert_id)
+        if status and include_appointment_requests:
+            query["$or"] = [
+                {"status": {"$in": status}},
+                {"status": {"$in": [*FOLLOWUP_REMINDER_STATUSES, "overdue"]},
+                 "appointment_response.state": "reschedule_requested"},
+            ]
+        elif status:
             query["status"] = {"$in": status}
         if follow_up_type:
             query["follow_up_type"] = follow_up_type
@@ -557,6 +588,18 @@ class FollowupService:
         return await self._responses_with_source_review(documents)
 
 
+    async def _verified_source_alert(self, patient_id, alert_id, *, session=None):
+        if not patient_id:
+            raise AppBaseException("预警随访必须指定患者", status_code=422, error_code="SOURCE_ALERT_PATIENT_REQUIRED")
+        if not ObjectId.is_valid(alert_id):
+            raise AppBaseException("来源预警编号无效", status_code=422, error_code="INVALID_SOURCE_ALERT_ID")
+        alert_key = ObjectId(alert_id)
+        source = await self.db[HealthDataAlert.collection_name].find_one(
+            {"_id": alert_key, "patient_id": patient_id}, {"_id": 1}, session=session)
+        if source is None:
+            raise AppBaseException("未找到该患者的来源预警", status_code=404, error_code="SOURCE_ALERT_NOT_FOUND")
+        return str(alert_key)
+
     async def create_followup_record(self, followup_data: FollowUpRecordCreate) -> FollowUpRecordResponse:
         """创建随访记录
 
@@ -566,12 +609,14 @@ class FollowupService:
         Returns:
             FollowUpRecordResponse: 创建成功的随访记录响应
         """
+        direct_assignment = bool(followup_data.created_by and str(followup_data.created_by) != followup_data.provider_id)
         # 按生效 schema（schemas/followup.py FollowUpRecordCreate）约定：
         # description -> 存储字段 notes，related_records -> 存储字段 health_record_ids，
         # created_by 缺省时回退到必填的 provider_id（路由层缺省回退当前用户）。
         # S1 起扩展数据停止写 metadata.*：provider_id / template_id / reminder_before
         # 直接落顶层正式字段（FollowUpRecordDB 已声明，全部 Optional）。
         followup_metadata = dict(followup_data.metadata or {})
+        followup_metadata.pop("provider_id", None)
 
         # 创建随访记录对象
         followup_record = FollowUpRecord(
@@ -592,8 +637,24 @@ class FollowupService:
         if followup_data.reminder_before is not None:
             followup_record.reminder_before = followup_data.reminder_before
 
-        # 插入数据库
-        result = await self.followup_records.insert_one(followup_record.to_mongo())
+        async def store(session=None):
+            if direct_assignment:
+                context = await patient_domain_context(self.db, session=session)
+                creator, patient = await self._assigned_provider(context, followup_data.patient_id, followup_record.created_by)
+                target, _ = await self._assigned_provider(context, followup_data.patient_id, followup_data.provider_id)
+                await self._fence_provider_change(context, patient, (creator, target), session)
+                followup_record.provider_assignment_verified = True
+            if followup_data.source_alert_id is not None:
+                followup_record.source_alert_id = await self._verified_source_alert(
+                    followup_data.patient_id, followup_data.source_alert_id, session=session)
+            result = await self.followup_records.insert_one(followup_record.to_mongo(), session=session)
+            if direct_assignment:
+                await self._write_audit(result.inserted_id, followup_record.created_by, "followup_provider_assigned", {
+                    "provider_id": followup_data.provider_id, "related_alert_id": followup_data.source_alert_id,
+                }, session)
+            return result
+
+        result = await run_followup_transaction(self.db, store) if direct_assignment else await store()
 
         # 更新ID
         followup_record._id = str(result.inserted_id)
@@ -688,7 +749,11 @@ class FollowupService:
         Returns:
             List[FollowUpRecordResponse]: 随访记录响应列表
         """
-        query = {"created_by": provider_id, "deleted": {"$ne": True}}
+        query = {"deleted": {"$ne": True}, "$or": [
+            {"handoff_operation": {"$type": "string"}, "provider_id": provider_id},
+            {"provider_assignment_verified": True, "provider_id": provider_id},
+            {"handoff_operation": None, "provider_assignment_verified": {"$ne": True}, "created_by": provider_id},
+        ]}
         if patient_ids is not None:
             query["patient_id"] = {"$in": patient_ids}
         if status:
@@ -827,7 +892,24 @@ class FollowupService:
         if doc["status"] not in allowed:
             raise followup_conflict("当前随访状态不允许此操作")
 
+    @staticmethod
+    def _require_action_version(doc, expected_version):
+        if expected_version is not None and doc.get("mutation_version", 0) != expected_version:
+            raise followup_conflict()
+
+    @staticmethod
+    def _is_action_replay(doc, expected_version, status, evidence, operator_key, operator_id, reason_key, reason):
+        return (
+            expected_version is not None and doc.get("mutation_version", 0) == expected_version + 1
+            and doc["status"] == status and isinstance(evidence, dict)
+            and str(evidence.get(operator_key)) == str(operator_id)
+            and evidence.get(reason_key) == (reason or "").strip()
+        )
+
     async def _write_node(self, doc, values, session):
+        if ("scheduled_date" in values and as_utc(values["scheduled_date"]) != as_utc(doc.get("scheduled_date"))
+                and "appointment_response" not in values and doc.get("appointment_response")):
+            values = {**values, "appointment_response": None}
         result = await self.followup_records.update_one(
             followup_version_filter(doc), {"$set": values, "$inc": {"mutation_version": 1}},
             session=session)
@@ -851,6 +933,100 @@ class FollowupService:
         log_dict["created_at"] = datetime.now(timezone.utc)
         await self.db["audit_logs"].insert_one(log_dict, session=session)
 
+    async def _assigned_provider(self, context, patient_id, identifier, *, expected_role=None):
+        account = await resolve_unique_account(self.db, identifier, session=context.session)
+        if (not account or account.get("role") not in {"doctor", "health_manager"} or account.get("is_active") is not True
+                or str(account["_id"]) != str(identifier) or (expected_role and account["role"] != expected_role)):
+            raise AppBaseException("请选择已获该患者管理权限的有效医护", status_code=403,
+                                   error_code="FOLLOWUP_HANDOFF_TARGET_FORBIDDEN")
+        patient = await context.ensure_patient_access(patient_id, identifier, account["role"])
+        if not context.is_canonical and patient.get("is_active") is False:
+            raise AppBaseException("患者已停用，请核查责任归属", status_code=403, error_code="FOLLOWUP_HANDOFF_FORBIDDEN")
+        return account, patient
+
+    async def _fence_provider_change(self, context, patient, accounts, session):
+        if context.is_canonical:
+            for account in accounts:
+                await AccountFenceStore(self.db).bump(str(account["_id"]), "followup_handoff", session=session)
+            await PatientFenceStore(self.db).bump(context.entity_id(patient), "followup_handoff", session=session)
+            return
+        for document in (*accounts, patient):
+            await legacy_document_fence(self.db.users, document, "_access_fence", session=session,
+                error_code="FOLLOWUP_HANDOFF_FENCE_INVALID", error_message="移交授权并发状态异常",
+                mismatch_code="FOLLOWUP_HANDOFF_ACCESS_CHANGED", mismatch_message="移交授权已变化，请重试")
+
+    async def _handoff_scope(self, doc, actor, session=None):
+        if actor.role not in {"doctor", "health_manager"}:
+            raise AppBaseException("仅责任医护可以移交随访", status_code=403, error_code="FOLLOWUP_HANDOFF_FORBIDDEN")
+        context = await patient_domain_context(self.db, session=session)
+        account, patient = await self._assigned_provider(context, doc["patient_id"], actor.id, expected_role=actor.role)
+        return context, patient, account
+
+    @staticmethod
+    def _require_handoff_owner(doc, actor):
+        if _followup_provider(doc) != str(actor.id):
+            raise AppBaseException("只有当前责任医护可以移交随访", status_code=403, error_code="FOLLOWUP_HANDOFF_FORBIDDEN")
+
+    async def handoff_candidates(self, followup_id, actor):
+        if not ObjectId.is_valid(followup_id):
+            return None
+        doc = await self.followup_records.find_one({"_id": ObjectId(followup_id), "deleted": {"$ne": True}})
+        if not doc:
+            return None
+        context, patient, _ = await self._handoff_scope(doc, actor)
+        self._require_handoff_owner(doc, actor)
+        if doc["status"] not in HANDOFF_STATUSES:
+            raise followup_conflict("当前随访状态不允许移交")
+        roles = {role: {str(value) for value in patient.get(context.assignment_field(role)) or []}
+                 for role in ("doctor", "health_manager")}
+        groups = await load_identity_groups(self.db, set.union(*roles.values()),
+                                            projection={"role": 1, "is_active": 1, "full_name": 1, "name": 1, "username": 1})
+        choices = []
+        for accounts in groups.values():
+            if len(accounts) != 1:
+                continue
+            account = accounts[0]
+            identifier, role = str(account["_id"]), account.get("role")
+            if identifier in roles.get(role, set()) and str(actor.id) != identifier and account.get("is_active") is True:
+                choices.append(FollowUpHandoffCandidate(id=identifier, role=role,
+                    name=account.get("full_name") or account.get("name") or account.get("username") or identifier))
+        return sorted(choices, key=lambda item: (item.name, item.id))
+
+    async def handoff_followup(self, followup_id, data, actor):
+        fingerprint = _request_fingerprint("handoff", {"actor_id": str(actor.id), **data.model_dump()})
+
+        async def operation(doc, session):
+            context, patient, current_account = await self._handoff_scope(doc, actor, session)
+            if doc.get("handoff_operation") == fingerprint and doc.get("mutation_version", 0) == data.expected_version + 1:
+                return map_followup_record_to_response(followup_from_mongo(doc))
+            self._require_action_version(doc, data.expected_version)
+            self._require_handoff_owner(doc, actor)
+            if doc["status"] not in HANDOFF_STATUSES:
+                raise followup_conflict("当前随访状态不允许移交")
+            from app.integrations.forms.models import TASK_STATUS_SESSION_CREATED, TASK_STATUS_SUBMITTED, TASK_STATUS_WAITING_FILL
+            in_flight = await self.db[_FILL_TASKS_COLLECTION].find_one({
+                "followup_visit_id": {"$in": [str(doc["_id"]), doc["_id"]]}, "patient_id": doc["patient_id"],
+                "task_type": {"$ne": "patient_self"}, "status": {"$in": [
+                    TASK_STATUS_SESSION_CREATED, TASK_STATUS_WAITING_FILL, TASK_STATUS_SUBMITTED,
+                ]},
+            }, {"_id": 1}, session=session)
+            if in_flight:
+                raise AppBaseException("该随访有绑定原填报人身份的代填问卷。请先核实提交或取消该任务，再移交随访。",
+                    status_code=409, error_code="FOLLOWUP_HANDOFF_FILL_IN_PROGRESS", details={"task_id": str(in_flight["_id"])})
+            if identity_key(data.provider_id) == identity_key(actor.id):
+                raise followup_conflict("请选择另一位已授权医护")
+            target, _ = await self._assigned_provider(context, doc["patient_id"], data.provider_id)
+            await self._fence_provider_change(context, patient, (current_account, target), session)
+            updated = await self._write_node(doc, {"provider_id": data.provider_id,
+                "handoff_operation": fingerprint, "updated_at": datetime.now(timezone.utc)}, session)
+            await self._write_audit(followup_id, actor.id, "followup_handoff", {
+                "previous_provider_id": _followup_provider(doc), "provider_id": data.provider_id,
+                "reason": data.reason, "related_alert_id": doc.get("source_alert_id"),
+            }, session)
+            return map_followup_record_to_response(followup_from_mongo(updated))
+
+        return await self._mutate(followup_id, operation)
+
     async def _create_successor(self, doc, date, notes, session, provider_id=None):
         """只继承新访视的处方配置；答案、结果、审阅和任务引用从空状态开始。
 
@@ -873,6 +1049,10 @@ class FollowupService:
                 setattr(record, field, deepcopy(value))
         if provider_id is not None:
             record.provider_id = provider_id
+        if _exclusive_provider(doc) or (provider_id is not None and provider_id != _followup_provider(doc)):
+            record.provider_assignment_verified = True
+        if getattr(source, "source_alert_id", None) is not None:
+            record.source_alert_id = source.source_alert_id
         record.previous_visit_id = str(doc["_id"])
         record.mutation_version = 0
         child = record.to_mongo()
@@ -882,12 +1062,18 @@ class FollowupService:
     async def update_followup_record(self, followup_id, followup_data):
         async def operation(doc, session):
             self._require_open(doc, allow_review=True)
+            if followup_data.provider_id is not None and followup_data.provider_id != _followup_provider(doc):
+                raise followup_conflict("更换责任医护请使用随访移交")
             if followup_data.status and followup_data.status.value != doc["status"]:
                 raise followup_conflict("随访状态变更必须使用对应的领域操作接口")
             values = {"updated_at": datetime.utcnow()}
             mapping = {"description": "notes", "related_records": "health_record_ids"}
             for key, value in followup_data.model_dump(exclude_unset=True).items():
                 if value is not None:
+                    if key == "metadata":
+                        value = {name: details for name, details in value.items() if name != "provider_id"}
+                        if "provider_id" not in doc and (doc.get("metadata") or {}).get("provider_id"):
+                            values["provider_id"] = _followup_provider(doc)
                     values[mapping.get(key, key)] = value.value if hasattr(value, "value") else value
             updated = await self._write_node(doc, values, session)
             return map_followup_record_to_response(followup_from_mongo(updated))
@@ -1015,6 +1201,36 @@ class FollowupService:
                 raise followup_conflict("当前答卷任务已变更，请重新加载随访")
         return deepcopy(confirmation)
 
+    async def handoff_review_evidence(self, followup_id, actor):
+        if not ObjectId.is_valid(followup_id):
+            return None
+        doc = await self.followup_records.find_one({"_id": ObjectId(followup_id), "deleted": {"$ne": True}})
+        if not doc:
+            return None
+        await self._handoff_scope(doc, actor)
+        self._require_handoff_owner(doc, actor)
+        if (not _exclusive_provider(doc) or doc["status"] != "in_review"
+                or current_followup_evidence(doc).get("source") != "external_form"):
+            raise followup_conflict("当前随访没有可审阅的移交答卷")
+        confirmation = await self._verified_external_review_evidence(doc, None, fence=False)
+        answers = [{"question_id": row["question_id"], "answer_text": row.get("answer_text")}
+                   for row in confirmation.get("answers") or [] if isinstance(row, dict)
+                   and type(row.get("question_id")) is int
+                   and (row.get("answer_text") is None or isinstance(row["answer_text"], str))]
+        if not answers:
+            raise followup_conflict("本次答卷缺少可查看的已核实回答")
+        reference = followup_evidence_value(doc, "effective_response") or {}
+        approved = {key: confirmation[key] for key in ("response_id", "session_uuid", "remote_status", "visit_code",
+                    "submitted_at", "verified_at") if key in confirmation}
+        result = {"id": str(reference["task_id"]), "patientId": str(doc["patient_id"]), "status": "confirmed",
+                  "followupVisitId": followup_id, "mutationVersion": doc.get("mutation_version", 0),
+                  "session": {"sessionUuid": confirmation.get("session_uuid"), "responseId": confirmation["response_id"], "expiresAt": None},
+                  "confirmation": {**approved, "answers": answers}, "evidenceSource": "external_form"}
+        if confirmation.get("fill_mode") == "patient_self":
+            version = confirmation["questionnaire_version_ref"]
+            result.update(evidenceSource="patient_self", versionRef=version, remoteRefs={"questionnaire_id": version["form_id"]})
+        return result
+
     async def review_followup(self, followup_id, data, *, reviewer_id, reviewer_role="doctor"):
         """医护审阅（FU01 S5，设计稿 §4.3）。
 
@@ -1038,10 +1254,13 @@ class FollowupService:
                 return map_followup_record_to_response(followup_from_mongo(doc))
             if version != data.expected_version:
                 raise followup_conflict("随访内容已更新，请重新读取后审阅")
-            if (reviewer_role != "admin"
-                    and reviewer_id not in {doc.get("provider_id"), doc.get("created_by")}):
+            permitted = {_followup_provider(doc)} if _exclusive_provider(doc) else {
+                _as_optional_str(doc.get("provider_id")), _as_optional_str(doc.get("created_by"))}
+            if reviewer_role != "admin" and str(reviewer_id) not in permitted:
                 raise AppBaseException("只有责任医护本人或管理员可以审阅该随访",
                                        status_code=403, error_code="FOLLOWUP_REVIEW_FORBIDDEN")
+            if _exclusive_provider(doc) and reviewer_role != "admin":
+                await self._handoff_scope(doc, SimpleNamespace(id=reviewer_id, role=reviewer_role), session)
             if doc["status"] == "completed" and data.decision is ReviewDecision.RETURNED:
                 if not (data.comment or "").strip():
                     raise followup_conflict("请填写已完成随访退回复核的原因")
@@ -1100,10 +1319,13 @@ class FollowupService:
         return await self._mutate(followup_id, operation)
 
     async def cancel_followup(self, followup_id, data):
-        fingerprint = _request_fingerprint("cancel", data.model_dump())
+        fingerprint = _request_fingerprint("cancel", data.model_dump(exclude={"expected_version"}))
         async def operation(doc, session):
-            if doc.get("cancellation_operation") == fingerprint:
+            if doc.get("cancellation_operation") == fingerprint and (
+                data.expected_version is None or doc.get("mutation_version", 0) == data.expected_version + 1
+            ):
                 return map_followup_record_to_response(followup_from_mongo(doc))
+            self._require_action_version(doc, data.expected_version)
             self._require_open(doc)
             if doc.get("next_visit_id") or doc.get("next_follow_up_id"):
                 raise followup_conflict("该随访已有后继节点，不能重复创建")
@@ -1126,22 +1348,104 @@ class FollowupService:
         return await self._mutate(followup_id, operation)
 
     async def reschedule_followup(self, followup_id, data):
-        fingerprint = _request_fingerprint("reschedule", data.model_dump())
+        fingerprint = _request_fingerprint("reschedule", data.model_dump(exclude={"expected_version"}))
         async def operation(doc, session):
             self._require_open(doc)
             same_date = _request_fingerprint("date", {"date": doc["scheduled_date"]}) == _request_fingerprint("date", {"date": data.new_date})
-            if doc.get("reschedule_operation") == fingerprint and same_date:
+            if doc.get("reschedule_operation") == fingerprint and same_date and (
+                data.expected_version is None or (
+                    doc["status"] == "rescheduled" and doc.get("mutation_version", 0) == data.expected_version + 1
+                )
+            ):
                 return map_followup_record_to_response(followup_from_mongo(doc))
-            now = datetime.utcnow()
-            metadata = deepcopy(doc.get("metadata") or {})
-            metadata.update(reschedule_reason=data.reason, reschedule_time=now)
-            values = {"status": "rescheduled", "scheduled_date": data.new_date,
-                      "notes": f"{doc.get('notes', '')}\n重新安排原因: {data.reason}",
-                      "updated_at": now, "metadata": metadata, "reschedule_operation": fingerprint}
-            if data.provider_id is not None:
-                values["provider_id"] = data.provider_id
+            self._require_action_version(doc, data.expected_version)
+            if data.provider_id is not None and data.provider_id != _followup_provider(doc):
+                raise followup_conflict("更换责任医护请使用随访移交")
+            values = self._reschedule_values(doc, data.new_date, data.reason, fingerprint)
             updated = await self._write_node(doc, values, session)
             return map_followup_record_to_response(followup_from_mongo(updated))
+        return await self._mutate(followup_id, operation)
+
+    @staticmethod
+    def _reschedule_values(doc, date, reason, fingerprint):
+        now = datetime.utcnow()
+        metadata = deepcopy(doc.get("metadata") or {})
+        metadata.update(reschedule_reason=reason, reschedule_time=now)
+        return {"status": "rescheduled", "scheduled_date": date,
+                "notes": f"{doc.get('notes', '')}\n重新安排原因: {reason}",
+                "updated_at": now, "metadata": metadata, "reschedule_operation": fingerprint}
+
+    async def _save_appointment_response(self, doc, entry, actor, session, *, reschedule=None):
+        values = {"appointment_response": entry,
+                  "appointment_response_history": [*(doc.get("appointment_response_history") or []), entry],
+                  "updated_at": datetime.now(timezone.utc)}
+        if reschedule:
+            values.update(reschedule)
+        updated = await self._write_node(doc, values, session)
+        await self._write_audit(doc["_id"], actor.id, "followup_appointment_response",
+                                {"state": entry["state"]}, session)
+        return map_followup_record_to_response(followup_from_mongo(updated))
+
+    async def respond_to_appointment(self, followup_id, data, actor):
+        if actor.role != "patient":
+            raise AppBaseException("仅患者本人可以回应随访安排", status_code=403, error_code="FOLLOWUP_APPOINTMENT_ROLE")
+
+        async def operation(doc, session):
+            await ensure_followup_patient_access(self.db, doc["patient_id"], actor, session=session)
+            self._require_open(doc)
+            now = datetime.utcnow()
+            original = as_utc(doc["scheduled_date"])
+            proposed = as_utc(data.proposed_date)
+            if not original or original <= now:
+                raise followup_conflict("随访时间已过，请联系康复团队")
+            if data.response == "reschedule_requested":
+                if not proposed or proposed <= now or proposed == original or not data.reason:
+                    raise AppBaseException("请填写改期说明和不同于原安排的未来时间",
+                                           status_code=422, error_code="FOLLOWUP_APPOINTMENT_INPUT")
+            elif proposed or data.reason:
+                raise AppBaseException("确认参加无需填写建议时间和改期说明",
+                                       status_code=422, error_code="FOLLOWUP_APPOINTMENT_INPUT")
+            previous = doc.get("appointment_response") or {}
+            if (previous.get("state") == data.response and as_utc(previous.get("original_date")) == original
+                    and as_utc(previous.get("proposed_date")) == proposed and previous.get("reason", "") == data.reason):
+                return map_followup_record_to_response(followup_from_mongo(doc))
+            if doc.get("mutation_version", 0) != data.expected_version:
+                raise followup_conflict()
+            if previous.get("state") == "reschedule_requested":
+                raise followup_conflict("已有待处理的改期申请，请等待医护回复")
+            entry = {"state": data.response, "original_date": original,
+                     "proposed_date": proposed, "requested_at": now, "reason": data.reason}
+            return await self._save_appointment_response(doc, entry, actor, session)
+
+        return await self._mutate(followup_id, operation)
+
+    async def decide_appointment_request(self, followup_id, data, actor):
+        if actor.role not in {"doctor", "health_manager"}:
+            raise AppBaseException("需要医疗人员权限", status_code=403, error_code="FOLLOWUP_APPOINTMENT_ROLE")
+
+        async def operation(doc, session):
+            await ensure_followup_patient_access(self.db, doc["patient_id"], actor, write=True, session=session)
+            if doc["status"] not in {*FOLLOWUP_REMINDER_STATUSES, "overdue"}:
+                raise followup_conflict("本次随访已结束，不能处理改期")
+            current = doc.get("appointment_response") or {}
+            if (doc.get("mutation_version", 0) == data.expected_version + 1
+                    and current.get("state") == data.decision and current.get("decision_note") == data.note):
+                return map_followup_record_to_response(followup_from_mongo(doc))
+            if (doc.get("mutation_version", 0) != data.expected_version or current.get("state") != "reschedule_requested"
+                    or as_utc(current.get("original_date")) != as_utc(doc["scheduled_date"])):
+                raise followup_conflict("改期申请或随访安排已变化，请刷新后查看")
+            now = datetime.utcnow()
+            proposed = as_utc(current.get("proposed_date"))
+            reschedule = None
+            if data.decision == "reschedule_accepted":
+                if not proposed or proposed <= now:
+                    raise followup_conflict("患者建议的时间已过，请联系患者重新确认时间")
+                reason = data.note or current["reason"]
+                reschedule = self._reschedule_values(doc, proposed, reason,
+                    _request_fingerprint("appointment_decision", data.model_dump()))
+            entry = {**current, "state": data.decision, "decided_at": now, "decision_note": data.note}
+            return await self._save_appointment_response(doc, entry, actor, session, reschedule=reschedule)
+
         return await self._mutate(followup_id, operation)
 
     # -------- FU01 S6：复评链（设计稿 §4.4）与 D-3 逾期/失访状态机（结构先行） --------
@@ -1176,6 +1480,12 @@ class FollowupService:
                 raise followup_conflict("该随访已有后继节点，不能重复创建")
             if doc["status"] not in self._REEVALUABLE_STATUSES:
                 raise followup_conflict("只有已结束的随访节点可以发起复评")
+            if data.provider_id is not None and data.provider_id != _followup_provider(doc):
+                context = await patient_domain_context(self.db, session=session)
+                creator, patient = await self._assigned_provider(context, doc["patient_id"], operator_id)
+                target, _ = await self._assigned_provider(context, doc["patient_id"], data.provider_id)
+                accounts = (creator,) if creator["_id"] == target["_id"] else (creator, target)
+                await self._fence_provider_change(context, patient, accounts, session)
             now = datetime.utcnow()
             # 版本预留写：并发冲突在原节点乐观写处暴露，失败事务连子节点一起回滚
             await self._write_node(doc, {"updated_at": now,
@@ -1188,13 +1498,14 @@ class FollowupService:
             await self._write_audit(
                 followup_id, operator_id or doc.get("provider_id") or doc.get("created_by"),
                 "followup_re_evaluate",
-                {"child_visit_id": child_id, "reason": data.reason}, session)
+                {"child_visit_id": child_id, "reason": data.reason,
+                 "provider_id": data.provider_id or _followup_provider(doc)}, session)
             child = await self.followup_records.find_one(
                 {"_id": ObjectId(child_id)}, session=session)
             return map_followup_record_to_response(followup_from_mongo(child))
         return await self._mutate(followup_id, operation)
 
-    async def mark_overdue(self, followup_id, *, operator_id=None, reason=None):
+    async def mark_overdue(self, followup_id, *, operator_id=None, reason=None, expected_version=None):
         """逾期状态转换（D-3 结构先行，阈值口径待 FU03）：open 状态 → overdue。
 
         overdue = 超窗口未填、可补救（可经补填/催办回到 awaiting_fill，
@@ -1202,6 +1513,10 @@ class FollowupService:
         状态机转换与证据字段；幂等：已是 overdue 直接返回当前节点。
         """
         async def operation(doc, session):
+            prior = (doc.get("metadata") or {}).get("overdue") or {}
+            if self._is_action_replay(doc, expected_version, "overdue", prior, "operator_id", operator_id, "reason", reason):
+                return map_followup_record_to_response(followup_from_mongo(doc))
+            self._require_action_version(doc, expected_version)
             if doc["status"] == "overdue":
                 return map_followup_record_to_response(followup_from_mongo(doc))
             self._require_open(doc)
@@ -1217,12 +1532,16 @@ class FollowupService:
             return map_followup_record_to_response(followup_from_mongo(updated))
         return await self._mutate(followup_id, operation)
 
-    async def mark_lost(self, followup_id, *, operator_id=None, reason=None):
+    async def mark_lost(self, followup_id, *, operator_id=None, reason=None, expected_version=None):
         """失访认定（D-3 结构先行，认定人口径待 FU03）：仅 overdue → lost（终态）。
 
         幂等：已是 lost 直接返回当前节点；非 overdue 节点拒绝认定。
         """
         async def operation(doc, session):
+            prior = (doc.get("metadata") or {}).get("lost") or {}
+            if self._is_action_replay(doc, expected_version, "lost", prior, "recognized_by", operator_id, "reason", reason):
+                return map_followup_record_to_response(followup_from_mongo(doc))
+            self._require_action_version(doc, expected_version)
             if doc["status"] == "lost":
                 return map_followup_record_to_response(followup_from_mongo(doc))
             if doc["status"] != "overdue":
@@ -1391,7 +1710,7 @@ class FollowupService:
                 result["lost_marked"] += 1
         return result
 
-    async def restore_lost(self, followup_id, *, operator_id=None, reason=None):
+    async def restore_lost(self, followup_id, *, operator_id=None, reason=None, expected_version=None):
         """失访人工恢复（T73）：lost -> awaiting_fill（回到待填写，可继续补填）。
 
         恢复是失访终态唯一的人工出口；恢复后节点回到 open 集合，若患者继续
@@ -1400,6 +1719,10 @@ class FollowupService:
         （restored_at / restored_by / restore_reason）。
         """
         async def operation(doc, session):
+            prior = (doc.get("metadata") or {}).get("lost") or {}
+            if self._is_action_replay(doc, expected_version, "awaiting_fill", prior, "restored_by", operator_id, "restore_reason", reason):
+                return map_followup_record_to_response(followup_from_mongo(doc))
+            self._require_action_version(doc, expected_version)
             if doc["status"] != "lost":
                 raise followup_conflict("只有失访(lost)节点可以人工恢复")
             now = datetime.utcnow()

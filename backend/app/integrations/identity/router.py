@@ -407,9 +407,10 @@ def require_admin(user=Depends(get_current_active_user)):
 
 @router.get("/access-applications")
 async def access_applications(response: Response, status: str = "pending",
+                              skip: int = Query(0, ge=0), limit: int | None = Query(None, ge=1, le=100),
                               _=Depends(require_admin), db=Depends(get_database)):
     headers(response)
-    return {"applications": await list_applications(db, status)}
+    return {"applications": await list_applications(db, status, skip=skip, limit=limit)}
 
 
 @router.get("/access-applications/summary")

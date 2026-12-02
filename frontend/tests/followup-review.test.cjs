@@ -29,6 +29,9 @@ const selfSnapshotHash = evidence => createHash('sha256').update(stableJson({
 test('review eligibility requires current medical role, review state and responsible practitioner', () => {
   assert.equal(domain.canReviewFollowUp(record, { id: 'doctor-1', role: 'doctor' }), true);
   assert.equal(domain.canReviewFollowUp(record, { id: 'doctor-2', role: 'health_manager' }), true);
+  const handedOff = { ...record, provider_handed_off: true };
+  assert.equal(domain.canReviewFollowUp(handedOff, { id: 'doctor-2', role: 'health_manager' }), false);
+  assert.equal(domain.canReviewFollowUp(handedOff, { id: 'doctor-1', role: 'doctor' }), true);
   for (const actor of [null, { id: 'doctor-3', role: 'doctor' }, { id: 'doctor-1', role: 'patient' }]) assert.equal(domain.canReviewFollowUp(record, actor), false);
   assert.equal(domain.canReviewFollowUp({ ...record, status: 'completed' }, { id: 'doctor-1', role: 'doctor' }), false);
 });

@@ -20,6 +20,7 @@ import {
   ListItemIcon,
   ListItemAvatar,
   Avatar,
+  CardActionArea,
   Chip,
   Stack,
   CircularProgress
@@ -32,6 +33,7 @@ import {
   MedicalServicesOutlined as DoctorIcon,
   DescriptionOutlined as NoteIcon
 } from '@mui/icons-material';
+import { alpha } from '@mui/material/styles';
 import { Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
@@ -126,6 +128,7 @@ function PatientHome() {
   const [todoError, setTodoError] = React.useState(false);
   const [todoSourceErrors, setTodoSourceErrors] = React.useState<string[]>([]);
   const [rehabPlans, setRehabPlans] = React.useState<PublishedRehabPlan[]>([]);
+  const [activePlanCount, setActivePlanCount] = React.useState(0);
   const [rehabPlansError, setRehabPlansError] = React.useState(false);
   const [recentFeedback, setRecentFeedback] = React.useState<Array<{ plan: PublishedRehabPlan; feedback: PatientRehabFeedback }>>([]);
   const [feedbackError, setFeedbackError] = React.useState(false);
@@ -206,6 +209,7 @@ function PatientHome() {
       if (plansRes.status === 'fulfilled' && Array.isArray(plansRes.value.data?.items)) {
         const plans = plansRes.value.data.items;
         setRehabPlans(plans);
+        setActivePlanCount(plansRes.value.data.status_counts?.active ?? 0);
         setRehabPlansError(false);
         const feedbackPages = await Promise.allSettled(plans.map(plan => rehabPublications.feedback(plan.id, 0, 5)));
         if (cancelled) return;
@@ -216,6 +220,7 @@ function PatientHome() {
         setRecentFeedback(reports.slice(0, 3));
       } else {
         setRehabPlans([]);
+        setActivePlanCount(0);
         setRecentFeedback([]);
         setFeedbackError(false);
         setRehabPlansError(true);
@@ -241,7 +246,7 @@ function PatientHome() {
   }, []);
 
   const nextTodo = todoItems[0];
-  const nextAction = !todoLoading && nextTodo ? {
+  const taskAction = !todoLoading && nextTodo ? {
     title: nextTodo.title,
     label: nextTodo.type === 'training_supplement'
       ? text('补交训练视频', 'Add training evidence')
@@ -251,6 +256,23 @@ function PatientHome() {
     description: nextTodo.description,
     href: nextTodo.href,
   } : null;
+  const latestPlan = rehabPlans[0];
+  const latestPlanHref = latestPlan ? `/app/rehab-plans/${encodeURIComponent(latestPlan.id)}` : '/app/rehab-plans';
+  const latestCompletion = activePlanCount === 0 ? latestPlan?.completion : undefined;
+  const planAtThisStage = activePlanCount === 0 || (activePlanCount === 1 && !latestPlan?.completion) ? latestPlan : undefined;
+  let stage = text('暂无已发布的康复方案', 'No published rehabilitation plan yet');
+  if (rehabPlansError) stage = text('方案状态暂不可用', 'Plan status unavailable');
+  else if (activePlanCount > 0) stage = text('康复方案进行中', 'Rehabilitation plan in progress');
+  else if (latestCompletion) stage = text('最近的康复方案已完成', 'Latest rehabilitation plan completed');
+  else if (latestPlan) stage = text('医护已发布方案', 'Your care team published a plan');
+  else if (loading) stage = text('正在读取方案状态…', 'Loading plan status…');
+  const nextAction = taskAction ?? (!todoLoading && latestPlan ? {
+    label: latestCompletion
+      ? text('回看已完成方案', 'Review completed plan')
+      : text('查看康复方案', 'View rehabilitation plan'),
+    href: activePlanCount > 1 || (activePlanCount > 0 && latestPlan.completion)
+      ? '/app/rehab-plans' : latestPlanHref,
+  } : null);
   const homeReturn = { returnTo: '/app/patient/main-dashboard' };
 
   return (
@@ -265,24 +287,63 @@ function PatientHome() {
         </Button>
       </Box>
 
-      {nextAction && <Paper variant="outlined" sx={{ px: { xs: 2, md: 3 }, py: 2, mb: 2.5, borderColor: 'primary.light' }}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1.5}>
-          <Box sx={{ minWidth: 0 }}>
-            <Typography variant="body2" color="primary.main">{text('下一步', 'Next action')}</Typography>
-            <Typography component="h2" variant="h6" sx={{ overflowWrap: 'anywhere' }}>{nextAction.title}</Typography>
-            {nextAction.description && <Typography variant="body2" color="text.secondary">{nextAction.description}</Typography>}
-          </Box>
-          <Button variant="contained" component={Link} to={nextAction.href} state={homeReturn}
-            endIcon={<ArrowForwardIcon />} sx={{ flexShrink: 0 }}>{nextAction.label}</Button>
-        </Stack>
-      </Paper>}
+      <Paper component="section" aria-label={text('我的康复进度', 'My rehabilitation status')} variant="outlined"
+        sx={{ mb: 2.5, overflow: 'hidden', borderColor: theme => alpha(theme.palette.primary.main, 0.28) }}>
+        <Box sx={{
+          display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) minmax(0, 1fr)' },
+          gap: { xs: 1.75, md: 3 }, alignItems: 'center', px: { xs: 2, md: 3 }, py: { xs: 2, md: 2.75 },
+          bgcolor: theme => alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.16 : 0.055),
+        }}>
+          <Stack direction="row" alignItems="flex-start" spacing={1.5} minWidth={0}>
+            <Avatar variant="rounded" aria-hidden sx={{
+              bgcolor: theme => alpha(theme.palette[latestCompletion ? 'success' : 'primary'].main, 0.14),
+              color: latestCompletion ? 'success.dark' : 'primary.main',
+            }}>{latestCompletion ? <CheckCircleIcon /> : <DoctorIcon />}</Avatar>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography component="h2" variant="h6" fontWeight={750}>{stage}</Typography>
+              {planAtThisStage && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.35, overflowWrap: 'anywhere' }}>
+                {[planAtThisStage.content.name, latestCompletion && formatDateTime(latestCompletion.completed_at)].filter(Boolean).join(' · ')}
+              </Typography>}
+            </Box>
+          </Stack>
+          {taskAction ? <Paper variant="outlined" sx={{ p: 1.5, minWidth: 0, bgcolor: 'background.paper' }}>
+            <Stack direction={{ xs: 'column', lg: 'row' }} spacing={1.25} alignItems={{ lg: 'center' }} justifyContent="space-between">
+              <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                <Typography variant="caption" color="primary.main" fontWeight={700}>{text('下一步由你处理', 'Your next action')}</Typography>
+                <Typography variant="subtitle1" fontWeight={700}>{taskAction.title}</Typography>
+                {taskAction.description && <Typography variant="body2" color="text.secondary">{taskAction.description}</Typography>}
+              </Box>
+              <Button variant="contained" component={Link} to={taskAction.href} state={homeReturn}
+                endIcon={<ArrowForwardIcon />} sx={{ minHeight: 44, flexShrink: 0 }}>{taskAction.label}</Button>
+            </Stack>
+          </Paper> : nextAction && <Box sx={{ justifySelf: { md: 'end' }, width: { xs: '100%', sm: 'auto' } }}>
+            <Button variant="contained" component={Link} to={nextAction.href} state={homeReturn}
+              endIcon={<ArrowForwardIcon />} sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}>{nextAction.label}</Button>
+          </Box>}
+        </Box>
+        <Divider />
+        <Box aria-label={text('康复常用入口', 'Rehabilitation shortcuts')} sx={{
+          display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+          '& > :not(:first-of-type)': { borderLeft: '1px solid', borderColor: 'divider' },
+        }}>
+          {[
+            { to: '/app/patient/health-records', label: text('健康档案', 'Health record'), Icon: NoteIcon },
+            { to: '/app/rehab-plans', label: text('康复方案', 'Rehabilitation plans'), Icon: DoctorIcon },
+            { to: '/app/patient/follow-ups', label: text('我的随访', 'My follow-ups'), Icon: ChatIcon },
+          ].map(({ to, label, Icon }) => <CardActionArea key={to} component={Link} to={to} state={homeReturn}
+            sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, minHeight: 52, px: 0.5, py: 1, gap: 0.5, textAlign: 'center' }}>
+            <Icon fontSize="small" color="primary" aria-hidden />
+            <Typography variant="body2" fontWeight={650}>{label}</Typography>
+          </CardActionArea>)}
+        </Box>
+      </Paper>
 
       <Grid container spacing={3}>
         {/* 待办事项 */}
         {(todoLoading || todoError || todoSourceErrors.length > 0 || todoItems.length > 1) && <Grid item xs={12} md={6}>
           <Paper sx={{ p: 2, height: '100%' }}>
             <Typography component="h2" variant="h6" sx={{ mb: 2 }}>
-              {nextAction ? text('其他待办', 'Other tasks') : text('待办事项', 'To-do items')}
+              {taskAction ? text('其他待办', 'Other tasks') : text('待办事项', 'To-do items')}
             </Typography>
 
             {todoLoading ? (
@@ -300,14 +361,17 @@ function PatientHome() {
                 <List sx={{ width: '100%' }}>
                   {todoItems.slice(1, 4).map((item, index) => (
                     <React.Fragment key={item.id}>
-                      <ListItem component={Link} to={item.href} state={homeReturn} sx={{ borderRadius: 1, color: 'inherit', textDecoration: 'none' }}>
-                        <ListItemIcon>
+                      <ListItem component={Link} to={item.href} state={homeReturn} sx={{ gap: 1, borderRadius: 1, color: 'inherit',
+                        minHeight: 56, textDecoration: 'none', '&:hover, &:focus-visible': { bgcolor: 'action.hover' } }}>
+                        <ListItemIcon sx={{ minWidth: 32, color: 'primary.main' }}>
                           {item.type === 'questionnaire' ? <NoteIcon /> : <CheckCircleIcon />}
                         </ListItemIcon>
                         <ListItemText
                           primary={item.title ?? text('未命名待办', 'Untitled task')}
                           secondary={item.description}
+                          sx={{ overflowWrap: 'anywhere' }}
                         />
+                        <ArrowForwardIcon fontSize="small" color="action" aria-hidden />
                       </ListItem>
                       {index < Math.min(todoItems.length - 1, 3) - 1 && <Divider component="li" />}
                     </React.Fragment>

@@ -32,6 +32,9 @@ EVENT_INDEX = "uniq_plan_event_id"
 MEDIA_DIR = Path(__file__).resolve().parents[2] / "data" / "patient-feedback"
 MEDIA_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
                "video/mp4": ".mp4", "video/webm": ".webm"}
+REVIEWABLE_EXECUTION = ["completed", "partial"]
+UNINITIALIZED_REVIEW = {"clinical_review": {"$in": [None, {}]}}
+PENDING_REVIEW = {"$or": [{"clinical_review.status": "pending"}, UNINITIALIZED_REVIEW]}
 
 
 def _error(code, message, status=409):
@@ -52,12 +55,41 @@ def _request_data(payload):
             "performed_at": payload.performed_at.isoformat()}
     if payload.media_ids:
         data["media_ids"] = sorted(payload.media_ids)
+    if payload.diet_log is not None:
+        data["diet_log"] = payload.diet_log.model_dump()
+    if payload.medication_log is not None:
+        data["medication_log"] = payload.medication_log.model_dump(mode="json")
     return data
 
 
 def _fingerprint(payload):
     return hashlib.sha256(json.dumps(_request_data(payload), sort_keys=True,
         ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+
+
+def _validate_medication_occurrence(payload, version, item, now):
+    dose = payload.medication_log
+    if dose is None:
+        return
+    fields = item.get("medication_fields") or {}
+    daily_times = fields.get("daily_dose_times") if isinstance(fields, dict) else None
+    if item.get("intervention_type") != "medication" or not isinstance(daily_times, list) or dose.scheduled_time not in daily_times:
+        raise _error("REHAB_MEDICATION_SLOT_REQUIRED", "请选择医生已签发的用药时点", 422)
+    signature = version.get("signature")
+    if (not isinstance(signature, dict) or signature.get("signed_by_role") != "doctor"
+            or signature.get("medication_reconciled") is not True):
+        raise _error("REHAB_PUBLICATION_INVALID", "用药时点缺少医生用药核对记录，请联系医护核查", 503)
+
+    scheduled = datetime.fromisoformat(f"{dose.scheduled_date.isoformat()}T{dose.scheduled_time}").replace(tzinfo=SHANGHAI)
+    snapshot = version.get("snapshot")
+    start = snapshot.get("start_date") if isinstance(snapshot, dict) else None
+    end = snapshot.get("end_date") if isinstance(snapshot, dict) else None
+    published = version.get("published_at")
+    if not isinstance(start, datetime) or not isinstance(published, datetime) or (end is not None and not isinstance(end, datetime)):
+        raise _error("REHAB_PUBLICATION_INVALID", "用药方案日期异常，请联系医护核对", 503)
+    if (scheduled < max(_utc(start), _utc(published)) or scheduled > now
+            or (end is not None and scheduled > _utc(end)) or payload.performed_at != scheduled):
+        raise _error("REHAB_MEDICATION_SLOT_OUTSIDE_WINDOW", "仅可记录方案有效期内已到达的用药时点", 422)
 
 
 def _response(document):
@@ -74,6 +106,8 @@ def _response(document):
             created_at=_utc(document["created_at"]),
             attachments=document.get("attachments") or [], cycle_id=document.get("cycle_id"),
             intervention_type=document.get("intervention_type"),
+            diet_log=document.get("diet_log"),
+            medication_log=document.get("medication_log"),
             clinical_review=RehabFeedbackService._review_projection(document.get("clinical_review")),
             supplements=[RehabFeedbackService._supplement_projection(item)
                          for item in document.get("supplements") or []])
@@ -95,21 +129,11 @@ async def ensure_feedback_indexes(db):
         raise _error("REHAB_FEEDBACK_INDEX_UNAVAILABLE", "反馈唯一索引不可用，暂不能保存", 503) from None
 
 
-def _training_review_sources():
-    """Resolve the same frozen item and training day used by review/supplement writes."""
+def _training_feedback_version():
+    """Use the frozen prescription to identify exercise feedback, including older reports."""
     return [
-        {"$set": {
-            "plan_oid": {"$convert": {"input": "$plan_id", "to": "objectId", "onError": None, "onNull": None}},
-            "version_oid": {"$convert": {"input": "$version_id", "to": "objectId", "onError": None, "onNull": None}},
-            "day": {"$dateToString": {"date": "$performed_at", "format": "%Y-%m-%d", "timezone": "Asia/Shanghai"}},
-        }},
-        {"$lookup": {"from": "rehab_plans", "localField": "plan_oid", "foreignField": "_id",
-            "let": {"patient": "$patient_id"},
-            "pipeline": [{"$match": {"published_version_id": {"$type": "string"}, "deleted": {"$ne": True},
-                "status": {"$nin": ["cancelled", "canceled", "archived"]},
-                "$expr": {"$eq": ["$patient_id", "$$patient"]}}}, {"$project": {"name": 1}}],
-            "as": "plan"}},
-        {"$unwind": "$plan"},
+        {"$set": {"version_oid": {"$convert": {
+            "input": "$version_id", "to": "objectId", "onError": None, "onNull": None}}}},
         {"$lookup": {"from": "rehab_plan_versions", "localField": "version_oid", "foreignField": "_id",
             "let": {"plan_id": "$plan_id", "patient": "$patient_id", "item_id": "$prescription_item_id"},
             "pipeline": [
@@ -123,6 +147,25 @@ def _training_review_sources():
                 {"$unwind": "$item"},
             ], "as": "version"}},
         {"$unwind": "$version"},
+    ]
+
+
+def _training_review_sources():
+    """Resolve the same frozen item and training day used by review/supplement writes."""
+    return [
+        {"$set": {
+            "plan_oid": {"$convert": {"input": "$plan_id", "to": "objectId", "onError": None, "onNull": None}},
+            "day": {"$dateToString": {"date": "$performed_at", "format": "%Y-%m-%d", "timezone": "Asia/Shanghai"}},
+        }},
+        {"$lookup": {"from": "rehab_plans", "localField": "plan_oid", "foreignField": "_id",
+            "let": {"patient": "$patient_id"},
+            "pipeline": [{"$match": {"published_version_id": {"$type": "string"}, "deleted": {"$ne": True},
+                "status": {"$nin": ["cancelled", "canceled", "archived"]},
+                "completion": {"$exists": False},
+                "$expr": {"$eq": ["$patient_id", "$$patient"]}}}, {"$project": {"name": 1}}],
+            "as": "plan"}},
+        {"$unwind": "$plan"},
+        *_training_feedback_version(),
         {"$lookup": {"from": "rehab_training_cycles", "localField": "plan_id", "foreignField": "plan_id",
             "let": {"day": "$day"},
             "pipeline": [{"$match": {"$expr": {"$and": [
@@ -220,7 +263,13 @@ class RehabFeedbackService:
         if getattr(actor, "role", None) != "patient":
             raise _error("REHAB_FEEDBACK_PATIENT_REQUIRED", "仅患者本人可以提交执行反馈", 403)
         await ensure_feedback_indexes(self.db)
-        event_id = f"{REPORT_NAMESPACE}{actor.id}:{payload.event_id}"
+        dose = payload.medication_log
+        if dose is None:
+            event_id = f"{REPORT_NAMESPACE}{actor.id}:{payload.event_id}"
+        else:
+            # Existing unique (plan_id, event_id) index also protects this occurrence.
+            event_id = (f"{REPORT_NAMESPACE}dose:{payload.version_id}:{payload.prescription_item_id}:"
+                        f"{dose.scheduled_date.isoformat()}:{dose.scheduled_time}")
         fingerprint = _fingerprint(payload)
 
         async def transaction(session):
@@ -236,8 +285,11 @@ class RehabFeedbackService:
                 expected = {**(await self._identity_query(plan, session=session, context=context)), "event_id": event_id,
                             "request_fingerprint": fingerprint, "client_event_id": str(payload.event_id)}
                 if any(existing.get(key) != value for key, value in expected.items()):
+                    if dose is not None:
+                        raise _error("REHAB_MEDICATION_SLOT_RECORDED", "该次用药已记录，请查看已有回执")
                     raise _error("REHAB_FEEDBACK_EVENT_CONFLICT", "此提交标识已用于其他内容，请重新核对")
                 return PatientFeedbackResult(feedback=_response(existing), created=False)
+            self.publication.require_open_for_completion(plan)
 
             if plan.get("deleted") or plan.get("status") in {"cancelled", "canceled", "archived"}:
                 raise _error("REHAB_FEEDBACK_PLAN_INACTIVE", "该方案已结束或撤回，不能提交新的反馈")
@@ -250,13 +302,19 @@ class RehabFeedbackService:
             if not version:
                 raise _error("REHAB_FEEDBACK_VERSION_CHANGED", "该发布版本已不可用，请刷新方案")
             snapshots = version.get("items_snapshot")
-            if not isinstance(snapshots, list) or not any(
-                    isinstance(item, dict) and item.get("item_id") == payload.prescription_item_id
-                    for item in snapshots):
+            item_snapshot = next((
+                item for item in snapshots if isinstance(item, dict) and item.get("item_id") == payload.prescription_item_id
+            ), None) if isinstance(snapshots, list) else None
+            if item_snapshot is None:
                 raise _error("REHAB_FEEDBACK_ITEM_MISMATCH", "该处方项不属于已确认的发布版本")
-            item_snapshot = next(item for item in snapshots if item.get("item_id") == payload.prescription_item_id)
-            if item_snapshot.get("intervention_type") == "questionnaire":
+            intervention_type = item_snapshot.get("intervention_type")
+            if intervention_type == "questionnaire":
                 raise _error("REHAB_QUESTIONNAIRE_FOLLOW_TASK", "请通过问卷步骤填写并提交答卷", 422)
+            meal = payload.diet_log
+            if meal is not None and intervention_type != "diet":
+                raise _error("REHAB_DIET_ITEM_REQUIRED", "饮食记录只能关联已发布的饮食干预", 422)
+            now = datetime.now(timezone.utc)
+            _validate_medication_occurrence(payload, version, item_snapshot, now)
             # A real write serializes feedback against publication/withdrawal.
             # Mongo no-op writes cannot provide this guarantee.
             # （R1-A2 收敛：_publication_fence 载体复用 publication._touch_plan
@@ -271,15 +329,16 @@ class RehabFeedbackService:
                 conflict_code="REHAB_FEEDBACK_VERSION_CHANGED",
                 conflict_message="方案已变化，请刷新后重新确认")
             attachments = await self._claim_media(plan, event_id, payload.media_ids, session)
-            now = datetime.now(timezone.utc)
+            if meal is not None and any(not item["content_type"].startswith("image/") for item in attachments):
+                raise _error("REHAB_DIET_PHOTO_INVALID", "随餐附件请使用 JPG、PNG 或 WebP 图片", 422)
             if payload.performed_at > now:
                 raise _error("REHAB_FEEDBACK_FUTURE_TIME", "执行时间不能晚于当前时间", 422)
-            if (item_snapshot.get("intervention_type") == "exercise"
+            if (intervention_type == "exercise"
                     and payload.execution_status.value in {"completed", "partial"}
                     and not any(item["content_type"].startswith("video/") for item in attachments)):
                 raise _error("REHAB_FEEDBACK_VIDEO_REQUIRED", "已执行或部分执行的训练必须上传训练视频", 422)
             cycle = None
-            if item_snapshot.get("intervention_type") == "exercise":
+            if intervention_type == "exercise":
                 cycle = await self._cycle_for_feedback(str(plan["_id"]), payload.performed_at, session=session)
                 configured_cycles = await self.db.rehab_training_cycles.find_one(
                     {"plan_id": str(plan["_id"])}, {"_id": 1}, session=session)
@@ -287,18 +346,23 @@ class RehabFeedbackService:
                     raise _error("REHAB_TRAINING_CYCLE_REQUIRED", "本次训练时间不在医护设置的训练周期内", 422)
             if cycle and cycle.get("status") == "accepted":
                 raise _error("REHAB_TRAINING_CYCLE_ACCEPTED", "该训练周期已验收，不能再添加训练反馈")
+            created_at = now.replace(microsecond=now.microsecond // 1000 * 1000)
             document = {"_id": ObjectId(), **(await self._identity_query(plan, session=session, context=context)),
                 "event_id": event_id, "client_event_id": str(payload.event_id),
                 "request_fingerprint": fingerprint, "version_id": payload.version_id,
                 "version_no": version.get("version_no"),
                 "prescription_item_id": payload.prescription_item_id,
-                "intervention_type": item_snapshot["intervention_type"],
+                "intervention_type": intervention_type,
                 "execution_status": payload.execution_status.value, "feelings": payload.feelings,
-                "performed_at": payload.performed_at, "created_at": now,
+                "performed_at": payload.performed_at, "created_at": created_at,
                 "attachments": attachments, "source": "patient_self_report",
                 "cycle_id": cycle["_id"] if cycle else None,
                 "clinical_review": {"status": "pending", "revision": 0,
                                     "note": "", "history": []}, "supplements": []}
+            if meal is not None:
+                document["diet_log"] = meal.model_dump()
+            if dose is not None:
+                document["medication_log"] = dose.model_dump(mode="json")
             await self.events.insert_one(document, session=session)
             return PatientFeedbackResult(feedback=_response(document), created=True)
 
@@ -351,7 +415,7 @@ class RehabFeedbackService:
             await self.publication._touch_plan(plan, session)
             revision_filter = {"_id": document["_id"], "$or": [
                 {"clinical_review.revision": payload.expected_revision},
-                {"clinical_review": {"$exists": False}}]}
+                UNINITIALIZED_REVIEW]}
             result = await self.events.update_one(revision_filter,
                 {"$set": {"clinical_review": review}}, session=session)
             if result.matched_count != 1:
@@ -417,6 +481,16 @@ class RehabFeedbackService:
             return {"feedback": _response(updated), "created": True}
         return await run_rehab_transaction(self.db, write)
 
+    async def has_unverified_training(self, plan_id, session):
+        rows = await self.events.aggregate([
+            {"$match": {"plan_id": plan_id, "event_type": PATIENT_REPORT, "schema_version": REPORT_SCHEMA,
+                        "execution_status": {"$in": REVIEWABLE_EXECUTION},
+                        "clinical_review.status": {"$ne": "verified"}}},
+            *_training_feedback_version(),
+            {"$limit": 1}, {"$project": {"_id": 1}},
+        ], session=session).to_list(length=1)
+        return bool(rows)
+
     async def pending_supplements(self, actor):
         if getattr(actor, "role", None) != "patient":
             raise _error("REHAB_FEEDBACK_PATIENT_REQUIRED", "仅患者本人可查看待补充训练", 403)
@@ -474,8 +548,8 @@ class RehabFeedbackService:
                 return {"items": [], "total": 0}
             query = {
                 "patient_id": {"$in": patients}, "event_type": PATIENT_REPORT, "schema_version": REPORT_SCHEMA,
-                "execution_status": {"$in": ["completed", "partial"]}, "performed_at": {"$type": "date"},
-                "$or": [{"clinical_review.status": "pending"}, {"clinical_review": {"$in": [None, {}]}}],
+                "execution_status": {"$in": REVIEWABLE_EXECUTION}, "performed_at": {"$type": "date"},
+                **PENDING_REVIEW,
             }
             identity = {"$expr": {"$eq": ["$recorded_by", {"$ifNull": [
                 {"$toString": {"$convert": {"input": "$patient_id", "to": "objectId", "onError": None, "onNull": None}}},
@@ -530,10 +604,25 @@ class RehabFeedbackService:
             if not ObjectId.is_valid(feedback_id):
                 raise _error("REHAB_FEEDBACK_FILTER", "反馈记录筛选无效", 422)
             query["_id"] = ObjectId(feedback_id)
+        review_stages = []
         if review_status:
-            query["clinical_review.status"] = review_status
+            if review_status not in {"pending", "return_for_supplement", "verified"}:
+                raise _error("REHAB_FEEDBACK_FILTER", "核验状态筛选无效", 422)
+            clinician = getattr(actor, "role", None) in {"doctor", "health_manager"}
+            if not clinician and review_status != "return_for_supplement":
+                raise _error("REHAB_CLINICIAN_REQUIRED", "需要医护核验权限", 403)
+            if review_status == "pending":
+                query.update(PENDING_REVIEW)
+                query["performed_at"] = {"$type": "date"}
+                review_stages = _training_review_sources()
+            else:
+                query["clinical_review.status"] = review_status
+                if clinician:
+                    review_stages = _training_feedback_version()
+            if clinician:
+                query["execution_status"] = {"$in": REVIEWABLE_EXECUTION}
         rows = await self.events.aggregate([
-            {"$match": query}, {"$sort": {"created_at": -1, "_id": -1}},
+            {"$match": query}, *review_stages, {"$sort": {"created_at": -1, "_id": -1}},
             {"$facet": {"items": [{"$skip": skip}, {"$limit": limit}],
                         "count": [{"$count": "total"}]}}
         ]).to_list(length=1)
@@ -586,6 +675,7 @@ class RehabFeedbackService:
             raise _error("REHAB_FEEDBACK_PATIENT_REQUIRED", "仅患者本人可以上传任务检查附件", 403)
         plan = await self._plan(plan_id)
         await self.publication._authorize(plan, actor, None, write=False, fence=False)
+        self.publication.require_open_for_completion(plan)
         content_type = (content_type or "").split(";", 1)[0].strip().lower()
         suffix = MEDIA_TYPES.get(content_type)
         limit = 8 * 1024 * 1024 if content_type.startswith("image/") else 20 * 1024 * 1024

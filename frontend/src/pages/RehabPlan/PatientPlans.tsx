@@ -5,10 +5,14 @@ import { Alert, Box, Button, Card, CardContent, CircularProgress, Container, Div
 import { useSelector } from 'react-redux';
 import { Link as RouterLink, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { RootState } from '../../store';
-import { rehabPublications, type PatientRehabAttachment, type PatientRehabFeedback, type PatientTrainingCycle, type PublishedRehabPlan, type RehabInterventionType } from '../../services/rehabPublications';
+import { rehabPublications, type DietDiaryEntry, type PatientRehabAttachment, type PatientRehabFeedback, type PatientTrainingCycle, type PublishedRehabPlan, type RehabInterventionType } from '../../services/rehabPublications';
 import { patientDomainErrorCopy } from '../../services/patientErrors';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { API_BASE_URL } from '../../config/api';
 import { patientQuestionnairePath, patientQuestionnaireStatus, validQuestionnaireTaskId } from '../../utils/patientSelfQuestionnaire';
+import { DietDiaryDetails, DietDiaryFields } from './DietDiaryFields';
+import { doseTimes, MedicationDoseDetails, MedicationDoseForm } from './MedicationDose';
+import PatientTrainingGuide from './PatientTrainingGuide';
 
 const categories: Record<RehabInterventionType, string> = {
   diet: '饮食', exercise: '运动', medication: '用药', psychology: '心理', questionnaire: '问卷',
@@ -17,6 +21,7 @@ const labels: Record<string, string> = {
   days_per_week: '每周天数', sets: '组数', reps: '每组次数', repetitions: '每组次数',
   duration_minutes: '时长（分钟）', frequency: '频率', time_of_day: '时间',
   drug_ref: '药品', dosage: '剂量', route: '给药方式', monitoring: '监测要求',
+  daily_dose_times: '每日计划用药时点（北京时间）',
   meal_structure_ref: '膳食安排', energy_target: '能量目标', nutrient_targets: '营养目标',
   food_restrictions: '食物限制', modality_ref: '干预形式', session_plan: '会话安排',
   instrument_refs: '量表', duration_days: '疗程天数', sessions_total: '疗程总次数',
@@ -107,7 +112,10 @@ export function FeedbackAttachments({ planId, items }: { planId: string; items?:
 }
 
 function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable }: { plan: PublishedRehabPlan; itemId: string; isExercise: boolean; onSaved: () => void; onUnavailable: () => void }) {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
+  const isDiet = plan.items.some(item => item.item_id === itemId && item.intervention_type === 'diet');
+  const [mealType, setMealType] = useState<DietDiaryEntry['meal_type'] | ''>('');
+  const [foods, setFoods] = useState('');
   const [status, setStatus] = useState<PatientRehabFeedback['execution_status'] | ''>('');
   const [feelings, setFeelings] = useState('');
   const [when, setWhen] = useState('');
@@ -117,10 +125,16 @@ function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable }: { pl
   const [files, setFiles] = useState<File[]>([]);
   const attempt = useRef<string | null>(null);
   const uploaded = useRef<{ key: string; id: string }[]>([]);
-  const changed = () => { attempt.current = null; setMessage(''); setError(''); };
+  const changed = () => {
+    if (isDiet && attempt.current) uploaded.current = [];
+    attempt.current = null; setMessage(''); setError('');
+  };
   const submit = async () => {
-    if (!status || !feelings.trim() || !when || Number.isNaN(new Date(when).getTime())) {
-      setError(uiLabel("请选择执行情况，填写感受和执行时间。")); return;
+    const diary = isDiet && mealType && foods.trim() ? { meal_type: mealType, food_and_portions: foods.trim() } : undefined;
+    if (!status || (isDiet ? !diary : !feelings.trim()) || !when || Number.isNaN(new Date(when).getTime())) {
+      setError(isDiet ? text('请填写餐次、用餐时间、食物及份量，并选择饮食安排执行情况。', 'Enter the meal, meal time, foods and portions, and how the plan was followed.')
+        : uiLabel("请选择执行情况，填写感受和执行时间。"));
+      return;
     }
     if (files.length > 4) { setError(uiLabel("每次最多上传 4 个图片或视频。")); return; }
     if (isExercise && status !== 'not_done' && !files.some(file => ['video/mp4', 'video/webm'].includes(file.type))) {
@@ -142,8 +156,10 @@ function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable }: { pl
       }
       await rehabPublications.submitFeedback(plan.id, { event_id: attempt.current, version_id: plan.version_id,
         prescription_item_id: itemId, execution_status: status, feelings: feelings.trim(),
-        performed_at: new Date(when).toISOString(), media_ids: mediaIds });
-      setMessage(uiLabel("反馈已提交，医护可以查看。")); setFeelings(''); setWhen(''); setStatus(''); setFiles([]); uploaded.current = []; attempt.current = null; onSaved();
+        performed_at: new Date(when).toISOString(), media_ids: mediaIds, ...(diary ? { diet_log: diary } : {}) });
+      setMessage(isDiet ? text('饮食记录已提交，医护可以查看。', 'Your care team can now see your meal entry.') : uiLabel("反馈已提交，医护可以查看。"));
+      setFeelings(''); setWhen(''); setStatus(''); setFiles([]); setMealType(''); setFoods('');
+      uploaded.current = []; attempt.current = null; onSaved();
     } catch (failure) {
       const code = (failure as { response?: { status?: number } })?.response?.status;
       if (code === 403 || code === 404) { onUnavailable(); return; }
@@ -152,22 +168,30 @@ function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable }: { pl
     } finally { setPending(false); }
   };
   return <Stack spacing={1.5} sx={{ mt: 2 }}>
-    <Typography variant="subtitle2">{uiLabel("填写执行情况和感受")}</Typography>
-    <TextField select label={uiLabel("执行情况")} size="small" value={status} disabled={pending} onChange={event => { changed(); setStatus(event.target.value as PatientRehabFeedback['execution_status']); }}>
+    <Typography variant="subtitle2">{isDiet ? text('记录一餐', 'Log a meal') : uiLabel("填写执行情况和感受")}</Typography>
+    {isDiet && <DietDiaryFields mealType={mealType} food={foods} disabled={pending}
+      onMealType={value => { changed(); setMealType(value); }} onFood={value => { changed(); setFoods(value); }} />}
+    <TextField select label={isDiet ? text('饮食安排执行情况', 'Following your diet plan') : uiLabel("执行情况")} size="small" value={status} disabled={pending} onChange={event => { changed(); setStatus(event.target.value as PatientRehabFeedback['execution_status']); }}>
       <MenuItem value="completed">{uiLabel("已执行")}</MenuItem><MenuItem value="partial">{uiLabel("部分执行")}</MenuItem><MenuItem value="not_done">{uiLabel("未执行")}</MenuItem>
     </TextField>
-    <TextField label={uiLabel("执行时间")} type="datetime-local" size="small" value={when} disabled={pending} onChange={event => { changed(); setWhen(event.target.value); }} InputLabelProps={{ shrink: true }} />
-    <TextField label={uiLabel("您的感受或遇到的问题")} multiline minRows={2} value={feelings} disabled={pending} inputProps={{ maxLength: 2000 }} onChange={event => { changed(); setFeelings(event.target.value); }} />
+    <TextField label={isDiet ? text('用餐时间', 'Meal time') : uiLabel("执行时间")} type="datetime-local" size="small" value={when} disabled={pending} onChange={event => { changed(); setWhen(event.target.value); }} InputLabelProps={{ shrink: true }} />
+    <TextField label={isDiet ? text('感受或备注（选填）', 'How you felt or notes (optional)') : uiLabel("您的感受或遇到的问题")} multiline minRows={2} value={feelings} disabled={pending} inputProps={{ maxLength: 2000 }} onChange={event => { changed(); setFeelings(event.target.value); }} />
     {isExercise && <Typography variant="body2" color="text.secondary">{uiLabel("已执行或部分执行时，请上传训练视频供医护核验；未执行可不上传。")}</Typography>}
-    <Button component="label" disabled={pending}>{uiLabel("上传图片或视频")}{' '}<input hidden type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" multiple onChange={event => {
+    <Button component="label" disabled={pending}>{isDiet ? text('上传餐食照片（选填）', 'Add meal photos (optional)') : uiLabel("上传图片或视频")}{' '}
+      <input hidden type="file" accept={isDiet ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,video/mp4,video/webm'} multiple onChange={event => {
         changed();
-        setFiles(Array.from(event.target.files || []).slice(0, 4));
+        const selected = Array.from(event.target.files || []);
         event.target.value = '';
+        if (isDiet && (selected.length > 4 || selected.some(file => !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024))) {
+          setError(text('最多选择 4 张 JPG、PNG 或 WebP 照片，每张不超过 8 MB。', 'Select up to four JPG, PNG or WebP photos of up to 8 MB each.'));
+          return;
+        }
+        setFiles(selected.slice(0, 4));
       }} />
     </Button>
     {files.map(file => <Typography key={`${file.name}:${file.size}:${file.lastModified}`} variant="body2">{file.name}</Typography>)}
     {error && <Alert severity="error">{error}</Alert>}{message && <Alert severity="success">{message}</Alert>}
-    <Box><Button variant="outlined" disabled={pending} onClick={submit}>{uiLabel("提交反馈")}</Button></Box>
+    <Box><Button variant="outlined" disabled={pending} onClick={submit}>{isDiet ? text('提交饮食记录', 'Submit meal entry') : uiLabel("提交反馈")}</Button></Box>
   </Stack>;
 }
 
@@ -225,6 +249,10 @@ function PlanSummary({ plan, onFeedbackSaved, onUnavailable }: { plan: Published
   const { label: uiLabel } = useInterface();
   return <Stack spacing={2}>
     <Typography variant="h5">{plan.content.name || uiLabel("康复方案")}</Typography>
+    {plan.completion && <Alert severity="success">
+      {uiLabel('本阶段康复已完成')} · {dateText(plan.completion.completed_at)}
+      <Typography sx={{ whiteSpace: 'pre-wrap' }}>{plan.completion.note}</Typography>
+    </Alert>}
     <Typography variant="body2" color="text.secondary">{uiLabel("医护确认发布时间：")}{dateText(plan.published_at)}</Typography>
     <Typography>{uiLabel("目标：")}{plan.content.goal || uiLabel("未填写")}</Typography>
     {plan.content.description && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{uiLabel("方案说明：")}{plan.content.description}</Typography>}
@@ -235,16 +263,37 @@ function PlanSummary({ plan, onFeedbackSaved, onUnavailable }: { plan: Published
       return <Box key={type} id={type === 'exercise' && items.length > 0 ? 'patient-feedback' : undefined}
         tabIndex={type === 'exercise' ? -1 : undefined} sx={{ scrollMarginTop: 96 }}><Divider sx={{ mb: 2 }} /><Typography variant="h6" gutterBottom>{uiLabel(categories[type])}</Typography>
         {items.length === 0 ? <Typography color="text.secondary">{uiLabel("医护尚未配置")}</Typography> :
-          <Stack spacing={1.5}>{items.map(item => item.intervention_type === 'questionnaire'
-            ? <QuestionnairePlanItem key={item.item_id} item={item} /> : <Paper variant="outlined" sx={{ p: 2 }} key={item.item_id}>
-            <Typography fontWeight="medium">{item.name}</Typography>
-            {item.description && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.description}</Typography>}
-            {item.guidance_video_url && /^(https?:\/\/\S+|\/api\/rehabilitation\/exercises\/media\/[a-f\d]{32}\.(mp4|webm))$/i.test(item.guidance_video_url) &&
-              <Box><Typography variant="body2">{uiLabel("本项指导动作")}</Typography><video src={item.guidance_video_url} controls style={{ width: '100%', maxHeight: 320 }} /></Box>}
-            {([['安排', item.schedule], ['疗程', item.course], ['执行要求', item.execution_requirements], ['饮食内容', item.diet_fields], ['用药内容', item.medication_fields], ['心理内容', item.psychology_fields], ['医护提示', item.patient_instructions], ['注意事项', item.contraindications]] as const).map(([label, value]) => displayValue(value) &&
-              <Typography key={label} variant="body2" sx={{ overflowWrap: 'anywhere' }}>{uiLabel(label)} · {displayValue(value)}</Typography>)}
-            <FeedbackForm key={`${plan.version_id}:${item.item_id}`} plan={plan} itemId={item.item_id} isExercise={type === 'exercise'} onSaved={onFeedbackSaved} onUnavailable={onUnavailable} />
-          </Paper>)}</Stack>}
+          <Stack spacing={1.5}>{items.map(item => {
+            if (item.intervention_type === 'questionnaire') return <QuestionnairePlanItem key={item.item_id} item={item} />;
+            const guidance = item.guidance_video_url || '';
+            const videoUrl = /^https?:\/\/\S+$/i.test(guidance) ? guidance
+              : /^\/api\/rehabilitation\/exercises\/media\/[a-f\d]{32}\.(mp4|webm)$/i.test(guidance)
+                ? API_BASE_URL + guidance.slice('/api'.length) : undefined;
+            const versionedItem = `${plan.version_id}:${item.item_id}`;
+            const isExercise = item.intervention_type === 'exercise';
+            const times = doseTimes(item.medication_fields?.daily_dose_times);
+            const feedback = plan.completion ? undefined : times.length > 0
+              ? <MedicationDoseForm key={versionedItem} plan={plan} itemId={item.item_id} times={times} newRequestId={newRequestId}
+                  onSaved={onFeedbackSaved} onUnavailable={onUnavailable} />
+              : <FeedbackForm key={versionedItem} plan={plan} itemId={item.item_id}
+                  isExercise={isExercise} onSaved={onFeedbackSaved} onUnavailable={onUnavailable} />;
+            const arrangement = ([['安排', item.schedule], ['疗程', item.course], ['执行要求', item.execution_requirements], ['饮食内容', item.diet_fields], ['用药内容', item.medication_fields], ['心理内容', item.psychology_fields], ['医护提示', item.patient_instructions], ['注意事项', item.contraindications]] as const).map(([label, value]) => {
+              const formatted = displayValue(value);
+              if (!formatted) return null;
+              return <Typography key={label} variant="body2" sx={{ overflowWrap: 'anywhere' }}>{uiLabel(label)} · {formatted}</Typography>;
+            });
+            return <Paper variant="outlined" sx={{ p: 2 }} key={item.item_id}>
+              <Typography fontWeight="medium">{item.name}</Typography>
+              {item.description && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.description}</Typography>}
+              {isExercise ? <Box sx={{ mt: 1 }}><PatientTrainingGuide key={versionedItem} arrangement={arrangement}
+                videoUrl={videoUrl} feedback={feedback} /></Box> : <>
+                {videoUrl && <Box><Typography variant="body2">{uiLabel("本项指导动作")}</Typography>
+                  <video src={videoUrl} controls style={{ width: '100%', maxHeight: 320 }} /></Box>}
+                {arrangement}
+                {feedback}
+              </>}
+            </Paper>;
+          })}</Stack>}
       </Box>;
     })}
   </Stack>;
@@ -295,7 +344,9 @@ function PatientProgressSummary({ plan, accountId }: { plan: PublishedRehabPlan;
       {data?.items.length === 0 && <Typography color="text.secondary">{uiLabel("暂无执行反馈。")}</Typography>}
       {data?.items.map(row => <Box key={row.id}>
         <Typography variant="body2" color="text.secondary">{feedbackReference(row, plan)} · {dateText(row.performed_at)}</Typography>
-        <Typography variant="body2">{row.feelings}</Typography>
+        <DietDiaryDetails meal={row.diet_log} />
+        <MedicationDoseDetails dose={row.medication_log} />
+        {row.feelings && <Typography variant="body2">{row.feelings}</Typography>}
       </Box>)}
     </Stack></Paper>
   </Stack>;
@@ -496,7 +547,7 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
         </Box>)}
       </Stack>
     </Paper>}
-    {plan?.items.some(item => item.intervention_type === 'exercise') && <Box>
+    {plan && !plan.completion && plan.items.some(item => item.intervention_type === 'exercise') && <Box>
       <Button component={RouterLink} to="#patient-feedback" state={state} variant="outlined">{uiLabel("记录训练")}</Button>
     </Box>}
     {plan && <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}><PlanSummary plan={plan}
@@ -507,7 +558,13 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
       {historyError && <Alert severity="error">{historyError}</Alert>}
       {historyLoading && <CircularProgress size={20} aria-label={uiLabel("正在加载反馈")} />}
       {!historyLoading && !historyError && history.length === 0 && <Typography color="text.secondary">{uiLabel("暂无反馈记录。")}</Typography>}
-      {history.map(record => <Box key={record.id} id={record.clinical_review?.status === 'return_for_supplement' ? undefined : 'feedback-' + record.id} tabIndex={-1} sx={{ scrollMarginTop: 96 }}><Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{feedbackReference(record, plan)}</Typography><Typography variant="body2">{dateText(record.performed_at)} · {record.execution_status === 'completed' ? uiLabel("已执行") : record.execution_status === 'partial' ? uiLabel("部分执行") : uiLabel("未执行")}</Typography><Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{record.feelings}</Typography><FeedbackAttachments planId={plan.id} items={record.attachments} />
+      {history.map(record => <Box key={record.id} id={record.clinical_review?.status === 'return_for_supplement' ? undefined : 'feedback-' + record.id} tabIndex={-1} sx={{ scrollMarginTop: 96 }}>
+        <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{feedbackReference(record, plan)}</Typography>
+        {!record.medication_log && <Typography variant="body2">{dateText(record.performed_at)} · {record.execution_status === 'completed' ? uiLabel("已执行") : record.execution_status === 'partial' ? uiLabel("部分执行") : uiLabel("未执行")}</Typography>}
+        <DietDiaryDetails meal={record.diet_log} />
+        <MedicationDoseDetails dose={record.medication_log} />
+        {record.feelings && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{record.feelings}</Typography>}
+        <FeedbackAttachments planId={plan.id} items={record.attachments} />
         {record.intervention_type === 'exercise' && record.execution_status !== 'not_done' && record.clinical_review && <Typography variant="body2">{uiLabel("医护核验：")}{record.clinical_review.status === 'verified' ? uiLabel("通过") : record.clinical_review.status === 'return_for_supplement' ? uiLabel("退回补充") : uiLabel("待核验")}{record.clinical_review.note ? ` · ${record.clinical_review.note}` : ''}</Typography>}
         {record.supplements?.map(supplement => <Box key={supplement.id} sx={{ mt: 1 }}><Typography variant="body2">{uiLabel("补充于")}{' '}{dateText(supplement.submitted_at)}：{supplement.note}</Typography><FeedbackAttachments planId={plan.id} items={supplement.attachments} /></Box>)}
         {record.clinical_review?.status === 'return_for_supplement' && <Button component={RouterLink}

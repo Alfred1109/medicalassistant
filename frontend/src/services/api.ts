@@ -41,6 +41,8 @@ export const apiService = {
       end_date: params.endDate ?? params.end_date,
       data_type: params.dataType ?? params.data_type,
       limit: params.limit,
+      ...(params.excludeDataTypes && { exclude_data_types: params.excludeDataTypes }),
+      ...(params.metadataOnly && { metadata_only: true }),
     } : undefined,
   }),
   syncDeviceData: (deviceId: string) => api.post(`/devices/${deviceId}/sync`),

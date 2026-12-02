@@ -319,7 +319,7 @@ function freshState() {
     patients: [{ id: 'p1', name: '患者一' }, { id: 'p2', name: '患者二' }],
     devices: [
       { id: 'dev-1', device_type: '血压计', name: '合成血压计', patient_id: 'p1', status: 'active', model: 'BM-100', manufacturer: '合成医疗', connection_type: 'bluetooth', firmware_version: 'v1.0', battery_level: 76, last_connected: ISO_NOW },
-      { id: 'dev-2', device_type: '手环', name: '合成手环', patient_id: 'p2', status: 'online', model: 'BAND-2', battery_level: 61, last_connected: ISO_NOW },
+      { id: 'dev-2', device_type: '手环', name: '合成手环', patient_id: 'p2', status: 'online', model: 'F300', battery_level: 61, last_connected: ISO_NOW },
     ],
     // 患者角色的自有设备（GET /devices 不带 patient_id 的患者自选语义）。
     selfDevices: [
@@ -469,6 +469,35 @@ function createSyntheticApp() {
         return respond(res, 200, { status: 'online', battery_level: 82, signal_strength: 4, last_sync_time: ISO_NOW, message: '合成状态正常' });
       }
 
+      if (apiPath === '/api/devices/dev-2/data' && url.searchParams.get('ecg_only') === 'true') {
+        return respond(res, 200, [{ id: 'ecg-1', device_id: 'dev-2', data_type: 'ecg_waveform', value: null,
+          timestamp: ISO_NOW, created_at: ISO_NOW, metadata: {capture_id: 'synthetic-ecg', sample_count: 4000} }]);
+      }
+      if (apiPath === '/api/devices/dev-2/data/ecg-1') return respond(res, 200, {
+        id: 'ecg-1', device_id: 'dev-2', data_type: 'ecg_waveform', timestamp: ISO_NOW, created_at: ISO_NOW,
+        value: [{ samples: Array.from({length: 4000}, (_, index) => index === 203 ? 5 : 0) }],
+        metadata: {capture_id: 'synthetic-ecg', sample_count: 4000},
+      });
+      if (apiPath === '/api/devices/dev-2/data' && url.searchParams.has('capture_id')) {
+        assert.equal(url.searchParams.get('metadata_only'), 'true');
+        assert.equal(url.searchParams.has('ecg_only'), false);
+        assert.equal(url.searchParams.has('start_date'), false);
+        return respond(res, 200, url.searchParams.get('capture_id') === 'watch-receipt'
+          ? [{ id: 'reading-1', device_id: 'dev-2', data_type: 'heart_rate', timestamp: ISO_NOW,
+            created_at: ISO_NOW, value: null, metadata: {capture_id: 'watch-receipt'} }] : []);
+      }
+      if (apiPath === '/api/devices/dev-2/data/reading-1') return respond(res, 200, {
+        id: 'reading-1', device_id: 'dev-2', data_type: 'heart_rate', timestamp: ISO_NOW,
+        created_at: ISO_NOW, value: 74, unit: 'bpm', metadata: {capture_id: 'watch-receipt'},
+      });
+      const dailyHistory = { id: 'history-1', device_id: 'dev-2', data_type: 'veepoo_history',
+        timestamp: ISO_NOW, created_at: ISO_NOW, metadata: {kind: 'daily', record_count: 11} };
+      if (apiPath === '/api/devices/dev-2/data' && url.searchParams.get('data_type') === 'veepoo_history') {
+        return respond(res, 200, [{ ...dailyHistory, value: null }]);
+      }
+      if (apiPath === '/api/devices/dev-2/data/history-1') return respond(res, 200, {
+        ...dailyHistory, value: Array.from({length: 11}, (_, i) => ({ step: 100 + i })),
+      });
       if (/^\/api\/devices\/[^/]+\/data$/.test(apiPath)) return respond(res, 200, []);
 
       if (/^\/api\/devices\/[^/]+\/sync$/.test(apiPath) && method === 'POST') {
@@ -750,6 +779,24 @@ test('医护患者设备管理页真实浏览器验收（Chromium + 实际前端
         await clickElement(browser, 'summary', { exact: '评估、进度与设备' });
         await clickElement(browser, 'a', { exact: '患者设备' });
         await waitForText(browser, '合成手环');
+        await clickElement(browser, 'button', { exact: '设备数据' });
+        await clickElement(browser, 'button', { exact: '查看波形' });
+        await waitForExpr(browser, `document.querySelector('svg[aria-label^="ECG"] path')?.getAttribute('d')?.includes(',12.0')`, '波形保留采样间的短峰');
+        await clickElement(browser, 'button[aria-label="关闭详情"]');
+        await clickElement(browser, 'button', { exact: '按采集编号查找' });
+        await fillField(browser, '小程序回执上的采集编号', 'watch-receipt');
+        await clickElement(browser, 'button', { exact: '查找记录' });
+        await clickElement(browser, 'button', { exact: '查看记录' });
+        await waitForText(browser, '74 bpm');
+        await clickElement(browser, 'button[aria-label="关闭详情"]');
+        await waitForExpr(browser, "!document.querySelector('[role=dialog]')", '详情关闭');
+        await clickElement(browser, 'button', { exact: '手表历史' });
+        await waitForText(browser, '日常数据');
+        await clickElement(browser, 'button', { exact: '查看记录' });
+        await waitForText(browser, '步数 · 100');
+        await clickElement(browser, '[role="dialog"] button', { exact: '下一页' });
+        await waitForText(browser, '步数 · 110');
+        await clickElement(browser, 'button[aria-label="关闭详情"]');
         await clickElement(browser, 'a', { exact: '返回患者工作区' });
         await clickElement(browser, 'a', { exact: '返回患者目录' });
         await waitForExpr(browser, `document.querySelector('input[placeholder="姓名、患者编号或诊断"]').value === "患者二"`, '返回目录保留关键词');

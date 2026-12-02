@@ -7,12 +7,12 @@ from app.core.patient_access import (
 )
 
 
-async def ensure_followup_patient_access(db, patient_id, actor, *, write=False):
+async def ensure_followup_patient_access(db, patient_id, actor, *, write=False, session=None):
     if write and actor.role not in {"doctor", "health_manager"}:
         raise HTTPException(status_code=403, detail="需要医疗人员(医生或健康管理师)权限")
     if actor.role == "patient":
         try:
-            await ensure_self_patient_access(db, actor, patient_id)
+            await ensure_self_patient_access(db, actor, patient_id, session=session)
         except PatientAccessError as error:
             # 域状态不可用（canonical 二次状态读取失败）按 503 透传，
             # 不与归属失败 403 混同（T50 缺陷 2）。
@@ -22,7 +22,7 @@ async def ensure_followup_patient_access(db, patient_id, actor, *, write=False):
         return
     if actor.role not in {"doctor", "health_manager", "admin"}:
         raise HTTPException(status_code=403, detail="无权访问随访记录")
-    await ensure_patient_access(db, patient_id, str(actor.id), actor.role)
+    await ensure_patient_access(db, patient_id, str(actor.id), actor.role, session=session)
 
 
 async def followup_patient_scope(db, actor):

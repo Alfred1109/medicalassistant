@@ -119,6 +119,15 @@ function AlertFacts({alert}: {alert: MonitoringAlert}) {
   </Stack>;
 }
 
+function AlertFollowUpLink({alert, basePath, disabled}: {alert: MonitoringAlert; basePath: string; disabled?: boolean}) {
+  const {text} = useInterface();
+  if (!alert.patient_id || alert.patient_id === 'all' || !/^[a-f0-9]{24}$/i.test(alert.id)) return null;
+  const query = new URLSearchParams({ patientId:alert.patient_id, sourceAlertId:alert.id });
+  return <Button component={Link} size="small" disabled={disabled} to={basePath + '/follow-ups?' + query}>
+    {text('查看关联随访', 'View linked follow-ups')}
+  </Button>;
+}
+
 function AlertDetails({alert, basePath, close, refresh, onSaved}: {
   alert: MonitoringAlert; basePath: string; close: () => void; refresh: () => void; onSaved: (status: Disposition) => void;
 }) {
@@ -172,6 +181,7 @@ function AlertDetails({alert, basePath, close, refresh, onSaved}: {
       <Button disabled={saving} component={Link} to={basePath + '/monitoring/' + encodeURIComponent(alert.patient_id)}>
         {text('打开患者监测', 'Open patient monitoring')}
       </Button>
+      <AlertFollowUpLink alert={alert} basePath={basePath} disabled={saving || conflict} />
       {conflict ? <Button onClick={refresh}>{text('刷新预警列表', 'Refresh alerts')}</Button> : <>
         <Button color="warning" disabled={saving || !notes.trim()} onClick={() => void save('ignored')}>{text('忽略预警', 'Ignore alert')}</Button>
         <Button variant="contained" disabled={saving || !notes.trim()} onClick={() => void save('resolved')}>{text('标记解决', 'Mark resolved')}</Button>
@@ -211,9 +221,12 @@ function AlertHistoryRows({status, basePath}: {status: Disposition; basePath: st
       {alert.resolved_at && <Typography variant="body2">{text('处置时间', 'Processed at')} · {formatAppDate(alert.resolved_at, 'minute', {assumeUtc:true})}</Typography>}
       {alert.resolved_by && <Typography variant="body2">{text('处置人编号', 'Handled by')} · {alert.resolved_by}</Typography>}
       {alert.resolution_notes && <Typography sx={{whiteSpace:'pre-wrap', overflowWrap:'anywhere'}}>{alert.resolution_notes}</Typography>}
-      <Box><Button size="small" component={Link} to={basePath + '/monitoring/' + encodeURIComponent(alert.patient_id)}>
-        {text('打开患者监测', 'Open patient monitoring')}
-      </Button></Box>
+      <Stack direction="row" spacing={1} flexWrap="wrap">
+        <Button size="small" component={Link} to={basePath + '/monitoring/' + encodeURIComponent(alert.patient_id)}>
+          {text('打开患者监测', 'Open patient monitoring')}
+        </Button>
+        <AlertFollowUpLink alert={alert} basePath={basePath} />
+      </Stack>
     </Stack>)}
     {(page > 0 || data?.more) && <Stack direction="row" spacing={1}>
       <Button disabled={!data || page === 0} onClick={() => setPage(page - 1)}>{text('上一页', 'Previous')}</Button>

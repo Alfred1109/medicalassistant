@@ -10,11 +10,13 @@ catch { /* Use the optional Chromium harness when installed. */ }
 const origin = 'https://rehab.test';
 const prefix = '/medical';
 const dist = process.env.REHAB_WEB_DIST || path.resolve(__dirname, '../dist');
+const guidanceVideo = '/api/rehabilitation/exercises/media/' + 'e'.repeat(32) + '.mp4';
 const plan = {
   id: 'a'.repeat(24), version_id: 'b'.repeat(24), publication_revision: 1,
   published_at: '2026-11-01T08:00:00Z',
   content: { name: '演示训练计划' },
-  items: [{ item_id: 'd'.repeat(24), intervention_type: 'exercise', name: '演示练习' }],
+  items: [{ item_id: 'd'.repeat(24), intervention_type: 'exercise', name: '演示练习',
+    guidance_video_url: guidanceVideo, execution_requirements: ['演示医生发布的执行要求'] }],
 };
 const feedback = {
   id: 'f'.repeat(24), plan_id: plan.id, version_id: plan.version_id,
@@ -29,14 +31,19 @@ const todo = {
   href: '/app/rehab-plans/' + plan.id + '#feedback-' + feedback.id,
 };
 
-test('patient opens an older requested supplement directly and can filter the health timeline by source', {
+test('patient follows a published exercise, submits feedback and can revisit the completed plan', {
   skip: !chromium || !existsSync(path.join(dist, 'index.html')), timeout: 30000,
 }, async t => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome',
     headless: true, args: ['--no-sandbox'] });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(8000);
+  await page.context().addCookies([{ name: '__Host-rehab_csrf', value: 'training-fixture', url: origin, secure: true }]);
   let pending = true;
+  let completed = false;
+  const currentPlan = () => completed ? { ...plan, completion: { completed_at: '2026-11-15T09:00:00Z', note: '演示结案' } } : plan;
+  const submitted = [];
   const exactLookups = [];
   const timelineFilters = [];
   await page.route('**/*', async route => {
@@ -54,10 +61,15 @@ test('patient opens an older requested supplement directly and can filter the he
       return route.fulfill({ json: { items: pending ? [todo] : [], source_errors: [] } });
     }
     if (relative === '/api/rehabilitation/publications/my-plans') {
-      return route.fulfill({ json: { items: [plan], total: 1, skip: 0, limit: 5 } });
+      return route.fulfill({ json: { items: [currentPlan()], total: 1, status_counts: { active: completed ? 0 : 1, completed: completed ? 1 : 0 }, skip: 0, limit: 5 } });
     }
-    if (relative === '/api/rehabilitation/publications/my-plans/' + plan.id) return route.fulfill({ json: plan });
+    if (relative === '/api/rehabilitation/publications/my-plans/' + plan.id) return route.fulfill({ json: currentPlan() });
     if (relative === '/api/rehabilitation/plans/' + plan.id + '/patient-feedback') {
+      if (route.request().method() === 'POST') {
+        assert.equal(route.request().headers()['x-csrf-token'], 'training-fixture');
+        submitted.push(route.request().postDataJSON());
+        return route.fulfill({ status: 201, json: { created: true } });
+      }
       if (url.searchParams.has('feedback_id')) {
         exactLookups.push(url.searchParams.get('feedback_id'));
         return route.fulfill({ json: { items: [feedback], total: 1 } });
@@ -78,6 +90,11 @@ test('patient opens an older requested supplement directly and can filter the he
 
   const home = origin + prefix + '/app/patient/main-dashboard';
   await page.goto(home);
+  await page.getByRole('heading', { name: '康复方案进行中' }).waitFor();
+  const statusCard = page.getByRole('region', { name: '我的康复进度' });
+  assert.equal(await statusCard.getByRole('link', { name: '健康档案' }).getAttribute('href'), prefix + '/app/patient/health-records');
+  assert.equal(await statusCard.getByRole('link', { name: '我的随访' }).getAttribute('href'), prefix + '/app/patient/follow-ups');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   const next = page.getByRole('link', { name: '补交训练视频' });
   await next.waitFor();
   assert.equal(await next.getAttribute('href'), prefix + todo.href);
@@ -85,6 +102,31 @@ test('patient opens an older requested supplement directly and can filter the he
   await page.getByRole('heading', { name: '待补充的训练反馈' }).waitFor();
   await page.waitForFunction(id => document.activeElement?.id === 'feedback-' + id, feedback.id);
   assert.deepEqual(exactLookups, [feedback.id]);
+
+  const trainer = page.getByRole('group', { name: '跟练步骤' });
+  await trainer.getByRole('button', { name: '查看安排', exact: true }).waitFor();
+  assert.equal(await page.getByText('演示医生发布的执行要求', { exact: false }).isVisible(), true);
+  assert.equal(await page.locator('video').count(), 0);
+  await page.getByRole('button', { name: '去看跟练示范' }).click();
+  assert.equal(await trainer.getByRole('button', { name: '跟练示范' }).getAttribute('aria-current'), 'step');
+  assert.equal(await page.locator('video').count(), 1);
+  assert.equal(await page.locator('video').getAttribute('src'), prefix + guidanceVideo);
+  await page.getByRole('button', { name: '记录本次执行' }).click();
+  assert.equal(await page.locator('video').count(), 0);
+  await page.getByRole('combobox', { name: '执行情况' }).click();
+  await page.getByRole('option', { name: '未执行' }).click();
+  await page.getByLabel('执行时间').fill('2026-11-03T16:00');
+  await page.getByLabel('您的感受或遇到的问题').fill('本次未训练');
+  await trainer.getByRole('button', { name: '查看安排', exact: true }).click();
+  await trainer.getByRole('button', { name: '记录反馈', exact: true }).click();
+  assert.equal(await page.getByLabel('您的感受或遇到的问题').inputValue(), '本次未训练');
+  await page.getByRole('button', { name: '提交反馈', exact: true }).click();
+  await page.getByText('反馈已提交，医护可以查看。').waitFor();
+  assert.equal(submitted.length, 1);
+  assert.equal(submitted[0].version_id, plan.version_id);
+  assert.equal(submitted[0].prescription_item_id, plan.items[0].item_id);
+  assert.equal(submitted[0].execution_status, 'not_done');
+
   pending = false;
   const taskRefresh = page.waitForResponse(response => response.url().endsWith('/api/patients/todo-center'));
   await page.getByRole('button', { name: '返回首页' }).click();
@@ -92,6 +134,18 @@ test('patient opens an older requested supplement directly and can filter the he
   await page.getByRole('heading', { name: '患者首页' }).waitFor();
   assert.equal(await next.count(), 0);
   assert.equal(await page.getByRole('link', { name: '去完成待办' }).count(), 0);
+
+  completed = true;
+  await page.reload();
+  await page.getByRole('heading', { name: '最近的康复方案已完成' }).waitFor();
+  const completedPlan = page.getByRole('link', { name: '回看已完成方案' });
+  assert.equal(await completedPlan.getAttribute('href'), prefix + '/app/rehab-plans/' + plan.id);
+  await completedPlan.click();
+  await page.getByText('本阶段康复已完成', { exact: false }).waitFor();
+  assert.equal(await trainer.getByRole('button', { name: '记录反馈', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: '提交反馈', exact: true }).count(), 0);
+  await trainer.getByRole('button', { name: '跟练示范', exact: true }).click();
+  assert.equal(await page.locator('video').getAttribute('src'), prefix + guidanceVideo);
 
   await page.goto(origin + prefix + '/app/patient/health-records?source=records');
   await page.getByText('演示健康记录', { exact: true }).waitFor();

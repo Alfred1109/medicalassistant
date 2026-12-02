@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from bson import ObjectId
 from fastapi import FastAPI
@@ -15,8 +16,9 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import ValidationError
 
 from app.core.exceptions import AppBaseException
-from app.schemas.rehab_feedback import PatientFeedbackCreate
-from app.services.rehab_feedback_service import RehabFeedbackService, ensure_feedback_indexes
+from app.schemas.rehab_feedback import ClinicalFeedbackReview, PatientFeedbackCreate
+from app.schemas.rehab_plan_structure import MedicationInterventionFields
+from app.services.rehab_feedback_service import RehabFeedbackService, _request_data, ensure_feedback_indexes
 from app.api.routers.rehab_feedback_router import router, get_current_active_user, get_database
 
 URI = os.environ.get("REHAB_TEST_PATIENT_FEEDBACK_URI")
@@ -33,6 +35,31 @@ class FeedbackSchemaTests(unittest.TestCase):
                        {"media_ids": ["not-a-file"]}, {"media_ids": ["a" * 32, "a" * 32]}):
             with self.assertRaises(ValidationError):
                 PatientFeedbackCreate.model_validate({**base, **change})
+
+    def test_diet_diary_is_typed_and_legacy_request_fingerprint_data_remains_unchanged(self):
+        base = {"event_id": str(uuid4()), "version_id": str(ObjectId()),
+                "prescription_item_id": str(ObjectId()), "execution_status": "partial",
+                "feelings": "个人记录", "performed_at": "2026-11-09T08:00:00Z"}
+        legacy = PatientFeedbackCreate.model_validate(base)
+        self.assertEqual(_request_data(legacy), {
+            "version_id": base["version_id"], "prescription_item_id": base["prescription_item_id"],
+            "execution_status": "partial", "feelings": "个人记录", "performed_at": "2026-11-09T08:00:00+00:00",
+        })
+        meal = {"meal_type": "lunch", "food_and_portions": "  患者记录的食物及份量  "}
+        entered = PatientFeedbackCreate.model_validate({**base, "feelings": "", "diet_log": meal})
+        self.assertEqual(_request_data(entered)["diet_log"], {**meal, "food_and_portions": meal["food_and_portions"].strip()})
+        for change in ({"meal_type": "unknown"}, {"food_and_portions": "   "}, {"dietitian_verified": True}):
+            with self.assertRaises(ValidationError):
+                PatientFeedbackCreate.model_validate({**base, "diet_log": {**meal, **change}})
+
+    def test_medication_times_are_explicit_ordered_and_keep_legacy_serialization(self):
+        old = MedicationInterventionFields(frequency="医护已记录")
+        self.assertNotIn("daily_dose_times", old.model_dump(mode="json"))
+        entered = MedicationInterventionFields(daily_dose_times=["16:00", "08:00"])
+        self.assertEqual(entered.model_dump(exclude_none=True), {"daily_dose_times": ["08:00", "16:00"]})
+        for invalid in (["8:00"], ["24:00"], ["08:00", "08:00"], []):
+            with self.assertRaises(ValidationError):
+                MedicationInterventionFields(daily_dose_times=invalid)
 
 
 @unittest.skipUnless(URI, "set an isolated local replica-set REHAB_TEST_PATIENT_FEEDBACK_URI")
@@ -112,6 +139,85 @@ class FeedbackReplicaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(plan["updated_at"], datetime(2026, 1, 1))
         self.assertNotIn("execution_status", plan)
         self.assertNotIn("completed_exercises", plan)
+
+    async def test_patient_meal_receipt_is_visible_to_assigned_clinician_and_scoped_to_a_diet_item(self):
+        path = f"/api/rehabilitation/plans/{self.plan}/patient-feedback"
+        meal = {"meal_type": "lunch", "food_and_portions": "患者记录的食物及份量"}
+        invalid = self.payload(diet_log=meal, media_ids=[])
+        result = await self.client.post(path, json=invalid.model_dump(mode="json"))
+        self.assertEqual(result.status_code, 422)
+        self.assertEqual(result.json()["code"], "REHAB_DIET_ITEM_REQUIRED")
+
+        diet_item = str(ObjectId())
+        await self.db.rehab_plan_versions.update_one({"_id": self.version}, {"$push": {"items_snapshot": {
+            "item_id": diet_item, "name": "饮食干预", "intervention_type": "diet"}}})
+        picture_id, video_id = (uuid4().hex for _ in range(2))
+        await self.db.patient_feedback_media.insert_many([
+            {"_id": identifier, "plan_id": str(self.plan), "patient_id": str(self.patient),
+             "content_type": content_type, "name": name, "bound_event_id": None}
+            for identifier, content_type, name in [(picture_id, "image/png", "用餐.png"), (video_id, "video/mp4", "运动.mp4")]
+        ])
+        wrong_media = self.payload(prescription_item_id=diet_item, feelings="", diet_log=meal, media_ids=[video_id])
+        result = await self.client.post(path, json=wrong_media.model_dump(mode="json"))
+        self.assertEqual(result.status_code, 422)
+        self.assertEqual(result.json()["code"], "REHAB_DIET_PHOTO_INVALID")
+        self.assertIsNone((await self.db.patient_feedback_media.find_one({"_id": video_id}))["bound_event_id"])
+
+        logged = self.payload(prescription_item_id=diet_item, feelings="", diet_log=meal, media_ids=[picture_id])
+        body = logged.model_dump(mode="json")
+        created = await self.client.post(path, json=body)
+        self.assertEqual(created.status_code, 201, created.text)
+        receipt = created.json()["feedback"]
+        self.assertEqual(receipt["diet_log"], meal)
+        self.assertEqual(receipt["attachments"][0]["id"], picture_id)
+        replay = await self.client.post(path, json=body)
+        self.assertEqual(replay.json(), {"created": False, "feedback": receipt})
+        changed = await self.client.post(path, json={**body, "diet_log": {**meal, "meal_type": "dinner"}})
+        self.assertEqual(changed.status_code, 409)
+
+        self.actor = SimpleNamespace(id=str(self.doctor), role="doctor", is_active=True)
+        clinician_page = await self.client.get(path)
+        self.assertEqual(clinician_page.json()["items"][0]["diet_log"], meal)
+        self.actor = SimpleNamespace(id=str(self.other), role="patient", is_active=True)
+        self.assertEqual((await self.client.get(path)).status_code, 403)
+
+    async def test_one_receipt_per_explicit_dose_slot_and_only_the_correct_patient_can_record(self):
+        now = datetime.now(timezone.utc)
+        dose_day = (now.astimezone(ZoneInfo("Asia/Shanghai")) - timedelta(days=1)).date()
+        slot = datetime.fromisoformat(dose_day.isoformat() + "T08:00:00+08:00")
+        await self.db.rehab_plan_versions.update_one({"_id": self.version}, {"$set": {
+            "items_snapshot": [{"item_id": str(self.item), "name": "医生明确的用药时点", "intervention_type": "medication",
+                                "medication_fields": {"daily_dose_times": ["08:00", "16:00"]}}],
+            "snapshot.start_date": now - timedelta(days=3), "snapshot.end_date": now + timedelta(days=3),
+            "published_at": now - timedelta(days=2),
+            "signature": {"signed_by_role": "doctor", "medication_reconciled": True},
+        }})
+        path = f"/api/rehabilitation/plans/{self.plan}/patient-feedback"
+        log = {"scheduled_date": dose_day.isoformat(), "scheduled_time": "08:00", "status": "taken"}
+        payload = self.payload(execution_status="completed", performed_at=slot, feelings="", media_ids=[], medication_log=log)
+        body = payload.model_dump(mode="json")
+        wrong = await self.client.post(path, json={**body, "medication_log": {**log, "scheduled_time": "10:00"}})
+        self.assertEqual(wrong.json()["code"], "REHAB_MEDICATION_SLOT_REQUIRED")
+        early = await self.client.post(path, json={**body, "medication_log": {**log,
+            "scheduled_date": (dose_day - timedelta(days=5)).isoformat()}})
+        self.assertEqual(early.json()["code"], "REHAB_MEDICATION_SLOT_OUTSIDE_WINDOW")
+        patient = self.actor
+        self.actor = SimpleNamespace(id=str(self.other), role="patient", is_active=True)
+        self.assertEqual((await self.client.post(path, json=body)).status_code, 403)
+        self.actor = patient
+        collision = {**body, "event_id": str(uuid4()), "execution_status": "not_done", "medication_log": {**log, "status": "skipped"}}
+        submitted, retried, competing = await asyncio.gather(
+            self.client.post(path, json=body), self.client.post(path, json=body), self.client.post(path, json=collision))
+        self.assertEqual(sum(response.status_code == 201 for response in (submitted, retried, competing)), 1)
+        self.assertEqual(await self.db.rehab_execution_events.count_documents({}), 1)
+        saved = next(response.json()["feedback"] for response in (submitted, retried, competing) if response.status_code == 201)
+        winning_body = body if saved["medication_log"]["status"] == "taken" else collision
+        replay = await self.client.post(path, json=winning_body)
+        self.assertEqual(replay.json(), {"created": False, "feedback": saved})
+        duplicate = await self.client.post(path, json={**winning_body, "event_id": str(uuid4())})
+        self.assertEqual(duplicate.json()["code"], "REHAB_MEDICATION_SLOT_RECORDED")
+        self.actor = SimpleNamespace(id=str(self.doctor), role="doctor", is_active=True)
+        self.assertEqual((await self.client.get(path)).json()["items"][0]["medication_log"], saved["medication_log"])
 
     async def test_pending_supplement_finds_old_feedback_and_exact_lookup_keeps_patient_scope(self):
         old = (await self.submit()).feedback
@@ -286,6 +392,54 @@ class FeedbackReplicaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(history.headers["cache-control"], "no-store")
         self.assertTrue(history.json()["items"][0]["performed_at"].endswith("Z"))
         self.assertNotIn("request_fingerprint", str(history.json()))
+
+    async def test_clinical_review_filters_apply_before_pagination_and_preserve_history(self):
+        report = (await self.submit()).feedback
+        template = await self.db.rehab_execution_events.find_one({"_id": ObjectId(report.id)})
+        diet_item = str(ObjectId())
+        await self.db.rehab_plan_versions.update_one({"_id": self.version}, {"$push": {
+            "items_snapshot": {"item_id": diet_item, "name": "饮食", "intervention_type": "diet"}}})
+
+        async def insert(**changes):
+            identifier = ObjectId()
+            await self.db.rehab_execution_events.insert_one({**template, **changes,
+                "_id": identifier, "event_id": f"synthetic-filter:{identifier}"})
+            return str(identifier)
+
+        legacy = await insert(clinical_review=None, intervention_type=None)
+        returned = await insert(clinical_review={"status": "return_for_supplement", "revision": 1})
+        verified = await insert(clinical_review={"status": "verified", "revision": 1},
+            performed_at=datetime(2026, 1, 2, 9, tzinfo=timezone.utc))
+        await self.db.rehab_training_cycles.insert_one({"plan_id": str(self.plan),
+            "start_date": "2026-01-01", "end_date": "2026-01-03", "status": "accepted"})
+        await insert(performed_at=datetime(2026, 1, 2, 9, tzinfo=timezone.utc))
+        await insert(execution_status="not_done")
+        await insert(prescription_item_id=diet_item, intervention_type="exercise")
+        await insert(recorded_by=str(self.other))
+
+        url = f"/api/rehabilitation/plans/{self.plan}/patient-feedback"
+        patient_return = await self.client.get(url, params={"review_status": "return_for_supplement"})
+        self.assertEqual([row["id"] for row in patient_return.json()["items"]], [returned])
+        self.assertEqual((await self.client.get(url, params={"review_status": "pending"})).status_code, 403)
+
+        self.actor = SimpleNamespace(id=str(self.doctor), role="doctor")
+        first = await self.client.get(url, params={"review_status": "pending", "limit": 1})
+        self.assertEqual(first.status_code, 200, first.text)
+        second = await self.client.get(url, params={"review_status": "pending", "skip": 1, "limit": 1})
+        self.assertEqual(first.json()["total"], 2)
+        self.assertEqual(second.json()["total"], 2)
+        self.assertEqual({row["id"] for row in first.json()["items"] + second.json()["items"]}, {legacy, report.id})
+        checked = await self.client.get(url, params={"review_status": "verified"})
+        self.assertEqual([row["id"] for row in checked.json()["items"]], [verified])
+
+        await self.service.review(str(self.plan), legacy, ClinicalFeedbackReview(
+            status="return_for_supplement", expected_revision=0, note="请补充材料"), self.actor)
+        updated = await self.client.get(url, params={"review_status": "return_for_supplement"})
+        self.assertEqual({row["id"] for row in updated.json()["items"]}, {legacy, returned})
+        self.actor = SimpleNamespace(id=str(self.manager), role="health_manager")
+        self.assertEqual((await self.client.get(url, params={"review_status": "pending"})).json()["total"], 1)
+        await self.db.users.update_one({"_id": self.patient}, {"$set": {"health_managers": []}})
+        self.assertEqual((await self.client.get(url, params={"review_status": "verified"})).status_code, 403)
 
     async def test_publication_change_during_submit_conflicts_and_rolls_back(self):
         entered, resume = asyncio.Event(), asyncio.Event()

@@ -62,9 +62,17 @@ export interface ClinicalDraft {
 export interface DraftState {
   plan_id: string; draft: ClinicalDraft | null; published_version_id: string | null;
   published_source_review_required?: boolean;
+  completion_reassessment_id?: string | null;
+  completion_signed_by?: string | null;
   published_generation?: ComprehensiveGeneration | null;
   publication_revision: number; has_publication_history: boolean;
   published?: PublishedRehabPlan | null; signature?: PublicationSignature | null;
+}
+export interface CompletionReassessment {
+  id: string;
+  version: number;
+  title: string;
+  reviewed_at: string;
 }
 export interface ClinicalFeedback extends PatientRehabFeedback {
   plan_id: string; submitted_at?: string; cycle_id?: string | null;
@@ -114,6 +122,10 @@ export const rehabClinicalWorkbench = {
     confirmation_note: string }) => api.post(`${planPath(id)}/publish`, body),
   withdraw: (id: string, body: { request_id: string; expected_publication_id: string;
     reason: string; action: 'withdraw' | 'cancel' | 'archive' }) => api.post(`${planPath(id)}/withdraw`, body),
+  completionReassessments: (id: string, signal?: AbortSignal) =>
+    api.get<{ items: CompletionReassessment[] }>(`${planPath(id)}/completion-reassessments`, { signal }),
+  complete: (id: string, body: { request_id: string; expected_publication_id: string; reassessment_id: string;
+    expected_reassessment_version: number; confirmed: true; note: string }) => api.post(`${planPath(id)}/complete`, body),
   signatureDeclaration: (signal?: AbortSignal) => api.get<SignatureDeclaration>(
     '/rehabilitation/publications/signature-declaration', { signal }),
   contraindicationRules: (signal?: AbortSignal) => api.get<{ rules: { rule_id?: string;

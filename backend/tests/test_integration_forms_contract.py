@@ -26,7 +26,7 @@ from app.main import app
 from app.schemas.user import UserResponse
 from app.services.user_service import UserService
 from app.integrations.forms import models as task_models
-from app.integrations.forms.client import FormPlatformClient
+from app.integrations.forms.client import FormPlatformClient, FormPlatformError
 from app.integrations.forms.router import get_form_platform_client
 from followup_transaction_fake import FakeTransactionClient
 
@@ -588,6 +588,23 @@ class IntegrationFormsContractTests(FormsContractFixture):
                         if r.url.path.endswith("/cancel")]
         self.assertEqual(len(cancel_calls), 1)
 
+    async def test_cancel_closes_a_source_expired_task_but_preserves_a_submitted_task(self):
+        created = await self.client.post("/api/integrations/forms/fill-tasks",
+                                         json=self.payload(), headers=self.auth())
+        task_id = created.json()["id"]
+        route = f"/api/integrations/forms/fill-tasks/{task_id}/cancel"
+        self.remote_client.cancel_fill_session = AsyncMock(side_effect=FormPlatformError(
+            "source report was submitted", status_code=409, remote_code="session_already_submitted"))
+        rejected = await self.client.post(route, headers=self.auth())
+        self.assertEqual(rejected.status_code, 409, rejected.text)
+        self.assertEqual(self.collection.docs[ObjectId(task_id)]["status"], "session_created")
+
+        self.remote_client.cancel_fill_session = AsyncMock(side_effect=FormPlatformError(
+            "source session expired", status_code=409, remote_code="session_expired"))
+        closed = await self.client.post(route, headers=self.auth())
+        self.assertEqual(closed.status_code, 200, closed.text)
+        self.assertEqual(closed.json()["status"], "cancelled")
+
     async def test_list_scoped_to_creator_with_filters(self):
         first = await self.client.post("/api/integrations/forms/fill-tasks",
                                        json=self.payload(), headers=self.auth())
@@ -721,6 +738,19 @@ class IntegrationFormsContractTests(FormsContractFixture):
         self.assertEqual(response.status_code, 200, response.text)
 
     # ---- FU01 S4：节点联动（followup_visit_id） ----
+
+    async def test_only_current_provider_can_create_delegated_fill_after_handoff(self):
+        visit_id = self.make_visit()
+        visit = self.visit_doc(visit_id)
+        visit.update(handoff_operation="synthetic-handoff", provider_id=str(ObjectId()))
+        payload = self.payload(followup_visit_id=visit_id)
+        denied = await self.client.post("/api/integrations/forms/fill-tasks", json=payload, headers=self.auth())
+        self.assertEqual(denied.status_code, 403, denied.text)
+        self.assertEqual(denied.json()["detail"]["error"], "FOLLOWUP_VISIT_PROVIDER_REQUIRED")
+        self.assertFalse(self.remote.requests)
+        visit["provider_id"] = self.operator.id
+        allowed = await self.client.post("/api/integrations/forms/fill-tasks", json=payload, headers=self.auth())
+        self.assertEqual(allowed.status_code, 200, allowed.text)
 
     async def test_create_with_visit_link_binds_node_and_inherits_visit_code(self):
         visit_id = self.make_visit(visit_code="V1")

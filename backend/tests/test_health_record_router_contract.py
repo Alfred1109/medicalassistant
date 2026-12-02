@@ -231,11 +231,24 @@ class HealthRecordRouterContractTests(unittest.IsolatedAsyncioTestCase):
     async def test_get_health_data_list_is_not_shadowed_by_record_id(self):
         response = await self.client.get(
             "/api/health-records/health-data",
-            params={"patient_id": PATIENT_ID}, headers=self.login_as("doctor"))
+            params={"patient_id": PATIENT_ID, "vital_type": "heart_rate", "skip": 30, "limit": 31},
+            headers=self.login_as("doctor"))
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()[0]["id"], DATA_ID)
-        self.service.list_health_data.assert_awaited_once()
+        self.service.list_health_data.assert_awaited_once_with(
+            patient_id=PATIENT_ID, data_type=None, vital_type="heart_rate",
+            start_date=None, end_date=None, skip=30, limit=31,
+        )
         self.service.get_health_record.assert_not_awaited()
+
+    async def test_vital_history_filter_cannot_scope_a_patient_to_someone_else(self):
+        response = await self.client.get(
+            "/api/health-records/health-data",
+            params={"patient_id": str(ObjectId()), "vital_type": "heart_rate"},
+            headers=self.login_as("patient"),
+        )
+        self.assertEqual(response.status_code, 403, response.text)
+        self.service.list_health_data.assert_not_awaited()
 
     async def test_get_record_by_real_shape_id_still_works(self):
         response = await self.client.get(

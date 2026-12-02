@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Path, Body, WebSocket, WebSocketDisconnect, File, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Query, Path, Body, WebSocket, WebSocketDisconnect, File, Form, UploadFile
 from typing import List, Dict, Any, Optional
 from motor.motor_asyncio import AsyncIOMotorClient
 from datetime import datetime
@@ -13,6 +13,7 @@ from app.services.communication_service import (
     CommunicationAttachmentError,
     CommunicationAttachmentAccessError,
     CommunicationAttachmentInvalidError,
+    MAX_FILE_ATTACHMENT_BYTES,
 )
 
 router = APIRouter(prefix="/communications", tags=["communications"])
@@ -256,20 +257,21 @@ async def sync_offline_messages(
 async def upload_attachment(
     conversation_id: str = Path(..., description="对话ID"),
     file: UploadFile = File(...),
+    display_name: Optional[str] = Form(None, max_length=120),
     db: AsyncIOMotorClient = Depends(get_database),
     current_user: UserResponse = Depends(get_current_active_user)
 ):
     """上传会话附件（限医护与患者会话参与者；图片 ≤5MB、文件 ≤10MB）"""
     try:
         saved = await CommunicationService.save_attachment(
-            db, conversation_id, current_user, await file.read(),
-            file.content_type or "", file.filename or "附件"
+            db, conversation_id, current_user, await file.read(MAX_FILE_ATTACHMENT_BYTES + 1),
+            file.content_type or "", display_name or file.filename or "附件"
         )
     except CommunicationAttachmentError as e:
         raise HTTPException(status_code=e.status_code, detail=str(e))
     return saved
 
-# 下载会话附件（T76）：仅限附件所属会话的参与者
+# 下载会话附件（T76）：上传者可预览草稿，其他成员只读已发送附件
 @router.get("/attachments/{attachment_id}")
 async def download_attachment(
     attachment_id: str = Path(..., description="附件ID"),

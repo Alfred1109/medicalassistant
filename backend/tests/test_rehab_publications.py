@@ -1,5 +1,6 @@
 """Clinical publication safety on disposable local MongoDB replica sets."""
 import asyncio
+import hashlib
 import os
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -7,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
-from bson import ObjectId
+from bson import ObjectId, json_util
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
@@ -114,6 +115,29 @@ class PublicationMongoTests(unittest.IsolatedAsyncioTestCase):
     async def published(self):
         draft = await self.draft()
         return await self.svc.publish(self.plan, self.doctor, self.publish_request(draft))
+
+    async def test_typed_medication_times_are_reconciled_and_bound_to_signature_without_changing_legacy_hash(self):
+        previous = await self.published()
+        previous_version = await self.db.rehab_plan_versions.find_one({"_id": ObjectId(previous["version_id"])})
+        legacy_signed = {"snapshot": previous_version["snapshot"], "items": previous_version["items_snapshot"]}
+        expected_legacy = hashlib.sha256(json_util.dumps(legacy_signed, sort_keys=True).encode()).hexdigest()
+        self.assertEqual(previous_version["signature"]["snapshot_hash"], expected_legacy)
+        self.assertNotIn("medication_reconciled", previous_version["signature"])
+
+        typed = await self.draft(items=[{"intervention_type": "medication", "name": "用药安排",
+                                        "medication_fields": {"daily_dose_times": ["17:30", "08:00"]}}])
+        payload = self.publish_request(typed, previous["version_id"])
+        with self.assertRaises(AppBaseException) as failure:
+            await self.svc.publish(self.plan, self.doctor, payload)
+        self.assertEqual(failure.exception.error_code, "REHAB_MEDICATION_RECONCILIATION_REQUIRED")
+        published = await self.svc.publish(self.plan, self.doctor, payload.model_copy(update={"medication_reconciled": True}))
+        version = await self.db.rehab_plan_versions.find_one({"_id": ObjectId(published["version_id"])})
+        self.assertEqual(published["items"][0]["medication_fields"]["daily_dose_times"], ["08:00", "17:30"])
+        signed = {"snapshot": version["snapshot"], "items": version["items_snapshot"], "medication_reconciled": True}
+        expected_hash = hashlib.sha256(json_util.dumps(signed, sort_keys=True).encode()).hexdigest()
+        clinician = await self.svc.draft(self.plan, self.doctor)
+        self.assertTrue(clinician["signature"]["medication_reconciled"])
+        self.assertEqual(clinician["signature"]["snapshot_hash"], expected_hash)
 
     async def approved_followup(self):
         identifier = ObjectId()

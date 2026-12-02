@@ -206,3 +206,18 @@ class WithdrawPublication(OperationRequest):
     action: Literal["withdraw", "cancel", "archive"] = "withdraw"
     expected_publication_id: str = Field(pattern=r"^[0-9a-f]{24}$")
     reason: str = Field(min_length=1, max_length=2000)
+
+
+class CompletePublication(OperationRequest):
+    expected_publication_id: str = Field(pattern=r"^[0-9a-f]{24}$")
+    reassessment_id: str = Field(pattern=r"^[0-9a-f]{24}$")
+    expected_reassessment_version: int = Field(ge=0, strict=True)
+    confirmed: StrictBool
+    note: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("confirmed")
+    @classmethod
+    def explicit_confirmation(cls, value):
+        if not value:
+            raise ValueError("the responsible doctor must explicitly confirm completion")
+        return value

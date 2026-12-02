@@ -22,6 +22,7 @@ health_data 临床事实（模拟回放仅存遥测）→ 触发既有分析/预
   * 重复剔除：device_id+timestamp+data_type 已存在（幂等），不重复写。
 """
 import hmac
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -66,10 +67,16 @@ FLAG_OUT_OF_RANGE_PREFIX = "out_of_range:"
 FLAG_OUT_OF_ORDER = "out_of_order"
 FLAG_UNREGISTERED_METRIC = "unregistered_metric"
 
+_BLUETOOTH_MAC = re.compile(r"(?:[0-9a-f]{12}|(?:[0-9a-f]{2}:){5}[0-9a-f]{2}|(?:[0-9a-f]{2}-){5}[0-9a-f]{2})", re.I)
+
+
 def _hardware_id_bytes(value: Any) -> Optional[bytes]:
-    """Encode a hardware identifier without restricting it to an ASCII format."""
+    """Compare Bluetooth MACs by address and legacy vendor IDs by exact text."""
     if not isinstance(value, str):
         return None
+    if _BLUETOOTH_MAC.fullmatch(value.strip()):
+        address = value.strip().replace(":", "").replace("-", "").upper()
+        return None if address in {"000000000000", "FFFFFFFFFFFF"} else address.encode("ascii")
     try:
         return value.encode("utf-8")
     except UnicodeEncodeError:
@@ -81,6 +88,17 @@ def _same_hardware_id(left: Any, right: Any) -> bool:
     right_bytes = _hardware_id_bytes(right)
     return (left_bytes is not None and right_bytes is not None
             and secrets.compare_digest(left_bytes, right_bytes))
+
+
+def veepoo_storage_receipt(document):
+    created_at = document.get("created_at")
+    return {
+        "data_id": str(document["_id"]),
+        # Mongo stores UTC datetimes at millisecond precision. Return the same
+        # timestamp for the original commit and a subsequent duplicate.
+        "saved_at": (created_at.replace(tzinfo=timezone.utc).isoformat(timespec="milliseconds")
+                     if isinstance(created_at, datetime) else None),
+    }
 
 
 class DeviceIngestionError(Exception):
@@ -202,17 +220,16 @@ class DeviceIngestionService:
             return ts.astimezone(tz=timezone.utc).replace(tzinfo=None)
         return ts
 
-    async def _is_duplicate(
+    async def _find_duplicate(
             self, db, device_internal_id: str, data_type: str,
-            timestamp: datetime, *, source=SOURCE_AUTOMATED, session=None) -> bool:
+            timestamp: datetime, *, source=SOURCE_AUTOMATED, session=None):
         """Preserve real-reading identity; simulation occupies a separate source scope."""
-        existing = await db.device_data.find_one({
+        return await db.device_data.find_one({
             "device_id": device_internal_id,
             "data_type": data_type,
             "timestamp": timestamp,
             **self._source_filter(source),
         }, session=session)
-        return existing is not None
 
     # ── 上报主流程 ──────────────────────────────────────────────────────
     def _select_adapter(
@@ -326,7 +343,7 @@ class DeviceIngestionService:
             error_message="设备关联事务未能确认，请核查状态后重试")
 
     async def ingest_veepoo_readings(
-        self, device: Dict[str, Any], readings: List[Dict[str, Any]], *, actor,
+        self, device: Dict[str, Any], readings: List[Dict[str, Any]], *, actor, capture_id=None,
     ) -> Dict[str, Any]:
         """Process normalized readings from the Veepoo WeChat F300 SDK."""
         from .device_protocol.base import AdapterParseResult, StandardReading
@@ -350,6 +367,8 @@ class DeviceIngestionService:
                     "record_key": item.get("record_key"),
                     "raw_payload": item.get("raw_payload") or {},
                 }
+                if capture_id is not None:
+                    metadata["capture_id"] = capture_id
                 reading = StandardReading(
                     data_type=item["data_type"], value=float(item["value"]),
                     unit=item["unit"], timestamp=item["measured_at"],
@@ -358,9 +377,14 @@ class DeviceIngestionService:
                 raise DeviceIngestionError(
                     f"第 {index + 1} 条读数缺少有效字段", 422) from exc
             parsed.append(AdapterParseResult(readings=[reading]))
-        return await self._process_parsed_frames(
+        response = await self._process_parsed_frames(
             device, parsed, source=SOURCE_VEEPOO_WECHAT, actor=actor,
             expected_hardware_id=expected_hardware_id)
+        if capture_id is not None:
+            # The batch reference correlates the request. Each successful row
+            # carries the actual archive reference from its persisted record.
+            response["capture_id"] = capture_id
+        return response
 
     async def _process_parsed_frames(
         self, device: Dict[str, Any], parsed_frames, *, source: str, actor=None,
@@ -385,7 +409,7 @@ class DeviceIngestionService:
         results: List[Dict[str, Any]] = []
         rejected: List[Dict[str, Any]] = []
         battery_seen: Optional[float] = None
-        in_batch_seen = set()
+        in_batch_seen = {}
 
         for frame_index, parsed in enumerate(parsed_frames):
             battery_seen = parsed.battery_level if parsed.battery_level is not None \
@@ -420,13 +444,39 @@ class DeviceIngestionService:
         response = self._ingest_response(device, results, rejected, alerts=alerts)
         if source == SOURCE_VEEPOO_WECHAT:
             response["device_status_updated"] = device_status_updated
+            response["patient_id"] = str(device["patient_id"])
+            response["saved_at"] = max(
+                (row["saved_at"] for row in results if row.get("saved_at")), default=None)
         return response
+
+    def _reading_duplicate(self, saved, proposed, *, source, frame_index, reason):
+        data_type = proposed["data_type"]
+        timestamp = proposed["timestamp"]
+        if source != SOURCE_VEEPOO_WECHAT:
+            return self._outcome("duplicate", frame_index, data_type, timestamp, reason=reason)
+        stored_value = saved.get("value")
+        # Old manually recorded values can be numeric strings.
+        try:
+            same_value = not isinstance(stored_value, bool) and float(stored_value) == proposed["value"]
+        except (TypeError, ValueError, OverflowError):
+            same_value = False
+        if not same_value or saved.get("unit") != proposed["unit"]:
+            conflict = "同一设备、指标和测量时间已有不同读数或单位，请重新测量"
+            return {**self._outcome("rejected", frame_index, data_type, timestamp, reason=conflict, error=conflict),
+                    "error_code": "VEEPOO_READING_CONFLICT"}
+        return {**self._outcome("duplicate", frame_index, data_type, timestamp, reason=reason),
+                **self._veepoo_reading_receipt(saved)}
+
+    @staticmethod
+    def _veepoo_reading_receipt(document):
+        original = (document.get("metadata") or {}).get("capture_id")
+        return {**veepoo_storage_receipt(document), "capture_id": original}
 
     async def _process_reading(
         self, db, device_internal_id: str, patient_id: Optional[str],
         reading, config: Dict[str, Any], latest_ts: Optional[datetime],
         session_id: Optional[str], source: str, frame_index: int,
-        in_batch_seen: set, expected_device: Dict[str, Any],
+        in_batch_seen: dict, expected_device: Dict[str, Any],
         *, actor=None, expected_hardware_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """单条标准化读数：质量校验 → 幂等去重 → 入库（或标记/拒绝）。"""
@@ -444,9 +494,6 @@ class DeviceIngestionService:
         source_scope = (SOURCE_AUTOMATED_SIMULATED if source == SOURCE_AUTOMATED_SIMULATED
                         or reading.metadata.get("simulated") is True else source)
         dedup_key = (device_internal_id, data_type, ts, source_scope)
-        if dedup_key in in_batch_seen:
-            return self._outcome("duplicate", frame_index, data_type, ts,
-                                 reason="同批次内重复读数")
         out_of_order = (latest_ts is not None and ts < latest_ts)
         if out_of_order:
             flags.append(FLAG_OUT_OF_ORDER)
@@ -473,6 +520,9 @@ class DeviceIngestionService:
             "quality_flags": flags,
             "created_at": datetime.utcnow(),
         }
+        if dedup_key in in_batch_seen:
+            return self._reading_duplicate(in_batch_seen[dedup_key], document, source=source,
+                                           frame_index=frame_index, reason="同批次内重复读数")
         from app.db.transactions import run_transaction
         from .device_health_data import fence_device_patient, insert_device_health_data
 
@@ -483,6 +533,8 @@ class DeviceIngestionService:
             current = await db.devices.find_one({"_id": ObjectId(device_internal_id)}, session=session)
             if not current or current.get("status") == "deleted":
                 raise DeviceIngestionError("设备已解绑或不存在，未保存本条读数", 409)
+            if str(current.get("patient_id") or "") != patient_id:
+                raise DeviceIngestionError("设备所属患者已变化，未保存本条读数", 409)
             if actor is not None:
                 from app.core.device_access import ensure_device_access
                 from .device_service import DEVICE_READ_ROLES
@@ -507,22 +559,29 @@ class DeviceIngestionService:
                 raise DeviceIngestionError("设备归属、状态或凭证已变化，未保存本条读数", 409)
             if source != SOURCE_AUTOMATED_SIMULATED:
                 await fence_device_patient(db, expected_device.get("patient_id"), session=session)
-            if await self._is_duplicate(db, device_internal_id, data_type, ts, source=source_scope, session=session):
-                return False
+            duplicate = await self._find_duplicate(
+                db, device_internal_id, data_type, ts, source=source_scope, session=session)
+            if duplicate:
+                if source == SOURCE_VEEPOO_WECHAT and str(duplicate.get("patient_id") or "") != patient_id:
+                    raise DeviceIngestionError("同一读数已关联其他患者，未保存本条读数", 409)
+                return False, duplicate
             await db.device_data.insert_one(document, session=session)
             await insert_device_health_data(db, document, patient_id, session=session)
-            return True
+            return True, document
 
-        written = await run_transaction(db, persist, error_code="DEVICE_TRANSACTION_UNAVAILABLE",
-                                        error_message="设备读数事务未能确认，请使用相同载荷重试")
-        in_batch_seen.add(dedup_key)
+        written, saved = await run_transaction(
+            db, persist, error_code="DEVICE_TRANSACTION_UNAVAILABLE",
+            error_message="设备读数事务未能确认，请使用相同载荷重试")
+        in_batch_seen[dedup_key] = saved
         if not written:
-            return self._outcome("duplicate", frame_index, data_type, ts,
-                                 reason="库内已存在同来源范围的设备+时间戳+指标；本次未新增临床事实，不回填历史")
-        return self._outcome("written", frame_index, data_type, ts,
-                             quality_flags=flags,
-                             clinical_fact_created=(source != SOURCE_AUTOMATED_SIMULATED
-                                                    and metadata.get("simulated") is not True))
+            return self._reading_duplicate(
+                saved, document, source=source, frame_index=frame_index,
+                reason="库内已存在同来源范围的设备+时间戳+指标；本次未新增临床事实，不回填历史")
+        receipt = self._veepoo_reading_receipt(saved) if source == SOURCE_VEEPOO_WECHAT else {}
+        return {**self._outcome("written", frame_index, data_type, ts, quality_flags=flags,
+                                clinical_fact_created=(source != SOURCE_AUTOMATED_SIMULATED
+                                                       and metadata.get("simulated") is not True)),
+                **receipt}
 
     @staticmethod
     def _outcome(action: str, frame_index: int, data_type: str,

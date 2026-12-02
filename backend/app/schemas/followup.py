@@ -6,8 +6,8 @@ S1 切片（docs/wp3-fu01-domain-design-draft-2026-11-07.md §五 S1、§2.4）�
 拆出本文件，pydantic v2 风格改写；第一代同名定义已从 health_record.py 删除。
 随访路由直接从本模块导入契约。
 """
-from pydantic import BaseModel, ConfigDict, Field, field_serializer
-from typing import Any, Dict, List, Optional
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_serializer
+from typing import Any, Dict, List, Literal, Optional
 from datetime import datetime
 from enum import Enum
 
@@ -71,6 +71,7 @@ class FollowUpBase(BaseModel):
     description: str
     questions: List[FollowUpQuestion] = []
     related_records: List[str] = []
+    source_alert_id: Optional[str] = Field(default=None, pattern=r"^[0-9a-fA-F]{24}$")
     metadata: Dict[str, Any] = {}
 
 
@@ -120,6 +121,7 @@ class CancelFollowUpRequest(BaseModel):
     cancel_reason: str
     canceled_by: Optional[str] = None
     reschedule_date: Optional[datetime] = None
+    expected_version: Optional[int] = Field(default=None, ge=0)
 
 
 class RescheduleFollowUpRequest(BaseModel):
@@ -127,6 +129,49 @@ class RescheduleFollowUpRequest(BaseModel):
     new_date: datetime
     reason: str
     provider_id: Optional[str] = None
+    expected_version: Optional[int] = Field(default=None, ge=0)
+
+
+class FollowUpHandoffRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    expected_version: int = Field(ge=0, strict=True)
+    provider_id: str = Field(min_length=1, max_length=128)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class FollowUpHandoffCandidate(BaseModel):
+    id: str
+    name: str
+    role: Literal["doctor", "health_manager"]
+
+
+class FollowUpAppointmentResponseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    expected_version: int = Field(ge=0)
+    response: Literal["confirmed", "reschedule_requested"]
+    proposed_date: Optional[AwareDatetime] = None
+    reason: str = Field(default="", max_length=500)
+
+
+class FollowUpAppointmentDecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    expected_version: int = Field(ge=0)
+    decision: Literal["reschedule_accepted", "reschedule_declined"]
+    note: str = Field(default="", max_length=500)
+
+
+class FollowUpAppointmentResponse(BaseModel):
+    state: Literal["confirmed", "reschedule_requested", "reschedule_accepted", "reschedule_declined"]
+    original_date: datetime
+    proposed_date: Optional[datetime] = None
+    requested_at: datetime
+    reason: str = ""
+    decided_at: Optional[datetime] = None
+    decision_note: str = ""
+
+    @field_serializer("original_date", "proposed_date", "requested_at", "decided_at", when_used="json")
+    def serialize_appointment_timestamps(self, value: Optional[datetime]) -> Optional[str]:
+        return format_utc_timestamp(value) if value is not None else None
 
 
 # 审阅决定（FU01 S5，设计稿 §4.3）：approved=审阅通过（唯一可置 completed 的路径）、
@@ -157,6 +202,7 @@ class FollowUpDispositionRequest(BaseModel):
     """
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     reason: str = Field(min_length=1, max_length=500)
+    expected_version: Optional[int] = Field(default=None, ge=0)
 
 
 # 自动逾期/失访规则（T73，默认阈值口径待临床确认：1 天 / 30 天 / 3 次提醒）
@@ -235,15 +281,20 @@ class FollowUpRecordDB(FollowUpBase, TimestampModel):
     reschedule_operation: Optional[str] = None
     review_operation: Optional[str] = None        # S5 审阅请求幂等指纹
     re_evaluate_operation: Optional[str] = None   # S6 复评请求幂等指纹
+    handoff_operation: Optional[str] = None
+    provider_assignment_verified: Optional[bool] = None
     current_evidence: Optional[Dict[str, Any]] = None
     submission_history: List[Dict[str, Any]] = []
     followup_summary: Optional[Dict[str, Any]] = None  # T73 随访小结（增量字段）
+    appointment_response: Optional[FollowUpAppointmentResponse] = None
+    appointment_response_history: List[FollowUpAppointmentResponse] = []
 
 
 class FollowUpRecordResponse(FollowUpBase, TimestampModel):
     """随访记录响应模型"""
     id: str
     mutation_version: int = 0
+    provider_handed_off: bool = False
     source_review_required: Optional[str] = None
     created_by: str
     status: FollowUpStatus
@@ -267,6 +318,8 @@ class FollowUpRecordResponse(FollowUpBase, TimestampModel):
     current_evidence: Optional[Dict[str, Any]] = None
     submission_history: List[Dict[str, Any]] = []
     followup_summary: Optional[Dict[str, Any]] = None  # T73 随访小结（存量文档为 None）
+    appointment_response: Optional[FollowUpAppointmentResponse] = None
+    appointment_response_history: List[FollowUpAppointmentResponse] = []
 
     @field_serializer("scheduled_date", "created_at", "updated_at", "actual_date", when_used="json")
     def serialize_timestamps(self, value: Optional[datetime]) -> Optional[str]:

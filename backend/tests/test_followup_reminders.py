@@ -2,7 +2,7 @@
 import asyncio
 import os
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -15,10 +15,11 @@ from app.services.user_service import UserService
 from app.services.followup_reminder_service import (
     FollowupReminderService, ReminderRuntime, ensure_reminder_storage, DELIVERIES,
 )
-from app.services.followup_service import followup_from_mongo, map_followup_record_to_response
+from app.services.followup_service import FollowupService, followup_from_mongo, map_followup_record_to_response
+from app.schemas.followup import FollowUpAppointmentResponseRequest, FollowUpAppointmentDecisionRequest
 from app.core.exceptions import AppBaseException
 from app.patients.repository import ACCOUNT_LINKS, PATIENTS, STATE_ID
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
 from app.api.routers.followup_reminder_router import router, get_current_user, get_database
@@ -120,6 +121,66 @@ class ReminderReplicaTests(unittest.IsolatedAsyncioTestCase):
         reasons = await self.db[DELIVERIES].distinct("reason")
         self.assertEqual(reasons, ["PLAN_PASSED"])
         self.assertEqual(await self.service.scan(), 0)
+
+    async def test_appointment_confirmation_and_approved_reschedule_keep_history_and_refresh_reminders(self):
+        self.now = datetime.utcnow().replace(microsecond=0)
+        original = self.now + timedelta(hours=4)
+        proposed = self.now + timedelta(days=2)
+        await self.db.followup_records.update_one({"_id": self.followup}, {"$set": {"scheduled_date": original}})
+        followup = FollowupService(self.db)
+        identifier = str(self.followup)
+        patient = SimpleNamespace(id=str(self.patient), role="patient")
+        doctor = SimpleNamespace(id=str(self.doctor), role="doctor")
+        foreign = SimpleNamespace(id=str(ObjectId()), role="patient")
+        confirmation = FollowUpAppointmentResponseRequest(expected_version=4, response="confirmed")
+        with self.assertRaises(HTTPException) as denied:
+            await followup.respond_to_appointment(identifier, confirmation, foreign)
+        self.assertEqual(denied.exception.status_code, 403)
+        confirmed = await followup.respond_to_appointment(identifier, confirmation, patient)
+        replay = await followup.respond_to_appointment(identifier, confirmation, patient)
+        self.assertEqual(confirmed.mutation_version, replay.mutation_version)
+        self.assertEqual(confirmed.scheduled_date, original)
+        self.assertEqual(confirmed.appointment_response.state, "confirmed")
+        self.assertEqual((await self.service.dispatch_one(identifier))["generated"], 2)
+
+        request = FollowUpAppointmentResponseRequest(expected_version=confirmed.mutation_version,
+            response="reschedule_requested", reason="需要换时间", proposed_date=proposed.replace(tzinfo=timezone.utc))
+        pending = await followup.respond_to_appointment(identifier, request, patient)
+        self.assertEqual(pending.scheduled_date, original)
+        self.assertEqual(pending.status, "scheduled")
+        self.assertEqual((await self.service.dispatch_one(identifier))["generated"], 0)
+        queue = await followup.list_workbench(patient_ids=[str(self.patient)], status=["overdue"],
+                                             include_appointment_requests=True)
+        self.assertEqual(queue.total, 1)
+        self.assertEqual(queue.items[0].appointment_response.state, "reschedule_requested")
+
+        with self.assertRaises(AppBaseException) as stale:
+            await followup.decide_appointment_request(identifier, FollowUpAppointmentDecisionRequest(
+                expected_version=confirmed.mutation_version, decision="reschedule_accepted"), doctor)
+        self.assertEqual(stale.exception.status_code, 409)
+        declined = await followup.decide_appointment_request(identifier, FollowUpAppointmentDecisionRequest(
+            expected_version=pending.mutation_version, decision="reschedule_declined", note="请保留原时间"), doctor)
+        self.assertEqual(declined.scheduled_date, original)
+        self.assertEqual(declined.appointment_response.decision_note, "请保留原时间")
+
+        rerequested = await followup.respond_to_appointment(identifier, request.model_copy(
+            update={"expected_version": declined.mutation_version}), patient)
+        agreement = FollowUpAppointmentDecisionRequest(
+            expected_version=rerequested.mutation_version, decision="reschedule_accepted")
+        with self.assertRaises(AppBaseException) as wrong_role:
+            await followup.decide_appointment_request(identifier, agreement, patient)
+        self.assertEqual(wrong_role.exception.status_code, 403)
+        accepted = await followup.decide_appointment_request(identifier, agreement, doctor)
+        retry = await followup.decide_appointment_request(identifier, agreement, doctor)
+        self.assertEqual(retry.mutation_version, accepted.mutation_version)
+        self.assertEqual(accepted.scheduled_date, proposed)
+        self.assertEqual(accepted.status, "rescheduled")
+        self.assertEqual([entry.state for entry in accepted.appointment_response_history],
+            ["confirmed", "reschedule_requested", "reschedule_declined", "reschedule_requested", "reschedule_accepted"])
+        self.assertEqual((await self.service.dispatch_one(identifier))["generated"], 0)
+        self.now = proposed - timedelta(hours=12)
+        self.assertEqual((await self.service.dispatch_one(identifier))["generated"], 2)
+        self.assertEqual(await self.db[DELIVERIES].count_documents({"status": "persisted"}), 4)
 
     async def test_paused_patient_is_skipped_then_can_recover_before_plan(self):
         await self.db.users.update_one({"_id": self.patient}, {"$set": {"is_active": False}})

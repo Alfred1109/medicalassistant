@@ -311,6 +311,39 @@ class FollowupRouteConvergenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 403, response.text)
 
 
+    async def test_management_actions_keep_the_read_version_and_retry_receipt(self):
+        self.user = _make_user("health_manager", MANAGER_ID)
+        node_id = str(self.doc["_id"])
+        path = f"/api/health-records/followups/{node_id}"
+        self.doc["mutation_version"] = 4
+        for version, action, status in (
+            (4, "overdue", "overdue"), (5, "lost", "lost"), (6, "restore", "awaiting_fill")
+        ):
+            with self.subTest(action=action):
+                payload = {"expected_version": version, "reason": "联系记录"}
+                stale = await self.client.post(f"{path}/{action}", json={**payload, "expected_version": version - 1})
+                self.assertEqual(stale.status_code, 409, stale.text)
+                success = await self.client.post(f"{path}/{action}", json=payload)
+                self.assertEqual(success.status_code, 200, success.text)
+                self.assertEqual(success.json()["status"], status)
+                self.assertEqual(success.json()["mutation_version"], version + 1)
+                duplicate = await self.client.post(f"{path}/{action}", json=payload)
+                self.assertEqual(duplicate.status_code, 200, duplicate.text)
+                self.assertEqual(duplicate.json()["mutation_version"], version + 1)
+                conflict = await self.client.post(f"{path}/{action}", json={**payload, "reason": "另一个请求"})
+                self.assertEqual(conflict.status_code, 409, conflict.text)
+
+        body = {"new_date": (datetime.utcnow() + timedelta(days=3)).isoformat(), "reason": "患者改约", "expected_version": 7}
+        rescheduled = await self.client.post(f"{path}/reschedule", json=body)
+        self.assertEqual(rescheduled.status_code, 200, rescheduled.text)
+        self.assertEqual(rescheduled.json()["mutation_version"], 8)
+        stale_cancel = await self.client.post(f"{path}/cancel", json={"cancel_reason": "测试", "expected_version": 7})
+        self.assertEqual(stale_cancel.status_code, 409, stale_cancel.text)
+        canceled = await self.client.post(f"{path}/cancel", json={"cancel_reason": "测试", "expected_version": 8})
+        self.assertEqual(canceled.status_code, 200, canceled.text)
+        self.assertEqual(canceled.json()["status"], "canceled")
+        self.assertEqual(canceled.json()["mutation_version"], 9)
+
     async def test_patient_cannot_write_any_followup(self):
         self.user = _make_user("patient", PATIENT_ID)
         paths = [
@@ -319,6 +352,8 @@ class FollowupRouteConvergenceTests(unittest.IsolatedAsyncioTestCase):
             ("POST", f"/api/health-records/followups/{self.doc['_id']}/complete", {"expected_version": 0}),
             ("POST", f"/api/health-records/followups/{self.doc['_id']}/cancel", {"cancel_reason": "x"}),
             ("POST", f"/api/health-records/followups/{self.doc['_id']}/reschedule", {"new_date": datetime.utcnow().isoformat(), "reason": "x"}),
+            *(("POST", f"/api/health-records/followups/{self.doc['_id']}/{action}", {"reason": "x", "expected_version": 0})
+              for action in ("overdue", "lost", "restore")),
             ("POST", f"/api/health-records/followups/{self.doc['_id']}/review", {"expected_version": 0, "decision": "approved"}),
             ("POST", f"/api/health-records/followups/{self.doc['_id']}/re-evaluate", {"scheduled_date": datetime.utcnow().isoformat()}),
         ]

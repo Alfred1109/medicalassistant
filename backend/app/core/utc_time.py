@@ -7,6 +7,13 @@ them as local wall time.
 from datetime import datetime, timezone
 
 
+def as_utc(value):
+    """Normalize stored and offset-aware datetimes to MongoDB's naive UTC representation."""
+    if not isinstance(value, datetime):
+        return None
+    return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+
+
 def format_utc_timestamp(value: datetime) -> str:
     """Serialize a UTC datetime as RFC 3339 with an explicit UTC designator."""
     normalized = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)

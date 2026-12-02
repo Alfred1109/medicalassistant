@@ -36,21 +36,24 @@ async def get_notifications(
     skip: int = Query(0, ge=0),
     type: Optional[str] = None,
     read: Optional[bool] = None,
+    business_only: bool = False,
     db: AsyncIOMotorClient = Depends(get_database),
     current_user: UserResponse = Depends(get_current_user)
 ):
     """获取当前用户的通知"""
     user_id = current_user.id
-    return await NotificationService.get_notifications(db, user_id, limit, skip, type, read)
+    return await NotificationService.get_notifications(db, user_id, limit, skip, type, read,
+                                                       business_only=business_only)
 
 @router.get("/unread/count", response_model=int)
 async def get_unread_count(
+    business_only: bool = False,
     db: AsyncIOMotorClient = Depends(get_database),
     current_user: UserResponse = Depends(get_current_user)
 ):
     """获取未读通知数量"""
     user_id = current_user.id
-    return await NotificationService.get_unread_count(db, user_id)
+    return await NotificationService.get_unread_count(db, user_id, business_only=business_only)
 
 @router.put("/{notification_id}/read")
 async def mark_as_read(

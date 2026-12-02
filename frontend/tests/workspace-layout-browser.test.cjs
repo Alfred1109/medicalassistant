@@ -15,6 +15,7 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
   const page = await browser.newPage({ viewport:{width:390, height:844} });
   let role = 'admin';
   let pending = 0;
+  let syncFailures = 1;
   let focusedFeedback = '';
   const item = { _id:'plan-a', name:'步行安排', patient_id:'patient-a', description:'指引', goal:'目标', start_date:'2026-12-01' };
   const draft = { plan_id:item._id, publication_revision:0, has_publication_history:false, published_version_id:null,
@@ -29,7 +30,13 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
     else if (url.endsWith('/access-applications')) json={applications:[{id:'example',requested_role:'doctor',status:'pending',note:'模拟申请'}]};
     else if (url.endsWith('/example/candidates')) json={items:[{id:'1234',name:'候选医生'}],more:false};
     else if (url.endsWith('/change-sync/reconciliation')) json=null;
-    else if (url.endsWith('/change-sync')) json={initialized:true,automatic:{status:'succeeded'}};
+    else if (url.endsWith('/change-sync')) {
+      if (syncFailures > 0) {
+        syncFailures -= 1;
+        return route.fulfill({status:503, json:{detail:'模拟同步服务暂不可用'}});
+      }
+      json={initialized:true,automatic:{status:'succeeded'}};
+    }
     else if (url.endsWith('/visualization/overview')) json={data:{patientCount:5,doctorCount:1,totalDevices:2}};
     else if (url.endsWith('/health-records/patient-a')) json={name:'模拟患者',id:'patient-a'};
     else if (url.endsWith('/doctors/patients')) json=[{id:'patient-a',name:'模拟患者'}];
@@ -52,11 +59,20 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
     return route.fulfill({body:JSON.stringify(json),contentType:'application/json'});
   });
   await page.goto(origin+'/medical/app/admin');
-  await page.getByText('目前没有待处理事项。').waitFor();
+  const tasks = page.getByRole('region', { name: '待处理事项' });
+  await tasks.getByText('状态暂不可用', { exact: false }).waitFor();
+  assert.equal(await tasks.getByText('目前没有待处理事项。').count(), 0);
+  await tasks.getByRole('button', { name: '重试' }).click();
+  await tasks.getByText('目前没有待处理事项。').waitFor();
   const patients = page.getByRole('main').getByRole('link',{name:'患者管理',exact:true});
   const bounds = await patients.boundingBox();
   assert.ok(bounds && bounds.y + bounds.height < 844);
   const directory = page.getByRole('navigation', { name: '全部管理业务' });
+  const workflows = page.getByRole('region', { name: '康复业务入口' });
+  for (const [label, path] of [
+    ['查看患者康复进度', '/app/admin/clinical'], ['分配机构服务包', '/app/admin/service-packages'],
+    ['提交医学内容审核', '/app/content-review'],
+  ]) assert.equal(await workflows.getByRole('link', { name: new RegExp(label) }).getAttribute('href'), '/medical' + path);
   for (const [label, path] of [
     ['康复计划', '/app/rehab-plans'], ['康复评估', '/app/rehab-assessment'], ['练习库', '/app/exercises'],
     ['智能问答', '/app/agents'], ['训练推荐', '/app/exercise-recommendations'], ['权限审计', '/app/admin/permission-audit'],
@@ -64,8 +80,16 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
     assert.equal(await directory.getByRole('link', { name: label, exact: true }).getAttribute('href'), '/medical' + path);
   }
   assert.equal(await directory.getByRole('link', { name: '进度报告', exact: true }).count(), 0);
+  const serviceSearch = directory.getByRole('searchbox', { name: '查找管理业务' });
+  await serviceSearch.fill('权限审计');
+  assert.equal(await directory.getByRole('link').count(), 1);
+  assert.equal(await directory.getByRole('link', { name: '权限审计' }).getAttribute('href'), '/medical/app/admin/permission-audit');
+  await serviceSearch.fill('找不到的业务');
+  await directory.getByText('未找到匹配的业务。').waitFor();
+  await directory.getByRole('button', { name: '清除搜索' }).click();
+  assert.equal(await serviceSearch.inputValue(), '');
   pending=1;
-  await page.reload();
+  await page.getByRole('button', { name: '刷新状态' }).click();
   await page.getByRole('link',{name:/审核接入申请/}).click();
   await page.getByRole('button',{name:/模拟申请/}).click();
   await page.getByRole('combobox').fill('候选');
@@ -73,6 +97,19 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
   assert.equal(await page.getByRole('button',{name:'通过',exact:true}).isDisabled(),true);
   await page.getByLabel('通过时的核实依据').fill('模拟核验记录');
   assert.equal(await page.getByRole('button',{name:'通过',exact:true}).isEnabled(),true);
+
+  await page.getByRole('dialog').getByRole('button', {name:'关闭', exact:true}).click();
+  await page.getByRole('button', {name:'打开菜单'}).click();
+  const menuSearch = page.getByLabel('搜索菜单', {exact:true});
+  await menuSearch.fill('患者管理');
+  await page.getByRole('navigation', {name:'菜单搜索结果'}).getByText('患者管理', {exact:true}).click();
+  await page.getByText('暂无患者数据', {exact:true}).waitFor();
+  const patientSearch = page.getByLabel('搜索患者', {exact:true});
+  await patientSearch.fill('没有匹配的姓名');
+  await page.getByText('没有符合搜索条件的患者', {exact:true}).waitFor();
+  assert.equal(await patientSearch.evaluate(input => document.activeElement === input), true);
+  await page.getByRole('button', {name:'清除搜索'}).click();
+  assert.equal(await patientSearch.inputValue(), '');
 
   role='doctor';
   await page.setViewportSize({width:1440,height:900});

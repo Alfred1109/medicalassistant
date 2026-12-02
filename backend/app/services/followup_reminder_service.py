@@ -19,6 +19,7 @@ from app.core.exceptions import AppBaseException
 from app.core.fences import AccountFenceStore, PatientFenceStore, legacy_document_fence
 from app.core.patient_access import patient_domain_mode
 from app.core.patient_identity import resolve_unique_account
+from app.core.utc_time import as_utc
 from app.db.transactions import run_followup_transaction
 from app.patients.legacy import LegacyPatientRepository
 from app.patients.repository import ACCOUNT_LINKS, ClinicalPatientRepository
@@ -36,12 +37,6 @@ POLICY = "inapp-24h-v1"
 
 def utc_now():
     return datetime.now(timezone.utc).replace(tzinfo=None)
-
-
-def as_utc(value):
-    if not isinstance(value, datetime):
-        return None
-    return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
 
 
 def reminder_key(record, slot):

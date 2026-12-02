@@ -6,6 +6,17 @@ const path = require('node:path');
 const http = require('node:http');
 const { spawnSync } = require('node:child_process');
 const { build } = require('esbuild');
+const reviewFollowupId = 'c'.repeat(24);
+const educationCourse = {
+  id: 'a'.repeat(24), title: '日常监测课程', summary: '测量记录的准备', author_id: 'operator',
+  lessons: [
+    { id: 'lesson-a', title: '第一节', body: '先检查设备电量', media: [] },
+    { id: 'lesson-b', title: '第二节', body: '按说明留存记录', media: [] },
+  ],
+};
+const educationMaterial = {
+  id: 'b'.repeat(24), title: '复诊准备材料', body: '携带测量记录和预约信息', author_id: 'operator',
+};
 
 let chromium;
 try { ({ chromium } = require(process.env.REHAB_PLAYWRIGHT_MODULE || 'playwright')); }
@@ -43,6 +54,7 @@ async function applicationBundle() {
 
 function syntheticServer(bundle) {
   const calls = [];
+  const educationAssignments = [];
   let releaseSlow;
   const json = (res, status, payload) => {
     if (res.destroyed) return;
@@ -54,6 +66,24 @@ function syntheticServer(bundle) {
     if (url.pathname === '/medical/api/health-records/patient-context') {
       calls.push({ resource: 'patient-context' }); return json(res, 200, { patient_id: 'canonical-patient' });
     }
+    if (url.pathname === '/medical/api/clinical/education') {
+      const patient = url.searchParams.get('patient_id');
+      if (!patient) return json(res, 200, { courses: [educationCourse], materials: [educationMaterial] });
+      if (patient !== 'patient-a') return json(res, 200, { courses: [], materials: [] });
+      const materials = educationAssignments.length ? [{ ...educationMaterial, assignment_id: 'material-assignment', status: 'assigned' }] : [];
+      return json(res, 200, { materials, courses: [{ ...educationCourse, assignment_id: 'course-assignment', status: 'in_progress',
+        completed_count: 1, lesson_count: 2, lessons: educationCourse.lessons.map((lesson, index) => ({ ...lesson, done: index === 0 })) }] });
+    }
+    if (url.pathname === '/medical/api/clinical/education/assignments' && req.method === 'POST') {
+      let body = '';
+      req.setEncoding('utf8');
+      req.on('data', chunk => { body += chunk; });
+      req.on('end', () => {
+        educationAssignments.push(JSON.parse(body));
+        json(res, 201, { id: 'material-assignment', status: 'assigned' });
+      });
+      return;
+    }
     const portrait = url.pathname.match(/^\/medical\/api\/clinical\/patients\/([^/]+)\/portrait$/);
     if (portrait) {
       const id = decodeURIComponent(portrait[1]); calls.push({ resource: 'portrait', id });
@@ -61,7 +91,9 @@ function syntheticServer(bundle) {
         patient: { id, name: '迟到患者不得显示' }, recorded_at: 'now', followups: [], plans: [], timeline: [],
         missing_followup_time: 0, overdue_followups: 0,
       }); resolve(); }; });
-      return json(res, 200, { patient: { id, name: `合成患者 ${id}` }, recorded_at: 'now', followups: [], plans: [], timeline: [],
+      const followups = id === 'patient-a' ? [{ id: reviewFollowupId, status: 'in_review', scheduled_time: 'present',
+        actual_time: 'present', void: false, display_state: 'recorded' }] : [];
+      return json(res, 200, { patient: { id, name: `合成患者 ${id}` }, recorded_at: 'now', followups, plans: [], timeline: [],
         missing_followup_time: 0, overdue_followups: 0 });
     }
     if (/^\/medical\/api\/clinical\/patients\/[^/]+\/voice$/.test(url.pathname)) {
@@ -78,14 +110,14 @@ function syntheticServer(bundle) {
       calls.push({ resource: 'shares' }); return json(res, 403, {});
     }
     if (url.pathname === '/medical/harness.js') { res.writeHead(200, { 'Content-Type': 'application/javascript' }); return res.end(bundle); }
-    if (/^\/medical\/app\/(admin|patient)\/clinical$/.test(url.pathname)) {
+    if (/^\/medical\/app\/(admin|doctor|patient)\/clinical$/.test(url.pathname)) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end('<!doctype html><meta charset="utf-8"><div id="root"></div><script src="/medical/harness.js"></script>');
     }
     if (url.pathname.endsWith('favicon.ico')) { res.writeHead(204); return res.end(); }
     res.writeHead(404); res.end();
   });
-  return { server, calls, releaseSlow: () => releaseSlow?.() };
+  return { server, calls, educationAssignments, releaseSlow: () => releaseSlow?.() };
 }
 
 test('admin clinical workbench loads tabs independently and ignores stale patient responses in Chromium',
@@ -108,6 +140,11 @@ test('admin clinical workbench loads tabs independently and ignores stale patien
       t.diagnostic(JSON.stringify({ calls: app.calls, errors, body: await page.locator('body').innerText() })); throw error;
     });
     assert.deepEqual(app.calls, [{ resource: 'portrait', id: 'patient-a' }], 'only the visible overview is requested initially');
+    await page.getByRole('heading', { name: '随访待审阅' }).waitFor();
+    const overview = page.getByRole('region', { name: '患者康复进度' });
+    const awaitingReview = overview.locator('dt').filter({ hasText: '待审阅随访' });
+    assert.equal(await awaitingReview.evaluate(element => element.nextElementSibling.textContent), '1');
+    assert.equal(await page.getByRole('link', { name: '打开随访审阅' }).count(), 0, 'admin can inspect the stage without a clinician action');
 
     await page.getByRole('tab', { name: '报告', exact: true }).click();
     await page.getByText('带文字的报告会摘录数值', { exact: false }).waitFor();
@@ -145,5 +182,36 @@ test('admin clinical workbench loads tabs independently and ignores stale patien
     assert.ok(app.calls.some(call => call.resource === 'patient-context'));
     assert.ok(app.calls.some(call => call.resource === 'portrait' && call.id === 'canonical-patient'));
     assert.ok(!app.calls.some(call => call.resource === 'portrait' && call.id === 'untrusted-query-id'));
+    await selfPage.getByRole('tab', { name: '宣教' }).click();
+    await selfPage.waitForFunction(() => !document.body.innerText.includes('正在加载所选患者资料'));
+    assert.equal(await selfPage.getByRole('textbox', { name: '搜索宣教资料' }).count(), 0);
     await selfPage.close();
+
+    const doctorPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    doctorPage.setDefaultTimeout(8000);
+    await doctorPage.goto(`${origin}/medical/app/doctor/clinical?role=doctor&patientId=patient-a`);
+    const review = doctorPage.getByRole('link', { name: '打开随访审阅' });
+    await review.waitFor();
+    assert.equal(await review.getAttribute('href'), `/medical/app/doctor/follow-ups?patientId=patient-a&followUp=${reviewFollowupId}&action=review`);
+    assert.ok(await doctorPage.getByRole('region', { name: '患者康复进度' }).evaluate(
+      element => element.scrollWidth <= element.clientWidth), 'the case status fits the mobile layout');
+    await doctorPage.getByRole('tab', { name: '宣教' }).click();
+    const finder = doctorPage.getByRole('region', { name: '宣教资料库' });
+    const search = finder.getByRole('textbox', { name: '搜索宣教资料' });
+    await finder.getByText('已分配 · 学习中 · 1/2 节', { exact: true }).waitFor();
+    await doctorPage.getByText('本节已完成', { exact: true }).waitFor();
+    await search.fill('电量');
+    await finder.getByText('1 门课程 · 0 份材料', { exact: true }).waitFor();
+    await finder.getByRole('button', { name: '查看课时' }).click();
+    await finder.getByText('先检查设备电量', { exact: true }).waitFor();
+    await search.fill('预约信息');
+    await finder.getByText('0 门课程 · 1 份材料', { exact: true }).waitFor();
+    await finder.getByRole('button', { name: '查看正文' }).click();
+    await finder.getByText(educationMaterial.body, { exact: true }).waitFor();
+    await finder.getByRole('button', { name: '分配给当前患者' }).click();
+    await finder.getByText('已分配 · 患者尚未阅读', { exact: true }).waitFor();
+    assert.equal(await finder.getByRole('button', { name: '分配给当前患者' }).count(), 0, 'receipt prevents duplicate assignment');
+    await doctorPage.getByText('进度：已分配，尚未阅读', { exact: true }).waitFor();
+    assert.deepEqual(app.educationAssignments, [{ material_id: educationMaterial.id, patient_id: 'patient-a' }]);
+    await doctorPage.close();
   });

@@ -141,6 +141,7 @@ class DeviceRouterContractTests(unittest.IsolatedAsyncioTestCase):
         # 代表性端点：列表读 / 绑定写 / 对象读各一个
         for method, path, kwargs in (
             ("get", "/api/devices/", {}),
+            ("get", "/api/devices/inventory", {}),
             ("post", "/api/devices/bind",
              {"json": {"device_type": "血压计", "name": "合成设备"}}),
             ("get", f"/api/devices/{DEVICE_ID}", {}),
@@ -150,8 +151,70 @@ class DeviceRouterContractTests(unittest.IsolatedAsyncioTestCase):
                              f"{method.upper()} {path}: {response.text}")
         # 未认证时业务逻辑不应被触发
         self.device_service.get_user_devices.assert_not_awaited()
+        self.device_service.list_device_inventory.assert_not_awaited()
         self.device_service.bind_device.assert_not_awaited()
         self.device_service.get_device.assert_not_awaited()
+
+    async def test_inventory_is_admin_only_and_keeps_legacy_list_contract(self):
+        response = await self.client.get("/api/devices/inventory", headers=self.auth())
+        self.assertEqual(response.status_code, 403)
+        self.device_service.list_device_inventory.assert_not_awaited()
+        self.get_user_mock.return_value = make_operator(role="admin")
+        self.device_service.list_device_inventory.return_value = {
+            "items": [{"id": DEVICE_ID, "name": "手表", "binding_status": "unbound",
+                       "device_key": "test-secret", "patient_id": OPERATOR_ID}],
+            "has_more": True,
+        }
+        response = await self.client.get(
+            "/api/devices/inventory", params={"q": "  手表  ", "binding": "unbound", "skip": 500, "limit": 10},
+            headers=self.auth(),
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.device_service.list_device_inventory.assert_awaited_once_with(
+            keyword="手表", binding="unbound", skip=500, limit=10,
+        )
+        self.assertNotIn("device_key", response.json()["items"][0])
+        self.assertIsNone(response.json()["items"][0]["last_uploaded_at"])
+        self.assertTrue(response.json()["has_more"])
+        self.device_service.list_registered_devices.return_value = []
+        legacy = await self.client.get("/api/devices/", headers=self.auth())
+        self.assertEqual(legacy.json(), [])
+
+    async def test_inventory_batch_loads_only_page_uploads_with_matching_device_and_patient(self):
+        db = MagicMock()
+        this_patient = ObjectId(OPERATOR_ID)
+        db.devices.find.return_value.sort.return_value.skip.return_value.limit.return_value.to_list = AsyncMock(
+            return_value=[
+                {"_id": ObjectId(DEVICE_ID), "patient_id": this_patient, "status": "deleted", "name": "已解绑手表"},
+                {"_id": ObjectId(), "patient_id": OPERATOR_ID, "name": "下页手表"},
+            ]
+        )
+        newest = datetime(2026, 12, 1, 12, 10)
+        db.device_data.aggregate.return_value.to_list = AsyncMock(return_value=[
+            {"_id": {"device_id": DEVICE_ID, "patient_id": OPERATOR_ID}, "last_uploaded_at": newest - timedelta(minutes=10)},
+            {"_id": {"device_id": DEVICE_ID, "patient_id": this_patient}, "last_uploaded_at": newest},
+            {"_id": {"device_id": DEVICE_ID, "patient_id": "other-patient"},
+             "last_uploaded_at": newest + timedelta(days=1)},
+        ])
+        directory = MagicMock(
+            matching_name_ids=AsyncMock(return_value={OPERATOR_ID}),
+            names=AsyncMock(return_value={OPERATOR_ID: "测试患者"}),
+        )
+        with patch.object(device_service_module, "patient_domain_context", AsyncMock(return_value=SimpleNamespace(is_canonical=True))), \
+             patch.object(device_service_module, "ClinicalPatientRepository", return_value=directory):
+            result = await DeviceService(db).list_device_inventory(keyword="测试[患者]", binding="unbound", skip=700, limit=1)
+        self.assertTrue(result["has_more"])
+        self.assertEqual(result["items"][0]["binding_status"], "unbound")
+        self.assertEqual(result["items"][0]["patient_name"], "测试患者")
+        self.assertEqual(result["items"][0]["last_uploaded_at"], newest)
+        query, projection = db.devices.find.call_args.args
+        self.assertIn({"patient_id": {"$in": [OPERATOR_ID, this_patient]}}, query["$and"][1]["$or"])
+        self.assertNotIn("device_key", projection)
+        db.devices.find.return_value.sort.return_value.skip.assert_called_once_with(700)
+        stage = db.device_data.aggregate.call_args.args[0][0]["$match"]
+        self.assertEqual(stage["device_id"], {"$in": [DEVICE_ID]})
+        self.assertEqual(stage["metadata.source"], {"$in": ["automated", "veepoo_wechat"]})
+        self.assertEqual(stage["metadata.simulated"], {"$ne": True})
 
     async def test_bind_with_valid_jwt_persists_with_real_user_response(self):
         # 回归锁定：端点必须以 current_user.id 访问认证用户（真实 UserResponse），
@@ -202,13 +265,15 @@ class DeviceRouterContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(response.json()[0]["value"])
         self.device_service.get_device_data.assert_awaited_once_with(
             DEVICE_ID, start_date=None, end_date=None, data_type="ecg_waveform",
-            limit=12, automated_only=False, metadata_only=True)
+            limit=12, automated_only=False, metadata_only=True,
+            owner_patient_id=OPERATOR_ID, allow_unowned_legacy=True)
         await self.client.get(
             f"/api/devices/{DEVICE_ID}/data?automated_only=true&exclude_data_types="
             "ecg_waveform%2Cveepoo_history&limit=100", headers=self.auth())
         self.device_service.get_device_data.assert_awaited_with(
             DEVICE_ID, start_date=None, end_date=None, data_type=None, limit=100,
-            automated_only=True, exclude_data_types=["ecg_waveform", "veepoo_history"])
+            automated_only=True, exclude_data_types=["ecg_waveform", "veepoo_history"],
+            owner_patient_id=OPERATOR_ID, allow_unowned_legacy=True)
         response = await self.client.get(
             f"/api/devices/{DEVICE_ID}/data",
             params={"ecg_only": "true", "capture_id": "history-123", "before_id": observation_id,
@@ -217,7 +282,21 @@ class DeviceRouterContractTests(unittest.IsolatedAsyncioTestCase):
         self.device_service.get_device_data.assert_awaited_with(
             DEVICE_ID, start_date=None, end_date=None, data_type=None, limit=100,
             automated_only=False, metadata_only=True, ecg_only=True,
-            capture_id="history-123", before_id=observation_id)
+            capture_id="history-123", before_id=observation_id,
+            owner_patient_id=OPERATOR_ID, allow_unowned_legacy=True)
+
+    async def test_summary_uses_authorized_f300_owner_and_ignores_request_owner_override(self):
+        self.device_service.get_device = AsyncMock(return_value={
+            **make_device_doc(patient_id=ObjectId(OPERATOR_ID)), "model": "Veepoo F300",
+        })
+        self.device_service.get_device_data = AsyncMock(return_value=[])
+        response = await self.client.get(
+            f"/api/devices/{DEVICE_ID}/data",
+            params={"summary_only": "true", "owner_patient_id": OTHER_PATIENT_ID}, headers=self.auth())
+        self.assertEqual(response.status_code, 200, response.text)
+        self.device_service.get_device_data.assert_awaited_once_with(
+            DEVICE_ID, start_date=None, end_date=None, data_type=None, limit=100, automated_only=False,
+            summary_only=True, owner_patient_id=ObjectId(OPERATOR_ID), allow_unowned_legacy=False)
 
     async def test_owner_can_read_single_device_observation(self):
         observation_id = str(ObjectId())
@@ -232,7 +311,7 @@ class DeviceRouterContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["value"], [{"steps": 20}])
         self.device_service.get_device_data_item.assert_awaited_once_with(
-            DEVICE_ID, observation_id)
+            DEVICE_ID, observation_id, owner_patient_id=OPERATOR_ID, allow_unowned_legacy=True)
 
     async def test_owner_match_when_patient_id_stored_as_object_id(self):
         # 回归锁定：库中 patient_id 若以 ObjectId 形态存储，属主比较需 str 规范化
@@ -343,7 +422,8 @@ class DeviceRouterContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data_resp.json()[0]["metadata"]["source"], "veepoo_wechat")
         self.assertEqual(data_resp.json()[0]["quality_flags"], ["out_of_order"])
         self.device_service.get_device_data.assert_awaited_once_with(
-            DEVICE_ID, start_date=None, end_date=None, data_type=None, limit=1, automated_only=True)
+            DEVICE_ID, start_date=None, end_date=None, data_type=None, limit=1, automated_only=True,
+            owner_patient_id=OTHER_PATIENT_ID, allow_unowned_legacy=True)
         self.assertEqual(status_resp.status_code, 200, status_resp.text)
 
     async def test_unassigned_doctor_read_forbidden_and_no_business_call(self):

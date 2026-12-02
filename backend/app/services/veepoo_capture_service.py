@@ -10,7 +10,9 @@ from bson import ObjectId
 from app.core.device_access import ensure_device_access
 from app.db.transactions import run_transaction
 from app.services.device_health_data import fence_device_patient, SOURCE_VEEPOO_WECHAT
-from app.services.device_ingestion_service import DeviceIngestionError, _same_hardware_id
+from app.services.device_ingestion_service import (
+    DeviceIngestionError, _same_hardware_id, veepoo_storage_receipt,
+)
 from app.services.device_service import DEVICE_READ_ROLES
 
 
@@ -57,24 +59,14 @@ async def _store_raw_bundle(db, device, actor, *, hardware_id, capture_id,
         current = await db.devices.find_one({"_id": ObjectId(device_id)}, session=session)
         if not current or current.get("status") == "deleted":
             raise DeviceIngestionError("设备已解绑或不存在，未保存采集数据", 409)
+        if str(current.get("patient_id") or "") != patient_id:
+            raise DeviceIngestionError("设备所属患者已变化，未保存采集数据", 409)
         await ensure_device_access(
             db, current, actor, DEVICE_READ_ROLES, write=True, session=session, fence=True)
         settings = current.get("settings") or {}
         expected_hardware_id = settings.get("veepoo_hardware_id")
         if not _same_hardware_id(expected_hardware_id, hardware_id):
             raise DeviceIngestionError("F300 设备标识不匹配，未保存采集数据", 409)
-        if str(current.get("patient_id") or "") != patient_id:
-            raise DeviceIngestionError("设备所属患者已变化，未保存采集数据", 409)
-        existing = await db.device_data.find_one({
-            "device_id": device_id,
-            "data_type": data_type,
-            "metadata.source": SOURCE_VEEPOO_WECHAT,
-            "metadata.capture_id": capture_id,
-        }, session=session)
-        if existing:
-            if (existing.get("metadata") or {}).get("content_sha256") != content_hash:
-                raise DeviceIngestionError("capture_id 已用于不同采集数据", 409)
-            return {"action": "duplicate", "capture_id": capture_id}
         fence_value = current.get("_device_write_fence", 0)
         if type(fence_value) is not int or fence_value < 0:
             raise DeviceIngestionError("设备写入并发状态无效", 503)
@@ -88,9 +80,22 @@ async def _store_raw_bundle(db, device, actor, *, hardware_id, capture_id,
         if changed.matched_count != 1:
             raise DeviceIngestionError("设备状态已变化，未保存采集数据", 409)
         await fence_device_patient(db, current["patient_id"], session=session)
+        receipt = {"capture_id": capture_id, "device_id": device_id, "patient_id": patient_id}
+        existing = await db.device_data.find_one({
+            "device_id": device_id,
+            "data_type": data_type,
+            "metadata.source": SOURCE_VEEPOO_WECHAT,
+            "metadata.capture_id": capture_id,
+        }, session=session)
+        if existing:
+            if str(existing.get("patient_id") or "") != patient_id:
+                raise DeviceIngestionError("同一采集已关联其他患者，未保存本次采集", 409)
+            if (existing.get("metadata") or {}).get("content_sha256") != content_hash:
+                raise DeviceIngestionError("capture_id 已用于不同采集数据", 409)
+            return {"action": "duplicate", **receipt, **veepoo_storage_receipt(existing)}
         capture_document_id = ObjectId(hashlib.sha256(
             f"{device_id}:{data_type}:{capture_id}".encode("utf-8")).digest()[:12])
-        await db.device_data.insert_one({
+        document = {
             "_id": capture_document_id,
             "device_id": device_id,
             "patient_id": patient_id,
@@ -101,8 +106,9 @@ async def _store_raw_bundle(db, device, actor, *, hardware_id, capture_id,
             "metadata": metadata,
             "quality_flags": [],
             "created_at": datetime.utcnow(),
-        }, session=session)
-        return {"action": "stored", "capture_id": capture_id}
+        }
+        await db.device_data.insert_one(document, session=session)
+        return {"action": "stored", **receipt, **veepoo_storage_receipt(document)}
 
     return await run_transaction(
         db, persist, error_code="DEVICE_TRANSACTION_UNAVAILABLE",
@@ -128,18 +134,24 @@ async def store_veepoo_history_batch(db, device, actor, payload):
     if len(records) > MAX_HISTORY_RECORDS:
         raise DeviceIngestionError("历史记录条数超过单次上报上限", 413)
     metadata = {"kind": payload.kind, "record_count": len(records)}
-    if payload.kind == "ecgRecord" and len(records) == 1:
+    if payload.kind == "ecgRecord":
+        if len(records) != 1:
+            raise DeviceIngestionError("每次只能上传一条手表心电记录", 422)
+        waveform = records[0].get("wavefrom")
+        if not isinstance(waveform, list) or not waveform:
+            raise DeviceIngestionError("手表心电记录缺少波形样本", 422)
+        if len(waveform) > MAX_ECG_SAMPLES:
+            raise DeviceIngestionError("ECG 样本数量超过单次上报上限", 413)
+        if not all(type(sample) is int or (type(sample) is float and math.isfinite(sample))
+                   for sample in waveform):
+            raise DeviceIngestionError("手表心电样本必须为有限数值", 422)
+        metadata["sample_count"] = len(waveform)
         raw_time = records[0].get("time")
         if isinstance(raw_time, str) and re.fullmatch(r"\d{4}(?:-\d{1,2}){5}", raw_time):
             try:
                 metadata["watch_record_time"] = datetime(*map(int, raw_time.split("-"))).isoformat()
             except ValueError:
                 pass
-        waveform = records[0].get("wavefrom")
-        if isinstance(waveform, list) and all(
-            type(sample) is int or (type(sample) is float and math.isfinite(sample)) for sample in waveform
-        ):
-            metadata["sample_count"] = len(waveform)
     return await _store_raw_bundle(
         db, device, actor, hardware_id=payload.hardware_id,
         capture_id=payload.capture_id, data_type="veepoo_history",

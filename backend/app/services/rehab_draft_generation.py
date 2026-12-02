@@ -35,14 +35,16 @@ def basis_error():
                             status_code=409, error_code="REHAB_GENERATION_BASIS_CHANGED")
 
 
-async def reviewed_basis(db, patient_id, session, *, expected=None, preview=False, with_rule_evidence=False,
-                         fence=True):
+async def reviewed_basis(db, patient_id, session, *, expected=None, followup_id=None, preview=False,
+                         with_rule_evidence=False, fence=True):
     """Pin an approved current conclusion and verify external evidence using its approval rules."""
     rows = db[FollowUpRecord.collection_name]
     query = {"patient_id": str(patient_id), "deleted": {"$ne": True}, "status": "completed",
              "review.decision": "approved"}
     if expected:
-        query["_id"] = ObjectId(expected["followup_id"])
+        followup_id = expected["followup_id"]
+    if followup_id:
+        query["_id"] = ObjectId(followup_id)
     record = await rows.find_one(query, sort=[("review.reviewed_at", -1), ("_id", -1)], session=session)
     entry = ((record or {}).get("review") or {}).get("history") or []
     approved = entry[-1] if entry else {}

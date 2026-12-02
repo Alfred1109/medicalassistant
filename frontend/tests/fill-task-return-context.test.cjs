@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
+const { existsSync, readFileSync } = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
@@ -48,4 +48,44 @@ test('task list carries its canonical filtered page when continuing or creating 
   assert.match(listSource, /navigate\(`\/app\/\$\{rolePrefix\}\/form-fill\/\$\{task\.id\}`, \{ state: \{ returnTo: returnTo\(\) \} \}\)/);
   assert.match(listSource, /navigate\(`\/app\/\$\{rolePrefix\}\/form-fill\/\$\{id\}`, \{ state: \{ returnTo: returnTo\(\) \} \}\)/);
   assert.match(listSource, /setSearchParams\(params, \{ replace \}\)/);
+});
+
+let chromium;
+try { ({ chromium } = require(process.env.REHAB_PLAYWRIGHT_MODULE || 'playwright')); } catch {}
+const dist = process.env.REHAB_WEB_DIST || path.resolve(__dirname, '../dist');
+
+test('an expired source questionnaire links back to the task list and never launches an iframe', {
+  skip: !chromium || !existsSync(path.join(dist, 'index.html')), timeout: 15000,
+}, async t => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome',
+    args: ['--no-sandbox'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const origin = 'https://expired-questionnaire.example.test';
+  const id = 'a'.repeat(24);
+  const taskBase = '/api/integrations/forms/fill-tasks';
+  let launches = 0;
+  await page.route('**/*', async route => {
+    const request = route.request();
+    const url = new URL(request.url()).pathname.replace(/^\/medical/, '');
+    let json = [];
+    if (url === '/api/auth/config') json = { mode: 'oidc', login_url: origin + '/medical/api/auth/oidc/start' };
+    else if (url === '/api/auth/session') json = { authenticated: true, clinical_access: true, identity_state: 'bound',
+      user: { id: 'doctor', role: 'doctor', name: '演示医生', is_active: true } };
+    else if (url === `${taskBase}/${id}`) json = { id, status: 'waiting_fill',
+      remoteStatus: 'expired', session: { sessionUuid: 'source-expired' } };
+    else if (url === `${taskBase}/${id}/launch`) launches += 1;
+    else if (url === taskBase) json = { items: [], total: 0, skip: 0, limit: 20 };
+    else if (url.startsWith('/assets/')) return route.fulfill({ path: path.join(dist, url) });
+    else if (!url.startsWith('/api/')) return route.fulfill({ path: path.join(dist, 'index.html') });
+    return route.fulfill({ json });
+  });
+  await page.goto(origin + '/medical/app/doctor/form-fill/' + id);
+  await page.getByText('来源问卷会话已失效。请返回任务列表，为同一患者新建填报任务。').waitFor();
+  assert.equal(await page.getByRole('button', { name: '打开或继续填写' }).count(), 0);
+  assert.equal(await page.locator('iframe[title="问卷填报表单"]').count(), 0);
+  assert.equal(launches, 0);
+  await page.getByRole('button', { name: '返回任务列表新建' }).click();
+  await page.waitForURL('**/app/doctor/form-fill');
 });

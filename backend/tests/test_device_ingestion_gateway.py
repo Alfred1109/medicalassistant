@@ -367,6 +367,47 @@ class VeePooF300IngestionTests(IngestionServiceTestBase):
         self.assertFalse(result["device_status_updated"])
         self.assertEqual(len(self.db["device_data"].docs), 1)
 
+    async def test_f300_duplicates_validate_value_and_unit_in_batch_and_in_storage(self):
+        from types import SimpleNamespace
+
+        hardware_id = "F3:00:11:22:33:44"
+        await self.db.devices.update_one({"_id": ObjectId(DEVICE_OID)}, {
+            "$set": {"model": "F300", "settings": {"veepoo_hardware_id": hardware_id}},
+        })
+        device = await self.service.authenticate_device(DEVICE_SN, DEVICE_KEY)
+        actor = SimpleNamespace(id=PATIENT_ID, role="patient")
+        row = {"data_type": "heart_rate", "value": 81, "unit": "bpm",
+               "measured_at": datetime.now().astimezone(), "sdk_type": 51}
+        result = await self.service.ingest_veepoo_readings(
+            device, [row, row, {**row, "unit": "Hz"}, {**row, "value": 85}], actor=actor)
+        self.assertEqual([r["action"] for r in result["readings"]], ["written", "duplicate", "rejected", "rejected"])
+        saved_id = result["readings"][0]["data_id"]
+        self.assertEqual(result["readings"][1]["data_id"], saved_id)
+        self.assertIsNone(result["readings"][1]["capture_id"])
+        self.assertTrue(all(r["error_code"] == "VEEPOO_READING_CONFLICT" for r in result["rejected"]))
+        self.assertEqual(len(self.db["device_data"].docs), 1)
+
+        repeat = await self.service.ingest_veepoo_readings(
+            device, [{**row, "unit": "Hz"}, row], actor=actor, capture_id="new-attempt-only")
+        self.assertEqual([r["action"] for r in repeat["readings"]], ["rejected", "duplicate"])
+        self.assertNotIn("data_id", repeat["readings"][0])
+        self.assertEqual(repeat["capture_id"], "new-attempt-only")
+        self.assertEqual(repeat["readings"][1]["data_id"], saved_id)
+        self.assertIsNone(repeat["readings"][1]["capture_id"])
+        self.assertEqual(len(self.db["device_data"].docs), 1)
+        await self.db.device_data.update_one({"_id": ObjectId(saved_id)}, {"$set": {"value": "81.0"}})
+        old_numeric = await self.service.ingest_veepoo_readings(device, [row], actor=actor)
+        self.assertEqual(old_numeric["readings"][0]["action"], "duplicate")
+
+    def test_mac_identity_uses_address_bytes_and_preserves_opaque_identifiers(self):
+        same = ingestion_module._same_hardware_id
+        self.assertTrue(same("f3-00-11-22-33-44", "F3:00:11:22:33:44"))
+        self.assertTrue(same("F30011223344", "F3:00:11:22:33:44"))
+        self.assertFalse(same("F30011223345", "F3:00:11:22:33:44"))
+        self.assertFalse(same("FF:FF:FF:FF:FF:FF", "FFFFFFFFFFFF"))
+        self.assertTrue(same("厂商-ID", "厂商-ID"))
+        self.assertFalse(same("厂商-ID", "厂商-id"))
+
     async def test_hardware_identity_is_only_pinned_for_f300(self):
         with self.assertRaises(DeviceIngestionError):
             await self.service.pin_veepoo_hardware_id(

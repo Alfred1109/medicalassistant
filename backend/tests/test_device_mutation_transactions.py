@@ -2,7 +2,7 @@
 import asyncio
 import os
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import urlsplit
@@ -100,6 +100,57 @@ class DeviceMutationTransactions(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(saved['metadata']['capture_time_source'], 'phone_history_read')
         [other] = await self.service.get_device_data(did, ecg_only=False, data_type='veepoo_history')
         self.assertEqual(other['metadata']['capture_id'], 'steps-1')
+
+    async def test_archive_scopes_summary_cursor_detail_and_legacy_facts_by_patient(self):
+        stamp = datetime.now(timezone.utc)
+        device_id = str(self.did)
+        other_id = ObjectId()
+        def observation(seconds, **fields):
+            return {"_id": ObjectId(), "device_id": device_id,
+                    "timestamp": stamp + timedelta(seconds=seconds), "created_at": stamp,
+                    "data_type": "heart_rate", "value": 78, "unit": "bpm", **fields}
+
+        scalar = observation(5, patient_id=self.pid, metadata={
+            "source": "veepoo_wechat", "capture_id": "mine", "raw_payload": {"large": "x" * 500},
+        })
+        wave = observation(4, patient_id=str(self.pid), data_type="ecg_waveform", value=[{"samples": [1, 2, 3]}],
+                           metadata={"capture_id": "wave", "sample_count": 3})
+        older = observation(3, metadata={"source": "手工登记"})
+        no_proof = observation(7, metadata={"source": "veepoo_wechat", "capture_id": "unknown"})
+        non_f300_import = observation(6)
+        other = observation(9, patient_id=str(other_id), metadata={"capture_id": "other"})
+        wrong_fact = observation(8)
+        malformed = observation(10, patient_id=[str(self.pid), str(other_id)])
+        await self.db.device_data.insert_many([scalar, wave, older, no_proof, non_f300_import, other, wrong_fact, malformed])
+        await self.db.health_data.insert_many([
+            {"_id": record["_id"], "source": "device", "device_id": device_id, "patient_id": owner,
+             "metadata": {"device_data_id": str(record["_id"])}}
+            for record, owner in ((older, str(self.pid)), (wrong_fact, other_id))
+        ])
+
+        first = await self.service.get_device_data(device_id, owner_patient_id=str(self.pid), summary_only=True, limit=2)
+        self.assertEqual([row["_id"] for row in first], [str(scalar["_id"]), str(wave["_id"])])
+        self.assertEqual(first[0]["value"], 78)
+        self.assertEqual(first[0]["metadata"]["capture_id"], "mine")
+        self.assertNotIn("raw_payload", first[0]["metadata"])
+        self.assertIsNone(first[1]["value"])
+        self.assertEqual(first[1]["metadata"]["sample_count"], 3)
+        [next_row] = await self.service.get_device_data(
+            device_id, owner_patient_id=self.pid, before_id=str(wave["_id"]), summary_only=True, limit=2)
+        self.assertEqual(next_row["_id"], str(older["_id"]))
+        self.assertEqual(await self.service.get_device_data(
+            device_id, owner_patient_id=self.pid, before_id=str(other["_id"])), [])
+        for record in (no_proof, non_f300_import, other, wrong_fact, malformed):
+            self.assertIsNone(await self.service.get_device_data_item(
+                device_id, str(record["_id"]), owner_patient_id=self.pid))
+        [compatible] = await self.service.get_device_data(
+            device_id, owner_patient_id=self.pid, allow_unowned_legacy=True, limit=1)
+        self.assertEqual(compatible["_id"], str(non_f300_import["_id"]))
+        self.assertEqual(await self.service.get_device_data(
+            device_id, owner_patient_id=other_id, capture_id="mine", limit=1), [])
+        detail = await self.service.get_device_data_item(
+            device_id, str(wave["_id"]), owner_patient_id=self.pid)
+        self.assertEqual(detail["value"], [{"samples": [1, 2, 3]}])
 
     async def paused_mutation(self, operation, collection_name, identifier, revoke):
         original = AsyncIOMotorCollection.update_one

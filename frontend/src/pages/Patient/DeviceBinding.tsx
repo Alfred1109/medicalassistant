@@ -42,6 +42,8 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import TimelineIcon from '@mui/icons-material/Timeline';
 import { Link } from 'react-router-dom';
 
+import DeviceCaptureArchive from '../../components/Devices/DeviceCaptureArchive';
+
 // 导入设备数据展示组件与设备服务
 import DeviceDataDisplay from '../../components/Device/DeviceDataDisplay';
 import DeviceConnectionTest from '../../components/Device/DeviceConnectionTest';
@@ -516,9 +518,11 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
               <TextField select label={text('选择设备', 'Select device')} value={dataDevice.id} onChange={event => setDataDeviceId(event.target.value)} size="small" sx={{ mb: 3, width: { xs: '100%', sm: 240 } }}>
                 {devices.map(device => <MenuItem key={device.id} value={device.id}>{device.name}</MenuItem>)}
               </TextField>
+              {dataDevice.model?.trim().toUpperCase() === 'F300' && <DeviceCaptureArchive key={dataDevice.id} deviceId={dataDevice.id} />}
               <DeviceDataDisplay
                 key={dataDevice.id}
                 deviceId={dataDevice.id}
+                excludeArchives={dataDevice.model?.trim().toUpperCase() === 'F300'}
                 showChart={true}
                 timeRange="day"
                 onError={(error) => {
@@ -773,7 +777,9 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
 
                   {/* 真实设备数据展示（无数据时显示诚实空状态） */}
                   <Box sx={{ mt: 5, textAlign: 'left' }}>
+                    {selectedDevice.model?.trim().toUpperCase() === 'F300' && <DeviceCaptureArchive key={selectedDevice.id} deviceId={selectedDevice.id} />}
                     <DeviceDataDisplay
+                      excludeArchives={selectedDevice.model?.trim().toUpperCase() === 'F300'}
                       key={readingVersion}
                       deviceId={selectedDevice.id}
                       showChart={true}

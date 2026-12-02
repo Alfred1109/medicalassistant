@@ -17,9 +17,12 @@ import { rehabClinicalWorkbench as api, type ClinicalPlan, type ClinicalFeedback
 import { contentForm, contentPayload, emptyContent, findingLines, interventionLabels, operationId, validateItems,
   nextOperationAttempt, workbenchError, type FormContent, type OperationAttempt } from '../../utils/rehabClinicalWorkbench';
 import { FeedbackAttachments } from './PatientPlans';
+import { DietDiaryDetails } from './DietDiaryFields';
+import { doseTimes, MedicationDoseDetails, MedicationDoseTimesEditor } from './MedicationDose';
 import PlanVersionHistoryDialog from '../../components/Rehabilitation/PlanVersionHistoryDialog';
 import PatientSelfTaskCreateDialog from './PatientSelfTaskCreateDialog';
 import ReviewedDraftRules from './ReviewedDraftRules';
+import PlanCompletion from './PlanCompletion';
 import { formIntegrationService, type PatientSelfTask } from '../../services/formIntegrationService';
 import { patientQuestionnaireStatus, patientQuestionnaireTitle, validQuestionnaireTaskId } from '../../utils/patientSelfQuestionnaire';
 
@@ -56,8 +59,8 @@ function safeGuidanceVideo(url?: string | null): string {
   return /^(https?:\/\/\S+|\/api\/rehabilitation\/exercises\/media\/[a-f\d]{32}\.(mp4|webm))$/i.test(value) ? value : '';
 }
 
-function InterventionEditor({ item, index, disabled, change, remove, library, questionnaireTasks, questionnaireTasksLoading, onCreateQuestionnaire }: {
-  item: DraftItem; index: number; disabled: boolean; change: (next: DraftItem) => void; remove: () => void;
+function InterventionEditor({ item, index, disabled, isDoctor, change, remove, library, questionnaireTasks, questionnaireTasksLoading, onCreateQuestionnaire }: {
+  item: DraftItem; index: number; disabled: boolean; isDoctor: boolean; change: (next: DraftItem) => void; remove: () => void;
   library: { id: string; name: string; video_url: string }[];
   questionnaireTasks: PatientSelfTask[]; questionnaireTasksLoading: boolean; onCreateQuestionnaire: (index: number) => void;
 }) {
@@ -67,6 +70,7 @@ function InterventionEditor({ item, index, disabled, change, remove, library, qu
   const lines = (value?: string[] | null) => (value || []).join('\n');
   const parseLines = (value: string) => value.split('\n').map(line => line.trim()).filter(Boolean);
   const labels: Record<string, string> = { drug_ref: '药品', dosage: '用量', frequency: '频率', route: '给药方式',
+    daily_dose_times: '每日计划用药时点（北京时间）',
     monitoring: '监测要求', meal_structure_ref: '膳食安排', energy_target: '能量目标', nutrient_targets: '营养目标',
     food_restrictions: '食物限制', modality_ref: '干预方式', session_plan: '会话安排', instrument_refs: '量表',
     value: '数值', unit: '单位', text: '说明' };
@@ -125,6 +129,13 @@ function InterventionEditor({ item, index, disabled, change, remove, library, qu
         onChange={event => change({ ...item, schedule: { ...item.schedule, frequency: event.target.value } })} />
       <TextField label={uiLabel("执行时段（选填）")} value={String(item.schedule?.time_of_day || '')} disabled={disabled}
         onChange={event => change({ ...item, schedule: { ...item.schedule, time_of_day: event.target.value } })} />
+      {isDoctor && item.intervention_type === 'medication' && <MedicationDoseTimesEditor
+        times={doseTimes(item.medication_fields?.daily_dose_times)} disabled={disabled} onChange={times => {
+          const medicationFields = { ...item.medication_fields };
+          if (times.length) medicationFields.daily_dose_times = times;
+          else delete medicationFields.daily_dose_times;
+          change({ ...item, medication_fields: Object.keys(medicationFields).length ? medicationFields : null });
+        }} />}
       {item.intervention_type === 'exercise' && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
         {(['days_per_week', 'sets', 'reps', 'duration_minutes'] as const).map((key, position) => <TextField key={key}
           label={['每周天数（选填）', '组数（选填）', '每组次数（选填）', '时长分钟（选填）'][position]} type="number"
@@ -207,7 +218,7 @@ function SignatureRecord({ signature }: { signature: PublicationSignature }) {
   </Paper>;
 }
 
-function TrainingCycles({ planId, refreshToken }: { planId: string; refreshToken: number }) {
+function TrainingCycles({ planId, refreshToken, readOnly = false }: { planId: string; refreshToken: number; readOnly?: boolean }) {
   const { label: uiLabel } = useInterface();
   const [cycles, setCycles] = useState<TrainingCycle[]>([]);
   const [loading, setLoading] = useState(true);
@@ -282,19 +293,19 @@ function TrainingCycles({ planId, refreshToken }: { planId: string; refreshToken
         <Stack direction="row" spacing={1} alignItems="center"><Typography fontWeight="medium">{cycle.title}</Typography>
           <Chip size="small" label={cycle.status === 'accepted' ? '已验收' : ended ? '周期已结束' : uiLabel("进行中")} color={cycle.status === 'accepted' ? 'success' : 'default'} /></Stack>
         <Typography variant="body2">{uiLabel("周期：")}{cycle.start_date} 至 {cycle.end_date}</Typography>
-        {cycle.status === 'open' && cycle.start_date > today && cycle.feedback_count === 0 &&
+        {!readOnly && cycle.status === 'open' && cycle.start_date > today && cycle.feedback_count === 0 &&
           <Box><Button size="small" disabled={pending} onClick={() => { cycleAttempt.current = null; setEditingCycle(cycle); setTitle(cycle.title); setStart(cycle.start_date); setEnd(cycle.end_date); }}>{uiLabel("调整周期")}</Button></Box>}
         {typeof cycle.feedback_count === 'number' && <Typography variant="body2">{uiLabel("训练反馈")}{' '}{cycle.feedback_count} {uiLabel("条 · 已核验")}{' '}{cycle.verified_count ?? 0} {uiLabel("条 · 待核验")}{' '}{pendingReviews ?? '—'} 条</Typography>}
         {cycle.acceptance && <><Typography variant="body2">{uiLabel("验收时间：")}{dateText(cycle.acceptance.accepted_at)}</Typography>
           <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{uiLabel("验收记录：")}{cycle.acceptance.note}</Typography></>}
-        {cycle.status === 'open' && <><TextField label={uiLabel("周期验收记录")} multiline minRows={2} value={note[cycle.id] || ''} disabled={pending || !ended}
+        {!readOnly && cycle.status === 'open' && <><TextField label={uiLabel("周期验收记录")} multiline minRows={2} value={note[cycle.id] || ''} disabled={pending || !ended}
           inputProps={{ maxLength: 2000 }} onChange={event => { cycleAttempt.current = null; setNote(value => ({ ...value, [cycle.id]: event.target.value })); }} />
           {!ended && <Typography variant="caption" color="text.secondary">{uiLabel("周期最后一天结束后，才能进行统一验收。")}</Typography>}
           {pendingReviews !== undefined && pendingReviews > 0 && <Alert severity="info">{uiLabel("还有")}{' '}{pendingReviews} {uiLabel("条训练反馈待核验，请完成核验后再验收。")}</Alert>}
           <Box><Button variant="contained" disabled={pending || !mayAccept || !(note[cycle.id] || '').trim()} onClick={() => accept(cycle)}>{uiLabel("完成本周期验收")}</Button></Box></>}
       </Stack></Paper>;
     })}
-    <Divider /><Typography variant="subtitle1">{editingCycle ? '调整训练周期' : '设置训练周期'}</Typography>
+    {!readOnly && <><Divider /><Typography variant="subtitle1">{editingCycle ? '调整训练周期' : '设置训练周期'}</Typography>
     <TextField label={uiLabel("周期名称")} value={title} disabled={pending} inputProps={{ maxLength: 120 }} onChange={event => { cycleAttempt.current = null; setTitle(event.target.value); }} />
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
       <TextField label={uiLabel("开始日期")} type="date" value={start} disabled={pending} InputLabelProps={{ shrink: true }} onChange={event => { cycleAttempt.current = null; setStart(event.target.value); }} />
@@ -302,7 +313,7 @@ function TrainingCycles({ planId, refreshToken }: { planId: string; refreshToken
     </Stack>
     <Box><Button variant="outlined" disabled={pending || !title.trim() || !start || !end || end < start}
       onClick={editingCycle ? update : create}>{editingCycle ? '保存周期调整' : '保存训练周期'}</Button>
-      {editingCycle && <Button disabled={pending} onClick={() => { cycleAttempt.current = null; setEditingCycle(null); setTitle(''); setStart(''); setEnd(''); }}>{uiLabel("取消调整")}</Button>}</Box>
+      {editingCycle && <Button disabled={pending} onClick={() => { cycleAttempt.current = null; setEditingCycle(null); setTitle(''); setStart(''); setEnd(''); }}>{uiLabel("取消调整")}</Button>}</Box></>}
   </Stack></Paper>;
 }
 
@@ -357,8 +368,10 @@ function FeedbackList({ planId, feedbackId, publication, refreshCycles }: { plan
       <Typography fontWeight="medium">{publication?.version_id === row.version_id
         ? publication.items.find(item => item.item_id === row.prescription_item_id)?.name || '当前方案干预反馈'
         : '历史方案干预反馈'}</Typography>
-      <Typography>{labels[row.execution_status] || '执行情况未识别'} · {dateText(row.performed_at)}</Typography>
-      <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.feelings}</Typography>
+      {!row.medication_log && <Typography>{labels[row.execution_status] || '执行情况未识别'} · {dateText(row.performed_at)}</Typography>}
+      <DietDiaryDetails meal={row.diet_log} />
+      <MedicationDoseDetails dose={row.medication_log} />
+      {row.feelings && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.feelings}</Typography>}
       <FeedbackAttachments planId={planId} items={row.attachments} />
       {row.supplements?.map(supplement => <Box key={supplement.id}><Typography variant="body2">{uiLabel("患者补充：")}{supplement.note}</Typography>
         <FeedbackAttachments planId={planId} items={supplement.attachments} /></Box>)}
@@ -580,8 +593,9 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
       : '已生成待审核运动候选，请核实每项内容并填写剂量。'));
     onChanged();
   });
-  const needsMedicationReview = !!snapshot?.draft?.comprehensive_generation &&
-    items.some(item => item.intervention_type === 'medication');
+  const requiresDoctorForDoseTimes = items.some(item => doseTimes(item.medication_fields?.daily_dose_times).length > 0);
+  const needsMedicationReview = requiresDoctorForDoseTimes || (!!snapshot?.draft?.comprehensive_generation &&
+    items.some(item => item.intervention_type === 'medication'));
   const publish = () => mutation(async () => {
     if (!snapshot?.draft || dirty || !confirmed || !declarationAcknowledged || !note.trim()) {
       throw new Error('请先保存草稿，核对完整内容，阅读签署声明并勾选确认，填写确认说明。');
@@ -618,7 +632,7 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
           <Typography variant="h5" component="h2">{plan.name}</Typography></Box>
         <Button disabled={pending} onClick={onClose}>{uiLabel('返回方案列表')}</Button>
       </Stack>
-      {!progress && <Tabs value={stage} onChange={(_, next) => setStage(next)} variant="scrollable" scrollButtons="auto" aria-label={uiLabel('方案办理步骤')}>
+      {!progress && !snapshot?.published?.completion && <Tabs value={stage} onChange={(_, next) => setStage(next)} variant="scrollable" scrollButtons="auto" aria-label={uiLabel('方案办理步骤')}>
         <Tab disabled={pending} value="basis" label={uiLabel('核对依据')} />
         <Tab disabled={pending} value="edit" label={uiLabel('编辑草稿')} />
         <Tab disabled={pending} value="publish" label={uiLabel('确认发布')} />
@@ -629,6 +643,15 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
       </Box>
       {loading && <CircularProgress size={24} aria-label={uiLabel("正在读取方案")} />}{error && <Alert severity="error">{error}</Alert>}
       {message && <Alert severity="success">{message}</Alert>}
+      {snapshot?.published?.completion && <Alert severity="success">
+        {uiLabel('本阶段康复已完成')} · {dateText(snapshot.published.completion.completed_at)}
+        <Typography sx={{ whiteSpace: 'pre-wrap' }}>{snapshot.published.completion.note}</Typography>
+        {snapshot.completion_signed_by && <Typography variant="caption" display="block">
+          {uiLabel('签认医生编号')} {snapshot.completion_signed_by}
+        </Typography>}
+        {snapshot.completion_reassessment_id && <Button component={Link} size="small"
+          to={`/app/follow-ups/${encodeURIComponent(snapshot.completion_reassessment_id)}`}>{uiLabel('查看末次复评记录')}</Button>}
+      </Alert>}
       <Box><Button disabled={pending || loading} onClick={() => {
         const reloadDraft = () => setReload(value => value + 1);
         if (dirty) confirmLocalExit(reloadDraft);
@@ -636,7 +659,7 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
       }}>{uiLabel("重新加载方案")}</Button>
         {!progress && <Button disabled={loading} onClick={() => setHistoryOpen(true)}>{uiLabel("版本历史")}</Button>}</Box>
       {snapshot && <>
-        {!progress && <>
+        {!progress && !snapshot.published?.completion && <>
 
         {snapshot.draft && <ContraindicationNotice report={snapshot.draft.contraindication_findings} />}
         {snapshot.signature && <SignatureRecord signature={snapshot.signature} />}
@@ -721,7 +744,7 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
             setItems(value => [...value, { intervention_type: 'questionnaire', name: '患者自填问卷', questionnaire_phase: null }]); changed();
           }}>{uiLabel("添加问卷练习")}</Button>
           {questionnaireTasksError && <Alert severity="warning">{questionnaireTasksError}</Alert>}
-          {items.map((item, index) => <InterventionEditor key={item.item_id || `new-${index}`} item={item} index={index} library={library}
+          {items.map((item, index) => <InterventionEditor key={item.item_id || `new-${index}`} item={item} index={index} library={library} isDoctor={isDoctor}
             questionnaireTasks={questionnaireTasks} questionnaireTasksLoading={questionnaireTasksLoading} onCreateQuestionnaire={targetIndex => {
               setQuestionnaireTargetIndex(targetIndex); setQuestionnaireDialogOpen(true);
             }} disabled={pending || needsReload}
@@ -732,7 +755,11 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
           {stage === 'publish' && <>
           <Typography variant="h6">{uiLabel("确认发布给患者（医护签署）")}</Typography>
           <Typography>{form.name} · {items.length} {uiLabel('项干预')}</Typography>
-          {items.map((item, i) => <Typography key={item.item_id || i} variant="body2">{interventionLabels[item.intervention_type]} · {item.name}</Typography>)}
+          {items.map((item, i) => {
+            const times = doseTimes(item.medication_fields?.daily_dose_times);
+            return <Typography key={item.item_id || i} variant="body2">{interventionLabels[item.intervention_type]} · {item.name}
+              {times.length > 0 && ` · ${uiLabel('每天（北京时间）')} ${times.join('、')}`}</Typography>;
+          })}
           {(!snapshot.draft || dirty) && <Alert severity="info" action={<Button onClick={() => setStage('edit')}>{uiLabel('编辑草稿')}</Button>}>{uiLabel('请先保存当前草稿。')}</Alert>}
           <FormControlLabel control={<Checkbox checked={confirmed} disabled={pending || dirty || !snapshot.draft || needsReload}
             onChange={event => setConfirmed(event.target.checked)} />} label={uiLabel("我已核对以上完整方案和干预内容，确认发布给患者")} />
@@ -749,7 +776,8 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
               onChange={event => setMedicationReconciled(event.target.checked)} />} />}
           <Box><Button variant="contained" disabled={pending || needsReload || dirty || !snapshot.draft || !items.length
             || !confirmed || !declarationAcknowledged || !note.trim() || (needsMedicationReview && !medicationReconciled)
-            || (!!snapshot.draft.comprehensive_generation && !isDoctor)} onClick={publish}>{uiLabel("确认并签署发布方案")}</Button></Box>
+            || ((!!snapshot.draft.comprehensive_generation || requiresDoctorForDoseTimes) && !isDoctor)} onClick={publish}>{uiLabel("确认并签署发布方案")}</Button></Box>
+          {requiresDoctorForDoseTimes && !isDoctor && <Typography variant="body2">{uiLabel('逐次用药时点须由医生签发。')}</Typography>}
           </>}
         </>}
         {stage === 'publish' && snapshot.published_version_id && <>
@@ -761,9 +789,14 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
           <TextField label={uiLabel("处理原因")} multiline minRows={2} value={reason} disabled={pending || needsReload} inputProps={{ maxLength: 2000 }} onChange={event => setReason(event.target.value)} />
           <Box><Button color="error" disabled={pending || needsReload || !reason.trim()} onClick={withdraw}>{uiLabel("确认停止患者查看")}</Button></Box>
         </>}
+        {isDoctor && snapshot.published_version_id && stage === 'publish' &&
+          <PlanCompletion key={snapshot.published_version_id} planId={plan._id} publicationId={snapshot.published_version_id}
+            disabled={pending || dirty || loading || needsReload}
+            onCompleted={() => { setReload(value => value + 1); onChanged(); }} />}
         </>}
-        {stage === 'progress' && <>{feedbackId && <Button onClick={showAllFeedback}>{uiLabel('查看此方案全部训练反馈')}</Button>}
-        {!feedbackId && <TrainingCycles key={`${plan._id}:training-cycles`} planId={plan._id} refreshToken={cycleRefresh} />}
+        {(stage === 'progress' || snapshot.published?.completion) && <>{feedbackId && <Button onClick={showAllFeedback}>{uiLabel('查看此方案全部训练反馈')}</Button>}
+        {!feedbackId && <TrainingCycles key={`${plan._id}:training-cycles`} planId={plan._id}
+          refreshToken={cycleRefresh} readOnly={Boolean(snapshot.published?.completion)} />}
         <FeedbackList feedbackId={feedbackId} key={`${plan._id}:${snapshot.published_version_id}`} planId={plan._id} publication={snapshot.published}
           refreshCycles={() => setCycleRefresh(value => value + 1)} /></>}
       </>}

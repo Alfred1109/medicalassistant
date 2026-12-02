@@ -4,6 +4,7 @@
 """
 import logging
 import math
+import re
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Any, Union
 from bson import ObjectId
@@ -20,6 +21,7 @@ from ..core.exceptions import AppBaseException
 from ..core.patient_access import (PatientAccessError, is_domain_state_unavailable,
                                    patient_domain_context)
 from ..patients.legacy import LegacyPatientRepository
+from ..patients.repository import ClinicalPatientRepository
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +106,71 @@ class DeviceService:
         db = await self._database()
         devices = await db.devices.find({"status": {"$ne": "deleted"}}).to_list(500)
         return [{**device, "_id": str(device["_id"])} for device in devices]
+
+    async def list_device_inventory(self, *, keyword, binding, skip, limit):
+        """Page administrator records, including soft-deleted bindings."""
+        db = await self._database()
+        context = await patient_domain_context(db)
+        patients = ClinicalPatientRepository(db) if context.is_canonical else LegacyPatientRepository(db)
+        missing_patient = {"patient_id": {"$in": [None, ""]}}
+        unbound = {"$or": [{"status": "deleted"}, missing_patient]}
+        constraints = []
+        if binding == "bound":
+            constraints.append({"$nor": unbound["$or"]})
+        elif binding == "unbound":
+            constraints.append(unbound)
+        if keyword:
+            contains = {"$regex": re.escape(keyword), "$options": "i"}
+            matches = [{field: contains} for field in ("name", "model", "device_id", "patient_id")]
+            patient_ids = await patients.matching_name_ids(keyword)
+            if ObjectId.is_valid(keyword):
+                identifier = ObjectId(keyword)
+                patient_ids.add(str(identifier))
+                matches.append({"_id": {"$in": [identifier, keyword]}})
+            if patient_ids:
+                matches.append({"patient_id": {"$in": LegacyPatientRepository._identifiers(sorted(patient_ids))}})
+            constraints.append({"$or": matches})
+        query = {"$and": constraints} if constraints else {}
+        fields = {"name": 1, "model": 1, "device_id": 1, "patient_id": 1, "status": 1}
+        cursor = db.devices.find(query, fields).sort("_id", -1).skip(skip).limit(limit + 1)
+        result = await cursor.to_list(length=limit + 1)
+        page = result[:limit]
+        assigned = {str(row["_id"]): str(row["patient_id"]) for row in page if row.get("patient_id")}
+        names = await patients.names(set(assigned.values()))
+        last_uploaded = await self._inventory_upload_times(db, assigned)
+        items = []
+        for row in page:
+            device_id = str(row["_id"])
+            patient_id = assigned.get(device_id)
+            items.append({
+                "id": device_id, "name": row.get("name") or "未命名设备",
+                "serial_number": str(row["device_id"]) if row.get("device_id") else None,
+                "model": row.get("model"),
+                "patient_id": patient_id, "patient_name": names.get(patient_id),
+                "binding_status": "unbound" if row.get("status") == "deleted" or not patient_id else "bound",
+                "last_uploaded_at": last_uploaded.get(device_id),
+            })
+        return {"items": items, "has_more": len(result) > limit}
+
+    @staticmethod
+    async def _inventory_upload_times(db, assigned):
+        if not assigned:
+            return {}
+        rows = await db.device_data.aggregate([
+            {"$match": {"device_id": {"$in": list(assigned)}, "created_at": {"$type": "date"},
+                        "patient_id": {"$in": LegacyPatientRepository._identifiers(sorted(set(assigned.values())))},
+                        **observed_device_filter(automated_only=True)}},
+            {"$group": {"_id": {"device_id": "$device_id", "patient_id": "$patient_id"},
+                        "last_uploaded_at": {"$max": "$created_at"}}},
+        ]).to_list(length=None)
+        times = {}
+        for row in rows:
+            key = row["_id"]["device_id"]
+            if str(row["_id"]["patient_id"]) != assigned.get(key):
+                continue
+            latest = row["last_uploaded_at"]
+            times[key] = max(latest, times.get(key, latest))
+        return times
     
     async def get_device(self, device_id: str, *, session=None) -> Optional[Dict]:
         """获取设备详情；畸形 ID 与不存在的设备语义一致，返回 None"""
@@ -211,31 +278,94 @@ class DeviceService:
         return await run_transaction(db, transaction, error_code="DEVICE_TRANSACTION_UNAVAILABLE",
                                      error_message="设备解绑事务未能确认，请核查状态后重试")
     
+    @staticmethod
+    def _observation_scope(query, patient_id, *, allow_unowned_legacy=False, sort=False):
+        identifiers = LegacyPatientRepository._identifiers([str(patient_id)])
+        owner = {"$in": ["$patient_id", identifiers]}
+        unowned = {"$in": [{"$ifNull": ["$patient_id", ""]}, [""]]}
+        proven_owner = {"$and": [
+            {"$in": [{"$arrayElemAt": ["$_ownership_fact.patient_id", 0]}, identifiers]},
+            {"$eq": [{"$arrayElemAt": ["$_ownership_fact.metadata.device_data_id", 0]}, {"$toString": "$_id"}]},
+        ]}
+        allowed = [owner, proven_owner]
+        if allow_unowned_legacy:
+            # Preserve older non-F300 imports with no attribution. An existing
+            # clinical fact with a different owner still blocks that fallback.
+            allowed.append({"$and": [
+                unowned,
+                {"$eq": [{"$size": "$_ownership_fact"}, 0]},
+                {"$ne": [{"$ifNull": ["$metadata.source", ""]}, "veepoo_wechat"]},
+                {"$not": [{"$in": ["$data_type", ["ecg_waveform", "veepoo_history"]]}]},
+            ]})
+        pipeline = [{"$match": {
+            **query, "$expr": {"$or": [owner, unowned]},
+        }}]
+        if sort:
+            pipeline.append({"$sort": {"timestamp": -1, "_id": -1}})
+        # Earlier manual observations did not carry patient_id. Their paired
+        # clinical fact carries the same immutable record ID and device ID.
+        pipeline.extend([
+            {"$lookup": {
+                "from": "health_data",
+                "localField": "_id",
+                "foreignField": "_id",
+                "let": {"device": "$device_id", "unowned": unowned},
+                "pipeline": [
+                    {"$match": {"source": "device", "$expr": {"$and": [
+                        "$$unowned", {"$eq": ["$device_id", "$$device"]},
+                    ]}}},
+                    {"$project": {"patient_id": 1, "metadata.device_data_id": 1}},
+                ],
+                "as": "_ownership_fact",
+            }},
+            {"$match": {"$expr": {"$or": allowed}}},
+            {"$unset": "_ownership_fact"},
+        ])
+        return pipeline
+
+    @staticmethod
+    def _observation_summary():
+        value_type = {"$type": "$value"}
+        return {"$project": {
+            "_id": 1, "device_id": 1, "data_type": 1, "timestamp": 1, "created_at": 1,
+            "unit": 1, "quality_flags": 1,
+            **{f"metadata.{key}": 1 for key in (
+                "source", "kind", "capture_id", "capture_time_source", "watch_record_time",
+                "sample_count", "packet_count", "record_count", "source_record_id", "record_id",
+            )},
+            "value": {"$switch": {"branches": [
+                {"case": {"$in": ["$data_type", ["ecg_waveform", "veepoo_history"]]}, "then": None},
+                {"case": {"$in": [value_type, ["int", "long", "double"]]}, "then": "$value"},
+                {"case": {"$eq": [value_type, "string"]}, "then": {"$substrCP": ["$value", 0, 160]}},
+            ], "default": None}},
+        }}
+
     async def get_device_data(
-        self, 
-        device_id: str, 
+        self,
+        device_id: str,
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
         data_type: Optional[str] = None,
         limit: int = 100,
-        *, automated_only: bool = False,
+        *,
+        automated_only: bool = False,
         exclude_data_types: Optional[List[str]] = None,
         metadata_only: bool = False,
+        summary_only: bool = False,
         ecg_only: Optional[bool] = None,
         capture_id: Optional[str] = None,
         before_id: Optional[str] = None,
+        owner_patient_id: Optional[Union[str, ObjectId]] = None,
+        allow_unowned_legacy: bool = False,
     ) -> List[Dict]:
-        """获取设备数据"""
+        """获取设备数据。用户入口传入经过授权的设备患者。"""
         db = await self._database()
         query = {"device_id": device_id, **observed_device_filter(automated_only=automated_only)}
-        
+
         if start_date:
             query["timestamp"] = {"$gte": start_date}
         if end_date:
-            if "timestamp" in query:
-                query["timestamp"]["$lte"] = end_date
-            else:
-                query["timestamp"] = {"$lte": end_date}
+            query.setdefault("timestamp", {})["$lte"] = end_date
         if data_type and exclude_data_types:
             query["data_type"] = {"$eq": data_type, "$nin": exclude_data_types}
         elif data_type:
@@ -254,7 +384,15 @@ class DeviceService:
         if before_id is not None:
             if not ObjectId.is_valid(before_id):
                 return []
-            anchor = await db.device_data.find_one({**query, "_id": ObjectId(before_id)}, {"timestamp": 1})
+            anchor_query = {**query, "_id": ObjectId(before_id)}
+            if owner_patient_id is None:
+                anchor = await db.device_data.find_one(anchor_query, {"timestamp": 1})
+            else:
+                anchors = await db.device_data.aggregate([
+                    *self._observation_scope(anchor_query, owner_patient_id, allow_unowned_legacy=allow_unowned_legacy),
+                    {"$project": {"timestamp": 1}},
+                ]).to_list(length=1)
+                anchor = anchors[0] if anchors else None
             if not anchor:
                 return []
             query["$and"] = [{"$or": [
@@ -262,25 +400,40 @@ class DeviceService:
                 {"timestamp": anchor["timestamp"], "_id": {"$lt": anchor["_id"]}},
             ]}]
 
-        cursor = db.device_data.find(query, {"value": 0, "metadata.raw_payload": 0}) if metadata_only else db.device_data.find(query)
-        device_data = await cursor.sort([("timestamp", -1), ("_id", -1)]).limit(limit).to_list(None)
+        if owner_patient_id is None and not summary_only:
+            projection = {"value": 0, "metadata.raw_payload": 0} if metadata_only else None
+            rows = await db.device_data.find(query, projection).sort(
+                [("timestamp", -1), ("_id", -1)]).limit(limit).to_list(None)
+        else:
+            pipeline = (self._observation_scope(query, owner_patient_id, allow_unowned_legacy=allow_unowned_legacy, sort=True)
+                        if owner_patient_id is not None else [{"$match": query}, {"$sort": {"timestamp": -1, "_id": -1}}])
+            pipeline.append({"$limit": limit})
+            if metadata_only:
+                pipeline.append({"$unset": ["value", "metadata.raw_payload"]})
+            elif summary_only:
+                pipeline.append(self._observation_summary())
+            rows = await db.device_data.aggregate(pipeline).to_list(length=limit)
 
         if metadata_only:
-            device_data = [{**data, "value": None} for data in device_data]
-        return [{**data, "_id": str(data["_id"])} for data in device_data]
+            rows = [{**row, "value": None} for row in rows]
+        return [{**row, "_id": str(row["_id"])} for row in rows]
 
-    async def get_device_data_item(self, device_id: str, observation_id: str) -> Optional[Dict]:
-        """获取单条设备观测；按设备 ID 与观测 ID 联合寻址，避免跨设备读取。"""
+    async def get_device_data_item(self, device_id: str, observation_id: str, *,
+                                   owner_patient_id: Optional[Union[str, ObjectId]] = None,
+                                   allow_unowned_legacy: bool = False) -> Optional[Dict]:
+        """按设备、记录和获授权的患者查取观测详情。"""
         if not ObjectId.is_valid(observation_id):
             return None
         db = await self._database()
-        data = await db.device_data.find_one({
-            "device_id": device_id,
-            "_id": ObjectId(observation_id),
-            **observed_device_filter(),
-        })
+        query = {"device_id": device_id, "_id": ObjectId(observation_id), **observed_device_filter()}
+        if owner_patient_id is None:
+            data = await db.device_data.find_one(query)
+        else:
+            result = await db.device_data.aggregate(self._observation_scope(
+                query, owner_patient_id, allow_unowned_legacy=allow_unowned_legacy)).to_list(length=1)
+            data = result[0] if result else None
         return {**data, "_id": str(data["_id"])} if data else None
-    
+
     async def sync_device_data(self, device_id: str) -> Dict:
         """同步设备数据
 
@@ -337,7 +490,8 @@ class DeviceService:
         context = {}
         async def persist(db, device, session):
             validated = self._validate_manual_reading(device, data_type, value, unit)
-            document = {"_id": ObjectId(), "device_id": device_id, "timestamp": measured_at,
+            document = {"_id": ObjectId(), "device_id": device_id, "patient_id": str(device["patient_id"]),
+                        "timestamp": measured_at,
                         "data_type": data_type, "value": validated["value"], "unit": validated["unit"],
                         "quality_flags": validated["quality_flags"],
                         "metadata": {"source": "手工登记", "recorded_by": str(actor.id)},

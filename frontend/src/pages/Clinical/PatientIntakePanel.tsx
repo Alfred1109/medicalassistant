@@ -1,0 +1,170 @@
+import { useCallback, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { Alert, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel,
+  MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { useInterface } from '../../interface/InterfaceProvider';
+import httpClient from '../../services/httpClient';
+import { patientDomainErrorCopy } from '../../services/patientErrors';
+import { formatAppDate } from '../../utils/dateTime';
+
+const KIDNEY_TYPES = {
+  non_dialysis: ['慢性肾病（未透析）', 'CKD without dialysis'],
+  hemodialysis: ['血液透析', 'Hemodialysis'],
+  peritoneal_dialysis: ['腹膜透析', 'Peritoneal dialysis'],
+  transplant: ['肾移植', 'Kidney transplant'],
+  unsure: ['不确定', 'Not sure'],
+} as const;
+type KidneyType = keyof typeof KIDNEY_TYPES;
+type Decision = 'approved' | 'returned';
+type Proposal = { kidney_type: KidneyType | ''; treatment: string; access: string; concerns: string; goal: string; report_ids: string[] };
+type Revision = { revision: number; proposal: Proposal; submitted_at: string; review: { decision: Decision; note: string; reviewed_at: string } | null };
+type Intake = Revision & { status: 'pending' | Decision; history: Revision[] };
+type Report = { id: string; filename: string; report_date: string };
+const EMPTY: Proposal = { kidney_type: '', treatment: '', access: '', concerns: '', goal: '', report_ids: [] };
+
+export default function PatientIntakePanel({ patientId, role }: { patientId: string; role: string }) {
+  const { text } = useInterface();
+  const location = useLocation();
+  const path = '/clinical/patients/' + encodeURIComponent(patientId);
+  const [step, setStep] = useState(0);
+  const [draft, setDraft] = useState<Proposal>(EMPTY);
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [receipt, setReceipt] = useState('');
+  const { data: record, loading, error: loadError, reload } = useAsyncResource(useCallback(async signal => {
+    const { data } = await httpClient.get<Intake | null>(path + '/intake', { signal });
+    if (data !== null && (!data.proposal || !Array.isArray(data.history))) throw new Error('Invalid intake response');
+    return data;
+  }, [path]));
+  const reports = useAsyncResource(useCallback(async signal => {
+    const { data } = await httpClient.get<{ reports: Report[] }>(path + '/reports', { signal });
+    return data.reports;
+  }, [path]), role === 'patient' && step > 0 || Boolean(record?.proposal.report_ids.length));
+  const reportLink = (id: string) => {
+    const query = new URLSearchParams(location.search);
+    query.set('tab', 'reports');
+    query.set('reportId', id);
+    return <Button key={id} size="small" component={Link} to={{ pathname: location.pathname, search: query.toString() }}
+      state={location.state}>{reports.data?.find(report => report.id === id)?.filename || id}</Button>;
+  };
+  const statusLabel = (status: Intake['status']) => status === 'pending'
+    ? text('待医生核对', 'Awaiting doctor review')
+    : status === 'approved' ? text('医生已确认', 'Confirmed by a doctor') : text('退回补充', 'Returned for updates');
+  const typeLabel = (value: Proposal['kidney_type']) => value ? text(KIDNEY_TYPES[value][0], KIDNEY_TYPES[value][1]) : '';
+  const change = (key: 'treatment' | 'access' | 'concerns' | 'goal') => (event: React.ChangeEvent<HTMLInputElement>) =>
+    setDraft(current => ({ ...current, [key]: event.target.value }));
+  const showProposal = (proposal: Proposal) => <>
+    <Typography variant="body2">{text('肾病情况', 'Kidney condition')} · {typeLabel(proposal.kidney_type)}</Typography>
+    {proposal.treatment && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{text('治疗情况', 'Treatment')} · {proposal.treatment}</Typography>}
+    {proposal.access && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{text('治疗通路', 'Access')} · {proposal.access}</Typography>}
+    <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{text('当前问题', 'Current concerns')} · {proposal.concerns}</Typography>
+    <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{text('康复目标', 'Rehabilitation goal')} · {proposal.goal}</Typography>
+  </>;
+  const send = async (decision?: Decision) => {
+    setSaving(true);
+    setError('');
+    setReceipt('');
+    try {
+      const { data } = await httpClient.post<Intake>(path + '/intake' + (decision ? '/review' : ''), decision
+        ? { expected_revision: record?.revision, decision, note: note.trim() }
+        : { expected_revision: record?.revision ?? 0, ...draft });
+      const expectedStatus = decision || 'pending';
+      if (data?.status !== expectedStatus || data.revision !== (record?.revision ?? 0) + 1) {
+        throw new Error('Intake receipt could not be verified');
+      }
+      setStep(0);
+      setNote('');
+      setReceipt(statusLabel(expectedStatus));
+      reload();
+    } catch (failure) {
+      const detail = (failure as { response?: { data?: { detail?: { message?: string } } } }).response?.data?.detail;
+      setError(patientDomainErrorCopy(failure) || detail?.message || text('提交结果未确认，请刷新后核对。', 'Submission is unconfirmed. Refresh to check the result.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return <Paper component="section" aria-label={text('肾病入组资料', 'Kidney care intake')} variant="outlined" sx={{ p: 2 }}>
+    <Stack spacing={1}>
+      <Typography component="h2" variant="h6">{text('肾病入组资料', 'Kidney care intake')}</Typography>
+      <Typography variant="body2" color="text.secondary">{text('资料来自患者自报，医护核对结果另行保存。', 'The patient reports these details. The review is recorded separately.')}</Typography>
+      {loading && <Typography role="status">{text('正在读取入组资料…', 'Loading intake…')}</Typography>}
+      {Boolean(loadError) && <Alert severity="warning" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>
+        {patientDomainErrorCopy(loadError) || text('暂时无法读取入组资料。', 'Could not load intake.')}
+      </Alert>}
+      {receipt && <Alert severity="success">{receipt}</Alert>}
+      {!loading && !loadError && !record && <Typography variant="body2">{text('尚未提交入组资料。', 'No intake on record.')}</Typography>}
+      {record && <>
+        <Typography fontWeight={600}>{statusLabel(record.status)} · {formatAppDate(record.submitted_at, 'minute', { assumeUtc: true })}</Typography>
+        {showProposal(record.proposal)}
+        {!!record.proposal.report_ids.length && <Stack direction="row" alignItems="center" flexWrap="wrap" spacing={1}>
+          <Typography variant="body2">{text('关联报告', 'Linked reports')}</Typography>{record.proposal.report_ids.map(reportLink)}
+        </Stack>}
+        {record.review && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{text('医生意见', 'Doctor note')} · {record.review.note}</Typography>}
+        {!!record.history.length && <details>
+          <summary>{text('查看历次提交', 'View prior submissions')}</summary>
+          {record.history.map(version => <Stack spacing={0.5} key={version.revision} sx={{ mt: 1 }}>
+            <Typography fontWeight={600}>{formatAppDate(version.submitted_at, 'minute', { assumeUtc: true })}</Typography>
+            {showProposal(version.proposal)}
+            {version.review && <Typography variant="body2">{text('医生意见', 'Doctor note')} · {version.review.note}</Typography>}
+          </Stack>)}
+        </details>}
+        {role === 'doctor' && record.status === 'pending' && <>
+          <TextField label={text('核对说明', 'Review note')} value={note} multiline required inputProps={{ maxLength: 1000 }}
+            onChange={event => setNote(event.target.value)} disabled={saving} />
+          <Stack direction="row" spacing={1}>
+            <Button variant="contained" disabled={saving || !note.trim()} onClick={() => void send('approved')}>{text('确认入组资料', 'Confirm intake')}</Button>
+            <Button disabled={saving || !note.trim()} onClick={() => void send('returned')}>{text('退回补充', 'Return for updates')}</Button>
+          </Stack>
+        </>}
+      </>}
+      {role === 'patient' && !loading && !loadError && (!record || record.status === 'returned') && (
+        <Button variant="outlined" sx={{ alignSelf: 'flex-start' }}
+          onClick={() => { setDraft(record?.proposal || EMPTY); setError(''); setStep(1); }}>
+          {record ? text('补充并重新提交', 'Update and resubmit') : text('填写入组资料', 'Start intake')}
+        </Button>
+      )}
+      {error && !step && <Alert severity="warning" action={<Button onClick={() => { setError(''); reload(); }}>{text('刷新', 'Refresh')}</Button>}>{error}</Alert>}
+    </Stack>
+    <Dialog open={step > 0} fullWidth maxWidth="sm" onClose={() => { if (!saving) setStep(0); }}>
+      <DialogTitle>{step === 1 ? text('治疗情况与报告', 'Treatment and reports') : text('当前问题与目标', 'Concerns and rehabilitation goal')}</DialogTitle>
+      <DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
+        {step === 1 ? <>
+          <TextField select required label={text('肾病情况', 'Kidney condition')} value={draft.kidney_type}
+            onChange={event => setDraft({ ...draft, kidney_type: event.target.value as KidneyType })}>
+            {Object.entries(KIDNEY_TYPES).map(([value, labels]) => <MenuItem key={value} value={value}>{text(labels[0], labels[1])}</MenuItem>)}
+          </TextField>
+          <TextField label={text('治疗情况（可选）', 'Treatment (optional)')} value={draft.treatment}
+            onChange={change('treatment')} inputProps={{ maxLength: 500 }} />
+          <TextField label={text('治疗通路（可选）', 'Access (optional)')} value={draft.access}
+            onChange={change('access')} inputProps={{ maxLength: 500 }} />
+          <Typography variant="body2">{text('关联本人已上传的检查报告（可选，最多 6 份）', 'Link up to six uploaded reports (optional)')}</Typography>
+          {reports.loading && <Typography variant="body2">{text('正在读取报告…', 'Loading reports…')}</Typography>}
+          {Boolean(reports.error) && <Typography variant="body2">{text('报告暂时无法读取，可以先填写资料。', 'Reports are unavailable. Intake can still be completed.')}</Typography>}
+          {reports.data?.map(report => <FormControlLabel key={report.id} label={report.filename + ' · ' + report.report_date}
+            control={<Checkbox checked={draft.report_ids.includes(report.id)}
+              disabled={draft.report_ids.length >= 6 && !draft.report_ids.includes(report.id)}
+              onChange={(_, checked) => setDraft(current => ({ ...current, report_ids: checked
+                ? [...current.report_ids, report.id] : current.report_ids.filter(id => id !== report.id) }))} />} />)}
+        </> : <>
+          <TextField label={text('当前问题', 'Current concerns')} required multiline value={draft.concerns} onChange={change('concerns')}
+            inputProps={{ maxLength: 1000 }} disabled={saving} />
+          <TextField label={text('康复目标', 'Rehabilitation goal')} required multiline value={draft.goal} onChange={change('goal')}
+            inputProps={{ maxLength: 1000 }} disabled={saving} />
+        </>}
+        {error && <Alert severity="warning">{error}</Alert>}
+      </Stack></DialogContent>
+      <DialogActions>
+        <Button disabled={saving} onClick={() => setStep(0)}>{text('取消', 'Cancel')}</Button>
+        {step === 1 ? <Button variant="contained" disabled={!draft.kidney_type} onClick={() => setStep(2)}>{text('下一步', 'Next')}</Button>
+          : <>
+            <Button disabled={saving} onClick={() => setStep(1)}>{text('上一步', 'Back')}</Button>
+            <Button variant="contained" disabled={saving || !draft.concerns.trim() || !draft.goal.trim()}
+              onClick={() => void send()}>{text('提交医生核对', 'Submit for doctor review')}</Button>
+          </>}
+      </DialogActions>
+    </Dialog>
+  </Paper>;
+}

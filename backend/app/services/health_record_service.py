@@ -366,7 +366,8 @@ class HealthRecordService:
         start_date: Optional[datetime] = None,
         end_date: Optional[datetime] = None,
         skip: int = 0, 
-        limit: int = 100
+        limit: int = 100,
+        vital_type: Optional[str] = None,
     ) -> List[HealthDataResponse]:
         """列出患者的健康数据
         
@@ -387,6 +388,10 @@ class HealthRecordService:
         if data_type:
             query["data_type"] = data_type
             
+        if vital_type:
+            if data_type and data_type != "vital_sign":
+                return []
+            query.update({"data_type": "vital_sign", "data.type": vital_type})
         date_query = {}
         if start_date:
             date_query["$gte"] = start_date
@@ -397,7 +402,7 @@ class HealthRecordService:
             query["recorded_at"] = date_query
         
         # 查询数据库
-        cursor = self.health_data.find(query).sort("recorded_at", -1).skip(skip).limit(limit)
+        cursor = self.health_data.find(query).sort([("recorded_at", -1), ("_id", -1)]).skip(skip).limit(limit)
         data_list = await cursor.to_list(length=limit)
         
         # 转换为响应对象

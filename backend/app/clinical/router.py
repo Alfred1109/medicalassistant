@@ -1,13 +1,13 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import PlainTextResponse, Response as BinaryResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.auth import get_current_active_user
 from app.core.patient_access import ensure_self_patient_access
 from app.db.mongodb import get_database
-from . import workspace
+from . import content_registry, intake, workspace
 
 router = APIRouter(prefix="/clinical", tags=["clinical-workspace"])
 
@@ -99,6 +99,63 @@ class ReviewRequest(BaseModel):
 def _file(response: Response):
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
+
+
+@router.get("/content-register")
+async def content_register(response: Response, status: content_registry.ContentStatus | None = None,
+                           skip: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=50),
+                           actor=Depends(get_current_active_user), db=Depends(get_database)):
+    _file(response)
+    return await content_registry.list_references(db, actor, status=status, skip=skip, limit=limit)
+
+
+@router.get("/content-register/reviewers")
+async def content_reviewers(response: Response, q: str | None = Query(None, max_length=128),
+                            actor=Depends(get_current_active_user), db=Depends(get_database)):
+    _file(response)
+    return await content_registry.list_reviewers(db, actor, q)
+
+
+@router.post("/content-register", status_code=201)
+async def create_content_reference(response: Response, payload: content_registry.ContentReference,
+                                   actor=Depends(get_current_active_user), db=Depends(get_database)):
+    _file(response)
+    return await content_registry.create_reference(db, actor, payload)
+
+
+@router.get("/content-register/{content_id}")
+async def content_reference(content_id: str, response: Response, actor=Depends(get_current_active_user),
+                            db=Depends(get_database)):
+    _file(response)
+    return await content_registry.view_reference(db, actor, content_id)
+
+
+@router.put("/content-register/{content_id}")
+async def save_content_reference(content_id: str, response: Response, payload: content_registry.SaveReference,
+                                 actor=Depends(get_current_active_user), db=Depends(get_database)):
+    _file(response)
+    return await content_registry.save_reference(db, actor, content_id, payload)
+
+
+@router.post("/content-register/{content_id}/submit")
+async def submit_content_reference(content_id: str, response: Response, payload: content_registry.SubmitReference,
+                                   actor=Depends(get_current_active_user), db=Depends(get_database)):
+    _file(response)
+    return await content_registry.submit_reference(db, actor, content_id, payload)
+
+
+@router.post("/content-register/{content_id}/review")
+async def review_content_reference(content_id: str, response: Response, payload: content_registry.ReviewReference,
+                                   actor=Depends(get_current_active_user), db=Depends(get_database)):
+    _file(response)
+    return await content_registry.review_reference(db, actor, content_id, payload)
+
+
+@router.post("/content-register/{content_id}/archive")
+async def archive_content_reference(content_id: str, response: Response, payload: content_registry.ArchiveReference,
+                                    actor=Depends(get_current_active_user), db=Depends(get_database)):
+    _file(response)
+    return await content_registry.archive_reference(db, actor, content_id, payload)
 
 
 @router.get("/indicators")
@@ -283,6 +340,27 @@ async def reports(patient_id: str, response: Response, actor=Depends(get_current
     return {"reports": await workspace.list_reports(db, actor, patient_id)}
 
 
+@router.get("/patients/{patient_id}/intake")
+async def patient_intake(patient_id: str, response: Response, actor=Depends(get_current_active_user),
+                         db=Depends(get_database)):
+    _file(response)
+    return await intake.get_intake(db, actor, patient_id)
+
+
+@router.post("/patients/{patient_id}/intake")
+async def submit_patient_intake(patient_id: str, payload: intake.IntakeSubmission, response: Response,
+                                actor=Depends(get_current_active_user), db=Depends(get_database)):
+    _file(response)
+    return await intake.submit_intake(db, actor, patient_id, payload)
+
+
+@router.post("/patients/{patient_id}/intake/review")
+async def review_patient_intake(patient_id: str, payload: intake.IntakeReview, response: Response,
+                                actor=Depends(get_current_active_user), db=Depends(get_database)):
+    _file(response)
+    return await intake.review_intake(db, actor, patient_id, payload)
+
+
 @router.post("/patients/{patient_id}/reports", status_code=201)
 async def upload_report(patient_id: str, response: Response, report_date: str = Form(...),
                         stated_patient_id: str = Form(...), file: UploadFile = File(...),
@@ -292,6 +370,35 @@ async def upload_report(patient_id: str, response: Response, report_date: str = 
     return await workspace.add_report(db, actor, patient_id, filename=file.filename or "report",
                                       content_type=file.content_type or "", content=content,
                                       report_date=report_date, stated_patient_id=stated_patient_id)
+
+
+@router.get("/patient-reports")
+async def my_reports(response: Response, actor=Depends(get_current_active_user), db=Depends(get_database)):
+    patient_id = await ensure_self_patient_access(db, actor)
+    return await reports(patient_id, response, actor, db)
+
+
+@router.post("/patient-reports", status_code=201)
+async def upload_my_report(response: Response, report_date: str = Form(...), file: UploadFile = File(...),
+                           actor=Depends(get_current_active_user), db=Depends(get_database)):
+    patient_id = await ensure_self_patient_access(db, actor)
+    _file(response)
+    # Native file pickers may send a generic part type. Only accept the supported file signatures.
+    content = await file.read(workspace.REPORT_MAX_BYTES + 1)
+    if not content or len(content) > workspace.REPORT_MAX_BYTES:
+        raise HTTPException(422, detail={"code": "INVALID_FILE_SIZE"})
+    if content.startswith(b"%PDF-"):
+        content_type = "application/pdf"
+    elif content.startswith(b"\xff\xd8\xff"):
+        content_type = "image/jpeg"
+    elif content.startswith(b"\x89PNG\r\n\x1a\n"):
+        content_type = "image/png"
+    else:
+        raise HTTPException(422, detail={"code": "UNSUPPORTED_FILE"})
+    report = await workspace.add_report(db, actor, patient_id, filename=file.filename or "report",
+                                       content_type=content_type, content=content, report_date=report_date,
+                                       stated_patient_id=patient_id)
+    return {"id": report["id"], "review_status": report["review_status"]}
 
 
 @router.post("/reports/{report_id}/review")

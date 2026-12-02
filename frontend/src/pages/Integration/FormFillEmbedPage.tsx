@@ -9,6 +9,12 @@ import { formIntegrationService, isTrustedFormPlatformFillStatusEvent, submitFil
 type Phase = 'loading' | 'idle' | 'launching' | 'ready' | 'confirming' | 'confirmed' | 'error';
 
 const FORM_FILL_STATUSES = ['session_created', 'waiting_fill', 'submitted', 'confirmed', 'cancelled', 'failed'];
+const EXPIRED_SOURCE_STATUSES = ['expired', 'superseded'];
+
+function fillLaunchError(error: unknown): string {
+  const detail = (error as { response?: { data?: { detail?: { message?: unknown } } } })?.response?.data?.detail;
+  return typeof detail?.message === 'string' ? detail.message : '填报入口暂不可用，请重新核实任务状态后重试。';
+}
 
 export function resolveFormFillReturnTo(value: unknown, rolePrefix: string): string {
   const listPath = `/app/${rolePrefix}/form-fill`;
@@ -117,8 +123,10 @@ const FormFillEmbedPage: React.FC = () => {
     return () => window.removeEventListener('message', handler);
   });
 
+  const sourceExpired = Boolean(task?.remoteStatus && EXPIRED_SOURCE_STATUSES.includes(task.remoteStatus));
+  const available = task && !sourceExpired && ['session_created', 'waiting_fill'].includes(task.status);
   const launch = async () => {
-    if (!taskId || busy.current) return;
+    if (!taskId || !available || busy.current) return;
     const generation = sequence.current;
     busy.current = true;
     setPhase('launching');
@@ -133,8 +141,11 @@ const FormFillEmbedPage: React.FC = () => {
       setPhase('ready');
     } catch (error) {
       if (generation !== sequence.current) return;
-      setMessage(error instanceof Error ? error.message : '填报入口暂不可用，请重新登录后重试');
+      setMessage(fillLaunchError(error));
       setPhase('idle');
+      void formIntegrationService.getFillTask(taskId).then(loaded => {
+        if (generation === sequence.current) setTask(loaded);
+      }).catch(() => undefined);
     } finally {
       if (generation === sequence.current) busy.current = false;
     }
@@ -146,21 +157,21 @@ const FormFillEmbedPage: React.FC = () => {
     <Button sx={{ mt: 3 }} onClick={() => navigate(returnTo)}>{uiLabel("返回任务列表")}</Button>
   </Paper>;
 
-  const available = task && ['session_created', 'waiting_fill'].includes(task.status);
   return <Box sx={{ p: 2 }}>
     <Stack spacing={2}>
       {message && <Alert severity="warning">{message}</Alert>}
       {(phase === 'loading' || phase === 'launching' || phase === 'confirming') && <CircularProgress size={24} />}
-      {task && !available && <Alert severity="info">当前任务状态为 {task.status}，可以返回任务列表核查。</Alert>}
+      {sourceExpired ? <Alert severity="info">{uiLabel('来源问卷会话已失效。请返回任务列表，为同一患者新建填报任务。')}</Alert>
+        : task && !available && <Alert severity="info">当前任务状态为 {task.status}，可以返回任务列表核查。</Alert>}
       <Stack direction="row" spacing={2}>
         {available && <Button variant="contained" disabled={busy.current} onClick={launch}>打开或继续填写</Button>}
-        {task && <Button disabled={busy.current} onClick={confirm}>核实提交状态</Button>}
-        <Button onClick={() => navigate(returnTo)}>{uiLabel("返回任务列表")}</Button>
+        {task && !sourceExpired && <Button disabled={busy.current} onClick={confirm}>核实提交状态</Button>}
+        <Button onClick={() => navigate(returnTo)}>{uiLabel(sourceExpired ? '返回任务列表新建' : '返回任务列表')}</Button>
       </Stack>
     </Stack>
-    <Box sx={{ mt: 2, display: opened ? 'block' : 'none', height: '72vh', border: '1px solid', borderColor: 'divider' }}>
+    {!sourceExpired && (available || opened) && <Box sx={{ mt: 2, display: opened ? 'block' : 'none', height: '72vh', border: '1px solid', borderColor: 'divider' }}>
       <iframe key={`${actorId}-${taskId}`} ref={iframeRef} name={frameName} title="问卷填报表单" style={{ width: '100%', height: '100%', border: 'none' }} sandbox="allow-forms allow-scripts allow-same-origin allow-popups" />
-    </Box>
+    </Box>}
   </Box>;
 };
 export default FormFillEmbedPage;

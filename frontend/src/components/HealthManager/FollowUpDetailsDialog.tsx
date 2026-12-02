@@ -9,10 +9,12 @@ import { getFollowUpStatusBadge, getFollowUpTypeLabel, getFollowUpSummaryRows, g
 import FollowUpVisitLinks from './FollowUpVisitLinks';
 import { FollowUpReviewEvidence } from './FollowUpReviewDialog';
 import FollowUpReminderPanel from './FollowUpReminderPanel';
+import FollowUpHandoffDialog, { canHandoffFollowUp } from './FollowUpHandoffDialog';
 
 type Props = {
   followUpId: string | null; actor: { id: string; role: string } | null;
   onClose: () => void; onOpen: (id: string) => void; onReEvaluate: (id: string) => void;
+  onHandoff?: () => void;
 };
 
 export default function FollowUpDetailsDialog(props: Props) {
@@ -72,12 +74,13 @@ function FollowUpSummaryEditor({ record, actor, onSaved }: {
   </>;
 }
 
-function FollowUpDetailsContent({ followUpId, actor, onClose, onOpen, onReEvaluate }: Props) {
-  const { label: uiLabel } = useInterface();
+function FollowUpDetailsContent({ followUpId, actor, onClose, onOpen, onReEvaluate, onHandoff }: Props) {
+  const { label: uiLabel, text } = useInterface();
   const [record, setRecord] = useState<FollowUpRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [reload, setReload] = useState(0);
+  const [handoffNotice, setHandoffNotice] = useState('');
   useEffect(() => {
     let cancelled = false;
     setRecord(null); setError(null);
@@ -97,6 +100,11 @@ function FollowUpDetailsContent({ followUpId, actor, onClose, onOpen, onReEvalua
       {record && <>
         <Typography>{uiLabel("患者：")}{record.patient_name || record.patient_id}</Typography>
         <Typography>{uiLabel("类型：")}{getFollowUpTypeLabel(record.follow_up_type)} {uiLabel("· 状态：")}{getFollowUpStatusBadge(record).label}</Typography>
+        <Typography variant="body2">{text('责任医护编号', 'Responsible clinician ID')} · {record.provider_id}</Typography>
+        {handoffNotice && <Alert severity="success">{handoffNotice}</Alert>}
+        {record.source_alert_id && <Typography variant="body2" color="text.secondary">
+          {uiLabel("来源预警")} · {record.source_alert_id}
+        </Typography>}
         {record.status === 'overdue' && (() => {
           const marker = getOverdueMarker(record.metadata);
           if (marker?.source === 'automated') return <Typography variant="body2" color="text.secondary">{uiLabel("逾期来源：系统按后台规则自动标记（阈值口径待临床确认）")}</Typography>;
@@ -137,6 +145,12 @@ function FollowUpDetailsContent({ followUpId, actor, onClose, onOpen, onReEvalua
     <DialogActions>
       <Button onClick={() => setReload(value => value + 1)} disabled={loading}>{uiLabel("重新加载")}</Button>
       <Button onClick={onClose}>{uiLabel("关闭")}</Button>
+      {record && canHandoffFollowUp(record, actor) && <FollowUpHandoffDialog key={record.mutation_version} record={record}
+        onRefresh={() => setReload(value => value + 1)} onSaved={(updated, name) => {
+          setRecord(updated);
+          setHandoffNotice(text(`已移交给 ${name}。`, `Handed off to ${name}.`));
+          onHandoff?.();
+        }} />}
       {record && canReEvaluateFollowUp(record, actor) && <Button variant="contained" onClick={() => onReEvaluate(record.id)}>{uiLabel("发起复评")}</Button>}
     </DialogActions>
   </Dialog>;

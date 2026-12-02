@@ -33,6 +33,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urljoin, urlsplit
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import httpx
 from bson import ObjectId
@@ -308,6 +309,10 @@ class ClosedLoopDatabase:
 
 class ClosedLoopRemote(contract.FakeRemote):
     """在 forms contract 假远端上补充 launch 端点（康复端启动半程）。"""
+
+    def __init__(self):
+        super().__init__()
+        self.session_body["expires_at"] = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -733,6 +738,38 @@ class SinglePatientClosedLoopSourceTests(fill_base.OidcFillInterop):
                 await patient_http.aclose()
                 await patient_browser.aclose()
 
+    async def _submit_patient_intake(self, patient_id, patient_http, patient_browser, clinician_headers):
+        pending = await self.login_as(patient_http, patient_browser, "loop_subject", PATIENT_SOURCE_PASSWORD)
+        self.assertEqual(pending.status_code, 200, pending.text)
+        await manage_binding(self.db, issuer=self.origin,
+            subject=pending.json()["subject"], actor_id=str(patient_id), reviewer="closed-loop-reviewer",
+            evidence_reference="review/patient-account", approved_role="patient", apply=True)
+        identity = await self.login_as(patient_http, patient_browser, "loop_subject", PATIENT_SOURCE_PASSWORD)
+        self.assertEqual(identity.status_code, 200, identity.text)
+        self.assertEqual(identity.json()["actor_id"], str(patient_id))
+        headers = {"Origin": "https://rp.synthetic", "X-CSRF-Token": patient_http.cookies.get("__Host-rehab_csrf")}
+        with patch("app.clinical.workspace._report_excerpt", new=AsyncMock(return_value=(None, None))):
+            report = await patient_http.post("/api/clinical/patient-reports", headers=headers,
+                files={"file": ("synthetic-report.pdf", b"%PDF-1.4\n% synthetic report\n", "application/pdf")},
+                data={"report_date": datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()})
+        self.assertEqual(report.status_code, 201, report.text)
+        self.assertEqual(report.json()["review_status"], "pending")
+        report_id = report.json()["id"]
+        path = f"/api/clinical/patients/{patient_id}/intake"
+        intake = await patient_http.post(path, headers=headers, json={"expected_revision": 0,
+            "kidney_type": "hemodialysis", "treatment": "合成患者自报治疗情况", "access": "合成患者自报通路",
+            "concerns": "记录训练感受", "goal": "按计划反馈", "report_ids": [report_id]})
+        self.assertEqual(intake.status_code, 200, intake.text)
+        self.assertEqual(intake.json()["status"], "pending")
+        reviewed_report = await self.http.post(f"/api/clinical/reports/{report_id}/review",
+            headers=clinician_headers, json={"accepted": True, "expected_version": 0, "note": "核对演练报告"})
+        self.assertEqual(reviewed_report.status_code, 200, reviewed_report.text)
+        reviewed_intake = await self.http.post(path + "/review", headers=clinician_headers, json={
+            "expected_revision": intake.json()["revision"], "decision": "approved", "note": "核对演练入组资料"})
+        self.assertEqual(reviewed_intake.status_code, 200, reviewed_intake.text)
+        self.assertEqual(reviewed_intake.json()["status"], "approved")
+        return headers
+
     async def _run_closed_loop(self, patient_http, patient_browser):
         db = self.db
         headers = {"Origin": "https://rp.synthetic"}
@@ -748,7 +785,7 @@ class SinglePatientClosedLoopSourceTests(fill_base.OidcFillInterop):
             "email": "loop-doctor@example.com", "role": "doctor", "is_active": True,
             "created_at": now, "updated_at": now})
         await db.users.insert_one({"_id": patient_id, "role": "patient",
-            "is_active": True, "name": "闭环患者", "email": "loop-patient@example.com",
+            "is_active": True, "name": "演示患者 A", "email": "loop-patient@example.com",
             "practitioners": [str(actor_id)], "created_at": now, "updated_at": now})
         await manage_binding(db, issuer=self.origin, subject=pending.json()["subject"],
             actor_id=str(actor_id), reviewer="closed-loop-reviewer",
@@ -757,6 +794,12 @@ class SinglePatientClosedLoopSourceTests(fill_base.OidcFillInterop):
         self.assertEqual(identity.status_code, 200, identity.text)
         self.assertEqual(identity.json()["actor_id"], str(actor_id))
         headers["X-CSRF-Token"] = self.http.cookies.get("__Host-rehab_csrf")
+        medical_record = await self.http.post("/api/health-records", headers=headers, json={
+            "patient_id": str(patient_id), "created_by": str(actor_id), "record_type": "medical_record",
+            "title": "演示患者 A 入组病历", "content": "合成病例的主诉、病史与评估资料。"})
+        self.assertEqual(medical_record.status_code, 200, medical_record.text)
+        self.assertEqual(medical_record.json()["patient_id"], str(patient_id))
+        patient_headers = await self._submit_patient_intake(patient_id, patient_http, patient_browser, headers)
         source = fill_source_client(self)
         # 与基线 fill interop 相同：隔离源客户端经依赖覆盖注入（本地无部署配置）
         from app.integrations.forms.router import get_form_platform_client
@@ -803,6 +846,14 @@ class SinglePatientClosedLoopSourceTests(fill_base.OidcFillInterop):
         self.assertEqual(stored["followup_visit_id"], node_id)
 
         # 步骤 5：源端填报——launch 单次凭证消费 → 草稿 → 同一草稿恢复 → 正式提交
+        task_query = {"_id": ObjectId(task_id)}
+        expiry_field = "session.expires_at"
+        await db.integration_fill_tasks.update_one(task_query, {"$set": {
+            expiry_field: (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()}})
+        expired = await self.http.post(f"/api/integrations/forms/fill-tasks/{task_id}/launch", headers=headers)
+        self.assertEqual(expired.status_code, 410, expired.text)
+        self.assertEqual(expired.json()["detail"]["error"], "TASK_SESSION_EXPIRED")
+        await db.integration_fill_tasks.update_one(task_query, {"$set": {expiry_field: stored["session"]["expires_at"]}})
         launched = await self.http.post(
             f"/api/integrations/forms/fill-tasks/{task_id}/launch", headers=headers)
         self.assertEqual(launched.status_code, 200, launched.text)
@@ -905,10 +956,12 @@ class SinglePatientClosedLoopSourceTests(fill_base.OidcFillInterop):
         self.assertEqual(task_history["confirmation"]["revision"], 3)
 
         # 步骤 7：康复方案草稿 → 发布版本
-        plan_id = ObjectId()
-        await db.rehab_plans.insert_one({"_id": plan_id, "patient_id": str(patient_id),
-            "status": "active", "content_revision": 0, "notes": "internal note",
-            "metadata": {"private": "do not leak"}, "exercises": []})
+        plan_response = await self.http.post("/api/rehabilitation/plans", headers=headers, json={
+            "patient_id": str(patient_id), "name": "闭环康复方案", "description": "审阅后的方案内容",
+            "goal": "阶段目标", "start_date": datetime.now(timezone.utc).isoformat(),
+            "status": "draft", "notes": "internal note", "metadata": {"private": "do not leak"}})
+        self.assertEqual(plan_response.status_code, 200, plan_response.text)
+        plan_id = plan_response.json()["_id"]
         saved = await self.http.put(
             f"/api/rehabilitation/publications/plans/{plan_id}/draft", json={
                 "request_id": uuid4().hex,
@@ -927,23 +980,18 @@ class SinglePatientClosedLoopSourceTests(fill_base.OidcFillInterop):
                 "expected_publication_id": None, "confirmed": True,
                 "confirmation_note": "闭环演练发布确认"}, headers=headers)
         self.assertEqual(published.status_code, 200, published.text)
+        self.assertEqual((await db.rehab_plans.find_one({"_id": ObjectId(plan_id)}))["status"], "active")
         version_id = published.json()["version_id"]
         item_id = published.json()["items"][0]["item_id"]
+        cycles_path = f"/api/rehabilitation/plans/{plan_id}/training-cycles"
+        feedback_time = datetime.now(timezone.utc)
+        cycle_day = feedback_time.astimezone(ZoneInfo("Asia/Shanghai")).date().isoformat()
+        cycle_response = await self.http.post(cycles_path, json={"request_id": uuid4().hex,
+            "title": "合成演练训练周期", "start_date": cycle_day, "end_date": cycle_day}, headers=headers)
+        self.assertEqual(cycle_response.status_code, 201, cycle_response.text)
+        cycle = cycle_response.json()["cycle"]
 
-        # 步骤 8：患者反馈——患者源账号独立 OIDC 会话 + 本人提交执行反馈
-        pending_patient = await self.login_as(
-            patient_http, patient_browser, "loop_subject", PATIENT_SOURCE_PASSWORD)
-        self.assertEqual(pending_patient.status_code, 200, pending_patient.text)
-        await manage_binding(db, issuer=self.origin,
-            subject=pending_patient.json()["subject"], actor_id=str(patient_id),
-            reviewer="closed-loop-reviewer", evidence_reference="review/patient-account",
-            approved_role="patient", apply=True)
-        patient_identity = await self.login_as(
-            patient_http, patient_browser, "loop_subject", PATIENT_SOURCE_PASSWORD)
-        self.assertEqual(patient_identity.status_code, 200, patient_identity.text)
-        self.assertEqual(patient_identity.json()["actor_id"], str(patient_id))
-        patient_headers = {"Origin": "https://rp.synthetic",
-                           "X-CSRF-Token": patient_http.cookies.get("__Host-rehab_csrf")}
+        # 步骤 8：同一患者身份读取已签发的方案并提交执行反馈。
         detail = await patient_http.get(
             f"/api/rehabilitation/publications/my-plans/{plan_id}", headers=patient_headers)
         self.assertEqual(detail.status_code, 200, detail.text)
@@ -960,7 +1008,7 @@ class SinglePatientClosedLoopSourceTests(fill_base.OidcFillInterop):
                 "prescription_item_id": item_id, "execution_status": "completed",
                 "feelings": "闭环演练的患者执行反馈",
                 "media_ids": [attachment.json()["id"]],
-                "performed_at": datetime.now(timezone.utc).isoformat()},
+                "performed_at": feedback_time.isoformat()},
             headers=patient_headers)
         self.assertEqual(feedback.status_code, 201, feedback.text)
         listed = await self.http.get(
@@ -1009,6 +1057,86 @@ class SinglePatientClosedLoopSourceTests(fill_base.OidcFillInterop):
         self.assertEqual(current.json()["effective_response"]["task_id"], refill_id)
         self.assertNotEqual(current.json()["effective_response"]["response_id"], response_id)
         self.assertEqual((await source.get_response(response_id))["answers"], returned_source["answers"])
+
+        # 同患者末次复评、训练核验、周期验收、医生结案及本人历史回看。
+        review_refill = await self.http.post(f"/api/health-records/followups/{node_id}/review", json={
+            "expected_version": current.json()["mutation_version"], "decision": "approved"}, headers=headers)
+        self.assertEqual(review_refill.status_code, 200, review_refill.text)
+        reassessment = await self.http.post(f"/api/health-records/followups/{node_id}/re-evaluate", json={
+            "scheduled_date": feedback_time.isoformat(), "reason": "隔离演练末次复评"}, headers=headers)
+        self.assertEqual(reassessment.status_code, 200, reassessment.text)
+        final_visit = reassessment.json()
+        final_path = f"/api/health-records/followups/{final_visit['id']}"
+        recorded = await self.http.post(final_path + "/complete", json={
+            "expected_version": final_visit["mutation_version"], "follow_up_result": "completed",
+            "notes": "合成病例末次复评记录"}, headers=headers)
+        self.assertEqual(recorded.status_code, 200, recorded.text)
+        approved = await self.http.post(final_path + "/review", json={
+            "expected_version": recorded.json()["mutation_version"], "decision": "approved"}, headers=headers)
+        self.assertEqual(approved.status_code, 200, approved.text)
+
+        publication_path = f"/api/rehabilitation/publications/plans/{plan_id}"
+        candidates = await self.http.get(publication_path + "/completion-reassessments", headers=headers)
+        self.assertEqual(candidates.status_code, 200, candidates.text)
+        self.assertEqual([item["id"] for item in candidates.json()["items"]], [final_visit["id"]])
+        completion_request = {"request_id": uuid4().hex, "expected_publication_id": version_id,
+            "reassessment_id": final_visit["id"], "expected_reassessment_version": approved.json()["mutation_version"],
+            "confirmed": True, "note": "演练阶段目标已复核，保留历史记录"}
+        forbidden = await patient_http.post(publication_path + "/complete", json=completion_request, headers=patient_headers)
+        self.assertEqual(forbidden.status_code, 403, forbidden.text)
+        stale = await self.http.post(publication_path + "/complete", headers=headers, json={
+            **completion_request, "request_id": uuid4().hex,
+            "expected_reassessment_version": approved.json()["mutation_version"] - 1})
+        self.assertEqual(stale.status_code, 409, stale.text)
+        self.assertEqual(stale.json()["error"], "REHAB_COMPLETION_REASSESSMENT_REQUIRED")
+        early = await self.http.post(publication_path + "/complete", json=completion_request, headers=headers)
+        self.assertEqual(early.status_code, 409, early.text)
+        self.assertIn("REHAB_COMPLETION_CYCLES_PENDING", early.text)
+        feedback_id = feedback.json()["feedback"]["id"]
+        verified = await self.http.post(f"/api/rehabilitation/plans/{plan_id}/patient-feedback/{feedback_id}/review",
+            json={"expected_revision": 0, "status": "verified", "note": "合成训练视频核验"}, headers=headers)
+        self.assertEqual(verified.status_code, 200, verified.text)
+
+        class AfterCycleEnd(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return super().now(tz) + timedelta(days=1)
+
+        with patch("app.services.rehab_training_cycle_service.datetime", AfterCycleEnd):
+            accepted = await self.http.post(f"{cycles_path}/{cycle['id']}/acceptance", json={
+                "request_id": uuid4().hex, "expected_revision": cycle["revision"], "note": "演练周期验收"}, headers=headers)
+        self.assertEqual(accepted.status_code, 200, accepted.text)
+        closed = await self.http.post(publication_path + "/complete", json=completion_request, headers=headers)
+        self.assertEqual(closed.status_code, 200, closed.text)
+        self.assertEqual(closed.json()["status"], "completed")
+        repeated = await self.http.post(publication_path + "/complete", json=completion_request, headers=headers)
+        self.assertEqual(repeated.json(), closed.json())
+        history = await patient_http.get(f"/api/rehabilitation/publications/my-plans/{plan_id}", headers=patient_headers)
+        self.assertEqual(history.status_code, 200, history.text)
+        self.assertEqual(history.json()["version_id"], version_id)
+        self.assertEqual(history.json()["completion"], {"completed_at": closed.json()["completed_at"],
+            "note": completion_request["note"]})
+        patient_cycles = await patient_http.get(cycles_path, headers=patient_headers)
+        self.assertEqual(patient_cycles.status_code, 200, patient_cycles.text)
+        self.assertEqual(patient_cycles.json()["items"][0]["status"], "accepted")
+        patient_feedback = await patient_http.get(f"/api/rehabilitation/plans/{plan_id}/patient-feedback",
+                                                  headers=patient_headers)
+        self.assertEqual(patient_feedback.status_code, 200, patient_feedback.text)
+        self.assertEqual(patient_feedback.json()["items"][0]["id"], feedback_id)
+        blocked_draft = await self.http.put(publication_path + "/draft", headers=headers, json={
+            "request_id": uuid4().hex, "content": {"name": "演练修改", "description": "结束后的修改",
+                "goal": "演练目标", "start_date": feedback_time.isoformat()}, "items": []})
+        self.assertEqual(blocked_draft.status_code, 409, blocked_draft.text)
+        self.assertEqual(blocked_draft.json()["error"], "REHAB_PLAN_ALREADY_COMPLETED")
+        blocked_edit = await self.http.put(f"/api/rehabilitation/plans/{plan_id}", headers=headers,
+                                           json={"name": "旧入口修改演练"})
+        self.assertEqual(blocked_edit.status_code, 409, blocked_edit.text)
+        blocked_feedback = await patient_http.post(f"/api/rehabilitation/plans/{plan_id}/patient-feedback",
+            json={"event_id": str(uuid4()), "version_id": version_id, "prescription_item_id": item_id,
+                  "execution_status": "not_done", "feelings": "已结案不接受新反馈",
+                  "performed_at": feedback_time.isoformat()}, headers=patient_headers)
+        self.assertEqual(blocked_feedback.status_code, 409, blocked_feedback.text)
+        self.assertEqual(blocked_feedback.json()["error"], "REHAB_PLAN_ALREADY_COMPLETED")
 
         # 步骤 9：撤权演练——本地患者关联撤销 → 既有任务复核拒绝 + 新任务拒绝
         node2 = await self.http.post("/api/health-records/followups", json=dict(

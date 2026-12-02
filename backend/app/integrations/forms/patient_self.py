@@ -35,6 +35,11 @@ ACTIVE_TASK_STATES = {"assigned", "active"}
 VISIBLE_TASK_STATES = {"assigned", "active", "submitted", "revoking", "revoke_failed", "revoked", "expired"}
 TRAINING_TASK_STATES = ACTIVE_TASK_STATES | {"submitted", models.TASK_STATUS_CONFIRMED}
 DRAFT_TRAINING_TASK_STATES = TRAINING_TASK_STATES | {PLAN_DRAFT_TASK_STATE}
+TASK_STATUS_GROUPS = {
+    "pending": ACTIVE_TASK_STATES,
+    "submitted": {"submitted"},
+    "closed": {"revoking", "revoke_failed", "revoked", "expired"},
+}
 CALLBACK_ACTIONS = {"consume", "read", "save", "submit"}
 PAGE_LIMIT = 100
 
@@ -178,6 +183,7 @@ def serialize_patient_task(doc: Dict[str, Any], *, include_staff=False, include_
             "expiresAt": self_fill.get("expires_at").isoformat() + "Z" if isinstance(self_fill.get("expires_at"), datetime) else None,
         },
         "submittedAt": self_fill.get("submitted_at").isoformat() + "Z" if isinstance(self_fill.get("submitted_at"), datetime) else None,
+        "confirmedAt": doc["confirmed_at"].isoformat() + "Z" if isinstance(doc.get("confirmed_at"), datetime) else None,
         "createdAt": doc.get("created_at").isoformat() + "Z" if doc.get("created_at") else None,
     }
     if isinstance(doc.get("questionnaire_title"), str) and doc["questionnaire_title"]:
@@ -185,6 +191,8 @@ def serialize_patient_task(doc: Dict[str, Any], *, include_staff=False, include_
     if include_staff:
         result["sourceAttention"] = models.serialize_source_attention(doc)
         result["patientId"] = doc.get("patient_id")
+        if doc.get("status") == models.TASK_STATUS_CONFIRMED:
+            result["responseId"] = (doc.get("confirmation") or {}).get("response_id")
         if doc.get("rehab_plan_id"):
             result["rehabPlanId"] = doc["rehab_plan_id"]
         result["operator"] = {"userId": (doc.get("operator") or {}).get("user_id"),
@@ -564,8 +572,11 @@ async def refresh_remote_status(db, client, task):
     local_updates = {"source_status": state, "updated_at": datetime.utcnow()}
     update = {"$set": {f"patient_self.{key}": value for key, value in local_updates.items()}}
     if state == "submitted":
-        local_updates.update(status="submitted", submitted_at=datetime.utcnow())
-        update["$set"].update({"patient_self.status": "submitted", "patient_self.submitted_at": local_updates["submitted_at"]})
+        local_updates["status"] = "submitted"
+        update["$set"]["patient_self.status"] = "submitted"
+        if self_fill.get("status") != "submitted" and not self_fill.get("submitted_at"):
+            local_updates["submitted_at"] = datetime.utcnow()
+            update["$set"]["patient_self.submitted_at"] = local_updates["submitted_at"]
     elif state in {"revoked", "cancelled", "canceled"}:
         local_updates["status"] = "revoked"
         update["$set"]["patient_self.status"] = "revoked"
@@ -598,7 +609,8 @@ async def _resolve_self_task(db, actor, doc):
     return patient_id
 
 
-async def list_tasks(db, actor, *, skip=0, limit=20, actionable_only=False, patient_id=None, rehab_plan_id=None):
+async def list_tasks(db, actor, *, skip=0, limit=20, actionable_only=False, patient_id=None, rehab_plan_id=None,
+                     status_group=None):
     if not 0 <= skip <= 10000 or not 1 <= limit <= PAGE_LIMIT:
         raise FormIntegrationError("分页参数无效", error_code="INVALID_PAGINATION", status_code=422)
     if actor.role == "patient":
@@ -618,6 +630,7 @@ async def list_tasks(db, actor, *, skip=0, limit=20, actionable_only=False, pati
                  "operator.user_id": _actor_id(actor)}
         if patient_id is not None:
             query["patient_id"] = {"$in": [patient_id] if patient_id in patient_ids else []}
+        if patient_id is not None and (status_group is None or rehab_plan_id is not None):
             states = TRAINING_TASK_STATES
             if rehab_plan_id is not None:
                 query["rehab_plan_id"] = {"$in": [None, rehab_plan_id]}
@@ -631,6 +644,12 @@ async def list_tasks(db, actor, *, skip=0, limit=20, actionable_only=False, pati
         include_staff = True
     else:
         raise FormIntegrationError("当前角色不能查看患者填报任务", error_code="SELF_FILL_ROLE_REQUIRED", status_code=403)
+    if status_group == "confirmed":
+        query["status"] = models.TASK_STATUS_CONFIRMED
+    elif status_group in TASK_STATUS_GROUPS:
+        # Confirmed task documents retain their source "submitted" state.
+        query = {"$and": [query, {"status": {"$ne": models.TASK_STATUS_CONFIRMED},
+                                 "patient_self.status": {"$in": sorted(TASK_STATUS_GROUPS[status_group])}}]}
     total = await db[models.COLLECTION_NAME].count_documents(query)
     cursor = db[models.COLLECTION_NAME].find(query).sort("created_at", -1).skip(skip).limit(limit)
     rows = await cursor.to_list(length=limit)

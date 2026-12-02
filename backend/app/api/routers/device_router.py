@@ -114,6 +114,22 @@ class DeviceStatusResponse(BaseModel):
     message: Optional[str] = Field(None, description="状态消息")
 
 
+class DeviceInventoryItem(BaseModel):
+    id: str
+    name: str
+    serial_number: Optional[str] = None
+    model: Optional[str] = None
+    patient_id: Optional[str] = None
+    patient_name: Optional[str] = None
+    binding_status: Literal["bound", "unbound"]
+    last_uploaded_at: Optional[datetime] = None
+
+
+class DeviceInventoryPage(BaseModel):
+    items: List[DeviceInventoryItem]
+    has_more: bool
+
+
 class DeviceDataBase(BaseModel):
     timestamp: datetime = Field(..., description="数据时间戳")
     data_type: str = Field(..., description="数据类型")
@@ -191,9 +207,15 @@ class VeePooScalarReading(BaseModel):
         return self
 
 
-class VeePooReadingsRequest(BaseModel):
+class VeePooBoundCaptureRequest(BaseModel):
     hardware_id: str = Field(..., min_length=1, max_length=128,
                              description="用户确认的 SDK 设备标识（VPDeviceMAC）")
+    expected_patient_id: Optional[str] = Field(
+        None, min_length=1, max_length=128, description="采集时设备登记返回的患者实体 ID")
+
+
+class VeePooReadingsRequest(VeePooBoundCaptureRequest):
+    capture_id: Optional[str] = Field(None, min_length=1, max_length=128)
     readings: List[VeePooScalarReading] = Field(..., min_length=1, max_length=500)
 
 
@@ -208,8 +230,7 @@ class VeePooECGPacket(BaseModel):
         return values
 
 
-class VeePooECGCaptureRequest(BaseModel):
-    hardware_id: str = Field(..., min_length=1, max_length=128)
+class VeePooECGCaptureRequest(VeePooBoundCaptureRequest):
     capture_id: str = Field(..., min_length=1, max_length=128)
     sdk_type: Literal[42]
     completed: Literal[True]
@@ -224,8 +245,7 @@ class VeePooECGCaptureRequest(BaseModel):
         return value
 
 
-class VeePooHistoryBatchRequest(BaseModel):
-    hardware_id: str = Field(..., min_length=1, max_length=128)
+class VeePooHistoryBatchRequest(VeePooBoundCaptureRequest):
     capture_id: str = Field(..., min_length=1, max_length=128)
     kind: Literal[
         "daily", "sleep", "steps", "stepActivity", "temperatureHistory",
@@ -258,6 +278,14 @@ class VeePooHistoryBatchRequest(BaseModel):
         return self
 
 
+async def _authorize_veepoo_capture(db, device_api, device_id, actor, expected_patient_id):
+    device = await _get_device_or_404(device_id, device_api)
+    await ensure_device_access(db, device, actor, DEVICE_READ_ROLES, write=True)
+    if expected_patient_id is not None and expected_patient_id != str(device.get("patient_id") or ""):
+        raise HTTPException(409, detail="设备所属患者已变化，未保存本次采集")
+    return device
+
+
 @router.post("/{device_id}/veepoo/readings")
 async def ingest_veepoo_readings(
     device_id: str,
@@ -273,15 +301,14 @@ async def ingest_veepoo_readings(
     hardware identifier is pinned to the bound F300 record; later uploads must
     match. This is an account-level association, not cryptographic BLE proof.
     """
-    device = await _get_device_or_404(device_id, device_api)
-    await ensure_device_access(
-        db, device, current_user, DEVICE_READ_ROLES, write=True)
+    device = await _authorize_veepoo_capture(
+        db, device_api, device_id, current_user, payload.expected_patient_id)
     try:
         pinned = await ingestion.pin_veepoo_hardware_id(
             device, payload.hardware_id, actor=current_user)
         readings = [reading.model_dump() for reading in payload.readings]
         return await ingestion.ingest_veepoo_readings(
-            pinned, readings, actor=current_user)
+            pinned, readings, actor=current_user, capture_id=payload.capture_id)
     except DeviceIngestionError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
@@ -296,8 +323,8 @@ async def ingest_veepoo_ecg_capture(
     ingestion: Any = Depends(get_device_ingestion_service),
 ):
     """Store a completed raw F300 ECG capture without creating clinical facts."""
-    device = await _get_device_or_404(device_id, device_api)
-    await ensure_device_access(db, device, current_user, DEVICE_READ_ROLES, write=True)
+    device = await _authorize_veepoo_capture(
+        db, device_api, device_id, current_user, payload.expected_patient_id)
     try:
         pinned = await ingestion.pin_veepoo_hardware_id(
             device, payload.hardware_id, actor=current_user)
@@ -317,8 +344,8 @@ async def ingest_veepoo_history_batch(
     ingestion: Any = Depends(get_device_ingestion_service),
 ):
     """Archive a bounded Veepoo history batch without clinical projections."""
-    device = await _get_device_or_404(device_id, device_api)
-    await ensure_device_access(db, device, current_user, DEVICE_READ_ROLES, write=True)
+    device = await _authorize_veepoo_capture(
+        db, device_api, device_id, current_user, payload.expected_patient_id)
     try:
         pinned = await ingestion.pin_veepoo_hardware_id(
             device, payload.hardware_id, actor=current_user)
@@ -358,6 +385,21 @@ async def get_user_devices(
     else:
         devices = await device_api.get_patients_devices(scope)
     return [_to_device_response(device) for device in devices]
+
+
+@router.get("/inventory", response_model=DeviceInventoryPage)
+async def get_device_inventory(
+    q: str = Query("", max_length=100),
+    binding: Literal["all", "bound", "unbound"] = "all",
+    skip: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=100),
+    current_user: Any = Depends(get_current_active_user),
+    device_api: Any = Depends(get_device_service),
+):
+    """Administrator inventory of device bindings and saved automatic uploads."""
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="仅管理员可查看设备台账")
+    return await device_api.list_device_inventory(keyword=q.strip(), binding=binding, skip=skip, limit=limit)
 
 
 @router.get("/{device_id}", response_model=DeviceResponse)
@@ -409,6 +451,14 @@ async def unbind_device(
         raise HTTPException(status_code=400, detail="解绑设备失败")
 
 
+def _device_observation_scope(device):
+    patient_id = device.get("patient_id")
+    if not isinstance(patient_id, (str, ObjectId)) or not str(patient_id).strip():
+        return None
+    return {"owner_patient_id": patient_id,
+            "allow_unowned_legacy": "f300" not in str(device.get("model") or "").casefold()}
+
+
 @router.get("/{device_id}/data", response_model=List[DeviceObservationResponse])
 async def get_device_data(
     device_id: str,
@@ -419,6 +469,7 @@ async def get_device_data(
     automated_only: bool = False,
     exclude_data_types: Optional[str] = None,
     metadata_only: bool = False,
+    summary_only: bool = False,
     ecg_only: Optional[bool] = None,
     capture_id: Optional[str] = Query(None, min_length=1, max_length=128),
     before_id: Optional[str] = Query(None, pattern=r"^[0-9a-fA-F]{24}$"),
@@ -430,6 +481,9 @@ async def get_device_data(
     # AUTH01：存在性校验（404 先行）+ 对象级归属校验
     device = await _get_device_or_404(device_id, device_api)
     await ensure_device_access(db, device, current_user, DEVICE_READ_ROLES)
+    observation_scope = _device_observation_scope(device)
+    if observation_scope is None:
+        return []
 
     query_options: Dict[str, Any] = {
         "start_date": start_date,
@@ -437,12 +491,15 @@ async def get_device_data(
         "data_type": data_type,
         "limit": limit,
         "automated_only": automated_only,
+        **observation_scope,
     }
     excluded_types = [item for item in (exclude_data_types or "").split(",") if item]
     if excluded_types:
         query_options["exclude_data_types"] = excluded_types
     if metadata_only:
         query_options["metadata_only"] = True
+    if summary_only:
+        query_options["summary_only"] = True
     if ecg_only is not None:
         query_options["ecg_only"] = ecg_only
     if capture_id is not None:
@@ -464,7 +521,8 @@ async def get_device_data_item(
     """获取单条完整观测；复用设备对象级读取授权。"""
     device = await _get_device_or_404(device_id, device_api)
     await ensure_device_access(db, device, current_user, DEVICE_READ_ROLES)
-    data = await device_api.get_device_data_item(device_id, observation_id)
+    observation_scope = _device_observation_scope(device)
+    data = await device_api.get_device_data_item(device_id, observation_id, **observation_scope) if observation_scope else None
     if not data:
         raise HTTPException(status_code=404, detail="设备数据不存在")
     return _to_device_response(data)

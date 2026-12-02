@@ -26,6 +26,7 @@ export interface FollowUpRecord {
   status: string;
   source_review_required?: string | null;
   mutation_version: number;
+  provider_handed_off?: boolean;
   notes?: string | null;
   description: string;
   created_at: string;
@@ -33,6 +34,7 @@ export interface FollowUpRecord {
   questions?: FollowUpQuestion[];
   answers?: FollowUpAnswer[];
   related_records?: string[];
+  source_alert_id?: string | null;
   metadata?: Record<string, unknown>;
   follow_up_result?: string | null;
   next_follow_up_id?: string | null;
@@ -65,7 +67,14 @@ export interface FollowUpRecord {
   patient_name?: string;
 }
 
+export interface FollowUpHandoffCandidate {
+  id: string;
+  name: string;
+  role: 'doctor' | 'health_manager';
+}
+
 export interface FollowUpFilters {
+  source_alert_id?: string;
   follow_up_type?: string;
   status?: string;
   start_date?: string | null;
@@ -75,6 +84,7 @@ export interface FollowUpFilters {
 
 export interface FollowUpWorkbenchQuery {
   patient_id?: string;
+  source_alert_id?: string;
   status?: string;
   follow_up_type?: string;
   start_date?: string;

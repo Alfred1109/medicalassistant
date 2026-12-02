@@ -1,12 +1,14 @@
 """Patient self-reports against a confirmed, published prescription snapshot."""
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from enum import Enum
 from typing import List, Literal
 from uuid import UUID
 
 from bson import ObjectId
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.schemas.rehab_plan_structure import DOSE_TIME_PATTERN
 
 
 class PatientExecutionStatus(str, Enum):
@@ -15,15 +17,42 @@ class PatientExecutionStatus(str, Enum):
     NOT_DONE = "not_done"
 
 
+class DietDiaryEntry(BaseModel):
+    """A patient-reported meal without inferred nutrients or medical conclusions."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    meal_type: Literal["breakfast", "lunch", "dinner", "snack", "other"]
+    food_and_portions: str = Field(min_length=1, max_length=1500)
+
+
+class MedicationDoseEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scheduled_date: date
+    scheduled_time: str = Field(pattern=DOSE_TIME_PATTERN)
+    status: Literal["taken", "skipped"]
+
+
 class PatientFeedbackCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     event_id: UUID
     version_id: str
     prescription_item_id: str
     execution_status: PatientExecutionStatus
-    feelings: str = Field(min_length=1, max_length=2000)
+    feelings: str = Field(default="", max_length=2000)
     performed_at: datetime
     media_ids: List[str] = Field(default_factory=list, max_length=4)
+    diet_log: DietDiaryEntry | None = None
+    medication_log: MedicationDoseEntry | None = None
+
+    @model_validator(mode="after")
+    def requires_feedback_details(self):
+        if self.diet_log is None and self.medication_log is None and not self.feelings:
+            raise ValueError("a patient comment is required without a diet diary entry")
+        if self.medication_log is not None:
+            expected_status = (PatientExecutionStatus.COMPLETED if self.medication_log.status == "taken"
+                               else PatientExecutionStatus.NOT_DONE)
+            if self.diet_log is not None or self.media_ids or self.execution_status != expected_status:
+                raise ValueError("invalid medication self-report details")
+        return self
 
     @field_validator("media_ids")
     @classmethod
@@ -70,6 +99,8 @@ class PatientFeedbackResponse(BaseModel):
     created_at: datetime
     cycle_id: str | None = None
     intervention_type: Literal["diet", "exercise", "medication", "psychology"] | None = None
+    diet_log: DietDiaryEntry | None = None
+    medication_log: MedicationDoseEntry | None = None
     clinical_review: dict | None = None
     supplements: List[dict] = Field(default_factory=list)
 

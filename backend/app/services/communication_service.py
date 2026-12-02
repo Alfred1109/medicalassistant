@@ -727,10 +727,11 @@ class CommunicationService:
         """
         uploader_id = str(getattr(uploader, "id", "") or "")
         decision = await ConversationPolicy.authorize(
-            db, conversation_id, uploader_id, layer="outbound")
+            db, conversation_id, uploader_id, layer="inbound")
         if not decision.allowed:
             raise CommunicationAttachmentAccessError(
                 "发送者账号不可用" if decision.reason == REASON_ACCOUNT_INVALID
+                else "当前医患管理关系不能发送附件" if decision.care_relationship
                 else "用户不是对话参与者")
         if getattr(uploader, "role", None) not in ATTACHMENT_UPLOAD_ROLES:
             raise CommunicationAttachmentAccessError("当前角色不能上传会话附件")
@@ -750,7 +751,8 @@ class CommunicationService:
         attachment_id = uuid.uuid4().hex
         COMMUNICATION_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
         (COMMUNICATION_MEDIA_DIR / f"{attachment_id}{suffix}").write_bytes(content)
-        name = (filename or "附件")[:120]
+        name = (filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+        name = ("".join(char for char in name if char.isprintable()).strip() or "附件")[:120]
         row = {
             "_id": attachment_id,
             "conversation_id": conversation_id,
@@ -780,7 +782,7 @@ class CommunicationService:
         attachment_id: str,
         user_id: str,
     ):
-        """读取附件文件（下载/内联渲染），仅限附件所属会话的参与者。"""
+        """上传者可预览附件草稿，其他成员只能读取已发送的附件。"""
         if not isinstance(attachment_id, str) or len(attachment_id) != 32:
             raise CommunicationAttachmentInvalidError("附件不存在", status_code=404)
         row = await db[ATTACHMENTS_COLLECTION].find_one({"_id": attachment_id})
@@ -790,6 +792,17 @@ class CommunicationService:
             db, row["conversation_id"], str(user_id), layer="outbound")
         if not decision.allowed:
             raise CommunicationAttachmentAccessError("无权访问该附件")
+        if str(row.get("uploader_id")) != str(user_id):
+            # The persisted message is authoritative even if the post-send
+            # bound_message_id update failed. Deleted messages expose no attachment.
+            published = await db.messages.find_one({
+                "conversation_id": row["conversation_id"],
+                "sender_id": row["uploader_id"],
+                "deleted": {"$ne": True},
+                "attachments.id": attachment_id,
+            }, {"_id": 1})
+            if not published:
+                raise CommunicationAttachmentInvalidError("附件不存在", status_code=404)
         path = COMMUNICATION_MEDIA_DIR / f"{attachment_id}{row.get('suffix') or ''}"
         if not path.is_file():
             raise CommunicationAttachmentInvalidError("附件文件不存在", status_code=404)

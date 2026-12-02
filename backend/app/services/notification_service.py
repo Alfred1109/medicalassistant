@@ -94,6 +94,17 @@ async def _delivery_preferences(db, recipient_id):
         return {}
 
 
+_BUSINESS_INBOX_FILTER = {
+    "notification_type": {"$ne": "message"},
+    "related_entity_type": {"$ne": "conversation"},
+}
+
+_BUSINESS_PREVIEWS = {
+    "followup": ("随访提醒", "打开查看本次随访的最新安排。"),
+    "health_alert": ("健康预警", "打开查看预警详情与处置状态。"),
+}
+
+
 class NotificationService:
     """通知服务类"""
     
@@ -104,7 +115,9 @@ class NotificationService:
         limit: int = 20,
         skip: int = 0,
         notification_type: Optional[str] = None,
-        read: Optional[bool] = None
+        read: Optional[bool] = None,
+        *,
+        business_only: bool = False,
     ) -> List[Dict[str, Any]]:
         """获取用户的通知列表"""
         query = {"recipient_id": user_id}
@@ -114,6 +127,8 @@ class NotificationService:
             query["notification_type"] = notification_type
         if read is not None:
             query["read"] = read
+        if business_only:
+            query = {"$and": [query, _BUSINESS_INBOX_FILTER]}
         
         # 查询数据库
         cursor = db.notifications.find(query)
@@ -133,17 +148,21 @@ class NotificationService:
             if (_stores_utc(notification) and isinstance(created_at, datetime)
                     and created_at.tzinfo is None):
                 notification["time"] = created_at.replace(tzinfo=timezone.utc)
+            if business_only:
+                # The destination checks the current care relationship before showing the record.
+                preview = _BUSINESS_PREVIEWS.get(notification.get("related_entity_type"))
+                if preview:
+                    notification["title"], notification["content"] = preview
         
         return notifications
     
     @staticmethod
-    async def get_unread_count(db: AsyncIOMotorClient, user_id: str) -> int:
+    async def get_unread_count(db: AsyncIOMotorClient, user_id: str, *, business_only: bool = False) -> int:
         """获取用户未读通知数量"""
-        count = await db.notifications.count_documents({
-            "recipient_id": user_id,
-            "read": False
-        })
-        return count
+        query = {"recipient_id": user_id, "read": False}
+        if business_only:
+            query.update(_BUSINESS_INBOX_FILTER)
+        return await db.notifications.count_documents(query)
     
     @staticmethod
     async def mark_as_read(db: AsyncIOMotorClient, notification_id: str, user_id: str) -> bool:

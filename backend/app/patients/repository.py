@@ -258,6 +258,15 @@ class ClinicalPatientRepository:
                                                session=session).to_list(length=None)
         return {document["patient_id"] for document in documents}
 
+    async def names(self, patient_ids):
+        if not patient_ids:
+            return {}
+        await require_canonical(self.db)
+        rows = await self.collection.find(
+            {"patient_id": {"$in": sorted(patient_ids)}}, {"patient_id": 1, "name": 1}
+        ).to_list(length=None)
+        return {row["patient_id"]: row.get("name") for row in rows}
+
     async def create_from_source(self, identity, *, reviewer, evidence_reference, name=None, session=None):
         """Store a previously verified source identity; never infer an account.
 

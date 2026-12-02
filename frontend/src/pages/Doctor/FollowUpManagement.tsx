@@ -74,8 +74,10 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
   const page = readNumber('page', 0);
   const pageSize = readNumber('pageSize', 10, [5, 10, 25, 50]);
   const selectedPatientId = searchParams.get('patientId') || ALL_PATIENTS;
+  const sourceAlertId = selectedPatientId === ALL_PATIENTS ? undefined : searchParams.get('sourceAlertId') || undefined;
   const rolePrefix = currentUser?.role === 'health_manager' ? 'health-manager' : 'doctor';
   const filters: FollowUpFilters = {
+    source_alert_id: sourceAlertId,
     status: followUpStatuses.find(item => item.value === searchParams.get('status'))?.value,
     follow_up_type: followUpTypes.find(item => item.value === searchParams.get('type'))?.value,
     start_date: searchParams.get('start') || undefined,
@@ -97,7 +99,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
 
   // 随访列表状态
   const today = formatAppDate(new Date(), 'yyyy-MM-dd');
-  const hasFilters = Object.values(filters).some(value => Boolean(value));
+  const hasFilters = Object.entries(filters).some(([key, value]) => key !== 'source_alert_id' && Boolean(value));
   const identity = currentUser ? `${currentUser.id}:${currentUser.role}` : '';
   const { records: followUps, total, loading, error, statusCounts, reload: loadFollowUps } = useFollowUpWorkbench(
     identity, selectedPatientId, filters, page, pageSize, setPage);
@@ -109,6 +111,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
 
   // 对话框状态
   const [createOpen, setCreateOpen] = useState(false);
+  const [createSourceAlertId, setCreateSourceAlertId] = useState<string>();
   const [reviewId, setReviewId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [reEvaluateId, setReEvaluateId] = useState<string | null>(null);
@@ -182,6 +185,8 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
 
   // -------- 新建随访 --------
   const handleAddFollowUp = () => {
+    if (sourceAlertId && (loading || error)) return;
+    setCreateSourceAlertId(sourceAlertId);
     setCreatePatient(directoryPatient);
     setCreateForm({
       patient_id: selectedPatientId !== ALL_PATIENTS
@@ -211,6 +216,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         follow_up_type: createForm.follow_up_type,
         scheduled_date: createForm.scheduled_date.toISOString(),
         description: createForm.description.trim(),
+        ...(createSourceAlertId && { source_alert_id: createSourceAlertId }),
         provider_id: currentUser?.id,
         created_by: currentUser?.id
       });
@@ -346,7 +352,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
 
   const handlePatientChange = (patient: PatientOption | null) => {
     setSelectedDirectoryPatient(patient);
-    updateQuery({ page: undefined, patientId: patient?.id });
+    updateQuery({ page: undefined, patientId: patient?.id, sourceAlertId: undefined });
   };
 
   const handleCreateFormChange = (field: 'patient_id' | 'follow_up_type' | 'description', value: string) => {
@@ -377,6 +383,14 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         </Typography>
       )}
       <Divider sx={{ mb: 2 }} />
+      {sourceAlertId && <Alert sx={{ mb: 2 }} severity={error ? 'warning' : 'info'}
+        action={<Button size="small" onClick={() => updateQuery({ sourceAlertId: undefined, page: undefined })}>
+          {text('取消预警筛选', 'Clear alert filter')}
+        </Button>}>
+        {error ? text('暂时无法核对来源预警和关联随访。', 'Could not verify the source alert and its follow-ups.')
+          : loading ? text('正在核对来源预警和关联随访。', 'Checking the source alert and its follow-ups.')
+          : text('当前显示此预警的随访。新建随访时将同时保存来源预警。', 'Showing follow-ups linked to this alert. New follow-ups will record the source alert.')}
+      </Alert>}
 
       {currentUser && <PatientSelect size="small" sx={{ width: { xs: '100%', sm: 350 }, mb: 2 }}
         role={currentUser.role} actorId={currentUser.id} label={text('患者范围（默认全部）', 'Patient scope (all by default)')}
@@ -400,7 +414,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         pageSize={pageSize}
         onPageChange={setPage}
         onPageSizeChange={changePageSize}
-        onAdd={handleAddFollowUp}
+        onAdd={sourceAlertId && (loading || error) ? undefined : handleAddFollowUp}
         onEdit={handleEditFollowUp}
         onView={setDetailsId}
         onReEvaluate={setReEvaluateId}
@@ -423,6 +437,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         actor={currentUser ? { id: currentUser.id, role: currentUser.role } : null}
         onClose={() => { setDetailsId(null); clearLinkedFollowUp(); }}
         onOpen={setDetailsId}
+        onHandoff={() => { void loadFollowUps(); }}
         onReEvaluate={id => { setDetailsId(null); setReEvaluateId(id); }}
       />
       <FollowUpReEvaluateDialog
@@ -476,12 +491,15 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             {currentUser && <PatientSelect fullWidth required error={!!createError && !createForm.patient_id}
-              role={currentUser.role} actorId={currentUser.id} label={text('患者', 'Patient')} disabled={submitting}
+              role={currentUser.role} actorId={currentUser.id} label={text('患者', 'Patient')} disabled={submitting || !!createSourceAlertId}
               value={createForm.patient_id ? createPatient ?? { id: createForm.patient_id, name: createForm.patient_id } : undefined}
               onChange={patient => {
                 setCreatePatient(patient);
                 handleCreateFormChange('patient_id', patient?.id ?? '');
               }} />}
+            {createSourceAlertId && <Typography variant="body2" color="text.secondary">
+              {text('来源预警', 'Source alert')} · {createSourceAlertId}
+            </Typography>}
 
             <FormControl fullWidth required>
               <InputLabel id="create-followup-type-label">{text('随访类型', 'Follow-up type')}</InputLabel>

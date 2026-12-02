@@ -109,6 +109,12 @@ class RehabilitationService:
         return (plan.get("generation_source") == "llm" or
                 isinstance(metadata, dict) and metadata.get("generated_by") == "llm")
 
+    @staticmethod
+    def _require_uncompleted_plan(plan):
+        if plan.get("completion"):
+            raise AppBaseException("该方案已完成康复，历史记录仍可查看", status_code=409,
+                                   error_code="REHAB_PLAN_ALREADY_COMPLETED")
+
     async def update_rehab_plan(self, plan_id: str, plan_data: RehabPlanUpdate) -> Optional[Dict[str, Any]]:
         """普通计划保留既有编辑能力，生成计划的审核状态与证据由审核入口拥有。"""
         if not ObjectId.is_valid(plan_id):
@@ -117,6 +123,7 @@ class RehabilitationService:
             plan = await self.plans_collection.find_one({"_id": ObjectId(plan_id)})
             if plan is None:
                 return None
+            self._require_uncompleted_plan(plan)
             update_data = plan_data.model_dump(exclude_unset=True)
             update_data["updated_at"] = datetime.utcnow()
             publication_guard = {key: plan.get(key) for key in (
@@ -294,6 +301,7 @@ class RehabilitationService:
         plan = await self.get_rehab_plan(plan_id)
         if not plan:
             return None
+        self._require_uncompleted_plan(plan)
             
         # Get current exercises in the plan
         current_exercises = plan.get("exercises", [])
@@ -319,7 +327,7 @@ class RehabilitationService:
         # Update the plan with new exercises
         try:
             result = await self.plans_collection.update_one(
-                {"_id": ObjectId(plan_id)},
+                {"_id": ObjectId(plan_id), "completion": None},
                 {"$inc": {"content_revision": 1},
                     "$push": {"exercises": {"$each": exercises_to_add}},
                     "$set": {"updated_at": datetime.utcnow()}
@@ -674,6 +682,7 @@ class RehabilitationService:
         plan = await self.get_rehab_plan(plan_id)
         if not plan:
             return None
+        self._require_uncompleted_plan(plan)
             
         # 验证新阶段是否有效
         valid_phases = [phase.get("name") for phase in plan.get("phases", [])]
@@ -700,7 +709,7 @@ class RehabilitationService:
         try:
             # 更新数据库
             await self.plans_collection.update_one(
-                {"_id": ObjectId(plan_id)},
+                {"_id": ObjectId(plan_id), "completion": None},
                 {"$inc": {"content_revision": 1},
                     "$set": {
                         "execution_status": execution_status,
@@ -723,6 +732,7 @@ class RehabilitationService:
         plan = await self.get_rehab_plan(plan_id)
         if not plan:
             return None
+        self._require_uncompleted_plan(plan)
             
         # 查找对应的调整建议
         adjustment_history = plan.get("adjustment_history", [])
@@ -760,14 +770,14 @@ class RehabilitationService:
                             
                             # 更新数据库中的运动信息
                             await self.plans_collection.update_one(
-                                {"_id": ObjectId(plan_id)},
+                                {"_id": ObjectId(plan_id), "completion": None},
                                 {"$inc": {"content_revision": 1}, "$set": {f"exercises.{j}": ex}}
                             )
                             break
                 
                 # 更新调整历史
                 await self.plans_collection.update_one(
-                    {"_id": ObjectId(plan_id)},
+                    {"_id": ObjectId(plan_id), "completion": None},
                     {"$inc": {"content_revision": 1},
                         "$set": {
                             f"adjustment_history.{i}": adj,

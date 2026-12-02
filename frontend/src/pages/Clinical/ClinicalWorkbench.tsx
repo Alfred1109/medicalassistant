@@ -1,6 +1,7 @@
 import PatientSelect from '../../components/common/PatientSelect';
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import httpClient from '../../services/httpClient';
@@ -10,6 +11,8 @@ import type { PatientOption } from '../../hooks/usePatientOptions';
 import { CLINICAL_RECORD_TABS, type PatientDirectoryContext } from '../../utils/clinicalNavigation';
 import { useInterface } from '../../interface/InterfaceProvider';
 import EducationCoursePanel from './EducationCoursePanel';
+import PatientIntakePanel from './PatientIntakePanel';
+import { formatAppDate } from '../../utils/dateTime';
 
 interface Portrait {
   recorded_at: string;
@@ -48,6 +51,32 @@ const displayLabel: Record<string, string> = {
 };
 
 const timeLabel: Record<string, string> = { present: '有时间', missing: '缺少时间', invalid: '时间无法读取' };
+const followupStatus: Record<string, string> = {
+  scheduled: '已安排', rescheduled: '已改期', awaiting_fill: '待填报', pending_schedule: '待安排',
+  pending: '待处理', in_review: '待审阅', overdue: '已逾期', missed: '未到访', lost: '已失访',
+  completed: '已完成', cancelled: '已取消', canceled: '已取消',
+};
+const planStatus: Record<string, string> = {
+  draft: '草稿', active: '进行中', completed: '已完成', archived: '已归档', cancelled: '已取消', canceled: '已取消',
+};
+
+function currentCareStep(portrait: Portrait) {
+  const followups = portrait.followups.filter(row => !row.void);
+  const plans = portrait.plans.filter(row => !row.void);
+  const review = followups.find(row => row.status === 'in_review');
+  const attention = followups.find(row => row.display_state === 'overdue' || row.status === 'missed' || row.status === 'lost');
+  const scheduled = followups.find(row => ['scheduled', 'rescheduled', 'awaiting_fill', 'pending_schedule', 'pending'].includes(row.status));
+  const active = plans.find(row => row.published && ['active', 'draft'].includes(row.status));
+  const draft = plans.find(row => !row.published && ['draft', 'active'].includes(row.status));
+  const completed = plans.find(row => row.published && row.status === 'completed');
+  if (review) return { kind: 'review' as const, id: review.id };
+  if (attention) return { kind: 'attention' as const, id: attention.id };
+  if (active) return { kind: 'active' as const, id: active.id };
+  if (scheduled) return { kind: 'scheduled' as const, id: scheduled.id };
+  if (draft) return { kind: 'draft' as const, id: draft.id };
+  if (completed) return { kind: 'completed' as const, id: completed.id };
+  return { kind: 'records' as const };
+}
 
 async function sendFile(url: string, body: FormData) {
   return httpClient.post(url, body, { transformRequest: [(data, headers) => { headers.delete('Content-Type'); return data; }] });
@@ -77,6 +106,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
   const [error, setError] = useState('');
   const queryTab = searchParams.get('tab') || '';
   const tab = CLINICAL_RECORD_TABS.includes(queryTab) ? queryTab : 'portrait';
+  const reportId = tab === 'reports' ? searchParams.get('reportId') : null;
   const [portrait, setPortrait] = useState<Portrait | null>(null);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [feedback, setFeedback] = useState('');
@@ -113,6 +143,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
 
   const handlePatientChange = (id: string) => {
     const next = new URLSearchParams(searchParams);
+    next.delete('reportId');
     if (id) next.set('patientId', id);
     else next.delete('patientId');
     setSearchParams(next, { replace: true, state: location.state });
@@ -120,6 +151,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
 
   const handleTabChange = (_event: React.SyntheticEvent, nextTab: string) => {
     const next = new URLSearchParams(searchParams);
+    next.delete('reportId');
     if (nextTab === 'portrait') next.delete('tab');
     else next.set('tab', nextTab);
     setSearchParams(next, { replace: true, state: location.state });
@@ -218,6 +250,44 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
     [text('训练进度', 'Training progress'), `/app/rehab-progress?patientId=${patientQuery}`],
     [text('患者设备', 'Patient devices'), `${workspacePath}/devices?patientId=${patientQuery}`],
   ];
+  const careStep = patientDataReady && tab === 'portrait' && portrait?.patient.id === selected
+    ? currentCareStep(portrait) : null;
+  const followupAction = (id: string, action: 'review' | 'details') =>
+    `${workspacePath}/follow-ups?${new URLSearchParams({ patientId: selected, followUp: id, action })}`;
+  const planAction = (id: string, progress = false) =>
+    `/app/${progress ? 'rehab-progress' : 'rehab-plans'}?${new URLSearchParams({ patientId: selected, planId: id })}`;
+  const careStepDetails = careStep && (() => {
+    switch (careStep.kind) {
+      case 'review': return { stage: text('随访待审阅', 'Follow-up awaiting review'),
+        next: text('责任医护审阅本次随访证据。', 'The responsible clinician reviews the follow-up evidence.'),
+        label: text('打开随访审阅', 'Open follow-up review'), href: followupAction(careStep.id, 'review') };
+      case 'attention': return { stage: text('随访待处理', 'Follow-up needs attention'),
+        next: text('责任医护核对当前随访并决定后续安排。', 'The responsible clinician checks the follow-up and decides what comes next.'),
+        label: text('打开随访记录', 'Open follow-up record'), href: followupAction(careStep.id, 'details') };
+      case 'active': return { stage: text('已发布方案进行中', 'Published plan in progress'),
+        next: text('患者按已发布方案反馈执行情况，责任医护核验训练记录。', 'The patient reports progress and the care team reviews training records.'),
+        label: text('查看训练反馈与周期', 'View training feedback and cycles'), href: planAction(careStep.id, true) };
+      case 'scheduled': return { stage: text('随访待完成', 'Pending follow-up'),
+        next: text('责任医护核对随访安排与待填材料。', 'The responsible clinician checks the appointment and pending forms.'),
+        label: text('打开随访记录', 'Open follow-up record'), href: followupAction(careStep.id, 'details') };
+      case 'draft': return { stage: text('方案尚未发布', 'Plan unpublished'),
+        next: text('责任医护核对评估依据与方案内容。', 'The responsible clinician checks the assessment evidence and plan content.'),
+        label: text('打开方案工作台', 'Open plan workspace'), href: planAction(careStep.id) };
+      case 'completed': return { stage: text('有已完成方案记录', 'Completed plan on record'),
+        next: text('从方案查看已保存的历史。', 'Open the plan to view its saved history.'),
+        label: text('查看已完成方案', 'View completed plan'), href: planAction(careStep.id) };
+      case 'records': return { stage: text('患者档案概览', 'Patient record available'),
+        next: text('当前资料未显示进行中的方案或待处理随访。', 'The available records show no in-progress plan or pending follow-up.'),
+        label: text('查看健康档案', 'View health record'), href: `${workspacePath}/health-records/${patientQuery}` };
+    }
+  })();
+  const careTone = careStep?.kind === 'review' || careStep?.kind === 'attention' ? 'warning'
+    : careStep?.kind === 'completed' ? 'success' : 'primary';
+  const careMetrics = portrait ? [
+    [text('待审阅随访', 'Follow-ups awaiting review'), portrait.followups.filter(row => !row.void && row.status === 'in_review').length],
+    [text('逾期未完成', 'Overdue follow-ups'), portrait.overdue_followups],
+    [text('随访时间待核对', 'Follow-ups missing a valid time'), portrait.missing_followup_time],
+  ] as const : [];
 
   return <Box>
     {returnDirectory && <Button component={Link} to={`${workspacePath}/patients`}
@@ -275,16 +345,86 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
       <Tab value="reports" label={text('报告', 'Reports')} /><Tab value="voice" label={text('语音', 'Voice')} />
       <Tab value="indicators" label={text('指标', 'Indicators')} /><Tab value="scope" label={text('项目范围', 'Project scope')} />
     </Tabs>}
-    {patientDataReady && tab === 'portrait' && portrait && <Stack spacing={1}>
-      <Typography>{portrait.patient.name}，来源项目 {portrait.patient.source_project_id ?? '未标记'}，读取时间 {portrait.recorded_at}</Typography>
-      <Typography>缺少可用时间的随访：{portrait.missing_followup_time}；计划已过仍未完成：{portrait.overdue_followups}</Typography>
-      {portrait.followups.map(row => <Typography key={row.id}>随访 {row.status}，{displayLabel[row.display_state] || row.display_state}，计划时间{timeLabel[row.scheduled_time]}，实际时间{timeLabel[row.actual_time]}</Typography>)}
-      {portrait.plans.map(row => <Typography key={row.id}>方案 {row.status}{row.void ? '（作废，不作为当前方案）' : row.published ? '（已发布）' : '（未发布）'}</Typography>)}
-      {portrait.timeline.length === 0 && <Typography>还没有随访、方案、宣教、报告或语音记录。</Typography>}
-      {portrait.timeline.map(item => <Typography key={`${item.kind}-${item.id}`} color="text.secondary">{displayLabel[item.kind] || item.kind} · {displayLabel[item.state] || item.state}</Typography>)}
+    {patientDataReady && tab === 'portrait' && portrait && <Stack spacing={2}>
+      {careStepDetails && <Paper component="section" aria-label={text('患者康复进度', 'Patient rehabilitation status')}
+        variant="outlined" sx={{ p: { xs: 2, sm: 3 }, borderTop: '3px solid', borderTopColor: `${careTone}.main`,
+          backgroundImage: theme => `linear-gradient(180deg, ${alpha(theme.palette[careTone].main, 0.08)}, transparent 72%)` }}>
+        <Stack spacing={2}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1.5}>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="body2" color="text.secondary">{text('当前办理状态', 'Current care status')}</Typography>
+              <Typography component="h2" variant="h6" sx={{ mt: 0.25, overflowWrap: 'anywhere' }}>{careStepDetails.stage}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{careStepDetails.next}</Typography>
+            </Box>
+            {isCareStaff && <Button component={Link} variant="contained" to={careStepDetails.href}
+              state={{ returnTo, patientDirectory: returnDirectory }} sx={{ alignSelf: { xs: 'stretch', sm: 'center' }, flexShrink: 0 }}>{careStepDetails.label}</Button>}
+          </Stack>
+          <Box component="dl" aria-label={text('随访概况', 'Follow-up overview')} sx={{ m: 0, display: 'grid', gap: 1,
+            gridTemplateColumns: { xs: 'repeat(auto-fit, minmax(min(100%, 108px), 1fr))', sm: 'repeat(3, minmax(0, 1fr))' } }}>
+            {careMetrics.map(([label, value]) => (
+              <Box key={label} sx={{ minWidth: 0, p: 1.25, bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 2 }}>
+                <Typography component="dt" variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{label}</Typography>
+                <Typography component="dd" variant="h6" fontWeight={700} sx={{ m: 0, fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>
+              </Box>
+            ))}
+          </Box>
+        </Stack>
+      </Paper>}
+      <PatientIntakePanel key={selected} patientId={selected} role={actor.role} />
+      <Paper component="section" variant="outlined" aria-label={text('病例记录', 'Patient case records')} sx={{ p: 2 }}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1}>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography component="h2" variant="h6" sx={{ overflowWrap: 'anywhere' }}>{portrait.patient.name}</Typography>
+            <Typography variant="caption" color="text.secondary">
+              {text('来源项目', 'Source project')} {portrait.patient.source_project_id ?? text('未标记', 'Unspecified')}
+              {' · '}{text('读取时间', 'Read at')} {formatAppDate(portrait.recorded_at, 'minute', { assumeUtc: true, invalid: '—' })}
+            </Typography>
+          </Box>
+          {actor.role === 'admin' && <Button component={Link} size="small" variant="outlined"
+            to={`/app/admin/service-packages?patientId=${patientQuery}`}>{text('管理此患者的机构服务包', 'Manage this patient’s service packages')}</Button>}
+        </Stack>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' }, gap: 2, mt: 2 }}>
+          <Box>
+            <Typography component="h3" variant="subtitle2">{text('随访记录', 'Follow-ups')}</Typography>
+            <Stack component="ul" spacing={1} sx={{ m: 0, p: 0, mt: 1, listStyle: 'none' }}>
+              {portrait.followups.map(row => <Box component="li" key={row.id} sx={{ p: 1.25, bgcolor: 'action.hover', borderRadius: 1 }}>
+                <Stack direction="row" flexWrap="wrap" useFlexGap gap={0.75} alignItems="center">
+                  <Typography variant="body2">{followupStatus[row.status] || row.status}</Typography>
+                  {row.void && <Chip label={text('作废', 'Voided')} size="small" variant="outlined" />}
+                  {!row.void && row.display_state === 'overdue' && <Chip label={text('计划已过仍未完成', 'Overdue')} size="small" variant="outlined" color="warning" />}
+                </Stack>
+                <Typography variant="caption" color="text.secondary">
+                  {text('计划时间', 'Scheduled time')} {timeLabel[row.scheduled_time] ?? '—'}
+                  {' · '}{text('实际时间', 'Actual time')} {timeLabel[row.actual_time] ?? '—'}
+                </Typography>
+              </Box>)}
+              {!portrait.followups.length && <Typography component="li" variant="body2" color="text.secondary">{text('暂无随访记录', 'No follow-ups')}</Typography>}
+            </Stack>
+          </Box>
+          <Box>
+            <Typography component="h3" variant="subtitle2">{text('康复方案', 'Rehabilitation plans')}</Typography>
+            <Stack component="ul" spacing={1} sx={{ m: 0, p: 0, mt: 1, listStyle: 'none' }}>
+              {portrait.plans.map(row => <Stack component="li" key={row.id} direction="row" alignItems="center" flexWrap="wrap"
+                useFlexGap gap={1} sx={{ p: 1.25, bgcolor: 'action.hover', borderRadius: 1 }}>
+                <Typography variant="body2">{planStatus[row.status] || row.status}</Typography>
+                <Chip size="small" variant="outlined" label={row.void ? text('作废', 'Voided')
+                  : row.published ? text('已发布', 'Published') : text('未发布', 'Unpublished')} />
+              </Stack>)}
+              {!portrait.plans.length && <Typography component="li" variant="body2" color="text.secondary">{text('暂无康复方案', 'No rehabilitation plans')}</Typography>}
+            </Stack>
+          </Box>
+        </Box>
+        <Typography component="h3" variant="subtitle2" sx={{ mt: 2 }}>{text('病例动态', 'Case activity')}</Typography>
+        {portrait.timeline.length > 0 ? <Stack component="ul" direction="row" flexWrap="wrap" useFlexGap gap={1}
+          sx={{ m: 0, p: 0, mt: 1, listStyle: 'none' }}>
+          {portrait.timeline.map(item => <Box component="li" key={`${item.kind}-${item.id}`}>
+            <Chip size="small" variant="outlined" label={`${displayLabel[item.kind] || item.kind} · ${displayLabel[item.state] || followupStatus[item.state] || item.state}`} />
+          </Box>)}
+        </Stack> : <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{text('暂无随访、方案、宣教、报告或语音动态', 'No follow-up, plan, education, report or voice activity')}</Typography>}
+      </Paper>
     </Stack>}
     {patientDataReady && tab === 'education' && <Stack spacing={2}>
-      {clinical && <EducationCoursePanel patientId={selected} />}
+      {clinical && <EducationCoursePanel key={selected} patientId={selected} onMaterialsChange={setMaterials} />}
       {materials.map(item => <Box key={item.assignment_id || item.id}>
         <Typography fontWeight="medium">{item.title}</Typography>
         <Typography sx={{ whiteSpace: 'pre-wrap' }}>{item.body}</Typography>
@@ -316,7 +456,17 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
           await sendFile(`/clinical/patients/${selected}/reports`, form); await load(selected);
         }} />
       </Button>
-      {reports.map(row => <Box key={row.id}>
+      {reportId && <Stack direction="row" spacing={1} alignItems="center">
+        {!reports.some(report => report.id === reportId) && <Typography color="text.secondary">
+          {text('该关联报告暂不可读。', 'The linked report is unavailable.')}
+        </Typography>}
+        <Button size="small" onClick={() => {
+          const next = new URLSearchParams(searchParams);
+          next.delete('reportId');
+          setSearchParams(next, { replace: true, state: location.state });
+        }}>{text('查看该患者全部报告', 'View all patient reports')}</Button>
+      </Stack>}
+      {reports.filter(row => !reportId || row.id === reportId).map(row => <Box key={row.id}>
         <Typography>{row.filename}，日期 {row.report_date}，识别状态：{row.parse_status === 'model_suggested' ? '已摘录，待审核' : '未自动识别'}，审核：{row.review_status === 'pending' ? '待人工审核' : row.review_status === 'reviewed' ? row.review_current ? '已审核当前内容' : '历史审核，需重新核实当前内容' : '已退回'}</Typography>
         <Typography color="text.secondary">从原文抽出的数字还不是已确认指标。人工填写的项目标明来自原件。</Typography>
         {(row.extracted_values || []).map(item => <Typography key={`${row.id}-x-${item.label}-${item.value}`}>{item.label} {item.value} {item.unit}（{item.source}）</Typography>)}

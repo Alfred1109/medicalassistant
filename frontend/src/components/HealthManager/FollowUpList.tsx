@@ -305,6 +305,7 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
               variant="contained" 
               color="primary"
               onClick={onAdd}
+              disabled={!onAdd}
             >
               {text('新建随访', 'New follow-up')}
             </Button>
