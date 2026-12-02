@@ -1,13 +1,13 @@
 const AUTH_HOME = '/pages/index/index';
 const CAPTURE = '/pages/capture/index/index';
 const PROFILE = { key: 'profile', label: '我的', url: '/pages/profile/index/index' };
-const MESSAGES = { key: 'messages', label: '消息', url: '/pages/messages/index/index' };
+const MESSAGES = { key: 'messages', label: '消息', url: '/pages/messages/index/index', showsUnread: true };
 
 const patientNavigation = [
-  { key: 'home', label: '首页', url: '/pages/patient/home/index' },
-  { key: 'plans', label: '康复', url: '/pages/patient/plans/index' },
-  { key: 'health', label: '健康', url: '/pages/patient/records/index' },
-  MESSAGES, PROFILE,
+  { key: 'home', label: 'AI 健康', url: '/pages/patient/home/index' },
+  { key: 'assistant', label: 'AI 管家', url: '/pages/patient/assistant/index', showsUnread: true },
+  { key: 'followups', label: '智能随访', url: '/pages/patient/home/index?view=tasks' },
+  PROFILE,
 ];
 const clinicalNavigation = [
   { key: 'home', label: '工作台', url: '/pages/clinical/index/index?view=workbench' },

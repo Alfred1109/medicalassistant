@@ -95,3 +95,63 @@ button:active { opacity: .78; }
 .alert-patient { font-weight: 650; }
 
 button.staff-diagnostics { width: 100%; margin: 0; }
+
+/* 医护首页以患者工作和待处理事项组织入口。 */
+.page.staff-home { background: #f7f8fa; }
+.staff-home .staff-banner {
+  margin: -24rpx -24rpx 0;
+  padding: 34rpx 32rpx 28rpx;
+  background: #f7f8fa;
+  color: #242336;
+}
+.staff-home .staff-title { margin-top: 28rpx; color: #252438; font-size: 40rpx; }
+.staff-home .staff-subtitle { margin-top: 8rpx; color: #767384; font-size: 25rpx; }
+.staff-home .staff-queues {
+  margin: 0 0 28rpx;
+  padding: 26rpx 22rpx 20rpx;
+  border: 1rpx solid #f0edf6;
+  border-radius: 24rpx;
+  box-shadow: 0 8rpx 26rpx rgba(50, 38, 83, .04);
+}
+.staff-work-heading { margin-bottom: 20rpx; }
+.staff-queues .staff-section-title { margin: 0; color: #292638; font-size: 32rpx; }
+.staff-queue-overview { gap: 12rpx; }
+.staff-queue-overview .staff-queue-option {
+  gap: 14rpx;
+  min-height: 150rpx;
+  padding: 20rpx 14rpx;
+  border: 2rpx solid #f2f0f6;
+  border-radius: 18rpx;
+  background: #f9f8fb;
+  color: #342f42;
+}
+.staff-queue-overview .staff-queue-option.selected { border-color: #b5a6d6; background: #f3effa; color: #563b8f; }
+.queue-label { font-size: 24rpx; }
+.queue-status { color: #716a7e; }
+.queue-number { color: #3b3350; font-size: 34rpx; }
+.staff-directory-heading { margin: 24rpx 0 12rpx; padding-top: 20rpx; border-top: 1rpx solid #f0eef4; color: #767181; font-size: 23rpx; }
+.staff-home button.staff-directory-link {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  width: 100%;
+  min-height: 100rpx;
+  padding: 12rpx 14rpx;
+  border-radius: 16rpx;
+  background: #f9f8fb;
+  text-align: left;
+  line-height: 1.4;
+}
+.staff-directory-icon { display: grid; flex: 0 0 62rpx; place-items: center; width: 62rpx; height: 62rpx; border-radius: 18rpx; color: #6a50a3; background: #eee8f9; }
+.staff-directory-text { flex: 1; min-width: 0; }
+.staff-directory-title { color: #342f42; font-size: 26rpx; font-weight: 700; }
+.staff-directory-caption { margin-top: 4rpx; color: #7d7888; font-size: 22rpx; }
+.staff-directory-arrow { color: #8b819d; font-size: 38rpx; }
+.staff-tasks-title { margin: 0 4rpx 14rpx; color: #292638; font-size: 32rpx; font-weight: 700; }
+.staff-home .staff-queue-panel { border-color: #f0edf6; border-radius: 24rpx; box-shadow: 0 8rpx 26rpx rgba(50, 38, 83, .04); }
+.staff-home .staff-queue-panel .staff-section-title { color: #342f42; }
+.staff-home .staff-queue-panel .followup { border-color: #eeeaf4; background: #faf9fc; }
+.staff-home .staff-count, .staff-home button.staff-link { color: #6046a8; }
+.staff-home .patient-tabs { background: #f2eff7; }
+.staff-home .patient-tabs button.active { color: #6046a8; }
+.staff-home .staff-shortcuts-after-queue { border-color: #f0edf6; border-radius: 24rpx; box-shadow: 0 8rpx 26rpx rgba(50, 38, 83, .04); }

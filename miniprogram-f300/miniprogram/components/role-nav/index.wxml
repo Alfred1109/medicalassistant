@@ -1,11 +1,11 @@
 <view wx:if="{{items.length}}" class="role-nav-spacer" style="--device-bottom: {{bottomInset}}px"></view>
 <view wx:if="{{items.length}}" style="--device-bottom: {{bottomInset}}px" class="role-nav {{patient ? 'patient-nav' : 'staff-nav'}}">
-  <button wx:for="{{items}}" wx:key="key" class="role-nav-item {{current === item.key ? 'active' : ''}}"
+  <button wx:for="{{items}}" wx:key="key" class="role-nav-item {{activeKey === item.key ? 'active' : ''}}"
     data-key="{{item.key}}" bindtap="navigate" hover-class="button-hover"
-    aria-label="{{item.label}}{{current === item.key ? '，当前页面' : ''}}{{item.key === 'messages' && unreadLabel ? '，未读 ' + unreadLabel : ''}}">
+    aria-label="{{item.label}}{{activeKey === item.key ? '，当前页面' : ''}}{{item.showsUnread && unreadLabel ? '，未读 ' + unreadLabel : ''}}">
     <view aria-hidden="true" class="symbol">
       <view class="shape shape-{{item.key}}"></view>
-      <text wx:if="{{item.key === 'messages' && unreadLabel}}" class="unread-indicator">{{unreadLabel}}</text>
+      <text wx:if="{{item.showsUnread && unreadLabel}}" class="unread-indicator">{{unreadLabel}}</text>
     </view>
     <text>{{item.label}}</text>
   </button>

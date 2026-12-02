@@ -17,3 +17,4 @@
   <textarea value="{{draft}}" bindinput="input" maxlength="1200" disabled="{{!loaded || busy}}" placeholder="向康复助手提问" />
   <button type="primary" loading="{{busy}}" disabled="{{busy || !loaded || !draft}}" bindtap="send">发送</button>
 </view>
+<role-nav current="assistant" />

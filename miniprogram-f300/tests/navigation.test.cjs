@@ -36,15 +36,19 @@ test('role navigation keeps the auth root and returns directly to an existing to
   const component = { ...definition.methods, data: {}, setData(data) { Object.assign(this.data, data); } };
   const select = key => component.navigate({ currentTarget: { dataset: { key } } });
   component.refresh();
-  assert.deepEqual(Array.from(component.data.items, item => item.label), ['首页', '康复', '健康', '消息', '我的']);
+  assert.deepEqual(Array.from(component.data.items, item => item.label), ['AI 健康', 'AI 管家', '智能随访', '我的']);
+  assert.equal(component.data.items.find(item => item.key === 'assistant').showsUnread, true);
+  definition.observers['current, patient'].call(component, 'messages', true);
+  assert.equal(component.data.activeKey, 'assistant');
 
-  select('plans');
-  assert.deepEqual(calls.splice(0), [['replace', '/pages/patient/plans/index']]);
+  select('assistant');
+  assert.deepEqual(calls.splice(0), [['replace', '/pages/patient/assistant/index']]);
   pages.push({ route: 'pages/patient/home/index', options: { view: 'tasks' } });
   select('home');
   assert.deepEqual(calls.splice(0), [['back', 1]]);
-  select('plans');
-  assert.deepEqual(calls.splice(0), [['back', 1], ['replace', '/pages/patient/plans/index']]);
+  pages[2] = { route: 'pages/patient/records/index' };
+  select('followups');
+  assert.deepEqual(calls.splice(0), [['back', 1], ['replace', '/pages/patient/home/index?view=tasks']]);
 
   session = { role: 'doctor', identityConfirmed: true };
   component.refresh();

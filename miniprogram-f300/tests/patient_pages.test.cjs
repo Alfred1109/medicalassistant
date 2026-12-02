@@ -789,12 +789,18 @@ test('patient home prioritizes real todo, published plans, and recorded metrics 
     page.openPlan({ currentTarget: { dataset: { id: 'plan-1' } } });
     page.openCapture();
     page.openUpcomingFollowup();
+    for (const key of ['assistant', 'education', 'messages']) {
+      page.openSection({ currentTarget: { dataset: { key } } });
+    }
   } finally { global.wx = previousWx; }
   assert.equal(navigation[0], '/pages/patient/questionnaires/index?task_id=0123456789abcdef01234567');
   assert.equal(navigation[1], '/pages/patient/plan-detail/index?plan_id=plan-1');
   assert.equal(page.data.nextFollowup.title, '电话随访');
   assert.equal(navigation[3], '/pages/patient/followups/index?followupId=123456789abcdef012345678');
   assert.equal(navigation[2], '/pages/capture/index/index');
+  assert.deepEqual(navigation.slice(4), [
+    '/pages/patient/assistant/index', '/pages/patient/education/index', '/pages/messages/index/index',
+  ]);
 });
 
 test('patient home routes a completed plan to its history instead of the feedback form', async () => {

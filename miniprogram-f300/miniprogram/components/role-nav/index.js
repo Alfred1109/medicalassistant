@@ -5,6 +5,12 @@ Component({
     current: { type: String, value: '' },
     unreadRevision: { type: Number, value: 0, observer() { if (this._attached) this.refreshUnread(getSession()); } },
   },
+  observers: {
+    'current, patient'(current, patient) {
+      const parentTabs = { plans: 'home', health: 'home', messages: 'assistant' };
+      this.setData({ activeKey: patient ? parentTabs[current] || current : current });
+    },
+  },
   data: { items: [], unreadLabel: '', bottomInset: 0 },
   lifetimes: {
     attached() { this._attached = true; this.refresh(); },
@@ -23,7 +29,7 @@ Component({
       this._session = s;
       if (sessionChanged) this._counts = [0, 0];
       this.setData({ items, bottomInset, patient: role === 'patient', ...(sessionChanged && { unreadLabel: '' }) });
-      if (items.some(item => item.key === 'messages')) this.refreshUnread(s);
+      if (items.some(item => item.showsUnread)) this.refreshUnread(s);
     },
     async refreshUnread(session) {
       if (!session?.identityConfirmed) return;

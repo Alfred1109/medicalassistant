@@ -37,8 +37,8 @@ button.role-nav-item.active { color: var(--selected); font-weight: 650; }
 .shape-health { border: 3rpx solid; border-radius: 50%; }
 .shape-health::before, .shape-health::after { content: ''; background: currentColor; inset: 5rpx 10rpx; }
 .shape-health::after { inset: 10rpx 5rpx; }
-.shape-messages { inset: 7rpx 4rpx 9rpx; border: 3rpx solid; border-radius: 11rpx; }
-.shape-messages::after { content: ''; bottom: -7rpx; left: 5rpx; width: 9rpx; height: 9rpx; border-left: 3rpx solid; transform: skew(-25deg); }
+.shape-messages, .shape-assistant { inset: 7rpx 4rpx 9rpx; border: 3rpx solid; border-radius: 11rpx; }
+.shape-messages::after, .shape-assistant::after { content: ''; bottom: -7rpx; left: 5rpx; width: 9rpx; height: 9rpx; border-left: 3rpx solid; transform: skew(-25deg); }
 .shape-profile::before, .shape-patients::before { content: ''; top: -2rpx; left: 9rpx; width: 15rpx; height: 15rpx; border: 3rpx solid; border-radius: 50%; }
 .shape-profile::after, .shape-patients::after { content: ''; bottom: -2rpx; left: 2rpx; width: 30rpx; height: 15rpx; border: 3rpx solid; border-radius: 16rpx 16rpx 4rpx 4rpx; }
 .shape-patients { border-right: 3rpx solid; border-radius: 40%; transform: translateX(-2rpx); }

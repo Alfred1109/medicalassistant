@@ -1,6 +1,7 @@
 <view class="page {{viewMode === 'workbench' && !selectedPatientId ? 'staff-home' : ''}}">
   <view wx:if="{{viewMode === 'workbench' && !selectedPatientId}}" class="staff-banner">
     <view class="staff-title">{{roleLabel === '健康管理师' ? '健管工作台' : '医护工作台'}}</view>
+    <view class="staff-subtitle">查看患者动态，处理随访与训练</view>
   </view>
   <view wx:elif="{{!selectedPatientId}}" class="hero">
     <view class="title">{{viewMode === 'alert' ? '健康预警' : (viewMode === 'followups' ? '随访记录' : (chooseForCapture ? '为患者采集设备数据' : '患者目录'))}}</view>
@@ -11,7 +12,7 @@
   <view wx:if="{{alertLinkLoading && !selectedPatientId}}" class="card muted">正在读取预警详情…</view>
 
   <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="staff-queues">
-    <view class="staff-section-title">待处理工作</view>
+    <view class="staff-section-title staff-work-heading">患者工作</view>
     <view class="staff-queue-overview">
       <button class="staff-queue-option {{activeQueue === 'alerts' ? 'selected' : ''}}" data-queue="alerts"
         aria-pressed="{{activeQueue === 'alerts'}}" bindtap="selectWorkbenchQueue">
@@ -33,8 +34,15 @@
         <text wx:else class="queue-status"><text class="queue-number">{{trainingTotal}}</text> 项</text>
       </button>
     </view>
+    <view class="staff-directory-heading">患者管理</view>
+    <button class="staff-directory-link" data-view="patients" bindtap="openDirectory">
+      <view class="staff-directory-icon"><view class="staff-icon people"></view></view>
+      <view class="staff-directory-text"><view class="staff-directory-title">患者目录</view><view class="staff-directory-caption">查看授权患者及健康档案</view></view>
+      <text class="staff-directory-arrow">›</text>
+    </button>
   </view>
 
+  <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="staff-tasks-title">待处理事项</view>
   <view wx:if="{{(viewMode === 'followups' || (viewMode === 'workbench' && actorId && activeQueue === 'followups')) && !selectedPatientId}}" class="card staff-queue-panel">
     <view wx:if="{{viewMode === 'workbench'}}" class="section-heading staff-overview-heading">
       <view class="staff-section-title">随访待办<text wx:if="{{overviewTotal !== null && !error}}" class="staff-count">{{overviewTotal}} 项</text></view>
