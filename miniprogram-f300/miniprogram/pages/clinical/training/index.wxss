@@ -29,3 +29,9 @@ button.primary[disabled] { background: #a9bfdc; color: #fff; }
 button.secondary { background: #edf4ff; color: #1756b5; }
 button:active { opacity: .78; }
 button.more { width: 100%; }
+.review-filters { display: flex; gap: 4rpx; background: #eff4f9; border-radius: 14rpx; padding: 4rpx; }
+button.review-filter { flex: 1 1 0; min-width: 0; margin: 0; padding: 12rpx 2rpx; background: transparent; color: #475d73; white-space: nowrap; }
+button.review-filter.selected { color: #1756b5; background: #fff; font-weight: 650; }
+.review-count { margin: 12rpx 0; }
+.next-feedback-label { color: #1756b5; font-size: 24rpx; font-weight: 650; margin-bottom: 10rpx; }
+.record.next-feedback { border-top-color: #8cafe6; }

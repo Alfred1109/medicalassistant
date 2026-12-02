@@ -2,6 +2,13 @@ const { request, getSession, getAccessToken } = require('../../../services/api')
 
 const statusLabels = { completed: '已执行', partial: '部分执行', not_done: '未执行' };
 const reviewLabels = { pending: '待核验', verified: '核验通过', return_for_supplement: '退回补充' };
+const reviewFilters = [
+  { id: 'all', label: '全部' },
+  { id: 'pending', label: '待核验' },
+  { id: 'return_for_supplement', label: '已退回' },
+  { id: 'verified', label: '已核验' },
+];
+const FEEDBACK_PAGE_SIZE = 20;
 const idOf = (row) => String(row && (row.id || row._id) || '');
 const requestId = () => `cycle-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 const reviewAttachments = (row) => [
@@ -14,10 +21,22 @@ const otherAttachments = (row) => [
   ...(row.attachments || []), ...(row.supplements || []).flatMap(supplement => supplement.attachments || []),
 ].filter(attachment => !String(attachment.content_type || '').startsWith('video/')).map(attachment => attachment.name).filter(Boolean).join('、');
 
+function feedbackRow(row) {
+  const attachments = reviewAttachments(row);
+  const reviewable = row.intervention_type === 'exercise' && ['completed', 'partial'].includes(row.execution_status);
+  const status = row.clinical_review?.status || 'pending';
+  return { ...row, reviewAttachments: attachments, otherAttachmentNames: otherAttachments(row), hasVideo: attachments.length > 0,
+    canReview: reviewable && status === 'pending',
+    executionLabel: statusLabels[row.execution_status] || '执行情况未知',
+    reviewLabel: reviewable ? reviewLabels[status] : '无需视频核验',
+    note: '', videos: [], videoReady: false, videoLoading: false, videoError: '' };
+}
+
 Page({
   data: {
     patientId: '', patientName: '', section: 'patients', plans: [], selectedPlanId: '', selectedPlanName: '', selectedPlanIndex: 0,
-    cycles: [], feedback: [], feedbackSkip: 0, feedbackHasMore: false, focusFeedbackId: '',
+    cycles: [], feedback: [], feedbackSkip: 0, feedbackHasMore: false, feedbackTotal: null,
+    reviewFilters, reviewFilter: 'all', focusFeedbackId: '', nextFeedbackId: '',
     loading: false, saving: false, error: '', message: '', cycleTitle: '', cycleStart: '', cycleEnd: '',
     cycleNotes: {}, editingCycle: null,
   },
@@ -56,7 +75,7 @@ Page({
     this._identity = '';
     this._requestedPlanId = '';
     this.setData({ patientId: '', patientName: '', plans: [], cycles: [], feedback: [], selectedPlanId: '', selectedPlanName: '', selectedPlanIndex: 0, feedbackSkip: 0, feedbackHasMore: false,
-      focusFeedbackId: '', cycleNotes: {}, editingCycle: null, cycleTitle: '', cycleStart: '', cycleEnd: '', loading: false, saving: false, message: '', error: '登录身份已变化，请返回并重新进入。' });
+      feedbackTotal: null, focusFeedbackId: '', nextFeedbackId: '', cycleNotes: {}, editingCycle: null, cycleTitle: '', cycleStart: '', cycleEnd: '', loading: false, saving: false, message: '', error: '登录身份已变化，请返回并重新进入。' });
   },
   current(generation) {
     return !!this._identity && this.identity() === this._identity && generation === this._generation;
@@ -91,31 +110,30 @@ Page({
       if (this.current(generation)) this.setData({ loading: false });
     }
   },
-  async selectPlan(event) {
+  async selectPlan(event, { continuation = null } = {}) {
     const planId = String(event.currentTarget.dataset.id || '');
     const plan = this.data.plans.find(row => idOf(row) === planId);
     if (!plan) return;
     const focusFeedbackId = planId === this._requestedPlanId ? this.data.focusFeedbackId : '';
     this.abortVideoDownloads();
     const generation = ++this._generation;
-    this.setData({ selectedPlanId: planId, focusFeedbackId, selectedPlanName: plan.name || plan.content?.name || '康复方案', selectedPlanIndex: this.data.plans.findIndex(row => idOf(row) === planId), cycles: [], feedback: [], feedbackSkip: 0, feedbackHasMore: false, loading: true, error: '', message: '', cycleNotes: {}, editingCycle: null, cycleTitle: '', cycleStart: '', cycleEnd: '' });
+    this.setData({ selectedPlanId: planId, focusFeedbackId, selectedPlanName: plan.name || plan.content?.name || '康复方案', selectedPlanIndex: this.data.plans.findIndex(row => idOf(row) === planId), cycles: [],
+      feedback: [], feedbackSkip: 0, feedbackHasMore: false, feedbackTotal: null, nextFeedbackId: '',
+      loading: true, error: '', message: '', cycleNotes: {}, editingCycle: null, cycleTitle: '', cycleStart: '', cycleEnd: '' });
     try {
       const [cycles, feedback] = await Promise.all([
         request(`/rehabilitation/plans/${encodeURIComponent(planId)}/training-cycles`),
-        request(`/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback?skip=0&limit=20${focusFeedbackId ? '&feedback_id=' + encodeURIComponent(focusFeedbackId) : ''}`),
+        this.fetchFeedbackWindow(generation, continuation?.size),
       ]);
       if (!this.current(generation)) return;
-      if (!cycles || !Array.isArray(cycles.items) || !feedback || !Array.isArray(feedback.items) || typeof feedback.total !== 'number') throw new Error('训练记录响应格式异常。');
+      if (!cycles || !Array.isArray(cycles.items)) throw new Error('训练周期响应格式异常。');
       const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
       const cycleRows = cycles.items.map(cycle => ({ ...cycle,
         canAccept: cycle.status === 'open' && cycle.end_date < today && !(cycle.pending_reviews_count > 0),
         canEdit: cycle.status === 'open' && cycle.start_date > today && cycle.feedback_count === 0,
       }));
-      const rows = feedback.items.map(row => ({ ...row, reviewAttachments: reviewAttachments(row), otherAttachmentNames: otherAttachments(row), hasVideo: reviewAttachments(row).length > 0,
-        canReview: (row.clinical_review?.status || 'pending') === 'pending' && row.intervention_type === 'exercise' && ['completed', 'partial'].includes(row.execution_status),
-        executionLabel: statusLabels[row.execution_status] || '执行情况未知', reviewLabel: reviewLabels[row.clinical_review?.status] || (row.intervention_type === 'exercise' && ['completed', 'partial'].includes(row.execution_status) ? '待核验' : '无需视频核验'),
-        note: '', videos: [], videoReady: false, videoLoading: false, videoError: '' }));
-      this.setData({ cycles: cycleRows, feedback: rows, feedbackSkip: rows.length, feedbackHasMore: rows.length < feedback.total, error: '' });
+      this.setData({ cycles: cycleRows, ...this.feedbackPageData(feedback.items.map(feedbackRow), feedback.items.length, feedback.total), error: '' });
+      if (continuation) this.focusNextFeedback(continuation);
     } catch (error) {
       if (this.current(generation)) this.setData({ error: error.message || '训练记录加载失败，请重试。' });
     } finally {
@@ -123,12 +141,56 @@ Page({
     }
   },
   onPlanChange(event) {
+    if (this.data.saving) return;
     const plan = this.data.plans[Number(event.detail.value)];
     if (plan) this.selectPlan({ currentTarget: { dataset: { id: idOf(plan) } } });
   },
   showAllFeedback() {
-    this.setData({ focusFeedbackId: '' });
-    return this.selectPlan({ currentTarget: { dataset: { id: this.data.selectedPlanId } } });
+    return this.changeFeedbackFilter('all');
+  },
+  selectReviewFilter(event) {
+    return this.changeFeedbackFilter(event.currentTarget.dataset.filter);
+  },
+  changeFeedbackFilter(filter) {
+    if (!reviewFilters.some(item => item.id === filter) || this.data.loading || this.data.saving
+        || (!this.data.focusFeedbackId && this.data.reviewFilter === filter)) return;
+    this.setData({ reviewFilter: filter, focusFeedbackId: '' });
+    return this.loadFeedback(true);
+  },
+  retryFeedback() { return this.loadFeedback(true); },
+  async fetchFeedbackWindow(generation, size = FEEDBACK_PAGE_SIZE) {
+    const items = [];
+    let total = 0;
+    do {
+      const page = await this.fetchFeedbackPage(items.length, Math.min(size - items.length, 100));
+      if (!this.current(generation)) return null;
+      total = page.total;
+      if (!page.items.length) break;
+      items.push(...page.items);
+    } while (items.length < Math.min(size, total));
+    return { items, total };
+  },
+  async fetchFeedbackPage(skip, limit = FEEDBACK_PAGE_SIZE) {
+    const { selectedPlanId, reviewFilter, focusFeedbackId } = this.data;
+    const filter = focusFeedbackId ? `&feedback_id=${encodeURIComponent(focusFeedbackId)}`
+      : reviewFilter === 'all' ? '' : `&review_status=${encodeURIComponent(reviewFilter)}`;
+    const page = await request(`/rehabilitation/plans/${encodeURIComponent(selectedPlanId)}/patient-feedback?skip=${skip}&limit=${limit}${filter}`);
+    if (!page || !Array.isArray(page.items) || !Number.isInteger(page.total) || page.total < 0) {
+      throw new Error('训练反馈响应格式异常。');
+    }
+    return page;
+  },
+  feedbackPageData(rows, skip, total) {
+    return { feedback: rows, feedbackSkip: skip, feedbackHasMore: skip < total, feedbackTotal: total };
+  },
+  focusNextFeedback({ nextId, startIndex, reviewedId }) {
+    const rows = this.data.feedback;
+    const next = rows.find(row => row.id === nextId && row.canReview)
+      || rows.slice(startIndex).find(row => row.id !== reviewedId && row.canReview)
+      || rows.find(row => row.id !== reviewedId && row.canReview);
+    if (next) this.setData({ nextFeedbackId: next.id }, () => {
+      wx.pageScrollTo?.({ selector: `#feedback-${next.id}`, offsetTop: -12, duration: 220 });
+    });
   },
   async loadFeedbackVideos(event) {
     const index = Number(event.currentTarget.dataset.index);
@@ -175,21 +237,23 @@ Page({
     feedback[index] = { ...feedback[index], videoLoading: false, videoError: message };
     this.setData({ feedback });
   },
-  async loadMoreFeedback() {
-    if (!this.data.feedbackHasMore || this.data.loading) return;
-    const generation = this._generation;
-    const planId = this.data.selectedPlanId;
-    this.setData({ loading: true, error: '' });
+  loadMoreFeedback() { return this.loadFeedback(false); },
+  async loadFeedback(reset) {
+    if (this.data.loading || this.data.saving || !this.data.selectedPlanId
+        || !this.current(this._generation) || (!reset && !this.data.feedbackHasMore)) return;
+    if (reset) this.abortVideoDownloads();
+    const generation = reset ? ++this._generation : this._generation;
+    const skip = reset ? 0 : this.data.feedbackSkip;
+    this.setData({ loading: true, error: '', ...(reset ? {
+      feedback: [], feedbackSkip: 0, feedbackHasMore: false, feedbackTotal: null, nextFeedbackId: '', message: '',
+    } : {}) });
     try {
-      const page = await request(`/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback?skip=${this.data.feedbackSkip}&limit=20`);
+      const page = await this.fetchFeedbackPage(skip);
       if (!this.current(generation)) return;
-      if (!page || !Array.isArray(page.items)) throw new Error('训练反馈响应格式异常。');
-      const additions = page.items.map(row => ({ ...row, reviewAttachments: reviewAttachments(row), otherAttachmentNames: otherAttachments(row), hasVideo: reviewAttachments(row).length > 0,
-        canReview: (row.clinical_review?.status || 'pending') === 'pending' && row.intervention_type === 'exercise' && ['completed', 'partial'].includes(row.execution_status),
-        executionLabel: statusLabels[row.execution_status] || '执行情况未知', reviewLabel: reviewLabels[row.clinical_review?.status] || (row.intervention_type === 'exercise' && ['completed', 'partial'].includes(row.execution_status) ? '待核验' : '无需视频核验'),
-        note: '', videos: [], videoReady: false, videoLoading: false, videoError: '' }));
+      const seen = new Set(this.data.feedback.map(row => row.id));
+      const additions = page.items.filter(row => !seen.has(row.id)).map(feedbackRow);
       const feedback = this.data.feedback.concat(additions);
-      this.setData({ feedback, feedbackSkip: feedback.length, feedbackHasMore: feedback.length < page.total });
+      this.setData(this.feedbackPageData(feedback, skip + page.items.length, page.total));
     } catch (error) {
       if (this.current(generation)) this.setData({ error: error.message || '加载更多训练反馈失败。' });
     } finally { if (this.current(generation)) this.setData({ loading: false }); }
@@ -227,9 +291,13 @@ Page({
     if (!row.canReview || (row.clinical_review?.status && row.clinical_review.status !== 'pending')) return this.setData({ error: '此反馈当前不处于待核验状态，请刷新后查看。' });
     if (status === 'verified' && (!row.videoReady || !row.hasVideo)) return this.setData({ error: '核验通过前请先加载并确认训练视频。' });
     if (status === 'return_for_supplement' && !note) return this.setData({ error: '退回补充时请填写原因。' });
+    const following = this.data.feedback.slice(index + 1).find(item => item.canReview);
+    const continuation = { reviewedId: row.id, nextId: following?.id,
+      startIndex: this.data.reviewFilter === 'all' ? index + 1 : index,
+      size: Math.max(FEEDBACK_PAGE_SIZE, this.data.feedbackSkip + (this.data.feedbackHasMore ? 1 : 0)) };
     await this.mutate(`/rehabilitation/plans/${encodeURIComponent(this.data.selectedPlanId)}/patient-feedback/${encodeURIComponent(row.id)}/review`, {
       method: 'POST', data: { expected_revision: Number(row.clinical_review?.revision || 0), status, note },
-    }, status === 'verified' ? '视频已核验。' : '已退回患者补充。');
+    }, status === 'verified' ? '视频已核验。' : '已退回患者补充。', {}, continuation);
   },
   onCycleNote(event) { this.setData({ [`cycleNotes.${event.currentTarget.dataset.id}`]: event.detail.value }); },
   async acceptCycle(event) {
@@ -244,20 +312,27 @@ Page({
       method: 'POST', data: { request_id: requestId(), expected_revision: cycle.revision, note: cycleNote },
     }, '训练周期已验收。', { [`cycleNotes.${cycle.id}`]: '' });
   },
-  async mutate(path, options, message, cleared = {}) {
+  async mutate(path, options, message, cleared = {}, continuation = null) {
     if (!this._identity || this.identity() !== this._identity) { this.clearForIdentityChange(); return; }
-    if (this.data.saving || !this.data.selectedPlanId) return;
+    if (this.data.saving || this.data.loading || !this.data.selectedPlanId) return;
     const generation = this._generation;
     this.setData({ saving: true, error: '', message: '' });
     try {
       await request(path, options);
       if (!this.current(generation)) return;
       this.setData({ ...cleared, message });
-      await this.selectPlan({ currentTarget: { dataset: { id: this.data.selectedPlanId } } });
+      if (continuation && this.data.focusFeedbackId) {
+        this.setData({ focusFeedbackId: '', reviewFilter: 'pending' });
+        continuation.startIndex = 0;
+      }
+      await this.selectPlan({ currentTarget: { dataset: { id: this.data.selectedPlanId } } }, { continuation });
       if (this.identity() === this._identity) this.setData({ message });
     } catch (error) {
       if (this.current(generation)) this.setData({ error: error.message || '保存失败，请检查内容后重试。' });
     } finally { if (this.current(generation) || this.identity() === this._identity) this.setData({ saving: false }); }
   },
-  onPullDownRefresh() { this.loadPlans().finally(() => wx.stopPullDownRefresh()); },
+  onPullDownRefresh() {
+    if (this.data.saving) return wx.stopPullDownRefresh();
+    this.loadPlans().finally(() => wx.stopPullDownRefresh());
+  },
 });

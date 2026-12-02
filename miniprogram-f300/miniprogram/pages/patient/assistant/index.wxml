@@ -8,6 +8,7 @@
   <view wx:for="{{messages}}" wx:key="id" class="bubble {{item.role === 'user' ? 'own' : ''}}">
     <view class="label">{{item.role === 'user' ? '我' : '康复助手'}}</view>
     <text selectable>{{item.content}}</text>
+    <button class="care-quote" hover-class="patient-pressed" data-id="{{item.id}}" bindtap="askCareTeam">就这条问医护</button>
   </view>
   <view wx:if="{{error}}" class="error">{{error}}</view>
   <button wx:if="{{!loaded && !busy}}" bindtap="reload">重新读取对话</button>

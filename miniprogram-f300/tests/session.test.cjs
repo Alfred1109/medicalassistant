@@ -31,10 +31,18 @@ const wx = {
   assert.equal(uploaded.id, 'a'.repeat(32));
   assert.equal(uploadCall.name, 'file');
   assert.equal(uploadCall.header.Authorization, 'Bearer fresh');
-  let finishUpload;
-  wx.uploadFile = options => { finishUpload = options; };
-  const staleUpload = api.uploadFile('/rehabilitation/plans/0123456789abcdef01234567/patient-feedback/media', '/tmp/train.mp4');
+  let finishUpload, progress;
+  wx.uploadFile = options => {
+    finishUpload = options;
+    return { onProgressUpdate(callback) { progress = callback; } };
+  };
+  const percentages = [];
+  const staleUpload = api.uploadFile('/rehabilitation/plans/0123456789abcdef01234567/patient-feedback/media',
+    '/tmp/train.mp4', 'file', value => percentages.push(value));
+  progress({ progress: 44.6 });
   api.clearSession(); api.setMiniToken('next'); api.setSession({ id: 'u1', role: 'patient' });
+  progress({ progress: 100 });
+  assert.deepEqual(percentages, [45]);
   finishUpload.success({ statusCode: 201, data: '{"id":"old"}' });
   await assert.rejects(staleUpload, /登录状态已变化/);
   console.log('PASS: session generation and authentication failure clear');

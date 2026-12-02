@@ -1,0 +1,37 @@
+<view class="page">
+  <view wx:if="{{!permitted}}" class="card" role="status">{{message}}</view>
+  <block wx:else>
+    <view class="notice">测试结果仅在本页显示。测试无需选择患者，数据不保存到档案。</view>
+    <view class="card">
+      <view class="heading">手表连接</view>
+      <view wx:if="{{deviceName}}" class="device-heading">
+        <text>{{deviceName}}{{deviceSuffix ? ' · ' + deviceSuffix : ''}}</text>
+        <text wx:if="{{phase === 'ready' || phase === 'measuring' || phase === 'result'}}" class="confirmed">已通过设备认证</text>
+      </view>
+      <view wx:if="{{firmware}}" class="muted">固件 {{firmware}}</view>
+      <view wx:if="{{message}}" class="feedback" role="status" aria-live="polite">{{message}}</view>
+      <button wx:if="{{phase === 'idle' || phase === 'scanning' || phase === 'found'}}" class="{{devices.length ? 'secondary' : 'primary'}}"
+        loading="{{phase === 'scanning'}}" disabled="{{phase === 'scanning'}}" bindtap="scan">{{phase === 'scanning' ? '正在扫描…' : (phase === 'found' ? '重新扫描' : '扫描附近手表')}}</button>
+      <view wx:for="{{devices}}" wx:key="id" class="device-row">
+        <view class="device-copy"><view>{{item.name}}</view><view class="muted">编号尾号 {{item.suffix}}{{item.rssi != null ? ' · 信号 ' + item.rssi + ' dBm' : ''}}</view></view>
+        <button class="small primary" data-id="{{item.id}}" bindtap="connect">连接</button>
+      </view>
+    </view>
+    <view wx:if="{{phase === 'ready' || phase === 'measuring' || phase === 'result' || reading}}" class="card">
+      <view class="heading">采集测试</view>
+      <view wx:if="{{reading}}" class="result" role="status"><text class="confirmed">测试完成</text><view>{{reading}}</view></view>
+      <block wx:if="{{phase === 'ready' || phase === 'measuring' || phase === 'result'}}">
+        <picker wx:if="{{options.length}}" range="{{options}}" range-key="label" value="{{measurementIndex}}"
+          disabled="{{phase === 'measuring'}}" bindchange="selectMeasurement">
+          <view class="picker">{{options[measurementIndex].label}}<text aria-hidden="true">⌄</text></view>
+        </picker>
+        <view wx:else class="muted">当前手表未返回可用采集项目。</view>
+        <progress wx:if="{{phase === 'measuring'}}" percent="{{progress}}" activeColor="#1756b5" show-info="true"/>
+        <button wx:if="{{phase === 'measuring'}}" class="secondary" bindtap="stopMeasurement">停止测试</button>
+        <button wx:elif="{{options.length}}" class="primary" bindtap="startMeasurement">{{phase === 'result' ? '再次测试' : '开始采集测试'}}</button>
+      </block>
+    </view>
+    <button wx:if="{{phase === 'connecting' || phase === 'verifying' || phase === 'ready' || phase === 'result'}}"
+      class="disconnect" bindtap="disconnect">{{phase === 'connecting' || phase === 'verifying' ? '取消连接' : '断开蓝牙'}}</button>
+  </block>
+</view>

@@ -1,7 +1,8 @@
 const api = require('../../../services/api');
+const { watchEcgTime } = require('../../../utils/veepooHistory');
+const { extractWaveformSamples, renderEcgWaveform } = require('../../../utils/ecgWaveform');
 
 const PAGE_SIZE = 20;
-const MAX_SAMPLES = 120000;
 const objectId = value => typeof value === 'string' && /^[0-9a-f]{24}$/i.test(value);
 const isEcg = row => row?.data_type === 'ecg_waveform'
   || (row?.data_type === 'veepoo_history' && row.metadata?.kind === 'ecgRecord');
@@ -15,14 +16,6 @@ function localTime(value) {
   return date + ' ' + [timestamp.getHours(), timestamp.getMinutes(), timestamp.getSeconds()].map(padded).join(':');
 }
 
-function watchTime(value) {
-  if (typeof value !== 'string') return '';
-  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})[T-](\d{1,2})[:-](\d{1,2})[:-](\d{1,2})$/.exec(value);
-  if (!match) return '';
-  const [, year, month, day, hour, minute, second] = match.map(part => part.padStart(2, '0'));
-  return year + '-' + month + '-' + day + ' ' + hour + ':' + minute + ':' + second;
-}
-
 function summarize(row) {
   const historical = row.data_type !== 'ecg_waveform';
   return {
@@ -31,39 +24,43 @@ function summarize(row) {
     kind: historical ? '手表历史' : '小程序实时测量',
     captureId: row.metadata?.capture_id || '未记录',
     watchRecordId: row.metadata?.source_record_id ?? row.metadata?.record_id ?? '',
-    measuredAt: historical ? watchTime(row.metadata?.watch_record_time) : localTime(row.timestamp),
+    measuredAt: historical ? watchEcgTime(row.metadata?.watch_record_time) : localTime(row.timestamp),
     readAt: historical ? localTime(row.timestamp) : '',
     savedAt: localTime(row.created_at),
   };
 }
 
-function extractSamples(row) {
-  if (!Array.isArray(row.value)) return [];
-  const samples = [];
-  for (const packet of row.value) {
-    const values = row.data_type === 'ecg_waveform' ? packet?.samples : packet?.wavefrom;
-    if (!Array.isArray(values) || values.length + samples.length > MAX_SAMPLES) return [];
-    for (const sample of values) {
-      if (typeof sample !== 'number' || !Number.isFinite(sample)) return [];
-      samples.push(sample);
-    }
-  }
-  return samples;
-}
-
 Page({
   data: {
-    patient: false, records: [], detail: null, detailOpen: false, loading: false,
+    patient: false, devices: [], deviceIndex: -1, devicesLoaded: false,
+    records: [], detail: null, detailOpen: false, loading: false,
     hasMore: false, error: '', sampleCount: 0, renderError: '',
   },
   onLoad(options = {}) {
     this._session = api.getSession();
-    this._deviceId = objectId(options.deviceId) ? options.deviceId : '';
     this._serial = 0;
+    const observationId = options.observationId;
     const capture = typeof options.captureId === 'string' && options.captureId.length <= 128 ? options.captureId : '';
-    this.setData({ patient: this._session?.role === 'patient' });
+    const role = this._session?.role;
+    this.setData({ patient: role === 'patient' });
     if (!this.isCurrent()) return this.resetExpired();
-    if (!this._deviceId) return this.setData({ error: '无法确认设备。请返回采集页重新选择。' });
+    if (options.deviceId === undefined) {
+      if (observationId !== undefined) return this.setData({ error: '无法确认设备，请返回上一级重新选择。' });
+      if (role === 'patient' && options.patientId === undefined) {
+        this._deviceListUrl = '/devices/';
+      } else if (['doctor', 'health_manager'].includes(role) && objectId(options.patientId)) {
+        this._deviceListUrl = '/devices/?patient_id=' + encodeURIComponent(options.patientId);
+      } else {
+        return this.setData({ error: '无法确认患者，请返回患者档案后重试。' });
+      }
+      return this.loadDevices();
+    }
+    if (!objectId(options.deviceId)) return this.setData({ error: '无法确认设备，请返回上一级重新选择。' });
+    this._deviceId = options.deviceId;
+    if (observationId !== undefined) {
+      if (!objectId(observationId)) return this.setData({ error: '无法确认这条心电记录。' });
+      return this.loadDetail(observationId);
+    }
     if (capture) {
       this._captureId = capture;
       return this.loadReceipt();
@@ -75,7 +72,6 @@ Page({
   },
   onUnload() {
     this._serial += 1;
-    this._samples = [];
   },
   async onPullDownRefresh() {
     try { await this.retry(); } finally { wx.stopPullDownRefresh(); }
@@ -85,9 +81,42 @@ Page({
   },
   resetExpired() {
     this._serial += 1;
-    this._samples = [];
-    this.setData({ records: [], detail: null, detailOpen: false, renderError: '', sampleCount: 0, loading: false, hasMore: false,
-      error: '登录身份已变化，请返回设备采集页。' });
+    this.setData({ devices: [], deviceIndex: -1, devicesLoaded: false, records: [], detail: null, detailOpen: false,
+      renderError: '', sampleCount: 0, loading: false, hasMore: false, error: '登录身份已变化，请返回上一级重新进入。' });
+  },
+  async loadDevices() {
+    if (!this.isCurrent()) return this.resetExpired();
+    if (this.data.loading) return;
+    await this.run(async current => {
+      const result = await api.request(this._deviceListUrl);
+      if (!current()) return;
+      if (!Array.isArray(result)) throw new Error('无法读取已绑定设备，请重试。');
+      const devices = result
+        .filter(row => objectId(row?.id) && row.status !== 'deleted' && /f300/i.test(row.model || ''))
+        .map(row => ({
+          id: row.id,
+          label: (row.name || row.model) + ' · ' + row.id.slice(-6).toUpperCase(),
+        }));
+      this.setData({ devices, devicesLoaded: true });
+    });
+    if (this.isCurrent() && this.data.devices.length && !this._deviceId) return this.setDevice(0);
+  },
+  selectDevice(event) {
+    const index = Number(event.detail.value);
+    if (!this.isCurrent()) return this.resetExpired();
+    if (!Number.isInteger(index) || index === this.data.deviceIndex) return;
+    return this.setDevice(index);
+  },
+  setDevice(index) {
+    const device = this.data.devices[index];
+    if (!device) return;
+    this._serial += 1;
+    this._detailId = '';
+    this._captureId = '';
+    this._deviceId = device.id;
+    this.setData({ deviceIndex: index, records: [], detail: null, detailOpen: false, hasMore: false,
+      error: '', renderError: '', loading: false, sampleCount: 0 });
+    return this.loadPage(true);
   },
   listUrl(extra = '') {
     return '/devices/' + this._deviceId + '/data?ecg_only=true&metadata_only=true' + extra;
@@ -110,6 +139,7 @@ Page({
   loadMore() { return this.loadPage(false); },
   retry() {
     if (!this.isCurrent()) return this.resetExpired();
+    if (!this._deviceId && this._deviceListUrl) return this.loadDevices();
     if (this._captureId && !this._detailId) return this.loadReceipt();
     if (this.data.detailOpen && this._detailId) return this.loadDetail(this._detailId);
     return this.loadPage(true);
@@ -141,23 +171,23 @@ Page({
   async getDetail(id, current) {
     const row = await api.request('/devices/' + this._deviceId + '/data/' + id);
     if (!current()) return;
-    if (row?.id !== id || !isEcg(row)) throw new Error('无法核对这条心电记录。');
+    if (row?.id !== id || row.device_id !== this._deviceId || !isEcg(row)) throw new Error('无法核对这条心电记录。');
     const detail = summarize(row);
     if (detail.historical) {
       const original = row.value?.[0];
-      if (!detail.measuredAt) detail.measuredAt = watchTime(original?.time);
+      if (!detail.measuredAt) detail.measuredAt = watchEcgTime(original?.time);
       const id = original?.watch_record_id ?? original?.dataId;
       if (detail.watchRecordId === '' && (typeof id === 'string' || Number.isInteger(id))) detail.watchRecordId = id;
     }
-    const samples = extractSamples(row);
-    this._samples = samples;
-    this.setData({ detail, sampleCount: samples.length }, () => {
-      if (current() && samples.length > 1) this.renderWaveform(current);
+    const samples = extractWaveformSamples(row.value, detail.historical ? 'wavefrom' : 'samples');
+    this.setData({ detail, sampleCount: samples.length, renderError: '' }, () => {
+      renderEcgWaveform(wx, 'ecg-waveform', samples, current, () => {
+        this.setData({ renderError: '暂时无法绘制波形。请下拉刷新后重试。' });
+      });
     });
   },
   showList() {
     this._serial += 1;
-    this._samples = [];
     this._detailId = '';
     this._captureId = '';
     this.setData({ detailOpen: false, detail: null, sampleCount: 0, loading: false, error: '', renderError: '' });
@@ -176,55 +206,5 @@ Page({
       if (current()) this.setData({ loading: false });
       else if (serial === this._serial) this.resetExpired();
     }
-  },
-  renderWaveform(current) {
-    wx.createSelectorQuery().select('.waveform').boundingClientRect(rect => {
-      if (!current()) return;
-      if (!rect?.width || !rect?.height) {
-        this.setData({ renderError: '暂时无法绘制波形。请下拉刷新后重试。' });
-        return;
-      }
-      const { width, height } = rect;
-      const samples = this._samples;
-      let low = samples[0], high = low;
-      for (const sample of samples) {
-        low = Math.min(low, sample);
-        high = Math.max(high, sample);
-      }
-      const context = wx.createCanvasContext('ecg-waveform');
-      context.setStrokeStyle('#e0e9e5');
-      context.setLineWidth(1);
-      context.beginPath();
-      for (let x = 0; x < width; x += 16) { context.moveTo(x, 0); context.lineTo(x, height); }
-      for (let y = 0; y < height; y += 16) { context.moveTo(0, y); context.lineTo(width, y); }
-      context.stroke();
-      context.beginPath();
-      context.setStrokeStyle('#076e50');
-      const columns = Math.max(2, Math.min(Math.floor(width), samples.length));
-      // A low/high envelope keeps short spikes visible when a capture has more samples than pixels.
-      const position = value => {
-        if (high === low) return height / 2;
-        const span = high - low;
-        const ratio = Number.isFinite(span) ? (value - low) / span : (value / 2 - low / 2) / (high / 2 - low / 2);
-        return height - 8 - (height - 16) * ratio;
-      };
-      for (let i = 0; i < columns; i++) {
-        const start = Math.floor(i * samples.length / columns);
-        const end = Math.floor((i + 1) * samples.length / columns);
-        let floor = samples[start], ceiling = floor;
-        for (let j = start + 1; j < end; j++) {
-          floor = Math.min(floor, samples[j]);
-          ceiling = Math.max(ceiling, samples[j]);
-        }
-        const x = 1 + i * (width - 2) / (columns - 1);
-        if (i === 0) context.moveTo(x, position(samples[start]));
-        else context.lineTo(x, position(samples[start]));
-        context.lineTo(x, position(floor));
-        context.lineTo(x, position(ceiling));
-        context.lineTo(x, position(samples[end - 1]));
-      }
-      context.stroke();
-      context.draw();
-    }).exec();
   },
 });

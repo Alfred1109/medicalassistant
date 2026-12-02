@@ -13,6 +13,7 @@ function harness(handler) {
     getStorageSync() { return ''; }, removeStorageSync() {}, stopPullDownRefresh() {},
     showModal(options) { options.success({ confirm: true }); },
     navigateTo({ url }) { calls.push({ navigationUrl: url }); },
+    navigateBack() { calls.push({ wentBack: true }); },
     request(options) {
       calls.push({ url: options.url, method: options.method || 'GET', data: options.data });
       Promise.resolve(handler(options, calls.length - 1)).then(
@@ -52,6 +53,142 @@ function harness(handler) {
 const patient = (id) => ({ id, name: `患者${id}`, diagnosis: '膝关节康复' });
 const workbenchPage = (items = [], total = items.length, skip = 0, limit = 50) => ({ items, total, skip, limit, status_counts: {} });
 
+test('clinician sees schedule requests in their queue and submits the decision against the displayed version', async () => {
+  const id = 'a'.repeat(24);
+  const original = '2999-03-01T01:00:00Z';
+  const proposed = '2999-03-02T01:00:00Z';
+  const pending = { id, status: 'scheduled', scheduled_date: original, patient_id: 'p1', mutation_version: 8,
+    appointment_response: { state: 'reschedule_requested', original_date: original, proposed_date: proposed, reason: '原时间不方便' } };
+  const { page, api, calls } = harness(({ url }) => {
+    if (url.includes('/followup-workbench')) return workbenchPage([pending]);
+    if (url.endsWith('/appointment-decision')) return { ...pending, scheduled_date: proposed,
+      appointment_response: { ...pending.appointment_response, state: 'reschedule_accepted' } };
+    throw new Error('unexpected request ' + url);
+  });
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  page._identityKey = 'doctor:doctor-1:1';
+  page.setData({ sessionRole: 'doctor', viewMode: 'workbench' });
+  await page.loadFollowupOverview(true);
+  assert.match(calls[0].url, /include_appointment_requests=true/);
+  page.openAppointmentDecision({ currentTarget: { dataset: { id } } });
+  assert.equal(page.data.appointmentTarget.scheduled_date, original);
+  page.onAppointmentNote({ detail: { value: '已确认' } });
+  page.refreshFollowups = async () => {};
+  await page.submitAppointmentDecision({ currentTarget: { dataset: { decision: 'reschedule_accepted' } } });
+  assert.equal(calls.at(-1).data.expected_version, 8);
+  assert.equal(calls.at(-1).data.decision, 'reschedule_accepted');
+  assert.equal(page.data.appointmentTarget, null);
+  assert.match(page.data.message, /改期已确认/);
+});
+
+test('the full followup directory filters by state and manages lost followups through to restoration', async () => {
+  const id = 'a'.repeat(24);
+  let item = { id, patient_id: 'p1', patient_name: '患者甲', follow_up_type: 'phone',
+    status: 'scheduled', scheduled_date: '2025-01-01T10:00:00Z', mutation_version: 4 };
+  const actions = { overdue: 'overdue', lost: 'lost', restore: 'awaiting_fill' };
+  const { page, api, calls } = harness(({ url, method, data }) => {
+    if (method === 'POST') {
+      const action = url.split('/').at(-1);
+      item = { ...item, status: actions[action], mutation_version: data.expected_version + 1 };
+      return item;
+    }
+    if (url.includes('/followup-workbench')) {
+      const status = new URL(url).searchParams.get('status');
+      return workbenchPage(!status || status === item.status ? [item] : []);
+    }
+    throw new Error('unexpected request ' + url);
+  });
+  api.setSession({ id: 'manager-1', role: 'health_manager' });
+  page._identityKey = 'health_manager:manager-1:1';
+  page.setData({ sessionRole: 'health_manager', viewMode: 'followups' });
+  await page.selectFollowupStatus({ detail: { value: String(page.data.followupFilters.findIndex(row => row.status === 'lost')) } });
+  assert.match(calls[0].url, /&status=lost$/);
+  assert.equal(page.data.overviewItems.length, 0);
+  await page.selectFollowupStatus({ detail: { value: '0' } });
+
+  for (const [step, action] of Object.keys(actions).entries()) {
+    page.openFollowupManagement({ currentTarget: { dataset: { id } } });
+    assert.equal(page.data.managementTarget.patientName, '患者甲');
+    page.selectManagementAction({ currentTarget: { dataset: { action } } });
+    await page.submitFollowupManagement();
+    assert.match(page.data.managementError, /请填写操作原因/);
+    assert.equal(calls.filter(call => call.method === 'POST').length, step);
+    page.onManagementReason({ detail: { value: '  确认患者情况  ' } });
+    await page.submitFollowupManagement();
+    const sent = calls.filter(call => call.method === 'POST').at(-1);
+    assert.equal(sent.url.endsWith('/followups/' + id + '/' + action), true);
+    assert.deepEqual({ ...sent.data }, { expected_version: 4 + step, reason: '确认患者情况' });
+    assert.equal(page.data.managementTarget, null);
+    assert.equal(page.data.overviewItems[0].status, actions[action]);
+  }
+  assert.match(page.data.message, /恢复为待填写/);
+});
+
+test('management uses a versioned reschedule and refreshes the patient list when another clinician changed it', async () => {
+  const id = 'a'.repeat(24);
+  let item = { id, patient_id: 'p1', follow_up_type: 'phone',
+    status: 'scheduled', scheduled_date: '2998-01-01T01:00:00Z', mutation_version: 4 };
+  const { page, api, calls } = harness(({ url, method }) => {
+    if (method === 'POST' && url.endsWith('/reschedule')) {
+      item = { ...item, status: 'rescheduled', mutation_version: 5 };
+      return Promise.reject(Object.assign(new Error('随访状态已变更'), { statusCode: 409 }));
+    }
+    if (url.includes('/followup-workbench')) return workbenchPage([item]);
+    return { name: '患者甲' };
+  });
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  page._identityKey = 'doctor:doctor-1:1';
+  page.setData({ sessionRole: 'doctor', selectedPatientId: item.patient_id, selectedPatientName: '患者甲' });
+  await page.loadPatientDetail(true);
+  page.openFollowupManagement({ currentTarget: { dataset: { id } } });
+  page.selectManagementAction({ currentTarget: { dataset: { action: 'overdue' } } });
+  assert.equal(page.data.managementAction, '', 'future appointments do not offer an overdue action');
+  page.selectManagementAction({ currentTarget: { dataset: { action: 'reschedule' } } });
+  page.onManagementReason({ detail: { value: '患者需调整时间' } });
+  await page.submitFollowupManagement();
+  assert.match(page.data.managementError, /请选择未来/);
+  page.onManagementDate({ detail: { value: '2999-01-05' } });
+  page.onManagementTime({ detail: { value: '10:30' } });
+  await page.submitFollowupManagement();
+  const sent = calls.find(call => call.method === 'POST');
+  assert.deepEqual({ ...sent.data }, { expected_version: 4, new_date: '2999-01-05T02:30:00.000Z', reason: '患者需调整时间' });
+  assert.equal(page.data.managementStale, true);
+  assert.equal(page.data.managementReason, '患者需调整时间');
+  assert.match(page.data.managementError, /状态已变更/);
+  assert.equal(page.data.followups[0].mutation_version, 5);
+  assert.equal(page.data.message, '');
+  await page.submitFollowupManagement();
+  assert.equal(calls.filter(call => call.method === 'POST').length, 1);
+});
+
+test('a management receipt for a previous account is ignored', async () => {
+  const id = 'b'.repeat(24);
+  const item = { id, patient_id: 'p1', patient_name: '患者甲', status: 'rescheduled', mutation_version: 2,
+    scheduled_date: '2998-01-01T00:00:00Z' };
+  let finish;
+  const { page, api, calls } = harness(({ url, method }) => {
+    if (method === 'POST') return new Promise(resolve => { finish = resolve; });
+    if (url.includes('/followup-workbench')) return workbenchPage([item]);
+    return {};
+  });
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  page._identityKey = 'doctor:doctor-1:1';
+  page.setData({ sessionRole: 'doctor', viewMode: 'followups' });
+  await page.loadFollowupOverview(true);
+  page.openFollowupManagement({ currentTarget: { dataset: { id } } });
+  page.selectManagementAction({ currentTarget: { dataset: { action: 'cancel' } } });
+  page.onManagementReason({ detail: { value: '需要取消' } });
+  const saving = page.submitFollowupManagement();
+  assert.deepEqual({ ...calls.at(-1).data }, { expected_version: 2, cancel_reason: '需要取消' });
+  api.setSession({ id: 'patient-2', role: 'patient' });
+  page.onShow();
+  finish({ ...item, status: 'canceled', mutation_version: 3 });
+  await saving;
+  assert.equal(page.data.managementTarget, null);
+  assert.equal(page.data.overviewItems.length, 0);
+  assert.equal(page.data.message, '');
+});
+
 test('patient selection from a followup retains the queue and patient context on capture', async () => {
   const { page, api, calls } = harness((request) => request.url.includes('/followup-workbench') ? workbenchPage() : {});
   api.setSession({ id: 'doctor-1', role: 'doctor' });
@@ -65,10 +202,42 @@ test('patient selection from a followup retains the queue and patient context on
   assert.equal(calls.at(-1).capturePatientId, 'p1');
   page.openPatientCapture({ currentTarget: { dataset: { intent: 'ecg-history' } } });
   assert.equal(calls.at(-1).intent, 'ecg-history');
+  page.openSavedEcg();
+  assert.equal(calls.at(-1).navigationUrl, '/pages/capture/ecg/index?patientId=p1');
   page.backToPatients();
   assert.equal(page.data.viewMode, 'followups');
   assert.equal(page.data.overviewItems[0].id, 'f1');
   assert.equal(page.data.selectedPatientId, '');
+});
+
+test('notification opens the exact authorized health alert and can return to the message page', async () => {
+  const alertId = '1'.repeat(24);
+  const patientId = '2'.repeat(24);
+  const { page, api, calls } = harness(({ url }) => {
+    if (url.endsWith('/health/alerts/alerts/' + alertId)) return { id: alertId, patient_id: patientId, status: 'active' };
+    if (url.includes('/followup-workbench')) return workbenchPage();
+    if (url.endsWith('/doctors/health-records/' + patientId)) return { name: '示例患者' };
+    throw new Error('unexpected request ' + url);
+  });
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  await page.onLoad({ alertId });
+  assert.equal(page.data.selectedAlert.id, alertId);
+  assert.equal(page.data.selectedPatientName, '示例患者');
+  assert.equal(calls.length, 3);
+  page.backToPatients();
+  assert.equal(calls.at(-1).wentBack, true);
+});
+
+test('notification alert access denial leaves patient details empty and shows the server error', async () => {
+  const { page, api, calls } = harness(() => {
+    throw Object.assign(new Error('无权查看此预警'), { statusCode: 403 });
+  });
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  await page.onLoad({ alertId: '1'.repeat(24) });
+  assert.equal(calls.length, 1);
+  assert.equal(page.data.selectedAlert, null);
+  assert.equal(page.data.selectedPatientId, '');
+  assert.match(page.data.error, /无权查看此预警/);
 });
 
 test('device shortcut preselects capture mode and requires a listed patient', async () => {
@@ -287,6 +456,10 @@ test('care workbench opens the exact scoped training task and patient alert, and
       items: [{ id: feedbackId, plan_id: planId, patient_id: 'patient-1', patient_name: '示例患者' }], total: 1,
     };
     if (request.url.includes('/health/alerts/alerts')) return [{ id: 'alert-1', patient_id: 'patient-1', value: 12 }];
+    if (new URL(request.url).pathname.endsWith('/doctors/patients')) {
+      assert.equal(new URL(request.url).searchParams.get('q'), 'patient-1');
+      return [{ id: 'other', name: '别的患者' }, { id: 'patient-1', name: '示例患者' }];
+    }
     if (request.url.includes('/health-records/followup-workbench')) return workbenchPage();
     if (request.url.includes('/health-records/patient-1')) return { name: '示例患者' };
     throw new Error(`Unexpected API call: ${request.url}`);
@@ -296,14 +469,24 @@ test('care workbench opens the exact scoped training task and patient alert, and
   await new Promise(setImmediate);
   assert.equal(page.data.trainingQueue[0].id, feedbackId);
   assert.equal(page.data.healthAlerts[0].id, 'alert-1');
+  assert.equal(page.data.healthAlerts[0].patientName, '示例患者');
+  assert.equal(page.data.activeQueue, 'alerts');
+  assert.equal(page.data.activeAlertCount, 1);
+  assert.equal(page.data.trainingTotal, 1);
+  assert.equal(page.data.overviewTotal, 0);
+  const selectQueue = queue => page.selectWorkbenchQueue({ currentTarget: { dataset: { queue } } });
+  selectQueue('training');
+  assert.equal(page.data.activeQueue, 'training');
   page.openTrainingFromQueue({ currentTarget: { dataset: { id: feedbackId } } });
   assert.equal(calls.at(-1).navigationUrl,
     `/pages/clinical/training/index?patientId=patient-1&patientName=${encodeURIComponent('示例患者')}&planId=${planId}&feedbackId=${feedbackId}&section=home`);
+  selectQueue('alerts');
   await page.openAlert({ currentTarget: { dataset: { id: 'alert-1' } } });
   assert.equal(page.data.selectedPatientName, '示例患者');
   assert.equal(page.data.selectedAlert.id, 'alert-1');
   page.backToPatients();
   assert.equal(page.data.viewMode, 'workbench');
+  assert.equal(page.data.activeQueue, 'alerts');
   assert.equal(page.data.selectedAlert, null);
   assert.equal(page.data.healthAlerts[0].id, 'alert-1');
 });
@@ -344,11 +527,15 @@ test('care workbench paginates training and alerts, records a disposition once, 
   await new Promise(setImmediate);
   assert.equal(page.data.trainingHasMore, true);
   assert.equal(page.data.alertsHasMore, true);
+  assert.equal(page.data.activeAlertCount, 3);
+  assert.equal(page.data.activeAlertHasMore, true);
   await Promise.all([page.loadMoreTraining(), page.loadMoreAlerts()]);
   assert.equal(page.data.trainingQueue.length, 5);
   assert.equal(page.data.trainingHasMore, false);
   assert.equal(page.data.healthAlerts.length, 5);
   assert.equal(page.data.alertsHasMore, false);
+  assert.equal(page.data.activeAlertCount, 5);
+  assert.equal(page.data.activeAlertHasMore, false);
   await page.openAlert({ currentTarget: { dataset: { id: targetId } } });
   const ignore = { currentTarget: { dataset: { status: 'ignored' } } };
   await page.disposeAlert(ignore);

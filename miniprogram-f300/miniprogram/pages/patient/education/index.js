@@ -10,13 +10,17 @@ function patientSessionKey() {
   return session?.identityConfirmed && session.role === 'patient' && id ? `${id}|${session.sessionId}` : '';
 }
 
+function withNextLesson(course) {
+  return { ...course, nextLesson: course.lessons?.find(lesson => !lesson.done)?.id || '' };
+}
+
 function removeTempFile(path) {
   if (path) wx.getFileSystemManager?.().unlink({ filePath: path, fail() {} });
 }
 
 Page({
   data: {
-    plans: [], sourceCount: 0, total: 0, loading: false, loadingMore: false, loaded: false, hasMore: false,
+    openCourseId: '', openLessonId: '', plans: [], sourceCount: 0, total: 0, loading: false, loadingMore: false, loaded: false, hasMore: false,
     moreError: '', error: '', materials: [], courses: [], assignedLoading: false, assignedLoaded: false,
     assignedError: '', submissionError: '', savingAssignment: '', feedbackDrafts: {}, mediaFiles: {}, mediaLoading: '',
   },
@@ -37,7 +41,7 @@ Page({
       this._sessionKey = key;
       this.clearMedia();
       this.setData({
-        plans: [], sourceCount: 0, total: 0, loading: false, loadingMore: false, loaded: false, hasMore: false,
+        openCourseId: '', openLessonId: '', plans: [], sourceCount: 0, total: 0, loading: false, loadingMore: false, loaded: false, hasMore: false,
         moreError: '', error: '', materials: [], courses: [], assignedLoading: false, assignedLoaded: false,
         assignedError: '', submissionError: '', savingAssignment: '', feedbackDrafts: {}, mediaFiles: {}, mediaLoading: '',
       });
@@ -94,7 +98,7 @@ Page({
       if (!Array.isArray(result?.materials) || !Array.isArray(result?.courses)) {
         throw new Error('宣教列表格式无效，请重试。');
       }
-      this.setData({ materials: result.materials, courses: result.courses, assignedLoaded: true });
+      this.setData({ materials: result.materials, courses: result.courses.map(withNextLesson), assignedLoaded: true });
     } catch (error) {
       if (this.isCurrent(key)) this.setData({ assignedError: error.message || '暂时无法读取宣教。' });
     } finally { if (this.isCurrent(key)) this.setData({ assignedLoading: false }); }
@@ -132,6 +136,18 @@ Page({
       if (this.isCurrent(key)) this.setData({ submissionError: error.message || '阅读反馈提交失败。' });
     } finally { if (this.isCurrent(key)) this.setData({ savingAssignment: '' }); }
   },
+  selectLesson(event) {
+    if (!this.isCurrent(this._sessionKey)) return;
+    const { courseId, lessonId, resume } = event.currentTarget.dataset;
+    const course = this.data.courses.find(item => item.assignment_id === courseId);
+    if (!course?.lessons?.some(item => item.id === lessonId)) return;
+    const close = !resume && this.data.openCourseId === courseId && this.data.openLessonId === lessonId;
+    this.setData({ openCourseId: close ? '' : courseId, openLessonId: close ? '' : lessonId }, () => {
+      if (resume && /^[a-zA-Z0-9_-]+$/.test(courseId) && /^[a-zA-Z0-9_-]+$/.test(lessonId)) {
+        wx.pageScrollTo({ selector: '#lesson-' + courseId + '-' + lessonId, duration: 200 });
+      }
+    });
+  },
   async completeLesson(event) {
     const key = this.syncIdentity();
     const { id, lessonId } = event.currentTarget.dataset;
@@ -145,7 +161,7 @@ Page({
       if (result?.assignment_id !== id || !result.lessons?.some(item => item.id === lessonId && item.done)) {
         throw new Error('暂时无法确认课时进度，请重试。');
       }
-      this.setData({ courses: this.data.courses.map(item => item.assignment_id === id ? result : item) });
+      this.setData({ courses: this.data.courses.map(item => item.assignment_id === id ? withNextLesson(result) : item) });
     } catch (error) {
       if (this.isCurrent(key)) this.setData({ submissionError: error.message || '课时进度保存失败。' });
     } finally { if (this.isCurrent(key)) this.setData({ savingAssignment: '' }); }

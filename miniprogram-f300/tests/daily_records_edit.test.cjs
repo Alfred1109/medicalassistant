@@ -171,3 +171,19 @@ test('a completed old-account write cannot clear records already loaded for the 
     assert.equal(calls.some(call => call.options.method === method), true);
   }
 });
+
+test('history date queries the server and supersedes a late response while preserving the form', async () => {
+  let finish;
+  const { page, calls } = loadPage({
+    session: { identityConfirmed: true, role: 'patient', sessionId: 1, user: { id: 'patient' } },
+    respond: url => url.includes('?') ? [{ id: 'selected-day' }] : new Promise(resolve => { finish = resolve; }),
+  });
+  page.onShow();
+  page.setData({ note: '尚未提交' });
+  await page.changeHistoryDate({ detail: { value: '2026-12-01' } });
+  assert.equal(calls.at(-1).url, '/patients/daily-records?start_date=2026-12-01&end_date=2026-12-01');
+  finish([{ id: 'all-days' }]);
+  await new Promise(setImmediate);
+  assert.equal(page.data.records[0].id, 'selected-day');
+  assert.equal(page.data.note, '尚未提交');
+});

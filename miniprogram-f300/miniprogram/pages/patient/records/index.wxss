@@ -19,3 +19,7 @@
 .metric-row + .metric-row { border-top: 1rpx solid var(--patient-line); }
 .metric-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16rpx; }
 .metric-value { color: var(--patient-accent); font-weight: 650; text-align: right; overflow-wrap: anywhere; }
+
+button.metric-row { display: block; width: 100%; margin: 0; background: #fff; border-radius: 0; text-align: left; line-height: 1.45; }
+button.metric-row::after { border: 0; }
+.metric-drill { margin-top: 6rpx; color: var(--patient-accent); font-size: 23rpx; }

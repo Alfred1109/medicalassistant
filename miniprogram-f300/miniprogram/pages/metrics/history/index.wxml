@@ -1,0 +1,16 @@
+<view class="history {{patient ? 'patient' : 'staff'}}">
+  <view class="heading">{{title}}</view>
+  <view wx:if="{{permitted}}" class="range">
+    <button wx:for="{{periods}}" wx:key="*this" data-days="{{item}}" class="{{days === item ? 'selected' : ''}}" bindtap="selectDays">近 {{item}} 天</button>
+  </view>
+  <view wx:if="{{rows.length}}" class="list">
+    <view wx:for="{{rows}}" wx:key="id" class="reading">
+      <view><view class="time">{{item.time || '时间未记录'}}</view><view wx:if="{{item.change}}" class="change">{{item.change}}</view></view>
+      <view class="value">{{item.value}} {{item.unit}}</view>
+    </view>
+  </view>
+  <view wx:if="{{error}}" class="state">{{error}}<button wx:if="{{permitted}}" bindtap="retry">重新读取</button></view>
+  <view wx:elif="{{loading}}" class="state">正在读取指标…</view>
+  <button wx:elif="{{hasMore}}" class="more" bindtap="more">查看更多记录</button>
+  <view wx:elif="{{!rows.length}}" class="state">这段时间没有该指标的记录。</view>
+</view>

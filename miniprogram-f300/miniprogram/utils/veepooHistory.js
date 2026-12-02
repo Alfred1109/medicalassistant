@@ -81,6 +81,21 @@ function isEcgRecordId(id) {
   return Number.isInteger(id) && id > 0 && id <= 65535;
 }
 
+function watchEcgTime(value) {
+  if (typeof value !== 'string') return '';
+  // Type 42 supplies a watch-local calendar time. Saved metadata may use ISO form.
+  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})-(\d{1,2})-(\d{1,2})-(\d{1,2})$/.exec(value)
+    || /^(\d{4})-(\d{1,2})-(\d{1,2})[T ](\d{1,2}):(\d{1,2}):(\d{1,2})$/.exec(value);
+  if (!match) return '';
+  const [year, month, day, hour, minute, second] = match.slice(1).map(Number);
+  const wallTime = new Date(0);
+  wallTime.setUTCFullYear(year, month - 1, day);
+  if (!year || wallTime.getUTCMonth() !== month - 1 || wallTime.getUTCDate() !== day
+      || hour > 23 || minute > 59 || second > 59) return '';
+  const pad = field => String(field).padStart(2, '0');
+  return match[1] + '-' + pad(month) + '-' + pad(day) + ' ' + [hour, minute, second].map(pad).join(':');
+}
+
 function canReadEcgHistory(sdk) {
   return [COMMANDS.ecgIds, COMMANDS.ecgRecord].every(({ manager }) => typeof sdk[manager] === 'function');
 }
@@ -179,4 +194,4 @@ function createVeepooHistory(now = () => new Date()) {
   return { start, consume, cancel };
 }
 
-module.exports = { createVeepooHistory, canReadEcgHistory, isEcgRecordId, MANUAL_DATA_TYPES, DAYS };
+module.exports = { createVeepooHistory, canReadEcgHistory, isEcgRecordId, watchEcgTime, MANUAL_DATA_TYPES, DAYS };

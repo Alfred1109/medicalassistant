@@ -11,6 +11,8 @@
 button.entry { width: 100%; margin: 0; padding: 18rpx 0; background: #fff; border-radius: 0; text-align: left; }
 button.entry + button.entry { border-top: 1rpx solid #e8ebec; }
 .item-copy { min-width: 0; flex: 1; }
+.archive-device .entry { min-height: 82rpx; }
+.device-name { color: var(--ink, #14283f); font-size: 28rpx; font-weight: 600; overflow-wrap: anywhere; }
 .state { flex-shrink: 0; color: var(--accent, #1756b5); }
 .saved { font-size: 24rpx; color: #096243; background: #eaf7ef; padding: 4rpx 12rpx; border-radius: 8rpx; }
 .hint, .status { color: var(--muted, #485963); font-size: 25rpx; line-height: 1.5; }

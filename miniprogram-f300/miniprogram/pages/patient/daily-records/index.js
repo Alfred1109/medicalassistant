@@ -14,7 +14,7 @@ function today() {
 
 Page({
   data: {
-    records: [], loading: false, loaded: false, saving: false, deletingRecordId: '', deleteConfirming: false,
+    historyDate: '', records: [], loading: false, loaded: false, saving: false, deletingRecordId: '', deleteConfirming: false,
     editingRecordId: '', error: '', success: '',
     date: today(), painLevel: '', mood: '', sleep: '', exerciseCompleted: false, note: '',
   },
@@ -23,7 +23,7 @@ Page({
     const key = sessionKey(session);
     if (this._sessionKey !== key) {
       this._requestVersion = (this._requestVersion || 0) + 1;
-      this.setData({ records: [], loading: false, loaded: false, saving: false, deletingRecordId: '', deleteConfirming: false,
+      this.setData({ historyDate: '', records: [], loading: false, loaded: false, saving: false, deletingRecordId: '', deleteConfirming: false,
         editingRecordId: '', error: '', success: '', date: today(), painLevel: '', mood: '', sleep: '', exerciseCompleted: false, note: '' });
     }
     this._sessionKey = key;
@@ -35,7 +35,7 @@ Page({
     if (!session.identityConfirmed || session.role !== 'patient') {
       this._sessionKey = '';
       this._requestVersion = (this._requestVersion || 0) + 1;
-      this.setData({ records: [], loading: false, loaded: true, saving: false, deletingRecordId: '', deleteConfirming: false,
+      this.setData({ historyDate: '', records: [], loading: false, loaded: true, saving: false, deletingRecordId: '', deleteConfirming: false,
         editingRecordId: '', error: '请先使用患者账号登录并确认身份。', date: today(), painLevel: '', mood: '', sleep: '', exerciseCompleted: false, note: '' });
       return;
     }
@@ -46,13 +46,22 @@ Page({
     const requestVersion = this._requestVersion = (this._requestVersion || 0) + 1;
     this.setData({ loading: true, error: '' });
     try {
-      const result = await request('/patients/daily-records');
+      const date = this.data.historyDate;
+      const filter = date ? `?start_date=${date}&end_date=${date}` : '';
+      const result = await request('/patients/daily-records' + filter);
       if (!sameSession(session) || requestVersion !== this._requestVersion) return;
       this.setData({ records: Array.isArray(result) ? result : [], loaded: true, error: '' });
     } catch (error) {
       if (!sameSession(session) || requestVersion !== this._requestVersion) return;
       this.setData({ records: [], loaded: true, error: error.message || '暂时无法读取日常记录。' });
     } finally { if (requestVersion === this._requestVersion) this.setData({ loading: false }); }
+  },
+  changeHistoryDate(event) {
+    const date = event.detail?.value || '';
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    if (date === this.data.historyDate || this.data.saving || this.data.deletingRecordId || this.data.deleteConfirming) return;
+    this.setData({ historyDate: date, records: [], loading: false, loaded: false });
+    return this.loadRecords();
   },
   editRecord(event) {
     const session = getSession() || {};
@@ -78,7 +87,7 @@ Page({
     if (!session.identityConfirmed || session.role !== 'patient') {
       this._sessionKey = '';
       this._requestVersion = (this._requestVersion || 0) + 1;
-      this.setData({ records: [], loading: false, loaded: true, saving: false, deletingRecordId: '', deleteConfirming: false,
+      this.setData({ historyDate: '', records: [], loading: false, loaded: true, saving: false, deletingRecordId: '', deleteConfirming: false,
         editingRecordId: '', error: '登录状态已失效，请重新登录。', date: today(), painLevel: '', mood: '', sleep: '', exerciseCompleted: false, note: '' });
       return;
     }

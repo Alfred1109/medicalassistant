@@ -9,8 +9,12 @@
     <view class="plan-title">{{course.title}}</view>
     <view class="subtitle">已完成 {{course.completed_count}} / {{course.lesson_count}} 节</view>
     <view wx:if="{{course.summary}}" class="guidance">{{course.summary}}</view>
-    <view wx:for="{{course.lessons}}" wx:for-item="lesson" wx:key="id" class="guidance-item">
-      <view class="item-title">{{lesson.title}}</view>
+    <button wx:if="{{course.nextLesson}}" class="retry" data-course-id="{{course.assignment_id}}" data-lesson-id="{{course.nextLesson}}" data-resume="{{true}}" bindtap="selectLesson">{{course.completed_count ? '继续学习' : '开始学习'}}</button>
+    <view wx:for="{{course.lessons}}" wx:for-item="lesson" wx:key="id" class="guidance-item" id="lesson-{{course.assignment_id}}-{{lesson.id}}">
+      <button class="lesson-row" data-course-id="{{course.assignment_id}}" data-lesson-id="{{lesson.id}}" bindtap="selectLesson" aria-expanded="{{openCourseId === course.assignment_id && openLessonId === lesson.id}}">
+        <text>{{lesson.title}}</text><text class="lesson-state">{{lesson.done ? '已完成' : '待学习'}} {{openCourseId === course.assignment_id && openLessonId === lesson.id ? '⌄' : '›'}}</text>
+      </button>
+      <block wx:if="{{openCourseId === course.assignment_id && openLessonId === lesson.id}}">
       <view wx:if="{{lesson.body}}" class="guidance">{{lesson.body}}</view>
       <view wx:for="{{lesson.media}}" wx:for-item="media" wx:key="id" class="course-media">
         <block wx:if="{{mediaFiles[media.id]}}">
@@ -22,9 +26,9 @@
           {{media.kind === 'video' ? '加载视频' : '查看图片'}} · {{media.filename}}
         </button>
       </view>
-      <view wx:if="{{lesson.done}}" class="subtitle">已完成</view>
-      <button wx:else class="retry" data-id="{{course.assignment_id}}" data-lesson-id="{{lesson.id}}"
+      <button wx:if="{{!lesson.done}}" class="retry" data-id="{{course.assignment_id}}" data-lesson-id="{{lesson.id}}"
         loading="{{savingAssignment === lesson.id}}" disabled="{{!!savingAssignment || assignedLoading}}" bindtap="completeLesson">完成本节</button>
+      </block>
     </view>
   </view>
   <view wx:for="{{materials}}" wx:key="assignment_id" class="card">

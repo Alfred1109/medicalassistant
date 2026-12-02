@@ -26,3 +26,12 @@ button.more { width: 100%; margin: 12rpx 0; }
 .modal { width: 100%; height: 100%; overflow-y: auto; border-radius: 0; background: #fff; padding: 32rpx 24rpx calc(32rpx + env(safe-area-inset-bottom)); box-sizing: border-box; }
 .picker { box-sizing: border-box; width: 100%; min-height: 88rpx; padding: 20rpx 16rpx; border: 1rpx solid #d5e0ea; border-radius: 12rpx; margin: 14rpx 0; color: #14283f; background: #fff; font-size: 24rpx; overflow-wrap: anywhere; display: flex; align-items: center; }
 .picker:active { background: #f2f7fd; }
+.task-toolbar { padding: 18rpx 20rpx; }
+.task-filter-fields { display: flex; gap: 12rpx; }
+.task-filter-fields > button, .task-filter-fields > picker { flex: 1; min-width: 0; }
+.task-filter-field { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; min-height: 88rpx; box-sizing: border-box; padding: 10rpx 14rpx; border-radius: 12rpx; color: #14283f; background: #f3f6fa; line-height: 1.45; overflow-wrap: anywhere; font-size: 24rpx; }
+.task-count { margin-top: 14rpx; color: #475d73; font-size: 22rpx; }
+.patient-filter-search { display: flex; gap: 12rpx; align-items: center; margin-bottom: 12rpx; }
+.patient-filter-search input { min-width: 0; flex: 1; height: 80rpx; border-radius: 12rpx; padding: 0 14rpx; background: #f3f6fa; font-size: 24rpx; }
+.patient-filter-row { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; width: 100%; min-height: 90rpx; padding: 14rpx; border-bottom: 1rpx solid #e4ebf2; border-radius: 0; color: #14283f; background: #fff; text-align: left; line-height: 1.5; }
+.task-receipt { margin-top: 14rpx; padding: 14rpx 16rpx; border-radius: 12rpx; color: #2c5779; background: #f0f6fc; font-size: 23rpx; line-height: 1.6; overflow-wrap: anywhere; }

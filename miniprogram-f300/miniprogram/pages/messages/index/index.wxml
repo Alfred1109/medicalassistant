@@ -1,9 +1,15 @@
-<view class="page {{session.role === 'patient' ? 'patient-layout' : 'staff-layout'}}">
+<view class="page {{session.role === 'patient' ? 'patient-layout' : 'staff-layout'}} {{session && messageView === 'conversations' && mobileListCollapsed ? 'thread-layout' : ''}}">
   <view wx:if="{{error}}" class="notice error">{{error}}</view>
   <view wx:if="{{notice}}" class="notice">{{notice}}</view>
 
-  <view wx:if="{{session}}" class="layout">
+  <view wx:if="{{session && messageView === 'conversations'}}" class="layout">
     <view class="list-card {{mobileListCollapsed ? 'list-collapsed' : ''}}">
+      <button class="assistant-link inbox-link" bindtap="openBusinessInbox" hover-class="inbox-pressed">
+        <view class="inbox-icon" aria-hidden="true"><view class="inbox-icon-lines"></view></view>
+        <view class="inbox-copy"><view class="name">业务通知</view><view class="muted">{{session.role === 'patient' ? '随访提醒和系统通知' : '健康预警和业务提醒'}}</view></view>
+        <text wx:if="{{notificationCount > 0}}" class="badge">{{notificationCount > 99 ? '99+' : notificationCount}}</text>
+        <text class="inbox-arrow" aria-hidden="true">›</text>
+      </button>
       <button wx:if="{{session.role === 'patient'}}" class="assistant-link" bindtap="openAssistant">
         <view><view class="name">康复助手</view><view class="muted">AI 问答 · 就康复安排提问</view></view><text aria-hidden="true">›</text>
       </button>
@@ -22,7 +28,7 @@
       </view>
       <view wx:elif="{{!visibleConversations.length}}" class="empty">已加载的会话中没有匹配结果。</view>
       <view wx:else class="conversation-list">
-        <button wx:for="{{visibleConversations}}" wx:key="id" class="conversation {{activeId === item.id ? 'selected' : ''}}" data-id="{{item.id}}" bindtap="selectConversation" disabled="{{sending}}">
+        <button wx:for="{{visibleConversations}}" wx:key="id" class="conversation {{activeId === item.id ? 'selected' : ''}}" data-id="{{item.id}}" bindtap="selectConversation" disabled="{{sending || addingAttachment}}">
           <view class="conversation-top">
             <text class="name">{{item.other_user.name || '系统用户'}}</text>
             <text wx:if="{{item.lastMessageLabel}}" class="conversation-time">{{item.lastMessageLabel}}</text>
@@ -41,7 +47,7 @@
       <view wx:if="{{!activeId}}" class="empty chat-empty">选择一个会话查看消息</view>
       <block wx:else>
         <view class="chat-heading">
-          <button class="mobile-back" bindtap="toggleConversationList">‹ 会话列表</button>
+          <button class="mobile-back" disabled="{{addingAttachment}}" bindtap="toggleConversationList">‹ 会话列表</button>
           <view class="chat-person">
             <view class="name">{{activeConversation.other_user.name || '系统用户'}}</view>
             <view class="muted">{{activeConversation.other_user.role === 'doctor' ? '医生' : activeConversation.other_user.role === 'health_manager' ? '健康管理师' : activeConversation.other_user.role === 'patient' ? '患者' : ''}}</view>
@@ -57,34 +63,104 @@
           <view wx:for="{{messages}}" wx:key="id" id="message-{{item.id}}" class="message-row {{item.sender_id === session.user.id ? 'mine' : ''}}">
             <view class="bubble {{item.sender_id === session.user.id ? 'mine-bubble' : ''}}">
               <view wx:if="{{item.deleted}}" class="message-content muted">此消息已被删除</view>
-              <view wx:else class="message-content">{{item.content}}</view>
+              <block wx:else>
+                <view wx:if="{{item.content}}" class="message-content">{{item.content}}</view>
+                <block wx:for="{{item.attachments}}" wx:key="id" wx:for-item="attachment">
+                  <button wx:if="{{attachment.canPreview}}" class="message-attachment" data-message-id="{{item.id}}" data-attachment-id="{{attachment.id}}"
+                    disabled="{{!!openingAttachmentId}}" loading="{{openingAttachmentId === attachment.id}}" bindtap="openAttachment">
+                    <text class="attachment-kind">{{attachment.label}}</text><text class="attachment-name">{{attachment.name}}</text><text>›</text>
+                  </button>
+                  <view wx:else class="message-attachment">
+                    <text class="attachment-kind">{{attachment.label}}</text><text class="attachment-name">{{attachment.name}}</text>
+                    <text class="muted">在网页端查看</text>
+                  </view>
+                </block>
+              </block>
               <view wx:if="{{item.displayTime}}" class="timestamp">{{item.displayTime}}</view>
             </view>
           </view>
           <view wx:if="{{messagesError && messages.length}}" class="inline-error">{{messagesError}}</view>
         </scroll-view>
+        <view wx:if="{{openAttachmentError}}" class="inline-error">{{openAttachmentError}}</view>
         <view wx:if="{{activeConversation.can_send === false}}" class="read-only-notice">
           {{activeConversation.send_status_text}}
         </view>
-        <view wx:else class="composer">
-          <textarea class="input" value="{{draft}}" maxlength="2000" auto-height="true" placeholder="输入消息" disabled="{{sending}}" bindinput="onDraftInput" />
-          <button class="send" loading="{{sending}}" disabled="{{sending || !canSend || !sendAllowed}}" bindtap="sendMessage">发送</button>
-        </view>
+        <block wx:else>
+          <view wx:if="{{quoteRecipient === activeId}}" class="quote-bar">
+            <view class="muted">此会话有草稿。可把选中的助手对话追加在末尾。</view>
+            <button class="secondary" disabled="{{sending}}" bindtap="appendQuote">追加引用</button>
+            <button class="secondary" disabled="{{sending}}" bindtap="discardQuote">取消引用</button>
+          </view>
+          <view wx:if="{{pendingAttachments.length || attachmentError}}" class="attachment-draft">
+            <view wx:for="{{pendingAttachments}}" wx:key="id" class="draft-attachment">
+              <text class="attachment-kind">{{item.label}}</text><text class="attachment-name">{{item.name}}</text>
+              <button class="remove-attachment" data-id="{{item.id}}" disabled="{{sending || addingAttachment}}"
+                aria-label="移除 {{item.name}}" bindtap="removeAttachment">移除</button>
+            </view>
+            <view wx:if="{{attachmentError}}" class="inline-error">{{attachmentError}}</view>
+          </view>
+          <view class="composer">
+            <textarea class="input" value="{{draft}}" maxlength="2000" auto-height="true" placeholder="输入消息" disabled="{{sending}}" bindinput="onDraftInput" />
+            <button class="send" loading="{{sending}}" disabled="{{sending || addingAttachment || !canSend || !sendAllowed}}" bindtap="sendMessage">发送</button>
+          </view>
+          <view class="attachment-actions">
+            <button class="secondary" data-source="image" disabled="{{sending || addingAttachment || !sendAllowed}}" bindtap="addAttachment">添加图片</button>
+            <button class="secondary" data-source="document" disabled="{{sending || addingAttachment || !sendAllowed}}" bindtap="addAttachment">添加文档</button>
+            <button class="secondary" data-source="video" disabled="{{sending || addingAttachment || !sendAllowed}}" bindtap="addAttachment">添加视频</button>
+            <text wx:if="{{addingAttachment}}" class="muted" aria-live="polite">正在添加…</text>
+          </view>
+        </block>
       </block>
+    </view>
+  </view>
+
+  <view wx:if="{{session && messageView !== 'conversations'}}" class="notification-panel">
+    <view class="list-heading notification-heading">
+      <button class="notification-back" bindtap="backFromNotification">‹ {{messageView === 'notice-detail' ? '业务通知' : '消息'}}</button>
+      <text class="list-title">{{messageView === 'notice-detail' ? '通知详情' : '业务通知'}}</text>
+      <button wx:if="{{messageView === 'notifications'}}" class="refresh" loading="{{notificationsLoading}}"
+        disabled="{{notificationsLoading || openingNotificationId}}" bindtap="refreshNotifications">刷新</button>
+    </view>
+    <block wx:if="{{messageView === 'notifications'}}">
+      <view wx:if="{{notificationsError}}" class="inline-error inbox-error">{{notificationsError}}</view>
+      <view wx:if="{{notificationsLoading && !notifications.length}}" class="empty">正在加载业务通知…</view>
+      <view wx:elif="{{!notifications.length && !notificationsError}}" class="empty">暂时没有业务通知</view>
+      <button wx:for="{{notifications}}" wx:key="id" class="notification-row" hover-class="inbox-pressed"
+        data-id="{{item.id}}" loading="{{openingNotificationId === item.id}}"
+        disabled="{{openingNotificationId || notificationsLoading}}" bindtap="openNotification">
+        <view class="notification-dot {{item.read ? 'is-read' : ''}}" aria-hidden="true"></view>
+        <view class="inbox-copy">
+          <view class="notification-row-title">
+            <text class="name">{{item.title}}</text>
+            <text wx:if="{{!item.read}}" class="notification-unread">未读</text>
+            <text wx:if="{{item.displayTime}}" class="conversation-time">{{item.displayTime}}</text>
+          </view>
+          <view class="notification-preview">{{item.content}}</view>
+        </view>
+        <text class="inbox-arrow" aria-hidden="true">›</text>
+      </button>
+      <button wx:if="{{notificationsHasMore}}" class="older" loading="{{notificationsLoading}}"
+        disabled="{{notificationsLoading || openingNotificationId}}" bindtap="loadMoreNotifications">加载更早通知</button>
+    </block>
+    <view wx:elif="{{selectedNotification}}" class="notification-detail">
+      <view class="notification-title">{{selectedNotification.title}}</view>
+      <view class="muted">{{selectedNotification.sender_name}} {{selectedNotification.displayTime}}</view>
+      <view class="notification-body">{{selectedNotification.content}}</view>
     </view>
   </view>
 
   <view wx:if="{{contactPickerOpen}}" class="modal-mask" bindtap="closeContactPicker">
     <view class="contact-modal" catchtap="stopPropagation">
-      <view class="modal-heading"><text>选择联系人</text><text class="close" bindtap="closeContactPicker">关闭</text></view>
-      <view class="muted">列表仅包含当前患者归属的医护或医护当前管理且已绑定账号的患者。</view>
+      <view class="modal-heading"><text>{{quotingContact ? '选一位医护' : '选择联系人'}}</text><text class="close" bindtap="closeContactPicker">关闭</text></view>
+      <view wx:if="{{quotingContact}}" class="muted">选定后可检查或编辑引用内容，再发送给对方。</view>
+      <view wx:else class="muted">列表仅包含当前患者归属的医护或医护当前管理且已绑定账号的患者。</view>
       <view wx:if="{{contactsError}}" class="inline-error">{{contactsError}}</view>
       <view wx:if="{{contactsLoading}}" class="empty">正在加载授权联系人…</view>
       <view wx:elif="{{!contacts.length}}" class="empty">当前没有已绑定且获授权的联系人。</view>
       <view wx:else class="contact-list">
         <view wx:for="{{contacts}}" wx:key="id" class="contact-row" data-id="{{item.id}}" bindtap="selectContact">
           <view><view class="name">{{item.name}}</view><view class="muted">{{item.role === 'doctor' ? '医生' : item.role === 'health_manager' ? '健康管理师' : item.role === 'patient' ? '患者' : ''}}</view></view>
-          <button class="contact-start" loading="{{sending}}" disabled="{{sending}}">发起沟通</button>
+          <button class="contact-start" loading="{{sending}}" disabled="{{sending || addingAttachment}}">{{quotingContact ? '编辑草稿' : '发起沟通'}}</button>
         </view>
       </view>
       <button class="secondary" loading="{{contactsLoading}}" bindtap="loadContacts">刷新联系人</button>
@@ -92,5 +168,13 @@
   </view>
 
 
+  <view wx:if="{{textAttachment}}" class="modal-mask" bindtap="closeTextAttachment">
+    <view class="contact-modal" catchtap="stopPropagation">
+      <view class="modal-heading"><text class="attachment-name">{{textAttachment.name}}</text>
+        <button class="secondary" bindtap="closeTextAttachment">关闭</button></view>
+      <scroll-view class="attachment-text" scroll-y="true"><text>{{textAttachment.content}}</text></scroll-view>
+      <view wx:if="{{textAttachment.truncated}}" class="muted">已显示文件开头的 32 KB。完整内容可在网页端查看。</view>
+    </view>
+  </view>
   <role-nav current="messages" unread-revision="{{unreadRevision}}" />
 </view>

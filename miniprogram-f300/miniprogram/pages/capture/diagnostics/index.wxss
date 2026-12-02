@@ -1,0 +1,16 @@
+.page { padding: 24rpx 24rpx calc(36rpx + env(safe-area-inset-bottom)); }
+.card, .notice { padding: 28rpx; border-radius: 20rpx; }
+.notice { margin-bottom: 18rpx; color: #174b93; background: #eaf1fc; font-size: 25rpx; }
+.card { margin-bottom: 18rpx; background: #fff; border: 1rpx solid #dbe5ef; }
+.heading { margin-bottom: 10rpx; font-size: 32rpx; font-weight: 700; }
+.device-heading, .device-row, .picker { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
+.device-heading { flex-wrap: wrap; }
+.device-row { margin-top: 14rpx; padding-top: 14rpx; border-top: 1rpx solid #dbe5ef; }
+.device-copy { min-width: 0; overflow-wrap: anywhere; }
+.confirmed { color: #126248; font-size: 25rpx; font-weight: 650; }
+.muted, .feedback { font-size: 25rpx; color: #475d73; }
+.feedback { margin-top: 8rpx; }
+.picker { margin: 18rpx 0; padding: 20rpx; font-size: 28rpx; background: #f3f6fa; border-radius: 14rpx; }
+.result { margin-top: 14rpx; padding: 20rpx; background: #e2f5eb; border-radius: 14rpx; }
+button.small { flex: none; width: auto; min-height: 76rpx; margin: 0; padding: 14rpx 24rpx; font-size: 26rpx; }
+button.disconnect { width: 100%; margin: 0; color: #174b93; background: transparent; }

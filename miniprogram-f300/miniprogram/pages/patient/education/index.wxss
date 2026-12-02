@@ -21,3 +21,7 @@
 .load-more { padding: 18rpx; text-align: center; }
 .load-more button { color: var(--patient-accent); background: var(--patient-accent-soft); font-size: 24rpx; }
 .error-text { color: #a13e3e; font-size: 22rpx; }
+
+button.lesson-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; width: 100%; min-height: 84rpx; margin: 0; padding: 12rpx 0; border-radius: 0; background: transparent; text-align: left; font-size: 28rpx; }
+.lesson-row::after { border: 0; }
+.lesson-state { flex: none; color: var(--patient-muted); font-size: 23rpx; }

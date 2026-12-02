@@ -1,11 +1,29 @@
 <view class="page">
   <view class="heading"><view class="title">我的问卷</view><view class="subtitle">这里只显示医护分配给你的问卷。</view></view>
+  <view wx:if="{{!taskDetail}}" class="task-filters">
+    <button wx:for="{{filters}}" wx:key="value" class="task-filter {{statusFilter === item.value ? 'selected' : ''}}"
+      data-status="{{item.value}}" disabled="{{opening}}" bindtap="selectStatus">{{item.label}}</button>
+  </view>
+  <view wx:if="{{recentTask}}" class="card recent-task">
+    <view class="task-title">{{recentTask.questionnaireTitle || recentTask.visitName || '刚打开的问卷'}}</view>
+    <view class="status">{{recentTask.statusLabel}}</view>
+    <view wx:if="{{recentTask.receipt.submittedAt}}">{{recentTask.receipt.timeLabel}} {{recentTask.receipt.submittedAt}}</view>
+    <text selectable>回执编号 {{recentTask.receipt.taskId}}</text>
+  </view>
   <view wx:if="{{error}}" class="state error"><view>{{error}}</view><button class="secondary" bindtap="load" loading="{{loading}}" disabled="{{loading}}">重试</button></view>
   <view wx:elif="{{loading && !items.length}}" class="state">正在读取问卷任务…</view>
-  <view wx:elif="{{!items.length}}" class="state empty"><view class="empty-title">暂无问卷任务</view><view>医护分配问卷后，会显示在这里。</view></view>
+  <view wx:elif="{{!items.length}}" class="state empty">
+    <view class="empty-title">{{statusFilter ? '当前状态下暂无问卷' : '暂无问卷任务'}}</view>
+    <view wx:if="{{!statusFilter}}">医护分配问卷后，会显示在这里。</view>
+  </view>
   <view wx:for="{{items}}" wx:key="id" class="card">
     <view class="task-title">{{item.questionnaireTitle || item.visitName || '问卷任务'}}</view>
-    <view class="task-meta"><view class="status">{{item.statusLabel}}</view><view wx:if="{{item.createdAt}}" class="muted">创建时间：{{item.createdAt}}</view></view>
+    <view class="task-meta"><view class="status">{{item.statusLabel}}</view><view wx:if="{{item.createdLabel}}" class="muted">分配时间 {{item.createdLabel}}</view></view>
+    <view wx:if="{{item.receipt}}" class="task-receipt">
+      <view wx:if="{{item.receipt.submittedAt}}">{{item.receipt.timeLabel}} {{item.receipt.submittedAt}}</view>
+      <view wx:if="{{item.receipt.confirmedAt}}">核实时间 {{item.receipt.confirmedAt}}</view>
+      <text selectable>回执编号 {{item.receipt.taskId}}</text>
+    </view>
     <button wx:if="{{item.canLaunch}}" class="primary" data-id="{{item.id}}" bindtap="launch" loading="{{opening}}" disabled="{{opening}}">{{item.status === 'active' ? '继续填写' : '开始填写'}}</button>
     <button wx:if="{{item.status === 'active'}}" class="secondary" data-id="{{item.id}}" bindtap="refreshStatus" loading="{{opening}}" disabled="{{opening}}">刷新提交状态</button>
   </view>

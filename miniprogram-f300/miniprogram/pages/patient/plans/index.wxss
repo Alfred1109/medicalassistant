@@ -2,6 +2,9 @@
 
 .page { padding: 26rpx 0 38rpx; box-sizing: border-box; }
 .plan-name { font-weight: 650; }
+.plan-entry + .plan-entry { border-top: 1rpx solid var(--patient-line); }
+.plan-actions { display: flex; justify-content: flex-end; padding: 0 22rpx 12rpx; }
+button.history-link { margin: 0; padding: 0 20rpx; min-height: 68rpx; line-height: 1.4; font-size: 24rpx; color: var(--patient-accent); background: var(--patient-accent-soft); border-radius: 14rpx; }
 .description { margin-top: 8rpx; color: var(--patient-ink); font-size: 25rpx; }
 .meta { margin-top: 8rpx; color: var(--patient-muted); font-size: 23rpx; }
 .state { padding: 24rpx; color: var(--patient-muted); font-size: 25rpx; }

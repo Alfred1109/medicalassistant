@@ -28,3 +28,7 @@
 .required { margin-left: 10rpx; color: #9b5c20; font-size: 20rpx; }
 .form-hint { margin-top: 8rpx; color: var(--patient-muted); font-size: 22rpx; line-height: 1.5; }
 .tap-active { opacity: .8; }
+
+.history-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 12rpx; }
+.history-tools .section-heading { flex: 1; }
+.history-date, button.history-clear { min-height: 78rpx; margin: 0; padding: 0 10rpx; line-height: 78rpx; color: var(--patient-accent); background: transparent; font-size: 25rpx; }

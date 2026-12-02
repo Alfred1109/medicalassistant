@@ -5,15 +5,23 @@
   <view wx:if="{{loading && !plans.length}}" class="card muted">正在读取康复方案…</view>
   <view wx:if="{{plans.length}}" class="card">
     <view class="section-title">康复方案</view>
-    <picker range="{{plans}}" range-key="displayName" value="{{selectedPlanIndex}}" bindchange="onPlanChange"><view class="picker">{{selectedPlanName || '选择方案'}}　›</view></picker>
-    <view wx:if="{{loading}}" class="muted">正在读取周期和患者反馈…</view>
+    <picker range="{{plans}}" range-key="displayName" value="{{selectedPlanIndex}}" disabled="{{saving}}" bindchange="onPlanChange"><view class="picker">{{selectedPlanName || '选择方案'}}　›</view></picker>
+    <view wx:if="{{loading}}" class="muted">正在读取训练记录…</view>
   </view>
 
   <view wx:if="{{selectedPlanId}}" class="card">
-    <view class="section-title">{{focusFeedbackId ? '待核验的这条训练反馈' : '患者训练反馈与视频核验'}}</view>
+    <view class="section-title">{{focusFeedbackId ? '指定的训练反馈' : '患者训练反馈与视频核验'}}</view>
     <button wx:if="{{focusFeedbackId}}" class="secondary more" disabled="{{loading || saving}}" bindtap="showAllFeedback">查看本方案全部反馈</button>
-    <view wx:if="{{!feedback.length && !loading}}" class="empty">{{focusFeedbackId ? '这条训练反馈暂不可查看。' : '暂无训练反馈。'}}</view>
-    <view wx:for="{{feedback}}" wx:key="id" class="record">
+    <view wx:else class="review-filters">
+      <button wx:for="{{reviewFilters}}" wx:key="id" class="review-filter {{reviewFilter === item.id ? 'selected' : ''}}"
+        data-filter="{{item.id}}" disabled="{{loading || saving}}" bindtap="selectReviewFilter"
+        aria-pressed="{{reviewFilter === item.id}}">{{item.label}}</button>
+    </view>
+    <view wx:if="{{!focusFeedbackId && feedbackTotal !== null && feedback.length}}" class="meta review-count">已显示 {{feedback.length}} / {{feedbackTotal}} 条</view>
+    <button wx:if="{{feedbackTotal === null && error && !loading}}" class="secondary more" disabled="{{saving}}" bindtap="retryFeedback">重新读取反馈</button>
+    <view wx:if="{{feedbackTotal === 0 && !loading}}" class="empty">{{focusFeedbackId ? '这条训练反馈暂不可查看。' : '当前筛选下暂无记录。'}}</view>
+    <view wx:for="{{feedback}}" wx:key="id" id="feedback-{{item.id}}" class="record {{item.id === nextFeedbackId ? 'next-feedback' : ''}}">
+      <view wx:if="{{item.id === nextFeedbackId}}" class="next-feedback-label">{{message}} 下一条待核验</view>
       <view class="record-title">{{item.executionLabel}} · {{item.performed_at}}</view>
       <view wx:if="{{item.feelings}}" class="note">患者记录：{{item.feelings}}</view>
       <view wx:if="{{item.cycle_id}}" class="meta">训练周期：{{item.cycle_id}}</view>
@@ -32,12 +40,12 @@
       <block wx:if="{{item.canReview}}">
         <textarea class="textarea compact" maxlength="2000" placeholder="核验意见；退回补充时必填" value="{{item.note}}" data-index="{{index}}" bindinput="onReviewNote" />
         <view class="actions">
-          <button class="secondary" loading="{{saving}}" disabled="{{saving}}" data-index="{{index}}" data-status="return_for_supplement" bindtap="reviewFeedback">退回补充</button>
-          <button class="primary" loading="{{saving}}" disabled="{{saving || !item.videoReady || !item.hasVideo}}" data-index="{{index}}" data-status="verified" bindtap="reviewFeedback">核验通过</button>
+          <button class="secondary" loading="{{saving}}" disabled="{{saving || loading}}" data-index="{{index}}" data-status="return_for_supplement" bindtap="reviewFeedback">退回补充</button>
+          <button class="primary" loading="{{saving}}" disabled="{{saving || loading || !item.videoReady || !item.hasVideo}}" data-index="{{index}}" data-status="verified" bindtap="reviewFeedback">核验通过</button>
         </view>
       </block>
     </view>
-    <button wx:if="{{feedbackHasMore}}" class="secondary more" loading="{{loading}}" disabled="{{loading}}" bindtap="loadMoreFeedback">加载更多反馈</button>
+    <button wx:if="{{feedbackHasMore}}" class="secondary more" loading="{{loading}}" disabled="{{loading || saving}}" bindtap="loadMoreFeedback">加载更多反馈</button>
   </view>
   <view wx:if="{{selectedPlanId}}" class="card">
     <view class="section-title">训练周期管理</view>
@@ -50,13 +58,13 @@
       <button wx:if="{{item.canEdit}}" class="secondary" disabled="{{saving}}" data-index="{{index}}" bindtap="editCycle">调整未来周期</button>
       <view wx:if="{{item.status === 'open' && !item.canAccept}}" class="hint">周期结束且所有训练视频核验完成后可验收。</view>
       <textarea wx:if="{{item.status === 'open'}}" class="textarea compact" placeholder="填写本周期验收记录" value="{{cycleNotes[item.id] || ''}}" data-id="{{item.id}}" bindinput="onCycleNote" />
-      <button wx:if="{{item.status === 'open'}}" class="primary" loading="{{saving}}" disabled="{{saving || !item.canAccept}}" data-index="{{index}}" bindtap="acceptCycle">验收训练周期</button>
+      <button wx:if="{{item.status === 'open'}}" class="primary" loading="{{saving}}" disabled="{{saving || loading || !item.canAccept}}" data-index="{{index}}" bindtap="acceptCycle">验收训练周期</button>
     </view>
     <view class="subheading">{{editingCycle ? '调整训练周期' : '新建训练周期'}}</view>
     <input class="input" maxlength="120" placeholder="周期名称" value="{{cycleTitle}}" bindinput="onCycleTitle" />
     <picker mode="date" value="{{cycleStart}}" bindchange="onCycleStart"><view class="picker">开始日期：{{cycleStart || '请选择'}}　›</view></picker>
     <picker mode="date" value="{{cycleEnd}}" bindchange="onCycleEnd"><view class="picker">结束日期：{{cycleEnd || '请选择'}}　›</view></picker>
-    <view class="actions"><button wx:if="{{editingCycle}}" class="secondary" disabled="{{saving}}" bindtap="cancelCycleEdit">取消调整</button><button class="primary" loading="{{saving}}" disabled="{{saving}}" bindtap="createCycle">{{editingCycle ? '保存周期调整' : '保存训练周期'}}</button></view>
+    <view class="actions"><button wx:if="{{editingCycle}}" class="secondary" disabled="{{saving}}" bindtap="cancelCycleEdit">取消调整</button><button class="primary" loading="{{saving}}" disabled="{{saving || loading}}" bindtap="createCycle">{{editingCycle ? '保存周期调整' : '保存训练周期'}}</button></view>
   </view>
 
   <view wx:if="{{!loading && !plans.length && !error}}" class="card empty">该患者暂无可管理的康复方案。</view>

@@ -21,7 +21,8 @@ function harness(handler) {
     wx: {}, Page(definition) { page = definition; },
     require(name) {
       if (name === '../../../services/api') return api;
-    if (name === '../../../services/formWebview') return require('../miniprogram/services/formWebview');
+      if (name === '../../../services/formWebview') return require('../miniprogram/services/formWebview');
+      if (name === '../../../utils/formTasks') return require('../miniprogram/utils/formTasks');
       if (name === '../../../config') return { apiBaseUrl: 'https://care.example/api' };
       throw new Error(`Unexpected require: ${name}`);
     },

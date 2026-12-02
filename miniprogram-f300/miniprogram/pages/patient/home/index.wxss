@@ -3,7 +3,6 @@
 .page { padding: 14rpx 0 38rpx; box-sizing: border-box; }
 .hero { padding: 17rpx 28rpx 2rpx; }
 .title { color: var(--patient-ink); font-size: 44rpx; font-weight: 650; overflow-wrap: anywhere; }
-.mark-blue { color: #315975; background: #eaf1f7; }
 .data-section { padding: 0; }
 .section-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; }
 .mini-state, .empty-state, .todo-row { padding: 22rpx 24rpx; }
@@ -20,16 +19,25 @@
 .state { margin: 18rpx 22rpx; padding: 22rpx 24rpx; border-radius: 14rpx; background: #fff; font-size: 26rpx; line-height: 1.6; }
 .error { color: #a13e3e; }
 
-.next-task, .home-shortcuts { margin-top: 22rpx; }
 .next-task {
-  margin-right: 22rpx;
-  margin-left: 22rpx;
+  margin: 22rpx 22rpx 0;
   overflow: hidden;
   border: 1rpx solid #cbe5d9;
-  border-radius: 16rpx;
+  border-radius: 22rpx;
   background: #fff;
 }
-.next-task-content { padding: 26rpx; }
+.next-task-content { padding: 27rpx 26rpx 25rpx; background: linear-gradient(135deg, #eaf6ef, #fff 74%); }
 .next-label { color: var(--patient-accent); font-size: 24rpx; font-weight: 650; }
 .next-title { margin-top: 8rpx; color: var(--patient-ink); font-size: 34rpx; font-weight: 650; overflow-wrap: anywhere; }
-button.next-action { margin: 18rpx 0 0; color: #fff; background: var(--patient-accent); font-size: 28rpx; }
+button.next-action { width: fit-content; max-width: 100%; min-height: 92rpx; margin: 20rpx 0 0; padding: 15rpx 24rpx; color: #fff; background: var(--patient-accent); font-size: 27rpx; line-height: 1.45; }
+.task-count, .plan-state { flex: none; max-width: 100%; border-radius: 999rpx; padding: 7rpx 15rpx; color: var(--patient-accent); background: var(--patient-accent-soft); font-size: 22rpx; line-height: 1.4; }
+.plan-section { border: 1rpx solid var(--patient-line); border-radius: 22rpx; }
+.plan-overview { padding: 24rpx; }
+.plan-heading, .plan-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12rpx; }
+.plan-name { min-width: 0; flex: 1 1 250rpx; color: var(--patient-ink); font-size: 31rpx; font-weight: 650; overflow-wrap: anywhere; }
+.plan-actions { margin-top: 20rpx; }
+button.plan-action { min-height: 90rpx; margin: 0; padding: 16rpx 24rpx; border-radius: 14rpx; font-size: 26rpx; line-height: 1.45; }
+.plan-overview + .detail-link { border-top: 1rpx solid var(--patient-line); }
+
+button.metric-link { width: 100%; margin: 0; border-radius: 0; background: #fff; text-align: left; line-height: 1.45; }
+button.metric-link::after { border: 0; }

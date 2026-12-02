@@ -9,6 +9,7 @@ function harness(handler, { miniToken = 'test-token', storedToken = '' } = {}) {
   let page;
   const calls = [];
   const downloads = [];
+  const scrollTargets = [];
   const wx = {
     getStorageSync(key) { return key === 'rehab_access_token' ? storedToken : ''; }, removeStorageSync() {}, stopPullDownRefresh() {},
     request(options) {
@@ -19,6 +20,7 @@ function harness(handler, { miniToken = 'test-token', storedToken = '' } = {}) {
       );
     },
     downloadFile(options) { downloads.push(options); return { abort() {} }; },
+    pageScrollTo(options) { scrollTargets.push(options.selector); },
   };
   const api = apiFactory('https://rehab.example/api', () => wx);
   api.setSession({ id: 'doctor-1', role: 'doctor' });
@@ -36,15 +38,16 @@ function harness(handler, { miniToken = 'test-token', storedToken = '' } = {}) {
   page.data = { ...page.data, patientId: 'patient-1' };
   page._generation = 0;
   page._identity = 'doctor:doctor-1:1';
-  page.setData = values => {
+  page.setData = (values, afterRender) => {
     for (const [key, value] of Object.entries(values)) {
       const parts = key.replace(/\[(\d+)\]/g, '.$1').split('.');
       let target = page.data;
       while (parts.length > 1) target = target[parts.shift()];
       target[parts[0]] = value;
     }
+    afterRender?.();
   };
-  return { page, api, calls, downloads };
+  return { page, api, calls, downloads, scrollTargets };
 }
 
 test('training page loads clinician-scoped plans, cycles and feedback videos', async () => {
@@ -230,4 +233,52 @@ test('a training queue link resolves a plan outside the first page and opens the
   await page.showAllFeedback();
   assert.equal(page.data.focusFeedbackId, '');
   assert.match(calls.at(-1).url, /patient-feedback\?skip=0&limit=20$/);
+});
+
+test('training status filters use server totals and review continues across the current page boundary', async () => {
+  const rows = Array.from({ length: 23 }, (_, index) => ({
+    id: `f-${index}`, execution_status: 'completed', intervention_type: 'exercise',
+    clinical_review: { status: 'pending', revision: 0 },
+  }));
+  rows.push({ ...rows[0], id: 'verified-history', clinical_review: { status: 'verified', revision: 1 } });
+  const { page, calls, scrollTargets } = harness(request => {
+    const url = new URL(request.url);
+    if (url.pathname.endsWith('/rehabilitation/plans')) return [{ id: 'plan-1', status: 'active' }];
+    if (url.pathname.endsWith('/training-cycles')) return { items: [], total: 0 };
+    if (request.method === 'POST' && url.pathname.endsWith('/review')) {
+      const reviewed = rows.find(row => url.pathname.includes(`/${row.id}/review`));
+      reviewed.clinical_review = { status: request.data.status, revision: 1 };
+      return { feedback: reviewed };
+    }
+    if (url.pathname.endsWith('/patient-feedback')) {
+      const filter = url.searchParams.get('review_status');
+      const matches = filter ? rows.filter(row => row.clinical_review.status === filter) : rows;
+      const skip = Number(url.searchParams.get('skip'));
+      const limit = Number(url.searchParams.get('limit'));
+      return { items: matches.slice(skip, skip + limit), total: matches.length };
+    }
+    throw new Error(`Unexpected API call: ${request.url}`);
+  });
+  await page.loadPlans();
+  const filterBy = filter => page.selectReviewFilter({ currentTarget: { dataset: { filter } } });
+  await filterBy('pending');
+  assert.equal(page.data.feedback.length, 20);
+  assert.equal(page.data.feedbackTotal, 23);
+  assert.equal(page.data.feedbackHasMore, true);
+  page.data.feedback[19].note = '请补拍';
+  await page.reviewFeedback({ currentTarget: { dataset: { index: 19, status: 'return_for_supplement' } } });
+  assert.equal(page.data.reviewFilter, 'pending');
+  assert.equal(page.data.feedbackTotal, 22);
+  assert.equal(page.data.nextFeedbackId, 'f-20');
+  assert.equal(scrollTargets.at(-1), '#feedback-f-20');
+  assert.equal(page.data.feedback.some(row => row.id === 'f-19'), false);
+  await page.loadMoreFeedback();
+  assert.match(calls.at(-1).url, /skip=21&limit=20&review_status=pending$/);
+  assert.equal(page.data.feedbackHasMore, false);
+  await filterBy('return_for_supplement');
+  assert.deepEqual(Array.from(page.data.feedback, row => row.id), ['f-19']);
+  assert.equal(page.data.feedback[0].canReview, false);
+  await filterBy('verified');
+  assert.deepEqual(Array.from(page.data.feedback, row => row.id), ['verified-history']);
+  assert.equal(page.data.feedbackTotal, 1);
 });

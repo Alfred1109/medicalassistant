@@ -1,5 +1,6 @@
 const { request, getSession } = require('../../../services/api');
 const { miniProgramRandomBytes, base64Url } = require('../../../utils/miniAuth');
+const handoff = require('../../../services/assistantHandoff');
 const path = '/patient-assistant/conversation';
 function owner() {
   const session = getSession();
@@ -9,11 +10,12 @@ function owner() {
 const initial = { messages: [], before: null, draft: '', loaded: false, busy: false, error: '' };
 Page({
   data: { ...initial, version: '' },
-  onLoad(options) {
+  onLoad(options = {}) {
     const version = options.version || '';
     this.setData({ version: /^[a-f0-9]{24}$/i.test(version) ? version : '' });
   },
   onShow() {
+    this._openingCareTeam = false;
     const key = owner();
     if (this._owner !== key) {
       this._request = null;
@@ -36,6 +38,23 @@ Page({
       education: '/pages/patient/education/index', doctor: '/pages/messages/index/index' };
     const url = routes[event.currentTarget.dataset.key];
     if (url) wx.navigateTo({ url });
+  },
+  askCareTeam(event) {
+    const key = owner();
+    if (!key || this._owner !== key || this._openingCareTeam) return;
+    const message = this.data.messages.find(item => item.id === event.currentTarget.dataset.id);
+    const session = getSession();
+    const quote = handoff.prepare(session, message);
+    if (!quote) return;
+    this._openingCareTeam = true;
+    wx.navigateTo({
+      url: '/pages/messages/index/index?from=assistant',
+      fail: () => {
+        this._openingCareTeam = false;
+        handoff.discard(session, quote);
+        if (owner() === key) this.setData({ error: '暂时无法打开医护会话，请重试。' });
+      },
+    });
   },
   async run(action) {
     const key = owner();

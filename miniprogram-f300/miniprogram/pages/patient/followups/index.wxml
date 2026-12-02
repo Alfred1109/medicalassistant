@@ -1,13 +1,45 @@
 <view class="page">
-  <view class="heading"><view class="title">随访安排</view><view class="subtitle">查看康复团队为你安排的联系和复诊计划。</view></view>
+  <view class="heading">
+    <view class="title">{{detailMode ? '随访详情' : '随访安排'}}</view>
+    <view wx:if="{{!detailMode}}" class="subtitle">查看康复团队为你安排的联系和复诊计划。</view>
+    <button wx:else class="followup-list-link" bindtap="showAllFollowups">全部随访 ›</button>
+  </view>
   <view wx:if="{{loading && !loaded}}" class="state">正在读取随访安排…</view>
-  <view wx:elif="{{error}}" class="state error"><view>{{error}}</view><button class="retry" bindtap="loadFollowups">重试</button></view>
+  <view wx:elif="{{error}}" class="state error"><view>{{error}}</view><button wx:if="{{!detailUnavailable}}" class="retry" bindtap="loadFollowups">重试</button></view>
   <view wx:elif="{{loaded && followups.length === 0}}" class="state">目前没有随访安排。</view>
   <view wx:for="{{followups}}" wx:key="id" class="card">
     <view class="row"><view class="type">{{item.type_label}}随访</view><view class="status">{{item.status_label}}</view></view>
-    <view class="scheduled">计划时间：{{item.scheduled_date}}</view>
+    <view wx:if="{{item.scheduledLabel}}" class="scheduled">计划时间：{{item.scheduledLabel}}</view>
     <view wx:if="{{item.description}}" class="body">{{item.description}}</view>
-    <view wx:if="{{item.actual_date}}" class="meta">实际随访时间：{{item.actual_date}}</view>
+    <view wx:if="{{item.actualLabel}}" class="meta">实际随访时间：{{item.actualLabel}}</view>
+    <view wx:if="{{item.appointmentReply}}" class="summary">
+      <view class="label">{{item.appointmentReply.label}}</view>
+      <view wx:if="{{item.appointmentReply.proposedLabel}}">建议时间：{{item.appointmentReply.proposedLabel}}</view>
+      <view wx:if="{{item.appointmentReply.state === 'reschedule_accepted'}}">原定时间：{{item.appointmentReply.originalLabel}}</view>
+      <view wx:if="{{item.appointmentReply.reason}}">改期说明：{{item.appointmentReply.reason}}</view>
+      <view wx:if="{{item.appointmentReply.decision_note}}">医护回复：{{item.appointmentReply.decision_note}}</view>
+    </view>
+    <view wx:if="{{(item.canConfirm || item.canRequest) && !(replyTargetId === item.id && replyEditorOpen)}}" class="reply-actions">
+      <button wx:if="{{item.canConfirm}}" class="reply-primary" data-id="{{item.id}}" disabled="{{replySaving || loading || loadingMore}}" bindtap="confirmAppointment">确认参加</button>
+      <button wx:if="{{item.canRequest}}" class="reply-secondary" data-id="{{item.id}}" disabled="{{replySaving || loading || loadingMore}}" bindtap="openAppointmentRequest">申请改期</button>
+    </view>
+    <view wx:if="{{replyTargetId === item.id && replyEditorOpen && item.canRequest}}" class="summary">
+      <view>请提出方便的时间，医护确认前仍按原安排。</view>
+      <picker mode="date" disabled="{{replySaving}}" value="{{proposedDate}}" bindchange="onProposedDate"><view class="reply-field">{{proposedDate || '选择日期'}} ›</view></picker>
+      <picker mode="time" disabled="{{replySaving}}" value="{{proposedTime}}" bindchange="onProposedTime"><view class="reply-field">{{proposedTime || '选择时间（北京时间）'}} ›</view></picker>
+      <textarea class="reply-reason" disabled="{{replySaving}}" value="{{replyReason}}" maxlength="500" placeholder="填写改期说明" bindinput="onReplyReason" />
+      <view class="reply-actions">
+        <button class="reply-primary" loading="{{replySaving}}" disabled="{{replySaving}}" bindtap="sendAppointmentRequest">提交改期申请</button>
+        <button class="reply-secondary" disabled="{{replySaving}}" bindtap="closeAppointmentRequest">收起</button>
+      </view>
+    </view>
+    <view wx:if="{{replyTargetId === item.id && replyError}}" class="error-text" aria-live="polite">{{replyError}}</view>
+    <view wx:if="{{detailMode && item.appointmentHistory.length && (item.appointmentHistory.length > 1 || !item.appointmentReply)}}" class="summary">
+      <view class="label">安排记录</view>
+      <view wx:for="{{item.appointmentHistory}}" wx:for-item="entry" wx:key="key">
+        {{entry.label}} · {{entry.proposedLabel || entry.originalLabel}}
+      </view>
+    </view>
     <view wx:if="{{item.followup_summary.conclusion}}" class="summary"><view class="label">随访小结</view>{{item.followup_summary.conclusion}}</view>
     <view wx:if="{{item.followup_summary.next_plan_suggestion}}" class="summary"><view class="label">后续建议</view>{{item.followup_summary.next_plan_suggestion}}</view>
     <view wx:if="{{item.notes}}" class="summary"><view class="label">记录</view>{{item.notes}}</view>

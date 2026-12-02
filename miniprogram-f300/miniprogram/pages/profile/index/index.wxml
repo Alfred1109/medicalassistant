@@ -10,7 +10,19 @@
     </view>
 
     <view wx:if="{{role === 'patient'}}" class="card shortcuts-card">
-      <view class="section-title">授权与协议</view>
+      <button class="shortcut device-toggle" bindtap="toggleDevices" aria-expanded="{{devicesOpen}}">
+        <view class="shortcut-title">我的设备</view><text class="arrow">{{devicesOpen ? '⌄' : '›'}}</text>
+      </button>
+      <view wx:if="{{devicesOpen}}" class="device-list">
+        <view wx:if="{{devicesLoading}}">正在读取已绑定设备…</view>
+        <view wx:elif="{{devicesError}}">{{devicesError}}<button class="device-action" bindtap="loadDevices">重试</button></view>
+        <view wx:elif="{{!devices.length}}">暂无已绑定设备</view>
+        <view wx:for="{{devices}}" wx:key="id" class="bound-device">
+          <text>{{item.title}}{{item.model && item.title !== item.model ? ' · ' + item.model : ''}}</text>
+          <button wx:if="{{item.isWatch}}" class="device-action" data-id="{{item.id}}" bindtap="openDeviceArchive">查看已上传心电</button>
+        </view>
+        <button class="device-action" bindtap="connectWatch">连接 F300</button>
+      </view>
       <view class="shortcut" bindtap="openConsents">
         <view class="shortcut-copy"><view class="shortcut-title">知情同意</view><view class="shortcut-hint">查看已收到的授权文件</view></view>
         <text class="arrow">›</text>
@@ -24,6 +36,12 @@
     <view class="expired-icon">!</view>
     <view class="expired-title">登录已失效</view>
     <button class="secondary" bindtap="returnToLogin">返回登录</button>
+  </view>
+  <view class="card version-card">
+    <view class="section-title">小程序版本</view>
+    <view>{{environment}}<text wx:if="{{version}}"> · {{version}}</text></view>
+    <text selectable class="hint">构建 {{buildId}}</text>
+    <button class="secondary" bindtap="copyVersion">复制版本信息</button>
   </view>
 </view>
 <role-nav current="profile" />

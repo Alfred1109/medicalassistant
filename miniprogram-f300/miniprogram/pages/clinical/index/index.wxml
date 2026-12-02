@@ -1,16 +1,41 @@
 <view class="page {{viewMode === 'workbench' && !selectedPatientId ? 'staff-home' : ''}}">
   <view wx:if="{{viewMode === 'workbench' && !selectedPatientId}}" class="staff-banner">
     <view class="staff-title">{{roleLabel === '健康管理师' ? '健管工作台' : '医护工作台'}}</view>
-    <view class="staff-subtitle">患者随访与居家康复</view>
   </view>
   <view wx:elif="{{!selectedPatientId}}" class="hero">
-    <view class="title">{{viewMode === 'followups' ? '随访记录' : (chooseForCapture ? '为患者采集设备数据' : '患者目录')}}</view>
+    <view class="title">{{viewMode === 'alert' ? '健康预警' : (viewMode === 'followups' ? '随访记录' : (chooseForCapture ? '为患者采集设备数据' : '患者目录'))}}</view>
   </view>
   <view wx:if="{{error}}" class="notice error">{{error}}</view>
   <view wx:if="{{message}}" class="notice success">{{message}}</view>
   <view wx:if="{{reviewLoading}}" class="notice">正在核实随访和答卷证据…</view>
+  <view wx:if="{{alertLinkLoading && !selectedPatientId}}" class="card muted">正在读取预警详情…</view>
 
-  <view wx:if="{{(viewMode === 'followups' || viewMode === 'workbench') && !selectedPatientId}}" class="card">
+  <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="staff-queues">
+    <view class="staff-section-title">待处理工作</view>
+    <view class="staff-queue-overview">
+      <button class="staff-queue-option {{activeQueue === 'alerts' ? 'selected' : ''}}" data-queue="alerts"
+        aria-pressed="{{activeQueue === 'alerts'}}" bindtap="selectWorkbenchQueue">
+        <text class="queue-label">健康预警</text>
+        <text wx:if="{{activeAlertCountError}}" class="queue-status">读取失败</text>
+        <text wx:elif="{{activeAlertCount === null}}" class="queue-status">{{alertsLoading ? '读取中' : '待查询'}}</text>
+        <text wx:else class="queue-status"><text class="queue-number">{{activeAlertHasMore ? '至少 ' : ''}}{{activeAlertCount}}</text> 项</text>
+      </button>
+      <button class="staff-queue-option {{activeQueue === 'followups' ? 'selected' : ''}}" data-queue="followups"
+        aria-pressed="{{activeQueue === 'followups'}}" bindtap="selectWorkbenchQueue">
+        <text class="queue-label">随访待办</text>
+        <text wx:if="{{error || overviewTotal === null}}" class="queue-status">{{error ? '读取失败' : '读取中'}}</text>
+        <text wx:else class="queue-status"><text class="queue-number">{{overviewTotal}}</text> 项</text>
+      </button>
+      <button class="staff-queue-option {{activeQueue === 'training' ? 'selected' : ''}}" data-queue="training"
+        aria-pressed="{{activeQueue === 'training'}}" bindtap="selectWorkbenchQueue">
+        <text class="queue-label">待核验训练</text>
+        <text wx:if="{{trainingQueueError || trainingTotal === null}}" class="queue-status">{{trainingQueueError ? '读取失败' : '读取中'}}</text>
+        <text wx:else class="queue-status"><text class="queue-number">{{trainingTotal}}</text> 项</text>
+      </button>
+    </view>
+  </view>
+
+  <view wx:if="{{(viewMode === 'followups' || (viewMode === 'workbench' && actorId && activeQueue === 'followups')) && !selectedPatientId}}" class="card staff-queue-panel">
     <view wx:if="{{viewMode === 'workbench'}}" class="section-heading staff-overview-heading">
       <view class="staff-section-title">随访待办<text wx:if="{{overviewTotal !== null && !error}}" class="staff-count">{{overviewTotal}} 项</text></view>
       <button wx:if="{{actorId}}" class="staff-link" data-view="followups" bindtap="openDirectory">全部随访<text class="staff-arrow" aria-hidden="true">›</text></button>
@@ -19,26 +44,35 @@
       <view class="staff-section-title">全部随访</view>
       <button wx:if="{{actorId}}" class="primary small" bindtap="choosePatientForNewFollowup">安排随访</button>
     </view>
+    <picker wx:if="{{viewMode === 'followups' && actorId}}" range="{{followupFilters}}" range-key="label" value="{{followupFilterIndex}}"
+      disabled="{{busy}}" bindchange="selectFollowupStatus">
+      <view class="picker" aria-label="按随访状态筛选">{{followupFilters[followupFilterIndex].label}}　›</view>
+    </picker>
+    <button wx:if="{{error && !overviewLoading}}" class="secondary small" bindtap="refresh">重新读取随访</button>
     <view wx:if="{{overviewLoading}}" class="muted">正在读取随访记录…</view>
-    <view wx:elif="{{overviewItems.length === 0}}" class="empty">{{error ? '暂时无法读取随访记录，请下拉重试。' : '当前授权范围内暂无随访记录。'}}</view>
+    <view wx:elif="{{overviewItems.length === 0}}" class="empty">{{error ? '暂时无法读取随访记录，请下拉重试。' : (viewMode === 'workbench' ? '当前授权范围内暂无随访待办。' : '当前授权范围内暂无随访记录。')}}</view>
     <view wx:for="{{overviewItems}}" wx:key="id" class="followup">
       <view class="followup-head"><view class="followup-title">{{item.patientName}} · {{item.typeLabel}}</view><view class="status-tag">{{item.statusLabel}}</view></view>
       <view class="muted followup-date">{{item.dateLabel}}</view>
       <view class="description">{{item.descriptionLabel}}</view>
+      <view wx:if="{{item.dispositionReason}}" class="muted description">处理原因 · {{item.dispositionReason}}</view>
+      <view wx:if="{{item.appointmentLabel}}" class="muted">{{item.appointmentLabel}}{{item.appointmentDateLabel ? ' · ' + item.appointmentDateLabel : ''}}</view>
       <view wx:if="{{item.resultLabel}}" class="result">结果：{{item.resultLabel}}</view>
       <view wx:if="{{item.status === 'in_review'}}" class="muted">证据：{{item.evidenceLabel}}</view>
       <view class="actions">
+        <button wx:if="{{item.canDecideAppointment}}" class="primary small" data-id="{{item.id}}" bindtap="openAppointmentDecision">处理改期</button>
+        <button wx:if="{{item.canComplete}}" class="{{viewMode === 'workbench' ? 'primary' : 'secondary'}} small" data-id="{{item.id}}" bindtap="openCompletion">录入结果</button>
+        <button wx:if="{{item.canReview}}" class="{{viewMode === 'workbench' ? 'primary' : 'secondary'}} small" data-id="{{item.id}}" bindtap="openReview">审阅</button>
         <button class="secondary small" data-patient-id="{{item.patientId}}" data-patient-name="{{item.patientName}}" bindtap="viewPatientFromFollowup">查看患者</button>
-        <button wx:if="{{item.canComplete}}" class="secondary small" data-id="{{item.id}}" bindtap="openCompletion">录入结果</button>
-        <button wx:if="{{item.canReview}}" class="secondary small" data-id="{{item.id}}" bindtap="openReview">审阅</button>
         <button wx:if="{{item.canReevaluate}}" class="secondary small" data-id="{{item.id}}" bindtap="openReevaluate">安排复评</button>
+        <button wx:if="{{item.managementActions.length}}" class="secondary small" data-id="{{item.id}}" bindtap="openFollowupManagement">管理随访</button>
       </view>
     </view>
-    <button wx:if="{{overviewHasMore && viewMode === 'followups'}}" class="secondary more" loading="{{overviewLoading}}" bindtap="loadMoreOverview">加载更多</button>
+    <button wx:if="{{overviewHasMore && !overviewLoading}}" class="secondary more" loading="{{overviewLoading}}" bindtap="loadMoreOverview">加载更多</button>
     <view wx:if="{{overviewLoading && overviewItems.length}}" class="muted">正在更新…</view>
   </view>
 
-  <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="card">
+  <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId && activeQueue === 'training'}}" class="card staff-queue-panel">
     <view class="staff-section-title">待核验训练</view>
     <view wx:if="{{trainingQueueError}}" class="notice error">{{trainingQueueError}}
       <button class="secondary small" bindtap="retryTrainingQueue">重新读取训练</button>
@@ -49,7 +83,9 @@
       <text class="staff-count">核验 ›</text>
     </button>
     <button wx:if="{{trainingHasMore}}" class="secondary more" bindtap="loadMoreTraining" loading="{{trainingQueueLoading}}" disabled="{{trainingQueueLoading}}">加载更多训练</button>
-    <view class="staff-section-title health-queue-heading">健康预警</view>
+  </view>
+  <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId && activeQueue === 'alerts'}}" class="card staff-queue-panel">
+    <view class="staff-section-title">健康预警</view>
     <view class="patient-tabs">
       <button class="{{alertStatus === 'active' ? 'active' : ''}}" data-status="active" bindtap="selectAlertStatus" disabled="{{alertsLoading}}">待处置</button>
       <button class="{{alertStatus === 'resolved' ? 'active' : ''}}" data-status="resolved" bindtap="selectAlertStatus" disabled="{{alertsLoading}}">已解决</button>
@@ -60,7 +96,11 @@
     </view>
     <view wx:elif="{{!healthAlerts.length}}" class="muted">{{alertsLoading ? '正在读取…' : '当前状态暂无健康预警。'}}</view>
     <button wx:for="{{healthAlerts}}" wx:key="id" class="staff-row" data-id="{{item.id}}" bindtap="openAlert">
-      <view><view>{{item.test_name || item.vital_type || '健康指标'}} {{item.valueLabel}} {{item.unit}}</view><view class="muted">{{item.dateLabel}}</view></view>
+      <view class="alert-row-summary">
+        <view class="alert-patient">{{item.patientName}}</view>
+        <view>{{item.metricLabel}} {{item.valueLabel}} {{item.unit}}</view>
+        <view class="muted">{{item.dateLabel}}</view>
+      </view>
       <text class="staff-count">{{alertStatus === 'active' ? '处置' : '查看'}} ›</text>
     </button>
     <button wx:if="{{alertsHasMore}}" class="secondary more" bindtap="loadMoreAlerts" loading="{{alertsLoading}}" disabled="{{alertsLoading}}">加载更多预警</button>
@@ -82,6 +122,7 @@
         <view class="staff-symbol pink"><view class="staff-icon watch"></view></view><text>设备采集</text>
       </button>
     </view>
+    <button class="secondary small staff-diagnostics" bindtap="openDiagnostics">测试 F300 连接与采集</button>
   </view>
 
   <view wx:if="{{!selectedPatientId && viewMode === 'patients'}}" class="card">
@@ -108,21 +149,33 @@
 
   <block wx:if="{{selectedPatientId}}">
     <view class="patient-toolbar">
-      <view class="toolbar"><button class="secondary small" bindtap="backToPatients" disabled="{{alertSaving}}">‹ {{returnView === 'workbench' ? '待办' : (returnView === 'followups' ? '随访列表' : '患者目录')}}</button><view class="patient-name">{{selectedPatientName}}</view></view>
+      <view class="toolbar"><button class="secondary small" bindtap="backToPatients" disabled="{{alertSaving}}">‹ {{returnView === 'alert' ? '消息' : (returnView === 'workbench' ? '待办' : (returnView === 'followups' ? '随访列表' : '患者目录'))}}</button><view class="patient-name">{{selectedPatientName}}</view></view>
       <view class="patient-tabs">
         <button class="{{detailTab === 'record' ? 'active' : ''}}" data-tab="record" bindtap="setDetailTab">健康档案</button>
         <button class="{{detailTab === 'followups' ? 'active' : ''}}" data-tab="followups" bindtap="setDetailTab">随访</button>
       </view>
     </view>
-    <view class="actions patient-actions">
-      <button class="secondary small" bindtap="openTraining">训练与核验</button>
-      <button class="secondary small" bindtap="openTasks">患者问卷</button>
-      <button class="secondary small" bindtap="openPatientCapture">F300 采集</button>
-      <button class="secondary small" data-intent="ecg-history" bindtap="openPatientCapture">读取手表心电</button>
+    <view class="staff-shortcuts patient-actions">
+      <view class="staff-section-title">患者服务</view>
+      <view class="staff-grid">
+        <button hover-class="staff-press" bindtap="openTraining">
+          <view class="staff-symbol violet" aria-hidden="true"><view class="staff-icon calendar"/></view><text>训练核验</text>
+        </button>
+        <button hover-class="staff-press" bindtap="openTasks">
+          <view class="staff-symbol teal" aria-hidden="true"><view class="staff-icon document"/></view><text>患者问卷</text>
+        </button>
+        <button hover-class="staff-press" bindtap="openPatientCapture">
+          <view class="staff-symbol pink" aria-hidden="true"><view class="staff-icon watch"/></view><text>F300 采集</text>
+        </button>
+        <button hover-class="staff-press" bindtap="openSavedEcg">
+          <view class="staff-symbol blue" aria-hidden="true"><view class="staff-icon document"/></view><text>已上传心电</text>
+        </button>
+      </view>
     </view>
     <view wx:if="{{detailTab === 'record' && selectedAlert}}" class="card">
       <view class="section-title">所选健康预警</view>
-      <view class="muted">{{selectedAlert.test_name || selectedAlert.vital_type || '健康指标'}} · {{selectedAlert.valueLabel}} {{selectedAlert.unit}}</view>
+      <button wx:if="{{selectedAlert.vital_type}}" class="secondary small" bindtap="openAlertMetric">查看该指标历史</button>
+      <view class="muted">{{selectedAlert.metricLabel}} · {{selectedAlert.valueLabel}} {{selectedAlert.unit}}</view>
       <view class="muted">记录时间：{{selectedAlert.dateLabel}}</view>
       <view class="muted">状态：{{selectedAlert.statusLabel}}</view>
       <view wx:if="{{selectedAlert.status === 'active'}}" class="detail-block">
@@ -164,13 +217,17 @@
         <view class="followup-head"><view class="followup-title">{{item.typeLabel}}</view><view class="status-tag">{{item.statusLabel}}</view></view>
         <view class="muted followup-date">{{item.dateLabel}}</view>
         <view class="description">{{item.descriptionLabel}}</view>
+        <view wx:if="{{item.dispositionReason}}" class="muted description">处理原因 · {{item.dispositionReason}}</view>
+        <view wx:if="{{item.appointmentLabel}}" class="muted">{{item.appointmentLabel}}{{item.appointmentDateLabel ? ' · ' + item.appointmentDateLabel : ''}}</view>
         <view wx:if="{{item.resultLabel}}" class="result">结果：{{item.resultLabel}}</view>
         <view wx:if="{{item.status === 'in_review'}}" class="muted">证据：{{item.evidenceLabel}}</view>
         <view wx:if="{{item.followup_summary}}" class="muted">小结：{{item.followup_summary.conclusion}}</view>
         <view class="actions">
+          <button wx:if="{{item.canDecideAppointment}}" class="primary small" data-id="{{item.id}}" bindtap="openAppointmentDecision">处理改期</button>
           <button wx:if="{{item.canComplete}}" class="secondary small" data-id="{{item.id}}" bindtap="openCompletion">录入结果</button>
           <button wx:if="{{item.canReview}}" class="secondary small" data-id="{{item.id}}" bindtap="openReview">审阅</button>
           <button wx:if="{{item.canReevaluate}}" class="secondary small" data-id="{{item.id}}" bindtap="openReevaluate">安排复评</button>
+          <button wx:if="{{item.managementActions.length}}" class="secondary small" data-id="{{item.id}}" bindtap="openFollowupManagement">管理随访</button>
         </view>
       </view>
       <button wx:if="{{hasMore}}" class="secondary more" loading="{{detailLoading}}" bindtap="loadMore">加载更多</button>
@@ -216,6 +273,24 @@
       <view class="actions"><button class="secondary" disabled="{{busy}}" bindtap="closeReview">取消</button><button class="danger" disabled="{{busy}}" loading="{{busy}}" data-decision="returned" bindtap="submitReview">退回</button><button wx:if="{{reviewTarget.canApprove}}" class="primary" disabled="{{busy}}" loading="{{busy}}" data-decision="approved" bindtap="submitReview">通过</button></view>
     </view>
   </view>
+  <view wx:if="{{appointmentTarget}}" class="modal-mask">
+    <view class="modal">
+      <view class="section-title">处理改期申请</view>
+      <view wx:if="{{error}}" class="notice error">{{error}}</view>
+      <view class="detail-block">
+        <view>原随访时间：{{appointmentTarget.dateLabel}}</view>
+        <view>患者建议时间：{{appointmentTarget.appointmentDateLabel}}</view>
+        <view>改期说明：{{appointmentTarget.appointment_response.reason}}</view>
+      </view>
+      <view wx:if="{{!appointmentTarget.canAdoptAppointment}}" class="notice">患者建议时间已过，请联系患者重新确认时间。</view>
+      <textarea class="textarea" maxlength="500" placeholder="给患者的回复（选填）" value="{{appointmentNote}}" bindinput="onAppointmentNote" disabled="{{busy}}" />
+      <view class="actions">
+        <button class="secondary" disabled="{{busy}}" bindtap="closeAppointmentDecision">关闭</button>
+        <button class="secondary" disabled="{{busy}}" data-decision="reschedule_declined" bindtap="submitAppointmentDecision">保留原时间</button>
+        <button class="primary" disabled="{{busy || !appointmentTarget.canAdoptAppointment}}" loading="{{busy}}" data-decision="reschedule_accepted" bindtap="submitAppointmentDecision">采用建议时间</button>
+      </view>
+    </view>
+  </view>
   <view wx:if="{{reevaluateTarget}}" class="modal-mask">
     <view class="modal">
       <view class="section-title">安排复评</view>
@@ -226,6 +301,41 @@
       <view class="actions"><button class="secondary" disabled="{{busy}}" bindtap="closeReevaluate">取消</button><button class="primary" disabled="{{busy}}" loading="{{busy}}" bindtap="submitReevaluate">创建复评节点</button></view>
     </view>
   </view>
-  <role-nav wx:if="{{!createOpen && !completionTarget && !reviewTarget && !reevaluateTarget}}"
+  <view wx:if="{{managementTarget}}" class="modal-mask followup-management">
+    <view class="modal">
+      <view class="section-title">管理随访</view>
+      <view class="detail-block">
+        <view class="followup-title">{{managementTarget.patientName || '患者'}} · {{managementTarget.typeLabel}}</view>
+        <view class="muted">{{managementTarget.statusLabel}} · {{managementTarget.dateLabel}}</view>
+      </view>
+      <view wx:if="{{managementError}}" class="notice error" role="alert">{{managementError}}</view>
+      <view class="actions management-choices">
+        <button wx:for="{{managementTarget.managementActions}}" wx:key="key" class="{{managementAction === item.key ? 'primary' : 'secondary'}}"
+          data-action="{{item.key}}" disabled="{{busy || managementStale}}" bindtap="selectManagementAction">{{item.label}}</button>
+      </view>
+      <block wx:if="{{managementAction}}">
+        <block wx:if="{{managementAction === 'reschedule'}}">
+          <view class="description">选择新的随访时间（北京时间）。已有的患者预约回复将失效。</view>
+          <view class="management-time">
+            <picker mode="date" start="{{managementMinDate}}" value="{{managementDate || managementMinDate}}"
+              disabled="{{busy || managementStale}}" bindchange="onManagementDate"><view class="picker">{{managementDate || '选择日期'}}　›</view></picker>
+            <picker mode="time" value="{{managementTime || '09:00'}}" disabled="{{busy || managementStale}}"
+              bindchange="onManagementTime"><view class="picker">{{managementTime || '选择时间'}}　›</view></picker>
+          </view>
+        </block>
+        <view wx:elif="{{managementAction === 'lost'}}" class="notice">确认后该节点进入失访状态，可通过「恢复随访」继续处理。</view>
+        <view wx:elif="{{managementAction === 'restore'}}" class="notice">恢复后，该节点回到待填写状态。</view>
+        <view wx:elif="{{managementAction === 'cancel'}}" class="notice">确认后将关闭当前随访节点。</view>
+        <textarea class="textarea" maxlength="500" placeholder="填写处理原因（必填）" aria-label="填写处理原因"
+          value="{{managementReason}}" disabled="{{busy || managementStale}}" bindinput="onManagementReason" />
+      </block>
+      <view class="actions management-confirmation">
+        <button class="secondary" disabled="{{busy}}" bindtap="closeFollowupManagement">关闭</button>
+        <button wx:if="{{managementAction && !managementStale}}" class="{{managementAction === 'cancel' || managementAction === 'lost' ? 'danger' : 'primary'}}"
+          disabled="{{busy}}" loading="{{busy}}" bindtap="submitFollowupManagement">确认处理</button>
+      </view>
+    </view>
+  </view>
+  <role-nav wx:if="{{viewMode !== 'alert' && !createOpen && !completionTarget && !reviewTarget && !reevaluateTarget && !appointmentTarget}}"
     current="{{viewMode === 'workbench' ? 'home' : (viewMode === 'followups' ? 'followups' : 'patients')}}" />
 </view>

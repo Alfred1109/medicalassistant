@@ -1,5 +1,6 @@
 const { request, getSession } = require('../../../services/api');
-const { openCapture } = require('../../../services/navigation');
+const { localRecordTime } = require('../../../utils/recordTime');
+const { openCapture, openMetricHistory } = require('../../../services/navigation');
 const sessionKey = (session) => `${String(session && session.user && (session.user.id || session.user.actor_id) || '')}|${String(session && session.sessionId || '')}`;
 const sameSession = (expected) => {
   const current = getSession() || {};
@@ -7,6 +8,7 @@ const sameSession = (expected) => {
 };
 
 const emptySections = {
+  nextFollowup: null, followupError: '',
   todos: [], nextTodo: null, todoLoading: false, todoLoaded: false, todoError: '', todoWarning: '',
   metrics: [], metricsLoading: false, metricsLoaded: false, metricsError: '',
   plans: [], plansTotal: null, plansLoading: false, plansLoaded: false, plansError: '',
@@ -44,7 +46,7 @@ Page({
     this.setData({ userName: (session.user && (session.user.name || session.user.display_name || session.user.email)) || '患者', error: '' });
     const loads = [this.loadTodos(session)];
     if (!this.data.taskView) {
-      loads.push(this.loadMetrics(session), this.loadPlans(session));
+      loads.push(this.loadMetrics(session), this.loadPlans(session), this.loadUpcomingFollowup(session));
     }
     return Promise.all(loads);
   },
@@ -81,6 +83,29 @@ Page({
     if (!action) return wx.showToast({ title: '该事项暂不能从此处打开', icon: 'none' });
     wx.navigateTo({ url: action.url });
   },
+  async loadUpcomingFollowup(session) {
+    const revision = this._followupRevision = (this._followupRevision || 0) + 1;
+    const current = () => sameSession(session) && revision === this._followupRevision;
+    try {
+      const rows = await request('/health-records/followups/upcoming?days=7');
+      if (!current()) return;
+      if (!Array.isArray(rows)) throw new Error('近期随访读取失败。');
+      const row = rows[0];
+      if (row && !/^[a-f0-9]{24}$/i.test(row.id || '')) throw new Error('无法核对随访编号。');
+      const types = { phone: '电话随访', online: '线上随访', onsite: '门诊随访', home_visit: '家庭访视',
+        remote_monitoring: '远程监测', group: '小组随访' };
+      this.setData({ followupError: '', nextFollowup: row ? { id: row.id, title: types[row.follow_up_type] || '随访安排',
+        time: localRecordTime(row.scheduled_date) || '时间待核对' } : null });
+    } catch (error) {
+      if (current()) this.setData({ nextFollowup: null, followupError: error.message || '近期随访读取失败。' });
+    }
+  },
+  openUpcomingFollowup() {
+    const session = getSession();
+    if (sameSession(session) && sessionKey(session) === this._sessionKey && this.data.nextFollowup) {
+      wx.navigateTo({ url: '/pages/patient/followups/index?followupId=' + this.data.nextFollowup.id });
+    }
+  },
   async loadMetrics(expected = getSession() || {}) {
     if (!sameSession(expected)) return this.setData({ metrics: [], metricsLoaded: true, metricsError: '请重新登录后查看。' });
     this.setData({ metricsLoading: true, metricsError: '' });
@@ -104,6 +129,7 @@ Page({
       const total = Number.isSafeInteger(result.total) && result.total >= result.items.length ? result.total : null;
       const plans = result.items.map(plan => ({
         ...plan, hasExercise: plan.items?.some(item => item?.intervention_type === 'exercise') === true,
+        completionDate: localRecordTime(plan.completion?.completed_at),
       }));
       this.setData({ plans, plansTotal: total, plansLoaded: true, plansError: '' });
     } catch (error) {
@@ -117,6 +143,7 @@ Page({
     if (block === 'todos') this.loadTodos(session);
     if (block === 'metrics') this.loadMetrics(session);
     if (block === 'plans') this.loadPlans(session);
+    if (block === 'followup' && sameSession(session)) this.loadUpcomingFollowup(session);
   },
   openSection(event) {
     const session = getSession();
@@ -133,6 +160,10 @@ Page({
     };
     if (routes[key]) wx.navigateTo({ url: routes[key] });
   },
+  showMetric(event) {
+    const session = getSession();
+    if (sameSession(session) && this._sessionKey === sessionKey(session)) openMetricHistory(this.data.metrics, event.currentTarget.dataset.id);
+  },
   openCapture(event) {
     const session = getSession();
     if (sameSession(session) && sessionKey(session) === this._sessionKey) {
@@ -143,8 +174,9 @@ Page({
     const session = getSession();
     if (!sameSession(session) || sessionKey(session) !== this._sessionKey) return;
     const id = String(event.currentTarget.dataset.id || '');
-    if (!this.data.plans.some(plan => plan.id === id)) return;
-    const view = event.currentTarget.dataset.view === 'feedback' ? '&view=feedback' : '';
+    const plan = this.data.plans.find(item => item.id === id);
+    if (!plan) return;
+    const view = event.currentTarget.dataset.view === 'feedback' && !plan.completion ? '&view=feedback' : '';
     wx.navigateTo({ url: `/pages/patient/plan-detail/index?plan_id=${encodeURIComponent(id)}${view}` });
   },
 });

@@ -44,19 +44,19 @@ function createClient(baseUrl, getWx = () => wx) {
     });
   }
 
-  function uploadFile(path, filePath, name = 'file') {
+  function uploadFile(path, filePath, name = 'file', onProgress, formData) {
     const base = String(baseUrl || '').replace(/\/+$/, '');
     if (!/^https:\/\//i.test(base)) return Promise.reject(new Error('请先配置系统 HTTPS API 地址。'));
     const runtime = getWx();
     const token = miniToken || runtime.getStorageSync('rehab_access_token');
     const sequence = sessionSequence;
     return new Promise((resolve, reject) => {
-      runtime.uploadFile({
-        url: `${base}${path}`, filePath, name,
+      const task = runtime.uploadFile({
+        url: `${base}${path}`, filePath, name, formData,
         header: token ? { Authorization: `Bearer ${token}` } : {}, timeout: 60000,
         success(response) {
           if (sequence !== sessionSequence || token !== (miniToken || runtime.getStorageSync('rehab_access_token'))) {
-            return reject(new Error('登录状态已变化，请重新选择视频后重试。'));
+            return reject(new Error('登录状态已变化，请重新选择文件后重试。'));
           }
           let payload = response.data;
           if (typeof payload === 'string') {
@@ -70,8 +70,15 @@ function createClient(baseUrl, getWx = () => wx) {
           error.statusCode = response.statusCode; error.payload = payload;
           reject(error);
         },
-        fail(error) { reject(new Error(error.errMsg || '视频上传失败，请检查网络后重试。')); },
+        fail(error) { reject(new Error(error.errMsg || '文件上传失败，请检查网络后重试。')); },
       });
+      if (typeof onProgress === 'function') {
+        task?.onProgressUpdate?.(({ progress }) => {
+          if (sequence === sessionSequence && Number.isFinite(progress)) {
+            onProgress(Math.max(0, Math.min(100, Math.round(progress))));
+          }
+        });
+      }
     });
   }
 

@@ -1,0 +1,14 @@
+.history { --accent: #08774f; --soft: #e8f5ee; min-height: 100vh; box-sizing: border-box; padding: 28rpx 24rpx; background: #f2f4f3; color: #172523; }
+.history.staff { --accent: #1756b5; --soft: #e8f1fd; background: #f3f6fa; }
+.heading { font-size: 36rpx; font-weight: 650; }
+.range { display: flex; gap: 12rpx; margin: 24rpx 0; }
+.range button { flex: 1; min-height: 78rpx; margin: 0; color: #485b56; background: white; font-size: 26rpx; }
+.range button.selected { background: var(--soft); color: var(--accent); font-weight: 650; }
+.list, .state { border-radius: 16rpx; background: #fff; }
+.reading { display: flex; gap: 16rpx; justify-content: space-between; padding: 24rpx; }
+.reading + .reading { border-top: 1rpx solid #e5ebe8; }
+.time, .change { font-size: 24rpx; color: #536560; }
+.change { margin-top: 6rpx; }
+.value { font-size: 28rpx; font-weight: 650; overflow-wrap: anywhere; text-align: right; }
+.state { margin-top: 16rpx; padding: 24rpx; color: #536560; font-size: 25rpx; }
+.state button, .more { margin: 16rpx 0 0; color: var(--accent); background: var(--soft); }

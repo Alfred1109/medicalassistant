@@ -14,7 +14,7 @@
 .patient-tabs { display: flex; gap: 8rpx; padding: 6rpx; border-radius: 16rpx; background: #e6eef7; }
 .patient-tabs button { flex: 1; color: #385570; background: transparent; }
 .patient-tabs button.active { color: #1756b5; background: #fff; font-weight: 650; }
-.patient-actions { margin-bottom: 18rpx; }
+.staff-shortcuts.patient-actions { margin: 8rpx 0 18rpx; }
 .schedule-notice { display: flex; justify-content: space-between; gap: 10rpx; align-items: center; }
 .patient-row { position: relative; border-top: 1rpx solid #e7edf3; padding: 22rpx 52rpx 22rpx 12rpx; min-height: 88rpx; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; }
 .patient-row-hover { background: #f2f7fd; }
@@ -52,10 +52,46 @@ button:active { opacity: .78; }
 .input::placeholder,.textarea::placeholder { color: #71869b; }
 .textarea { min-height: 130rpx; }
 .answer-row { overflow-wrap: anywhere; word-break: break-word; padding-top: 12rpx; font-size: 25rpx; line-height: 1.55; }
+.followup .actions button.small, .staff-overview-heading button.small { width: auto; margin: 0; }
+.followup-management { z-index: 20; }
+.management-choices button, .management-confirmation button {
+  display: flex; align-items: center; justify-content: center;
+  width: auto; margin: 0; padding: 12rpx 24rpx; line-height: 1.4;
+}
+.management-confirmation button { flex: 1; }
+.management-time { display: flex; gap: 12rpx; }
+.management-time picker { flex: 1; min-width: 0; }
+.management-time .picker { display: flex; align-items: center; justify-content: space-between; }
 
 .staff-shortcuts.staff-shortcuts-after-queue { margin-top: 0; }
-.staff-home .staff-banner { padding-bottom: 32rpx; margin-bottom: 18rpx; }
+.staff-home .staff-banner { padding-bottom: 48rpx; margin-bottom: 0; }
 .directory-search { display: flex; align-items: center; gap: 12rpx; margin: 12rpx 0; }
 .directory-search .input { flex: 1; width: 0; min-width: 0; margin: 0; }
 .directory-search button { flex-shrink: 0; margin: 0; }
-.health-queue-heading { margin-top: 24rpx; }
+
+.staff-queues { position: relative; margin: -22rpx 0 20rpx; padding: 21rpx 18rpx 18rpx; border: 1rpx solid #e4ebf2; border-radius: 22rpx; background: #fff; }
+.staff-queues .staff-section-title { margin: 0 3rpx 13rpx; }
+.staff-queue-overview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10rpx; }
+.staff-queue-overview .staff-queue-option {
+  width: 100%; max-width: 100%; box-sizing: border-box;
+  display: flex; flex-direction: column; justify-content: flex-start; align-items: flex-start; gap: 6rpx;
+  min-width: 0; min-height: 112rpx; padding: 13rpx 10rpx 14rpx; margin: 0; border: 2rpx solid transparent; border-radius: 14rpx;
+  background: #f2f6fb; color: #25364c; text-align: left; line-height: 1.4;
+}
+.staff-queue-overview .staff-queue-option.selected { border-color: #1b62be; background: #edf5ff; color: #16549f; }
+.queue-label { max-width: 100%; font-size: 24rpx; font-weight: 700; overflow-wrap: anywhere; }
+.queue-status { max-width: 100%; font-size: 23rpx; overflow-wrap: anywhere; }
+.queue-number { font-size: 30rpx; font-weight: 700; }
+.staff-home .staff-queue-panel .followup {
+  margin-top: 14rpx;
+  padding: 18rpx;
+  border: 1rpx solid #e4ebf2;
+  border-radius: 15rpx;
+  background: #f9fbfe;
+}
+.staff-home .staff-queue-panel .actions button.small { min-height: 86rpx; white-space: normal; }
+.staff-home .staff-queue-panel .staff-row { border-radius: 12rpx; padding-right: 10rpx; padding-left: 10rpx; }
+.alert-row-summary { min-width: 0; overflow-wrap: anywhere; }
+.alert-patient { font-weight: 650; }
+
+button.staff-diagnostics { width: 100%; margin: 0; }

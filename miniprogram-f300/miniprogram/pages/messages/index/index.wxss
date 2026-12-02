@@ -20,7 +20,7 @@
 .chat-empty { min-height: 280rpx; display: flex; align-items: center; justify-content: center; }
 .chat-heading { justify-content: flex-start; }
 .chat-person { min-width: 0; flex: 1; }
-.mobile-back { display: none; flex: 0 0 auto; margin: 0; padding: 0 12rpx; border: 0; color: var(--accent, #1756b5); background: transparent; font-size: 21rpx; }
+.mobile-back { display: none; flex: 0 0 auto; width: auto; margin: 0; padding: 0 12rpx; border: 0; color: var(--accent, #1756b5); background: transparent; font-size: 21rpx; }
 .status-chip { flex: 0 0 auto; padding: 7rpx 12rpx; border-radius: 999rpx; font-size: 19rpx; }
 .available-chip { color: #18745f; background: #e9f7f2; }
 .read-only-chip { color: #8a5b17; background: #fff3dd; }
@@ -32,9 +32,12 @@
 .message-content { white-space: pre-wrap; word-break: break-word; font-size: 24rpx; line-height: 1.6; }
 .timestamp { margin-top: 7rpx; opacity: .72; font-size: 18rpx; text-align: right; }
 .composer { display: flex; align-items: flex-end; gap: 10rpx; padding: 14rpx; border-top: 1rpx solid var(--line, #dbe5ef); background: #fff; }
+.quote-bar { display: flex; flex-wrap: wrap; gap: 8rpx; align-items: center; padding: 12rpx 14rpx; background: var(--accent-soft, #ecf3ff); }
+.quote-bar .muted { flex: 1 1 100%; }
+.quote-bar button { width: auto; margin: 0; min-height: 62rpx; font-size: 23rpx; }
 .read-only-notice { padding: 16rpx 20rpx; border-top: 1rpx solid #f0dfba; color: #805d12; background: #fff8e8; font-size: 22rpx; line-height: 1.5; }
 .input { min-width: 0; flex: 1; min-height: 78rpx; max-height: 180rpx; padding: 13rpx 15rpx; border: 1rpx solid var(--line, #dbe5ef); border-radius: 14rpx; box-sizing: border-box; background: #f7f9fb; font-size: 24rpx; }
-.send { width: 112rpx; min-height: 78rpx; margin: 0; padding: 0; border-radius: 14rpx; color: #fff; background: var(--accent, #1756b5); font-size: 24rpx; }
+.send { flex: 0 0 112rpx; width: 112rpx; min-height: 78rpx; margin: 0; padding: 0; border-radius: 14rpx; color: #fff; background: var(--accent, #1756b5); font-size: 24rpx; }
 .send[disabled] { color: #fff; background: #a9bbd1; }
 .notice { padding: 16rpx 18rpx; margin: 10rpx 0 18rpx; border: 1rpx solid #f0dfba; border-radius: 14rpx; color: #805d12; background: #fff8e8; font-size: 22rpx; line-height: 1.5; }
 .error { border-color: #f0d2d0; color: #a12d27; background: #fff2f1; }
@@ -56,7 +59,7 @@
   .status-chip { padding: 6rpx 9rpx; font-size: 18rpx; }
   .messages { height: 48vh; min-height: 300rpx; }
   .composer { padding: 12rpx; }
-  .send { width: 98rpx; }
+  .send { flex-basis: 98rpx; width: 98rpx; }
   .contact-modal { padding: 20rpx; }
 }
 @media (min-width: 700px) {
@@ -95,3 +98,64 @@ button.assistant-link { display: flex; justify-content: space-between; align-ite
 .conversation-preview { display: flex; align-items: center; gap: 12rpx; margin-top: 7rpx; }
 .conversation-preview .preview { flex: 1; min-width: 0; margin: 0; }
 .conversation-time { flex: none; color: var(--muted, #475d73); font-size: 21rpx; }
+
+.notification-panel { overflow: hidden; background: var(--surface, #fff); }
+.staff-layout .notification-panel { border: 1rpx solid var(--line, #dbe5ef); border-radius: 20rpx; }
+.notification-heading { justify-content: space-between; }
+.notification-back { flex: none; min-height: 72rpx; margin: 0; padding: 0 10rpx; color: var(--accent, #1756b5); background: transparent; font-size: 24rpx; }
+.notification-back::after, .notification-row::after { border: 0; }
+button.inbox-link { justify-content: flex-start; gap: 18rpx; }
+.inbox-icon {
+  display: flex; align-items: center; justify-content: center; flex: none;
+  width: 68rpx; height: 68rpx; border-radius: 16rpx; color: #08754f; background: #e4f5ed;
+}
+.staff-layout .inbox-icon { color: #1756b5; background: #edf4ff; }
+.inbox-icon-lines { position: relative; width: 32rpx; height: 33rpx; border: 3rpx solid currentColor; border-radius: 5rpx; box-sizing: border-box; }
+.inbox-icon-lines::before, .inbox-icon-lines::after { position: absolute; left: 5rpx; width: 16rpx; height: 3rpx; border-radius: 2rpx; background: currentColor; content: ''; }
+.inbox-icon-lines::before { top: 7rpx; }
+.inbox-icon-lines::after { top: 15rpx; }
+.inbox-copy { flex: 1; min-width: 0; }
+.inbox-arrow { flex: none; color: var(--muted, #475d73); font-size: 33rpx; }
+button.notification-row {
+  display: flex; align-items: center; gap: 16rpx; width: 100%; min-height: 110rpx; margin: 0;
+  padding: 18rpx 25rpx; border: 0; border-bottom: 1rpx solid #edf1f5; border-radius: 0;
+  box-sizing: border-box; background: #fff; text-align: left; line-height: 1.45;
+}
+.inbox-pressed, button.inbox-link.inbox-pressed { background: #f3f5f6; }
+.notification-dot { flex: none; width: 12rpx; height: 12rpx; border-radius: 50%; background: #d64240; }
+.notification-dot.is-read { visibility: hidden; }
+.notification-row-title { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10rpx; }
+.notification-row-title .name { flex: 1 0 45%; }
+.notification-unread { color: #a43330; font-size: 20rpx; }
+.notification-preview { margin-top: 5rpx; color: var(--muted, #475d73); font-size: 24rpx; overflow-wrap: anywhere; }
+.notification-detail { padding: 30rpx 26rpx; }
+.notification-title { margin-bottom: 8rpx; font-size: 32rpx; font-weight: 700; }
+.notification-body { margin-top: 22rpx; font-size: 28rpx; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.inbox-error { text-align: left; }
+
+.message-attachment, .draft-attachment {
+  display: flex; align-items: center; gap: 12rpx; min-height: 76rpx; padding: 10rpx 14rpx;
+  box-sizing: border-box; border-radius: 10rpx; font-size: 23rpx; text-align: left;
+}
+.message-attachment { width: 100%; margin: 6rpx 0; color: var(--ink, #14283f); background: #fff; }
+.message-attachment::after { border-color: var(--line, #dbe5ef); }
+.attachment-kind { color: var(--accent, #1756b5); font-size: 21rpx; font-weight: 600; }
+.attachment-name { min-width: 0; flex: 1; overflow-wrap: anywhere; line-height: 1.35; }
+.attachment-draft { padding: 10rpx 18rpx 0; }
+.draft-attachment { margin-bottom: 6rpx; background: var(--accent-soft, #edf4ff); }
+.remove-attachment { flex: 0 0 auto; width: auto; margin: 0; padding: 0 10rpx; color: var(--accent, #1756b5); background: transparent; font-size: 22rpx; }
+.remove-attachment::after { border: 0; }
+.attachment-actions { display: flex; flex-wrap: wrap; gap: 10rpx; align-items: center; padding: 0 18rpx 16rpx; }
+.attachment-actions .secondary { width: auto; min-height: 68rpx; margin: 0; line-height: 68rpx; }
+.attachment-text { height: 45vh; padding: 10rpx 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.list-actions { flex: 0 0 auto; }
+.list-actions button, .modal-heading button { flex: 0 0 auto; width: auto; margin: 0; white-space: nowrap; }
+.list-title { min-width: 0; }
+
+.thread-layout { display: flex; flex-direction: column; height: 100vh; min-height: 0; overflow: hidden; }
+.thread-layout .layout { flex: 1 1 auto; min-height: 0; }
+.thread-layout .chat-card.thread-open { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; }
+.thread-layout .chat-heading, .thread-layout .composer, .thread-layout .quote-bar,
+.thread-layout .read-only-notice, .thread-layout .attachment-draft, .thread-layout .attachment-actions { flex-shrink: 0; }
+.thread-layout .messages { flex: 1 1 auto; height: 0; min-height: 0; max-height: none; }
+.thread-layout .attachment-draft { max-height: 24vh; overflow-y: auto; }

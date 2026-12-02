@@ -1,0 +1,39 @@
+<view class="report-page">
+  <view wx:if="{{!patientAccess}}" class="report-card">请先使用患者账号登录并确认身份。</view>
+  <block wx:else>
+    <view class="report-card">
+      <view class="report-title">提交报告原件</view>
+      <view class="report-meta">请选择本人的 PDF、JPG 或 PNG 报告，单份不超过 5 MB。提交后可在本页查看医护审核结果。</view>
+      <picker mode="date" value="{{reportDate}}" disabled="{{uploading}}" bindchange="changeDate">
+        <view class="report-date">报告日期 <text>{{reportDate || '请选择'}}</text></view>
+      </picker>
+      <view class="report-actions">
+        <button class="secondary" disabled="{{choosing || uploading}}" data-source="image" bindtap="selectFile">拍照或选图片</button>
+        <button class="secondary" disabled="{{choosing || uploading}}" data-source="pdf" bindtap="selectFile">从聊天选 PDF</button>
+      </view>
+      <view wx:if="{{fileName}}" class="report-meta">已选 {{fileName}}</view>
+      <progress wx:if="{{uploading}}" percent="{{uploadProgress}}" show-info activeColor="#08774f" />
+      <view wx:if="{{uploadError}}" class="report-error">{{uploadError}}</view>
+      <view wx:if="{{receipt}}" class="report-receipt">{{receipt}}</view>
+      <button class="primary report-submit" disabled="{{choosing || uploading || loading || needsRefresh}}" loading="{{uploading}}" bindtap="submitReport">提交本人报告</button>
+    </view>
+    <view class="report-heading">
+      <text>报告与审核结果</text>
+      <button class="secondary" size="mini" disabled="{{loading || uploading}}" bindtap="loadReports">刷新</button>
+    </view>
+    <view wx:if="{{loading}}" class="report-card report-meta">正在读取报告…</view>
+    <view wx:elif="{{loadError}}" class="report-card report-error">{{loadError}}</view>
+    <view wx:elif="{{!reports.length}}" class="report-card report-meta">暂无报告。</view>
+    <view wx:for="{{reports}}" wx:key="id" class="report-card">
+      <view class="report-heading">
+        <view class="report-title">{{item.filename}}</view>
+        <text class="report-status {{item.status.tone}}">{{item.status.label}}</text>
+      </view>
+      <view class="report-meta">报告日期 {{item.date || '未记录'}}</view>
+      <view wx:if="{{item.note}}" class="report-note">医护说明：{{item.note}}</view>
+      <view wx:for="{{item.findings}}" wx:for-item="finding" wx:key="index" class="report-note">
+        {{finding.label}}：{{finding.value}} {{finding.unit}}
+      </view>
+    </view>
+  </block>
+</view>

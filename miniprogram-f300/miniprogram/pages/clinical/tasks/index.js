@@ -1,14 +1,29 @@
 const { request, getSession } = require('../../../services/api');
 const { apiBaseUrl } = require('../../../config');
 const { apiOrigin, trustedFormWebviewUrl } = require('../../../services/formWebview');
+const { selfTaskFilters, taskReceipt, taskTime } = require('../../../utils/formTasks');
 
-const labels = { assigned: '待患者填写', active: '患者填写中', revoking: '正在取消', revoke_failed: '取消未完成，请重试', revoked: '已取消', session_created: '会话已创建', waiting_fill: '等待填写', submitted: '已提交待核验', confirmed: '已核实待审阅', cancelled: '已取消', failed: '失败' };
+const labels = { assigned: '待患者填写', active: '患者填写中', revoking: '正在取消', revoke_failed: '取消未完成，请重试', revoked: '已取消', session_created: '会话已创建', waiting_fill: '等待填写', submitted: '已提交待核验', confirmed: '已核实', cancelled: '已取消', expired: '已过期', failed: '失败' };
 const purposeLabels = { initial_assessment: '初评', followup: '随访', reassessment: '复评' };
+const staffFilters = [{ value: '', label: '全部' }, ...['session_created', 'waiting_fill', 'submitted', 'confirmed', 'cancelled', 'failed']
+  .map(value => ({ value, label: labels[value] }))];
+const PATIENT_LIST_SIZE = 25;
+const patientPaths = { admin: '/admin/clinical-patients', doctor: '/doctors/patients', health_manager: '/health-managers/patients' };
+const emptyPatientDirectory = { patientFilterOpen: false, patientFilterInput: '', patientFilterQuery: '',
+  patientFilterRows: [], patientFilterSkip: 0, patientFilterHasMore: false, patientFilterLoading: false, patientFilterError: '' };
+
+function taskRow(task) {
+  const label = task.status === 'confirmed' && task.followupVisitId ? '已核实待审阅' : (labels[task.status] || task.status);
+  return { ...task, statusLabel: task.sourceAttention ? '答卷变更待处理' : label,
+    title: task.questionnaireTitle || task.visitName || (task.remoteRefs?.questionnaire_id ? `问卷 ${task.remoteRefs.questionnaire_id}` : '问卷任务'),
+    createdLabel: taskTime(task.createdAt), receipt: taskReceipt(task) };
+}
 
 Page({
   data: {
     actorId: '', role: '', roleLabel: '', isAdmin: false, taskMode: 'staff', tasks: [], loading: false, saving: false, error: '', message: '',
     patientId: '', patientName: '', section: 'home',
+    statusOptions: staffFilters, statusIndex: 0, lastReceipt: null, ...emptyPatientDirectory,
     total: 0, skip: 0, limit: 50, hasMore: false, createOpen: false, candidateLoading: false,
     candidates: [], referenceOptions: [], formOptions: [], candidateTotal: 0, candidateSkip: 0, candidateLimit: 50, candidateHasMore: false,
     patientIndex: -1, referenceIndex: -1, formIndex: -1, followups: [], followupOptions: [{ id: '', description: '不关联随访' }],
@@ -39,10 +54,13 @@ Page({
     if (this._returnedTaskId && !this.data.saving && this.data.taskMode === 'staff') {
       const taskId = this._returnedTaskId;
       this._returnedTaskId = '';
-      this.confirmStaffTask(taskId);
-      return;
+      return this.refreshReturnedStaffTask(taskId);
     }
     if (!this.data.webviewUrl && !this.data.loading && !this.data.saving) this.loadTasks(true);
+  },
+  onUnload() {
+    this._identityKey = '';
+    this._patientFilterRequest = null;
   },
   isCurrent(identityKey) {
     const session = getSession(), user = session && session.user;
@@ -57,7 +75,8 @@ Page({
     if (this.data.isAdmin && mode !== 'staff') return;
     if (!['staff', 'patient'].includes(mode) || mode === this.data.taskMode || this.data.saving) return;
     this._generation += 1;
-    this.setData({ taskMode: mode, tasks: [], skip: 0, hasMore: false, loading: false, error: '', message: '' });
+    this.setData({ taskMode: mode, statusOptions: mode === 'patient' ? selfTaskFilters : staffFilters,
+      statusIndex: 0, lastReceipt: null, tasks: [], skip: 0, hasMore: false, loading: false, error: '', message: '' });
     this.loadTasks(true);
   },
   syncIdentity() {
@@ -91,7 +110,9 @@ Page({
     this._followupRetryReset = true;
     this._identityKey = '';
     this._returnedTaskId = '';
+    this._patientFilterRequest = null;
     this.setData({ actorId: '', role: '', roleLabel: '', isAdmin: false, taskMode: 'staff', tasks: [], total: 0, skip: 0, hasMore: false,
+      statusOptions: staffFilters, statusIndex: 0, lastReceipt: null, ...emptyPatientDirectory,
       patientId: '', patientName: '', section: 'home',
       createOpen: false, candidates: [], referenceOptions: [], formOptions: [], candidateTotal: 0, candidateSkip: 0, candidateHasMore: false,
       patientIndex: -1, referenceIndex: -1, formIndex: -1, followups: [], followupOptions: [{ id: '', description: '不关联随访' }],
@@ -106,12 +127,15 @@ Page({
     const skip = reset ? 0 : this.data.skip;
     this.setData({ loading: true, error: '' });
     try {
-      const path = this.data.taskMode === 'patient' ? '/integrations/forms/patient-self/tasks' : '/integrations/forms/fill-tasks';
-      const result = await request(`${path}?skip=${skip}&limit=${this.data.limit}${this.patientQuery()}`);
+      const selfFill = this.data.taskMode === 'patient';
+      const path = selfFill ? '/integrations/forms/patient-self/tasks' : '/integrations/forms/fill-tasks';
+      const status = this.data.statusOptions[this.data.statusIndex]?.value;
+      const statusQuery = selfFill ? `&status_group=${encodeURIComponent(status || 'all')}`
+        : status ? `&status=${encodeURIComponent(status)}` : '';
+      const result = await request(`${path}?skip=${skip}&limit=${this.data.limit}${this.patientQuery()}${statusQuery}`);
       if (generation !== this._generation || !this.isCurrent(identityKey)) return;
       if (!result || !Array.isArray(result.items)) throw new Error('问卷任务列表格式异常。');
-      const items = result.items.map((task) => ({ ...task, statusLabel: task.sourceAttention ? '答卷变更待处理' : (labels[task.status] || task.status),
-        title: task.visitName || `问卷 ${task.remoteRefs && task.remoteRefs.questionnaire_id || ''}` }));
+      const items = result.items.map(taskRow);
       this.setData({ tasks: reset ? items : this.data.tasks.concat(items), skip: skip + items.length,
         total: Number(result.total || 0), hasMore: skip + items.length < Number(result.total || 0) });
     } catch (error) {
@@ -124,6 +148,68 @@ Page({
   async refresh() { await this.loadTasks(true); },
   async loadMore() { await this.loadTasks(false); },
   patientQuery() { return this.data.patientId ? `&patient_id=${encodeURIComponent(this.data.patientId)}` : ''; },
+  setListFilter(patch) {
+    if (this.data.saving || !this.isCurrent(this._identityKey)) return;
+    this._generation += 1;
+    this.setData({ ...patch, tasks: [], skip: 0, total: 0, hasMore: false, loading: false,
+      error: '', message: '', lastReceipt: null });
+    return this.loadTasks(true);
+  },
+  selectStatus(event) {
+    const index = Number(event.detail.value);
+    if (!Number.isInteger(index) || !this.data.statusOptions[index] || index === this.data.statusIndex) return;
+    return this.setListFilter({ statusIndex: index });
+  },
+  openPatientFilter() {
+    if (this.data.saving || !this.isCurrent(this._identityKey)) return;
+    this.setData({ ...emptyPatientDirectory, patientFilterOpen: true });
+    return this.searchPatients();
+  },
+  closePatientFilter() {
+    this._patientFilterRequest = null;
+    this.setData({ ...emptyPatientDirectory });
+  },
+  onPatientFilterInput(event) { this.setData({ patientFilterInput: event.detail.value }); },
+  searchPatients() {
+    const query = String(this.data.patientFilterInput || '').trim();
+    this.setData({ patientFilterQuery: query, patientFilterRows: [], patientFilterSkip: 0, patientFilterHasMore: false });
+    return this.loadPatientFilter(0);
+  },
+  loadMorePatients() {
+    if (this.data.patientFilterHasMore && !this.data.patientFilterLoading) {
+      return this.loadPatientFilter(this.data.patientFilterSkip);
+    }
+  },
+  async loadPatientFilter(skip) {
+    const identity = this._identityKey;
+    const path = patientPaths[this.data.role];
+    if (!path || !this.data.patientFilterOpen || !this.isCurrent(identity)) return;
+    const pending = {};
+    this._patientFilterRequest = pending;
+    const current = () => this._patientFilterRequest === pending && this.isCurrent(identity);
+    const query = this.data.patientFilterQuery ? `&q=${encodeURIComponent(this.data.patientFilterQuery)}` : '';
+    this.setData({ patientFilterLoading: true, patientFilterError: '' });
+    try {
+      const rows = await request(`${path}?skip=${skip}&limit=${PATIENT_LIST_SIZE + 1}${query}`);
+      if (!current()) return;
+      if (!Array.isArray(rows)) throw new Error('患者目录响应格式异常。');
+      const page = rows.slice(0, PATIENT_LIST_SIZE);
+      const patients = page.map(row => ({ id: String(row.patient_id || row.id || row._id || ''),
+        name: row.name || row.full_name || '' })).filter(row => row.id);
+      this.setData({ patientFilterRows: this.data.patientFilterRows.concat(patients),
+        patientFilterSkip: skip + page.length, patientFilterHasMore: rows.length > PATIENT_LIST_SIZE });
+    } catch (error) {
+      if (current()) this.setData({ patientFilterError: error.message || '无法读取患者目录，请重试。' });
+    } finally { if (current()) this.setData({ patientFilterLoading: false }); }
+  },
+  selectFilterPatient(event) {
+    const id = event.currentTarget.dataset.id;
+    const selected = this.data.patientFilterRows.find(row => row.id === id);
+    if (id && !selected) return;
+    this.closePatientFilter();
+    if (id === this.data.patientId) return;
+    return this.setListFilter({ patientId: selected?.id || '', patientName: selected?.name || '' });
+  },
   async openCreate() {
     if (this.data.candidateLoading || this.data.saving) return;
     const generation = ++this._candidateGeneration;
@@ -286,6 +372,29 @@ Page({
   async confirmTask(event) {
     return this.confirmStaffTask(String(event.currentTarget.dataset.id || ''));
   },
+  async refreshReturnedStaffTask(taskId) {
+    const identity = this._identityKey;
+    if (!this.isCurrent(identity)) return;
+    this.setData({ saving: true, error: '', message: '' });
+    let task;
+    try {
+      task = await request(`/integrations/forms/fill-tasks/${encodeURIComponent(taskId)}`);
+      if (!this.isCurrent(identity)) return;
+      if (task?.id !== taskId) throw new Error('无法确认本次填报任务。');
+    } catch (error) {
+      if (this.isCurrent(identity)) this.setData({ error: error.message || '暂时无法核对本次提交。' });
+      return;
+    } finally {
+      if (this.isCurrent(identity)) this.setData({ saving: false });
+    }
+    if (task.status !== 'confirmed' && task.remoteStatus === 'submitted') {
+      return this.confirmStaffTask(taskId);
+    }
+    await this.loadTasks(true);
+    if (!this.isCurrent(identity)) return;
+    this.setData({ lastReceipt: this.data.tasks.some(row => row.id === task.id) ? null : taskReceipt(task),
+      message: task.remoteQueryError ? '暂时无法核对源端状态，可稍后重新核实。' : '' });
+  },
   async confirmStaffTask(taskId) {
     if (!taskId || this.data.saving || !this.isCurrent(this._identityKey)) return;
     this.setData({ saving: true, error: '', message: '' });
@@ -293,9 +402,13 @@ Page({
     try {
       const result = await request(`/integrations/forms/fill-tasks/${encodeURIComponent(taskId)}/confirm`, { method: 'POST' });
       if (!this.isCurrent(identityKey)) return;
-      if (result.status === 'confirmed') this.setData({ message: '远端已核实提交，随访节点进入待医护审阅。' });
+      if (result.status === 'confirmed') this.setData({ message: result.followupVisitId
+        ? '已核实答卷，随访进入待医护审阅。' : '已核实答卷。' });
       else this.setData({ message: '远端尚未核实到已提交答卷，可继续填写后再核实。' });
       await this.loadTasks(true);
+      if (this.isCurrent(identityKey)) {
+        this.setData({ lastReceipt: this.data.tasks.some(row => row.id === taskId) ? null : taskReceipt(result) });
+      }
     } catch (error) {
       if (this.isCurrent(identityKey)) {
         if (error.statusCode === 401) this.clearState('登录已失效，请重新登录。');
@@ -341,6 +454,9 @@ Page({
       if (!this.isCurrent(identityKey)) return;
       this.setData({ message: result.followupVisitId ? '患者答卷已核验，请到随访记录中审阅。' : '患者答卷已核验。' });
       await this.loadTasks(true);
+      if (this.isCurrent(identityKey)) {
+        this.setData({ lastReceipt: this.data.tasks.some(row => row.id === taskId) ? null : taskReceipt(result) });
+      }
     } catch (error) { if (this.isCurrent(identityKey)) this.setData({ error: error.message || '答卷核验失败，请重试。' }); }
     finally { if (this.isCurrent(identityKey)) this.setData({ saving: false }); }
   },

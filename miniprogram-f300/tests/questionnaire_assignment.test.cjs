@@ -15,6 +15,7 @@ test('staff explicitly assigns a patient self-fill task using reviewed selectors
   const context = { URL, wx: {}, Page(value) { page = value; }, require(name) {
     if (name === '../../../services/api') return api;
     if (name === '../../../services/formWebview') return require('../miniprogram/services/formWebview');
+    if (name === '../../../utils/formTasks') return require('../miniprogram/utils/formTasks');
     if (name === '../../../config') return { apiBaseUrl: 'https://care.example/api' };
     throw Error(name);
   } };
@@ -45,6 +46,7 @@ test('admin can manage staff fill tasks and cannot switch into patient self-fill
   const context = { URL, Promise, wx: {}, Page(value) { page = value; }, require(name) {
     if (name === '../../../services/api') return api;
     if (name === '../../../services/formWebview') return require('../miniprogram/services/formWebview');
+    if (name === '../../../utils/formTasks') return require('../miniprogram/utils/formTasks');
     if (name === '../../../config') return { apiBaseUrl: 'https://care.example/api' };
     throw Error(name);
   } };
@@ -68,10 +70,49 @@ test('admin can manage staff fill tasks and cannot switch into patient self-fill
   assert.equal(calls.length, before);
 });
 
-test('both questionnaire WebViews remove the native layer on errors or session replacement', () => {
+test('staff questionnaire selection uses server patient search and scoped task status with stable filtering', async () => {
+  let page;
+  const calls = [];
+  const session = { identityConfirmed: true, role: 'doctor', sessionId: 1, user: { id: 'doctor' } };
+  const taskId = '7'.repeat(24);
+  const patient = { id: 'patient-101', name: '同名患者' };
+  const api = { getSession: () => session, async request(url, options = {}) {
+    calls.push([url, options.method || 'GET']);
+    if (url.startsWith('/doctors/patients')) return url.includes('&q=') ? [patient] : [];
+    if (url.endsWith(taskId)) return { id: taskId, status: 'waiting_fill', remoteStatus: 'embedded' };
+    return { items: [], total: 0 };
+  } };
+  const context = { URL, wx: {}, Page(value) { page = value; }, require(name) {
+    if (name === '../../../services/api') return api;
+    if (name === '../../../services/formWebview') return require('../miniprogram/services/formWebview');
+    if (name === '../../../utils/formTasks') return require('../miniprogram/utils/formTasks');
+    if (name === '../../../config') return { apiBaseUrl: 'https://care.example/api' };
+    throw Error(name);
+  } };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../miniprogram/pages/clinical/tasks/index.js'), 'utf8'), context);
+  page.setData = patch => Object.assign(page.data, patch);
+  page.onLoad();
+  await page.openPatientFilter();
+  page.onPatientFilterInput({ detail: { value: 'patient-101' } });
+  await page.searchPatients();
+  await page.selectFilterPatient({ currentTarget: { dataset: { id: patient.id } } });
+  await page.selectStatus({ detail: { value: String(page.data.statusOptions.findIndex(option => option.value === 'waiting_fill')) } });
+  assert.ok(calls.some(([url]) => url.startsWith('/doctors/patients?') && url.includes('&q=patient-101')));
+  assert.match(calls.at(-1)[0], /skip=0&limit=50&patient_id=patient-101&status=waiting_fill$/);
+  await page.refreshReturnedStaffTask(taskId);
+  assert.deepEqual(calls.slice(-2), [
+    [`/integrations/forms/fill-tasks/${taskId}`, 'GET'],
+    ['/integrations/forms/fill-tasks?skip=0&limit=50&patient_id=patient-101&status=waiting_fill', 'GET'],
+  ]);
+});
+
+test('both questionnaire WebViews renew only the original link and stop after submission or session replacement', async () => {
   let session;
   let page;
   const calls = [];
+  const requests = [];
+  const taskId = '1'.repeat(24);
+  let task, newBridge;
   const mini = path.join(__dirname, '../miniprogram');
   const baseUrl = 'https://care.example/medical/api';
   const context = {
@@ -80,7 +121,14 @@ test('both questionnaire WebViews remove the native layer on errors or session r
     Page(definition) { page = { ...definition, data: { ...definition.data }, setData(update) { Object.assign(this.data, update); } }; },
     require(name) {
       if (name === '../config') return { apiBaseUrl: baseUrl };
-      if (name === './api') return { getSession: () => session };
+      if (name === './api') return {
+        getSession: () => session,
+        async request(url, options) {
+          requests.push([url, options?.method || 'GET']);
+          return options ? { taskId, webviewUrl: newBridge } : task;
+        },
+      };
+      if (name === '../utils/formTasks') return require('../miniprogram/utils/formTasks');
       if (name === '../../../../services/formWebview') return context.module.exports;
       throw Error(name);
     },
@@ -92,7 +140,8 @@ test('both questionnaire WebViews remove the native layer on errors or session r
     ['pages/clinical/tasks/webview/index.js', 'doctor', 'fill-tasks'],
   ]) {
     const launch = `${baseUrl}/integrations/forms/${route}/launch-bridge/test-ticket`;
-    const options = { taskId: 'task', url: encodeURIComponent(launch) };
+    const taskRoute = route === 'patient-self' ? 'patient-self/tasks' : 'fill-tasks';
+    const options = { taskId, url: encodeURIComponent(launch) };
     session = null;
     evalFile(file);
     page.onLoad(options);
@@ -107,6 +156,22 @@ test('both questionnaire WebViews remove the native layer on errors or session r
     assert.match(page.data.error, /微信业务域名/);
     assert.doesNotMatch(page.data.error, /test-ticket/);
     assert.equal(page.data.url, '');
+    assert.equal(page.data.canRetry, true);
+
+    newBridge = `${baseUrl}/integrations/forms/${route}/launch-bridge/replacement`;
+    task = role === 'patient' ? { id: taskId, status: 'active' } : { id: taskId, status: 'waiting_fill', remoteStatus: 'embedded' };
+    await Promise.all([page.retryLaunch(), page.retryLaunch()]);
+    const endpoint = `/integrations/forms/${taskRoute}/${taskId}`;
+    assert.equal(page.data.url, newBridge);
+    assert.deepEqual(requests.splice(0), [[endpoint, 'GET'], [endpoint + '/launch', 'POST']]);
+
+    page.onWebviewError();
+    task = role === 'patient' ? { id: taskId, status: 'confirmed' } : { id: taskId, status: 'waiting_fill', remoteStatus: 'submitted' };
+    await page.retryLaunch();
+    assert.deepEqual(requests.splice(0), [[endpoint, 'GET']]);
+    assert.equal(page.data.url, '');
+    assert.equal(page.data.canRetry, false);
+    assert.match(page.data.taskStatus, /问卷已/);
     page.close();
 
     evalFile(file);

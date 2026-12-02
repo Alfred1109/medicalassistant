@@ -25,7 +25,7 @@ async function run() {
           if (url.endsWith('/change-sync')) return Promise.resolve({initialized:true,automatic:{status:'attention_required'}});
           if (url.endsWith('/change-sync/reconciliation')) return Promise.resolve({status:'ready'});
           if (url === '/auth/access-applications/summary') return Promise.resolve({ pending_count: 1 });
-          if (url.startsWith('/auth/access-applications?')) return Promise.resolve({ applications: [{ id: 'app-1' }] });
+          if (url.startsWith('/auth/access-applications?')) return Promise.resolve({ applications: [{ id: 'app-1', status: new URLSearchParams(url.split('?')[1]).get('status') }] });
           if (url.includes('/candidates?')) return Promise.resolve({ items: [{ id: 'actor-a', name: '合成账号' }], more: false });
           return Promise.resolve({ status: 'approved' });
         },
@@ -73,18 +73,36 @@ async function run() {
 
   page.setView('applications');
   await page.loadApplications();
-  assert.equal(calls.at(-1)[0], '/auth/access-applications?status=pending');
+  assert.equal(calls.at(-1)[0], '/auth/access-applications?status=pending&skip=0&limit=21');
   await page.openReview({ currentTarget: { dataset: { id: 'app-1' } } });
+  const selectDecision = decision => page.selectReviewDecision({ currentTarget: { dataset: { decision } } });
+  assert.equal(page.data.reviewDecision, '');
+  const beforeDecision = calls.length;
+  await page.approveApplication();
+  await selectDecision('reject');
+  await page.rejectApplication();
+  assert.equal(calls.length, beforeDecision, 'rejecting does not fetch the account list and requires a reason');
+  await selectDecision('approve');
   assert.equal(calls.at(-1)[0], '/auth/access-applications/app-1/candidates?q=&skip=0&limit=20');
   page.selectCandidate({ currentTarget: { dataset: { id: 'forged' } } });
   await page.approveApplication();
   assert.match(page.data.applicationError, /请选择/);
   page.selectCandidate({ currentTarget: { dataset: { id: 'actor-a' } } });
   page.onReviewInput({ currentTarget: { dataset: { field: 'evidenceReference' } }, detail: { value: '演示核验依据' } });
+  const beforeSwitch = calls.length;
+  await selectDecision('reject');
+  await page.approveApplication();
+  await selectDecision('approve');
+  assert.equal(calls.length, beforeSwitch, 'switching the decision keeps the previously loaded account list');
+  assert.equal(page.data.selectedCandidate.id, 'actor-a');
   await page.approveApplication();
   const decision = calls.find(([url]) => url.endsWith('/decision'))[1].data;
   assert.deepEqual(JSON.parse(JSON.stringify(decision)), { approved: true, local_user_id: 'actor-a', evidence_reference: '演示核验依据' });
 
+  await page.selectApplicationStatus({ currentTarget: { dataset: { status: 'rejected' } } });
+  assert.equal(calls.at(-1)[0], '/auth/access-applications?status=rejected&skip=0&limit=21');
+  page.openReview({ currentTarget: { dataset: { id: 'app-1' } } });
+  assert.equal(page.data.reviewApplication, null);
   page.onSelectTopLevel();
   assert.equal(page.data.view, 'overview', 'the management tab returns to its overview');
   await new Promise(setImmediate);
@@ -98,7 +116,28 @@ async function run() {
   page.onSelectTopLevel();
   assert.equal(page.data.captureIntent, '');
 
+  page.onBusinessQuery({ detail: { value: '心电' } });
+  assert.equal(page.data.view, 'overview', 'business search works directly on the workbench');
+  assert.equal(page.data.businessSearching, true);
+  assert.equal(page.data.matchingMobileOperations.length, 1);
+  assert.equal(page.data.matchingMobileOperations[0].intent, 'ecg-history');
+  assert.equal(page.data.webOperations.length, 0);
+  assert.equal(page.data.mobileOperations.length, 6, 'business search does not hide workbench shortcuts');
+  page.openMobileOperation({ currentTarget: { dataset: { view: 'patients', intent: 'ecg-history' } } });
+  assert.equal(page.data.captureIntent, 'ecg-history');
+  await page.clearPatientQuery();
+  assert.equal(calls.at(-1)[0], '/admin/clinical-patients?skip=0&limit=2&q=');
+  page.startCapture({ currentTarget: { dataset: { patientId: 'patient-1' } } });
+  assert.deepEqual(calls.at(-1), ['capture', 'patient-1', 'ecg-history']);
   page.setView('business');
+  assert.equal(page.data.businessQuery, '心电', 'revisiting business restores the current search');
+  page.onBusinessQuery({ detail: { value: '患者与数据' } });
+  assert.equal(page.data.webOperations.length, 1);
+  assert.equal(page.data.webOperations[0].links.length, 7, 'the category name finds all of its business links');
+  page.clearBusinessQuery();
+  assert.equal(page.data.webOperations.length, 4);
+  assert.equal(page.data.businessSearching, false);
+
   page.copyWebOperation({ currentTarget: { dataset: { path: 'https://unapproved.invalid' } } });
   page.copyWebOperation({ currentTarget: { dataset: { path: '/app/admin/organizations' } } });
   page.copyWebOperation({ currentTarget: { dataset: { path: '/app/rehab-progress' } } });
@@ -108,7 +147,8 @@ async function run() {
     'https://demo.invalid/medical/app/exercise-recommendations',
   ]);
   page.openQuestionnaires();
-  assert.deepEqual(navigation, ['/pages/clinical/tasks/index']);
+  page.openMobileOperation({ currentTarget: { dataset: { view: 'diagnostics' } } });
+  assert.deepEqual(navigation, ['/pages/clinical/tasks/index', '/pages/capture/diagnostics/index']);
 
   session = { role: 'doctor', identityConfirmed: true, sessionId: 3, user: { id: 'clinician' } };
   page.setData({ error: '' });

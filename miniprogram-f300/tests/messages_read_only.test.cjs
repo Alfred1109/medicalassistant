@@ -23,7 +23,9 @@ const api = {
 const context = {
   Page(value) { definition = value; },
   require(name) {
+    if (name === './attachments') return require('../miniprogram/pages/messages/index/attachments');
     if (name === '../../../services/api') return api;
+    if (name === '../../../services/assistantHandoff') return require('../miniprogram/services/assistantHandoff');
     throw new Error(`Unexpected dependency: ${name}`);
   },
   console,

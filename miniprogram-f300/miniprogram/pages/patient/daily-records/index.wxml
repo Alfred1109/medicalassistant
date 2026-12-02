@@ -12,9 +12,12 @@
     <button class="primary" loading="{{saving}}" disabled="{{saving || deletingRecordId || deleteConfirming}}" bindtap="saveRecord">{{editingRecordId ? '保存修改' : '保存记录'}}</button>
     <button wx:if="{{editingRecordId}}" class="secondary" disabled="{{saving}}" bindtap="cancelEdit">取消编辑</button>
   </view>
-  <view class="section-heading">历史记录</view>
+  <view class="history-tools"><view class="section-heading">历史记录</view>
+    <picker mode="date" value="{{historyDate || date}}" disabled="{{saving || deletingRecordId || deleteConfirming}}" bindchange="changeHistoryDate"><view class="history-date">{{historyDate || '按日期查看'}} ⌄</view></picker>
+    <button wx:if="{{historyDate}}" class="history-clear" disabled="{{saving || deletingRecordId || deleteConfirming}}" bindtap="changeHistoryDate">全部日期</button>
+  </view>
   <view wx:if="{{loading && !loaded}}" class="state">正在读取日常记录…</view>
-  <view wx:if="{{loaded && records.length === 0 && !error}}" class="state">目前还没有日常记录。</view>
+  <view wx:if="{{loaded && records.length === 0 && !error}}" class="state">{{historyDate ? '这一天没有日常记录。' : '目前还没有日常记录。'}}</view>
   <view wx:for="{{records}}" wx:key="id" class="card history">
     <view class="row"><view class="record-date">{{item.date}}</view><view class="pain">疼痛 {{item.pain_level}} / 10</view></view>
     <view class="meta">心情：{{item.mood}}　睡眠：{{item.sleep}}</view>

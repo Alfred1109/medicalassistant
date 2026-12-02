@@ -1,16 +1,39 @@
 <view class="page {{createOpen ? 'form-open' : ''}}">
-  <view class="header"><view><view class="title">问卷填报任务</view><view class="muted">{{patientId ? '当前患者：' + (patientName || patientId) : roleLabel + ' · 仅显示当前有权限访问的任务'}}</view></view><button class="primary small" disabled="{{!actorId || saving || candidateLoading}}" bindtap="openCreate">新建</button></view>
-  <view wx:if="{{!isAdmin}}" class="task-modes"><button class="{{taskMode === 'staff' ? 'primary' : 'secondary'}} small" data-mode="staff" bindtap="selectMode">医护代填</button><button class="{{taskMode === 'patient' ? 'primary' : 'secondary'}} small" data-mode="patient" bindtap="selectMode">患者自填</button></view>
+  <view class="header"><view class="title">问卷任务</view><button class="primary small" disabled="{{!actorId || saving || candidateLoading}}" bindtap="openCreate">新建</button></view>
+  <view wx:if="{{actorId && !isAdmin}}" class="task-modes"><button class="{{taskMode === 'staff' ? 'primary' : 'secondary'}} small" data-mode="staff" bindtap="selectMode">医护代填</button><button class="{{taskMode === 'patient' ? 'primary' : 'secondary'}} small" data-mode="patient" bindtap="selectMode">患者自填</button></view>
+  <view wx:if="{{actorId}}" class="card task-toolbar">
+    <view class="task-filter-fields">
+      <button class="task-filter-field" disabled="{{saving}}" bindtap="openPatientFilter">
+        <text class="muted">患者</text><text>{{patientName || patientId || '全部患者'}} ›</text>
+      </button>
+      <picker range="{{statusOptions}}" range-key="label" value="{{statusIndex}}" disabled="{{saving}}" bindchange="selectStatus">
+        <view class="task-filter-field"><text class="muted">状态</text><text>{{statusOptions[statusIndex].label}} ›</text></view>
+      </picker>
+    </view>
+    <view wx:if="{{!loading && !error}}" class="task-count">共 {{total}} 个任务</view>
+  </view>
   <view wx:if="{{error && !createOpen}}" class="notice error">{{error}}<button class="secondary small" wx:if="{{actorId && !loading}}" bindtap="refresh">刷新任务</button></view>
   <view wx:if="{{message}}" class="notice success">{{message}}</view>
+  <view wx:if="{{lastReceipt}}" class="card task-receipt">
+    <view wx:if="{{lastReceipt.submittedAt}}">{{lastReceipt.timeLabel}} {{lastReceipt.submittedAt}}</view>
+    <view wx:if="{{lastReceipt.confirmedAt}}">核实时间 {{lastReceipt.confirmedAt}}</view>
+    <text selectable>回执编号 {{lastReceipt.taskId}}</text>
+    <view wx:if="{{lastReceipt.responseId}}">源端答卷 {{lastReceipt.responseId}}</view>
+  </view>
   <view wx:if="{{loading}}" class="card muted">正在读取任务…</view>
-  <view wx:elif="{{!error && tasks.length === 0}}" class="card empty">暂无填报任务。</view>
+  <view wx:elif="{{!error && tasks.length === 0}}" class="card empty">当前筛选下暂无问卷任务。</view>
   <view wx:for="{{tasks}}" wx:key="id" class="card task">
     <view class="task-head"><view class="task-title">{{item.title}}</view><view class="status">{{item.statusLabel}}</view></view>
     <view class="muted">患者档案：{{item.patientId}}</view>
     <view wx:if="{{item.remoteRefs}}" class="muted">项目 {{item.remoteRefs.project_id}} · 中心 {{item.remoteRefs.center_id}} · 受试者 {{item.remoteRefs.subject_id}} · 问卷 {{item.remoteRefs.questionnaire_id}}</view>
-    <view class="muted">任务：{{item.id}}</view>
-    <view class="muted">创建：{{item.createdAt || '未记录'}}　更新：{{item.updatedAt || '未记录'}}</view>
+    <view wx:if="{{item.createdLabel}}" class="muted">创建时间 {{item.createdLabel}}</view>
+    <view wx:if="{{item.receipt}}" class="task-receipt">
+      <view wx:if="{{item.receipt.submittedAt}}">{{item.receipt.timeLabel}} {{item.receipt.submittedAt}}</view>
+      <view wx:if="{{item.receipt.confirmedAt}}">核实时间 {{item.receipt.confirmedAt}}</view>
+      <text selectable>回执编号 {{item.receipt.taskId}}</text>
+      <view wx:if="{{item.receipt.responseId}}">源端答卷 {{item.receipt.responseId}}</view>
+    </view>
+    <view wx:else class="muted">任务编号 {{item.id}}</view>
     <view wx:if="{{item.remoteStatus}}" class="muted">源端状态：{{item.remoteStatus}}</view>
     <view wx:if="{{item.lastError}}" class="notice">最近一次源端错误：{{item.lastError}}</view>
     <view class="actions">
@@ -23,6 +46,25 @@
     </view>
   </view>
   <button wx:if="{{hasMore}}" class="secondary more" loading="{{loading}}" bindtap="loadMore">加载更多</button>
+
+  <view wx:if="{{patientFilterOpen}}" class="modal-mask">
+    <view class="modal">
+      <view class="header"><view class="title">筛选患者</view><button class="secondary small" bindtap="closePatientFilter">关闭</button></view>
+      <view class="patient-filter-search">
+        <input placeholder="搜索姓名或患者编号" maxlength="100" confirm-type="search" value="{{patientFilterInput}}"
+          bindinput="onPatientFilterInput" bindconfirm="searchPatients" />
+        <button class="primary small" bindtap="searchPatients">搜索</button>
+      </view>
+      <button class="patient-filter-row" data-id="" bindtap="selectFilterPatient">全部患者</button>
+      <button wx:for="{{patientFilterRows}}" wx:key="id" class="patient-filter-row" data-id="{{item.id}}" bindtap="selectFilterPatient">
+        <text>{{item.name || '患者档案'}}</text><text class="muted">{{item.id}}</text>
+      </button>
+      <view wx:if="{{patientFilterLoading}}" class="empty">正在搜索患者…</view>
+      <view wx:elif="{{patientFilterError}}" class="notice error">{{patientFilterError}}</view>
+      <view wx:elif="{{!patientFilterRows.length}}" class="empty">暂无匹配患者。</view>
+      <button wx:if="{{patientFilterHasMore}}" class="secondary more" disabled="{{patientFilterLoading}}" bindtap="loadMorePatients">加载更多</button>
+    </view>
+  </view>
 
   <view wx:if="{{createOpen}}" class="modal-mask"><view class="modal">
     <view class="title">{{taskMode === 'patient' ? '分配患者自填问卷' : '新建医护代填任务'}}</view>
@@ -43,5 +85,5 @@
     </block>
     <view class="actions"><button class="secondary" disabled="{{saving}}" bindtap="closeCreate">取消</button><button class="primary" loading="{{saving}}" disabled="{{saving || patientIndex < 0 || referenceIndex < 0 || formIndex < 0 || candidateLoading}}" bindtap="createTask">创建任务</button></view>
   </view></view>
-  <role-nav wx:if="{{!createOpen}}" current="{{isAdmin ? 'admin' : section}}" />
+  <role-nav wx:if="{{!createOpen && !patientFilterOpen}}" current="{{isAdmin ? 'admin' : section}}" />
 </view>

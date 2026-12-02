@@ -2,16 +2,26 @@ const { apiBaseUrl } = require('../../../config');
 const { veepooBle, veepooFeature } = require('../../../libs/veepoo/index');
 const { callbackTimestamp } = require('../../../utils/readings');
 const { availableMeasurements, getMeasurement, sendMeasurementCommand, parseMeasurement } = require('../../../utils/veepooMeasurements');
+const { extractWaveformSamples, renderEcgWaveform } = require('../../../utils/ecgWaveform');
 const { createEcgCapture } = require('../../../utils/veepooEcg');
-const { createVeepooHistory, canReadEcgHistory, isEcgRecordId } = require('../../../utils/veepooHistory');
+const { createVeepooHistory, canReadEcgHistory, isEcgRecordId, watchEcgTime } = require('../../../utils/veepooHistory');
 const api = require('../../../services/api');
 const captureDraft = require('../../../services/captureDraft');
+const { preferredVeepooDevice, matchesVeepooDevice } = require('../../../utils/veepooConnection');
+const { localRecordTime } = require('../../../utils/recordTime');
+const { captureOwner, sameOwner, savingActions } = require('../../../services/captureSave');
+const { archiveDefaults, createCaptureArchiveActions } = require('../../../services/captureArchive');
 const { request } = api;
 const { getRoleHome } = require('../../../services/navigation');
 
 function asArray(value) { return Array.isArray(value) ? value : (value && Array.isArray(value.items) ? value.items : []); }
 function idOf(value) { return value ? String(value.id || value._id || value.patient_id || '') : ''; }
-const ADMIN_PATIENT_PAGE_SIZE = 50;
+const PATIENT_PAGE_SIZE = 20;
+const PATIENT_DIRECTORY_PATH = {
+  admin: '/admin/clinical-patients',
+  doctor: '/doctors/patients',
+  health_manager: '/health-managers/patients',
+};
 const HISTORY_OPTIONS = [
   { id: 'daily', label: '日常数据' }, { id: 'sleep', label: '睡眠' },
   { id: 'steps', label: '步数' }, { id: 'stepActivity', label: '步数、距离和热量' },
@@ -21,22 +31,31 @@ const MANUAL_HISTORY_LABELS = ['血压', '心率', '血糖', '压力', '血氧',
 const ECG_HISTORY_IDS = { id: 'ecgIds', label: '手表心电编号' };
 const ECG_HISTORY_RECORD = { id: 'ecgRecord', label: '手表心电记录' };
 
+function patientChoice(row) {
+  const id = idOf(row);
+  return { id, name: row.name || row.full_name || row.email || '未命名患者',
+    reference: id.length > 8 ? '…' + id.slice(-8) : id };
+}
+
 Page({
   data: {
-    user: {}, loggedIn: false, identityConfirmed: false, patients: [], patientIndex: -1, selectedPatientName: '请选择患者', adminPatientPage: 0, adminPatientHasNext: false,
+    user: {}, loggedIn: false, identityConfirmed: false, patients: [], patientIndex: -1, selectedPatientName: '请选择患者',
+    patientChoices: [], patientPickerOpen: false, patientQuery: '', loadedPatientQuery: '', patientPage: 0,
+    patientHasNext: false, patientDirectoryLoaded: false,
     devices: [], deviceIndex: 0, selectedDeviceId: '',
     scanResults: [], scanning: false, connected: false, authenticated: false,
     bleStatus: '未连接', hardwareId: '', firmware: '', measuring: false,
     measurementOptions: [], measurementIndex: 0, captureProgress: 0, captureValue: '', waveformPacketCount: 0,
+    deviceDetailsOpen: false,
     historyOptions: HISTORY_OPTIONS, historyIndex: 0, historyDay: 0, historyCount: 0,
     historyDays: ['今天', '昨天', '前天'], manualHistoryLabels: MANUAL_HISTORY_LABELS, manualHistoryIndex: 0,
     historyRecordId: '', motionModule: 0, motionModules: ['第一组', '第二组', '第三组'],
-    ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgRecordId: '', ecgRecordIds: [],
-    ecgListLoaded: false, ecgAdvanced: false, ecgMode: 'history',
-    confirmUpload: false, confirmBinding: false, pendingReading: null, pendingRaw: null,
-    historyResult: '', showRawHistory: false, recentReadings: [], ecgReceipt: null, busy: false, message: '', captureTab: 'measure',
+    ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgLiveHint: '', ecgRecordId: '', ecgRecordIds: [],
+    ecgAdvanced: false,
+    pendingOwner: null, saveReceipt: null, watchSuffix: '', needsHardwareConfirmation: false, confirmBinding: false, pendingReading: null, pendingRaw: null,
+    historyResult: '', showRawHistory: false, ...archiveDefaults, ecgReceipt: null, busy: false, message: '', captureTab: 'measure',
   },
-  _scanGeneration: 0, _scanTimer: null, _captureStartedAt: 0, _captureTimer: null,
+  _scanGeneration: 0, _scanTimer: null, _captureTimer: null,
   _measurement: null, _lastReadings: null, _ecg: null, _history: null, _features: null, _rawCapture: null,
   _connectionGeneration: 0, _deviceListGeneration: 0, _authTimer: null,
   _session: null,
@@ -53,13 +72,17 @@ Page({
     const savedDraft = captureDraft.get();
     const resume = savedDraft && savedDraft.actorId === idOf(session.user) && savedDraft.role === session.role ? savedDraft : null;
     if (!resume && savedDraft) captureDraft.clear();
+    const wantsEcgHistory = query.intent === 'ecg-history';
+    const wantsEcgLive = query.intent === 'ecg-live';
     this.setData({
       user: session.user, loggedIn: true, identityConfirmed: true, message: '',
-      captureTab: query.intent === 'ecg-history' ? 'ecg' : (query.view === 'saved' ? 'saved' : 'measure'),
+      captureTab: wantsEcgHistory ? 'history' : (query.view === 'saved' ? 'saved' : 'measure'),
+      measurementOptions: wantsEcgLive ? [{ id: 'ecg', label: getMeasurement('ecg').label }] : [],
+      historyIndex: wantsEcgHistory ? HISTORY_OPTIONS.findIndex(option => option.id === 'ecg') : 0,
     });
-    await this.withBusy(() => this.loadPatientsAndDevices());
+    await this.withBusy(() => this.loadPatients());
     if (!this.isCurrentSession(session)) return;
-    const patientId = String(query.patientId || (resume && resume.patientId) || '');
+    const patientId = String((resume && resume.patientId) || query.patientId || '');
     let requestedIndex = patientId
       ? this.data.patients.findIndex(patient => idOf(patient) === patientId)
       : (session.role === 'patient' ? this.data.patients.findIndex(patient => idOf(patient) === idOf(session.user)) : -1);
@@ -67,42 +90,50 @@ Page({
       const resolved = await this.withBusy(() => this.resolveRequestedPatient(patientId, session));
       if (!this.isCurrentSession(session)) return;
       if (resolved) requestedIndex = this.data.patients.findIndex(patient => idOf(patient) === patientId);
+      if (resolved === false) {
+        if (resume) captureDraft.clear();
+        this.setData({ message: '当前账号无权访问该患者，或患者未在可选列表中。请从患者列表重新选择。' });
+      }
     }
-    if (patientId && requestedIndex < 0) this.setData({ message: '当前账号无权访问该患者，或患者未在可选列表中。请从患者列表重新选择。' });
     if (requestedIndex >= 0 && requestedIndex < this.data.patients.length) {
       this.selectPatient(requestedIndex);
-      await this.withBusy(() => this.loadDevices());
+      const devicesLoaded = await this.withBusy(() => this.loadDevices());
+      if (!this.isCurrentSession(session) || !devicesLoaded) return;
       if (resume && resume.deviceId && this.data.devices.some(device => idOf(device) === resume.deviceId)) {
         const deviceIndex = this.data.devices.findIndex(device => idOf(device) === resume.deviceId);
-        this.setData({ deviceIndex, selectedDeviceId: idOf(this.data.devices[deviceIndex]) });
+        this.setData({ deviceIndex, selectedDeviceId: resume.deviceId, watchSuffix: this.deviceSuffix(this.data.devices[deviceIndex]) });
       }
-      if (resume && this.data.selectedDeviceId === resume.deviceId
-          && idOf(this.data.patients[this.data.patientIndex]) === resume.patientId) {
+      if (resume && sameOwner(this, resume.pendingOwner)) {
         this._rawCapture = resume.rawCapture;
         this.setData({ pendingReading: resume.pendingReading, pendingRaw: resume.pendingRaw,
-          confirmUpload: resume.confirmUpload });
-      }
+          pendingOwner: resume.pendingOwner || null, captureTab: resume.captureTab || this.data.captureTab, pendingWaveformError: '',
+          message: query.patientId && query.patientId !== resume.patientId ? '请先处理此前患者的待上传数据。' : '已恢复此前的待上传数据。' }, () => this.previewPendingEcg());
+      } else if (resume) {
+        captureDraft.clear();
+        this.setData({ message: '此前采集的设备绑定已变化或无法核对，请重新采集。' });
+      } else if (session.role === 'patient' && this.data.devices.length === 1 && this.data.captureTab !== 'saved'
+          && this.data.watchSuffix) this.scan();
     }
   },
   onShow() {
     if (this._session && !this.isCurrentSession(this._session)) this.expireSession();
   },
   onUnload() {
+    this._unloaded = true;
     this._connectionGeneration += 1;
     this._deviceListGeneration += 1;
     if (this.data.measuring) this.stopMeasurement();
     this.finishScan();
     if (this._authTimer) clearTimeout(this._authTimer);
-    if (this.data.connected) veepooBle.veepooWeiXinSDKloseBluetoothAdapterManager(() => {});
-    if (captureDraft.canPersist() && (this.data.pendingReading || this.data.pendingRaw)) {
+    if (this.data.connected || this.data.bleStatus === '连接中') veepooBle.veepooWeiXinSDKloseBluetoothAdapterManager(() => {});
+    const currentSession = api.getSession();
+    if ((!currentSession || currentSession === this._session) && captureDraft.canPersist() && (this.data.pendingReading || this.data.pendingRaw)) {
       captureDraft.set({
         actorId: idOf(this.data.user), role: this.data.user.role, patientId: idOf(this.data.patients[this.data.patientIndex]),
         deviceId: this.data.selectedDeviceId, pendingReading: this.data.pendingReading,
         pendingRaw: this.data.pendingRaw, rawCapture: this._rawCapture,
-        confirmUpload: this.data.confirmUpload,
+        pendingOwner: this.data.pendingOwner, captureTab: this.data.captureTab,
       });
-    } else if (captureDraft.get() && captureDraft.get().actorId === idOf(this.data.user)) {
-      captureDraft.clear();
     }
   },
   async withBusy(action) {
@@ -110,17 +141,20 @@ Page({
     this.setData({ busy: true, message: '' });
     try { return await action(); }
     catch (error) {
+      const session = api.getSession();
+      if (this._unloaded || (session && session !== this._session)) return;
       if (error.statusCode === 401) this.expireSession();
       else this.setData({ message: error.message || '操作失败。' });
-    } finally { this.setData({ busy: false }); }
+    } finally { if (!this._unloaded) this.setData({ busy: false }); }
   },
-  isCurrentSession(session = this._session) { return !!session && api.getSession() === session; },
+  isCurrentSession(session = this._session) { return !this._unloaded && !!session && api.getSession() === session; },
   expireSession() {
+    this.resetArchive();
     this._connectionGeneration += 1;
     this._deviceListGeneration += 1;
     if (this.data.measuring) this.stopMeasurement();
     this.finishScan();
-    if (this.data.connected) veepooBle.veepooWeiXinSDKloseBluetoothAdapterManager(() => {});
+    if (this.data.connected || this.data.bleStatus === '连接中') veepooBle.veepooWeiXinSDKloseBluetoothAdapterManager(() => {});
     this.setData({ connected: false, authenticated: false, scanning: false, bleStatus: '登录已失效',
       message: '登录状态已变化。待确认上传数据会保留在本次小程序会话中，请重新登录后继续。' });
     wx.reLaunch({ url: '/pages/index/index' });
@@ -130,20 +164,46 @@ Page({
     const pages = getCurrentPages();
     if (pages.length > 1) return wx.navigateBack();
     const home = getRoleHome(this.data.user.role);
-    if (home && home !== '/pages/index/index') wx.reLaunch({ url: home });
+    wx.reLaunch({ url: home || '/pages/index/index' });
   },
-  changeAdminPatientPage(event) {
-    if (this.data.busy || this.data.measuring || this.data.pendingReading || this.data.pendingRaw) return;
-    const page = this.data.adminPatientPage + Number(event.currentTarget.dataset.step);
-    if (page < 0 || (page > this.data.adminPatientPage && !this.data.adminPatientHasNext)) return;
-    return this.withBusy(() => this.loadAdminPatients(page));
+  canChoosePatient() {
+    return this.isCurrentSession() && !this.data.busy && !this.data.measuring
+      && !this.data.pendingReading && !this.data.pendingRaw;
+  },
+  togglePatientPicker() {
+    if (!this.canChoosePatient()) return;
+    this.setData({ patientPickerOpen: !this.data.patientPickerOpen });
+  },
+  onPatientQuery(event) {
+    if (!this.canChoosePatient()) return;
+    this.setData({ patientQuery: String(event.detail.value || '').slice(0, 100) });
+  },
+  searchPatients() {
+    if (!this.canChoosePatient()) return;
+    const keyword = this.data.patientQuery.trim();
+    this.setData({ patientQuery: keyword });
+    return this.withBusy(() => this.loadPatientPage(0, keyword));
+  },
+  changePatientPage(event) {
+    if (!this.canChoosePatient() || this.data.patientQuery.trim() !== this.data.loadedPatientQuery) return;
+    const step = Number(event.currentTarget.dataset.step);
+    if (step !== -1 && step !== 1) return;
+    const page = this.data.patientPage + step;
+    if (page < 0 || (step === 1 && !this.data.patientHasNext)) return;
+    return this.withBusy(() => this.loadPatientPage(page, this.data.loadedPatientQuery));
   },
   setCaptureTab(event) {
     const tab = event.currentTarget.dataset.tab;
-    if (this.data.measuring || this.data.busy) return;
-    if (['measure', 'ecg', 'history', 'saved'].includes(tab)) this.setData({ captureTab: tab });
-    if (tab === 'ecg') this.loadEcgIdsOnConnect();
-    if (tab === 'saved' && this.data.selectedDeviceId) return this.loadRecentReadings(this.data.selectedDeviceId, { preserveMessage: true });
+    if (!this.canChoosePatient()) return;
+    if (!['measure', 'history', 'saved'].includes(tab)) return;
+    if (tab === 'saved') {
+      this.finishScan();
+      if (this.data.bleStatus === '连接中') this.disconnect();
+    }
+    if (this.data.saveReceipt && this.data.captureTab !== tab) this.continueCapture();
+    this.setData({ captureTab: tab });
+    if (tab === 'saved') return this.loadSavedPage();
+    this.resetArchive();
   },
   openEcgArchive(event) {
     const { selectedDeviceId, ecgReceipt } = this.data;
@@ -154,60 +214,48 @@ Page({
     wx.navigateTo({ url: '/pages/capture/ecg/index?deviceId=' + encodeURIComponent(selectedDeviceId) + query });
   },
   toggleRawHistory() { this.setData({ showRawHistory: !this.data.showRawHistory }); },
-  async loadAdminPatients(page) {
-    const session = api.getSession();
-    if (!session || session.role !== 'admin' || !this.data.identityConfirmed) return;
-    const rows = asArray(await request(`/admin/clinical-patients?skip=${page * ADMIN_PATIENT_PAGE_SIZE}&limit=${ADMIN_PATIENT_PAGE_SIZE + 1}`));
-    if (api.getSession() !== session) return;
-    this.selectPatient(-1);
-    this.setData({ patients: rows.slice(0, ADMIN_PATIENT_PAGE_SIZE)
-      .filter(patient => patient.status !== '停用')
-      .map(patient => ({ id: idOf(patient), name: patient.name || patient.email || idOf(patient) })),
-    patientIndex: -1, selectedPatientName: '请选择患者', adminPatientPage: page,
-    adminPatientHasNext: rows.length > ADMIN_PATIENT_PAGE_SIZE });
+  async loadPatientPage(page, keyword = '') {
+    const session = this._session;
+    if (!this.isCurrentSession(session) || !this.data.identityConfirmed) return;
+    const route = PATIENT_DIRECTORY_PATH[session.role];
+    if (!route) return;
+    const query = keyword ? `&q=${encodeURIComponent(keyword)}` : '';
+    const rows = await request(`${route}?skip=${page * PATIENT_PAGE_SIZE}&limit=${PATIENT_PAGE_SIZE + 1}${query}`);
+    if (!this.isCurrentSession(session)) return;
+    if (!Array.isArray(rows)) throw new Error('患者目录响应格式异常。');
+    const choices = rows.slice(0, PATIENT_PAGE_SIZE)
+      .filter(row => idOf(row) && row.status !== '停用')
+      .map(patientChoice);
+    const current = this.data.patients[this.data.patientIndex];
+    const patients = current && !choices.some(row => row.id === idOf(current)) ? [current, ...choices] : choices;
+    this.setData({ patients, patientChoices: choices, patientPage: page, loadedPatientQuery: keyword,
+      patientDirectoryLoaded: true, patientHasNext: rows.length > PATIENT_PAGE_SIZE,
+      patientIndex: current ? patients.findIndex(row => row.id === idOf(current)) : -1 });
   },
   async resolveRequestedPatient(patientId, session) {
+    const route = PATIENT_DIRECTORY_PATH[session.role];
+    if (!route || !this.isCurrentSession(session)) return false;
+    const rows = await request(`${route}?q=${encodeURIComponent(patientId)}&skip=0&limit=20`);
     if (!this.isCurrentSession(session)) return false;
-    let patient = null;
-    if (session.role === 'admin') {
-      const rows = asArray(await request(`/admin/clinical-patients?q=${encodeURIComponent(patientId)}&skip=0&limit=20`));
-      if (!this.isCurrentSession(session)) return false;
-      patient = rows.find(row => idOf(row) === patientId && row.status !== '停用');
-    } else if (session.role === 'doctor' || session.role === 'health_manager') {
-      const prefix = session.role === 'doctor' ? '/doctors' : '/health-managers';
-      const record = await request(`${prefix}/health-records/${encodeURIComponent(patientId)}`);
-      if (!this.isCurrentSession(session)) return false;
-      if (typeof record?.name === 'string' && record.name.trim()) patient = { id: patientId, name: record.name };
-    }
-    if (!patient || idOf(patient) !== patientId || !this.isCurrentSession(session)) return false;
-    const normalized = { ...patient, id: patientId, name: patient.name || patient.full_name || patient.email || patientId };
-    this.setData({ patients: [normalized, ...this.data.patients.filter(row => idOf(row) !== patientId)] });
+    if (!Array.isArray(rows)) throw new Error('患者目录响应格式异常。');
+    const patient = rows.find(row => idOf(row) === patientId && row.status !== '停用');
+    if (!patient) return false;
+    this.setData({ patients: [patientChoice(patient), ...this.data.patients] });
     return true;
   },
-  async loadPatientsAndDevices() {
+  async loadPatients() {
     if (!this.data.loggedIn || !this.data.identityConfirmed) throw new Error('请先完成登录身份确认。');
     const session = this._session;
     if (!this.isCurrentSession(session)) return;
-    if (this.data.patients.length) this.selectPatient(-1);
     const { user } = this.data;
     if (user.role === 'patient') {
       const self = await request('/users/me');
       if (!this.isCurrentSession(session)) return;
       const patient = { ...self, id: idOf(self), name: self.name || self.email };
+      if (idOf(this.data.patients[this.data.patientIndex]) !== patient.id) this.selectPatient(-1);
       this.setData({ patients: [patient], patientIndex: 0, selectedPatientName: patient.name });
-    } else if (user.role === 'doctor') {
-      const patients = asArray(await request('/doctors/patients?limit=100'));
-      if (!this.isCurrentSession(session)) return;
-      const normalized = patients.map((p) => ({ ...p, id: idOf(p), name: p.name || p.full_name || p.email || idOf(p) }));
-      this.setData({ patients: normalized, patientIndex: -1, selectedPatientName: '请选择患者' });
-    } else if (user.role === 'health_manager') {
-      const patients = asArray(await request('/health-managers/patients?limit=100'));
-      if (!this.isCurrentSession(session)) return;
-      const normalized = patients.map((p) => ({ ...p, id: idOf(p), name: p.name || p.full_name || p.email || idOf(p) }));
-      this.setData({ patients: normalized, patientIndex: -1, selectedPatientName: '请选择患者' });
-    } else if (user.role === 'admin') {
-      await this.loadAdminPatients(this.data.adminPatientPage);
-      return;
+    } else if (PATIENT_DIRECTORY_PATH[user.role]) {
+      await this.loadPatientPage(this.data.patientPage, this.data.loadedPatientQuery);
     } else {
       this.setData({ patients: [], message: '当前账号角色不能从本原型选择患者。' });
       return;
@@ -217,6 +265,7 @@ Page({
     if (!this.data.loggedIn || !this.data.identityConfirmed) throw new Error('请先完成登录身份确认。');
     const patient = this.data.patients[this.data.patientIndex];
     if (!patient) return;
+    this.resetArchive();
     const generation = ++this._deviceListGeneration;
     const session = this._session;
     const { user } = this.data;
@@ -224,82 +273,106 @@ Page({
     const devices = asArray(await request(`/devices/${query}`));
     if (generation !== this._deviceListGeneration || !this.isCurrentSession(session)) return;
     const eligible = devices.filter((device) => String(device.model || '').toLowerCase().includes('f300') && device.status !== 'deleted');
-    this.setData({ devices: eligible, deviceIndex: 0, selectedDeviceId: idOf(eligible[0]), pendingReading: null, pendingRaw: null, ecgReceipt: null, historyResult: '', recentReadings: [], confirmUpload: false,
-      message: eligible.length ? '' : '该患者没有已登记的 F300。请先在系统设备管理中登记并绑定 F300。' });
-    if (eligible.length) await this.loadRecentReadings(idOf(eligible[0]));
+    let deviceIndex = eligible.findIndex(device => idOf(device) === this.data.selectedDeviceId);
+    if (deviceIndex < 0 && eligible.length === 1) deviceIndex = 0;
+    const device = eligible[deviceIndex];
+    const selectedDeviceId = idOf(device);
+    if (this.data.connected && (selectedDeviceId !== this.data.selectedDeviceId
+        || matchesVeepooDevice(device, this.data.hardwareId) === false)) this.disconnect();
+    const needsHardwareConfirmation = !!device && matchesVeepooDevice(device, this.data.hardwareId) === null;
+    this.setData({ devices: eligible, deviceIndex, selectedDeviceId, needsHardwareConfirmation,
+      watchSuffix: this.deviceSuffix(device), saveReceipt: null, ecgReceipt: null, historyResult: '',
+      message: eligible.length > 1 && !device ? '请选择本次使用的手表。' : (eligible.length ? '' : '请连接这位患者的 F300，核对后即可绑定。') });
+    if (selectedDeviceId && this.data.captureTab === 'saved') await this.loadSavedPage();
+    return true;
   },
   refreshDevices() {
     if (this.data.measuring || this.data.pendingReading || this.data.pendingRaw) return;
     return this.withBusy(() => this.loadDevices());
   },
-  refreshPatients() { return this.withBusy(() => this.loadPatientsAndDevices()); },
-  async loadRecentReadings(deviceId, { preserveMessage = false } = {}) {
-    if (!deviceId) return;
-    try {
-      const session = this._session;
-      const records = asArray(await request(`/devices/${encodeURIComponent(deviceId)}/data?limit=20`));
-      if (this.data.selectedDeviceId !== deviceId || !this.isCurrentSession(session)) return;
-      this.setData({ savedReadingsError: '', recentReadings: records.map((record) => {
-        if (record.data_type === 'ecg_waveform' || record.metadata?.kind === 'ecgRecord') {
-          return { id: idOf(record), data_type: '心电（ECG）', value: '已保存', timestamp: record.timestamp };
-        }
-        if (record.data_type === 'veepoo_history') {
-          return { id: idOf(record), data_type: '手表历史', value: '已保存', timestamp: record.timestamp };
-        }
-        return record;
-      }) });
-    } catch (error) {
-      if (this.data.selectedDeviceId === deviceId && this.isCurrentSession()) {
-        this.setData({ recentReadings: [], savedReadingsError: error.message || '无法读取设备记录。',
-          ...(!preserveMessage && { message: error.message || '无法读取设备记录。' }) });
-      }
-    }
-  },
+  refreshPatients() { return this.withBusy(() => this.loadPatients()); },
+  ...createCaptureArchiveActions(api, () => wx),
   async onPatientChange(event) {
-    if (this.data.busy || this.data.measuring || this.data.pendingReading || this.data.pendingRaw) return;
-    const index = Number(event.detail.value);
-    this.selectPatient(idOf(this.data.patients[index]) ? index : -1);
+    if (!this.canChoosePatient() || this.data.patientQuery.trim() !== this.data.loadedPatientQuery) return;
+    const id = String(event.currentTarget.dataset.id || '');
+    if (!this.data.patientChoices.some(row => row.id === id)) return;
+    const index = this.data.patients.findIndex(row => idOf(row) === id);
+    if (index < 0) return;
+    this.setData({ patientPickerOpen: false });
+    if (index === this.data.patientIndex) return;
+    this.selectPatient(index);
     await this.withBusy(() => this.loadDevices());
   },
   selectPatient(patientIndex) {
+    this.resetArchive();
     this._rawCapture = null;
     this._connectionGeneration += 1;
     this._deviceListGeneration += 1;
     if (this._authTimer) clearTimeout(this._authTimer);
     if (this.data.measuring) this.stopMeasurement();
     this.finishScan();
-    if (this.data.connected) veepooBle.veepooWeiXinSDKloseBluetoothAdapterManager(() => {});
+    if (this.data.connected || this.data.bleStatus === '连接中') veepooBle.veepooWeiXinSDKloseBluetoothAdapterManager(() => {});
     this.setData({ message: '', patientIndex, selectedPatientName: patientIndex >= 0 ? (this.data.patients[patientIndex].name || '患者') : '请选择患者',
-      devices: [], selectedDeviceId: '', pendingReading: null, pendingRaw: null, ecgReceipt: null, historyResult: '', recentReadings: [],
-      confirmUpload: false, confirmBinding: false, scanning: false, scanResults: [], connected: false,
-      authenticated: false, hardwareId: '', firmware: '', captureValue: '', measuring: false, bleStatus: '未连接',
-      ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgRecordId: '', ecgRecordIds: [], ecgListLoaded: false, ecgAdvanced: false });
+      devices: [], selectedDeviceId: '', watchSuffix: '', saveReceipt: null, pendingOwner: null, pendingReading: null, pendingRaw: null, ecgReceipt: null, historyResult: '',
+      needsHardwareConfirmation: false, confirmBinding: false, scanning: false, scanResults: [], connected: false,
+      authenticated: false, hardwareId: '', firmware: '', captureValue: '', measuring: false, bleStatus: '未连接', deviceDetailsOpen: false,
+      ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgLiveHint: '', ecgRecordId: '', ecgRecordIds: [], ecgAdvanced: false });
   },
   onDeviceChange(event) {
-    if (this.data.busy || this.data.measuring || this.data.pendingReading || this.data.pendingRaw) return;
+    if (!this.canChoosePatient()) return;
+    const deviceIndex = Number(event.detail.value);
+    const device = this.data.devices[deviceIndex];
+    if (!device || deviceIndex === this.data.deviceIndex) return;
+    this.resetArchive();
     this._rawCapture = null;
     this._connectionGeneration += 1;
     if (this._authTimer) clearTimeout(this._authTimer);
     if (this.data.measuring) this.stopMeasurement();
-    if (this.data.connected) veepooBle.veepooWeiXinSDKloseBluetoothAdapterManager(() => {});
-    const deviceIndex = Number(event.detail.value);
-    const device = this.data.devices[deviceIndex];
-    this.setData({ message: '', deviceIndex, selectedDeviceId: idOf(device), pendingReading: null, pendingRaw: null, ecgReceipt: null, historyResult: '', recentReadings: [], confirmUpload: false,
-      hardwareId: '', firmware: '', connected: false, authenticated: false, bleStatus: '未连接',
-      ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgRecordId: '', ecgRecordIds: [], ecgListLoaded: false, ecgAdvanced: false });
-    this.loadRecentReadings(idOf(device));
+    if (this.data.connected || this.data.bleStatus === '连接中') veepooBle.veepooWeiXinSDKloseBluetoothAdapterManager(() => {});
+    this.finishScan();
+    this.setData({ message: '', deviceIndex, watchSuffix: this.deviceSuffix(device), saveReceipt: null, selectedDeviceId: idOf(device), pendingReading: null, pendingRaw: null, ecgReceipt: null, historyResult: '',
+      hardwareId: '', firmware: '', connected: false, authenticated: false, confirmBinding: false, needsHardwareConfirmation: false, scanResults: [], bleStatus: '未连接',
+      ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgLiveHint: '', ecgRecordId: '', ecgRecordIds: [], ecgAdvanced: false });
+    if (this.data.captureTab === 'saved') return this.loadSavedPage();
   },
   async onPullDownRefresh() {
     try {
       if (this.data.measuring || this.data.pendingReading || this.data.pendingRaw) return;
-      if (this.data.patients[this.data.patientIndex]) await this.refreshDevices();
+      if (this.data.captureTab === 'saved' && this.data.selectedDeviceId) await this.loadSavedPage();
+      else if (this.data.patients[this.data.patientIndex]) await this.refreshDevices();
       else await this.refreshPatients();
     } finally { wx.stopPullDownRefresh(); }
   },
+  deviceSuffix(device) {
+    return String(device?.settings?.veepoo_hardware_id || device?.settings?.claimed_hardware_id || '').replace(/[:-]/g, '').slice(-4);
+  },
+  openDiagnostics() {
+    if (!this.canChoosePatient() || !PATIENT_DIRECTORY_PATH[this._session.role]) return;
+    const open = () => { if (this.isCurrentSession()) wx.navigateTo({ url: '/pages/capture/diagnostics/index' }); };
+    if (this.data.connected || this.data.scanning || this.data.bleStatus === '连接中') this.disconnect(open);
+    else open();
+  },
+  copyCaptureReference(event) {
+    if (!this.isCurrentSession()) return;
+    const receipt = this.data.saveReceipt;
+    const detail = this.data.savedDetail;
+    const reference = event.currentTarget.dataset.source === 'archive'
+      ? (this.archiveContext() && detail?.captureId) : (sameOwner(this, receipt?.owner) && receipt?.captureId);
+    if (reference) wx.setClipboardData({ data: reference });
+  },
+  continueCapture() {
+    if (this.data.busy || !this.isCurrentSession()) return;
+    this.setData({ saveReceipt: null, ecgReceipt: null, captureValue: '', waveformPacketCount: 0, historyResult: '', ecgRecordId: '', message: '' });
+  },
+  toggleDeviceDetails() {
+    this.setData({ deviceDetailsOpen: !this.data.deviceDetailsOpen });
+  },
   scan() {
-    if (this.data.scanning || this.data.busy || this.data.measuring) return;
+    if (this.data.scanning || !this.canChoosePatient() || this.data.connected || this.data.bleStatus === '连接中') return;
     if (!this.data.loggedIn || !this.data.identityConfirmed) return this.setData({ message: '请先完成登录身份确认。' });
+    if (this.data.devices.length && !this.data.selectedDeviceId) return this.setData({ message: '请先选择要连接的已登记手表。' });
     if (!this.data.patients[this.data.patientIndex]) return this.setData({ message: '请先选择一个有权访问的患者。' });
+    this._nearby = new Map();
     this.setData({ scanning: true, scanResults: [], message: '正在扫描。请让手环靠近手机。' });
     const generation = ++this._scanGeneration;
     veepooBle.veepooWeiXinSDKStartScanDeviceAndReceiveScanningDevice((results) => {
@@ -309,13 +382,14 @@ Page({
         return this.setData({ bleStatus: '蓝牙不可用', message: '请开启手机蓝牙并允许微信使用蓝牙，再重试。' });
       }
       const incoming = Array.isArray(results) ? results : [results];
-      const existing = this.data.scanResults.slice();
-      incoming.filter(Boolean).forEach((item) => {
-        const index = existing.findIndex((old) => old.deviceId === item.deviceId);
-        if (index >= 0) existing[index] = { ...existing[index], ...item };
-        else existing.push(item);
-      });
-      this.setData({ scanResults: existing, message: existing.length ? '请选择实体 F300。请核对型号后再连接。' : this.data.message });
+      for (const item of incoming) {
+        if (item?.deviceId) this._nearby.set(item.deviceId, { ...this._nearby.get(item.deviceId), ...item });
+      }
+      const existing = Array.from(this._nearby.values());
+      const preferred = preferredVeepooDevice(this.data.devices[this.data.deviceIndex], existing);
+      this.setData({ scanResults: existing.map(({ deviceId, name, localName, RSSI }) => ({ deviceId, name: name || localName || '未命名手表', RSSI: RSSI ?? '' })),
+        message: existing.length ? '请核对手表后连接。' : this.data.message });
+      if (preferred && this.data.devices.length === 1) this.connect({ currentTarget: { dataset: { deviceid: preferred.deviceId } } });
     });
     if (!this.data.scanning) return;
     this._scanTimer = setTimeout(() => {
@@ -333,40 +407,49 @@ Page({
     veepooBle.veepooWeiXinSDKStopSearchBleManager(() => {});
   },
   connect(event) {
-    if (this.data.busy || this.data.measuring || this.data.bleStatus === '连接中') return;
+    if (!this.canChoosePatient() || this.data.bleStatus === '连接中') return;
     const deviceId = event.currentTarget.dataset.deviceid;
-    const device = this.data.scanResults.find((item) => item.deviceId === deviceId);
+    const device = this._nearby?.get(deviceId) || this.data.scanResults.find((item) => item.deviceId === deviceId);
     if (!device) return;
     const generation = ++this._connectionGeneration;
     this.finishScan();
     if (this.data.measuring) this.stopMeasurement();
     this._features = {};
     this.setData({ scanning: false, connected: false, authenticated: false, hardwareId: '', firmware: '',
-      measurementOptions: [], measurementIndex: 0, historyOptions: HISTORY_OPTIONS, historyIndex: 0,
-      ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgRecordId: '', ecgRecordIds: [], ecgListLoaded: false, ecgAdvanced: false,
-      bleStatus: '连接中', message: '' });
+      ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgLiveHint: '', ecgRecordId: '', ecgRecordIds: [], ecgAdvanced: false,
+      confirmBinding: false, needsHardwareConfirmation: false, bleStatus: '连接中', deviceDetailsOpen: false, message: '' });
+    this._authTimer = setTimeout(() => {
+      if (generation !== this._connectionGeneration || this.data.authenticated) return;
+      this.disconnect();
+      this.setData({ message: '连接或设备认证超时，请靠近手表后重新连接。' });
+    }, 25000);
     veepooBle.veepooWeiXinSDKBleConnectionServicesCharacteristicsNotifyManager(device, (result) => {
-      if (generation !== this._connectionGeneration) {
-        if (result && result.connection) veepooBle.veepooWeiXinSDKloseBluetoothAdapterManager(() => {});
-        return;
-      }
-      if (!result || !result.connection) {
+      if (generation !== this._connectionGeneration || !this.isCurrentSession() || this.data.bleStatus !== '连接中') return;
+      if (!result) return;
+      if (result.connection !== true && result.connection !== false && !(result.errCode > 0) && !/fail/i.test(result.errMsg || '')) return;
+      if (result.connection !== true) {
+        this.disconnect();
         this.setData({ bleStatus: '连接失败', message: (result && result.errMsg) || '未能建立手环连接。' });
         return;
       }
       this.setData({ connected: true, bleStatus: '已连接，验证设备中…' });
       veepooBle.veepooWeiXinSDKNotifyMonitorValueChange((payload) => {
-        if (generation === this._connectionGeneration) this.onSdkEvent(payload);
+        if (generation === this._connectionGeneration && this.isCurrentSession()) this.onSdkEvent(payload);
       });
       veepooBle.veepooWeiXinSDKBLEConnectionStateChangeManager((state) => {
         if (generation !== this._connectionGeneration) return;
         if (state && (state.connected === false || state.connection === false)) {
+          this._connectionGeneration += 1;
+          clearTimeout(this._authTimer);
+          const interrupted = this.data.measuring;
           this.clearCapture();
-          this.setData({ connected: false, authenticated: false, bleStatus: '连接已断开' });
+          this.setData({ ...(interrupted && { message: '蓝牙已断开，本次采集尚未完成。请重连后再试。' }), connected: false, authenticated: false, hardwareId: '', firmware: '', confirmBinding: false, bleStatus: '连接已断开' });
         }
       });
-      this._authTimer = setTimeout(() => {
-        if (generation === this._connectionGeneration) veepooFeature.veepooBlePasswordCheckManager({ isPair: false });
+      setTimeout(() => {
+        if (generation !== this._connectionGeneration || !this.isCurrentSession() || this.data.authenticated) return;
+        try { veepooFeature.veepooBlePasswordCheckManager({ isPair: false }); }
+        catch (_) { this.disconnect(); this.setData({ message: '无法启动设备认证，请重试连接。' }); }
       }, 500);
     });
   },
@@ -390,13 +473,21 @@ Page({
       historyOptions.push({ id: 'manual', label: '已保存的手动测量' });
     }
     const selectedHistory = this.data.historyOptions[this.data.historyIndex];
+    const flag = features.ECGFunction;
+    let ecgLiveHint = '';
+    if (!ecgLiveAvailable) {
+      if (flag === undefined) ecgLiveHint = '尚未收到手表的心电能力标志。请稍候，若持续未收到，可断开后重连。';
+      else if (flag === 0) ecgLiveHint = '本次连接中，固件向微信 SDK 返回 ECGFunction=0，未开放心电接口。';
+      else if (flag === 1) ecgLiveHint = '手表已报告支持心电，但当前 SDK 缺少实时测量的启动或停止接口。';
+      else ecgLiveHint = '手表返回了 SDK 文档未定义的心电标志（ECGFunction=' + flag + '），无法确认实时测量能力。';
+    }
     let ecgHistoryStatus = 'unknown';
     if (!canReadEcgHistory(veepooFeature)) ecgHistoryStatus = 'sdk-unavailable';
-    else if (features.ECGFunction !== undefined) ecgHistoryStatus = features.ECGFunction === 1 ? 'supported' : 'unsupported';
+    else if (flag === 1) ecgHistoryStatus = 'supported';
+    else if (flag === 0) ecgHistoryStatus = 'unsupported';
     this.setData({ measurementOptions: options, measurementIndex: Math.max(0, index), historyOptions,
       historyIndex: Math.max(0, historyOptions.findIndex((entry) => entry.id === selectedHistory?.id)),
-      ecgHistoryStatus, ecgLiveAvailable });
-    this.loadEcgIdsOnConnect();
+      ecgHistoryStatus, ecgLiveAvailable, ecgLiveHint });
   },
   onSdkEvent(event) {
     if (!event) return;
@@ -414,12 +505,21 @@ Page({
       const content = event.content || {};
       const verified = content.VPDeviceAck === 'successfulVerification';
       const mac = String(content.VPDeviceMAC || '').trim();
+      clearTimeout(this._authTimer);
       if (verified && mac) {
-        this.setData({ authenticated: true, hardwareId: mac, firmware: String(content.VPDeviceVersion || ''), bleStatus: '已连接并通过设备认证', message: '' });
+        const device = this.data.devices[this.data.deviceIndex];
+        const match = matchesVeepooDevice(device, mac);
+        if (match === false || (this.data.measuring && mac !== this._operationOwner?.hardwareId)) {
+          this.disconnect();
+          return this.setData({ message: '连接的手表与患者登记的设备不一致。请核对手表后重新连接。' });
+        }
+        this.setData({ authenticated: true, needsHardwareConfirmation: !!device && match === null, watchSuffix: mac.replace(/[:-]/g, '').slice(-4), hardwareId: mac, firmware: String(content.VPDeviceVersion || ''), bleStatus: '已连接并通过设备认证', message: '' });
         this.refreshCaptureOptions();
       } else if (verified && !mac) {
+        this.clearCapture();
         this.setData({ authenticated: false, hardwareId: '', firmware: '', bleStatus: '设备标识缺失', message: 'SDK 未返回设备 MAC，无法匹配系统设备。' });
       } else {
+        this.clearCapture();
         this.setData({ authenticated: false, hardwareId: '', firmware: '', bleStatus: '设备认证未通过', message: '手环没有返回密钥和时间均校验成功的结果。请断开手环后重连。' });
       }
       return;
@@ -434,7 +534,7 @@ Page({
         this.clearCapture();
         if (result.kind === 'ecgIds') {
           const ids = result.truncated ? [] : [...new Set(result.records.map(record => record.dataId).filter(isEcgRecordId))];
-          this.setData({ ecgRecordIds: ids, ecgRecordId: ids.length === 1 ? String(ids[0]) : '', ecgListLoaded: true,
+          this.setData({ ecgRecordIds: ids, ecgRecordId: ids.length === 1 ? String(ids[0]) : '',
             message: result.truncated ? '手表记录过多。请在高级选项中按编号读取。'
               : ids.length ? '已找到手表心电。' : '手表未返回已保存的心电。请确认手表端已保存后重试。' });
           if (shouldReadSingleEcg && ids.length === 1) this.readEcgRecord();
@@ -510,23 +610,25 @@ Page({
   selectMeasurement(event) {
     if (this.data.busy || this.data.measuring || this.data.pendingReading || this.data.pendingRaw) return;
     const measurementIndex = Number(event.detail.value);
-    const option = this.data.measurementOptions[measurementIndex];
-    if (!option) return;
-    if (option.id === 'ecg') return this.openEcgMode('live');
+    if (!this.data.measurementOptions[measurementIndex]) return;
     this.setData({ measurementIndex, captureValue: '', captureProgress: 0, waveformPacketCount: 0 });
   },
-  startLiveEcg() {
-    if (this.data.ecgLiveAvailable) this.beginMeasurement(getMeasurement('ecg'));
+  openEcgHistory() {
+    if (!this.isCurrentSession() || !this.data.authenticated || this.data.busy || this.data.measuring
+        || this.data.pendingReading || this.data.pendingRaw || this.data.ecgLiveAvailable
+        || this.data.captureTab !== 'measure' || this.data.measurementOptions[this.data.measurementIndex]?.id !== 'ecg'
+        || !['supported', 'unknown'].includes(this.data.ecgHistoryStatus)
+        || !canReadEcgHistory(veepooFeature)) return;
+    const historyIndex = this.data.historyOptions.findIndex(option => option.id === 'ecg');
+    if (historyIndex >= 0) this.setData({ captureTab: 'history', historyIndex, historyCount: 0, historyResult: '', showRawHistory: false });
   },
   startMeasurement() {
-    const option = this.data.measurementOptions[this.data.measurementIndex];
-    if (option?.id === 'ecg') return this.openEcgMode('live');
-    if (option) this.beginMeasurement(getMeasurement(option.id));
-  },
-  beginMeasurement(entry) {
     if (!this.isCurrentSession() || !this.data.identityConfirmed || !this.data.authenticated || this.data.measuring || this.data.busy
         || this.data.pendingReading || this.data.pendingRaw) return;
-    if (!entry) return;
+    const option = this.data.measurementOptions[this.data.measurementIndex];
+    const entry = option && getMeasurement(option.id);
+    if (!entry || (entry.id === 'ecg' && !this.data.ecgLiveAvailable)) return;
+    if (!this.freezeOwner(entry.label)) return;
     this._measurement = entry;
     if (entry.mode === 'waveform') {
       this._ecg = createEcgCapture();
@@ -544,22 +646,25 @@ Page({
     if (entry && this.data.connected) {
       try { sendMeasurementCommand(veepooFeature, entry, false); } catch (_) {}
     }
-    if (keepReading && readings && readings.length) {
-      this.setData({ pendingReading: { ...readings[0], readings, captureHardwareId: this.data.hardwareId },
-        confirmUpload: false, message: '测量已结束。请核对患者和读数后上传。' });
+    if (keepReading && readings && readings.length && sameOwner(this, this._operationOwner)) {
+      this.setData({ pendingOwner: this._operationOwner, pendingReading: { ...readings[0], time: localRecordTime(readings[0].measured_at), readings, captureHardwareId: this._operationOwner.hardwareId },
+        message: '' });
     } else if (keepReading) {
       this.setData({ message: '采集已结束，未取得完整结果。' });
     }
   },
-  beginCapture(label, duration) {
-    this._captureStartedAt = Date.now();
+  freezeOwner(label) {
+    this._operationOwner = captureOwner(this, label);
+    if (!this._operationOwner) this.setData({ message: '请先核对患者，连接并绑定其手表后再采集。' });
+    return !!this._operationOwner;
+  },
+  beginCapture(label, duration, timeoutMessage) {
     this._lastReadings = null;
-    this.setData({ measuring: true, captureProgress: 0, captureValue: '', waveformPacketCount: 0,
+    this.setData({ saveReceipt: null, ecgReceipt: null, measuring: true, captureProgress: 0, captureValue: '', waveformPacketCount: 0,
       message: '正在采集' + label + '…' });
     this._captureTimer = setTimeout(() => {
-      const ecgHistory = this._history && this.data.captureTab === 'ecg';
-      this.stopMeasurement(!ecgHistory);
-      if (ecgHistory) this.setData({ message: '手表没有返回心电记录。请保持连接，并确认测量已在手表上保存后重试。' });
+      this.stopMeasurement(!timeoutMessage);
+      if (timeoutMessage) this.setData({ message: timeoutMessage });
     }, duration);
   },
   clearCapture() {
@@ -577,33 +682,18 @@ Page({
   setHistoryKind(event) {
     if (this.data.busy || this.data.measuring || this.data.pendingReading || this.data.pendingRaw) return;
     const historyIndex = Number(event.detail.value);
-    const option = this.data.historyOptions[historyIndex];
-    if (!option) return;
-    if (option.id === 'ecg') return this.openEcgMode('history');
-    this.setData({ historyIndex });
+    if (!this.data.historyOptions[historyIndex]) return;
+    this.setData({ historyIndex, historyCount: 0, historyResult: '', showRawHistory: false });
   },
   setHistoryDay(event) { this.setData({ historyDay: Number(event.detail.value) }); },
   setManualHistoryKind(event) { this.setData({ manualHistoryIndex: Number(event.detail.value) }); },
   setHistoryRecordId(event) { this.setData({ historyRecordId: event.detail.value }); },
   setMotionModule(event) { this.setData({ motionModule: Number(event.detail.value) }); },
-  setEcgMode(event) {
-    this.openEcgMode(event.currentTarget.dataset.mode);
-  },
-  openEcgMode(mode) {
-    if (this.data.busy || this.data.measuring || this.data.pendingRaw || this.data.pendingReading) return;
-    if (!['history', 'live'].includes(mode)) return;
-    this.setData({ captureTab: 'ecg', ecgMode: mode });
-    if (mode === 'history') this.loadEcgIdsOnConnect();
-  },
   toggleEcgAdvanced() { this.setData({ ecgAdvanced: !this.data.ecgAdvanced }); },
   setEcgRecordId(event) { this.setData({ ecgRecordId: event.detail.value }); },
   selectEcgRecord(event) {
     const id = Number(event.currentTarget.dataset.id);
     if (this.data.ecgRecordIds.includes(id)) this.setData({ ecgRecordId: String(id) });
-  },
-  loadEcgIdsOnConnect() {
-    const { captureTab, ecgMode, ecgListLoaded, ecgHistoryStatus } = this.data;
-    if (captureTab === 'ecg' && ecgMode === 'history' && !ecgListLoaded && ecgHistoryStatus === 'supported') this.readEcgIds();
   },
   readEcgFromWatch() {
     if (this.data.ecgRecordId) this.readEcgRecord();
@@ -616,7 +706,9 @@ Page({
     this.startHistoryRead(option, Number(this.data.ecgRecordId), readSingle);
   },
   readHistory() {
-    this.startHistoryRead(this.data.historyOptions[this.data.historyIndex], Number(this.data.historyRecordId));
+    const option = this.data.historyOptions[this.data.historyIndex];
+    if (option?.id === 'ecg') return this.readEcgFromWatch();
+    this.startHistoryRead(option, Number(this.data.historyRecordId));
   },
   startHistoryRead(option, dataId, readSingle = false) {
     if (!this.isCurrentSession() || !this.data.identityConfirmed || !this.data.authenticated || this.data.measuring || this.data.busy
@@ -630,19 +722,25 @@ Page({
     if (!command || typeof veepooFeature[command.manager] !== 'function') {
       return this.setData({ message: '请核对读取参数，或选择此 SDK 支持的数据项。' });
     }
+    if (!this.freezeOwner(option.label)) return;
     this._history = history;
     this._readSingleEcgAfterLookup = readSingle;
     this.setData({ historyCount: 0, historyResult: '', showRawHistory: false });
-    this.beginCapture(option.label, 60000);
+    const timeoutMessage = option === ECG_HISTORY_IDS || option === ECG_HISTORY_RECORD
+      ? '手表没有返回心电记录。请保持连接，并确认测量已在手表上保存后重试。'
+      : undefined;
+    this.beginCapture(option.label, 60000, timeoutMessage);
     try { veepooFeature[command.manager](command.args); }
     catch (_) { this.clearCapture(); this.setData({ message: '无法开始读取设备历史。' }); }
   },
   prepareRawUpload(route, kind, type, records, label) {
+    const owner = this._operationOwner;
+    if (!sameOwner(this, owner)) return this.setData({ message: '采集归属已变化，请重新选择患者和手表。' });
     const now = Date.now();
     const timestamp = callbackTimestamp(now);
     const payload = {
-      hardware_id: this.data.hardwareId,
-      capture_id: route + '-' + this._captureStartedAt + '-' + now,
+      hardware_id: owner.hardwareId,
+      capture_id: route + '-' + owner.captureId,
       sdk_type: type,
     };
     if (route === 'ecg') {
@@ -651,12 +749,30 @@ Page({
       Object.assign(payload, { kind, read_at: timestamp.localTimestamp, records });
     }
     this._rawCapture = { route, payload };
-    this.setData({ pendingRaw: { label, count: records.length }, confirmUpload: false,
-      message: label + '采集完成。请核对患者后上传。' });
+    const watchTime = kind === 'ecgRecord' ? watchEcgTime(records[0]?.time) : '';
+    const samples = route === 'ecg' ? records.reduce((n, packet) => n + packet.samples.length, 0)
+      : (kind === 'ecgRecord' ? records[0].wavefrom.length : 0);
+    const historical = this.data.captureTab === 'history';
+    this.setData({ pendingOwner: owner, pendingRaw: { label, count: records.length, samples,
+      watchRecordId: kind === 'ecgRecord' ? records[0].watch_record_id : '',
+      timeLabel: watchTime ? '手表测量时间' : (historical ? '读取时间' : '测量时间'),
+      time: watchTime || localRecordTime(timestamp.localTimestamp) }, pendingWaveformError: '', message: '' }, () => this.previewPendingEcg());
+  },
+  previewPendingEcg() {
+    const raw = this._rawCapture;
+    if (!raw || !(this.data.pendingRaw?.samples > 1)) return;
+    const live = raw.route === 'ecg';
+    const samples = extractWaveformSamples(live ? raw.payload.packets : raw.payload.records, live ? 'samples' : 'wavefrom');
+    const current = () => this.isCurrentSession() && this._rawCapture === raw && !!this.data.pendingRaw;
+    if (current()) renderEcgWaveform(wx, 'pending-ecg-waveform', samples, current, () => {
+      if (current()) this.setData({ pendingWaveformError: '波形预览暂时无法绘制，完整采样已保留。' });
+    });
   },
   discardCapture() {
+    captureDraft.clear();
+    this._operationOwner = null;
     this._rawCapture = null;
-    this.setData({ pendingReading: null, pendingRaw: null, confirmUpload: false, captureValue: '', waveformPacketCount: 0 });
+    this.setData({ pendingReading: null, pendingRaw: null, pendingOwner: null, message: '', captureValue: '', waveformPacketCount: 0 });
   },
   confirmDiscardCapture() {
     if (this.data.busy || (!this.data.pendingReading && !this.data.pendingRaw)) return;
@@ -668,14 +784,13 @@ Page({
       success: (result) => { if (result.confirm) this.discardCapture(); },
     });
   },
-  onConfirmChange(event) { this.setData({ confirmUpload: (event.detail.value || []).includes('confirmed') }); },
   onBindingConfirmChange(event) { this.setData({ confirmBinding: (event.detail.value || []).includes('confirmed') }); },
   bindConnectedDevice() {
     if (!this.data.loggedIn || !this.data.identityConfirmed) return this.setData({ message: '请先完成登录身份确认。' });
     const patient = this.data.patients[this.data.patientIndex];
     const hardwareId = this.data.hardwareId;
-    if (!patient || !this.data.authenticated || !hardwareId || !this.data.confirmBinding) return;
-    this.withBusy(async () => {
+    if (!this.isCurrentSession() || !patient || this.data.devices.length || !this.data.authenticated || !hardwareId || !this.data.confirmBinding) return;
+    return this.withBusy(async () => {
       const session = this._session;
       const payload = {
         device_type: '手环', name: 'Veepoo F300', manufacturer: 'Veepoo',
@@ -687,104 +802,17 @@ Page({
       if (!this.isCurrentSession(session)) return;
       const deviceId = idOf(device);
       if (!deviceId) throw new Error('设备已提交绑定，但服务器响应缺少设备编号。请刷新设备列表核对。');
-      this.setData({ selectedDeviceId: deviceId, devices: [device], deviceIndex: 0, confirmBinding: false,
-        message: 'F300 已登记到所选患者。后端首次上传时还会核对并固定手环 MAC。' });
+      this.setData({ selectedDeviceId: deviceId, watchSuffix: this.deviceSuffix(device), devices: [device], deviceIndex: 0, needsHardwareConfirmation: false, confirmBinding: false,
+        message: '手表已绑定，可以开始采集。' });
     });
   },
-  async uploadReading() {
-    if (!this.data.loggedIn || !this.data.identityConfirmed) return this.setData({ message: '请先完成登录身份确认。' });
-    const { pendingReading, pendingRaw, selectedDeviceId, hardwareId } = this.data;
-    const rawCapture = pendingRaw ? this._rawCapture : null;
-    if ((!pendingReading && !rawCapture) || !selectedDeviceId || !hardwareId || !this.data.confirmUpload || !this.data.authenticated) return;
-    const capturedHardwareId = rawCapture ? rawCapture.payload.hardware_id : pendingReading.captureHardwareId;
-    if (capturedHardwareId && capturedHardwareId !== hardwareId) {
-      return this.setData({ message: '请重连采集这条数据的手环后再上传。' });
-    }
-    const shouldOpenEcg = await this.withBusy(async () => {
-      const session = this._session;
-      if (rawCapture) {
-        const receipt = await request(`/devices/${encodeURIComponent(selectedDeviceId)}/veepoo/${rawCapture.route}`, {
-          method: 'POST', data: rawCapture.payload, header: { 'content-type': 'application/json' },
-        });
-        if (!this.isCurrentSession(session)) return;
-        if (!receipt || !['stored', 'duplicate'].includes(receipt.action)
-            || receipt.capture_id !== rawCapture.payload.capture_id) {
-          return this.setData({ message: '服务器未确认保存，待上传数据仍保留在当前页。' });
-        }
-        this._rawCapture = null;
-        const saved = receipt.action === 'duplicate' ? '此前已保存' : '已保存';
-        const completedAt = rawCapture.payload.measured_at || rawCapture.payload.read_at;
-        const timeLabel = rawCapture.payload.measured_at ? '采集时间' : '读取时间';
-        const isEcg = rawCapture.route === 'ecg' || rawCapture.payload.kind === 'ecgRecord';
-        this.setData({ pendingRaw: null, confirmUpload: false,
-          ecgReceipt: isEcg ? { deviceId: selectedDeviceId, captureId: receipt.capture_id } : null,
-          message: `${pendingRaw.label}${saved}。采集编号 ${receipt.capture_id}，${timeLabel} ${completedAt}。` });
-        if (this.data.captureTab === 'saved') await this.loadRecentReadings(selectedDeviceId, { preserveMessage: true });
-        return isEcg && this.data.captureTab === 'ecg';
-      }
-      const payload = { hardware_id: hardwareId, readings: pendingReading.readings || [pendingReading] };
-      const result = await request(`/devices/${encodeURIComponent(selectedDeviceId)}/veepoo/readings`, { method: 'POST', data: payload,
-        header: { 'content-type': 'application/json' } });
-      if (!this.isCurrentSession(session)) return;
-      const byFrame = new Map();
-      const outcomes = result && Array.isArray(result.readings) ? result.readings : null;
-      const frameRejections = result && Array.isArray(result.rejected) ? result.rejected : null;
-      let receiptIsComplete = !!result && result.success === true && outcomes && frameRejections;
-      if (receiptIsComplete) {
-        for (const outcome of outcomes) {
-          const index = outcome && outcome.frame_index;
-          if (!Number.isInteger(index) || index < 0 || index >= payload.readings.length
-              || byFrame.has(index) || !['written', 'duplicate', 'rejected'].includes(outcome.action)) {
-            receiptIsComplete = false;
-            break;
-          }
-          byFrame.set(index, outcome.action);
-        }
-      }
-      if (receiptIsComplete) {
-        for (const rejection of frameRejections) {
-          const index = rejection && rejection.frame_index;
-          if (!Number.isInteger(index) || index < 0 || index >= payload.readings.length
-              || (byFrame.has(index) && byFrame.get(index) !== 'rejected')) {
-            receiptIsComplete = false;
-            break;
-          }
-          byFrame.set(index, 'rejected');
-        }
-      }
-      if (receiptIsComplete && byFrame.size !== payload.readings.length) receiptIsComplete = false;
-
-      const countsMatch = receiptIsComplete
-        && Number(result.accepted_count) === [...byFrame.values()].filter(action => action === 'written').length
-        && Number(result.duplicate_count) === [...byFrame.values()].filter(action => action === 'duplicate').length
-        && Number(result.rejected_count) === [...byFrame.values()].filter(action => action === 'rejected').length;
-      if (!countsMatch) {
-        this.setData({ message: '服务器返回的逐条结果无法与本次读数可靠对应。原待上传数据已完整保留，请核对设备记录后重试。' });
-        return;
-      }
-      const rejectedIndexes = [...byFrame.entries()].filter(([, action]) => action === 'rejected').map(([index]) => index);
-      const accepted = Number(result.accepted_count);
-      const duplicate = Number(result.duplicate_count);
-      const statusWarning = result.device_status_updated === false ? '设备连接状态未刷新。' : '';
-      if (rejectedIndexes.length) {
-        const remaining = rejectedIndexes.map(index => payload.readings[index]);
-        const reason = frameRejections.map(item => item.error || item.reason || item.message).filter(Boolean).join('；');
-        this.setData({ pendingReading: { ...remaining[0], readings: remaining,
-          captureHardwareId: pendingReading.captureHardwareId }, confirmUpload: false,
-          message: `已确认 ${accepted + duplicate} 条；${remaining.length} 条被拒绝并保留待处理${reason ? `：${reason}` : ''}。重新确认后只会重试这些记录。${statusWarning}` });
-      } else {
-        this.setData({ pendingReading: null, confirmUpload: false,
-          message: (accepted > 0 ? `上传完成：服务器接收 ${accepted} 条读数。` : `这条读数此前已上传：重复 ${duplicate} 条，本地待上传记录已清除。`) + statusWarning });
-      }
-      await this.loadRecentReadings(selectedDeviceId);
-    });
-    if (shouldOpenEcg) this.openEcgArchive({ currentTarget: { dataset: { receipt: true } } });
-  },
-  disconnect() {
+  ...savingActions(api),
+  disconnect(onClosed) {
+    this.finishScan();
     this._connectionGeneration += 1;
     if (this._authTimer) clearTimeout(this._authTimer);
     if (this.data.measuring) this.stopMeasurement();
-    veepooBle.veepooWeiXinSDKloseBluetoothAdapterManager(() => this.setData({ connected: false, authenticated: false, bleStatus: '已断开' }));
-    this.setData({ connected: false, authenticated: false, measuring: false, bleStatus: '已断开' });
+    veepooBle.veepooWeiXinSDKloseBluetoothAdapterManager(() => { if (typeof onClosed === 'function') onClosed(); });
+    this.setData({ connected: false, authenticated: false, hardwareId: '', firmware: '', confirmBinding: false, measuring: false, bleStatus: '已断开' });
   },
 });

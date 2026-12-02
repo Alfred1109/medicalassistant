@@ -1,15 +1,73 @@
 const api = require('../../../services/api');
-const { AUTH_HOME } = require('../../../services/navigation');
+const { AUTH_HOME, openCapture } = require('../../../services/navigation');
 const captureDraft = require('../../../services/captureDraft');
 const { clearTaskResume } = require('../../../services/taskResume');
+const buildId = require('../../../build-id');
+const emptyDevices = { devicesOpen: false, devices: [], devicesLoading: false, devicesError: '' };
+const environments = { develop: '开发 / 预览', trial: '体验版', release: '正式版' };
 Page({
-  data: { user: null, role: '', roleLabel: '' },
+  data: { ...emptyDevices, user: null, role: '', roleLabel: '', buildId, environment: '未知', version: '' },
+  onLoad() {
+    try {
+      const info = wx.getAccountInfoSync().miniProgram;
+      this.setData({ environment: environments[info.envVersion] || '未知', version: info.version || '' });
+    } catch (_) { /* Older clients still display the bundled build ID. */ }
+  },
+  copyVersion() {
+    const { environment, version } = this.data;
+    wx.setClipboardData({
+      data: ['Rehabman', environment, version, '构建 ' + buildId].filter(Boolean).join(' · '),
+      fail: () => wx.showToast({ title: '复制失败，请长按构建编号复制', icon: 'none' }),
+    });
+  },
   onShow() {
     const session = api.getSession();
-    if (!session || !session.identityConfirmed) return this.setData({ user: null, role: '', roleLabel: '' });
+    if (this._session !== session) this.setData(emptyDevices);
+    this._session = session;
+    if (!session?.identityConfirmed) return this.setData({ user: null, role: '', roleLabel: '' });
     const labels = { patient: '患者', doctor: '医生', health_manager: '健康管理师', admin: '管理员' };
     const role = session.role || (session.user && session.user.role);
     this.setData({ user: session.user, role, roleLabel: labels[role] || role || '用户' });
+    if (role === 'patient' && this.data.devicesOpen) this.loadDevices();
+  },
+  toggleDevices() {
+    if (this.data.devicesOpen) {
+      this._deviceRequest = null;
+      this.setData(emptyDevices);
+      return;
+    }
+    if (this._session !== api.getSession() || this._session?.role !== 'patient') return;
+    this.setData({ devicesOpen: true });
+    return this.loadDevices();
+  },
+  async loadDevices() {
+    const session = this._session;
+    if (session?.role !== 'patient' || !session.identityConfirmed || session !== api.getSession()) return;
+    const token = this._deviceRequest = {};
+    this.setData({ devicesLoading: true, devicesError: '' });
+    try {
+      const rows = await api.request('/devices/');
+      if (session !== api.getSession() || token !== this._deviceRequest) return;
+      if (!Array.isArray(rows)) throw Error('设备列表格式异常。');
+      this.setData({ devices: rows.filter(row => row.id && row.status !== 'deleted').map(row => ({
+        id: row.id, title: row.name || row.model || '设备', model: row.model || '', isWatch: /f300/i.test(row.model || ''),
+      })) });
+    } catch (error) {
+      if (session === api.getSession() && token === this._deviceRequest) this.setData({ devices: [], devicesError: error.message || '设备暂时无法读取。' });
+    } finally {
+      if (token === this._deviceRequest) {
+        if (session !== api.getSession()) this.onShow();
+        else this.setData({ devicesLoading: false });
+      }
+    }
+  },
+  openDeviceArchive(event) {
+    if (!this._session?.identityConfirmed || this._session.role !== 'patient' || this._session !== api.getSession()) return;
+    const device = this.data.devices.find(item => item.id === event.currentTarget.dataset.id && item.isWatch);
+    if (device) wx.navigateTo({ url: '/pages/capture/ecg/index?deviceId=' + encodeURIComponent(device.id) });
+  },
+  connectWatch() {
+    if (this._session?.identityConfirmed && this._session.role === 'patient' && this._session === api.getSession()) openCapture();
   },
   openConsents() {
     const session = api.getSession();

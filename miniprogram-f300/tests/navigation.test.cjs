@@ -131,6 +131,7 @@ test('profile uses the existing login root and clears local state when opened st
     },
     require(name) {
       if (name === '../../../services/navigation') return { AUTH_HOME: '/pages/index/index' };
+      if (name === '../../../build-id') return 'test-source';
       if (name === '../../../services/captureDraft') return { clearForLogout() { calls.push('clear draft'); } };
       if (name === '../../../services/taskResume') return { clearTaskResume() { calls.push('clear task resume'); } };
       if (name === '../../../services/api') return {
@@ -141,10 +142,74 @@ test('profile uses the existing login root and clears local state when opened st
   };
   evalModule('pages/profile/index/index.js', context);
   const page = { ...definition, setData(fields) { Object.assign(this.data, fields); } };
+  page.onLoad();
+  assert.equal(page.data.environment, '未知');
+  context.wx.getAccountInfoSync = () => ({ miniProgram: { envVersion: 'trial', version: '1.0.1' } });
+  context.wx.setClipboardData = ({ data }) => calls.push(data);
+  page.onLoad();
+  page.copyVersion();
+  assert.equal(calls.pop(), 'Rehabman · 体验版 · 1.0.1 · 构建 test-source');
   page.logout();
   assert.deepEqual(calls.splice(0), ['root logout', ['back', 1]]);
   pages = [{ route: 'pages/profile/index/index' }];
   page.logout();
   assert.deepEqual(calls, ['clear session', 'clear draft', 'clear task resume', ['clear storage', 'rehab_access_token'],
     ['relaunch', '/pages/index/index']]);
+});
+
+test('message badge sums chat and business notifications and ignores stale account responses', async () => {
+  let definition, release;
+  const initial = { identityConfirmed: true, role: 'patient' };
+  let session = initial, delay = false;
+  const context = {
+    Component(value) { definition = value; },
+    require(name) {
+      if (name.endsWith('/navigation')) return {};
+      return { getSession: () => session, request: async path => {
+        if (path === '/communications/unread-count') return { count: 2 };
+        assert.equal(path, '/notifications/unread/count?business_only=true');
+        if (delay) return new Promise(resolve => { release = resolve; });
+        return 3;
+      } };
+    },
+  };
+  evalModule('components/role-nav/index.js', context);
+  const component = { ...definition.methods, _attached: true, data: {}, setData(patch) { Object.assign(this.data, patch); } };
+  await component.refreshUnread(initial);
+  assert.equal(component.data.unreadLabel, '5');
+  delay = true;
+  const pending = component.refreshUnread(initial);
+  session = null;
+  release(10);
+  await pending;
+  assert.equal(component.data.unreadLabel, '');
+});
+
+test('profile loads bound devices on demand and only opens a listed F300 archive', async () => {
+  let definition, role = { identityConfirmed: true, role: 'patient', user: { id: 'a' } };
+  const calls = [], routes = [];
+  const context = {
+    Page(value) { definition = value; }, wx: { navigateTo({ url }) { routes.push(url); } },
+    require(name) {
+      if (name.endsWith('/api')) return { getSession: () => role, request: async url => {
+        calls.push(url);
+        return [{ id: 'watch-a', model: 'F300' }, { id: 'other', model: 'scale' }];
+      } };
+      return {};
+    },
+  };
+  evalModule('pages/profile/index/index.js', context);
+  const page = { ...definition, data: { ...definition.data }, setData(patch) { Object.assign(this.data, patch); } };
+  page.onShow();
+  assert.equal(calls.length, 0);
+  await page.toggleDevices();
+  assert.deepEqual(calls, ['/devices/']);
+  const open = id => page.openDeviceArchive({ currentTarget: { dataset: { id } } });
+  open('other');
+  open('watch-a');
+  role = { identityConfirmed: true, role: 'patient', user: { id: 'b' } };
+  open('watch-a');
+  page.onShow();
+  assert.deepEqual(routes, ['/pages/capture/ecg/index?deviceId=watch-a']);
+  assert.equal(page.data.devices.length, 0);
 });

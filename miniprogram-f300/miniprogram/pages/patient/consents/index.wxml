@@ -3,11 +3,14 @@
   <view wx:if="{{loading && !loaded}}" class="state">正在读取知情同意文件…</view>
   <view wx:elif="{{error}}" class="state error"><view>{{error}}</view><button class="retry" bindtap="loadDocuments">重试</button></view>
   <view wx:elif="{{loaded && documents.length === 0}}" class="state">目前没有发给你的知情同意文件。</view>
-  <view wx:for="{{documents}}" wx:key="id" class="card" hover-class="tap-active" data-id="{{item.id}}" bindtap="openDocument">
-    <view class="row"><view class="doc-title">{{item.title}}</view><view class="status">{{item.status_label}}</view></view>
-    <view class="body-preview">{{item.body}}</view>
-    <view wx:if="{{item.signed_at}}" class="meta">记录时间：{{item.signed_at}}</view>
-    <view class="open">阅读全文　›</view>
+  <view wx:for="{{groups}}" wx:for-item="group" wx:key="title">
+    <view class="patient-group-label">{{group.title}} · {{group.items.length}}</view>
+    <view class="patient-list">
+      <button wx:for="{{group.items}}" wx:key="id" class="patient-link" hover-class="patient-pressed" data-id="{{item.id}}" bindtap="openDocument">
+        <view class="patient-link-text">{{item.title}}<text wx:if="{{item.signed_at}}" class="patient-link-detail">{{item.signed_at}}</text></view>
+        <text class="status">{{item.status_label}}</text><view class="patient-link-arrow" aria-hidden="true"/>
+      </button>
+    </view>
   </view>
   <view wx:if="{{loading && loaded}}" class="footnote">正在刷新…</view>
 </view>

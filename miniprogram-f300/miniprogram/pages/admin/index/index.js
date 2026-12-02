@@ -2,6 +2,14 @@ const { request, getSession } = require('../../../services/api');
 const { openCapture } = require('../../../services/navigation');
 const { apiBaseUrl } = require('../../../config');
 
+const mobileOperations = [
+  { title: '患者与设备', detail: '查找患者，连接 F300', icon: 'people', color: 'blue', view: 'patients' },
+  { title: '手表心电', detail: '读取已保存的心电', icon: 'watch', color: 'pink', view: 'patients', intent: 'ecg-history' },
+  { title: '设备台账', detail: '设备绑定与采集记录', icon: 'watch', color: 'teal', view: 'devices' },
+  { title: 'F300 设备测试', detail: '验证蓝牙连接与采集', icon: 'watch', color: 'blue', view: 'diagnostics' },
+  { title: '问卷任务', detail: '分配与跟进问卷', icon: 'document', color: 'teal', view: 'questionnaires' },
+  { title: '接入审批', detail: '核验并处理申请', icon: 'person-card', color: 'violet', view: 'applications' },
+];
 const webOperations = [
   { title: '人员与机构', links: [
     { title: '账号绑定', path: '/app/admin/account-bindings' },
@@ -36,18 +44,23 @@ const webOperations = [
 const syncStatusPath = '/integrations/forms/change-sync';
 const syncWebPath = '/app/admin/integration-runs';
 const reconciliationWebPath = syncWebPath + '#answer-reconciliation';
+const APPLICATION_PAGE_SIZE = 20;
+const applicationFilters = [
+  { key: 'pending', label: '待处理' }, { key: 'approved', label: '已通过' }, { key: 'rejected', label: '已拒绝' },
+];
 const emptySync = { syncLoading: false, syncFailed: false, syncAttention: false, reconciliationAttention: false };
 const EMPTY_CANDIDATES = { reviewUserId: '', selectedCandidate: null, candidateQuery: '', candidates: [], candidateSkip: 0,
   candidateMore: false, candidateLoading: false, candidateLoaded: false, candidateError: '' };
 
 Page({
   data: {
+    applicationFilters, applicationStatus: 'pending', applicationMore: false,
     view: 'overview', captureIntent: '', actorId: '', patients: [], patientQuery: '', patientQueryDirty: false,
     patientSkip: 0, patientLimit: 20, patientHasMore: false, patientLoading: false,
     applications: [], applicationsLoaded: false, applicationLoading: false, applicationError: '',
     pendingApplicationCount: null, reviewApplication: null, ...EMPTY_CANDIDATES,
-    evidenceReference: '', rejectionReason: '', decisionLoading: false, error: '',
-    webOperations, ...emptySync,
+    reviewDecision: '', evidenceReference: '', rejectionReason: '', decisionLoading: false, error: '',
+    mobileOperations, matchingMobileOperations: mobileOperations, webOperations, businessQuery: '', businessSearching: false, ...emptySync,
   },
 
   onLoad(options = {}) {
@@ -80,7 +93,7 @@ Page({
       this._candidateGeneration += 1;
       this._identityKey = '';
       this.setData({ ...emptySync, actorId: '', patients: [], applications: [], applicationsLoaded: false, captureIntent: '', reviewApplication: null,
-        ...EMPTY_CANDIDATES, pendingApplicationCount: null, evidenceReference: '', rejectionReason: '', decisionLoading: false,
+        ...EMPTY_CANDIDATES, pendingApplicationCount: null, reviewDecision: '', evidenceReference: '', rejectionReason: '', decisionLoading: false,
         patientLoading: false, applicationLoading: false, error: '请使用已确认的管理员账号登录。' });
       return false;
     }
@@ -91,7 +104,7 @@ Page({
       this._candidateGeneration += 1;
       this._identityKey = '';
       this.setData({ ...emptySync, actorId: '', patients: [], applications: [], applicationsLoaded: false, captureIntent: '', reviewApplication: null,
-        ...EMPTY_CANDIDATES, pendingApplicationCount: null, evidenceReference: '', rejectionReason: '', patientLoading: false,
+        ...EMPTY_CANDIDATES, pendingApplicationCount: null, reviewDecision: '', evidenceReference: '', rejectionReason: '', patientLoading: false,
         applicationLoading: false, error: '管理员账号信息无效，请重新登录。' });
       return false;
     }
@@ -99,10 +112,10 @@ Page({
     if (identityKey !== this._identityKey) {
       this._candidateGeneration += 1;
       this._identityKey = identityKey;
-      this.setData({ ...emptySync, actorId, patients: [], applications: [], applicationsLoaded: false, reviewApplication: null,
+      this.setData({ ...emptySync, actorId, businessQuery: '', businessSearching: false, matchingMobileOperations: mobileOperations, webOperations, patients: [], applications: [], applicationsLoaded: false, reviewApplication: null,
         patientSkip: 0, patientQuery: '', patientQueryDirty: false, patientHasMore: false, patientLoading: false,
         applicationLoading: false, applicationError: '', pendingApplicationCount: null, ...EMPTY_CANDIDATES,
-        evidenceReference: '', rejectionReason: '', decisionLoading: false, error: '' });
+        reviewDecision: '', evidenceReference: '', rejectionReason: '', decisionLoading: false, error: '' });
       this.setView(['patients', 'applications', 'business'].includes(initialView) ? initialView : 'overview');
       return true;
     }
@@ -124,7 +137,8 @@ Page({
     this._candidateGeneration += 1;
     const captureIntent = view === 'patients' && intent === 'ecg-history' ? 'ecg-history' : '';
     this._syncGeneration += 1;
-    this.setData({ ...emptySync, view, captureIntent, patientLoading: false, applicationLoading: false,
+    if (view !== this.data.view && typeof wx.pageScrollTo === 'function') wx.pageScrollTo({ scrollTop: 0, duration: 0 });
+    this.setData({ ...emptySync, view, captureIntent, applications: [], applicationStatus: 'pending', applicationMore: false, applicationsLoaded: false, patientLoading: false, applicationLoading: false,
       reviewApplication: null, applicationError: '', error: '', ...EMPTY_CANDIDATES });
     if (view === 'patients' && !this.data.patientQueryDirty) this.loadPatients(true);
     else if (view === 'applications' || view === 'overview') this.refreshCurrentView();
@@ -155,7 +169,42 @@ Page({
 
   onViewChange(event) {
     const { view, intent } = event.currentTarget.dataset;
+    if (view === this.data.view && (intent || '') === this.data.captureIntent) return;
     this.setView(view, intent);
+  },
+
+  openMobileOperation(event) {
+    const { view, intent } = event.currentTarget.dataset;
+    if (!this.isCurrent()) return;
+    if (view === 'devices') return wx.navigateTo({ url: '/pages/admin/devices/index' });
+    if (view === 'diagnostics') return wx.navigateTo({ url: '/pages/capture/diagnostics/index' });
+    if (view === 'questionnaires') return this.openQuestionnaires();
+    this.setView(view, intent);
+  },
+
+  onBusinessQuery(event) {
+    const businessQuery = String(event.detail.value || '').slice(0, 100);
+    const query = businessQuery.trim().toLowerCase();
+    const matches = text => text.toLowerCase().includes(query);
+    this.setData({
+      businessQuery, businessSearching: Boolean(query),
+      matchingMobileOperations: mobileOperations.filter(item => matches(item.title + ' ' + item.detail)),
+      webOperations: webOperations
+        .map(group => ({
+          ...group,
+          links: matches(group.title) ? group.links : group.links.filter(link => matches(link.title)),
+        }))
+        .filter(group => group.links.length),
+    });
+  },
+
+  clearBusinessQuery() {
+    this.onBusinessQuery({ detail: { value: '' } });
+  },
+
+  clearPatientQuery() {
+    this.onPatientQuery({ detail: { value: '' } });
+    return this.searchPatients();
   },
 
   onPatientQuery(event) {
@@ -208,7 +257,8 @@ Page({
     const patientId = String(event.currentTarget.dataset.patientId || '');
     const patient = this.data.patients.find((item) => item.id === patientId);
     if (!patient || patient.status === '停用' || !this.isCurrent()) return;
-    const intent = event.currentTarget.dataset.intent === 'ecg-history' ? 'ecg-history' : undefined;
+    const intent = (event.currentTarget.dataset.intent || this.data.captureIntent) === 'ecg-history'
+      ? 'ecg-history' : undefined;
     openCapture(patientId, intent);
   },
 
@@ -231,21 +281,38 @@ Page({
     });
   },
 
-  async loadApplications() {
+  selectApplicationStatus(event) {
+    const status = event.currentTarget.dataset.status;
+    if (!this.isCurrent() || this.data.view !== 'applications' || this.data.reviewApplication ||
+        !applicationFilters.some(filter => filter.key === status) || this.data.applicationStatus === status) return;
+    this._applicationGeneration += 1;
+    this.setData({ applicationStatus: status, applications: [], applicationMore: false, applicationLoading: false });
+    return this.loadApplications();
+  },
+
+  loadMoreApplications() {
+    if (this.data.applicationMore) return this.loadApplications(true);
+  },
+
+  async loadApplications(append = false) {
     if (this.data.applicationLoading || !this.isCurrent()) return;
     const generation = ++this._applicationGeneration;
     const identityKey = this._identityKey;
     const summary = this.data.view === 'overview';
+    const skip = append === true ? this.data.applications.length : 0;
     this.setData({ applicationLoading: true, applicationError: '' });
     try {
-      const result = await request(summary ? '/auth/access-applications/summary' : '/auth/access-applications?status=pending');
+      const result = await request(summary ? '/auth/access-applications/summary' :
+        `/auth/access-applications?status=${this.data.applicationStatus}&skip=${skip}&limit=${APPLICATION_PAGE_SIZE + 1}`);
       if (generation !== this._applicationGeneration || !this.isCurrent(identityKey)) return;
       if (summary) {
         if (!Number.isSafeInteger(result?.pending_count) || result.pending_count < 0) throw new Error('接入申请数量格式异常。');
         this.setData({ pendingApplicationCount: result.pending_count, applicationsLoaded: true });
       } else {
         if (!result || !Array.isArray(result.applications)) throw new Error('接入申请列表格式异常。');
-        this.setData({ applications: result.applications, applicationsLoaded: true });
+        const page = result.applications.slice(0, APPLICATION_PAGE_SIZE);
+        this.setData({ applications: skip ? this.data.applications.concat(page) : page,
+          applicationsLoaded: true, applicationMore: result.applications.length > APPLICATION_PAGE_SIZE });
       }
     } catch (error) {
       if (generation === this._applicationGeneration && this.isCurrent(identityKey)) {
@@ -258,16 +325,24 @@ Page({
 
   openReview(event) {
     const application = this.data.applications.find((item) => item.id === event.currentTarget.dataset.id);
-    if (!application || !this.isCurrent()) return;
+    if (this.data.view !== 'applications' || this.data.applicationStatus !== 'pending' || application?.status !== 'pending' || !this.isCurrent()) return;
     this._candidateGeneration += 1;
-    this.setData({ reviewApplication: application, ...EMPTY_CANDIDATES, evidenceReference: '', rejectionReason: '', applicationError: '' });
-    return this.loadCandidates(true);
+    this.setData({ reviewApplication: application, reviewDecision: '', ...EMPTY_CANDIDATES,
+      evidenceReference: '', rejectionReason: '', applicationError: '' });
+  },
+
+  selectReviewDecision(event) {
+    const decision = event.currentTarget.dataset.decision;
+    if (!this.data.reviewApplication || !this.isCurrent() || this.data.decisionLoading
+        || !['approve', 'reject'].includes(decision) || decision === this.data.reviewDecision) return;
+    this.setData({ reviewDecision: decision, applicationError: '' });
+    if (decision === 'approve' && !this.data.candidateLoaded && !this.data.candidateError) return this.loadCandidates(true);
   },
 
   closeReview() {
     if (this.data.decisionLoading) return;
     this._candidateGeneration += 1;
-    this.setData({ reviewApplication: null, ...EMPTY_CANDIDATES });
+    this.setData({ reviewApplication: null, reviewDecision: '', ...EMPTY_CANDIDATES });
   },
 
   onCandidateQuery(event) {
@@ -285,7 +360,7 @@ Page({
 
   async loadCandidates(reset) {
     const application = this.data.reviewApplication;
-    if (!application || !this.isCurrent() || this.data.decisionLoading || this.data.candidateLoading) return;
+    if (!application || this.data.reviewDecision !== 'approve' || !this.isCurrent() || this.data.decisionLoading || this.data.candidateLoading) return;
     const generation = ++this._candidateGeneration;
     const identityKey = this._identityKey;
     const skip = reset ? 0 : this.data.candidateSkip;
@@ -307,9 +382,13 @@ Page({
   },
 
   selectCandidate(event) {
-    if (!this.data.reviewApplication || !this.isCurrent() || this.data.decisionLoading) return;
+    if (!this.data.reviewApplication || this.data.reviewDecision !== 'approve' || !this.isCurrent() || this.data.decisionLoading) return;
     const candidate = this.data.candidates.find(item => item.id === event.currentTarget.dataset.id);
     if (candidate) this.setData({ selectedCandidate: candidate, reviewUserId: candidate.id, applicationError: '' });
+  },
+
+  changeCandidate() {
+    if (!this.data.decisionLoading) this.setData({ selectedCandidate: null, reviewUserId: '' });
   },
 
   onReviewInput(event) {
@@ -329,7 +408,8 @@ Page({
 
   async decideApplication(approved) {
     const application = this.data.reviewApplication;
-    if (!application || this.data.decisionLoading || !this.isCurrent()) return;
+    if (!application || this.data.decisionLoading || !this.isCurrent()
+        || this.data.reviewDecision !== (approved ? 'approve' : 'reject')) return;
     const localUserId = this.data.reviewUserId.trim();
     const evidenceReference = this.data.evidenceReference.trim();
     const reason = this.data.rejectionReason.trim();
@@ -346,7 +426,7 @@ Page({
       });
       if (!this.isCurrent(identityKey)) return;
       this._candidateGeneration += 1;
-      this.setData({ reviewApplication: null, ...EMPTY_CANDIDATES });
+      this.setData({ reviewApplication: null, reviewDecision: '', ...EMPTY_CANDIDATES });
       await this.loadApplications();
     } catch (error) {
       if (this.isCurrent(identityKey)) this.setData({ applicationError: error.message || '审批未完成，请刷新状态后重试。' });

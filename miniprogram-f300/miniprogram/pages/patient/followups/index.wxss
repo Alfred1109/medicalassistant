@@ -4,6 +4,8 @@
 .heading { padding: 14rpx 8rpx 22rpx; }
 .title { color: var(--patient-ink); font-size: 40rpx; font-weight: 700; }
 .subtitle { margin-top: 12rpx; color: var(--patient-muted); font-size: 24rpx; }
+.followup-list-link { min-height: 70rpx; width: fit-content; margin: 8rpx 0 0; padding: 0 12rpx; color: var(--patient-accent); background: transparent; font-size: 25rpx; }
+.followup-list-link::after { border: 0; }
 .card, .state { margin: 18rpx 0; padding: 28rpx; border-radius: 14rpx; background: #fff; }
 .row { display: flex; align-items: center; justify-content: space-between; }
 .type { color: var(--patient-ink); font-size: 28rpx; font-weight: 650; }
@@ -20,3 +22,10 @@
 .load-more { padding: 18rpx; text-align: center; }
 .load-more button { color: var(--patient-accent); background: var(--patient-accent-soft); font-size: 24rpx; }
 .error-text { color: #a13e3e; font-size: 22rpx; }
+.reply-actions { display: flex; gap: 12rpx; flex-wrap: wrap; margin-top: 14rpx; }
+.reply-actions button { flex: 1; min-width: 150rpx; margin: 0; min-height: 88rpx; font-size: 25rpx; }
+.reply-primary { color: #fff; background: var(--patient-accent); }
+.reply-secondary { color: var(--patient-accent); background: var(--patient-accent-soft); }
+.reply-field, .reply-reason { box-sizing: border-box; width: 100%; margin-top: 10rpx; border-radius: 10rpx; background: #fff; padding: 16rpx; }
+.reply-field { min-height: 74rpx; }
+.reply-reason { height: 130rpx; }

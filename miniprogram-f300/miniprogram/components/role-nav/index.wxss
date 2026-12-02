@@ -1,4 +1,4 @@
-.role-nav-spacer { height: calc(104rpx + env(safe-area-inset-bottom)); }
+.role-nav-spacer { height: calc(104rpx + max(var(--device-bottom, 0px), env(safe-area-inset-bottom, 0px))); }
 .role-nav {
   --selected: #1677e8;
   position: fixed;
@@ -8,7 +8,7 @@
   align-items: center;
   background: #fff;
   border-top: 1rpx solid #dedfe1;
-  padding: 4rpx 8rpx calc(4rpx + env(safe-area-inset-bottom));
+  padding: 4rpx 8rpx calc(4rpx + max(var(--device-bottom, 0px), env(safe-area-inset-bottom, 0px)));
 }
 .patient-nav { --selected: #098453; background: #fafafa; }
 button.role-nav-item {

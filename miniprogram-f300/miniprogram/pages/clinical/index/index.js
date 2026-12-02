@@ -5,11 +5,18 @@ const { openCapture } = require('../../../services/navigation');
 const PATIENT_PAGE_SIZE = 100;
 const WORKBENCH_PREVIEW_SIZE = 3;
 const ALERTS_PATH = '/health/alerts/alerts';
+const validObjectId = value => typeof value === 'string' && /^[0-9a-f]{24}$/i.test(value);
+const queueKeys = ['alerts', 'followups', 'training'];
+const vitalLabels = {
+  blood_pressure: '血压', heart_rate: '心率', blood_glucose: '血糖',
+  body_temperature: '体温', respiratory_rate: '呼吸频率', oxygen_saturation: '血氧饱和度',
+};
 const alertStatusLabels = { active: '待处置', resolved: '已解决', ignored: '已忽略' };
 const emptyCareWork = {
-  trainingQueue: [], trainingQueueLoading: false, trainingQueueError: '', trainingSkip: 0, trainingHasMore: false,
+  activeQueue: 'alerts', activeAlertCount: null, activeAlertHasMore: false, activeAlertCountError: false,
+  trainingTotal: null, trainingQueue: [], trainingQueueLoading: false, trainingQueueError: '', trainingSkip: 0, trainingHasMore: false,
   healthAlerts: [], alertsLoading: false, alertsError: '', alertStatus: 'active', alertsSkip: 0, alertsHasMore: false,
-  selectedAlert: null, alertNote: '', alertSaving: false, alertDispositionError: '',
+    selectedAlert: null, alertNote: '', alertSaving: false, alertDispositionError: '',
 };
 const roleLabels = { doctor: '医生', health_manager: '健康管理师' };
 const followupTypes = [
@@ -19,9 +26,44 @@ const followupTypes = [
   { value: 'other', label: '其他' },
 ];
 const statusLabels = {
-  scheduled: '待随访', awaiting_fill: '待填写', in_review: '待审阅', completed: '已完成',
+  pending_schedule: '待安排', scheduled: '待随访', awaiting_fill: '待填写', in_review: '待审阅', completed: '已完成',
   overdue: '逾期', lost: '已失访', canceled: '已取消', cancelled: '已取消', missed: '未到访', rescheduled: '已改期',
 };
+const appointmentLabels = { confirmed: '患者已确认参加', reschedule_requested: '患者申请改期',
+  reschedule_accepted: '已同意患者改期', reschedule_declined: '已保留原安排' };
+const followupFilters = [{ label: '全部状态', status: '' },
+  ...['pending_schedule', 'scheduled', 'awaiting_fill', 'in_review', 'completed', 'overdue', 'lost', 'canceled', 'rescheduled', 'missed']
+    .map(status => ({ label: statusLabels[status], status }))];
+const followupActions = {
+  reschedule: { key: 'reschedule', label: '重新安排时间', status: 'rescheduled', receipt: '随访已改期至 ' },
+  cancel: { key: 'cancel', label: '取消随访', status: 'canceled', receipt: '随访已取消。' },
+  overdue: { key: 'overdue', label: '标记逾期', status: 'overdue', receipt: '随访已标记为逾期。' },
+  lost: { key: 'lost', label: '认定失访', status: 'lost', receipt: '随访已认定为失访。' },
+  restore: { key: 'restore', label: '恢复随访', status: 'awaiting_fill', receipt: '随访已恢复为待填写。' },
+};
+const emptyManagement = { managementTarget: null, managementAction: '', managementReason: '',
+  managementDate: '', managementTime: '', managementMinDate: '', managementError: '', managementStale: false };
+
+function followupManagementActions(item) {
+  if (item.status === 'overdue') return [followupActions.lost];
+  if (item.status === 'lost') return [followupActions.restore];
+  if (!['scheduled', 'awaiting_fill', 'rescheduled'].includes(item.status)) return [];
+  const actions = [followupActions.reschedule];
+  if (!item.next_visit_id && !item.next_follow_up_id) actions.push(followupActions.cancel);
+  if (item.scheduled_date && new Date(item.scheduled_date).getTime() <= Date.now()) actions.push(followupActions.overdue);
+  return actions;
+}
+
+function dispositionReason(item) {
+  const metadata = item.metadata;
+  switch (item.status) {
+    case 'overdue': return metadata?.overdue?.reason || '';
+    case 'lost': return metadata?.lost?.reason || '';
+    case 'awaiting_fill': return metadata?.lost?.restore_reason || '';
+    default: return '';
+  }
+}
+
 const valueText = (value, fallback = '未记录') => value === undefined || value === null || value === '' ? fallback : String(value);
 const errorText = (error, fallback) => error && error.message ? error.message : fallback;
 const formatDate = value => {
@@ -33,8 +75,11 @@ const lineText = (value) => {
   if (typeof value !== 'object') return String(value);
   return Object.entries(value).map(([key, item]) => `${key}：${typeof item === 'object' && item !== null ? JSON.stringify(item) : valueText(item, '')}`).filter(Boolean).join('；');
 };
-const formatAlert = alert => ({
-  ...alert, dateLabel: formatDate(alert.recorded_at), valueLabel: lineText(alert.value),
+const assignedPatientsPath = role => role === 'doctor' ? '/doctors/patients' : '/health-managers/patients';
+const formatAlert = (alert, patientName = alert.patient_name) => ({
+  ...alert, patientName: valueText(patientName, alert.patient_id ? '患者编号 ' + alert.patient_id : '患者身份未返回'),
+  metricLabel: alert.test_name || vitalLabels[alert.vital_type] || alert.vital_type || '健康指标',
+  dateLabel: formatDate(alert.recorded_at), valueLabel: lineText(alert.value),
   statusLabel: alertStatusLabels[alert.status], resolvedDateLabel: formatDate(alert.resolved_at),
 });
 const historyRows = (values) => (Array.isArray(values) ? values : []).map((item) => ({ display: lineText(item) }));
@@ -46,12 +91,16 @@ Page({
     patientLoading: false, detailLoading: false, busy: false, error: '', message: '',
     healthRecord: null, followups: [], hasMore: false, skip: 0, limit: 50,
     viewMode: 'patients', overviewLoading: false, overviewItems: [], overviewSkip: 0, overviewHasMore: false, overviewTotal: null,
+    followupFilters, followupFilterIndex: 0,
     ...emptyCareWork,
+    alertLinkLoading: false,
     chooseForSchedule: false, chooseForCapture: false,
     detailTab: 'record', returnView: '',
     typeOptions: followupTypes, typeIndex: 0, createOpen: false, scheduledDate: '', scheduledTime: '09:00',
     description: '', completionTarget: null, completionResult: '', completionNotes: '', completionAnswers: [],
     reviewTarget: null, reviewComment: '', reviewLoading: false, reviewEvidenceRows: [], reviewEvidenceError: '', reevaluateTarget: null, reevaluateDate: '', reevaluateReason: '',
+    appointmentTarget: null, appointmentNote: '',
+    ...emptyManagement,
   },
   onLoad(options = this.options) {
     this._patientsGeneration = 0;
@@ -61,9 +110,13 @@ Page({
     this._careWorkGeneration = 0;
     this._alertsGeneration = 0;
     const requestedView = options?.view;
-    const viewMode = ['workbench', 'followups'].includes(requestedView) ? requestedView : 'patients';
+    const fromAlertLink = options?.alertId !== undefined;
+    const viewMode = fromAlertLink ? 'alert' : ['workbench', 'followups'].includes(requestedView) ? requestedView : 'patients';
     this.setData({ viewMode });
-    this.syncIdentity(viewMode === 'patients' && options?.intent === 'device');
+    if (!this.syncIdentity(viewMode === 'patients' && options?.intent === 'device') || !fromAlertLink) return;
+    if (!validObjectId(options.alertId)) return this.setData({ error: '预警入口无效，请从消息列表重新打开。' });
+    this._alertLink = options.alertId;
+    return this.loadAlertLink();
   },
   onUnload() {
     this._patientsGeneration += 1;
@@ -72,6 +125,7 @@ Page({
     this._reviewGeneration += 1;
     this._careWorkGeneration += 1;
     this._alertsGeneration += 1;
+    this._alertLink = '';
     this._identityKey = '';
   },
   onPullDownRefresh() { this.refresh().finally(() => wx.stopPullDownRefresh()); },
@@ -111,6 +165,7 @@ Page({
     this._reviewGeneration += 1;
     this._careWorkGeneration += 1;
     this._alertsGeneration += 1;
+    this._alertLink = '';
     this._alertAttempt = null;
     this._overviewNeedsRefresh = false;
     this._patientScrollTop = 0;
@@ -121,8 +176,9 @@ Page({
       patientSkip: 0, patientHasMore: false, selectedPatientId: '', selectedPatientName: '',
       healthRecord: null, followups: [], overviewItems: [], skip: 0, overviewSkip: 0, hasMore: false, overviewHasMore: false,
       patientLoading: false, detailLoading: false, overviewLoading: false, busy: false,
-      ...emptyCareWork,
+      ...emptyCareWork, alertLinkLoading: false,
       createOpen: false, completionTarget: null, reviewTarget: null, reviewLoading: false, reviewEvidenceRows: [], reviewEvidenceError: '', reevaluateTarget: null, overviewTotal: null,
+      appointmentTarget: null, appointmentNote: '', followupFilterIndex: 0, ...emptyManagement,
       completionAnswers: [], completionResult: '', completionNotes: '', reviewComment: '', description: '',
       chooseForSchedule: false, chooseForCapture: false, detailTab: 'record', returnView: '',
       error: message || '登录已失效，请重新登录后查看患者信息。', message: '',
@@ -147,6 +203,7 @@ Page({
     else if (this.data.selectedPatientId) await Promise.all([
       this.loadPatientDetail(true), this.refreshSelectedAlert(),
     ]);
+    else if (this.data.viewMode === 'alert') await this.loadAlertLink();
     else if (this.data.viewMode === 'patients') await this.loadPatients(true);
     else await this.loadFollowupOverview(true);
   },
@@ -159,7 +216,7 @@ Page({
     const keyword = this.data.patientKeyword.trim();
     this.setData({ patientLoading: true, error: '' });
     try {
-      const route = this.data.sessionRole === 'doctor' ? '/doctors/patients' : '/health-managers/patients';
+      const route = assignedPatientsPath(this.data.sessionRole);
       const query = keyword ? `&q=${encodeURIComponent(keyword)}` : '';
       const rows = await request(`${route}?skip=${skip}&limit=${PATIENT_PAGE_SIZE}${query}`);
       if (generation !== this._patientsGeneration || !this.reconcileIdentity(identityKey)) return;
@@ -229,16 +286,17 @@ Page({
     const workbench = this.data.viewMode === 'workbench';
     this.setData({ overviewLoading: true, error: '' });
     try {
-      const statuses = workbench ? '&status=awaiting_fill&status=in_review&status=overdue&sort_order=asc' : '';
+      const statuses = workbench ? '&status=awaiting_fill&status=in_review&status=overdue&sort_order=asc&include_appointment_requests=true'
+        : (followupFilters[this.data.followupFilterIndex].status ? '&status=' + followupFilters[this.data.followupFilterIndex].status : '');
       const page = await request(`/health-records/followup-workbench?skip=${skip}&limit=${workbench ? WORKBENCH_PREVIEW_SIZE : 50}${statuses}`);
       if (generation !== this._overviewGeneration || !this.reconcileIdentity(identityKey)) return;
-      if (!page || !Array.isArray(page.items)) throw new Error('随访列表响应格式异常。');
+      if (!Array.isArray(page?.items) || !Number.isSafeInteger(page.total) || page.total < 0) throw new Error('随访列表响应格式异常。');
       const rows = page.items.map((item) => ({ ...this.formatFollowup(item), patientName: valueText(item.patient_name, '患者'), patientId: String(item.patient_id || '') }));
       this.setData({
         overviewItems: reset ? rows : this.data.overviewItems.concat(rows),
         overviewSkip: skip + rows.length,
-        overviewHasMore: skip + rows.length < Number(page.total || 0),
-        overviewTotal: Number(page.total || 0),
+        overviewHasMore: rows.length > 0 && skip + rows.length < page.total,
+        overviewTotal: page.total,
       });
     } catch (error) {
       if (generation === this._overviewGeneration && this.reconcileIdentity(identityKey)) {
@@ -250,7 +308,24 @@ Page({
   },
   async refreshFollowups() {
     if (this.data.returnView) this._overviewNeedsRefresh = true;
+    // Discard any in-flight list request that could have read the pre-mutation state.
+    this._overviewGeneration += 1;
+    this._patientGeneration += 1;
+    this.setData({ overviewLoading: false, detailLoading: false });
     await this.refresh();
+  },
+  selectFollowupStatus(event) {
+    const followupFilterIndex = Number(event.detail.value);
+    if (this.data.viewMode !== 'followups' || this.data.busy || !this.reconcileIdentity()
+        || !followupFilters[followupFilterIndex] || followupFilterIndex === this.data.followupFilterIndex) return;
+    this._overviewGeneration += 1;
+    this.setData({ followupFilterIndex, overviewLoading: false, overviewItems: [], overviewSkip: 0, overviewHasMore: false, overviewTotal: null });
+    return this.loadFollowupOverview(true);
+  },
+  selectWorkbenchQueue(event) {
+    const queue = event.currentTarget.dataset.queue;
+    if (!this.reconcileIdentity() || !queueKeys.includes(queue) || queue === this.data.activeQueue) return;
+    this.setData({ activeQueue: queue });
   },
   async loadMoreOverview() { await this.loadFollowupOverview(false); },
   async loadCareWork() {
@@ -271,7 +346,7 @@ Page({
       const rows = result.items.map(task => ({ ...task, dateLabel: formatDate(task.performed_at) }));
       const previous = more ? this.data.trainingQueue : [];
       this.setData({ trainingQueue: [...new Map(previous.concat(rows).map(row => [row.id, row])).values()],
-        trainingSkip: skip + rows.length, trainingHasMore: rows.length > 0 && skip + rows.length < result.total });
+        trainingTotal: result.total, trainingSkip: skip + rows.length, trainingHasMore: rows.length > 0 && skip + rows.length < result.total });
     } catch (error) {
       if (generation === this._careWorkGeneration && this.reconcileIdentity(identityKey)) {
         this.setData({ trainingQueueError: errorText(error, '训练待核验暂时无法读取。') });
@@ -286,22 +361,45 @@ Page({
     const identityKey = this._identityKey;
     const status = this.data.alertStatus;
     const skip = more ? this.data.alertsSkip : 0;
-    this.setData({ alertsLoading: true, alertsError: '' });
+    this.setData({ alertsLoading: true, alertsError: '', ...(status === 'active' && { activeAlertCountError: false }) });
     try {
       const result = await request(`${ALERTS_PATH}?status=${status}&skip=${skip}&limit=${WORKBENCH_PREVIEW_SIZE + 1}`);
       if (generation !== this._alertsGeneration || !this.reconcileIdentity(identityKey)) return;
       if (!Array.isArray(result)) throw new Error('健康预警列表格式异常。');
-      const rows = result.slice(0, WORKBENCH_PREVIEW_SIZE).map(formatAlert);
       const previous = more ? this.data.healthAlerts : [];
-      this.setData({ healthAlerts: [...new Map(previous.concat(rows).map(row => [row.id, row])).values()],
-        alertsSkip: skip + rows.length, alertsHasMore: result.length > WORKBENCH_PREVIEW_SIZE });
+      const rows = result.slice(0, WORKBENCH_PREVIEW_SIZE);
+      const hasMore = result.length > WORKBENCH_PREVIEW_SIZE;
+      const nextRows = [...new Map(previous.concat(rows.map(row => formatAlert(row))).map(row => [row.id, row])).values()];
+      this.setData({ healthAlerts: nextRows, alertsSkip: skip + rows.length, alertsHasMore: hasMore,
+        ...(status === 'active' && { activeAlertCount: nextRows.length, activeAlertHasMore: hasMore }),
+      });
+      await this.loadAlertPatientNames(rows, generation, identityKey);
     } catch (error) {
       if (generation === this._alertsGeneration && this.reconcileIdentity(identityKey)) {
-        this.setData({ alertsError: errorText(error, '健康预警暂时无法读取。') });
+        this.setData({ alertsError: errorText(error, '健康预警暂时无法读取。'),
+          ...(status === 'active' && { activeAlertCountError: true }) });
       }
     } finally {
       if (generation === this._alertsGeneration && this.isCurrentIdentity(identityKey)) this.setData({ alertsLoading: false });
     }
+  },
+  async loadAlertPatientNames(rows, generation, identityKey) {
+    const missing = [...new Set(rows.filter(row => !row.patient_name && row.patient_id).map(row => String(row.patient_id)))];
+    if (!missing.length) return;
+    const route = assignedPatientsPath(this.data.sessionRole);
+    const pairs = await Promise.all(missing.map(async id => {
+      try {
+        const patients = await request(`${route}?skip=0&limit=${PATIENT_PAGE_SIZE}&q=${encodeURIComponent(id)}`);
+        if (!Array.isArray(patients)) return null;
+        const patient = patients.find(row => String(row.id || row._id || row.patient_id || '') === id);
+        return typeof patient?.name === 'string' && patient.name.trim() ? [id, patient.name] : null;
+      } catch (_) { return null; }
+    }));
+    if (generation !== this._alertsGeneration || !this.reconcileIdentity(identityKey)) return;
+    const names = new Map(pairs.filter(Boolean));
+    if (names.size) this.setData({ healthAlerts: this.data.healthAlerts.map(row =>
+      names.has(String(row.patient_id)) ? { ...row, patientName: names.get(String(row.patient_id)) } : row),
+    });
   },
   loadMoreTraining() { return this.loadTrainingQueue(true); },
   loadMoreAlerts() { return this.loadAlerts(true); },
@@ -325,10 +423,34 @@ Page({
     if (!this.reconcileIdentity()) return;
     const alert = this.data.healthAlerts.find(row => row.id === event.currentTarget.dataset.id);
     if (!alert?.patient_id) return;
+    return this.showAlert(alert, 'workbench');
+  },
+  async loadAlertLink() {
+    const alertId = this._alertLink;
+    if (!alertId || this.data.alertLinkLoading || !this.reconcileIdentity()) return;
+    const identityKey = this._identityKey;
+    const current = () => this._alertLink === alertId && this.isCurrentIdentity(identityKey);
+    this.setData({ alertLinkLoading: true, error: '' });
+    try {
+      const alert = await request(`${ALERTS_PATH}/${alertId}`);
+      if (!current()) return;
+      if (alert?.id !== alertId || !validObjectId(alert.patient_id)
+          || !Object.prototype.hasOwnProperty.call(alertStatusLabels, alert.status)) {
+        throw new Error('健康预警详情格式异常。');
+      }
+      return this.showAlert(formatAlert(alert), 'alert');
+    } catch (error) {
+      if (current()) this.setData({ error: errorText(error, '预警暂时无法读取，可下拉刷新重试。') });
+    } finally {
+      if (current()) this.setData({ alertLinkLoading: false });
+    }
+  },
+  showAlert(alert, source) {
     this._alertAttempt = null;
     this._patientGeneration += 1;
-    this.setData({ selectedPatientId: alert.patient_id, selectedPatientName: '患者 ' + alert.patient_id,
-      selectedAlert: alert, alertNote: '', alertDispositionError: '', detailTab: 'record', returnView: 'workbench', viewMode: 'patients',
+    this.setData({ selectedPatientId: alert.patient_id, selectedPatientName: alert.patientName,
+      selectedAlert: alert, alertNote: '', alertDispositionError: '', detailTab: 'record', returnView: source,
+      viewMode: source === 'alert' ? 'alert' : 'patients',
       skip: 0, followups: [], healthRecord: null, detailLoading: false, error: '', message: '' },
     () => wx.pageScrollTo?.({ scrollTop: 0, duration: 0 }));
     return this.loadPatientDetail(true);
@@ -336,11 +458,17 @@ Page({
   onAlertNote(event) {
     this.setData({ alertNote: event.detail.value, alertDispositionError: '' });
   },
+  openAlertMetric() {
+    const alert = this.data.selectedAlert;
+    if (!this.reconcileIdentity() || !alert?.vital_type || alert.patient_id !== this.data.selectedPatientId) return;
+    wx.navigateTo({ url: '/pages/metrics/history/index?patientId=' + encodeURIComponent(alert.patient_id)
+      + '&type=' + encodeURIComponent(alert.vital_type) });
+  },
   async disposeAlert(event) {
     const { selectedAlert: alert, alertSaving } = this.data;
     const status = event.currentTarget.dataset.status;
     if (alertSaving || alert?.status !== 'active' || !['resolved', 'ignored'].includes(status)
-        || !/^[0-9a-f]{24}$/i.test(alert.id) || !this.reconcileIdentity()) return;
+        || !validObjectId(alert.id) || !this.reconcileIdentity()) return;
     const note = this.data.alertNote.trim();
     if (!note) {
       this.setData({ alertDispositionError: '请填写处置意见。' });
@@ -371,7 +499,7 @@ Page({
       this._alertAttempt = null;
       const confirmed = updated.status === status && updated.version === version + 1 && updated.resolution_notes === note;
       this.setData({
-        selectedAlert: formatAlert(updated),
+        selectedAlert: formatAlert(updated, alert.patientName),
         alertNote: updated.status === 'active' ? note : '',
         message: confirmed ? '预警处置已记录。' : '',
         alertDispositionError: confirmed ? '' : '预警状态已经变化，请核对最新记录。',
@@ -379,7 +507,7 @@ Page({
       if (updated.status !== 'active') {
         this.setData({ healthAlerts: this.data.healthAlerts.filter(row => row.id !== alert.id) });
       }
-      await this.loadAlerts(false, true);
+      if (this.data.viewMode !== 'alert') await this.loadAlerts(false, true);
     } catch (error) {
       if (current()) this.setData({ alertDispositionError: error.statusCode === 409
         ? '预警已被更新。请刷新记录并核对最新状态。' : errorText(error, '处置未确认，请重试。') });
@@ -397,9 +525,9 @@ Page({
       if (!this.isCurrentIdentity(identityKey) || this.data.selectedAlert?.id !== alert.id) return;
       if (updated?.id !== alert.id || updated.patient_id !== alert.patient_id || !Object.prototype.hasOwnProperty.call(alertStatusLabels, updated.status)) throw new Error('健康预警详情格式异常。');
       this._alertAttempt = null;
-      this.setData({ selectedAlert: formatAlert(updated), alertDispositionError: '',
+      this.setData({ selectedAlert: formatAlert(updated, alert.patientName), alertDispositionError: '',
         alertNote: updated.status === 'active' ? this.data.alertNote : '' });
-      await this.loadAlerts(false, true);
+      if (this.data.viewMode !== 'alert') await this.loadAlerts(false, true);
     } catch (error) {
       if (this.isCurrentIdentity(identityKey)) this.setData({ alertDispositionError: errorText(error, '预警刷新失败。') });
     } finally {
@@ -445,6 +573,13 @@ Page({
     if (!this.reconcileIdentity() || !this.data.selectedPatientId) return;
     const intent = event?.currentTarget?.dataset?.intent === 'ecg-history' ? 'ecg-history' : undefined;
     openCapture(this.data.selectedPatientId, intent);
+  },
+  openDiagnostics() {
+    if (this.isCurrentIdentity()) wx.navigateTo({ url: '/pages/capture/diagnostics/index' });
+  },
+  openSavedEcg() {
+    if (!this.reconcileIdentity() || !this.data.selectedPatientId) return;
+    wx.navigateTo({ url: `/pages/capture/ecg/index?patientId=${encodeURIComponent(this.data.selectedPatientId)}` });
   },
   openTraining() {
     if (!this.reconcileIdentity()) return;
@@ -499,15 +634,25 @@ Page({
     const evidenceSource = item.current_evidence && item.current_evidence.source;
     const manualEvidence = !item.effective_response && (evidenceSource === 'manual_entry' || (item.completion_data && item.completion_data.source === 'manual_entry'));
     const canReview = (item.status === 'in_review' || (item.status === 'completed' && !!item.source_review_required))
-      && [item.provider_id, item.created_by].map(String).includes(this.data.actorId);
+      && (item.provider_handed_off ? String(item.provider_id) === this.data.actorId
+        : [item.provider_id, item.created_by].map(String).includes(this.data.actorId));
     const canApprove = canReview && item.status === 'in_review' && !item.source_review_required && manualEvidence;
     const canReevaluate = ['completed', 'canceled', 'missed', 'overdue'].includes(item.status) && !item.next_visit_id && !item.next_follow_up_id;
+    const appointment = item.appointment_response;
+    const canDecideAppointment = ['scheduled', 'awaiting_fill', 'rescheduled', 'overdue'].includes(item.status)
+      && appointment?.state === 'reschedule_requested';
     return {
       ...item,
+      managementActions: followupManagementActions(item),
+      dispositionReason: dispositionReason(item),
       statusLabel: item.source_review_required ? '来源答卷待复核' : (statusLabels[item.status] || valueText(item.status)),
       typeLabel: type ? type.label : valueText(item.follow_up_type), dateLabel,
-      canComplete: ['scheduled', 'awaiting_fill', 'overdue'].includes(item.status),
+      canComplete: ['scheduled', 'awaiting_fill', 'overdue', 'rescheduled'].includes(item.status),
       canReview, canApprove, canReevaluate,
+      canDecideAppointment, appointmentLabel: appointment?.state === 'reschedule_requested' && !canDecideAppointment
+        ? '有历史改期申请' : appointmentLabels[appointment?.state] || '',
+      appointmentDateLabel: appointment?.proposed_date ? formatDate(appointment.proposed_date) : '',
+      canAdoptAppointment: canDecideAppointment && new Date(appointment.proposed_date).getTime() > Date.now(),
       evidenceLabel: evidenceSource === 'external_form' ? '外部表单答卷' : evidenceSource === 'manual_entry' ? '手工录入' : evidenceSource === 'ambiguous' ? '来源冲突' : '尚无有效证据',
       descriptionLabel: valueText(item.description, '未填写随访说明'),
       resultLabel: valueText(item.follow_up_result || item.completion_data && item.completion_data.result, ''),
@@ -515,8 +660,121 @@ Page({
     };
   },
   async loadMore() { await this.loadPatientDetail(false); },
+  openFollowupManagement(event) {
+    if (this.data.busy || !this.reconcileIdentity()) return;
+    const rows = this.data.selectedPatientId ? this.data.followups : this.data.overviewItems;
+    const item = rows.find(row => row.id === event.currentTarget.dataset.id);
+    if (!item?.managementActions?.length || !Number.isInteger(item.mutation_version) || !item.patient_id) return;
+    const { id, patient_id, status, scheduled_date, mutation_version, typeLabel, statusLabel, dateLabel, managementActions } = item;
+    const managementMinDate = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    this.setData({ ...emptyManagement, error: '', message: '', managementMinDate,
+      managementTarget: { id, patient_id, status, scheduled_date, mutation_version, typeLabel, statusLabel, dateLabel,
+        managementActions, patientName: item.patientName || this.data.selectedPatientName },
+      managementAction: managementActions.length === 1 ? managementActions[0].key : '' });
+  },
+  closeFollowupManagement() {
+    if (!this.data.busy) this.setData({ ...emptyManagement });
+  },
+  selectManagementAction(event) {
+    const managementAction = event.currentTarget.dataset.action;
+    if (this.data.busy || this.data.managementStale
+        || !this.data.managementTarget?.managementActions.some(action => action.key === managementAction)) return;
+    if (managementAction !== this.data.managementAction) this.setData({ managementAction, managementReason: '', managementError: '' });
+  },
+  onManagementDate(event) { this.setData({ managementDate: event.detail.value }); },
+  onManagementTime(event) { this.setData({ managementTime: event.detail.value }); },
+  onManagementReason(event) { this.setData({ managementReason: event.detail.value }); },
+  async submitFollowupManagement() {
+    const { managementTarget: target, managementAction, managementDate, managementTime } = this.data;
+    if (!target || this.data.busy || this.data.managementStale || !this.reconcileIdentity()
+        || !target.managementActions.some(action => action.key === managementAction)) return;
+    const reason = this.data.managementReason.trim();
+    if (!reason || reason.length > 500) return this.setData({ managementError: '请填写操作原因（1 到 500 字）。' });
+    const action = followupActions[managementAction];
+    const data = { expected_version: target.mutation_version };
+    if (action.key === 'cancel') data.cancel_reason = reason;
+    else data.reason = reason;
+    if (action.key === 'reschedule') {
+      const timestamp = new Date(`${managementDate}T${managementTime}:00+08:00`);
+      if (!Number.isFinite(timestamp.getTime()) || timestamp.getTime() <= Date.now()) {
+        return this.setData({ managementError: '请选择未来的随访日期和时间。' });
+      }
+      if (timestamp.getTime() === new Date(target.scheduled_date).getTime()) {
+        return this.setData({ managementError: '新时间与原安排相同，请另选时间。' });
+      }
+      data.new_date = timestamp.toISOString();
+    }
+    const identityKey = this._identityKey;
+    this.setData({ busy: true, managementError: '', message: '' });
+    try {
+      const result = await request(`/health-records/followups/${encodeURIComponent(target.id)}/${action.key}`, { method: 'POST', data });
+      if (!this.isCurrentIdentity(identityKey)) return;
+      if (result?.id !== target.id || result.patient_id !== target.patient_id || result.status !== action.status
+          || result.mutation_version !== target.mutation_version + 1
+          || (data.new_date && new Date(result.scheduled_date).getTime() !== Date.parse(data.new_date))) {
+        this.setData({ managementStale: true, managementError: '暂时无法核对操作结果，请关闭并在列表中查看最新状态。' });
+        await this.refreshFollowups();
+        return;
+      }
+      const message = action.receipt + (data.new_date ? formatDate(result.scheduled_date) : '');
+      this.setData({ ...emptyManagement, message });
+      await this.refreshFollowups();
+    } catch (error) {
+      if (error.statusCode === 401 && this._identityKey === identityKey && !this.identityFrom(getSession())) {
+        this.clearSensitiveState('登录已失效，请重新登录后管理随访。');
+        return;
+      }
+      if (!this.isCurrentIdentity(identityKey)) return;
+      if (error.statusCode === 401) this.clearSensitiveState('登录已失效，请重新登录后管理随访。');
+      else if (error.statusCode === 409) {
+        this.setData({ managementStale: true, managementError: errorText(error, '随访信息已变化，请重新打开最新记录。') });
+        await this.refreshFollowups();
+      } else if (error.statusCode === 403 || error.statusCode === 404) {
+        await this.refreshFollowups();
+        if (this.isCurrentIdentity(identityKey)) this.setData({ ...emptyManagement, error: errorText(error, '无法访问该随访。') });
+      } else this.setData({ managementError: errorText(error, '暂时无法确认操作结果，可以重试。') });
+    } finally {
+      if (this.isCurrentIdentity(identityKey)) this.setData({ busy: false });
+    }
+  },
+  openAppointmentDecision(event) {
+    const id = event.currentTarget.dataset.id;
+    const rows = this.data.selectedPatientId ? this.data.followups : this.data.overviewItems;
+    const item = rows.find(row => row.id === id);
+    if (!item?.canDecideAppointment || this.data.busy || !this.reconcileIdentity()) return;
+    this.setData({ appointmentTarget: item, appointmentNote: '', error: '' });
+  },
+  closeAppointmentDecision() {
+    if (!this.data.busy) this.setData({ appointmentTarget: null, appointmentNote: '', error: '' });
+  },
+  onAppointmentNote(event) { this.setData({ appointmentNote: event.detail.value }); },
+  async submitAppointmentDecision(event) {
+    const item = this.data.appointmentTarget;
+    const decision = event.currentTarget.dataset.decision;
+    if (!item || this.data.busy || !['reschedule_accepted', 'reschedule_declined'].includes(decision)
+        || (decision === 'reschedule_accepted' && !item.canAdoptAppointment) || !this.reconcileIdentity()) return;
+    const identityKey = this._identityKey;
+    this.setData({ busy: true, error: '', message: '' });
+    try {
+      const result = await request(`/health-records/followups/${encodeURIComponent(item.id)}/appointment-decision`, { method: 'POST', data: {
+        expected_version: Number(item.mutation_version || 0), decision, note: this.data.appointmentNote.trim(),
+      } });
+      if (!this.reconcileIdentity(identityKey)) return;
+      if (result?.id !== item.id || result.appointment_response?.state !== decision) throw new Error('暂时无法核对改期决定，请刷新后查看。');
+      this.setData({ appointmentTarget: null, appointmentNote: '', message: decision === 'reschedule_accepted'
+        ? '改期已确认，新时间为 ' + formatDate(result.scheduled_date) : '改期申请已处理，保留原随访时间。' });
+      await this.refreshFollowups();
+    } catch (error) {
+      if (!this.reconcileIdentity(identityKey)) return;
+      if (error.statusCode === 401) this.clearSensitiveState('登录已失效，请重新登录后查看患者信息。');
+      else this.setData({ error: errorText(error, '改期决定未保存，请刷新后重试。') });
+    } finally {
+      if (this.isCurrentIdentity(identityKey)) this.setData({ busy: false });
+    }
+  },
   backToPatients() {
     if (this.data.alertSaving) return;
+    if (this.data.viewMode === 'alert') return wx.navigateBack();
     this._alertAttempt = null;
     this._patientGeneration += 1;
     const returnView = this.data.returnView;

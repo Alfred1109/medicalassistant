@@ -17,3 +17,8 @@ button::after { border: 0; }
 .primary { margin-top: 20rpx; color: #fff; background: var(--patient-accent); }
 .secondary { margin-top: 14rpx; color: var(--patient-accent); background: var(--patient-accent-soft); }
 .load-more { width: 100%; margin: 18rpx 0; }
+.task-filters { display: flex; flex-wrap: wrap; gap: 8rpx; }
+.task-filter { min-height: 72rpx; margin: 0; padding: 0 16rpx; border-radius: 10rpx; color: var(--patient-muted); background: #fff; font-size: 22rpx; }
+.task-filter.selected { color: var(--patient-accent); background: var(--patient-accent-soft); font-weight: 650; }
+.task-receipt, .recent-task { margin-top: 12rpx; padding: 16rpx; border-radius: 12rpx; color: var(--patient-accent); background: var(--patient-accent-soft); font-size: 23rpx; line-height: 1.6; overflow-wrap: anywhere; }
+.recent-task .status { width: fit-content; padding: 6rpx 0; }

@@ -49,7 +49,10 @@ Page({
   },
   loadMore() { return this.loadPlans(false); },
   openPlan(event) {
-    const id = String(event.currentTarget.dataset.id || '');
-    if (id) wx.navigateTo({ url: `/pages/patient/plan-detail/index?plan_id=${encodeURIComponent(id)}` });
+    const session = getSession();
+    const { id, view } = event.currentTarget.dataset;
+    if (!sameSession(session) || this._sessionKey !== sessionKey(session) || !this.data.plans.some(plan => plan.id === id)) return;
+    const history = view === 'history' ? '&view=history' : '';
+    wx.navigateTo({ url: `/pages/patient/plan-detail/index?plan_id=${encodeURIComponent(id)}${history}` });
   },
 });

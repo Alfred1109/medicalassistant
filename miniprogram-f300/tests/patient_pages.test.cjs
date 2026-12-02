@@ -15,7 +15,8 @@ function loadPage(relativePath, { session, respond, upload, accessToken, wxStub 
       calls.push({ url, options });
       return respond ? respond(url, options, calls.length) : undefined;
     },
-    uploadFile: async (url, filePath) => upload ? upload(url, filePath) : ({ id: 'a'.repeat(32), content_type: 'video/mp4', name: 'training.mp4' }),
+    uploadFile: async (url, filePath, name, progress) => upload ? upload(url, filePath, name, progress)
+      : ({ id: 'a'.repeat(32), content_type: 'video/mp4', name: 'training.mp4' }),
   };
   const previousPage = global.Page;
   const previousWx = global.wx;
@@ -52,6 +53,37 @@ const patientSession = (id = 'patient-1', sessionId = 1) => ({
   user: { id, role: 'patient' }, role: 'patient', identityConfirmed: true, sessionId,
 });
 
+test('patient confirms or proposes a follow-up time without replacing the scheduled appointment', async () => {
+  const id = 'a'.repeat(24);
+  const scheduled = '2999-01-01T01:00:00Z';
+  const status = 'scheduled';
+  const { page, calls } = loadPage('pages/patient/followups/index.js', {
+    session: patientSession(),
+    respond: (url, options) => {
+      if (url.endsWith('/' + id)) return { id, status, scheduled_date: scheduled, mutation_version: 3 };
+      const data = options.data;
+      return { id, status, scheduled_date: scheduled, mutation_version: data.expected_version + 1,
+        appointment_response: { state: data.response, original_date: scheduled, proposed_date: data.proposed_date, reason: data.reason } };
+    },
+  });
+  const choose = { currentTarget: { dataset: { id } } };
+  page.onLoad({ followupId: id });
+  await page.loadFollowups();
+  await page.confirmAppointment(choose);
+  assert.equal(calls.at(-1).options.data.expected_version, 3);
+  assert.equal(page.data.followups[0].appointmentReply.label, '已确认参加');
+  page.openAppointmentRequest(choose);
+  page.onProposedDate({ detail: { value: '2999-01-02' } });
+  page.onProposedTime({ detail: { value: '09:00' } });
+  page.onReplyReason({ detail: { value: '当日有其他安排' } });
+  await page.sendAppointmentRequest();
+  assert.equal(calls.at(-1).options.data.proposed_date, '2999-01-02T01:00:00.000Z');
+  assert.equal(calls.at(-1).options.data.expected_version, 4);
+  assert.equal(page.data.followups[0].scheduled_date, scheduled);
+  assert.equal(page.data.followups[0].appointmentReply.label, '改期申请待处理');
+  assert.equal(page.data.followups[0].canRequest, false);
+});
+
 test('patient education accepts assignment progress and feedback while plan guidance can retry independently', async () => {
   const course = {
     id: 'course', assignment_id: 'course-assignment', completed_count: 0, lesson_count: 1,
@@ -76,6 +108,9 @@ test('patient education accepts assignment progress and feedback while plan guid
   assert.equal(page.data.error, '方案请求失败');
   assert.equal(page.data.assignedError, '');
   assert.equal(page.data.courses[0].completed_count, 0);
+  assert.equal(page.data.courses[0].nextLesson, 'lesson');
+  page.selectLesson({ currentTarget: { dataset: { courseId: 'course-assignment', lessonId: 'lesson' } } });
+  assert.equal(page.data.openLessonId, 'lesson');
   const materialEvent = { currentTarget: { dataset: { id: 'material-assignment' } }, detail: { value: '  想了解课时安排  ' } };
   page.onFeedback(materialEvent);
   await page.submitFeedback(materialEvent);
@@ -85,6 +120,7 @@ test('patient education accepts assignment progress and feedback while plan guid
     ['/clinical/education/courses/assignments/course-assignment/lessons/lesson/complete', undefined],
   ]);
   assert.equal(page.data.materials[0].status, 'read');
+  assert.equal(page.data.courses[0].nextLesson, '');
   assert.equal(page.data.courses[0].completed_count, 1);
   assert.equal(page.data.error, '方案请求失败');
   await page.loadEducation(true);
@@ -170,9 +206,40 @@ test('returning from an embedded patient questionnaire verifies that exact task 
     assert.match(nav[0], /questionnaires\/webview\/index/);
     await page.onShow();
     assert.equal(calls.at(-1).url, '/integrations/forms/patient-self/tasks/' + taskId);
-    assert.equal(page.data.items[0].statusLabel, '已提交');
+    assert.equal(page.data.items[0].statusLabel, '已提交，待核实');
     assert.equal(page.data.items[0].canLaunch, false);
   } finally { global.wx = previousWx; }
+});
+
+test('patient questionnaire filters before pagination and keeps the returned submission receipt visible', async () => {
+  const taskId = '5'.repeat(24);
+  const task = { id: taskId, status: 'active' };
+  let taskSubmitted = false;
+  const { page, calls } = loadPage('pages/patient/questionnaires/index.js', {
+    session: patientSession(),
+    respond(url) {
+      if (url.endsWith(taskId)) {
+        taskSubmitted = true;
+        return { ...task, status: 'submitted', submittedAt: '2026-11-20T10:00:00Z' };
+      }
+      if (taskSubmitted) return { items: [], total: 0 };
+      const params = new URL('https://care.example' + url).searchParams;
+      return params.get('skip') === '1' ? { items: [{ id: 'older', status: 'assigned' }], total: 2 }
+        : { items: [task], total: 2 };
+    },
+  });
+  page.onLoad();
+  await page.onShow();
+  await page.selectStatus({ currentTarget: { dataset: { status: 'pending' } } });
+  await page.loadMore();
+  assert.match(calls[1].url, /skip=0&limit=50&status_group=pending/);
+  assert.match(calls[2].url, /skip=1&limit=50&status_group=pending/);
+  await page.refreshTask(taskId);
+  assert.match(calls[4].url, /skip=0&limit=50&status_group=pending/);
+  assert.equal(page.data.items.length, 0);
+  assert.equal(page.data.recentTask.receipt.taskId, taskId);
+  assert.equal(page.data.recentTask.receipt.timeLabel, '系统记录提交');
+  assert.ok(page.data.recentTask.receipt.submittedAt);
 });
 
 test('feedback retry preserves the original submission identity and time after a timeout', async () => {
@@ -447,6 +514,100 @@ test('patient plan reads cycle status and discards cycles from a previous login 
   assert.deepEqual(page.data.trainingCycles, []);
 });
 
+test('published plan records open history directly and show only a cycle that covers the current clinic date', async () => {
+  const planId = '0123456789abcdef01234567';
+  const plan = { id: planId, version_id: 'v1', items: [], content: { name: '测试方案' } };
+  const today = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const cycles = [
+    { id: 'past', start_date: '2000-01-01', end_date: '2000-02-01' },
+    { id: 'current', start_date: today, end_date: today, pending_reviews_count: 2 },
+    { id: 'future', start_date: '2300-01-01', end_date: '2300-02-01' },
+  ];
+  const list = loadPage('pages/patient/plans/index.js', {
+    session: patientSession(), respond: async () => ({ items: [plan], total: 1 }),
+  });
+  const detail = loadPage('pages/patient/plan-detail/index.js', {
+    session: patientSession(),
+    respond(url) {
+      if (url.includes('/my-plans/')) return plan;
+      if (url.endsWith('/training-cycles')) return { items: cycles, total: cycles.length };
+      return { items: [], total: 0 };
+    },
+  });
+  const opened = [], scrolled = [];
+  const previousWx = global.wx;
+  global.wx = { navigateTo: ({ url }) => opened.push(url), pageScrollTo: ({ selector }) => scrolled.push(selector) };
+  try {
+    list.page.onShow();
+    await new Promise(setImmediate);
+    list.page.openPlan({ currentTarget: { dataset: { id: 'unknown', view: 'history' } } });
+    list.page.openPlan({ currentTarget: { dataset: { id: planId, view: 'history' } } });
+    assert.deepEqual(opened, [`/pages/patient/plan-detail/index?plan_id=${planId}&view=history`]);
+    detail.page.onLoad({ plan_id: planId, view: 'history' });
+    await detail.page.onShow();
+    assert.deepEqual(scrolled, ['#execution-history']);
+    assert.equal(detail.page.data.currentTrainingCycle.id, 'current');
+    assert.equal(detail.page.data.trainingCycles.length, 3);
+  } finally { global.wx = previousWx; }
+});
+
+test('training feedback reports upload progress and then the separate submission stage', async () => {
+  let finishUpload, finishSubmission;
+  const uploading = new Promise(resolve => { finishUpload = resolve; });
+  const submitting = new Promise(resolve => { finishSubmission = resolve; });
+  const { page, calls } = loadPage('pages/patient/plan-detail/index.js', {
+    session: patientSession(),
+    upload(_url, _path, _name, progress) { progress(42); return uploading; },
+    respond(_url, options) { return options.method === 'POST' ? submitting : { items: [], total: 0 }; },
+  });
+  page.data.planId = '0123456789abcdef01234567';
+  page.data.plan = { version_id: 'v1', items: [{ item_id: 'exercise', intervention_type: 'exercise' }] };
+  page.data.feelings = '已按方案执行';
+  page.data.selectedVideoPath = '/tmp/training.mp4';
+  const previousWx = global.wx;
+  global.wx = { showToast() {} };
+  try {
+    const flow = page.submitFeedback();
+    assert.equal(page.data.submitPhase, 'uploading');
+    assert.equal(page.data.uploadProgress, 42);
+    assert.equal(calls.length, 0);
+    finishUpload({ id: 'a'.repeat(32), content_type: 'video/mp4' });
+    await new Promise(setImmediate);
+    assert.equal(page.data.submitPhase, 'submitting');
+    assert.deepEqual(calls[0].options.data.media_ids, ['a'.repeat(32)]);
+    finishSubmission({ created: true });
+    await flow;
+    assert.equal(page.data.submitting, false);
+    assert.equal(page.data.submitPhase, '');
+  } finally { global.wx = previousWx; }
+});
+
+test('a withdrawn publication clears the cached prescription and cannot open its feedback history', async () => {
+  const planId = '0123456789abcdef01234567';
+  let withdrawn = false;
+  const { page, calls } = loadPage('pages/patient/plan-detail/index.js', {
+    session: patientSession(),
+    respond(url) {
+      if (url.includes('/my-plans/')) {
+        if (withdrawn) throw Object.assign(new Error('该康复方案已停止展示'), { statusCode: 404 });
+        return { id: planId, version_id: 'v1', items: [{ item_id: 'training', intervention_type: 'exercise' }] };
+      }
+      return { items: [], total: 0 };
+    },
+  });
+  page.onLoad({ plan_id: planId });
+  await page.onShow();
+  assert.equal(page.data.feedbackItems.length, 1);
+  withdrawn = true;
+  const requestCount = calls.length;
+  await page.retryPlan();
+  assert.equal(calls.length, requestCount + 1);
+  assert.equal(page.data.plan, null);
+  assert.equal(page.data.feedbackItems.length, 0);
+  assert.equal(page.data.feedback.length, 0);
+  assert.match(page.data.error, /停止展示/);
+});
+
 test('video verification state is shown only for completed exercise feedback', async () => {
   const { page } = loadPage('pages/patient/plan-detail/index.js', {
     session: patientSession(),
@@ -604,13 +765,16 @@ test('patient home prioritizes real todo, published plans, and recorded metrics 
       };
       if (url === '/patients/health-metrics') return [{ id: 'metric-1', type: 'blood_pressure', value: '120/80', unit: 'mmHg', timestamp: '2026-11-20T09:00:00Z', quality_flags: [] }];
       if (url.startsWith('/rehabilitation/publications/my-plans')) return { total: 6, items: [{ id: 'plan-1', content: { name: '膝关节训练', goal: '改善活动度' }, items: [{ item_id: 'exercise-1' }] }] };
+      if (url === '/health-records/followups/upcoming?days=7') return [
+        { id: '123456789abcdef012345678', follow_up_type: 'phone', scheduled_date: '2026-12-02T02:00:00Z' },
+      ];
       return {};
     },
   });
   page.onShow();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(calls.map(call => call.url), [
-    '/patients/todo-center', '/patients/health-metrics', '/rehabilitation/publications/my-plans?skip=0&limit=1',
+    '/patients/todo-center', '/patients/health-metrics', '/rehabilitation/publications/my-plans?skip=0&limit=1', '/health-records/followups/upcoming?days=7',
   ]);
   assert.equal(page.data.todos[0].title, '出院随访问卷');
   assert.match(page.data.todoWarning, /以下为目前已加载的事项/);
@@ -624,10 +788,37 @@ test('patient home prioritizes real todo, published plans, and recorded metrics 
     page.openTodo({ currentTarget: { dataset: { id: page.data.todos[0].id } } });
     page.openPlan({ currentTarget: { dataset: { id: 'plan-1' } } });
     page.openCapture();
+    page.openUpcomingFollowup();
   } finally { global.wx = previousWx; }
   assert.equal(navigation[0], '/pages/patient/questionnaires/index?task_id=0123456789abcdef01234567');
   assert.equal(navigation[1], '/pages/patient/plan-detail/index?plan_id=plan-1');
+  assert.equal(page.data.nextFollowup.title, '电话随访');
+  assert.equal(navigation[3], '/pages/patient/followups/index?followupId=123456789abcdef012345678');
   assert.equal(navigation[2], '/pages/capture/index/index');
+});
+
+test('patient home routes a completed plan to its history instead of the feedback form', async () => {
+  const navigation = [];
+  const { page } = loadPage('pages/patient/home/index.js', {
+    session: patientSession(),
+    respond: async (url) => {
+      if (url.startsWith('/rehabilitation/publications/my-plans')) return { total: 1, items: [{
+        id: 'plan-1', content: { name: '阶段康复方案' },
+        items: [{ intervention_type: 'exercise' }],
+        completion: { completed_at: '2026-12-02T02:00:00Z' },
+      }] };
+      if (url === '/patients/todo-center') return { items: [], source_errors: [] };
+      return [];
+    },
+  });
+  await page.onShow();
+  assert.match(page.data.plans[0].completionDate, /^2026-12-0[12] \d{2}:\d{2}$/);
+  const previousWx = global.wx;
+  global.wx = { navigateTo: ({ url }) => navigation.push(url) };
+  try {
+    page.openPlan({ currentTarget: { dataset: { id: 'plan-1', view: 'feedback' } } });
+  } finally { global.wx = previousWx; }
+  assert.deepEqual(navigation, ['/pages/patient/plan-detail/index?plan_id=plan-1']);
 });
 
 test('full task view requests only the canonical to-do feed', async () => {
@@ -641,7 +832,7 @@ test('full task view requests only the canonical to-do feed', async () => {
   assert.deepEqual(calls.map(call => call.url), ['/patients/todo-center']);
 });
 
-test('patient ECG entry opens watch history on both home and health records only for the current account', async () => {
+test('patient ECG shortcuts open their selected task only for the current account', async () => {
   let session = patientSession();
   const { page: home } = loadPage('pages/patient/home/index.js', {
     session: () => session,
@@ -661,17 +852,22 @@ test('patient ECG entry opens watch history on both home and health records only
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(records.data.patientAccess, true);
     assert.equal(records.data.error, '档案服务暂不可用');
+    home.openCapture({ currentTarget: { dataset: { view: 'ecg-live' } } });
     home.openCapture(ecg);
     records.openDeviceHistory(ecg);
     records.openDeviceHistory();
+    records.openSavedEcg();
     session = patientSession('another-patient', 2);
     home.openCapture(ecg);
     records.openDeviceHistory(ecg);
+    records.openSavedEcg();
   } finally { global.wx = previousWx; }
   assert.deepEqual(navigate, [
+    '/pages/capture/index/index?intent=ecg-live',
     '/pages/capture/index/index?intent=ecg-history',
     '/pages/capture/index/index?intent=ecg-history',
     '/pages/capture/index/index?view=saved',
+    '/pages/capture/ecg/index',
   ]);
 });
 

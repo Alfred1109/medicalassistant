@@ -6,6 +6,7 @@
     <view class="card">
       <view class="section-title">文件全文</view>
       <view class="body">{{document.body}}</view>
+      <view wx:if="{{document.id}}" class="meta">文件编号：<text selectable>{{document.id}}</text></view>
       <view wx:if="{{document.signed_name}}" class="meta">记录姓名：{{document.signed_name}}</view>
       <view wx:if="{{document.signed_at}}" class="meta">记录时间：{{document.signed_at}}</view>
     </view>

@@ -37,11 +37,16 @@ function returnToRoleHome(role) {
   else switchTopLevel(home);
 }
 
+function openMetricHistory(metrics, id) {
+  const metric = metrics.find(item => item.id === id);
+  if (metric?.type) wx.navigateTo({ url: '/pages/metrics/history/index?type=' + encodeURIComponent(metric.type) });
+}
+
 function openCapture(patientId, view) {
   const query = [];
   if (patientId) query.push('patientId=' + encodeURIComponent(patientId));
   if (view === 'saved') query.push('view=saved');
-  if (view === 'ecg-history') query.push('intent=ecg-history');
+  if (view === 'ecg-history' || view === 'ecg-live') query.push('intent=' + view);
   wx.navigateTo({ url: CAPTURE + (query.length ? '?' + query.join('&') : '') });
 }
 
@@ -77,4 +82,4 @@ function switchTopLevel(url) {
   else wx.navigateBack({ delta: current - 1, success: redirect, fail: () => { complete(); fail(); } });
 }
 
-module.exports = { AUTH_HOME, getRoleHome, getRoleNavigation, returnToRoleHome, openCapture, switchTopLevel };
+module.exports = { AUTH_HOME, getRoleHome, getRoleNavigation, returnToRoleHome, openCapture, openMetricHistory, switchTopLevel };
