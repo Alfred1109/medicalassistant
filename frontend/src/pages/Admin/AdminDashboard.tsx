@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Alert, Box, Button, Card, CardActionArea, Chip, CircularProgress, Divider, InputAdornment, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardActionArea, Chip, CircularProgress, Divider, InputAdornment, Paper, Stack, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { ArrowForward, AssignmentTurnedInOutlined, FolderSharedOutlined, Inventory2Outlined, Refresh, Search } from '@mui/icons-material';
 import { alpha } from '@mui/material/styles';
 import { Link, Outlet } from 'react-router-dom';
@@ -8,7 +8,7 @@ import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { analyticsService } from '../../services/analyticsService';
 import httpClient from '../../services/httpClient';
-import { menuPathFor, NAV_BASE, NAV_SECTIONS, resolveNavEntry } from '../../config/appRoutes';
+import { menuPathFor, NAV_SECTIONS, resolveNavEntry } from '../../config/appRoutes';
 import type { RootState } from '../../store';
 
 export default function AdminDashboard() {
@@ -20,23 +20,14 @@ export function AdminHome() {
   return actor ? <AdminHomeForAccount key={actor.id} /> : null;
 }
 
-const groups = [
-  ...NAV_SECTIONS.filter(group => group.roles?.includes('admin')).map(resolveNavEntry),
-  ...NAV_BASE.map(resolveNavEntry).filter(group => group.children && (!group.roles || group.roles.includes('admin')))
-    .map(group => ({
-      ...group,
-      children: group.children?.filter(child => !child.roles || child.roles.includes('admin')),
-    })),
-];
+const groups = NAV_SECTIONS.filter(group => group.roles?.includes('admin')).map(resolveNavEntry);
 const syncPath = '/integrations/forms/change-sync';
 
 function AdminHomeForAccount() {
   const { text, label, preferences } = useInterface();
+  const theme = useTheme();
+  const compact = useMediaQuery(theme.breakpoints.down('lg'));
   const [serviceQuery, setServiceQuery] = useState('');
-  const settings = [
-    { name: text('权限审计', 'Permission audit'), path: menuPathFor('admin.permission-audit') },
-    { name: text('系统设置', 'System settings'), path: menuPathFor('admin.settings') },
-  ];
   const overview = useAsyncResource(useCallback((signal: AbortSignal) => analyticsService.getStatsOverview(signal), []));
   const queue = useAsyncResource(useCallback(async (signal: AbortSignal) => {
     const { data } = await httpClient.get('/auth/access-applications/summary', { signal });
@@ -80,21 +71,22 @@ function AdminHomeForAccount() {
   const numbers = new Intl.NumberFormat(preferences.language);
   const refreshing = tasks.some(({ resource }) => resource.loading) || overview.loading;
   const query = serviceQuery.trim().toLocaleLowerCase(preferences.language);
-  const serviceGroups = [
-    ...groups.map(group => ({
-      title: label(group.name), id: group.path,
-      links: (group.children ?? []).map(link => ({ name: label(link.name), path: link.path })),
-    })),
-    { title: text('系统设置与权限', 'Settings and permissions'), id: 'settings', links: settings },
-  ].map(group => ({
+  const serviceGroups = groups.map(group => ({
+    title: label(group.name), id: group.path,
+    links: (group.children ?? []).map(link => ({ name: label(link.name), path: link.path })),
+  })).map(group => ({
     ...group,
     links: group.title.toLocaleLowerCase(preferences.language).includes(query) ? group.links :
       group.links.filter(link => link.name.toLocaleLowerCase(preferences.language).includes(query)),
   })).filter(group => group.links.length);
+  if (compact) {
+    const patientGroupIndex = serviceGroups.findIndex(group => group.links.some(link => link.path === menuPathFor('admin.patients')));
+    if (patientGroupIndex > 0) serviceGroups.unshift(...serviceGroups.splice(patientGroupIndex, 1));
+  }
 
-  return <Stack spacing={{ xs: 2, md: 3 }} sx={{ maxWidth: 1180, mx: 'auto' }}>
+  return <Stack spacing={{ xs: 2, md: 2.5 }} sx={{ maxWidth: 1440, mx: 'auto' }}>
     <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
-      <Typography component="h1" variant="h4" fontWeight={750}>{text('管理工作台', 'Administration workspace')}</Typography>
+      <Typography component="h1" variant="h5" fontWeight={750}>{text('管理工作台', 'Administration workspace')}</Typography>
       <Button variant="outlined" startIcon={<Refresh />} disabled={refreshing} onClick={() => {
         tasks.forEach(({ resource }) => resource.reload());
         overview.reload();
@@ -104,16 +96,16 @@ function AdminHomeForAccount() {
     </Stack>
 
     <Box sx={{
-      display: 'grid', alignItems: 'start', gap: { xs: 2, md: 3 },
+      display: 'grid', alignItems: 'start', gap: { xs: 2, md: 2 },
       gridTemplateAreas: { xs: '"tasks" "clinical" "services" "overview"', lg: '"tasks overview" "clinical clinical" "services services"' },
-      gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 2fr) minmax(0, 1fr)' },
+      gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1.15fr) minmax(0, 1fr)' },
     }}>
       <Paper variant="outlined" component="section" aria-labelledby="admin-tasks-heading" sx={{ gridArea: 'tasks', overflow: 'hidden' }}>
         <Typography id="admin-tasks-heading" component="h2" variant="h6" fontWeight={700} sx={{ px: 2.5, pt: 2, pb: 1.25 }}>
           {text('待处理事项', 'Needs attention')}
         </Typography>
         <Divider />
-        <Stack spacing={0.75} sx={{ p: 1.5 }}>
+        <Stack spacing={0.75} sx={{ p: 1.5, minHeight: { lg: 104 } }}>
           {empty && <Typography color="text.secondary" role="status" sx={{ px: 1, py: 0.5 }}>
             {text('目前没有待处理事项。', 'You are all caught up.')}
           </Typography>}
@@ -121,7 +113,8 @@ function AdminHomeForAccount() {
             <Box key={to} sx={{ '&:empty': { display: 'none' } }}>
               {Boolean(value) && <CardActionArea component={Link} to={to} sx={{
                 display: 'flex', justifyContent: 'space-between', gap: 1, p: 1.25, minHeight: 52,
-                borderRadius: 1, bgcolor: 'action.hover', '&:hover': { bgcolor: 'action.selected' },
+                border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper',
+                '&:hover': { bgcolor: 'action.hover' },
               }}>
                 <Typography variant="body2" fontWeight={650}>{taskLabel}</Typography>
                 <Stack direction="row" spacing={1} alignItems="center">
@@ -145,7 +138,7 @@ function AdminHomeForAccount() {
           {text('康复业务入口', 'Rehabilitation workflows')}
         </Typography>
         <Box sx={{ display: 'grid', gap: { xs: 0.75, md: 1.25 }, gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
-          {clinicalShortcuts.map(({ title, description, to, Icon }) => <Card variant="outlined" key={to}>
+          {clinicalShortcuts.map(({ title, description, to, Icon }) => <Card variant="outlined" key={to} sx={{ borderRadius: 1.5, boxShadow: 'none' }}>
             <CardActionArea component={Link} to={to} sx={{
               display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'auto minmax(0, 1fr) auto' },
               gap: { xs: 0.5, md: 1 }, alignItems: 'center', justifyItems: { xs: 'center', md: 'initial' },
@@ -185,13 +178,16 @@ function AdminHomeForAccount() {
           <Button onClick={() => setServiceQuery('')}>{text('清除搜索', 'Clear search')}</Button>
         </Paper>}
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' }, gap: 1.5, alignItems: 'start' }}>
-          {serviceGroups.map(group => <Card key={group.id} variant="outlined" component="section">
-            <Typography component="h3" variant="subtitle1" fontWeight={700} sx={{ px: 2, py: 1.25, bgcolor: 'action.hover' }}>
+          {serviceGroups.map(group => <Card key={group.id} variant="outlined" component="section" sx={{
+            borderRadius: 1.5, boxShadow: 'none',
+          }}>
+            <Typography component="h3" variant="subtitle2" fontWeight={700} sx={{ px: 2, py: 1.25, bgcolor: 'background.paper' }}>
               {group.title}
             </Typography>
             <Divider />
             {group.links.map(link => <CardActionArea component={Link} to={link.path} key={link.path}
-              sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, px: 2, py: 1, minHeight: 44 }}>
+              sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, px: 2, py: 1, minHeight: 44,
+                borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
               <Typography variant="body2">{link.name}</Typography>
               <ArrowForward sx={{ fontSize: 16 }} color="action" />
             </CardActionArea>)}
@@ -207,16 +203,17 @@ function AdminHomeForAccount() {
         {!!overview.error && <Alert severity="warning" action={<Button onClick={overview.reload}>{text('重试', 'Retry')}</Button>}>
           {text('系统概览暂时无法加载。', 'System overview unavailable.')}
         </Alert>}
-        <Stack divider={<Divider />} sx={{ py: 0.5 }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', p: 1.5, gap: 1 }}>
           {totals.map(metric => <CardActionArea component={Link} key={metric.to} to={metric.to} sx={{
-            display: 'flex', justifyContent: 'space-between', gap: 1, px: 2.5, py: 1, minHeight: 48,
+            display: 'flex', alignItems: 'flex-start', flexDirection: 'column', gap: 0.5, px: 1.25, py: 1,
+            minHeight: 72, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'action.hover',
           }}>
-            <Typography variant="body2">{metric.label}</Typography>
-            <Typography variant="subtitle1" fontWeight={750} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+            <Typography variant="caption" color="text.secondary">{metric.label}</Typography>
+            <Typography variant="h6" fontWeight={750} sx={{ fontVariantNumeric: 'tabular-nums' }}>
               {overview.loading ? '…' : typeof metric.value === 'number' && Number.isSafeInteger(metric.value) && metric.value >= 0 ? numbers.format(metric.value) : '—'}
             </Typography>
           </CardActionArea>)}
-        </Stack>
+        </Box>
       </Paper>
     </Box>
   </Stack>;

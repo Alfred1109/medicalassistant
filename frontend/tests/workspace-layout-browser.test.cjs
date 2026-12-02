@@ -111,6 +111,16 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
   await page.getByRole('button', {name:'清除搜索'}).click();
   assert.equal(await patientSearch.inputValue(), '');
 
+  await page.setViewportSize({width:1440,height:900});
+  const openPages = page.getByRole('navigation', {name:'管理工作页'});
+  assert.equal(await openPages.getByRole('link', {name:'患者管理'}).getAttribute('aria-current'), 'page');
+  await openPages.getByRole('link', {name:'首页'}).click();
+  await page.getByRole('main').getByRole('navigation', {name:'全部管理业务'}).getByRole('link', {name:'医生管理'}).click();
+  await openPages.getByRole('link', {name:'医生管理'}).waitFor();
+  await openPages.getByRole('button', {name:'关闭医生管理'}).click();
+  await page.waitForURL('**/admin/patients');
+  await openPages.getByRole('link', {name:'医生管理'}).waitFor({state:'detached'});
+
   role='doctor';
   await page.setViewportSize({width:1440,height:900});
   await page.goto(origin+'/medical/app/doctor');

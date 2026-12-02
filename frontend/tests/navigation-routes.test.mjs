@@ -62,7 +62,8 @@ const patientRecordsGroup = NAV_SECTIONS.find(entry => entry.id === 'patient-rec
 const adminRoute = flattenRoutes().find(route => route.id === 'admin');
 const adminWorkflowIds = ['admin.patient-links', 'admin.form-fill', 'admin.integration-runs'];
 const adminWorkflowRoutes = adminWorkflowIds.map(id => flattenRoutes().find(route => route.id === id));
-if (adminGroups.length !== 3 || adminGroups.some(entry => entry.roles?.join(',') !== 'admin')) {
+if (adminGroups.map(entry => entry.name).join('/') !== '机构与人员/服务运营/内容与表单/设备与协同/系统配置'
+    || adminGroups.some(entry => entry.roles?.join(',') !== 'admin')) {
   throw new Error('管理员侧栏分组必须明确限制在 admin 角色');
 }
 if (adminRoute?.allowedRoles?.join(',') !== 'admin'

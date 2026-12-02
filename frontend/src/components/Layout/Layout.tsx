@@ -76,6 +76,7 @@ import { MenuIconKey, NAV_BASE, NAV_SECTIONS, ResolvedNavItem, getRoleHomePath, 
 import { AppDispatch, RootState } from '../../store';
 import { signOut } from '../../store/slices/authSlice';
 import { useDraftExitRequest } from './DraftExitGuard';
+import AdminWorkspaceTabs from './AdminWorkspaceTabs';
 import { showSnackbar } from '../../store/slices/uiSlice';
 import NotificationPusher from '../common/NotificationPusher';
 import { useInterface } from '../../interface/InterfaceProvider';
@@ -825,6 +826,7 @@ const Layout: React.FC = () => {
           }),
         }}
       >
+        {userRole === 'admin' && !isMobile && <AdminWorkspaceTabs key={user?.id} home={roleHome} active={activeNavigation} />}
         {activeNavigation && (
           <Breadcrumbs aria-label={text('当前位置', 'Current location')} sx={{ mb: 2, minWidth: 0 }}
             separator="›">
