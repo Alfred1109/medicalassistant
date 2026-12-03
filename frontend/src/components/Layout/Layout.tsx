@@ -322,6 +322,8 @@ const Layout: React.FC = () => {
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [openSubmenu, setOpenSubmenu] = useState<string | null>(null);
   const userRole = user?.role || '';
+  const adminDesktop = userRole === 'admin' && !isMobile;
+  const drawerWidth = adminDesktop ? 232 : DRAWER_WIDTH;
   
   const [recentPaths, setRecentPaths] = useState<string[]>(() => {
     try {
@@ -787,10 +789,10 @@ const Layout: React.FC = () => {
         open={isMobile ? sidebarOpen : true}
         onClose={isMobile ? () => setSidebarOpen(false) : undefined}
         sx={{
-          width: DRAWER_WIDTH,
+          width: drawerWidth,
           flexShrink: 0,
           '& .MuiDrawer-paper': {
-            width: DRAWER_WIDTH,
+            width: drawerWidth,
             boxSizing: 'border-box',
             border: 'none',
             boxShadow: isMobile ? '0px 4px 20px rgba(0,0,0,0.05)' : 'none',
@@ -799,6 +801,16 @@ const Layout: React.FC = () => {
             flexDirection: 'column',
             ...(currentRoleConfig && {
               borderRight: `3px solid ${alpha(currentRoleConfig.color, 0.2)}`
+            }),
+            ...(adminDesktop && {
+              bgcolor: '#1b2432', color: '#e4ebf5', borderRight: 0,
+              '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 34 },
+              '& .MuiListItemButton-root': { minHeight: 38 },
+              '& .MuiListItemButton-root:hover, & .MuiListItemButton-root.Mui-focusVisible': { bgcolor: '#344256' },
+              '& .MuiListItemButton-root.Mui-selected': { bgcolor: '#39304d', color: '#f2eaff', boxShadow: 'inset 3px 0 #b49bdb' },
+              '& .MuiDivider-root': { borderColor: '#3d495a' },
+              '& .MuiOutlinedInput-root': { bgcolor: '#f6f8ff', color: '#202c40' },
+              '& .MuiInputAdornment-root': { color: '#45536b' },
             })
           },
         }}
@@ -817,7 +829,7 @@ const Layout: React.FC = () => {
           flexGrow: 1,
           p: { xs: 2, md: 3 },
           pt: { xs: 9, md: 10 },
-          width: { xs: '100%', md: `calc(100% - ${DRAWER_WIDTH}px)` },
+          width: { xs: '100%', md: `calc(100% - ${drawerWidth}px)` },
           minWidth: 0,
           maxWidth: '100%',
           transition: theme.transitions.create(['width', 'margin'], {

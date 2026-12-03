@@ -59,16 +59,16 @@ declare module '@mui/material/styles' {
 
 // 主题配色方案
 // 创建医疗主题配色
-export function createMedicalTheme({ dark = false, compactMode = false, animate = true, language = 'zh-CN' } = {}) {
+export function createMedicalTheme({ dark = false, compactMode = false, animate = true, language = 'zh-CN', admin = false } = {}) {
   return createTheme({
     spacing: compactMode ? 6 : 8,
     palette: {
       mode: dark ? 'dark' : 'light',
       primary: {
-        main: '#2563EB', // 医疗蓝色
-        light: '#60A5FA',
-        dark: '#1E40AF',
-        contrastText: '#FFFFFF',
+        main: admin ? (dark ? '#BAA6E4' : '#563391') : '#2563EB',
+        light: admin ? '#BAA6E4' : '#60A5FA',
+        dark: admin ? '#492879' : '#1E40AF',
+        contrastText: admin && dark ? '#211532' : '#FFFFFF',
       },
       secondary: {
         main: '#10B981', // 治愈绿色

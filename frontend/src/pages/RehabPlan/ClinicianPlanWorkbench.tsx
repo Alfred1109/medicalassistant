@@ -59,13 +59,15 @@ function safeGuidanceVideo(url?: string | null): string {
   return /^(https?:\/\/\S+|\/api\/rehabilitation\/exercises\/media\/[a-f\d]{32}\.(mp4|webm))$/i.test(value) ? value : '';
 }
 
-function InterventionEditor({ item, index, disabled, isDoctor, change, remove, library, questionnaireTasks, questionnaireTasksLoading, onCreateQuestionnaire }: {
+function InterventionEditor({ item, index, disabled, isDoctor, change, remove, library, questionnaireTasks, questionnaireTasksLoading, onCreateQuestionnaire, onVideoUploading }: {
   item: DraftItem; index: number; disabled: boolean; isDoctor: boolean; change: (next: DraftItem) => void; remove: () => void;
   library: { id: string; name: string; video_url: string }[];
   questionnaireTasks: PatientSelfTask[]; questionnaireTasksLoading: boolean; onCreateQuestionnaire: (index: number) => void;
+  onVideoUploading: (uploading: boolean) => void;
 }) {
   const { label: uiLabel } = useInterface();
   const [videoError, setVideoError] = useState('');
+  const [videoUploading, setVideoUploading] = useState(false);
   const video = safeGuidanceVideo(item.guidance_video_url);
   const lines = (value?: string[] | null) => (value || []).join('\n');
   const parseLines = (value: string) => value.split('\n').map(line => line.trim()).filter(Boolean);
@@ -163,11 +165,13 @@ function InterventionEditor({ item, index, disabled, isDoctor, change, remove, l
         inputProps={{ maxLength: 5000 }} onChange={event => change({ ...item, patient_instructions: event.target.value })} />
       <Typography variant="body2">{uiLabel("指导动作视频（选填，只属于本项任务，发布后随这项任务给患者看）")}</Typography>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-        <Button component="label" disabled={disabled}>{uiLabel("上传本项视频")}{' '}<input hidden type="file" accept="video/mp4,video/webm" onChange={async event => {
+        <Button component="label" disabled={disabled}>{uiLabel("上传本项视频")}{' '}<input hidden type="file" disabled={disabled} accept="video/mp4,video/webm" onChange={async event => {
             const file = event.target.files?.[0];
             event.target.value = '';
             if (!file) return;
             setVideoError('');
+            setVideoUploading(true);
+            onVideoUploading(true);
             const body = new FormData();
             body.append('file', file);
             try {
@@ -175,9 +179,10 @@ function InterventionEditor({ item, index, disabled, isDoctor, change, remove, l
               if (!safeGuidanceVideo(data.url)) { setVideoError('视频没有保存。'); return; }
               change({ ...item, guidance_video_url: data.url });
             } catch { setVideoError('视频没有上传。'); }
+            finally { setVideoUploading(false); onVideoUploading(false); }
           }} />
         </Button>
-        <TextField select size="small" label={uiLabel("或选用运动库里的动作视频")} disabled={disabled} sx={{ minWidth: 240 }}
+        <TextField select size="small" label={uiLabel("或选用运动库里的动作视频")} disabled={disabled} sx={{ minWidth: { xs: 0, sm: 240 } }}
           value={library.some(entry => entry.video_url === video) ? video : ''}
           onChange={event => change({ ...item, guidance_video_url: event.target.value || null })}>
           <MenuItem value="">{uiLabel("不从运动库选择")}</MenuItem>
@@ -185,6 +190,7 @@ function InterventionEditor({ item, index, disabled, isDoctor, change, remove, l
         </TextField>
         {video && <Button color="error" disabled={disabled} onClick={() => change({ ...item, guidance_video_url: null })}>{uiLabel("移除本项视频")}</Button>}
       </Stack>
+      {videoUploading && <Typography role="status" color="text.secondary">{uiLabel('视频正在上传，请稍候。')}</Typography>}
       {videoError && <Alert severity="error">{videoError}</Alert>}
       {video && <video src={video} controls style={{ width: '100%', maxHeight: 280 }} />}
     </Stack>
@@ -405,6 +411,7 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
   const [snapshot, setSnapshot] = useState<DraftState | null>(null);
   const [form, setForm] = useState(emptyContent);
   const [items, setItems] = useState<DraftItem[]>([]);
+  const [selectedItem, setSelectedItem] = useState(0);
   const [library, setLibrary] = useState<{ id: string; name: string; video_url: string }[]>([]);
   const [questionnaireTasks, setQuestionnaireTasks] = useState<PatientSelfTask[]>([]);
   const [questionnaireTasksLoading, setQuestionnaireTasksLoading] = useState(false);
@@ -454,29 +461,29 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
   }, [plan.patient_id, plan._id, progress, hasQuestionnaireItems, questionnaireTasksRevision]);
   const [editing, setEditing] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [pending, setPending] = useState(false);
   const blockExit: BlockerFunction = useCallback(({ currentLocation, nextLocation }) => {
-    if (!dirty) return false;
+    if (!dirty && !pending) return false;
     const current = new URLSearchParams(currentLocation.search);
     const next = new URLSearchParams(nextLocation.search);
     return currentLocation.pathname !== nextLocation.pathname
       || current.get('patientId') !== next.get('patientId')
       || current.get('planId') !== next.get('planId');
-  }, [dirty]);
+  }, [dirty, pending]);
   const blocker = useBlocker(blockExit);
   const [pendingLocalExit, setPendingLocalExit] = useState<(() => void) | null>(null);
   const confirmLocalExit = useCallback((action: () => void) => setPendingLocalExit(() => action), []);
-  useDraftExitGuard(dirty, confirmLocalExit);
+  useDraftExitGuard(dirty || pending, confirmLocalExit);
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !pending) return;
     const confirmUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', confirmUnload);
     return () => window.removeEventListener('beforeunload', confirmUnload);
-  }, [dirty]);
+  }, [dirty, pending]);
   const [loading, setLoading] = useState(true);
-  const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [reload, setReload] = useState(0);
@@ -520,7 +527,7 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
         (data.draft && (!Array.isArray(data.draft.items) || !Number.isSafeInteger(data.draft.revision)))) {
       throw new Error('方案读取结果不匹配，请重新加载。');
     }
-    setSnapshot(data); setNeedsReload(false); setDirty(false); setConfirmed(false);
+    setSnapshot(data); setNeedsReload(false); setDirty(false); setConfirmed(false); setSelectedItem(0);
     setMedicationReconciled(false);
     setDeclarationAcknowledged(false); setNote('');
     if (data.draft) { setForm(contentForm(data.draft.content)); setItems(data.draft.items); setEditing(true); }
@@ -551,6 +558,24 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
     return () => controller.abort();
   }, [generationOpen, plan._id, reload]);
   const changed = () => { setDirty(true); setConfirmed(false); setMedicationReconciled(false); setMessage(''); setError(''); };
+  const addItem = (type: DraftItem['intervention_type']) => {
+    setSelectedItem(items.length);
+    setItems(value => [...value, type === 'questionnaire'
+      ? { intervention_type: type, name: '患者自填问卷', questionnaire_phase: null }
+      : { intervention_type: type, name: '' }]);
+    changed();
+  };
+  const moveItem = (index: number, offset: -1 | 1) => {
+    const destination = index + offset;
+    if (destination < 0 || destination >= items.length) return;
+    setItems(value => {
+      const reordered = [...value];
+      [reordered[index], reordered[destination]] = [reordered[destination], reordered[index]];
+      return reordered;
+    });
+    setSelectedItem(destination);
+    changed();
+  };
   const mutation = async (action: () => Promise<void>) => {
     setPending(true); setError(''); setMessage('');
     try { await action(); }
@@ -562,6 +587,9 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
   };
   const save = () => mutation(async () => {
     if (!snapshot) return;
+    const invalidItem = items.findIndex(item => !item.name.trim() ||
+      (item.intervention_type === 'questionnaire' && !validQuestionnaireTaskId(item.questionnaire_task_id || '')));
+    if (invalidItem >= 0) setSelectedItem(invalidItem);
     const body = { expected_draft_id: snapshot.draft?.id || null, expected_draft_revision: snapshot.draft?.revision ?? null,
       content: contentPayload(form), items: validateItems(items) };
     const response = await api.save(plan._id, { ...body, request_id: requestId('save', body) });
@@ -657,7 +685,7 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
         if (dirty) confirmLocalExit(reloadDraft);
         else reloadDraft();
       }}>{uiLabel("重新加载方案")}</Button>
-        {!progress && <Button disabled={loading} onClick={() => setHistoryOpen(true)}>{uiLabel("版本历史")}</Button>}</Box>
+        {!progress && <Button disabled={pending || loading} onClick={() => setHistoryOpen(true)}>{uiLabel("版本历史")}</Button>}</Box>
       {snapshot && <>
         {!progress && !snapshot.published?.completion && <>
 
@@ -737,19 +765,55 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
           <Typography variant="h6">{uiLabel("医护草稿")}</Typography>
           <ClinicalContentFields value={form} disabled={pending || needsReload} onChange={next => { setForm(next); changed(); }} />
           <Typography variant="h6">{uiLabel("干预内容")}</Typography>
-          <Typography variant="body2" color="text.secondary">{uiLabel("逐项填写经核实的内容和执行说明；未配置的干预不会自动生成。")}</Typography>
-          <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">{Object.entries(interventionLabels).filter(([type]) => type !== 'questionnaire').map(([type, label]) => <Button key={type} variant="outlined" disabled={pending || needsReload || items.length >= 200}
-            onClick={() => { setItems(value => [...value, { intervention_type: type as DraftItem['intervention_type'], name: '' }]); changed(); }}>{uiLabel("添加")}{label}{uiLabel("干预")}</Button>)}</Stack>
-          <Button variant="outlined" disabled={pending || needsReload || items.length >= 200} onClick={() => {
-            setItems(value => [...value, { intervention_type: 'questionnaire', name: '患者自填问卷', questionnaire_phase: null }]); changed();
-          }}>{uiLabel("添加问卷练习")}</Button>
           {questionnaireTasksError && <Alert severity="warning">{questionnaireTasksError}</Alert>}
-          {items.map((item, index) => <InterventionEditor key={item.item_id || `new-${index}`} item={item} index={index} library={library} isDoctor={isDoctor}
-            questionnaireTasks={questionnaireTasks} questionnaireTasksLoading={questionnaireTasksLoading} onCreateQuestionnaire={targetIndex => {
-              setQuestionnaireTargetIndex(targetIndex); setQuestionnaireDialogOpen(true);
-            }} disabled={pending || needsReload}
-            change={next => { setItems(value => value.map((entry, position) => position === index ? next : entry)); changed(); }}
-            remove={() => { setItems(value => value.filter((_, position) => position !== index)); changed(); }} />)}
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(145px, 1fr) minmax(185px, 1.25fr) minmax(0, 2.4fr)' }, gap: 2, alignItems: 'start' }}>
+            <Paper component="section" aria-label={uiLabel('干预类型')} variant="outlined" sx={{
+              p: 2, minWidth: 0, position: { md: 'sticky' }, top: { md: 210 },
+              maxHeight: { md: 'calc(100vh - 230px)' }, overflowY: 'auto',
+            }}>
+              <Typography variant="subtitle1" fontWeight="medium" gutterBottom>{uiLabel('添加干预')}</Typography>
+              <Stack spacing={0.5}>
+                {Object.entries(interventionLabels).map(([type, label]) => <Button key={type} fullWidth sx={{ justifyContent: 'flex-start' }}
+                  disabled={pending || needsReload || items.length >= 200} onClick={() => addItem(type as DraftItem['intervention_type'])}>
+                  {type === 'questionnaire' ? uiLabel('添加问卷练习') : `${uiLabel('添加')}${uiLabel(label)}${uiLabel('干预')}`}
+                </Button>)}
+              </Stack>
+            </Paper>
+            <Paper component="section" aria-label={uiLabel('方案干预顺序')} variant="outlined" sx={{
+              p: 2, minWidth: 0, position: { md: 'sticky' }, top: { md: 210 },
+              maxHeight: { md: 'calc(100vh - 230px)' }, overflowY: 'auto',
+            }}>
+              <Typography variant="subtitle1" fontWeight="medium" gutterBottom>{uiLabel('方案内容')} · {items.length}</Typography>
+              {!items.length && <Typography variant="body2" color="text.secondary">{uiLabel('选择干预类型后，在此安排方案内容。')}</Typography>}
+              <Stack spacing={1}>
+                {items.map((item, index) => <Box key={item.item_id || `new-${index}`} sx={{ border: 1, borderColor: selectedItem === index ? 'primary.main' : 'divider', borderRadius: 1, p: 0.75 }}>
+                  <Button fullWidth disabled={pending || needsReload} aria-pressed={selectedItem === index} onClick={() => setSelectedItem(index)} sx={{ textAlign: 'left', justifyContent: 'flex-start', overflowWrap: 'anywhere' }}>
+                    {index + 1}. {item.name || uiLabel(`未命名${interventionLabels[item.intervention_type]}`)}
+                  </Button>
+                  <Stack direction="row" spacing={0.5}>
+                    <Button size="small" disabled={pending || needsReload || index === 0} onClick={() => moveItem(index, -1)} aria-label={`${uiLabel('上移')}${item.name || interventionLabels[item.intervention_type]}`}>{uiLabel('上移')}</Button>
+                    <Button size="small" disabled={pending || needsReload || index === items.length - 1} onClick={() => moveItem(index, 1)} aria-label={`${uiLabel('下移')}${item.name || interventionLabels[item.intervention_type]}`}>{uiLabel('下移')}</Button>
+                  </Stack>
+                </Box>)}
+              </Stack>
+            </Paper>
+            <Box component="section" aria-label={uiLabel('干预配置')} sx={{ minWidth: 0 }}>
+              {items[selectedItem] ? <InterventionEditor key={items[selectedItem].item_id || `new-${selectedItem}`}
+                item={items[selectedItem]} index={selectedItem} library={library} isDoctor={isDoctor}
+                questionnaireTasks={questionnaireTasks} questionnaireTasksLoading={questionnaireTasksLoading} onCreateQuestionnaire={targetIndex => {
+                  setQuestionnaireTargetIndex(targetIndex); setQuestionnaireDialogOpen(true);
+                }} disabled={pending || needsReload}
+                onVideoUploading={uploading => { if (alive.current) setPending(uploading); }}
+                change={next => { setItems(value => value.map((entry, position) => position === selectedItem ? next : entry)); changed(); }}
+                remove={() => {
+                  setItems(value => value.filter((_, position) => position !== selectedItem));
+                  setSelectedItem(Math.max(0, Math.min(selectedItem, items.length - 2))); changed();
+                }} /> : <Paper variant="outlined" sx={{ p: 2 }}>
+                  <Typography variant="subtitle1">{uiLabel('干预配置')}</Typography>
+                  <Typography variant="body2" color="text.secondary">{uiLabel('选择方案中的干预后，填写执行内容和要求。')}</Typography>
+                </Paper>}
+            </Box>
+          </Box>
           <Box><Button variant="contained" disabled={pending || needsReload} onClick={save}>{uiLabel("保存医护草稿")}</Button></Box>
           </>}
           {stage === 'publish' && <>
@@ -802,8 +866,8 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
       </>}
     </Stack>
     <Dialog open={Boolean(pendingLocalExit) || blocker.state === 'blocked'} onClose={keepEditing} aria-labelledby="discard-plan-draft-title">
-      <DialogTitle id="discard-plan-draft-title">{text('草稿有未保存的修改', 'Draft changes are unsaved')}</DialogTitle>
-      <DialogContent>{text('你可以继续编辑并保存草稿，或放弃本次修改。', 'Keep editing to save your draft, or discard these changes.')}</DialogContent>
+      <DialogTitle id="discard-plan-draft-title">{pending ? text('操作进行中', 'Operation in progress') : text('草稿有未保存的修改', 'Draft changes are unsaved')}</DialogTitle>
+      <DialogContent>{pending ? text('请等待当前操作完成后再离开。', 'Wait for the current operation to finish before leaving.') : text('你可以继续编辑并保存草稿，或放弃本次修改。', 'Keep editing to save your draft, or discard these changes.')}</DialogContent>
       <DialogActions>
         <Button autoFocus onClick={keepEditing}>{text('继续编辑', 'Keep editing')}</Button>
         <Button color="error" disabled={pending} onClick={discardChanges}>{text('放弃修改', 'Discard changes')}</Button>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { alpha } from '@mui/material/styles';
 import { Close } from '@mui/icons-material';
 import { Box, Button, IconButton } from '@mui/material';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -46,16 +47,17 @@ export default function AdminWorkspaceTabs({ home, active }: { home: string; act
   };
 
   return <Box component="nav" aria-label={text('管理工作页', 'Open administration pages')} sx={{
-    display: 'flex', alignItems: 'center', gap: 0.75, overflowX: 'auto', mb: 2, pb: 1,
+    display: 'flex', alignItems: 'stretch', gap: '2px', overflowX: 'auto', mb: 2, px: 0.5, pt: 0.5,
+    bgcolor: theme => alpha(theme.palette.primary.main, 0.07),
     borderBottom: '1px solid', borderColor: 'divider',
   }}>
     {[{ path: home, name: '首页', destination: home }, ...pages].map(page => {
       const selected = page.path === (activePath ?? pathname);
       const name = label(page.name);
       return <Box key={page.path} sx={{
-        display: 'flex', flexShrink: 0, alignItems: 'center', border: '1px solid',
-        borderColor: selected ? 'primary.main' : 'divider', borderRadius: 1.5,
-        bgcolor: selected ? 'action.selected' : 'background.paper',
+        display: 'flex', flexShrink: 0, alignItems: 'center', borderRadius: '4px 4px 0 0',
+        borderTop: '2px solid', borderColor: selected ? 'primary.main' : 'transparent',
+        bgcolor: selected ? 'background.paper' : 'transparent',
       }}>
         <Button component={Link} to={page.destination} size="small" aria-current={selected ? 'page' : undefined}
           color={selected ? 'primary' : 'inherit'} sx={{ whiteSpace: 'nowrap', px: 1.25, minWidth: 0 }}>

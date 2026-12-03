@@ -54,6 +54,7 @@ import ExerciseDetail from './pages/Exercise/ExerciseDetail';
 import ExerciseForm from './pages/Exercise/ExerciseForm';
 
 // 新增角色页面
+import HealthPlanDrafts from './pages/Admin/HealthPlanDrafts';
 import DoctorDashboard from './pages/Doctor/DoctorDashboard';
 import ClinicianHome from './pages/Clinical/ClinicianHome';
 import PatientManagement from './pages/Doctor/PatientManagement';
@@ -335,6 +336,7 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'patient.documents.sign': <ConsentDocumentView />,
   'patient.documents.detail': <ConsentDocumentView />,
   admin: <AdminDashboard />,
+  'admin.health-plans': <HealthPlanDrafts />,
   'admin.index': <AdminHome />,
   'admin.doctors': <DoctorManagement />,
   'admin.patients': <AdminPatientManagement />,

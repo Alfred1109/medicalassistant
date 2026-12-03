@@ -39,6 +39,7 @@ function initialPreferences(): InterfacePreferences {
 }
 
 export default function InterfaceRoot({ children }: { children: ReactNode }) {
+  const admin = useSelector((state: RootState) => state.auth.user?.role === 'admin');
   const account = useSelector((state: RootState) => state.auth.user?.id);
   const [state, setState] = useState(() => ({ account, preferences: initialPreferences(), ready: !account }));
   const [savingAccount, setSavingAccount] = useState<string | null>(null);
@@ -97,8 +98,8 @@ export default function InterfaceRoot({ children }: { children: ReactNode }) {
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const dark = mode === 'dark' || (mode === 'auto' && systemDark);
   const animate = enableAnimations && !reducedMotion;
-  const theme = useMemo(() => createMedicalTheme({ dark, compactMode, animate, language }),
-    [dark, compactMode, animate, language]);
+  const theme = useMemo(() => createMedicalTheme({ dark, compactMode, animate, language, admin }),
+    [dark, compactMode, animate, language, admin]);
   const value = useMemo<InterfaceContextValue>(() => ({
     preferences, ready, saving, save,
     text: (zh, en) => language === 'en-US' ? en : zh,
