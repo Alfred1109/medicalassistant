@@ -57,6 +57,10 @@ test('patient follows a published exercise, submits feedback and can revisit the
       authenticated: true, identity_state: 'bound', clinical_access: true,
       user: { id: 'patient-fixture', role: 'patient', name: '演示患者', is_active: true },
     } });
+    if (relative === '/api/communications/contacts') return route.fulfill({ json: [{ id: 'doctor-1', name: '李医生', role: 'doctor' }] });
+    if (relative === '/api/clinical/education') return route.fulfill({ json: { materials: [
+      { id: 'education-1', title: '饮食宣教', status: 'assigned', assignment_id: 'assignment-1' },
+    ], courses: [] } });
     if (relative === '/api/patients/todo-center') {
       return route.fulfill({ json: { items: pending ? [todo] : [], source_errors: [] } });
     }
@@ -80,6 +84,10 @@ test('patient follows a published exercise, submits feedback and can revisit the
     if (relative === '/api/rehabilitation/plans/' + plan.id + '/training-cycles') return route.fulfill({ json: { items: [] } });
     if (relative === '/api/health-records/patient-context') return route.fulfill({ json: { patient_id: 'patient-entity' } });
     if (relative === '/api/health-records/timeline/patient-entity') {
+      if (url.searchParams.has('start_date')) return route.fulfill({ json: [{
+        id: 'vital-a', item_type: 'vital_sign', title: '演示生命体征',
+        timestamp: new Date(Date.now() - 60000).toISOString(), data: { source: { view: 'current' } },
+      }] });
       timelineFilters.push(url.searchParams.getAll('item_types'));
       return route.fulfill({ json: [{ id: 'record', item_type: 'health_record', title: '演示健康记录' }] });
     }
@@ -91,9 +99,25 @@ test('patient follows a published exercise, submits feedback and can revisit the
   const home = origin + prefix + '/app/patient/main-dashboard';
   await page.goto(home);
   await page.getByRole('heading', { name: '康复方案进行中' }).waitFor();
+  const care = page.getByRole('link', { name: /医生 · 李医生/ });
+  assert.equal(await care.getAttribute('href'), prefix + '/app/patient/contact-doctor');
+  assert.equal(await page.getByRole('link', { name: /宣教材料待阅读/ }).getAttribute('href'), prefix + '/app/patient/education');
   const statusCard = page.getByRole('region', { name: '我的康复进度' });
   assert.equal(await statusCard.getByRole('link', { name: '健康档案' }).getAttribute('href'), prefix + '/app/patient/health-records');
   assert.equal(await statusCard.getByRole('link', { name: '我的随访' }).getAttribute('href'), prefix + '/app/patient/follow-ups');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  const checkin = page.getByRole('region', { name: '今日打卡' });
+  assert.equal(await checkin.getByRole('link', { name: '历史数据' }).getAttribute('href'), prefix + '/app/patient/health-records?section=timeline');
+  const weekly = page.getByRole('region', { name: '近 7 天记录' });
+  await weekly.getByRole('heading', { name: '近 7 天记录概览' }).waitFor();
+  assert.equal(await weekly.getByText('1 条记录，涉及 1 天').isVisible(), true);
+  assert.equal(await checkin.getByRole('link', { name: '处理此任务' }).getAttribute('href'), prefix + todo.href);
+  await checkin.getByRole('tab', { name: '日常记录' }).click();
+  assert.equal(await checkin.getByRole('link', { name: '打开日常记录' }).getAttribute('href'), prefix + '/app/patient/daily-records');
+  await checkin.getByRole('tab', { name: '健康指标' }).click();
+  assert.equal(await checkin.getByText('暂无健康指标数据').isVisible(), true);
+  await checkin.getByRole('tab', { name: '健康任务' }).click();
+  assert.equal(await checkin.getByText(plan.content.name).isVisible(), true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   const next = page.getByRole('link', { name: '补交训练视频' });
   await next.waitFor();

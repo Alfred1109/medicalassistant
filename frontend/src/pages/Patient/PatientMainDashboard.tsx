@@ -1,9 +1,13 @@
 import React from 'react';
 import { formatAppDate } from '../../utils/dateTime';
+import apiClient from '../../services/apiClient';
+import { summarizeWeeklyHealth, WeeklyHealthSummary, weeklyHealthItemTypes, weeklyHealthWindow, weeklyTimelineLimit } from './WeeklyHealthSummary';
 import dashboardService, { type ActionableTodo } from '../../services/dashboardService';
 import { deviceService, Device as DeviceInfo } from '../../services/deviceService';
 import { notificationApi, Notification } from '../../services/notificationService';
 import { rehabPublications, PublishedRehabPlan, PatientRehabFeedback } from '../../services/rehabPublications';
+import { chatApi, type CareContactDto } from '../../services/chatService';
+import { patientClinical, type PatientEducationMaterial } from '../../services/patientClinical';
 import { useInterface } from '../../interface/InterfaceProvider';
 import {
   Box,
@@ -23,7 +27,9 @@ import {
   CardActionArea,
   Chip,
   Stack,
-  CircularProgress
+  CircularProgress,
+  Tabs,
+  Tab
 } from '@mui/material';
 import {
   ArrowForward as ArrowForwardIcon,
@@ -34,7 +40,7 @@ import {
   DescriptionOutlined as NoteIcon
 } from '@mui/icons-material';
 import { alpha } from '@mui/material/styles';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
 
@@ -106,6 +112,18 @@ const PanelEmpty = ({ text }: { text: string }) => (
 
 function PatientHome() {
   const { text, preferences } = useInterface();
+  const actor = useSelector((state: RootState) => state.auth.user);
+  const navigate = useNavigate();
+  const [weekly, setWeekly] = React.useState<ReturnType<typeof summarizeWeeklyHealth> | null>(null);
+  const [weeklyLoading, setWeeklyLoading] = React.useState(true);
+  const [weeklyError, setWeeklyError] = React.useState(false);
+  const [weeklyReload, setWeeklyReload] = React.useState(0);
+  const [contacts, setContacts] = React.useState<CareContactDto[]>([]);
+  const [contactsError, setContactsError] = React.useState(false);
+  const [educationUnread, setEducationUnread] = React.useState<PatientEducationMaterial[]>([]);
+  const [educationError, setEducationError] = React.useState(false);
+  const [careReload, setCareReload] = React.useState(0);
+  const [checkinTab, setCheckinTab] = React.useState<'tasks' | 'daily' | 'metrics'>('tasks');
   const formatDateTime = (value?: string | null) => {
     if (!value) return null;
     const date = new Date(value);
@@ -134,6 +152,47 @@ function PatientHome() {
   const [feedbackError, setFeedbackError] = React.useState(false);
   const [devices, setDevices] = React.useState<DeviceInfo[]>([]);
   const [devicesError, setDevicesError] = React.useState(false);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
+    chatApi.getCareContacts().then(result => {
+      if (cancelled) return;
+      if (!Array.isArray(result)) throw new Error('Invalid contacts');
+      setContacts(result.filter(contact => contact.role === 'doctor' && typeof contact.name === 'string' && contact.name.trim()));
+      setContactsError(false);
+    }).catch(() => { if (!cancelled) { setContacts([]); setContactsError(true); } });
+    patientClinical.education(controller.signal).then(({ data }) => {
+      if (cancelled) return;
+      if (!Array.isArray(data?.materials)) throw new Error('Invalid education response');
+      setEducationUnread(data.materials.filter(material => material.status === 'assigned'));
+      setEducationError(false);
+    }).catch(() => { if (!cancelled) { setEducationUnread([]); setEducationError(true); } });
+    return () => { cancelled = true; controller.abort(); };
+  }, [careReload]);
+
+  React.useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setWeeklyLoading(true);
+    setWeeklyError(false);
+    setWeekly(null);
+    (async () => {
+      const patientId = await patientClinical.selfId(signal);
+      const period = weeklyHealthWindow();
+      const params = new URLSearchParams({
+        view: 'current', start_date: period.start, end_date: period.end, limit: String(weeklyTimelineLimit),
+      });
+      weeklyHealthItemTypes.forEach(type => params.append('item_types', type));
+      const entries = await apiClient.get<Parameters<typeof summarizeWeeklyHealth>[0]>(
+        `/health-records/timeline/${encodeURIComponent(patientId)}`, { params, signal },
+      );
+      if (!Array.isArray(entries)) throw new Error('Invalid weekly timeline');
+      if (!signal.aborted) setWeekly(summarizeWeeklyHealth(entries, period));
+    })().catch(() => { if (!signal.aborted) setWeeklyError(true); })
+      .finally(() => { if (!signal.aborted) setWeeklyLoading(false); });
+    return () => controller.abort();
+  }, [weeklyReload]);
 
   // 加载通知数据
   React.useEffect(() => {
@@ -277,15 +336,137 @@ function PatientHome() {
 
   return (
     <Box>
-      {/* 页面标题 */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: { xs: 'stretch', sm: 'center' }, flexDirection: { xs: 'column', sm: 'row' }, gap: 2, mb: 3 }}>
-        <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }}>
-          {text('患者首页', 'Patient home')}
-        </Typography>
-        <Button variant="outlined" component={Link} to="/app/patient/communications" startIcon={<ChatIcon />}>
-          {text('联系医护', 'Contact care team')}
+      <Box sx={{ maxWidth: 1200, mx: 'auto' }}>
+      <Box sx={{ display: 'flex', gap: 2, justifyContent: 'space-between', alignItems: 'start', mb: 2 }}>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography component="h1" aria-label={text('患者首页', 'Patient home')} variant="h5" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>
+            {text(`${actor?.name || '患者'}，你好`, `Hello, ${actor?.name || 'patient'}`)}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            {todoLoading ? text('正在读取健康任务…', 'Loading your health tasks…') :
+              todoError || todoSourceErrors.length ? text('部分健康任务暂时无法读取', 'Some health tasks are unavailable') :
+              todoItems.length ? text(`你有 ${todoItems.length} 项健康任务待处理`, `You have ${todoItems.length} health tasks`) :
+                text('目前没有待处理的健康任务', 'You have no pending health tasks')}
+          </Typography>
+        </Box>
+        <Button component={Link} to="/app/patient/communications" startIcon={<ChatIcon />}
+          aria-label={text('联系医护', 'Contact care team')} sx={{ flexShrink: 0 }}>
+          {text('消息', 'Messages')}
         </Button>
       </Box>
+
+      {educationUnread.length > 0 && <CardActionArea component={Link} to="/app/patient/education" state={homeReturn}
+        sx={{ mb: 2, p: 1.5, borderRadius: 2, bgcolor: theme => theme.palette.mode === 'dark' ? '#554824' : '#fff6dc',
+          color: theme => theme.palette.mode === 'dark' ? '#fff3cd' : '#614b15', textAlign: 'left' }}>
+        <Typography fontWeight={700}>{text('宣教材料待阅读', 'Education material to read')}</Typography>
+        <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+          {educationUnread[0].title}{educationUnread.length > 1 ? text(` 等 ${educationUnread.length} 项`, ` and ${educationUnread.length - 1} more`) : ''}
+        </Typography>
+      </CardActionArea>}
+      {educationError && <Stack direction="row" alignItems="center" gap={1} sx={{ mb: 1 }}>
+        <Typography variant="body2" color="error">{text('宣教状态暂时无法读取', 'Education status unavailable')}</Typography>
+        <Button size="small" onClick={() => setCareReload(value => value + 1)}>{text('重试', 'Retry')}</Button>
+      </Stack>}
+      <CardActionArea component={Link} to="/app/patient/contact-doctor" state={homeReturn}
+        sx={{ display: 'flex', alignItems: 'center', gap: 2, p: 2, mb: 2, border: '1px solid', borderColor: 'divider',
+          borderRadius: 2, bgcolor: 'background.paper', textAlign: 'left' }}>
+        <Avatar sx={{ bgcolor: '#ede7f7', color: '#563391' }}><DoctorIcon aria-hidden /></Avatar>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{contacts.length ?
+            text(`医生 · ${contacts.map(contact => contact.name).join('、')}`, `Doctors · ${contacts.map(contact => contact.name).join(', ')}`) :
+            text('我的康复团队', 'My care team')}</Typography>
+          <Typography variant="body2" color="text.secondary">{contactsError ?
+            text('联系人暂时无法读取，点击查看', 'Contacts unavailable. Select to retry.') :
+            text('查看已授权的医护联系人', 'View your authorized care contacts')}</Typography>
+        </Box>
+        <ArrowForwardIcon color="action" aria-hidden />
+      </CardActionArea>
+
+      <Paper component="section" aria-labelledby="patient-checkin-title" sx={{
+        mb: 2.5, borderRadius: 2.5, overflow: 'hidden',
+      }}>
+        <Stack direction="row" alignItems="start" justifyContent="space-between" gap={1}
+          sx={{ px: { xs: 2, sm: 2.5 }, py: 2, bgcolor: '#7450ac', color: '#fff' }}>
+          <Box>
+            <Typography id="patient-checkin-title" component="h2" variant="h6" fontWeight={700}>
+              {text('今日打卡', 'Daily check-in')}
+            </Typography>
+            <Typography variant="body2" sx={{ color: '#f1eaf9' }}>
+              {text('查看任务，记录每日健康变化', 'Review tasks and record your health')}
+            </Typography>
+          </Box>
+          <Button component={Link} to="/app/patient/health-records?section=timeline" state={homeReturn}
+            sx={{ color: '#fff', flexShrink: 0 }}>{text('历史数据', 'History')}</Button>
+        </Stack>
+        <Box sx={{ p: { xs: 1.5, sm: 2 }, bgcolor: theme => theme.palette.mode === 'dark' ? '#29213a' : '#eee7f7' }}>
+        <Box sx={{ bgcolor: 'background.paper', color: 'text.primary', borderRadius: 1.5, overflow: 'hidden', border: 1, borderColor: 'divider' }}>
+          <Tabs value={checkinTab} onChange={(_, value: 'tasks' | 'daily' | 'metrics') => setCheckinTab(value)}
+            variant="fullWidth" aria-label={text('打卡分类', 'Check-in categories')}
+            sx={{ bgcolor: theme => theme.palette.mode === 'dark' ? 'background.paper' : '#f5f2fa',
+              '& .MuiTabs-indicator': { bgcolor: '#6f4ca4' }, '& .MuiTab-root.Mui-selected': { color: theme => theme.palette.mode === 'dark' ? '#d4c1f4' : '#563391' },
+              '& .MuiTab-root': { px: 0.5, minWidth: 0, fontSize: { xs: '0.8rem', sm: '0.875rem' } } }}>
+            <Tab value="tasks" label={text('健康任务', 'Tasks')} />
+            <Tab value="daily" label={text('日常记录', 'Daily records')} />
+            <Tab value="metrics" label={text('健康指标', 'Health data')} />
+          </Tabs>
+          <Box role="tabpanel" aria-label={checkinTab === 'tasks' ? text('健康任务', 'Tasks') : checkinTab === 'daily' ? text('日常记录', 'Daily records') : text('健康指标', 'Health data')}
+            sx={{ p: { xs: 2, sm: 2.5 }, minHeight: 132 }}>
+            {checkinTab === 'tasks' && (todoLoading ?
+              <Typography color="text.secondary">{text('正在读取健康任务…', 'Loading health tasks…')}</Typography> :
+              todoError ? <Stack spacing={1} alignItems="start">
+                <Typography color="error">{text('健康任务加载失败', 'Health tasks failed to load')}</Typography>
+                <Button size="small" onClick={() => setTodoReload(value => value + 1)}>{text('重试', 'Retry')}</Button>
+              </Stack> : nextTodo ? <Stack alignItems="start" spacing={0.75}>
+                <Typography variant="caption" color="text.secondary">{text('待你处理', 'Needs your attention')}</Typography>
+                <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{nextTodo.title}</Typography>
+                {nextTodo.description && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{nextTodo.description}</Typography>}
+                <Button component={Link} to={nextTodo.href} state={homeReturn} variant="contained"
+                  fullWidth sx={{ bgcolor: '#563391', '&:hover': { bgcolor: '#442879' } }}>{text('处理此任务', 'Open task')}</Button>
+              </Stack> : <Typography color="text.secondary">{todoSourceErrors.length ?
+                text('部分任务暂时无法读取，请稍后重试。', 'Some tasks are unavailable. Please retry.') :
+                text('暂时没有待处理事项', 'No pending tasks')}</Typography>)}
+            {checkinTab === 'daily' && <Stack spacing={1} alignItems="start">
+              <Typography>{text('记录运动、饮食和其他日常情况', 'Record activity, diet and daily health')}</Typography>
+              <Button component={Link} to="/app/patient/daily-records" state={homeReturn}>{text('打开日常记录', 'Open daily records')}</Button>
+            </Stack>}
+            {checkinTab === 'metrics' && (loading ? <Typography color="text.secondary">{text('正在读取健康指标…', 'Loading health data…')}</Typography> :
+              healthMetricsError ? <Typography color="error">{text('健康指标加载失败，请稍后重试', 'Health data failed to load. Please retry.')}</Typography> :
+              healthMetrics.length ? <Stack spacing={0.75}>
+                {healthMetrics.slice(0, 3).map((metric, index) => <Box key={metric.id ?? index} sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
+                  <Typography sx={{ overflowWrap: 'anywhere' }}>{metric.name ?? metric.type ?? text('未命名指标', 'Health indicator')}</Typography>
+                  <Typography fontWeight={600}>{metric.value ?? '—'} {metric.unit || ''}</Typography>
+                </Box>)}
+                <Button component={Link} to="/app/patient/statistics" state={homeReturn} sx={{ alignSelf: 'start' }}>{text('查看健康数据', 'View health data')}</Button>
+              </Stack> : <Typography color="text.secondary">{text('暂无健康指标数据', 'No health data yet')}</Typography>)}
+          </Box>
+          {checkinTab === 'tasks' && <Button component={Link} to="/app/patient/todos" state={homeReturn}
+            fullWidth sx={{ borderTop: '1px solid', borderColor: 'divider', borderRadius: 0, py: 1 }}>
+            {text('查看全部健康任务', 'View all health tasks')}
+          </Button>}
+        </Box>
+        </Box>
+      </Paper>
+
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2,minmax(0,1fr))', md: 'repeat(4,minmax(0,1fr))' }, gap: 1.5, mb: 2.5 }}>
+        {[
+          { label: text('健康课堂', 'Health education'), to: '/app/patient/education' },
+          { label: text('我的问卷', 'My questionnaires'), to: '/app/patient/questionnaires' },
+          { label: text('随访安排', 'Follow-ups'), to: '/app/patient/follow-ups' },
+          { label: text('知情同意', 'Consent documents'), to: '/app/patient/documents' },
+        ].map(item => <CardActionArea key={item.to} component={Link} to={item.to} state={homeReturn} sx={{
+          p: 1.75, border: '1px solid', borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper', minHeight: 52,
+        }}><Typography variant="body2" fontWeight={700}>{item.label}</Typography></CardActionArea>)}
+      </Box>
+
+      <Paper component="section" aria-label={text('近 7 天记录', 'Last 7 days')} variant="outlined"
+        sx={{ mb: 2.5, p: { xs: 2, sm: 2.5 } }}>
+        {weeklyLoading ? <PanelLoading label={text('正在读取近 7 天记录…', 'Loading your last 7 days…')} /> :
+          weeklyError ? <Stack spacing={1} alignItems="start">
+            <Typography color="error">{text('近 7 天记录暂时无法读取', 'Could not load your last 7 days')}</Typography>
+            <Button onClick={() => setWeeklyReload(value => value + 1)}>{text('重试', 'Retry')}</Button>
+          </Stack> : weekly && <WeeklyHealthSummary summary={weekly}
+            onTimeline={() => navigate('/app/patient/health-records?section=timeline', { state: homeReturn })} />}
+      </Paper>
 
       <Paper component="section" aria-label={text('我的康复进度', 'My rehabilitation status')} variant="outlined"
         sx={{ mb: 2.5, overflow: 'hidden', borderColor: theme => alpha(theme.palette.primary.main, 0.28) }}>
@@ -656,6 +837,7 @@ function PatientHome() {
           </Paper>
         </Grid>
       </Grid>
+      </Box>
     </Box>
   );
 };

@@ -49,7 +49,13 @@ test('admin creates, reorders and reopens a personal health plan layout', {
     return route.fulfill({ path: path.join(dist, routePath.startsWith('/assets/') ? routePath : 'index.html') });
   });
   await page.goto(origin + '/medical/app/admin');
-  await page.getByRole('navigation', { name: '全部管理业务' }).getByRole('link', { name: '健康方案', exact: true }).click();
+  await page.getByRole('heading', { name: '健康方案 · 节点配置', exact: true }).waitFor();
+  const menu = page.getByRole('navigation', { name: '主导航' });
+  await menu.getByText('服务运营', { exact: true }).click();
+  await menu.getByText('管理工作台', { exact: true }).click();
+  await page.getByRole('heading', { name: '管理工作台', exact: true }).waitFor();
+  await page.getByRole('navigation', { name: '管理工作页' }).getByRole('link', { name: '首页', exact: true }).click();
+  await page.getByRole('heading', { name: '健康方案 · 节点配置', exact: true }).waitFor();
   await page.getByRole('textbox', { name: '方案名称' }).fill(title);
   await page.getByRole('button', { name: '健康宣教', exact: true }).click();
   await page.getByRole('button', { name: '随访任务', exact: true }).click();

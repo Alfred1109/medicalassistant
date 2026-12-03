@@ -58,7 +58,7 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
     else return route.fulfill({path:path.join(dist,'index.html')});
     return route.fulfill({body:JSON.stringify(json),contentType:'application/json'});
   });
-  await page.goto(origin+'/medical/app/admin');
+  await page.goto(origin+'/medical/app/admin/workspace');
   const tasks = page.getByRole('region', { name: '待处理事项' });
   await tasks.getByText('状态暂不可用', { exact: false }).waitFor();
   assert.equal(await tasks.getByText('目前没有待处理事项。').count(), 0);
@@ -115,10 +115,11 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
   const openPages = page.getByRole('navigation', {name:'管理工作页'});
   assert.equal(await openPages.getByRole('link', {name:'患者管理'}).getAttribute('aria-current'), 'page');
   await openPages.getByRole('link', {name:'首页'}).click();
+  await page.goto(origin+'/medical/app/admin/workspace');
   await page.getByRole('main').getByRole('navigation', {name:'全部管理业务'}).getByRole('link', {name:'医生管理'}).click();
   await openPages.getByRole('link', {name:'医生管理'}).waitFor();
   await openPages.getByRole('button', {name:'关闭医生管理'}).click();
-  await page.waitForURL('**/admin/patients');
+  await page.waitForURL('**/admin/workspace');
   await openPages.getByRole('link', {name:'医生管理'}).waitFor({state:'detached'});
 
   role='doctor';

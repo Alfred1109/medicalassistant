@@ -166,6 +166,7 @@ export const APP_ROUTES: AppRouteNode[] = [
     menu: { name: '医生工作站', icon: 'doctor' },
     children: [
       { id: 'doctor.index', index: true, hidden: true },
+      { id: 'doctor.knowledge', path: 'knowledge', hidden: true },
       { id: 'doctor.patients', path: 'patients', menu: { name: '患者管理', icon: 'patient' } },
       { id: 'doctor.health-records', path: 'health-records/:patientId?', hidden: true },
       { id: 'doctor.follow-ups', path: 'follow-ups', menu: { name: '随访管理', icon: 'eventNote' } },
@@ -244,6 +245,7 @@ export const APP_ROUTES: AppRouteNode[] = [
     menu: { name: '管理员', icon: 'admin' },
     children: [
       { id: 'admin.index', index: true, hidden: true },
+      { id: 'admin.workspace', path: 'workspace', menu: { name: '管理工作台', icon: 'dashboard' } },
       { id: 'admin.health-plans', path: 'health-plans', menu: { name: '健康方案', icon: 'timeline' } },
       { id: 'admin.doctors', path: 'doctors', menu: { name: '医生管理', icon: 'doctor' } },
       { id: 'admin.patients', path: 'patients', menu: { name: '患者管理', icon: 'patient' } },
@@ -344,6 +346,7 @@ export const NAV_SECTIONS: NavGroup[] = [
     path: '/app/admin/operations',
     children: [
       { routeId: 'admin.health-plans' },
+      { routeId: 'admin.workspace' },
       { routeId: 'admin.clinical' },
       { routeId: 'admin.service-packages' },
       { routeId: 'admin.visualization' },

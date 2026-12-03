@@ -2,6 +2,7 @@ export const englishLabels: Readonly<Record<string, string>> = {
   '健康': 'Health',
   '机构与人员': 'Organizations and people',
   '健康方案': 'Health plans',
+  '管理工作台': 'Administration workspace',
   '服务运营': 'Service operations',
   '内容与表单': 'Content and forms',
   '设备与协同': 'Devices and integrations',

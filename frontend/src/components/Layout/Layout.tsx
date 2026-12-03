@@ -77,6 +77,7 @@ import { AppDispatch, RootState } from '../../store';
 import { signOut } from '../../store/slices/authSlice';
 import { useDraftExitRequest } from './DraftExitGuard';
 import AdminWorkspaceTabs from './AdminWorkspaceTabs';
+import RoleWorkspaceNavigation, { hasWorkspaceTabs, workspaceTabTitle } from './RoleWorkspaceNavigation';
 import { showSnackbar } from '../../store/slices/uiSlice';
 import NotificationPusher from '../common/NotificationPusher';
 import { useInterface } from '../../interface/InterfaceProvider';
@@ -137,14 +138,14 @@ function BrandLockup({ component = 'div' }: { component?: React.ElementType }) {
   const { text } = useInterface();
   const theme = useTheme();
   return (
-    <Box component={component} sx={{ display: 'flex', alignItems: 'center', gap: 1.25, m: 0, minWidth: 0, color: '#172033', font: 'inherit' }}>
+    <Box component={component} sx={{ display: 'flex', alignItems: 'center', gap: 1.25, m: 0, minWidth: 0, color: 'text.primary', font: 'inherit' }}>
       <Box sx={{
         width: 32, height: 32, borderRadius: '10px', flex: '0 0 32px', display: 'grid', placeItems: 'center',
-        color: 'primary.dark', bgcolor: alpha(theme.palette.primary.main, 0.12),
+        color: 'primary.main', bgcolor: alpha(theme.palette.primary.main, 0.12),
       }}>
         <MonitorHeartIcon aria-hidden sx={{ fontSize: 20 }} />
       </Box>
-      <Typography noWrap sx={{ fontWeight: 700, fontSize: 15, letterSpacing: '-0.2px', color: '#172033' }}>
+      <Typography noWrap sx={{ fontWeight: 700, fontSize: 15, letterSpacing: '-0.2px', color: 'text.primary' }}>
         RehabAssist · {text('康复平台', 'Rehab')}
       </Typography>
     </Box>
@@ -323,6 +324,9 @@ const Layout: React.FC = () => {
   const [openSubmenu, setOpenSubmenu] = useState<string | null>(null);
   const userRole = user?.role || '';
   const adminDesktop = userRole === 'admin' && !isMobile;
+  const workspaceRole = hasWorkspaceTabs(userRole) ? userRole : null;
+  const currentTab = workspaceRole && workspaceTabTitle(workspaceRole, location.pathname);
+  const temporaryMenu = isMobile || Boolean(workspaceRole);
   const drawerWidth = adminDesktop ? 232 : DRAWER_WIDTH;
   
   const [recentPaths, setRecentPaths] = useState<string[]>(() => {
@@ -491,7 +495,7 @@ const Layout: React.FC = () => {
   // 抽屉内容
   const drawerContent = (
     <>
-      {isMobile ? (
+      {temporaryMenu ? (
         <Box sx={{
           px: 2, py: 1.5, display: 'flex', alignItems: 'center', justifyContent: 'space-between',
           borderBottom: `1px solid ${theme.palette.divider}`,
@@ -617,7 +621,7 @@ const Layout: React.FC = () => {
         position="fixed" 
         elevation={0}
         sx={{ 
-          zIndex: { xs: theme.zIndex.appBar, md: theme.zIndex.drawer + 1 },
+          zIndex: temporaryMenu ? theme.zIndex.appBar : theme.zIndex.drawer + 1,
           borderBottom: `1px solid ${theme.palette.divider}`,
           backgroundColor: 'background.paper',
           color: 'text.primary',
@@ -631,11 +635,11 @@ const Layout: React.FC = () => {
           <IconButton
             color="inherit"
             aria-label={text('打开菜单', 'Open menu')}
-            aria-expanded={isMobile ? sidebarOpen : undefined}
+            aria-expanded={temporaryMenu ? sidebarOpen : undefined}
             edge="start"
             onClick={handleDrawerToggle}
             sx={{ 
-              display: { xs: 'inline-flex', md: 'none' },
+              display: temporaryMenu ? 'inline-flex' : 'none',
               mr: 2,
               ...(currentRoleConfig && {
                 color: currentRoleConfig.color
@@ -649,6 +653,10 @@ const Layout: React.FC = () => {
             <BrandLockup />
           </Box>
           
+          {isMobile && currentTab && <Typography noWrap fontWeight={650} sx={{ display: { sm: 'none' } }}>
+            {text(currentTab.cn, currentTab.en)}
+          </Typography>}
+          {workspaceRole && !isMobile && <RoleWorkspaceNavigation role={workspaceRole} mobile={false} />}
           <Box sx={{ flexGrow: 1 }} />
           
           {/* 角色指示器 */}
@@ -785,9 +793,9 @@ const Layout: React.FC = () => {
       </AppBar>
       
       <Drawer
-        variant={isMobile ? 'temporary' : 'permanent'}
-        open={isMobile ? sidebarOpen : true}
-        onClose={isMobile ? () => setSidebarOpen(false) : undefined}
+        variant={temporaryMenu ? 'temporary' : 'permanent'}
+        open={temporaryMenu ? sidebarOpen : true}
+        onClose={temporaryMenu ? () => setSidebarOpen(false) : undefined}
         sx={{
           width: drawerWidth,
           flexShrink: 0,
@@ -829,7 +837,8 @@ const Layout: React.FC = () => {
           flexGrow: 1,
           p: { xs: 2, md: 3 },
           pt: { xs: 9, md: 10 },
-          width: { xs: '100%', md: `calc(100% - ${drawerWidth}px)` },
+          width: temporaryMenu ? '100%' : `calc(100% - ${drawerWidth}px)`,
+          ...(workspaceRole && isMobile && { pb: 'calc(76px + env(safe-area-inset-bottom))' }),
           minWidth: 0,
           maxWidth: '100%',
           transition: theme.transitions.create(['width', 'margin'], {
@@ -854,6 +863,7 @@ const Layout: React.FC = () => {
         )}
         <Outlet />
       </Box>
+      {workspaceRole && isMobile && <RoleWorkspaceNavigation role={workspaceRole} mobile />}
     </Box>
   );
 };

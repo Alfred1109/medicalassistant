@@ -57,6 +57,7 @@ import ExerciseForm from './pages/Exercise/ExerciseForm';
 import HealthPlanDrafts from './pages/Admin/HealthPlanDrafts';
 import DoctorDashboard from './pages/Doctor/DoctorDashboard';
 import ClinicianHome from './pages/Clinical/ClinicianHome';
+import ClinicalKnowledgeCenter from './pages/Clinical/ClinicalKnowledgeCenter';
 import PatientManagement from './pages/Doctor/PatientManagement';
 import HealthRecords from './pages/Doctor/HealthRecords';
 import FollowUpManagement from './pages/Doctor/FollowUpManagement';
@@ -280,6 +281,7 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'app.not-found': <NotFound />,
   doctor: <DoctorDashboard />,
   'doctor.index': <ClinicianHome />,
+  'doctor.knowledge': <ClinicalKnowledgeCenter />,
   'doctor.patients': <PatientManagement />,
   'doctor.health-records': <HealthRecords />,
   'doctor.follow-ups': <FollowUpManagement />,
@@ -337,7 +339,8 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'patient.documents.detail': <ConsentDocumentView />,
   admin: <AdminDashboard />,
   'admin.health-plans': <HealthPlanDrafts />,
-  'admin.index': <AdminHome />,
+  'admin.index': <HealthPlanDrafts />,
+  'admin.workspace': <AdminHome />,
   'admin.doctors': <DoctorManagement />,
   'admin.patients': <AdminPatientManagement />,
   'admin.patient-links': <PatientLinks />,
