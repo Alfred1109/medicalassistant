@@ -2,28 +2,67 @@
   <view wx:if="{{error}}" class="state error">{{error}}</view>
   <view wx:else class="sections">
     <view wx:if="{{!taskView}}" class="hero">
-      <view class="title">你好，{{userName}}</view>
-      <view class="hero-subtitle" wx:if="{{todoLoaded && !todoError && !todoWarning}}">{{todos.length ? '有 ' + todos.length + ' 项健康任务待处理' : '目前没有待处理的健康任务'}}</view>
-      <view class="hero-subtitle" wx:elif="{{todoLoading && !todoLoaded}}">正在读取健康任务…</view>
-      <view class="hero-subtitle" wx:else>查看你的康复安排和健康记录</view>
+      <view class="hero-copy">
+        <view class="title">{{userName}}，你好</view>
+        <view class="hero-subtitle" wx:if="{{todoLoaded && !todoError && !todoWarning}}">{{todos.length ? '有 ' + todos.length + ' 项健康任务待处理' : '目前没有待处理的健康任务'}}</view>
+        <view class="hero-subtitle" wx:elif="{{todoLoading && !todoLoaded}}">正在读取健康任务…</view>
+        <view class="hero-subtitle" wx:else>查看你的康复安排和健康记录</view>
+      </view>
+      <button class="hero-messages" data-key="messages" bindtap="openSection" aria-label="查看医患消息">消息</button>
     </view>
 
     <block wx:if="{{!taskView}}">
-      <view class="home-heading"><text>健康任务</text><button class="heading-link" data-key="tasks" bindtap="openSection">查看全部 ›</button></view>
-      <view class="next-task" aria-live="polite">
-        <view wx:if="{{todoLoading && !todoLoaded}}" class="mini-state">正在读取待办…</view>
-        <view wx:elif="{{todoError}}" class="mini-state error">{{todoError}}<button class="retry" data-block="todos" bindtap="retryBlock">重试</button></view>
-        <block wx:else>
-          <view wx:if="{{nextTodo}}" class="next-task-content">
-            <view class="next-label">待你处理</view>
-            <view class="next-title">{{nextTodo.title || '待处理事项'}}</view>
-            <view wx:if="{{nextTodo.description}}" class="data-meta">{{nextTodo.description}}</view>
-            <button class="next-action" data-id="{{nextTodo.id}}" bindtap="openTodo">{{nextTodo.actionLabel}}</button>
+      <button class="care-team" data-key="messages" bindtap="openSection">
+        <view class="care-team-mark">医</view>
+        <view class="care-team-copy"><view class="care-team-title">我的康复团队</view><view class="care-team-subtitle">查看与医护的消息</view></view>
+        <view aria-hidden="true" class="patient-link-arrow"/>
+      </button>
+
+      <view class="checkin-card" aria-live="polite">
+        <view class="checkin-header">
+          <view><view class="checkin-title">今日打卡</view><view class="checkin-subtitle">查看任务，记录每日健康变化</view></view>
+          <button class="checkin-history" data-key="daily-records" bindtap="openSection">日常记录 ›</button>
+        </view>
+        <view class="checkin-tabs">
+          <button class="{{checkinTab === 'tasks' ? 'selected' : ''}}" data-tab="tasks" bindtap="selectCheckinTab" aria-pressed="{{checkinTab === 'tasks'}}">健康任务</button>
+          <button class="{{checkinTab === 'daily' ? 'selected' : ''}}" data-tab="daily" bindtap="selectCheckinTab" aria-pressed="{{checkinTab === 'daily'}}">日常记录</button>
+          <button class="{{checkinTab === 'metrics' ? 'selected' : ''}}" data-tab="metrics" bindtap="selectCheckinTab" aria-pressed="{{checkinTab === 'metrics'}}">健康指标</button>
+        </view>
+        <view wx:if="{{checkinTab === 'tasks'}}" class="next-task">
+          <view wx:if="{{todoLoading && !todoLoaded}}" class="mini-state">正在读取待办…</view>
+          <view wx:elif="{{todoError}}" class="mini-state error">{{todoError}}<button class="retry" data-block="todos" bindtap="retryBlock">重试</button></view>
+          <block wx:else>
+            <view wx:if="{{nextTodo}}" class="next-task-content">
+              <view class="next-label">待你处理</view>
+              <view class="next-title">{{nextTodo.title || '待处理事项'}}</view>
+              <view wx:if="{{nextTodo.description}}" class="data-meta">{{nextTodo.description}}</view>
+              <button class="next-action" data-id="{{nextTodo.id}}" bindtap="openTodo">{{nextTodo.actionLabel}}</button>
+            </view>
+            <view wx:elif="{{todoLoaded && !todos.length && !todoWarning}}" class="empty-state">暂时没有待处理事项</view>
+            <view wx:elif="{{todoLoaded && todos.length}}" class="mini-state">你有 {{todos.length}} 项待处理事项，可查看全部任务。</view>
+            <view wx:if="{{todoWarning}}" class="source-warning">{{todoWarning}}</view>
+          </block>
+        </view>
+        <view wx:elif="{{checkinTab === 'daily'}}" class="next-task">
+          <view class="next-task-content">
+            <view class="next-title">记录日常情况</view>
+            <view class="data-meta">查看或填写日常健康记录</view>
           </view>
-          <view wx:elif="{{todoLoaded && !todos.length && !todoWarning}}" class="empty-state">暂时没有待处理事项</view>
-          <view wx:elif="{{todoLoaded && todos.length}}" class="mini-state">你有 {{todos.length}} 项待处理事项，可查看全部任务。</view>
-          <view wx:if="{{todoWarning}}" class="source-warning">{{todoWarning}}</view>
-        </block>
+        </view>
+        <view wx:else class="next-task">
+          <view wx:if="{{metricsLoading && !metricsLoaded}}" class="mini-state">正在读取健康指标…</view>
+          <view wx:elif="{{metricsError}}" class="mini-state error">{{metricsError}}<button class="retry" data-block="metrics" bindtap="retryBlock">重试</button></view>
+          <view wx:elif="{{metricsLoaded && !metrics.length}}" class="empty-state">暂无健康指标记录</view>
+          <view wx:elif="{{metrics.length}}" class="next-task-content">
+            <view class="next-label">最近指标</view>
+            <view class="next-title">{{metrics[0].name || metrics[0].type || '健康指标'}} · {{metrics[0].value === null || metrics[0].value === undefined ? '—' : metrics[0].value}} {{metrics[0].unit}}</view>
+            <view class="data-meta">记录时间：{{metrics[0].timestamp || '未提供'}}</view>
+            <view wx:if="{{metrics[0].quality_flags && metrics[0].quality_flags.length}}" class="quality">数据质量标记：{{metrics[0].quality_flags}}</view>
+          </view>
+        </view>
+        <button wx:if="{{checkinTab === 'tasks'}}" class="checkin-all" data-key="tasks" bindtap="openSection">查看全部健康任务 ›</button>
+        <button wx:elif="{{checkinTab === 'daily'}}" class="checkin-all" data-key="daily-records" bindtap="openSection">查看日常记录 ›</button>
+        <button wx:else class="checkin-all" data-key="records" bindtap="openSection">查看健康档案 ›</button>
       </view>
 
       <view class="home-heading"><text>我的安排</text></view>
@@ -41,6 +80,8 @@
     </block>
 
     <block wx:else>
+      <view class="followup-heading">智能随访</view>
+      <view class="followup-intro">查看待处理的健康任务与随访安排</view>
       <view class="patient-group-label">待处理事项</view>
       <view class="patient-list data-section">
         <view wx:if="{{todoLoading && !todoLoaded}}" class="mini-state">正在读取待办…</view>
@@ -60,6 +101,16 @@
     </block>
 
     <block wx:if="{{taskView}}">
+      <view class="patient-group-label">近期随访</view>
+      <view class="patient-list">
+        <button wx:if="{{nextFollowup}}" class="patient-link" hover-class="patient-pressed" bindtap="openUpcomingFollowup">
+          <view class="patient-link-text">{{nextFollowup.title}}<text class="patient-link-detail">计划时间 · {{nextFollowup.time}}</text></view>
+          <view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
+        <view wx:elif="{{followupError}}" class="mini-state error">{{followupError}}<button class="retry" data-block="followup" bindtap="retryBlock">重试读取随访</button></view>
+        <view wx:else class="mini-state">查看全部随访安排和记录</view>
+        <button class="patient-link" hover-class="patient-pressed" data-key="followups" bindtap="openSection"><view class="patient-link-text">全部随访</view><view aria-hidden="true" class="patient-link-arrow"/></button>
+      </view>
       <view class="patient-group-label">随访服务</view>
       <view class="patient-list">
         <button class="patient-link" hover-class="patient-pressed" data-key="questionnaires" bindtap="openSection"><view class="patient-link-text">我的问卷</view><view aria-hidden="true" class="patient-link-arrow"/></button>
@@ -113,8 +164,25 @@
           <view class="patient-link-text">读取手表已有记录</view><view aria-hidden="true" class="patient-link-arrow"/>
         </button>
       </view>
-      <view class="home-heading"><text>最近健康指标</text><button class="heading-link" data-key="records" bindtap="openSection">健康档案 ›</button></view>
+      <view class="home-heading"><text>近 7 天小结</text><button class="heading-link" data-key="records" bindtap="openSection">健康档案 ›</button></view>
+      <view class="patient-list trend-summary" aria-live="polite">
+        <view wx:if="{{trendLoading}}" class="mini-state">正在读取近 7 天指标…</view>
+        <view wx:elif="{{trendError}}" class="mini-state error">{{trendError}}<button class="retry" data-block="trend" bindtap="retryBlock">重试</button></view>
+        <view wx:elif="{{trendLoaded && !trendTitle}}" class="mini-state">暂无可查看的健康指标</view>
+        <block wx:elif="{{trendLoaded}}">
+          <view class="trend-summary-title">{{trendTitle}} <text class="trend-range">最近一项指标 · {{trendRange}}</text></view>
+          <view class="trend-summary-text">{{trendSummary}}</view>
+          <view wx:for="{{trendRows}}" wx:key="id" class="trend-row">
+            <view class="trend-time">{{item.time}}</view>
+            <view class="trend-track"><view class="trend-point" style="left: {{item.position}}%;" /></view>
+            <view class="trend-value">{{item.value}} {{item.unit}}</view>
+          </view>
+          <view wx:if="{{trendRows.length}}" class="trend-note">展示最近 5 条同单位、无质量标记的数值记录</view>
+        </block>
+      </view>
+      <view class="home-heading"><text>健康趋势</text><button class="heading-link" data-key="records" bindtap="openSection">查看全部 ›</button></view>
       <view class="patient-list data-section">
+        <view class="trend-hint">最近健康指标 · 选择一项查看历史记录</view>
         <view wx:if="{{metricsLoading && !metricsLoaded}}" class="mini-state">正在读取健康指标…</view>
         <view wx:elif="{{metricsError}}" class="mini-state error">{{metricsError}}<button class="retry" data-block="metrics" bindtap="retryBlock">重试</button></view>
         <view wx:elif="{{metricsLoaded && !metrics.length}}" class="empty-state">暂无健康指标记录</view>
@@ -124,7 +192,7 @@
               <view class="row-title">{{item.name || item.type || '未命名指标'}}</view>
               <view class="data-value">{{item.value === null || item.value === undefined ? '—' : item.value}} {{item.unit}}</view>
             </view>
-            <view class="data-meta">记录时间：{{item.timestamp || '未提供'}}</view>
+            <view class="data-meta">记录时间：{{item.timeLabel || '未提供'}}</view>
             <view wx:if="{{item.quality_flags && item.quality_flags.length}}" class="quality">数据质量标记：{{item.quality_flags}}</view>
           </button>
         </block>

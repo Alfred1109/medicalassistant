@@ -1,6 +1,7 @@
 <view class="page {{viewMode === 'workbench' && !selectedPatientId ? 'staff-home' : ''}}">
   <view wx:if="{{viewMode === 'workbench' && !selectedPatientId}}" class="staff-banner">
-    <view class="staff-title">{{roleLabel === '健康管理师' ? '健管工作台' : '医护工作台'}}</view>
+    <view wx:if="{{sessionRole === 'doctor'}}" class="staff-brand">e智同行</view>
+    <view class="staff-title">{{sessionRole === 'doctor' && actorName ? actorName + '，你好' : (roleLabel === '健康管理师' ? '健管工作台' : '医生工作台')}}</view>
     <view class="staff-subtitle">查看患者动态，处理随访与训练</view>
   </view>
   <view wx:elif="{{!selectedPatientId}}" class="hero">
@@ -119,6 +120,12 @@
     <view class="staff-grid">
       <button data-view="patients" bindtap="openDirectory" hover-class="staff-press">
         <view class="staff-symbol blue"><view class="staff-icon people"></view></view><text>患者目录</text>
+      </button>
+      <button wx:if="{{sessionRole === 'doctor'}}" data-view="followups" bindtap="openDirectory" hover-class="staff-press">
+        <view class="staff-symbol violet"><view class="staff-icon calendar"></view></view><text>随访管理</text>
+      </button>
+      <button wx:if="{{sessionRole === 'doctor'}}" bindtap="openMessages" hover-class="staff-press">
+        <view class="staff-symbol blue"><view class="staff-icon document"></view></view><text>消息</text>
       </button>
       <button bindtap="choosePatientForNewFollowup" hover-class="staff-press">
         <view class="staff-symbol violet"><view class="staff-icon calendar"></view></view><text>安排随访</text>

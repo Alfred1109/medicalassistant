@@ -86,7 +86,7 @@ const historyRows = (values) => (Array.isArray(values) ? values : []).map((item)
 
 Page({
   data: {
-    roleLabel: '', actorId: '', patients: [], patientKeyword: '', patientSearchPending: false,
+    roleLabel: '', actorName: '', actorId: '', patients: [], patientKeyword: '', patientSearchPending: false,
     patientSkip: 0, patientHasMore: false, selectedPatientId: '', selectedPatientName: '',
     patientLoading: false, detailLoading: false, busy: false, error: '', message: '',
     healthRecord: null, followups: [], hasMore: false, skip: 0, limit: 50,
@@ -147,7 +147,8 @@ Page({
     if (!session || !session.identityConfirmed || !user || !['doctor', 'health_manager'].includes(session.role)) return null;
     const actorId = String(user.id || user.actor_id || '');
     const sessionId = String(session.sessionId || '');
-    return actorId ? { actorId, role: session.role, sessionId, key: `${session.role}:${actorId}:${sessionId}` } : null;
+    const actorName = String(user.display_name || user.full_name || user.name || '').trim();
+    return actorId ? { actorId, actorName, role: session.role, sessionId, key: `${session.role}:${actorId}:${sessionId}` } : null;
   },
   isCurrentIdentity(identityKey = this._identityKey) {
     const identity = this.identityFrom(getSession());
@@ -172,7 +173,7 @@ Page({
     this._overviewScrollTop = 0;
     this._identityKey = '';
     this.setData({
-      actorId: '', sessionRole: '', roleLabel: '', patients: [], patientKeyword: '', patientSearchPending: false,
+      actorId: '', sessionRole: '', roleLabel: '', actorName: '', patients: [], patientKeyword: '', patientSearchPending: false,
       patientSkip: 0, patientHasMore: false, selectedPatientId: '', selectedPatientName: '',
       healthRecord: null, followups: [], overviewItems: [], skip: 0, overviewSkip: 0, hasMore: false, overviewHasMore: false,
       patientLoading: false, detailLoading: false, overviewLoading: false, busy: false,
@@ -190,7 +191,7 @@ Page({
     if (identity.key !== this._identityKey) {
       this.clearSensitiveState('账号已切换，已清除上一账号的患者资料。');
       this._identityKey = identity.key;
-      this.setData({ roleLabel: roleLabels[identity.role], actorId: identity.actorId, sessionRole: identity.role, chooseForCapture, error: '' });
+      this.setData({ roleLabel: roleLabels[identity.role], actorName: identity.actorName, actorId: identity.actorId, sessionRole: identity.role, chooseForCapture, error: '' });
       if (this.data.viewMode === 'patients') this.loadPatients(true);
       if (['workbench', 'followups'].includes(this.data.viewMode)) this.loadFollowupOverview(true);
       if (this.data.viewMode === 'workbench') this.loadCareWork();
@@ -561,6 +562,9 @@ Page({
     if (!['patients', 'followups'].includes(view)) return;
     const intent = view === 'patients' && event.currentTarget.dataset.intent === 'device' ? '&intent=device' : '';
     wx.navigateTo({ url: `/pages/clinical/index/index?view=${view}${intent}` });
+  },
+  openMessages() {
+    if (this.isCurrentIdentity()) wx.navigateTo({ url: '/pages/messages/index/index' });
   },
   openTasks() {
     if (!this.reconcileIdentity()) return;

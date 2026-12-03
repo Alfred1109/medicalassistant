@@ -155,3 +155,5 @@ button.staff-diagnostics { width: 100%; margin: 0; }
 .staff-home .patient-tabs { background: #f2eff7; }
 .staff-home .patient-tabs button.active { color: #6046a8; }
 .staff-home .staff-shortcuts-after-queue { border-color: #f0edf6; border-radius: 24rpx; box-shadow: 0 8rpx 26rpx rgba(50, 38, 83, .04); }
+
+.staff-brand { color: #563391; font-size: 32rpx; font-weight: 700; }

@@ -764,6 +764,8 @@ test('patient home prioritizes real todo, published plans, and recorded metrics 
         source_errors: ['consents_unavailable'],
       };
       if (url === '/patients/health-metrics') return [{ id: 'metric-1', type: 'blood_pressure', value: '120/80', unit: 'mmHg', timestamp: '2026-11-20T09:00:00Z', quality_flags: [] }];
+      if (url === '/health-records/patient-context') return { patient_id: 'patient-1' };
+      if (url.startsWith('/health-records/health-data?')) return [];
       if (url.startsWith('/rehabilitation/publications/my-plans')) return { total: 6, items: [{ id: 'plan-1', content: { name: '膝关节训练', goal: '改善活动度' }, items: [{ item_id: 'exercise-1' }] }] };
       if (url === '/health-records/followups/upcoming?days=7') return [
         { id: '123456789abcdef012345678', follow_up_type: 'phone', scheduled_date: '2026-12-02T02:00:00Z' },
@@ -773,9 +775,11 @@ test('patient home prioritizes real todo, published plans, and recorded metrics 
   });
   page.onShow();
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls.map(call => call.url), [
+  assert.deepEqual(calls.slice(0, 5).map(call => call.url), [
     '/patients/todo-center', '/patients/health-metrics', '/rehabilitation/publications/my-plans?skip=0&limit=1', '/health-records/followups/upcoming?days=7',
+    '/health-records/patient-context',
   ]);
+  assert.match(calls[5].url, /vital_type=blood_pressure/);
   assert.equal(page.data.todos[0].title, '出院随访问卷');
   assert.match(page.data.todoWarning, /以下为目前已加载的事项/);
   assert.equal(page.data.plans[0].content.name, '膝关节训练');
@@ -827,15 +831,72 @@ test('patient home routes a completed plan to its history instead of the feedbac
   assert.deepEqual(navigation, ['/pages/patient/plan-detail/index?plan_id=plan-1']);
 });
 
-test('full task view requests only the canonical to-do feed', async () => {
+test('full task view shows the canonical to-do feed and upcoming follow-up', async () => {
   const { page, calls } = loadPage('pages/patient/home/index.js', {
-    session: patientSession(), respond: async () => ({ items: [], source_errors: [] }),
+    session: patientSession(), respond: async url => url.includes('todo-center')
+      ? { items: [], source_errors: [] }
+      : [{ id: '123456789abcdef012345678', follow_up_type: 'phone', scheduled_date: '2026-12-02T02:00:00Z' }],
   });
   page.onLoad({ view: 'tasks' });
   page.onShow();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(page.data.todoLoaded, true);
-  assert.deepEqual(calls.map(call => call.url), ['/patients/todo-center']);
+  assert.deepEqual(calls.map(call => call.url), ['/patients/todo-center', '/health-records/followups/upcoming?days=7']);
+  assert.equal(page.data.nextFollowup.title, '电话随访');
+});
+
+test('seven-day summary compares only same-unit unflagged readings and discards old sessions', async () => {
+  let session = patientSession(), resolveOld;
+  const latest = new Date(Date.now() - 3600000).toISOString();
+  const previous = new Date(Date.now() - 7200000).toISOString();
+  const outside = new Date(Date.now() - 8 * 86400000).toISOString();
+  const make = (id, value, unit, recorded_at, flags = []) => ({ id, patient_id: 'patient-1', data_type: 'vital_sign',
+    data_content: { type: 'heart_rate', value, unit }, recorded_at, metadata: { quality_flags: flags } });
+  const { page } = loadPage('pages/patient/home/index.js', {
+    session: () => session,
+    respond: async url => {
+      if (url === '/health-records/patient-context') return { patient_id: session.user.id };
+      if (url.startsWith('/health-records/health-data?')) return [make('latest', 80, 'bpm', latest),
+        make('flagged', 98, 'bpm', latest, ['bad_signal']), make('other-unit', 30, '/s', previous),
+        make('prior', 80, 'bpm', previous), make('old', 50, 'bpm', outside)];
+      if (url === '/patients/health-metrics') return [{ type: 'heart_rate', name: '心率' }];
+      if (url === '/patients/todo-center') return { items: [], source_errors: [] };
+      if (url.includes('my-plans')) return { items: [] };
+      return [];
+    },
+  });
+  await page.onShow();
+  assert.equal(page.data.trendSummary, '最近两次可比较记录数值相同');
+  assert.equal(page.data.trendRange, '近 7 天共 4 条');
+  assert.deepEqual(page.data.trendRows.map(item => item.id), ['prior', 'latest']);
+  assert.ok(page.data.trendRows.every(item => item.position === 50 && item.time));
+
+  const stale = loadPage('pages/patient/home/index.js', {
+    session: () => session,
+    respond: url => url === '/health-records/patient-context' ? { patient_id: 'patient-1' }
+      : new Promise(resolve => { resolveOld = resolve; }),
+  }).page;
+  stale.setData({ metrics: [{ type: 'heart_rate' }] });
+  const pending = stale.loadTrend(session);
+  await new Promise(resolve => setImmediate(resolve));
+  session = patientSession('patient-2', 2);
+  resolveOld([make('old-patient', 80, 'bpm', latest)]);
+  await pending;
+  assert.deepEqual(stale.data.trendRows, []);
+});
+
+test('follow-up status tabs query each category and retain the all-records route', async () => {
+  const { page, calls } = loadPage('pages/patient/followups/index.js', {
+    session: patientSession(), respond: async url => url === '/health-records/patient-context' ? { patient_id: 'patient-1' } : [],
+  });
+  await page.loadFollowups(true);
+  await page.selectFilter({ currentTarget: { dataset: { filter: 'pending' } } });
+  assert.match(calls.at(-1).url, /status=scheduled/);
+  assert.match(calls.at(-1).url, /status=awaiting_fill/);
+  await page.selectFilter({ currentTarget: { dataset: { filter: 'completed' } } });
+  assert.match(calls.at(-1).url, /status=completed/);
+  await page.selectFilter({ currentTarget: { dataset: { filter: 'all' } } });
+  assert.doesNotMatch(calls.at(-1).url, /&status=/);
 });
 
 test('patient ECG shortcuts open their selected task only for the current account', async () => {
@@ -979,5 +1040,29 @@ test('assistant shortcuts stay available during service failure and reject a sta
     choose('ecg');
     assert.deepEqual(opened, ['/pages/patient/education/index',
       '/pages/capture/index/index?intent=ecg-history', '/pages/messages/index/index']);
+  } finally { global.wx = previousWx; }
+});
+
+test('patient home switches check-in categories in place and sets the native page title', () => {
+  const { page } = loadPage('pages/patient/home/index.js', { session: patientSession() });
+  const titles = [];
+  const navigations = [];
+  const previousWx = global.wx;
+  global.wx = {
+    setNavigationBarTitle: ({ title }) => titles.push(title),
+    navigateTo: ({ url }) => navigations.push(url),
+  };
+  try {
+    page.onLoad({});
+    assert.equal(page.data.checkinTab, 'tasks');
+    page.selectCheckinTab({ currentTarget: { dataset: { tab: 'daily' } } });
+    assert.equal(page.data.checkinTab, 'daily');
+    page.selectCheckinTab({ currentTarget: { dataset: { tab: 'metrics' } } });
+    assert.equal(page.data.checkinTab, 'metrics');
+    page.selectCheckinTab({ currentTarget: { dataset: { tab: 'invalid' } } });
+    assert.equal(page.data.checkinTab, 'metrics');
+    assert.deepEqual(navigations, []);
+    page.onLoad({ view: 'tasks' });
+    assert.deepEqual(titles, ['AI 健康', '智能随访']);
   } finally { global.wx = previousWx; }
 });

@@ -8,6 +8,10 @@ const sameSession = (expected) => {
 };
 
 const statusLabels = {
+  pending_schedule: '待安排',
+  pending: '待安排',
+  done: '已完成',
+  finished: '已完成',
   scheduled: '待随访',
   awaiting_fill: '待填写',
   filled: '已填写，待审核',
@@ -21,6 +25,10 @@ const statusLabels = {
   rescheduled: '已改期',
 };
 const typeLabels = { phone: '电话', online: '线上', onsite: '门诊', home_visit: '家庭访视', remote_monitoring: '远程监测', group: '小组', other: '其他' };
+const statusGroups = {
+  pending: ['pending_schedule', 'pending', 'scheduled', 'awaiting_fill', 'filled', 'in_review', 'overdue', 'rescheduled'],
+  completed: ['completed', 'done', 'finished'],
+};
 const replyLabels = { confirmed: '已确认参加', reschedule_requested: '改期申请待处理', reschedule_accepted: '医护已同意改期', reschedule_declined: '医护保留原安排' };
 const formatDate = value => {
   const date = value ? new Date(value) : null;
@@ -47,7 +55,7 @@ function formatFollowup(item) {
 }
 
 Page({
-  data: { detailMode: false, detailUnavailable: false, followups: [], loading: false, loadingMore: false,
+  data: { detailMode: false, detailUnavailable: false, followupFilter: 'all', followups: [], loading: false, loadingMore: false,
     loaded: false, hasMore: false, moreError: '', error: '', replyTargetId: '', replyEditorOpen: false, replySaving: false, replyError: '',
     proposedDate: '', proposedTime: '', replyReason: '' },
   onLoad(options = {}) {
@@ -101,7 +109,9 @@ Page({
         if (!isCurrent()) return;
         if (!sameSession(session)) throw new Error('登录状态已变化，请重新进入患者页面。');
         if (!context || !context.patient_id) throw new Error('无法确定当前患者档案，请联系系统管理员。');
-        result = await request(`/health-records/followups?patient_id=${encodeURIComponent(context.patient_id)}&skip=${skip}&limit=${PAGE_SIZE}`);
+        const statuses = statusGroups[this.data.followupFilter] || [];
+        const statusQuery = statuses.map(status => '&status=' + encodeURIComponent(status)).join('');
+        result = await request(`/health-records/followups?patient_id=${encodeURIComponent(context.patient_id)}&skip=${skip}&limit=${PAGE_SIZE}${statusQuery}`);
       }
       if (!isCurrent()) return;
       if (!sameSession(session)) return this.setData({ followups: [], loaded: true, hasMore: false, error: '登录状态已变化，请重新进入患者页面。' });
@@ -124,6 +134,14 @@ Page({
   },
   loadMore() {
     if (!this.data.detailMode) return this.loadFollowups(false);
+  },
+  selectFilter(event) {
+    const filter = event.currentTarget.dataset.filter;
+    if (!['all', 'pending', 'completed'].includes(filter) || filter === this.data.followupFilter || this.data.replySaving) return;
+    this._activeLoad = null;
+    this.setData({ followupFilter: filter, followups: [], loading: false, loadingMore: false, loaded: false, hasMore: false,
+      error: '', moreError: '', replyTargetId: '', replyEditorOpen: false, replyError: '' });
+    return this.loadFollowups(true);
   },
   showAllFollowups() {
     wx.redirectTo({ url: '/pages/patient/followups/index' });

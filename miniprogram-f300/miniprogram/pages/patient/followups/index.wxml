@@ -4,9 +4,14 @@
     <view wx:if="{{!detailMode}}" class="subtitle">查看康复团队为你安排的联系和复诊计划。</view>
     <button wx:else class="followup-list-link" bindtap="showAllFollowups">全部随访 ›</button>
   </view>
+  <view wx:if="{{!detailMode}}" class="filter-tabs" role="tablist" aria-label="随访状态">
+    <button class="filter-tab {{followupFilter === 'all' ? 'selected' : ''}}" role="tab" aria-selected="{{followupFilter === 'all'}}" data-filter="all" bindtap="selectFilter">全部</button>
+    <button class="filter-tab {{followupFilter === 'pending' ? 'selected' : ''}}" role="tab" aria-selected="{{followupFilter === 'pending'}}" data-filter="pending" bindtap="selectFilter">待随访</button>
+    <button class="filter-tab {{followupFilter === 'completed' ? 'selected' : ''}}" role="tab" aria-selected="{{followupFilter === 'completed'}}" data-filter="completed" bindtap="selectFilter">已随访</button>
+  </view>
   <view wx:if="{{loading && !loaded}}" class="state">正在读取随访安排…</view>
   <view wx:elif="{{error}}" class="state error"><view>{{error}}</view><button wx:if="{{!detailUnavailable}}" class="retry" bindtap="loadFollowups">重试</button></view>
-  <view wx:elif="{{loaded && followups.length === 0}}" class="state">目前没有随访安排。</view>
+  <view wx:elif="{{loaded && followups.length === 0}}" class="state">{{followupFilter === 'pending' ? '目前没有待随访安排。' : followupFilter === 'completed' ? '目前没有已完成的随访。' : '目前没有随访安排。'}}</view>
   <view wx:for="{{followups}}" wx:key="id" class="card">
     <view class="row"><view class="type">{{item.type_label}}随访</view><view class="status">{{item.status_label}}</view></view>
     <view wx:if="{{item.scheduledLabel}}" class="scheduled">计划时间：{{item.scheduledLabel}}</view>

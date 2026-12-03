@@ -6,6 +6,10 @@
 .subtitle { margin-top: 12rpx; color: var(--patient-muted); font-size: 24rpx; }
 .followup-list-link { min-height: 70rpx; width: fit-content; margin: 8rpx 0 0; padding: 0 12rpx; color: var(--patient-accent); background: transparent; font-size: 25rpx; }
 .followup-list-link::after { border: 0; }
+.filter-tabs { display: flex; gap: 8rpx; padding: 6rpx; border-radius: 16rpx; background: #e9e5f0; }
+button.filter-tab { flex: 1; min-width: 0; min-height: 76rpx; margin: 0; padding: 12rpx 4rpx; color: #675f70; background: transparent; font-size: 25rpx; line-height: 1.5; }
+button.filter-tab.selected { color: #563391; background: #fff; font-weight: 650; }
+button.filter-tab::after { border: 0; }
 .card, .state { margin: 18rpx 0; padding: 28rpx; border-radius: 14rpx; background: #fff; }
 .row { display: flex; align-items: center; justify-content: space-between; }
 .type { color: var(--patient-ink); font-size: 28rpx; font-weight: 650; }

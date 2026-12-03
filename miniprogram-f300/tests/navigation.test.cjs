@@ -38,7 +38,7 @@ test('role navigation keeps the auth root and returns directly to an existing to
   component.refresh();
   assert.deepEqual(Array.from(component.data.items, item => item.label), ['AI 健康', 'AI 管家', '智能随访', '我的']);
   assert.equal(component.data.items.find(item => item.key === 'assistant').showsUnread, true);
-  definition.observers['current, patient'].call(component, 'messages', true);
+  definition.observers['current, patient, doctor'].call(component, 'messages', true, false);
   assert.equal(component.data.activeKey, 'assistant');
 
   select('assistant');
@@ -51,6 +51,11 @@ test('role navigation keeps the auth root and returns directly to an existing to
   assert.deepEqual(calls.splice(0), [['back', 1], ['replace', '/pages/patient/home/index?view=tasks']]);
 
   session = { role: 'doctor', identityConfirmed: true };
+  component.refresh();
+  assert.deepEqual(Array.from(component.data.items, item => item.label), ['工作台', '患者', 'AI 助手', '知识中心', '我的']);
+  definition.observers['current, patient, doctor'].call(component, 'messages', false, true);
+  assert.equal(component.data.activeKey, 'home');
+  session = { role: 'health_manager', identityConfirmed: true };
   component.refresh();
   assert.deepEqual(Array.from(component.data.items, item => item.label), ['工作台', '患者', '随访', '消息', '我的']);
   session = { role: 'admin', identityConfirmed: true };

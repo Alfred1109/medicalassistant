@@ -1,0 +1,10 @@
+.page { min-height: 100vh; box-sizing: border-box; padding: 34rpx 24rpx 120rpx; background: #f7f8fa; color: #292638; }
+.header { padding: 0 8rpx 28rpx; }
+.eyebrow { color: #563391; font-size: 26rpx; font-weight: 700; }
+.title { margin-top: 12rpx; font-size: 40rpx; font-weight: 700; }
+.card { margin-bottom: 20rpx; padding: 28rpx; border: 1rpx solid #f0edf6; border-radius: 24rpx; background: #fff; }
+.card-title { font-size: 30rpx; font-weight: 700; }
+.description { margin-top: 12rpx; color: #655e70; font-size: 26rpx; line-height: 1.6; }
+button.action { margin-top: 24rpx; background: #563391; color: #fff; font-size: 26rpx; }
+.notice { color: #655e70; font-size: 25rpx; }
+.error { margin-top: 16rpx; color: #9b2639; }

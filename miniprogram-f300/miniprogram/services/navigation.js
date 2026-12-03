@@ -9,6 +9,13 @@ const patientNavigation = [
   { key: 'followups', label: '智能随访', url: '/pages/patient/home/index?view=tasks' },
   PROFILE,
 ];
+const doctorNavigation = [
+  { key: 'home', label: '工作台', url: '/pages/clinical/index/index?view=workbench', showsUnread: true },
+  { key: 'patients', label: '患者', url: '/pages/clinical/index/index?view=patients' },
+  { key: 'assistant', label: 'AI 助手', url: '/pages/clinical/assistant/index' },
+  { key: 'knowledge', label: '知识中心', url: '/pages/clinical/knowledge/index' },
+  PROFILE,
+];
 const clinicalNavigation = [
   { key: 'home', label: '工作台', url: '/pages/clinical/index/index?view=workbench' },
   { key: 'patients', label: '患者', url: '/pages/clinical/index/index?view=patients' },
@@ -22,7 +29,8 @@ const adminNavigation = [
 
 function getRoleNavigation(role) {
   if (role === 'patient') return patientNavigation;
-  if (role === 'doctor' || role === 'health_manager') return clinicalNavigation;
+  if (role === 'doctor') return doctorNavigation;
+  if (role === 'health_manager') return clinicalNavigation;
   if (role === 'admin') return adminNavigation;
   return [];
 }

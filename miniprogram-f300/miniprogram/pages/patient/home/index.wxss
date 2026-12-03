@@ -11,9 +11,38 @@
   box-sizing: border-box;
   background: linear-gradient(180deg, #eee9fb 0, #f7f6fb 330rpx, #f7f6fb 100%);
 }
-.hero { padding: 24rpx 32rpx 6rpx; }
+.hero { display: flex; align-items: flex-start; gap: 20rpx; padding: 24rpx 32rpx 20rpx; }
+.hero-copy { flex: 1; min-width: 0; }
 .title { color: var(--patient-ink); font-size: 42rpx; font-weight: 600; overflow-wrap: anywhere; }
 .hero-subtitle { margin-top: 9rpx; color: var(--patient-muted); font-size: 25rpx; line-height: 1.5; }
+button.hero-messages { flex: none; width: 106rpx; min-height: 72rpx; margin: 0; padding: 0 18rpx; border-radius: 36rpx; color: var(--patient-accent); background: #fff; font-size: 24rpx; line-height: 72rpx; }
+button.hero-messages::after, button.care-team::after, .checkin-card button::after { border: 0; }
+button.care-team { display: flex; align-items: center; gap: 20rpx; width: auto; margin: 4rpx 22rpx 24rpx; padding: 24rpx; border-radius: 22rpx; background: #fff; text-align: left; line-height: 1.45; box-shadow: 0 4rpx 20rpx rgba(74, 53, 115, .05); }
+.care-team-mark { display: flex; flex: none; align-items: center; justify-content: center; width: 70rpx; height: 70rpx; border-radius: 50%; color: #60439a; background: #f0ebfa; font-size: 28rpx; font-weight: 650; }
+.care-team-copy { flex: 1; min-width: 0; }
+.care-team-title { color: var(--patient-ink); font-size: 29rpx; font-weight: 650; }
+.care-team-subtitle { margin-top: 5rpx; color: var(--patient-muted); font-size: 23rpx; }
+.checkin-card { margin: 0 22rpx; padding: 26rpx 22rpx 18rpx; border-radius: 24rpx; background: #7551aa; }
+.checkin-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; color: #fff; }
+.checkin-title { font-size: 34rpx; font-weight: 650; }
+.checkin-subtitle { margin-top: 5rpx; color: #f1eaf9; font-size: 23rpx; }
+button.checkin-history { flex: none; width: 152rpx; min-height: 64rpx; margin: 0; padding: 0 8rpx; color: #fff; background: transparent; font-size: 23rpx; line-height: 64rpx; }
+.checkin-tabs { display: flex; gap: 6rpx; margin: 22rpx 0 0; padding: 8rpx; border-radius: 16rpx 16rpx 0 0; background: #f9f7fc; }
+.checkin-tabs button { flex: 1; min-width: 0; min-height: 70rpx; margin: 0; padding: 9rpx 4rpx; color: #563391; background: transparent; font-size: 24rpx; line-height: 1.45; }
+.checkin-tabs button.selected { color: #563391; background: #ebe3f7; font-weight: 700; }
+button.checkin-all { width: 100%; min-height: 74rpx; margin: 0; padding: 12rpx 16rpx; border-radius: 0 0 16rpx 16rpx; color: #563391; background: #fff; font-size: 25rpx; line-height: 1.5; }
+.followup-heading { margin: 24rpx 28rpx 0; color: var(--patient-ink); font-size: 38rpx; font-weight: 650; }
+.followup-intro { margin: 8rpx 28rpx 20rpx; color: var(--patient-muted); font-size: 24rpx; }
+.trend-hint { padding: 20rpx 24rpx 4rpx; color: var(--patient-muted); font-size: 23rpx; }
+.trend-summary { padding: 24rpx; }
+.trend-summary-title { color: var(--patient-ink); font-size: 29rpx; font-weight: 650; }
+.trend-range { margin-left: 12rpx; color: var(--patient-muted); font-size: 22rpx; font-weight: 400; }
+.trend-summary-text, .trend-note { margin-top: 12rpx; color: var(--patient-muted); font-size: 23rpx; line-height: 1.5; }
+.trend-row { display: flex; align-items: center; gap: 12rpx; margin-top: 16rpx; }
+.trend-time { flex: none; width: 195rpx; color: var(--patient-muted); font-size: 20rpx; }
+.trend-track { position: relative; flex: 1; min-width: 20rpx; height: 3rpx; background: #e3deeb; }
+.trend-point { position: absolute; top: 50%; width: 14rpx; height: 14rpx; border-radius: 50%; background: var(--patient-accent); transform: translate(-50%, -50%); }
+.trend-value { flex: none; max-width: 170rpx; color: var(--patient-ink); font-size: 23rpx; overflow-wrap: anywhere; text-align: right; }
 .home-heading { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin: 34rpx 32rpx 16rpx; color: var(--patient-ink); font-size: 32rpx; font-weight: 650; }
 button.heading-link { flex: none; min-height: 64rpx; margin: 0; padding: 0 4rpx 0 12rpx; color: var(--patient-muted); background: transparent; font-size: 24rpx; font-weight: 400; line-height: 64rpx; }
 button.heading-link::after, button.service-card::after { border: 0; }
@@ -35,13 +64,10 @@ button.heading-link::after, button.service-card::after { border: 0; }
 .error { color: #a13e3e; }
 
 .next-task {
-  margin: 0 22rpx;
   overflow: hidden;
-  border: 1rpx solid #e4dcf2;
-  border-radius: 22rpx;
   background: #fff;
 }
-.next-task-content { padding: 27rpx 26rpx 25rpx; background: linear-gradient(135deg, #f0eafa, #fff 74%); }
+.next-task-content { padding: 27rpx 26rpx 25rpx; }
 .next-label { color: var(--patient-accent); font-size: 24rpx; font-weight: 650; }
 .next-title { margin-top: 8rpx; color: var(--patient-ink); font-size: 34rpx; font-weight: 650; overflow-wrap: anywhere; }
 button.next-action { width: fit-content; max-width: 100%; min-height: 92rpx; margin: 20rpx 0 0; padding: 15rpx 24rpx; color: #fff; background: var(--patient-accent); font-size: 27rpx; line-height: 1.45; }

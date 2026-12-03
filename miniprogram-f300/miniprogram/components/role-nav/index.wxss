@@ -10,7 +10,8 @@
   border-top: 1rpx solid #dedfe1;
   padding: 4rpx 8rpx calc(4rpx + max(var(--device-bottom, 0px), env(safe-area-inset-bottom, 0px)));
 }
-.patient-nav { --selected: #098453; background: #fafafa; }
+.patient-nav { --selected: #563391; background: #fafafa; }
+.doctor-nav { --selected: #563391; }
 button.role-nav-item {
   display: flex; flex: 1 1 0; flex-direction: column; justify-content: center; align-items: center;
   min-width: 0; min-height: 92rpx; margin: 0; padding: 4rpx 0;
@@ -42,3 +43,7 @@ button.role-nav-item.active { color: var(--selected); font-weight: 650; }
 .shape-profile::before, .shape-patients::before { content: ''; top: -2rpx; left: 9rpx; width: 15rpx; height: 15rpx; border: 3rpx solid; border-radius: 50%; }
 .shape-profile::after, .shape-patients::after { content: ''; bottom: -2rpx; left: 2rpx; width: 30rpx; height: 15rpx; border: 3rpx solid; border-radius: 16rpx 16rpx 4rpx 4rpx; }
 .shape-patients { border-right: 3rpx solid; border-radius: 40%; transform: translateX(-2rpx); }
+
+.shape-knowledge { inset: 6rpx 7rpx; border: 3rpx solid currentColor; border-radius: 3rpx 7rpx 7rpx 3rpx; }
+.shape-knowledge::before { content: ''; top: 0; bottom: 0; left: 7rpx; border-left: 2rpx solid currentColor; }
+.shape-knowledge::after { content: ''; top: 7rpx; right: 3rpx; width: 9rpx; border-top: 2rpx solid currentColor; }

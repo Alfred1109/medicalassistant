@@ -1,0 +1,26 @@
+<view class="page">
+  <view class="header">
+    <view class="eyebrow">e智同行</view>
+    <view class="title">知识中心</view>
+  </view>
+  <view wx:if="{{!authorized}}" class="notice">请使用已确认的医生账号登录。</view>
+  <block wx:else>
+    <view class="card">
+      <view class="card-title">问卷与量表</view>
+      <view class="description">查看问卷任务，选择患者后分配可用问卷。</view>
+      <button class="action" bindtap="openQuestionnaires">打开问卷任务</button>
+    </view>
+    <view class="card">
+      <view class="card-title">患者宣教</view>
+      <view class="description">在电脑端选择患者，查看和分配宣教内容。</view>
+      <button class="action" data-key="education" bindtap="copyLink">复制患者工作区链接</button>
+    </view>
+    <view class="card">
+      <view class="card-title">练习库</view>
+      <view class="description">在电脑端查看康复练习内容。</view>
+      <button class="action" data-key="exercise" bindtap="copyLink">复制练习库链接</button>
+    </view>
+    <view wx:if="{{error}}" class="notice error" role="alert">{{error}}</view>
+  </block>
+</view>
+<role-nav current="knowledge" />

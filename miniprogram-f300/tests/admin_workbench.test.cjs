@@ -14,6 +14,7 @@ async function run() {
     wx: { stopPullDownRefresh() {}, navigateTo(options) { navigation.push(options.url); }, setClipboardData({ data }) { clipboard.push(data); } },
     Promise, Array, String, Number,
     require(name) {
+      if (name === '../../../services/webNavigation') return require('../miniprogram/services/webNavigation');
       if (name === '../../../config') return { apiBaseUrl: 'https://demo.invalid/medical/api' };
       if (name === '../../../services/api') return {
         getSession: () => session,

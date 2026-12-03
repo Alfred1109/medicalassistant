@@ -1,0 +1,14 @@
+<view class="page">
+  <view class="header">
+    <view class="eyebrow">e智同行</view>
+    <view class="title">AI 助手</view>
+  </view>
+  <view wx:if="{{!authorized}}" class="notice">请使用已确认的医生账号登录。</view>
+  <view wx:else class="card">
+    <view class="card-title">智能问答</view>
+    <view class="description">在电脑端选择已有助手并发起提问。</view>
+    <button class="action" bindtap="copyAssistantLink">复制电脑端链接</button>
+    <view wx:if="{{error}}" class="notice error" role="alert">{{error}}</view>
+  </view>
+</view>
+<role-nav current="assistant" />

@@ -1,6 +1,7 @@
 const { request, getSession } = require('../../../services/api');
 const { openCapture } = require('../../../services/navigation');
 const { apiBaseUrl } = require('../../../config');
+const { webAppUrl } = require('../../../services/webNavigation');
 
 const mobileOperations = [
   { title: '患者与设备', detail: '查找患者，连接 F300', icon: 'people', color: 'blue', view: 'patients' },
@@ -272,10 +273,10 @@ Page({
     const allowed = webOperations.some(group => group.links.some(link => link.path === path))
       || (path === reconciliationWebPath && this.data.reconciliationAttention);
     if (!this.isCurrent() || !allowed) return;
-    const base = String(apiBaseUrl || '').match(/^(https:\/\/[A-Za-z\d.:-]+(?:\/[A-Za-z\d_-]+)*)\/api\/?$/i);
-    if (!base) return this.setData({ error: '网站地址暂不可用。' });
+    const url = webAppUrl(apiBaseUrl, path);
+    if (!url) return this.setData({ error: '网站地址暂不可用。' });
     wx.setClipboardData({
-      data: base[1] + path,
+      data: url,
       success: () => wx.showToast({ title: '链接已复制', icon: 'success' }),
       fail: () => this.setData({ error: '链接复制失败，请重试。' }),
     });
