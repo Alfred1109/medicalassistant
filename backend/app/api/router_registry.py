@@ -21,6 +21,7 @@ def register_routers(app) -> None:
     from app.api.routers.quality_monitoring_router import router as quality_monitoring_router
     from app.api.routers.rehab_feedback_router import router as rehab_feedback_router
     from app.api.routers.rehab_publication_router import router as rehab_publication_router
+    from app.api.routers.rehab_report_router import router as rehab_report_router
     from app.api.routers.service_package_router import router as service_package_router
     from app.api.routers import report_scheduler_router
     from app.api.routers.research_router import router as research_router
@@ -47,6 +48,7 @@ def register_routers(app) -> None:
     app.include_router(system_admin_router, prefix="/api/admin", tags=["admin"])
     app.include_router(followup_reminder_router, prefix="/api")
     app.include_router(rehab_publication_router, prefix="/api")
+    app.include_router(rehab_report_router, prefix="/api")
     app.include_router(quality_monitoring_router, prefix="/api")
     app.include_router(quality_issue_router, prefix="/api")
     app.include_router(health_record_router, prefix="/api")

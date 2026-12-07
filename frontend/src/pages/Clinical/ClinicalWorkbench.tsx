@@ -12,6 +12,7 @@ import { CLINICAL_RECORD_TABS, type PatientDirectoryContext } from '../../utils/
 import { useInterface } from '../../interface/InterfaceProvider';
 import EducationCoursePanel from './EducationCoursePanel';
 import PatientIntakePanel from './PatientIntakePanel';
+import RehabReports from '../RehabPlan/RehabReports';
 import { formatAppDate } from '../../utils/dateTime';
 
 interface Portrait {
@@ -444,6 +445,9 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
         <Button sx={{ mt: 1 }} onClick={async () => { await httpClient.post(`/clinical/education/assignments/${item.assignment_id}/read`, { feedback }); setFeedback(''); await load(selected); }}>标记已读</Button>
       </Box>)}
     </Stack>}
+    {selected && tab === 'reports' && isCareStaff && <Box sx={{ mb: 2 }}>
+      <RehabReports key={selected} context={{ patientId: selected, role: actor.role }} />
+    </Box>}
     {patientDataReady && tab === 'reports' && <Stack spacing={2}>
       <Alert severity="info">{text('带文字的报告会摘录数值。扫描页需要配置视觉模型。摘录的数值须经人工审核后才参与对照。', 'Numbers are extracted from text reports. Scanned pages require a vision model. Extracted values are used for comparison after human review.')}</Alert>
       <TextField size="small" type="date" label="报告日期" value={reportDate} InputLabelProps={{ shrink: true }} onChange={event => setReportDate(event.target.value)} />

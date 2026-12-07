@@ -23,6 +23,7 @@ import PlanVersionHistoryDialog from '../../components/Rehabilitation/PlanVersio
 import PatientSelfTaskCreateDialog from './PatientSelfTaskCreateDialog';
 import ReviewedDraftRules from './ReviewedDraftRules';
 import PlanCompletion from './PlanCompletion';
+import { RehabReportAction } from './RehabReports';
 import { formIntegrationService, type PatientSelfTask } from '../../services/formIntegrationService';
 import { patientQuestionnaireStatus, patientQuestionnaireTitle, validQuestionnaireTaskId } from '../../utils/patientSelfQuestionnaire';
 
@@ -224,7 +225,9 @@ function SignatureRecord({ signature }: { signature: PublicationSignature }) {
   </Paper>;
 }
 
-function TrainingCycles({ planId, refreshToken, readOnly = false }: { planId: string; refreshToken: number; readOnly?: boolean }) {
+function TrainingCycles({ planId, patientId, role, refreshToken, readOnly = false }: {
+  planId: string; patientId: string; role: string; refreshToken: number; readOnly?: boolean;
+}) {
   const { label: uiLabel } = useInterface();
   const [cycles, setCycles] = useState<TrainingCycle[]>([]);
   const [loading, setLoading] = useState(true);
@@ -304,6 +307,9 @@ function TrainingCycles({ planId, refreshToken, readOnly = false }: { planId: st
         {typeof cycle.feedback_count === 'number' && <Typography variant="body2">{uiLabel("训练反馈")}{' '}{cycle.feedback_count} {uiLabel("条 · 已核验")}{' '}{cycle.verified_count ?? 0} {uiLabel("条 · 待核验")}{' '}{pendingReviews ?? '—'} 条</Typography>}
         {cycle.acceptance && <><Typography variant="body2">{uiLabel("验收时间：")}{dateText(cycle.acceptance.accepted_at)}</Typography>
           <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{uiLabel("验收记录：")}{cycle.acceptance.note}</Typography></>}
+        {ended && <Box><RehabReportAction label="生成本期报告" context={{
+          patientId, planId, role, startDate: cycle.start_date, endDate: cycle.end_date,
+        }} /></Box>}
         {!readOnly && cycle.status === 'open' && <><TextField label={uiLabel("周期验收记录")} multiline minRows={2} value={note[cycle.id] || ''} disabled={pending || !ended}
           inputProps={{ maxLength: 2000 }} onChange={event => { cycleAttempt.current = null; setNote(value => ({ ...value, [cycle.id]: event.target.value })); }} />
           {!ended && <Typography variant="caption" color="text.secondary">{uiLabel("周期最后一天结束后，才能进行统一验收。")}</Typography>}
@@ -855,11 +861,13 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
         </>}
         {isDoctor && snapshot.published_version_id && stage === 'publish' &&
           <PlanCompletion key={snapshot.published_version_id} planId={plan._id} publicationId={snapshot.published_version_id}
+            patientId={plan.patient_id} startDate={snapshot.published?.content.start_date ?? undefined}
             disabled={pending || dirty || loading || needsReload}
             onCompleted={() => { setReload(value => value + 1); onChanged(); }} />}
         </>}
         {(stage === 'progress' || snapshot.published?.completion) && <>{feedbackId && <Button onClick={showAllFeedback}>{uiLabel('查看此方案全部训练反馈')}</Button>}
         {!feedbackId && <TrainingCycles key={`${plan._id}:training-cycles`} planId={plan._id}
+          patientId={plan.patient_id} role={isDoctor ? 'doctor' : 'health_manager'}
           refreshToken={cycleRefresh} readOnly={Boolean(snapshot.published?.completion)} />}
         <FeedbackList feedbackId={feedbackId} key={`${plan._id}:${snapshot.published_version_id}`} planId={plan._id} publication={snapshot.published}
           refreshCycles={() => setCycleRefresh(value => value + 1)} /></>}

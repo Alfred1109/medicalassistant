@@ -1,0 +1,55 @@
+import api from './httpClient';
+
+export interface RehabReportSummary {
+  id: string;
+  plan_id: string;
+  plan_name: string;
+  start_date: string;
+  end_date: string;
+  status: 'draft' | 'published';
+  revision: number;
+  published_at: string | null;
+}
+export interface RehabReport extends RehabReportSummary {
+  snapshot: {
+    patient_name: string;
+    plan_name: string;
+    goal: string;
+    publication_id: string;
+    followup_count: number;
+    questionnaire_count: number;
+    measurements: { label: string; value: string; unit: string; count: number; at: string }[];
+    feedback_count: number;
+    verified_feedback_count: number;
+    accepted_cycle_count: number;
+  };
+  conclusion: string;
+  next_steps: string;
+}
+export interface ReportPeriod {
+  plan_id: string;
+  start_date: string;
+  end_date: string;
+  refresh_revision?: number;
+}
+interface ReportReview {
+  expected_revision: number;
+  conclusion: string;
+  next_steps: string;
+}
+
+const root = '/rehabilitation/reports';
+const reportPath = (id: string) => `${root}/${encodeURIComponent(id)}`;
+const patientPath = (id: string) => `${root}/patients/${encodeURIComponent(id)}`;
+
+export const rehabReports = {
+  list: (scope: { patient_id?: string; plan_id?: string; skip: number }, signal: AbortSignal) =>
+    api.get<{ items: RehabReportSummary[]; has_more: boolean }>(root, { params: scope, signal }),
+  plans: (patientId: string, signal: AbortSignal) => api.get<{ items: { id: string; name: string }[] }>(
+    `${patientPath(patientId)}/plans`, { signal }),
+  detail: (id: string, signal: AbortSignal) => api.get<RehabReport>(reportPath(id), { signal }),
+  generate: (patientId: string, period: ReportPeriod) => api.post<RehabReport>(patientPath(patientId), period),
+  save: (id: string, review: ReportReview) => api.put<RehabReport>(`${reportPath(id)}/draft`, review),
+  publish: (id: string, review: ReportReview) => api.post<RehabReport>(`${reportPath(id)}/publish`, review),
+  pdf: (id: string) => api.get<Blob>(`${reportPath(id)}/pdf`, { responseType: 'blob' }),
+};

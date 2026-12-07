@@ -1,0 +1,220 @@
+"""Draft and publish a patient-facing report for one plan and reporting period."""
+from datetime import date, datetime, time, timedelta, timezone
+from hashlib import sha256
+from math import isfinite
+from zoneinfo import ZoneInfo
+
+from app.core.patient_access import resolve_self_patient_entity
+from app.core.patient_identity import identity_candidates
+from app.services.device_health_data import SOURCE_AUTOMATED_SIMULATED
+from app.services.rehab_publication_service import (
+    RehabPublicationService, error, now_utc, public_content, run_rehab_transaction, utc_iso,
+)
+from app.services.rehab_training_cycle_service import PATIENT_REPORT, REPORT_SCHEMA
+
+
+SHANGHAI = ZoneInfo("Asia/Shanghai")
+STAFF = {"doctor", "health_manager"}
+ACTIVE_PLAN = {"published_version_id": {"$type": "string"},
+               "status": {"$nin": ["cancelled", "canceled", "archived"]}}
+VITALS = {
+    "blood_pressure": "血压", "heart_rate": "心率", "blood_oxygen": "血氧",
+    "blood_pressure_systolic": "收缩压", "blood_pressure_diastolic": "舒张压",
+    "oxygen_saturation": "血氧", "temperature": "体温", "body_temperature": "体温", "weight": "体重",
+    "blood_glucose": "血糖", "respiratory_rate": "呼吸频率",
+}
+
+
+def _bounds(start, end):
+    return {"$gte": datetime.combine(date.fromisoformat(start), time.min, SHANGHAI).astimezone(timezone.utc),
+            "$lt": datetime.combine(date.fromisoformat(end) + timedelta(days=1), time.min, SHANGHAI).astimezone(timezone.utc)}
+
+
+def _measurement(data):
+    def number(value):
+        return isinstance(value, (float, int)) and not isinstance(value, bool) and isfinite(value)
+
+    value = data.get("value")
+    if number(value):
+        formatted = str(value)
+    elif isinstance(value, dict) and all(number(value.get(key)) for key in ("systolic", "diastolic")):
+        formatted = f"{value['systolic']}/{value['diastolic']}"
+    elif isinstance(value, str) and len(value) <= 32 and value.replace(".", "", 1).isdigit():
+        formatted = value
+    else:
+        return None
+    return formatted, str(data.get("unit") or "")[:24]
+
+
+class RehabReportService:
+    def __init__(self, db):
+        self.db = db
+        self.publication = RehabPublicationService(db)
+        self.reports = db.rehab_progress_reports
+
+    @staticmethod
+    def _staff(actor):
+        if actor.role not in STAFF:
+            raise error("REHAB_REPORT_STAFF_REQUIRED", "当前角色不能管理康复报告", 403)
+
+    async def _patient(self, patient_id, actor, session=None):
+        if actor.role == "patient":
+            return await resolve_self_patient_entity(self.db, actor, patient_id, session=session)
+        self._staff(actor)
+        await self.publication._authorize({"patient_id": patient_id}, actor, session)
+        return patient_id
+
+    async def plans(self, patient_id, actor):
+        self._staff(actor)
+        await self._patient(patient_id, actor)
+        rows = await self.db.rehab_plans.find({"patient_id": {"$in": identity_candidates([patient_id])}, **ACTIVE_PLAN},
+                {"name": 1}).sort([("_id", -1)]).limit(100).to_list(length=100)
+        return {"items": [{"id": str(row["_id"]), "name": row.get("name") or "康复方案"} for row in rows]}
+
+    async def list(self, actor, patient_id, plan_id, skip, limit):
+        if actor.role != "patient" and not patient_id:
+            raise error("REHAB_REPORT_PATIENT_REQUIRED", "请先选择患者", 422)
+        patient_id = await self._patient(patient_id, actor)
+        query = {"patient_id": patient_id}
+        if plan_id:
+            query["plan_id"] = plan_id
+        if actor.role == "patient":
+            query["status"] = "published"
+        rows = await self.reports.find(query).sort([("end_date", -1), ("_id", -1)]).skip(skip).limit(limit + 1).to_list(length=limit + 1)
+        return {"items": [self._summary(row) for row in rows[:limit]], "has_more": len(rows) > limit}
+
+    @staticmethod
+    def _summary(row):
+        return {"id": row["_id"], **{key: row[key] for key in (
+            "plan_id", "start_date", "end_date", "status", "revision")},
+            "plan_name": row["snapshot"]["plan_name"],
+            "published_at": utc_iso(row["published_at"]) if row.get("published_at") else None}
+
+    def _detail(self, row):
+        return {**self._summary(row), "snapshot": row["snapshot"],
+                "conclusion": row["conclusion"], "next_steps": row["next_steps"]}
+
+    async def _read(self, report_id, session=None):
+        row = await self.reports.find_one({"_id": report_id}, session=session)
+        if not row:
+            raise error("REHAB_REPORT_NOT_FOUND", "康复报告不存在", 404)
+        return row
+
+    async def detail(self, report_id, actor):
+        row = await self._read(report_id)
+        await self._patient(row["patient_id"], actor)
+        if actor.role == "patient" and row["status"] != "published":
+            raise error("REHAB_REPORT_NOT_FOUND", "康复报告不存在", 404)
+        return self._detail(row)
+
+    async def _snapshot(self, plan, patient, start, end, session):
+        version = await self.publication._published(plan, session)
+        content = public_content(version["snapshot"])
+        plan_id = str(plan["_id"])
+        period = _bounds(start, end)
+        patient_scope = {"patient_id": {"$in": identity_candidates([plan["patient_id"]])}}
+        reviewed = {**patient_scope, "deleted": {"$ne": True}, "status": "completed",
+                    "review.decision": "approved", "review.reviewed_at": period}
+        followup_count = await self.db.followup_records.count_documents(reviewed, session=session)
+        questionnaire_count = await self.db.integration_fill_tasks.count_documents(
+            {**patient_scope, "status": "confirmed", "confirmed_at": period,
+             "confirmation.response_id": {"$exists": True, "$ne": None},
+             "source_attention.response_id": None, "source_reconciliation_attention.response_id": None},
+            session=session)
+        vitals = await self.db.health_data.aggregate([
+            {"$match": {**patient_scope, "data_type": "vital_sign", "deleted": {"$ne": True},
+                        "recorded_at": period, "data.type": {"$in": list(VITALS)},
+                        "metadata.measurement_source": {"$ne": SOURCE_AUTOMATED_SIMULATED},
+                        "metadata.simulated": {"$ne": True}}},
+            {"$sort": {"recorded_at": -1, "_id": -1}},
+            {"$group": {"_id": "$data.type", "latest": {"$first": "$data"},
+                        "time": {"$first": "$recorded_at"}, "count": {"$sum": 1}}},
+            {"$sort": {"_id": 1}},
+        ], session=session).to_list(length=len(VITALS))
+        measurements = []
+        for row in vitals:
+            value = _measurement(row["latest"])
+            if value:
+                measurements.append({"label": VITALS[row["_id"]], "value": value[0],
+                                     "unit": value[1], "count": row["count"], "at": utc_iso(row["time"])})
+        events = {**patient_scope, "plan_id": plan_id, "event_type": PATIENT_REPORT,
+                  "schema_version": REPORT_SCHEMA, "performed_at": period}
+        feedback_count = await self.db.rehab_execution_events.count_documents(events, session=session)
+        verified_count = await self.db.rehab_execution_events.count_documents(
+            {**events, "clinical_review.status": "verified"}, session=session)
+        cycle_count = await self.db.rehab_training_cycles.count_documents(
+            {"plan_id": plan_id, "start_date": {"$gte": start}, "end_date": {"$lte": end},
+             "status": "accepted"}, session=session)
+        return {"patient_name": str(patient.get("name") or "患者"), "plan_name": content["name"],
+                "goal": content["goal"], "publication_id": str(version["_id"]),
+                "followup_count": followup_count, "questionnaire_count": questionnaire_count,
+                "measurements": measurements, "feedback_count": feedback_count,
+                "verified_feedback_count": verified_count, "accepted_cycle_count": cycle_count}
+
+    async def generate(self, patient_id, actor, payload):
+        self._staff(actor)
+        start, end = payload.start_date.isoformat(), payload.end_date.isoformat()
+        report_id = sha256(f"{patient_id}:{payload.plan_id}:{start}:{end}".encode()).hexdigest()
+
+        async def write(session):
+            plan = await self.publication._plan(payload.plan_id, session)
+            if str(plan["patient_id"]) != patient_id:
+                raise error("REHAB_REPORT_PLAN_MISMATCH", "该方案不属于所选患者", 404)
+            patient = await self.publication._authorize(plan, actor, session, write=True, fence=True)
+            row = await self.reports.find_one({"_id": report_id}, session=session)
+            if row and payload.refresh_revision is None:
+                return self._detail(row)
+            if payload.refresh_revision is not None:
+                if not row or row["status"] != "draft" or row["revision"] != payload.refresh_revision:
+                    raise error("REHAB_REPORT_REVISION", "报告已变化，请重新打开")
+            snapshot = await self._snapshot(plan, patient, start, end, session)
+            if row:
+                row = await self._update(row, {"snapshot": snapshot}, session)
+            else:
+                row = {"_id": report_id, "plan_id": payload.plan_id, "patient_id": patient_id,
+                       "start_date": start, "end_date": end, "snapshot": snapshot,
+                       "conclusion": "", "next_steps": "", "revision": 1, "status": "draft",
+                       "created_by": str(actor.id), "created_at": now_utc(), "updated_at": now_utc()}
+                await self.reports.insert_one(row, session=session)
+            return self._detail(row)
+
+        return await run_rehab_transaction(self.db, write)
+
+    async def _update(self, row, changes, session):
+        values = {**changes, "revision": row["revision"] + 1, "updated_at": now_utc()}
+        result = await self.reports.update_one({"_id": row["_id"], "revision": row["revision"], "status": "draft"},
+                                               {"$set": values}, session=session)
+        if result.matched_count != 1:
+            raise error("REHAB_REPORT_REVISION", "报告已变化，请重新打开")
+        return {**row, **values}
+
+    async def review(self, report_id, actor, payload, *, publish):
+        self._staff(actor)
+        if publish and actor.role != "doctor":
+            raise error("REHAB_REPORT_DOCTOR_REQUIRED", "请由负责该患者的医生发布报告", 403)
+        if publish and (not payload.conclusion or not payload.next_steps):
+            raise error("REHAB_REPORT_REVIEW_REQUIRED", "请填写本期结论和后续安排", 422)
+        notes = {"conclusion": payload.conclusion, "next_steps": payload.next_steps}
+
+        async def write(session):
+            row = await self._read(report_id, session)
+            plan = await self.publication._plan(row["plan_id"], session)
+            if str(plan["patient_id"]) != row["patient_id"]:
+                raise error("REHAB_REPORT_PLAN_MISMATCH", "方案归属已变化", 409)
+            patient = await self.publication._authorize(plan, actor, session, write=True, fence=True)
+            if (row["status"] == ("published" if publish else "draft")
+                    and row["revision"] == payload.expected_revision + 1
+                    and all(row[key] == value for key, value in notes.items())
+                    and row.get("updated_by") == str(actor.id)):
+                return self._detail(row)
+            if row["status"] != "draft" or row["revision"] != payload.expected_revision:
+                raise error("REHAB_REPORT_REVISION", "报告已变化，请重新打开")
+            changes = {**notes, "updated_by": str(actor.id)}
+            if publish:
+                snapshot = await self._snapshot(plan, patient, row["start_date"], row["end_date"], session)
+                if snapshot != row["snapshot"]:
+                    raise error("REHAB_REPORT_SOURCE_CHANGED", "报告资料已变化，请重新取数并核对后发布")
+                changes.update(status="published", published_by=str(actor.id), published_at=now_utc())
+            return self._detail(await self._update(row, changes, session))
+
+        return await run_rehab_transaction(self.db, write)

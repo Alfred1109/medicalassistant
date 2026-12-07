@@ -13,6 +13,7 @@ import { patientQuestionnairePath, patientQuestionnaireStatus, validQuestionnair
 import { DietDiaryDetails, DietDiaryFields } from './DietDiaryFields';
 import { doseTimes, MedicationDoseDetails, MedicationDoseForm } from './MedicationDose';
 import PatientTrainingGuide from './PatientTrainingGuide';
+import RehabReports from './RehabReports';
 
 const categories: Record<RehabInterventionType, string> = {
   diet: '饮食', exercise: '运动', medication: '用药', psychology: '心理', questionnaire: '问卷',
@@ -334,6 +335,7 @@ function PatientProgressSummary({ plan, accountId }: { plan: PublishedRehabPlan;
   }, [plan.id, accountId]);
   const { data, loading, error, reload } = useAsyncResource(load);
   return <Stack spacing={1.5}>
+    <RehabReports context={{ planId: plan.id, role: 'patient' }} />
     <PatientCycles planId={plan.id} />
     <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={1}>
       <Typography variant="h6">{uiLabel("最近反馈")}{data ? `（共 ${data.total} 条）` : ''}</Typography>

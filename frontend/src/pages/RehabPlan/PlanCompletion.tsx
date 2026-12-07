@@ -4,6 +4,7 @@ import { formatAppDate } from '../../utils/dateTime';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { rehabClinicalWorkbench as api, type CompletionReassessment } from '../../services/rehabClinicalWorkbench';
 import { nextOperationAttempt, workbenchError, type OperationAttempt } from '../../utils/rehabClinicalWorkbench';
+import { RehabReportAction } from './RehabReports';
 
 function completionError(failure: unknown, fallback: string) {
   const data = (failure as { response?: { data?: { error?: unknown; message?: unknown } } })?.response?.data;
@@ -12,8 +13,8 @@ function completionError(failure: unknown, fallback: string) {
   return workbenchError(failure, fallback);
 }
 
-export default function PlanCompletion({ planId, publicationId, disabled, onCompleted }: {
-  planId: string; publicationId: string; disabled: boolean; onCompleted: () => void;
+export default function PlanCompletion({ planId, patientId, startDate, publicationId, disabled, onCompleted }: {
+  planId: string; patientId: string; startDate?: string; publicationId: string; disabled: boolean; onCompleted: () => void;
 }) {
   const { label } = useInterface();
   const [open, setOpen] = useState(false);
@@ -75,6 +76,7 @@ export default function PlanCompletion({ planId, publicationId, disabled, onComp
 
   return <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={1.5}>
     <Typography component="h3" variant="h6">{label('康复结案')}</Typography>
+    <Box><RehabReportAction label="生成本期报告" context={{ patientId, planId, startDate, role: 'doctor' }} /></Box>
     {!open ? <Box><Button disabled={locked} onClick={() => setOpen(true)}>{label('核对末次复评并办理结案')}</Button></Box> : <>
       {loading && <CircularProgress size={20} aria-label={label('正在读取复评')} />}
       {error && <Alert severity="error">{error}</Alert>}
