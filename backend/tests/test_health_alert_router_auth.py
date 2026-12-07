@@ -413,6 +413,24 @@ class HealthAlertRouterAuthTests(unittest.IsolatedAsyncioTestCase):
                                          headers=self.auth())
         self.assertEqual(response.status_code, 403, response.text)
 
+    async def test_health_manager_alert_management_requires_own_assignment(self):
+        self.seed_alerts()
+        manager_id = str(ObjectId())
+        self.patient_doc["health_managers"] = [manager_id]
+        self.other_patient_doc["practitioners"] = [manager_id]
+        self.set_operator("health_manager", manager_id)
+
+        response = await self.client.put(
+            f"/api/health/alerts/alerts/{self.other_alert_id()}/ignore", headers=self.auth())
+        self.assertEqual(response.status_code, 403, response.text)
+        self.assertEqual(response.json()["detail"]["code"], "PATIENT_NOT_ASSIGNED")
+
+        response = await self.client.put(
+            f"/api/health/alerts/alerts/{self.own_alert_ids()[0]}/ignore", headers=self.auth())
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["status"], "ignored")
+        self.assertEqual(response.json()["resolved_by"], manager_id)
+
     async def test_alert_versions_conflict_and_disposition_identity_is_server_owned(self):
         self.seed_alerts()
         self.set_operator("doctor", DOCTOR_ID)
@@ -472,6 +490,26 @@ class HealthAlertRouterAuthTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.get("/api/health/alerts/alerts", headers=self.auth())
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(len(response.json()), 3)
+
+    async def test_unassigned_and_unknown_roles_cannot_access_alerts(self):
+        self.seed_alerts()
+        alert_id = self.own_alert_ids()[0]
+        paths = (
+            ("get", "/api/health/alerts/alerts", {}),
+            ("get", "/api/health/alerts/alerts", {"params": {"patient_id": PATIENT_ID}}),
+            ("get", f"/api/health/alerts/alerts/{alert_id}", {}),
+            ("get", "/api/health/alerts/stats", {}),
+            ("get", "/api/health/alerts/stats", {"params": {"patient_id": PATIENT_ID}}),
+            ("put", f"/api/health/alerts/alerts/{alert_id}/resolve", {}),
+            ("put", f"/api/health/alerts/alerts/{alert_id}/ignore", {}),
+        )
+        for role in ("unassigned", "unexpected_role"):
+            self.set_operator(role, str(ObjectId()))
+            for method, path, kwargs in paths:
+                with self.subTest(role=role, method=method, path=path, kwargs=kwargs):
+                    response = await getattr(self.client, method)(path, headers=self.auth(), **kwargs)
+                    self.assertEqual(response.status_code, 403, response.text)
+        self.assertEqual(self.database.health_data_alerts.docs[0]["status"], "active")
 
     async def test_threshold_management_allowed_for_staff(self):
         self.set_operator("doctor", DOCTOR_ID)

@@ -55,6 +55,14 @@ def _require_management_role(current_user: UserResponse) -> None:
         )
 
 
+def _require_alert_read_role(current_user: UserResponse) -> None:
+    if current_user.role != "patient" and current_user.role not in MANAGEMENT_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "ROLE_NOT_ALLOWED", "message": "当前角色无权访问健康预警"},
+        )
+
+
 def _raise_patient_forbidden() -> None:
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
@@ -75,6 +83,7 @@ async def _resolve_self_patient(db: AsyncIOMotorDatabase, current_user: UserResp
 async def _authorize_patient_read(db: AsyncIOMotorDatabase, current_user: UserResponse,
                                   patient_id: str) -> None:
     """对象级读取授权：患者自取（显式他人 ID → 403）、医护按归属、admin 豁免。"""
+    _require_alert_read_role(current_user)
     if current_user.role == "patient":
         identifier = await _resolve_self_patient(db, current_user)
         if str(patient_id) != identifier:
@@ -99,6 +108,7 @@ async def _authorize_alert_management(db: AsyncIOMotorDatabase, current_user: Us
     """预警状态写路径授权：患者一律拒绝（临床处置动作）；医护按归属；admin 豁免。"""
     if current_user.role == "patient":
         _raise_patient_forbidden()
+    _require_management_role(current_user)
     await _authorize_patient_read(db, current_user, patient_id)
 
 # -------- 阈值配置 API 接口 --------
@@ -480,6 +490,7 @@ async def list_alerts(
     """
     # 注意：本端点查询参数 status 与 fastapi.status 模块重名（历史签名，
     # 对外查询键不可变更）；授权段放在 try 外，异常转换不经过该名字。
+    _require_alert_read_role(current_user)
     patient_ids: Optional[List[str]] = None
     if current_user.role == "patient":
         patient_id = await _resolve_self_patient(db, current_user, patient_id)
@@ -523,6 +534,7 @@ async def get_alerts_stats(
     医护传入 patient_id 时按归属校验；未传入时返回全局聚合计数（不含
     患者个体明细）；admin 豁免。
     """
+    _require_alert_read_role(current_user)
     if current_user.role == "patient":
         identifier = await _resolve_self_patient(db, current_user, patient_id)
         try:
@@ -547,4 +559,4 @@ async def get_alerts_stats(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"获取预警统计失败: {str(e)}"
-        ) 
+        )
