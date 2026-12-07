@@ -1,7 +1,7 @@
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch } from 'react-redux';
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import {
   Box,
@@ -22,7 +22,6 @@ import {
   LinearProgress,
   Paper,
   Typography,
-  useTheme,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
@@ -31,33 +30,37 @@ import EditIcon from '@mui/icons-material/Edit';
 import FitnessCenterIcon from '@mui/icons-material/FitnessCenter';
 import InfoIcon from '@mui/icons-material/Info';
 
-import { AppDispatch, RootState } from '../../store';
-import { fetchRehabPlanById, deleteRehabPlan } from '../../store/slices/rehabSlice';
-import { Exercise } from '../../types/rehab';
+import { AppDispatch } from '../../store';
+import { deleteRehabPlan } from '../../store/slices/rehabSlice';
+import { type Exercise, type RehabPlan } from '../../types/rehab';
 import ExerciseRecommendation from '../../components/Rehabilitation/ExerciseRecommendation';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import httpClient from '../../services/httpClient';
+import { apiErrorMessage } from '../../services/patientErrors';
 
 const RehabPlanDetail: React.FC = () => {
   const { label: uiLabel } = useInterface();
   const { id } = useParams<{ id: string }>();
   const dispatch = useDispatch<AppDispatch>();
   const navigate = useNavigate();
-  const theme = useTheme();
   const { state } = useLocation();
   const returnTo = typeof state?.returnTo === 'string' && state.returnTo.split('?')[0] === '/app/rehab-plans'
     ? state.returnTo : '/app/rehab-plans';
 
-  const { selectedPlan, loading } = useSelector((state: RootState) => state.rehab);
+  const validId = Boolean(id && id !== 'undefined' && id !== 'null');
+  const load = React.useCallback(async (signal: AbortSignal) => {
+    const { data } = await httpClient.get<RehabPlan>(`/rehabilitation/plans/${encodeURIComponent(id || '')}`, { signal });
+    if (!data || (data._id ?? data.id) !== id) throw new Error('康复方案响应异常');
+    return data;
+  }, [id]);
+  const { data: selectedPlan, loading, error, reload } = useAsyncResource(load, validId);
 
   const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false);
   const [showRecommendations, setShowRecommendations] = React.useState(false);
 
   React.useEffect(() => {
-    if (id && id !== 'undefined' && id !== 'null') {
-      dispatch(fetchRehabPlanById(id));
-    } else {
-      navigate(returnTo);
-    }
-  }, [dispatch, id, navigate, returnTo]);
+    if (!validId) navigate(returnTo);
+  }, [validId, navigate, returnTo]);
 
   const handleDeleteClick = () => {
     setDeleteDialogOpen(true);
@@ -84,23 +87,26 @@ const RehabPlanDetail: React.FC = () => {
 
   const handleRecommendationsClose = () => {
     setShowRecommendations(false);
-    // Refresh plan data after adding exercises
-    if (id) {
-      dispatch(fetchRehabPlanById(id));
-    }
+    reload();
   };
 
   const formatDate = (dateString: string | undefined) => {
     return formatAppDate(dateString, 'dayEn', { empty: 'N/A', invalid: 'Invalid date' });
   };
 
-  if (loading || !selectedPlan) {
+  if (error) return <Alert severity="error" action={<Button onClick={reload}>{uiLabel("重试")}</Button>}>
+    {apiErrorMessage(error, '无法读取康复方案，请重试。')}
+  </Alert>;
+
+  if (loading || !selectedPlan || (selectedPlan._id ?? selectedPlan.id) !== id) {
     return (
       <Box sx={{ width: '100%', mt: 4 }}>
         <LinearProgress />
       </Box>
     );
   }
+
+  const exercises = Array.isArray(selectedPlan.exercises) ? selectedPlan.exercises : [];
 
   return (
     <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
@@ -179,7 +185,7 @@ const RehabPlanDetail: React.FC = () => {
               </Box>
               <Divider sx={{ mb: 2 }} />
 
-              {selectedPlan.exercises.length === 0 ? (
+              {exercises.length === 0 ? (
                 <Box sx={{ py: 4, textAlign: 'center' }}>
                   <Typography variant="body1" color="text.secondary">
                     {uiLabel("该计划暂无训练内容。")}{' '}</Typography>
@@ -194,7 +200,7 @@ const RehabPlanDetail: React.FC = () => {
                 </Box>
               ) : (
                 <Box>
-                  {selectedPlan.exercises.map((exercise: Exercise) => (
+                  {exercises.map((exercise: Exercise) => (
                     <Card
                       key={exercise.id || exercise._id}
                       sx={{

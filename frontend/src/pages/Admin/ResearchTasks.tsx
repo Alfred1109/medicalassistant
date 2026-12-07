@@ -1,8 +1,11 @@
 import React from 'react';
 import { Alert, Box, Button, Checkbox, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useSearchParams } from 'react-router-dom';
+import { useSelector } from 'react-redux';
+import type { RootState } from '../../store';
 import httpClient from '../../services/httpClient';
 import { apiErrorMessage } from '../../services/patientErrors';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
 
 type Item = { id: string; name: string; status: string; round: number };
 type Site = { center: string; n: number; correct: number; limitations: string };
@@ -16,6 +19,33 @@ const states: Record<string, string> = { running: '训练中', review: '待审�
 const fields: Record<string, string> = { metrics: '联合评价', model: '模型权重', sites: '分中心结果与局限' };
 
 export default function ResearchTasks() {
+  const user = useSelector((state: RootState) => state.auth.user);
+  return user ? <ResearchAccess key={`${user.role}:${user.id}`} /> : null;
+}
+
+function ResearchAccess() {
+  const [revoked, setRevoked] = React.useState(false);
+  const load = React.useCallback(async (signal: AbortSignal) => {
+    const { data } = await httpClient.get<{ allowed: boolean }>('/research/access', { signal });
+    if (typeof data?.allowed !== 'boolean') throw new Error('无法确认研究工作台权限');
+    return data.allowed;
+  }, []);
+  const { data: allowed, loading, error, reload } = useAsyncResource(load);
+  const onForbidden = React.useCallback((failure: unknown) => {
+    if ((failure as { response?: { status?: number } })?.response?.status !== 403) return false;
+    setRevoked(true);
+    return true;
+  }, []);
+
+  if (loading) return <CircularProgress size={22} aria-label="正在核对研究权限" />;
+  if (error) return <Alert severity="error" action={<Button onClick={reload}>重试</Button>}>
+    {apiErrorMessage(error, '无法确认研究工作台权限')}
+  </Alert>;
+  if (revoked || !allowed) return <Alert severity="info">本账号未获研究工作台授权</Alert>;
+  return <AuthorizedResearchTasks onForbidden={onForbidden} />;
+}
+
+function AuthorizedResearchTasks({ onForbidden }: { onForbidden: (failure: unknown) => boolean }) {
   const [items, setItems] = React.useState<Item[]>([]);
   const [more, setMore] = React.useState(false);
   const [listState, setListState] = React.useState<'loading' | 'ready' | 'error'>('loading');
@@ -46,9 +76,11 @@ export default function ResearchTasks() {
     httpClient.get('/research/tasks', { params: {status: status || undefined}, signal: controller.signal }).then(({data}) => {
       if (controller.signal.aborted) return;
       setItems(data.items); setActor(data.actor); setMore(data.more); setListState('ready');
-    }).catch(err => { if (!controller.signal.aborted) { setListState('error'); setError(apiErrorMessage(err, '无法读取研究任务')); } });
+    }).catch(err => { if (!controller.signal.aborted && !onForbidden(err)) {
+      setListState('error'); setError(apiErrorMessage(err, '无法读取研究任务'));
+    } });
     return () => controller.abort();
-  }, [refresh, status]);
+  }, [refresh, status, onForbidden]);
   React.useEffect(() => {
     setTask(null); setStopping(false); setStopReason(''); setDetailLoading(Boolean(id));
     if (!id) return;
@@ -56,14 +88,14 @@ export default function ResearchTasks() {
     setNote(''); setOutputs([]);
     httpClient.get('/research/tasks/' + encodeURIComponent(id), { signal: controller.signal }).then(({data}) => {
       if (!controller.signal.aborted) setTask(data);
-    }).catch(err => { if (!controller.signal.aborted) setError(apiErrorMessage(err, '任务读取失败')); })
+    }).catch(err => { if (!controller.signal.aborted && !onForbidden(err)) setError(apiErrorMessage(err, '任务读取失败')); })
       .finally(() => { if (!controller.signal.aborted) setDetailLoading(false); });
     return () => controller.abort();
-  }, [id, refresh]);
+  }, [id, refresh, onForbidden]);
   async function run(action: () => Promise<void>) {
     setBusy(true); setError('');
     try { await action(); }
-    catch (err) { setError(apiErrorMessage(err, '操作失败，请刷新后重试')); }
+    catch (err) { if (!onForbidden(err)) setError(apiErrorMessage(err, '操作失败，请刷新后重试')); }
     finally { setBusy(false); }
   }
   async function decide(action: string) {

@@ -22,6 +22,7 @@ import {
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import LocalOfferIcon from '@mui/icons-material/LocalOffer';
+import { type ChipProps } from '@mui/material';
 import apiClient from '../../services/api';
 import { apiErrorMessage } from '../../services/patientErrors';
 
@@ -31,6 +32,15 @@ interface TagRow {
   name?: string;
   category?: string;
   color?: string;
+}
+
+function tagChipColor(value?: string): ChipProps['color'] {
+  switch (value) {
+    case 'primary': case 'secondary': case 'info': case 'success': case 'warning': case 'error':
+      return value;
+    default:
+      return 'default';
+  }
 }
 
 const TagManagement: React.FC = () => {
@@ -186,8 +196,12 @@ const TagManagement: React.FC = () => {
                   <Chip
                     icon={<LocalOfferIcon />}
                     label={tag.name || '未命名标签'}
-                    color={(tag.color as any) || 'default'}
-                    sx={{ mr: 1 }}
+                    color={tagChipColor(tag.color)}
+                    sx={theme => {
+                      const hex = tag.color && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(tag.color) ? tag.color : undefined;
+                      return { mr: 1, ...(hex && { backgroundColor: hex, color: theme.palette.getContrastText(hex),
+                        '& .MuiChip-icon': { color: 'inherit' } }) };
+                    }}
                   />
                   <Typography variant="caption" color="text.secondary" sx={{ ml: 1, mr: 2 }}>
                     {tag.category || '—'}

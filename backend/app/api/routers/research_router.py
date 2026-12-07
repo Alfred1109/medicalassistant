@@ -28,9 +28,18 @@ def coordinator():
     return exchange
 
 
-async def operator(user=Depends(get_current_active_user)):
+def can_access_research(user):
     allowed = {x.strip() for x in settings.FEDERATED_RESEARCH_USERS.split(",") if x.strip()}
-    if user.role not in {"admin", "doctor", "health_manager"} or str(user.id) not in allowed:
+    return user.role in {"admin", "doctor", "health_manager"} and str(user.id) in allowed
+
+
+@router.get("/access")
+async def access(user=Depends(get_current_active_user)):
+    return {"allowed": can_access_research(user)}
+
+
+async def operator(user=Depends(get_current_active_user)):
+    if not can_access_research(user):
         raise HTTPException(403, "本账号未获研究工作台授权")
     return str(user.id)
 

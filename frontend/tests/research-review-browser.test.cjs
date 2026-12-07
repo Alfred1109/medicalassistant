@@ -22,6 +22,7 @@ test('researcher imports a manifest and exports only the independently reviewed 
     const req=route.request(), url=new URL(req.url()).pathname.replace(/^\/medical/,'');
     if(url==='/api/auth/config') return route.fulfill({json:{mode:'oidc',login_url:origin+'/medical/api/auth/oidc/start'}});
     if(url==='/api/auth/session') return route.fulfill({json:{authenticated:true,clinical_access:true,identity_state:'bound',user:{id:'researcher',role:'doctor',name:'测试',is_active:true}}});
+    if(url==='/api/research/access') return route.fulfill({json:{allowed:true}});
     if(url==='/api/research/tasks' && req.method()==='POST'){
       assert.deepEqual(req.postDataJSON(),{body:{kind:'example'},signature:'test'});
       listed=true; return route.fulfill({json:entry});

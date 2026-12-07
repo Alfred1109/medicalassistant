@@ -126,6 +126,31 @@ def test_https_exchange_review_and_filtered_publication(tmp_path, monkeypatch):
         with MongoClient(URI) as cleanup:
             cleanup.drop_database(name)
 
+def test_research_access_uses_the_same_allowlist_as_tasks(monkeypatch):
+    app = FastAPI()
+    app.include_router(research_router.router, prefix="/api")
+    actor = SimpleNamespace(id="permitted", role="doctor")
+    app.dependency_overrides[research_router.get_current_active_user] = lambda: actor
+    app.dependency_overrides[get_database] = lambda: None
+    monkeypatch.setattr(settings, "FEDERATED_RESEARCH_USERS", " permitted ")
+    monkeypatch.setattr(settings, "FEDERATED_AUTHORITY_PUBLIC", "")
+
+    async def check():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://test") as web:
+            path = "/api/research/access"
+            tasks = "/api/research/tasks"
+            assert (await web.get(path)).json() == {"allowed": True}
+            assert (await web.get(tasks)).status_code == 503
+            actor.id = "ordinary"
+            assert (await web.get(path)).json() == {"allowed": False}
+            assert (await web.get(tasks)).status_code == 403
+            actor.id, actor.role = "permitted", "patient"
+            assert (await web.get(path)).json() == {"allowed": False}
+            assert (await web.get(tasks)).status_code == 403
+
+    asyncio.run(check())
+
+
 def test_unified_browser_csrf_is_preserved_for_research_management_and_exchange(monkeypatch):
     from app.integrations.identity import access
     app = FastAPI()
