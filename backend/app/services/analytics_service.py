@@ -2,8 +2,10 @@ from typing import Dict, List, Any, Optional
 from datetime import datetime, timedelta
 from pymongo.database import Database
 
+from ..core.followup_semantics import FOLLOWUP_COMPLETION_NOTE, followup_completion
 from ..core.patient_access import patient_domain_mode_safe
 from ..patients.repository import PATIENTS as CANONICAL_PATIENTS_COLLECTION_NAME
+from .device_health_data import SOURCE_AUTOMATED_SIMULATED
 
 # 患者域唯一集合名（legacy 模式：患者统一存于 users 集合，按 role 区分）。
 # T66 域感知：legacy 分支仍读此常量（users + role 过滤，口径逐字不变）；
@@ -380,3 +382,125 @@ class AnalyticsService:
             "currentValue": current_value,
             "compareValue": compare_value,
         }]
+
+    async def get_clinical_operations(self) -> Dict[str, Any]:
+        """临床记录图：随访状态、近 8 周自报、方案发布状态、设备实际上传。
+
+        随访按已保存状态归类，不在查询时另算逾期。自报沿用医护统计的同一批
+        患者自报事件。设备上传按读数入库时间计数，并排除模拟回放。
+        """
+        followups = await self._followup_status_counts()
+        reports = await self._weekly_self_reports()
+        plans = await self._plan_publication_counts()
+        uploads = await self._weekly_device_uploads(reports["weeks"])
+        return {
+            "followUps": followups["buckets"],
+            "followUpCompletion": followups["completion"],
+            "selfReportsByWeek": reports["rows"],
+            "plans": plans,
+            "deviceUploadsByWeek": uploads,
+            "notes": {
+                "followUps": FOLLOWUP_COMPLETION_NOTE + " 图中的逾期和失访是记录上已经写入的状态。",
+                "selfReports": "按执行时间统计患者自报，不代表已核验训练场次，也不换算分钟。服药只统计带用药记录的自报。",
+                "plans": "进行中指已发布且状态为 active；已完成看方案状态；草稿指尚未发布、但已有草案版本。",
+                "deviceUploads": "按设备读数的记录时间计数，不含模拟回放。新建设备档案不在这张图里。",
+            },
+        }
+
+    async def _followup_status_counts(self) -> Dict[str, Any]:
+        buckets = {
+            "awaiting": ("pending_schedule", "scheduled", "awaiting_fill", "rescheduled", "pending"),
+            "in_review": ("in_review",),
+            "completed": ("completed", "done", "finished"),
+            "overdue": ("overdue",),
+            "lost": ("lost",),
+            "missed": ("missed",),
+            "void": ("canceled", "cancelled", "void"),
+        }
+        raw: Dict[str, int] = {}
+        for status in [item for names in buckets.values() for item in names]:
+            raw[status] = await self.db["followup_records"].count_documents(
+                {"deleted": {"$ne": True}, "status": status})
+        folded = {key: sum(raw[status] for status in names) for key, names in buckets.items()}
+        total = await self.db["followup_records"].count_documents({"deleted": {"$ne": True}})
+        folded["other"] = max(0, total - sum(folded.values()))
+        return {"buckets": [{"key": key, "count": count} for key, count in folded.items()],
+                "completion": followup_completion(raw)}
+
+    async def _weekly_self_reports(self) -> Dict[str, Any]:
+        weeks = _week_starts()
+        start = weeks[0]
+        base = {"event_type": "patient_report", "schema_version": 1, "source": "patient_self_report"}
+        series = {}
+        for status in ("completed", "partial", "not_done"):
+            series[status] = await self._daily_counts(
+                "rehab_execution_events", {**base, "execution_status": status}, "performed_at", start)
+        taken = await self._daily_counts(
+            "rehab_execution_events", {**base, "medication_log.status": "taken"}, "performed_at", start)
+        skipped = await self._daily_counts(
+            "rehab_execution_events", {**base, "medication_log.status": "skipped"}, "performed_at", start)
+        rows = []
+        for index, week in enumerate(weeks):
+            end = weeks[index + 1] if index + 1 < len(weeks) else week + timedelta(days=7)
+            def total(day_counts, week=week, end=end):
+                return sum(count for day, count in day_counts.items()
+                           if week <= datetime.strptime(day, "%Y-%m-%d") < end)
+            rows.append({
+                "weekStart": week.date().isoformat(),
+                "completed": total(series["completed"]),
+                "partial": total(series["partial"]),
+                "not_done": total(series["not_done"]),
+                "medicationTaken": total(taken),
+                "medicationSkipped": total(skipped),
+            })
+        return {"weeks": weeks, "rows": rows}
+
+    async def _plan_publication_counts(self) -> List[Dict[str, Any]]:
+        plans = self.db["rehab_plans"]
+        visible = {"deleted": {"$ne": True}}
+        stopped_statuses = ["cancelled", "canceled", "archived"]
+        stopped = await plans.count_documents({**visible, "status": {"$in": stopped_statuses}})
+        completed = await plans.count_documents({**visible, "status": "completed"})
+        in_progress = await plans.count_documents({
+            **visible, "status": "active", "published_version_id": {"$type": "string"}})
+        draft = await plans.count_documents({
+            **visible,
+            "status": {"$nin": ["completed", *stopped_statuses]},
+            "published_version_id": {"$not": {"$type": "string"}},
+            "active_draft_version_id": {"$type": "string"},
+        })
+        total = await plans.count_documents(visible)
+        unpublished = max(0, total - stopped - completed - in_progress - draft)
+        return [
+            {"key": "draft", "count": draft},
+            {"key": "in_progress", "count": in_progress},
+            {"key": "completed", "count": completed},
+            {"key": "unpublished", "count": unpublished},
+            {"key": "stopped", "count": stopped},
+        ]
+
+    async def _weekly_device_uploads(self, weeks: List[datetime]) -> List[Dict[str, Any]]:
+        daily = await self._daily_counts("device_data", {
+            "metadata.source": {"$ne": SOURCE_AUTOMATED_SIMULATED},
+            "metadata.simulated": {"$ne": True},
+        }, "timestamp", weeks[0])
+        rows = []
+        for index, week in enumerate(weeks):
+            end = weeks[index + 1] if index + 1 < len(weeks) else week + timedelta(days=7)
+            count = sum(value for day, value in daily.items()
+                        if week <= datetime.strptime(day, "%Y-%m-%d") < end)
+            rows.append({"weekStart": week.date().isoformat(), "count": count})
+        return rows
+
+    async def _daily_counts(self, collection: str, match: Dict[str, Any], date_field: str, start: datetime) -> Dict[str, int]:
+        rows = await self.db[collection].aggregate([
+            {"$match": {**match, date_field: {"$gte": start, "$type": "date"}}},
+            {"$group": {"_id": {"$dateToString": {"format": "%Y-%m-%d", "date": f"${date_field}"}}, "count": {"$sum": 1}}},
+        ]).to_list(length=None)
+        return {row["_id"]: row["count"] for row in rows}
+
+
+def _week_starts(now: Optional[datetime] = None, weeks: int = 8) -> List[datetime]:
+    today = (now or datetime.utcnow()).replace(hour=0, minute=0, second=0, microsecond=0)
+    monday = today - timedelta(days=today.weekday())
+    return [monday - timedelta(days=7 * (weeks - 1 - index)) for index in range(weeks)]

@@ -753,7 +753,7 @@ test('consent list resolves patient context and confirmation gates signature bef
   delete global.getCurrentPages;
 });
 
-test('patient home prioritizes real todo, published plans, and recorded metrics while retaining partial todo results', async () => {
+test('patient home prioritizes the next todo and the current published plan while retaining partial todo results', async () => {
   const navigation = [];
   const { page, calls } = loadPage('pages/patient/home/index.js', {
     session: patientSession(),
@@ -763,28 +763,19 @@ test('patient home prioritizes real todo, published plans, and recorded metrics 
         items: [{ id: 'questionnaire:0123456789abcdef01234567', type: 'questionnaire', title: '出院随访问卷', description: '请在本周完成' }],
         source_errors: ['consents_unavailable'],
       };
-      if (url === '/patients/health-metrics') return [{ id: 'metric-1', type: 'blood_pressure', value: '120/80', unit: 'mmHg', timestamp: '2026-11-20T09:00:00Z', quality_flags: [] }];
-      if (url === '/health-records/patient-context') return { patient_id: 'patient-1' };
-      if (url.startsWith('/health-records/health-data?')) return [];
       if (url.startsWith('/rehabilitation/publications/my-plans')) return { total: 6, items: [{ id: 'plan-1', content: { name: '膝关节训练', goal: '改善活动度' }, items: [{ item_id: 'exercise-1' }] }] };
-      if (url === '/health-records/followups/upcoming?days=7') return [
-        { id: '123456789abcdef012345678', follow_up_type: 'phone', scheduled_date: '2026-12-02T02:00:00Z' },
-      ];
       return {};
     },
   });
   page.onShow();
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls.slice(0, 5).map(call => call.url), [
-    '/patients/todo-center', '/patients/health-metrics', '/rehabilitation/publications/my-plans?skip=0&limit=1', '/health-records/followups/upcoming?days=7',
-    '/health-records/patient-context',
+  assert.deepEqual(calls.map(call => call.url), [
+    '/patients/todo-center', '/rehabilitation/publications/my-plans?skip=0&limit=1',
   ]);
-  assert.match(calls[5].url, /vital_type=blood_pressure/);
   assert.equal(page.data.todos[0].title, '出院随访问卷');
   assert.match(page.data.todoWarning, /以下为目前已加载的事项/);
   assert.equal(page.data.plans[0].content.name, '膝关节训练');
   assert.equal(page.data.plansTotal, 6);
-  assert.equal(page.data.metrics[0].timestamp, '2026-11-20T09:00:00Z');
 
   const previousWx = global.wx;
   global.wx = { navigateTo: ({ url }) => navigation.push(url), showToast() {} };
@@ -792,17 +783,14 @@ test('patient home prioritizes real todo, published plans, and recorded metrics 
     page.openTodo({ currentTarget: { dataset: { id: page.data.todos[0].id } } });
     page.openPlan({ currentTarget: { dataset: { id: 'plan-1' } } });
     page.openCapture();
-    page.openUpcomingFollowup();
     for (const key of ['assistant', 'education', 'messages']) {
       page.openSection({ currentTarget: { dataset: { key } } });
     }
   } finally { global.wx = previousWx; }
   assert.equal(navigation[0], '/pages/patient/questionnaires/index?task_id=0123456789abcdef01234567');
   assert.equal(navigation[1], '/pages/patient/plan-detail/index?plan_id=plan-1');
-  assert.equal(page.data.nextFollowup.title, '电话随访');
-  assert.equal(navigation[3], '/pages/patient/followups/index?followupId=123456789abcdef012345678');
   assert.equal(navigation[2], '/pages/capture/index/index');
-  assert.deepEqual(navigation.slice(4), [
+  assert.deepEqual(navigation.slice(3), [
     '/pages/patient/assistant/index', '/pages/patient/education/index', '/pages/messages/index/index',
   ]);
 });
@@ -845,46 +833,6 @@ test('full task view shows the canonical to-do feed and upcoming follow-up', asy
   assert.equal(page.data.nextFollowup.title, '电话随访');
 });
 
-test('seven-day summary compares only same-unit unflagged readings and discards old sessions', async () => {
-  let session = patientSession(), resolveOld;
-  const latest = new Date(Date.now() - 3600000).toISOString();
-  const previous = new Date(Date.now() - 7200000).toISOString();
-  const outside = new Date(Date.now() - 8 * 86400000).toISOString();
-  const make = (id, value, unit, recorded_at, flags = []) => ({ id, patient_id: 'patient-1', data_type: 'vital_sign',
-    data_content: { type: 'heart_rate', value, unit }, recorded_at, metadata: { quality_flags: flags } });
-  const { page } = loadPage('pages/patient/home/index.js', {
-    session: () => session,
-    respond: async url => {
-      if (url === '/health-records/patient-context') return { patient_id: session.user.id };
-      if (url.startsWith('/health-records/health-data?')) return [make('latest', 80, 'bpm', latest),
-        make('flagged', 98, 'bpm', latest, ['bad_signal']), make('other-unit', 30, '/s', previous),
-        make('prior', 80, 'bpm', previous), make('old', 50, 'bpm', outside)];
-      if (url === '/patients/health-metrics') return [{ type: 'heart_rate', name: '心率' }];
-      if (url === '/patients/todo-center') return { items: [], source_errors: [] };
-      if (url.includes('my-plans')) return { items: [] };
-      return [];
-    },
-  });
-  await page.onShow();
-  assert.equal(page.data.trendSummary, '最近两次可比较记录数值相同');
-  assert.equal(page.data.trendRange, '近 7 天共 4 条');
-  assert.deepEqual(page.data.trendRows.map(item => item.id), ['prior', 'latest']);
-  assert.ok(page.data.trendRows.every(item => item.position === 50 && item.time));
-
-  const stale = loadPage('pages/patient/home/index.js', {
-    session: () => session,
-    respond: url => url === '/health-records/patient-context' ? { patient_id: 'patient-1' }
-      : new Promise(resolve => { resolveOld = resolve; }),
-  }).page;
-  stale.setData({ metrics: [{ type: 'heart_rate' }] });
-  const pending = stale.loadTrend(session);
-  await new Promise(resolve => setImmediate(resolve));
-  session = patientSession('patient-2', 2);
-  resolveOld([make('old-patient', 80, 'bpm', latest)]);
-  await pending;
-  assert.deepEqual(stale.data.trendRows, []);
-});
-
 test('follow-up status tabs query each category and retain the all-records route', async () => {
   const { page, calls } = loadPage('pages/patient/followups/index.js', {
     session: patientSession(), respond: async url => url === '/health-records/patient-context' ? { patient_id: 'patient-1' } : [],
@@ -919,7 +867,7 @@ test('patient ECG shortcuts open their selected task only for the current accoun
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(records.data.patientAccess, true);
     assert.equal(records.data.error, '档案服务暂不可用');
-    home.openCapture({ currentTarget: { dataset: { view: 'ecg-live' } } });
+    home.openCapture();
     home.openCapture(ecg);
     records.openDeviceHistory(ecg);
     records.openDeviceHistory();
@@ -930,8 +878,8 @@ test('patient ECG shortcuts open their selected task only for the current accoun
     records.openSavedEcg();
   } finally { global.wx = previousWx; }
   assert.deepEqual(navigate, [
-    '/pages/capture/index/index?intent=ecg-live',
-    '/pages/capture/index/index?intent=ecg-history',
+    '/pages/capture/index/index',
+    '/pages/capture/index/index',
     '/pages/capture/index/index?intent=ecg-history',
     '/pages/capture/index/index?view=saved',
     '/pages/capture/ecg/index',
@@ -945,7 +893,6 @@ test('patient home surfaces todo failures for retry and leaves other sections in
     respond: async (url) => {
       if (url === '/patients/todo-center' && todoRequests++ === 0) throw new Error('服务暂不可用');
       if (url === '/patients/todo-center') return { items: [], source_errors: [] };
-      if (url === '/patients/health-metrics') return [];
       if (url.startsWith('/rehabilitation/publications/my-plans')) return { items: [] };
       return {};
     },
@@ -953,7 +900,6 @@ test('patient home surfaces todo failures for retry and leaves other sections in
   page.onShow();
   await new Promise(resolve => setImmediate(resolve));
   assert.match(page.data.todoError, /服务暂不可用/);
-  assert.equal(page.data.metricsLoaded, true);
   assert.equal(page.data.plansLoaded, true);
   page.retryBlock({ currentTarget: { dataset: { block: 'todos' } } });
   await new Promise(resolve => setImmediate(resolve));
@@ -972,7 +918,6 @@ test('patient home ignores stale section results after switching accounts', asyn
       const owner = current.user.id;
       if (owner === 'patient-1') await firstSession;
       if (url === '/patients/todo-center') return { items: [{ id: owner }], source_errors: [] };
-      if (url === '/patients/health-metrics') return [{ id: owner }];
       return { items: [{ id: owner }], total: 1 };
     },
   });
@@ -982,8 +927,7 @@ test('patient home ignores stale section results after switching accounts', asyn
   await new Promise(resolve => setImmediate(resolve));
   finishFirstSession();
   await new Promise(resolve => setImmediate(resolve));
-  for (const section of ['todos', 'metrics', 'plans']) assert.equal(page.data[section][0].id, 'patient-2');
-  assert.equal(page.data.metricsError, '');
+  for (const section of ['todos', 'plans']) assert.equal(page.data[section][0].id, 'patient-2');
   assert.equal(page.data.plansError, '');
 });
 
@@ -1043,26 +987,14 @@ test('assistant shortcuts stay available during service failure and reject a sta
   } finally { global.wx = previousWx; }
 });
 
-test('patient home switches check-in categories in place and sets the native page title', () => {
+test('patient home sets the native page title for the home and todo views', () => {
   const { page } = loadPage('pages/patient/home/index.js', { session: patientSession() });
   const titles = [];
-  const navigations = [];
   const previousWx = global.wx;
-  global.wx = {
-    setNavigationBarTitle: ({ title }) => titles.push(title),
-    navigateTo: ({ url }) => navigations.push(url),
-  };
+  global.wx = { setNavigationBarTitle: ({ title }) => titles.push(title) };
   try {
     page.onLoad({});
-    assert.equal(page.data.checkinTab, 'tasks');
-    page.selectCheckinTab({ currentTarget: { dataset: { tab: 'daily' } } });
-    assert.equal(page.data.checkinTab, 'daily');
-    page.selectCheckinTab({ currentTarget: { dataset: { tab: 'metrics' } } });
-    assert.equal(page.data.checkinTab, 'metrics');
-    page.selectCheckinTab({ currentTarget: { dataset: { tab: 'invalid' } } });
-    assert.equal(page.data.checkinTab, 'metrics');
-    assert.deepEqual(navigations, []);
     page.onLoad({ view: 'tasks' });
-    assert.deepEqual(titles, ['AI 健康', '智能随访']);
+    assert.deepEqual(titles, ['首页', '待办']);
   } finally { global.wx = previousWx; }
 });

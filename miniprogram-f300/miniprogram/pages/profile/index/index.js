@@ -75,6 +75,19 @@ Page({
     if (!session || !session.identityConfirmed || session.role !== 'patient') return;
     wx.navigateTo({ url: '/pages/patient/consents/index' });
   },
+  openPage(event) {
+    const session = api.getSession();
+    if (!session?.identityConfirmed || session.role !== 'patient' || session !== this._session) return;
+    const routes = {
+      assistant: '/pages/patient/assistant/index',
+      education: '/pages/patient/education/index',
+      records: '/pages/patient/records/index',
+      daily: '/pages/patient/daily-records/index',
+      followups: '/pages/patient/followups/index',
+    };
+    const url = routes[event.currentTarget.dataset.key];
+    if (url) wx.navigateTo({ url });
+  },
   returnToLogin() {
     const pages = getCurrentPages();
     if (pages.length <= 1 || '/' + pages[0].route !== AUTH_HOME) {

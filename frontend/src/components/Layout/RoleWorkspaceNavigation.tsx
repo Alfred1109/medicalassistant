@@ -1,7 +1,7 @@
 import { Box, ButtonBase } from '@mui/material';
 import {
-  AutoAwesomeOutlined, CalendarMonthOutlined, ChatBubbleOutline,
-  DashboardOutlined, FavoriteBorder, MenuBookOutlined, PeopleOutline, PersonOutline,
+  AssignmentOutlined, AutoAwesomeOutlined, CalendarMonthOutlined, ChatBubbleOutline,
+  DashboardOutlined, FitnessCenterOutlined, HomeOutlined, MenuBookOutlined, PeopleOutline, PersonOutline,
 } from '@mui/icons-material';
 import { NavLink } from 'react-router-dom';
 import { menuPathFor } from '../../config/appRoutes';
@@ -10,9 +10,10 @@ import { useInterface } from '../../interface/InterfaceProvider';
 const profile = { id: 'profile', cn: '我的', en: 'Profile', icon: PersonOutline };
 const roleTabs = {
   patient: [
-    { id: 'patient.main-dashboard', cn: 'AI 健康', en: 'AI Health', icon: FavoriteBorder },
-    { id: 'patient.assistant', cn: 'AI 管家', en: 'AI Companion', icon: AutoAwesomeOutlined },
-    { id: 'patient.follow-ups', cn: '智能随访', en: 'Follow-ups', icon: CalendarMonthOutlined },
+    { id: 'patient.main-dashboard', cn: '首页', en: 'Home', icon: HomeOutlined },
+    { id: 'patient.todos', cn: '待办', en: 'Tasks', icon: AssignmentOutlined },
+    { id: 'rehab-plans', cn: '方案', en: 'Plans', icon: FitnessCenterOutlined },
+    { id: 'patient.communications', cn: '消息', en: 'Messages', icon: ChatBubbleOutline },
     profile,
   ],
   doctor: [

@@ -4,9 +4,10 @@ const PROFILE = { key: 'profile', label: '我的', url: '/pages/profile/index/in
 const MESSAGES = { key: 'messages', label: '消息', url: '/pages/messages/index/index', showsUnread: true };
 
 const patientNavigation = [
-  { key: 'home', label: 'AI 健康', url: '/pages/patient/home/index' },
-  { key: 'assistant', label: 'AI 管家', url: '/pages/patient/assistant/index', showsUnread: true },
-  { key: 'followups', label: '智能随访', url: '/pages/patient/home/index?view=tasks' },
+  { key: 'home', label: '首页', url: '/pages/patient/home/index' },
+  { key: 'todos', label: '待办', url: '/pages/patient/home/index?view=tasks' },
+  { key: 'plans', label: '方案', url: '/pages/patient/plans/index' },
+  { key: 'messages', label: '消息', url: '/pages/messages/index/index', showsUnread: true },
   PROFILE,
 ];
 const doctorNavigation = [

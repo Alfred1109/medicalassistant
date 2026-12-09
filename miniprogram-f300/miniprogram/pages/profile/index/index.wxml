@@ -27,6 +27,26 @@
         <view class="shortcut-copy"><view class="shortcut-title">知情同意</view><view class="shortcut-hint">查看已收到的授权文件</view></view>
         <text class="arrow">›</text>
       </view>
+      <view class="shortcut" data-key="assistant" bindtap="openPage">
+        <view class="shortcut-copy"><view class="shortcut-title">康复助手</view><view class="shortcut-hint">提问与查看对话</view></view>
+        <text class="arrow">›</text>
+      </view>
+      <view class="shortcut" data-key="education" bindtap="openPage">
+        <view class="shortcut-copy"><view class="shortcut-title">健康课堂</view><view class="shortcut-hint">查看医护分配的课程</view></view>
+        <text class="arrow">›</text>
+      </view>
+      <view class="shortcut" data-key="records" bindtap="openPage">
+        <view class="shortcut-copy"><view class="shortcut-title">健康档案</view><view class="shortcut-hint">查看已记录的健康数据</view></view>
+        <text class="arrow">›</text>
+      </view>
+      <view class="shortcut" data-key="daily" bindtap="openPage">
+        <view class="shortcut-copy"><view class="shortcut-title">日常记录</view><view class="shortcut-hint">查看或填写每日情况</view></view>
+        <text class="arrow">›</text>
+      </view>
+      <view class="shortcut" data-key="followups" bindtap="openPage">
+        <view class="shortcut-copy"><view class="shortcut-title">随访安排</view><view class="shortcut-hint">查看随访和问卷</view></view>
+        <text class="arrow">›</text>
+      </view>
     </view>
     <view class="account-actions card">
       <button class="logout" bindtap="logout">退出登录</button>

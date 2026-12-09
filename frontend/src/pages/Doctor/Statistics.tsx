@@ -108,12 +108,6 @@ const Statistics: React.FC = () => {
     loadStats();
   }, [loadStats]);
 
-  // 无数据源的指标卡片（后端无疗效评定类数据，如实展示"暂无数据源"）
-  const noSourceMetrics = [
-    { label: text('平均康复时间', 'Average rehabilitation time'), unit: text('天', 'days'), desc: text('方案不记录康复天数，因此不计算平均康复时间。', 'Plans do not record a rehabilitation duration, so no average is calculated.') },
-    { label: text('康复成功率', 'Rehabilitation success rate'), unit: '%', desc: text('没有疗效评定记录，因此不计算成功率。完成情况看随访完成率和患者自报。', 'No outcome assessment is stored, so no success rate is calculated. Use follow-up completion and self-reports.') },
-  ];
-
   return (
     <Box>
       <Typography variant="h5" component="h1" gutterBottom>
@@ -230,28 +224,6 @@ const Statistics: React.FC = () => {
             </Card>
           </Grid>
         )}
-
-        {noSourceMetrics.map((metric) => (
-          <Grid item xs={12} md={6} lg={3} key={metric.label}>
-            <Card>
-              <CardContent>
-                <Typography variant="subtitle1">
-                  {metric.label}
-                </Typography>
-                <Typography variant="h5" color="text.disabled">
-                  -- {metric.unit}
-                </Typography>
-                <Divider sx={{ my: 1 }} />
-                <Typography variant="body2" color="text.secondary">
-                  {metric.desc}
-                </Typography>
-                <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 1 }}>
-                  {text('当前不计算这两项。', 'These two figures are not calculated.')}
-                </Typography>
-              </CardContent>
-            </Card>
-          </Grid>
-        ))}
 
         <Grid item xs={12}>
           <Paper sx={{ p: 3 }}>

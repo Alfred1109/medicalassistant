@@ -12,8 +12,8 @@ const roles = {
     tabs: [['工作台','doctor'],['患者','doctor/patients'],['AI 助手','agents'],['知识中心','doctor/knowledge'],['我的','profile']] },
   health_manager: { home: 'health-manager', heading: '患者工作', name: '示例健管师',
     tabs: [['工作台','health-manager'],['患者','health-manager/patients'],['随访','health-manager/follow-ups'],['消息','health-manager/communications'],['我的','profile']] },
-  patient: { home: 'patient/main-dashboard', heading: '今日打卡', name: '示例患者',
-    tabs: [['AI 健康','patient/main-dashboard'],['AI 管家','patient/assistant'],['智能随访','patient/follow-ups'],['我的','profile']] },
+  patient: { home: 'patient/main-dashboard', heading: '待办', name: '示例患者',
+    tabs: [['首页','patient/main-dashboard'],['待办','patient/todos'],['方案','rehab-plans'],['消息','patient/communications'],['我的','profile']] },
 };
 
 test('shared Web entry opens the correct workspace and responsive navigation for each role', {

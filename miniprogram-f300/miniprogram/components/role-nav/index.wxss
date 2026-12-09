@@ -26,12 +26,12 @@ button.role-nav-item.active { color: var(--selected); font-weight: 650; }
 }
 .shape, .shape::before, .shape::after { position: absolute; box-sizing: border-box; }
 .shape { inset: 6rpx; }
-.shape-plans, .shape-followups { border: 3rpx solid currentColor; border-radius: 5rpx; }
+.shape-plans, .shape-followups, .shape-todos { border: 3rpx solid currentColor; border-radius: 5rpx; }
 .shape-plans::before, .shape-followups::before {
   content: ''; top: 7rpx; left: 4rpx; right: 4rpx; height: 3rpx; background: currentColor;
 }
 .shape-plans::after { content: ''; top: 14rpx; left: 4rpx; width: 12rpx; height: 3rpx; background: currentColor; }
-.shape-followups::after { content: ''; inset: 14rpx 7rpx 3rpx; border-left: 3rpx solid; border-bottom: 3rpx solid; transform: rotate(-45deg); }
+.shape-followups::after, .shape-todos::after { content: ''; inset: 14rpx 7rpx 3rpx; border-left: 3rpx solid; border-bottom: 3rpx solid; transform: rotate(-45deg); }
 .shape-home { inset: 15rpx 9rpx 5rpx; border: 3rpx solid; border-top: 0; border-radius: 0 0 4rpx 4rpx; }
 .shape-home::before { content: ''; left: 0; top: -8rpx; width: 22rpx; height: 22rpx; border-left: 3rpx solid; border-top: 3rpx solid; transform: rotate(45deg); }
 .shape-admin { inset: 6rpx 21rpx 21rpx 6rpx; border-radius: 3rpx; background: currentColor; box-shadow: 17rpx 0, 0 17rpx, 17rpx 17rpx; }

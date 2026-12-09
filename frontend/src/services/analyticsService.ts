@@ -55,6 +55,18 @@ const formatTrendLabel = (timestamp: string, timeRange: TimeRange): string => {
   return formatAppDate(timestamp, pattern, { parse: 'native', invalid: String(timestamp) });
 };
 
+export interface ClinicalOperations {
+  followUps: { key: string; count: number }[];
+  followUpCompletion: { completed: number; total: number; excluded: number; value: number | null; note?: string };
+  selfReportsByWeek: {
+    weekStart: string; completed: number; partial: number; not_done: number;
+    medicationTaken: number; medicationSkipped: number;
+  }[];
+  plans: { key: string; count: number }[];
+  deviceUploadsByWeek: { weekStart: string; count: number }[];
+  notes: { followUps: string; selfReports: string; plans: string; deviceUploads: string };
+}
+
 const toNumber = (value: number | string | undefined): number => {
   const parsed = typeof value === 'number' ? value : parseFloat(String(value ?? ''));
   return isNaN(parsed) ? 0 : parsed;
@@ -116,6 +128,19 @@ export const analyticsService = {
       name: String(row.name ?? row.category ?? ''),
       value: toNumber(row.value)
     }));
+  },
+
+  async getClinicalOperations(): Promise<ClinicalOperations> {
+    const response = await api.get('analytics/clinical-operations');
+    if (response.data.status === 'error') {
+      throw new Error(response.data.message || '获取临床记录统计失败');
+    }
+    const data = response.data.data;
+    if (!data || !Array.isArray(data.followUps) || !Array.isArray(data.selfReportsByWeek)
+        || !Array.isArray(data.plans) || !Array.isArray(data.deviceUploadsByWeek)) {
+      throw new Error('临床记录统计格式异常');
+    }
+    return data as ClinicalOperations;
   },
 
   /**

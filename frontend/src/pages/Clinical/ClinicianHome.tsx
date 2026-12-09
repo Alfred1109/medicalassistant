@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { Alert, Box, Button, CardActionArea, CircularProgress, Divider, Paper, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, CardActionArea, CircularProgress, Paper, Stack, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import {
   ArrowForward as ArrowForwardIcon,
@@ -64,28 +64,6 @@ function ClinicianDashboard({actor}: {actor:NonNullable<RootState['auth']['user'
     { label: text('数据监测', 'Monitoring'), detail: text('查看患者健康数据', 'Review patient health data'), to: `${basePath}/monitoring`, icon: MonitorIcon },
     { label: text('医患沟通', 'Care messages'), detail: text('查看消息与沟通记录', 'Messages and conversations'), to: `${basePath}/communications`, icon: ChatIcon },
   ];
-  const summary = [
-    {
-      title: text('健康预警', 'Monitoring alerts'),
-      detail: alerts.error ? text('读取失败，请查看下方', 'Could not load') : alerts.loading ? text('正在读取', 'Loading')
-        : alerts.data?.rows.length ? text('有待处置预警', 'Alerts need attention') : text('暂无待处置预警', 'No active alerts'),
-      value: null, to: '#clinical-work-alerts', icon: MonitorIcon, color: '#b64a50',
-    },
-    {
-      title: text('待医护审阅', 'Awaiting review'),
-      detail: review.error ? text('读取失败，请查看下方', 'Could not load') : review.loading ? text('正在读取', 'Loading')
-        : text('项待审阅', 'awaiting review'),
-      value: review.loading || review.error ? null : review.total,
-      to: `${followupsPath}?status=in_review`, icon: FollowUpIcon, color: '#a36a2a',
-    },
-    {
-      title: text('训练核验', 'Training review'),
-      detail: training.error ? text('读取失败，请查看下方', 'Could not load') : training.loading ? text('正在读取', 'Loading')
-        : training.data ? text('项待核验', 'awaiting review') : text('正在读取', 'Loading'),
-      value: training.loading || training.error ? null : training.data?.total ?? null,
-      to: '#clinical-work-training', icon: TrainingIcon, color: purple,
-    },
-  ];
   const card = { borderColor: 'divider', boxShadow: 'none', borderRadius: 2, bgcolor: 'background.paper' };
   const name = actor.name?.trim() || text(isManager ? '健康管理师' : '医生', isManager ? 'Care manager' : 'Doctor');
 
@@ -107,21 +85,7 @@ function ClinicianDashboard({actor}: {actor:NonNullable<RootState['auth']['user'
         <Typography id="clinical-patient-work" variant="h6" component="h2" fontWeight={700}>{text('患者工作', 'Patient work')}</Typography>
         <Typography variant="caption" color="text.secondary">{text('待办与患者管理', 'Tasks and patient management')}</Typography>
       </Stack>
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(3,minmax(0,1fr))' }, gap: { xs: 0.75, sm: 1.5 }, mt: 2 }}>
-        {summary.map(({title, detail, value, to, icon: Icon, color}) =>
-          <CardActionArea key={title} component={to.startsWith('#') ? 'a' : Link} href={to.startsWith('#') ? to : undefined}
-            to={to.startsWith('#') ? undefined : to} sx={{
-              minWidth: 0, minHeight: { xs: 100, sm: 108 }, p: { xs: 1, sm: 1.5 }, border: 1, borderColor: 'divider',
-              borderRadius: 1.5, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5,
-            }}>
-            <Icon aria-hidden sx={{ color, fontSize: 20 }} />
-            <Typography variant="body2" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{title}</Typography>
-            {value !== null && <Typography component="span" sx={{ fontSize: { xs: 24, sm: 27 }, fontWeight: 750, lineHeight: 1.1, fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>}
-            <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{detail}</Typography>
-          </CardActionArea>)}
-      </Box>
-      <Divider sx={{ my: 2 }} />
-      <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} gap={1.5}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} gap={1.5} sx={{ mt: 2 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography variant="subtitle1" component="h3" fontWeight={700}>{text('患者管理', 'Patients')}</Typography>
           <Typography variant="body2" color="text.secondary">{text('搜索或打开已授权的患者档案', 'Search or open authorized patient records')}</Typography>

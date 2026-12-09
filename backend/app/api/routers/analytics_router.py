@@ -121,4 +121,20 @@ async def get_comparison_data(
         "status": "success",
         "message": "成功获取对比数据",
         "data": comparison_data
-    } 
+    }
+
+
+@router.get("/analytics/clinical-operations", response_model=Dict[str, Any])
+async def get_clinical_operations(
+    current_user: UserResponse = Depends(get_current_active_user),
+    db = Depends(get_database)
+):
+    """随访、自报、方案发布状态和设备上传。"""
+    if not (PermissionChecker.has_permission(current_user, Permission.SYSTEM_ADMIN) or
+            current_user.role == "doctor"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="您没有权限访问这些数据"
+        )
+    operations = await AnalyticsService(db).get_clinical_operations()
+    return {"status": "success", "message": "成功获取临床记录统计", "data": operations} 

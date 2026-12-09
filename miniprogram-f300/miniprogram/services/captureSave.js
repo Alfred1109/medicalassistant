@@ -115,7 +115,7 @@ function savingActions(api) {
           saveReceipt: { owner, captureId, label: pendingRaw?.label || owner.label, time: pendingRaw?.time || localRecordTime(pendingReading?.measured_at),
             timeLabel: pendingRaw?.timeLabel || '测量时间', savedAt: localRecordTime(savedAt), duplicate,
             recordIds, detail: '' },
-          ecgReceipt: isEcg ? { deviceId: owner.deviceId, captureId: result.capture_id } : null });
+          ecgReceipt: isEcg ? { deviceId: owner.deviceId, captureId: result.capture_id } : null }, () => this.armLeaveReminder?.());
       });
     },
     viewSavedResult() {

@@ -107,7 +107,7 @@ Page({
         this._rawCapture = resume.rawCapture;
         this.setData({ pendingReading: resume.pendingReading, pendingRaw: resume.pendingRaw,
           pendingOwner: resume.pendingOwner || null, captureTab: resume.captureTab || this.data.captureTab, pendingWaveformError: '',
-          message: query.patientId && query.patientId !== resume.patientId ? '请先处理此前患者的待上传数据。' : '已恢复此前的待上传数据。' }, () => this.previewPendingEcg());
+          message: query.patientId && query.patientId !== resume.patientId ? '请先处理此前患者的待上传数据。' : '已恢复此前的待上传数据。' }, () => { this.previewPendingEcg(); this.armLeaveReminder(); });
       } else if (resume) {
         captureDraft.clear();
         this.setData({ message: '此前采集的设备绑定已变化或无法核对，请重新采集。' });
@@ -126,6 +126,7 @@ Page({
     this.finishScan();
     if (this._authTimer) clearTimeout(this._authTimer);
     if (this.data.connected || this.data.bleStatus === '连接中') veepooBle.veepooWeiXinSDKloseBluetoothAdapterManager(() => {});
+    if (this._leaveArmed && typeof wx !== 'undefined') wx.disableAlertBeforeUnload?.();
     const currentSession = api.getSession();
     if ((!currentSession || currentSession === this._session) && captureDraft.canPersist() && (this.data.pendingReading || this.data.pendingRaw)) {
       captureDraft.set({
@@ -159,12 +160,38 @@ Page({
       message: '登录状态已变化。待确认上传数据会保留在本次小程序会话中，请重新登录后继续。' });
     wx.reLaunch({ url: '/pages/index/index' });
   },
+  armLeaveReminder() {
+    const pending = !!(this.data.pendingReading || this.data.pendingRaw);
+    if (pending === this._leaveArmed) return;
+    this._leaveArmed = pending;
+    if (!pending) this._leaveConfirmed = false;
+    if (typeof wx === 'undefined') return;
+    if (pending) wx.enableAlertBeforeUnload?.({ message: '这次测量尚未保存。离开后仍可在本次打开期间回来保存。' });
+    else wx.disableAlertBeforeUnload?.();
+  },
   goBack() {
     if (this.data.measuring || this.data.busy) return;
-    const pages = getCurrentPages();
-    if (pages.length > 1) return wx.navigateBack();
-    const home = getRoleHome(this.data.user.role);
-    wx.reLaunch({ url: home || '/pages/index/index' });
+    const leave = () => {
+      const pages = getCurrentPages();
+      if (pages.length > 1) return wx.navigateBack();
+      const home = getRoleHome(this.data.user.role);
+      wx.reLaunch({ url: home || '/pages/index/index' });
+    };
+    if ((this.data.pendingReading || this.data.pendingRaw) && typeof wx.enableAlertBeforeUnload !== 'function' && !this._leaveConfirmed) {
+      wx.showModal({
+        title: '结果尚未保存',
+        content: '这次测量尚未保存。离开后仍可在本次打开期间回来保存。',
+        confirmText: '离开',
+        cancelText: '留在这里',
+        success: (result) => {
+          if (!result.confirm) return;
+          this._leaveConfirmed = true;
+          leave();
+        },
+      });
+      return;
+    }
+    leave();
   },
   canChoosePatient() {
     return this.isCurrentSession() && !this.data.busy && !this.data.measuring
@@ -316,7 +343,7 @@ Page({
       devices: [], selectedDeviceId: '', watchSuffix: '', saveReceipt: null, pendingOwner: null, pendingReading: null, pendingRaw: null, ecgReceipt: null, historyResult: '',
       needsHardwareConfirmation: false, confirmBinding: false, scanning: false, scanResults: [], connected: false,
       authenticated: false, hardwareId: '', firmware: '', captureValue: '', measuring: false, bleStatus: '未连接', deviceDetailsOpen: false,
-      ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgLiveHint: '', ecgRecordId: '', ecgRecordIds: [], ecgAdvanced: false });
+      ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgLiveHint: '', ecgRecordId: '', ecgRecordIds: [], ecgAdvanced: false }, () => this.armLeaveReminder());
   },
   onDeviceChange(event) {
     if (!this.canChoosePatient()) return;
@@ -332,7 +359,7 @@ Page({
     this.finishScan();
     this.setData({ message: '', deviceIndex, watchSuffix: this.deviceSuffix(device), saveReceipt: null, selectedDeviceId: idOf(device), pendingReading: null, pendingRaw: null, ecgReceipt: null, historyResult: '',
       hardwareId: '', firmware: '', connected: false, authenticated: false, confirmBinding: false, needsHardwareConfirmation: false, scanResults: [], bleStatus: '未连接',
-      ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgLiveHint: '', ecgRecordId: '', ecgRecordIds: [], ecgAdvanced: false });
+      ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgLiveHint: '', ecgRecordId: '', ecgRecordIds: [], ecgAdvanced: false }, () => this.armLeaveReminder());
     if (this.data.captureTab === 'saved') return this.loadSavedPage();
   },
   async onPullDownRefresh() {
@@ -648,7 +675,7 @@ Page({
     }
     if (keepReading && readings && readings.length && sameOwner(this, this._operationOwner)) {
       this.setData({ pendingOwner: this._operationOwner, pendingReading: { ...readings[0], time: localRecordTime(readings[0].measured_at), readings, captureHardwareId: this._operationOwner.hardwareId },
-        message: '' });
+        message: '' }, () => this.armLeaveReminder());
     } else if (keepReading) {
       this.setData({ message: '采集已结束，未取得完整结果。' });
     }
@@ -756,7 +783,7 @@ Page({
     this.setData({ pendingOwner: owner, pendingRaw: { label, count: records.length, samples,
       watchRecordId: kind === 'ecgRecord' ? records[0].watch_record_id : '',
       timeLabel: watchTime ? '手表测量时间' : (historical ? '读取时间' : '测量时间'),
-      time: watchTime || localRecordTime(timestamp.localTimestamp) }, pendingWaveformError: '', message: '' }, () => this.previewPendingEcg());
+      time: watchTime || localRecordTime(timestamp.localTimestamp) }, pendingWaveformError: '', message: '' }, () => { this.previewPendingEcg(); this.armLeaveReminder(); });
   },
   previewPendingEcg() {
     const raw = this._rawCapture;
@@ -772,7 +799,7 @@ Page({
     captureDraft.clear();
     this._operationOwner = null;
     this._rawCapture = null;
-    this.setData({ pendingReading: null, pendingRaw: null, pendingOwner: null, message: '', captureValue: '', waveformPacketCount: 0 });
+    this.setData({ pendingReading: null, pendingRaw: null, pendingOwner: null, message: '', captureValue: '', waveformPacketCount: 0 }, () => this.armLeaveReminder());
   },
   confirmDiscardCapture() {
     if (this.data.busy || (!this.data.pendingReading && !this.data.pendingRaw)) return;

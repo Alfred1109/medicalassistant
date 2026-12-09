@@ -38,6 +38,25 @@ def _get_path(doc, path):
     return cur
 
 
+def _value_matches(value, cond):
+    if not isinstance(cond, dict):
+        return value == cond
+    for op, operand in cond.items():
+        if op == "$type" and operand == "date":
+            if not isinstance(value, datetime):
+                return False
+        elif op == "$type" and operand == "string":
+            if not isinstance(value, str):
+                return False
+        elif op == "$in" and value not in operand:
+            return False
+        elif op == "$gte" and not (value is not None and value >= operand):
+            return False
+        else:
+            return False
+    return True
+
+
 def _match(doc, filter_):
     """支持相等匹配与 $lt/$lte/$gte/$gt/$in/$type(date) 操作符。"""
     for key, cond in filter_.items():
@@ -58,7 +77,13 @@ def _match(doc, filter_):
                     return False
                 if op == "$in" and value not in operand:
                     return False
-                if op == "$type" and operand == "date" and not isinstance(value, datetime):
+                if op == "$nin" and value in operand:
+                    return False
+                if op == "$ne" and value == operand:
+                    return False
+                if op == "$not" and _value_matches(value, operand):
+                    return False
+                if op == "$type" and not _value_matches(value, {op: operand}):
                     return False
             continue
         if value != cond and str(value) != str(cond):
@@ -534,6 +559,63 @@ class PatientDomainDispatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await service.get_distribution_data("patient", "month"), [])
         self.assertEqual(
             await service.get_comparison_data("patient", "week", "lastPeriod"), [])
+
+
+class ClinicalOperationsContractTests(unittest.IsolatedAsyncioTestCase):
+    """临床记录图只计已保存的随访、自报、方案和实际上传。"""
+
+    async def test_followups_plans_reports_and_uploads_use_stored_records(self):
+        db = FakeDatabase()
+        now = datetime.utcnow().replace(hour=12, minute=0, second=0, microsecond=0)
+        db.followup_records.insert({"_id": "f1", "status": "completed"})
+        db.followup_records.insert({"_id": "f2", "status": "done"})
+        db.followup_records.insert({"_id": "f3", "status": "overdue"})
+        db.followup_records.insert({"_id": "f4", "status": "lost"})
+        db.followup_records.insert({"_id": "f5", "status": "awaiting_fill"})
+        db.followup_records.insert({"_id": "f6", "status": "cancelled"})
+        db.followup_records.insert({"_id": "f7", "status": "completed", "deleted": True})
+        db.rehab_execution_events.insert({
+            "_id": "r1", "event_type": "patient_report", "schema_version": 1,
+            "source": "patient_self_report", "execution_status": "completed", "performed_at": now,
+        })
+        db.rehab_execution_events.insert({
+            "_id": "r2", "event_type": "patient_report", "schema_version": 1,
+            "source": "patient_self_report", "execution_status": "not_done",
+            "performed_at": "2020-01-01T00:00:00", "medication_log": {"status": "taken"},
+        })
+        db.rehab_execution_events.insert({
+            "_id": "r3", "event_type": "patient_report", "schema_version": 1,
+            "source": "patient_self_report", "execution_status": "partial", "performed_at": now,
+            "medication_log": {"status": "skipped"},
+        })
+        db.rehab_plans.insert({"_id": "p1", "status": "active", "published_version_id": "a" * 24})
+        db.rehab_plans.insert({"_id": "p2", "status": "active", "active_draft_version_id": "b" * 24})
+        db.rehab_plans.insert({"_id": "p3", "status": "completed", "published_version_id": "c" * 24})
+        db.rehab_plans.insert({"_id": "p4", "status": "active"})
+        db.device_data.insert({"_id": "d1", "timestamp": now, "metadata": {"source": "veepoo_wechat"}})
+        db.device_data.insert({
+            "_id": "d2", "timestamp": now, "metadata": {"source": "automated_simulated_replay"},
+        })
+
+        result = await _service(db).get_clinical_operations()
+        counts = {row["key"]: row["count"] for row in result["followUps"]}
+        self.assertEqual(counts["completed"], 2)
+        self.assertEqual(counts["overdue"], 1)
+        self.assertEqual(counts["lost"], 1)
+        self.assertEqual(counts["awaiting"], 1)
+        self.assertEqual(counts["void"], 1)
+        self.assertEqual(result["followUpCompletion"]["completed"], 2)
+        self.assertEqual(result["followUpCompletion"]["excluded"], 1)
+        self.assertEqual(result["followUpCompletion"]["total"], 5)
+        latest = result["selfReportsByWeek"][-1]
+        self.assertEqual(latest["completed"], 1)
+        self.assertEqual(latest["partial"], 1)
+        self.assertEqual(latest["not_done"], 0)
+        self.assertEqual(latest["medicationTaken"], 0)
+        self.assertEqual(latest["medicationSkipped"], 1)
+        plans = {row["key"]: row["count"] for row in result["plans"]}
+        self.assertEqual(plans, {"draft": 1, "in_progress": 1, "completed": 1, "unpublished": 1, "stopped": 0})
+        self.assertEqual(result["deviceUploadsByWeek"][-1]["count"], 1)
 
 
 if __name__ == "__main__":

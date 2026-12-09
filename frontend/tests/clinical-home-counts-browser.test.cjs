@@ -36,10 +36,9 @@ test('clinician home displays authorized counts and leaves failures explicit', {
     });
     await page.goto(origin + '/medical/app/' + base);
     const work = page.getByRole('region', { name: '患者工作' });
-    const review = work.getByRole('link', { name: /待医护审阅/ });
-    const training = work.getByRole('link', { name: /训练核验/ });
-    await review.getByText('4', { exact: true }).waitFor();
-    await training.getByText('6', { exact: true }).waitFor();
+    const tasks = page.getByRole('region', { name: '待处理工作' });
+    await tasks.getByRole('heading', { name: '待医护审阅 · 4' }).waitFor();
+    await tasks.getByRole('heading', { name: '待核验训练 · 6' }).waitFor();
     await work.getByText('在管患者').getByText('7', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     failCounts = true;

@@ -7,7 +7,7 @@ Component({
   },
   observers: {
     'current, patient, doctor'(current, patient, doctor) {
-      const parentTabs = { plans: 'home', health: 'home', messages: 'assistant' };
+      const parentTabs = { health: 'home', followups: 'todos', questionnaires: 'todos' };
       const doctorTabs = { followups: 'home', messages: 'home' };
       this.setData({ activeKey: patient ? parentTabs[current] || current : doctor ? doctorTabs[current] || current : current });
     },

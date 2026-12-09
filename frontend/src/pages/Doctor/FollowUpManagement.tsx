@@ -467,7 +467,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         <DialogContent>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             {disposition?.kind === 'lost'
-              ? text('只有已经逾期的随访可以认定失访。认定后不能再复评，但可人工恢复。当前也会在计划时间过后 30 天且已提醒至少 3 次时自动认定。', 'Only overdue follow-ups can be marked as lost. They cannot be reassessed after this action, but can be restored manually. The current rule also marks a visit lost 30 days after the scheduled time once 3 reminders have been sent.')}
+              ? text('只有已经逾期的随访可以认定失访。认定后不能再复评，但可人工恢复。当前也会在计划时间过后 30 天且已提醒至少 3 次时自动认定。', 'Only overdue follow-ups can be marked as lost. They cannot be reassessed after this action, but can be restored manually. The current rule also marks a visit lost 30 days after the scheduled time once 3 reminders have been sent.')
               : disposition?.kind === 'restore'
                 ? text('恢复后随访回到待填写状态，可继续补填或催办；若患者继续无响应，将按后台规则再次进入逾期/失访流转。', 'Restored follow-ups return to awaiting completion and can be completed or reminded. If the patient remains unresponsive, backend rules may mark them overdue or lost again.')
                 : text('用于仍待填写、且医护确认已经超过应访时间的随访。当前也会在计划时间过后 1 天自动标记逾期。', 'Use for follow-ups awaiting completion that clinicians confirm are past due. The current rule also marks a visit overdue one day after the scheduled time.')}

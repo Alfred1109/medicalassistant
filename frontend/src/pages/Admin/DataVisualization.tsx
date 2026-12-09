@@ -28,7 +28,7 @@ import {
   StatsOverview 
 } from '../../types/dataAnalysis';
 import AnalyticsChart from '../../components/Analytics/AnalyticsChart';
-import { analyticsService } from '../../services/analyticsService';
+import { analyticsService, ClinicalOperations } from '../../services/analyticsService';
 import { useInterface } from '../../interface/InterfaceProvider';
 
 const DataVisualization: React.FC = () => {
@@ -45,6 +45,9 @@ const DataVisualization: React.FC = () => {
   const [comparisonData, setComparisonData] = useState<ComparisonData[]>([]);
   const [exportLoading] = useState(false);
   const [regionData, setRegionData] = useState<DistributionData[]>([]);
+  const [clinical, setClinical] = useState<ClinicalOperations | null>(null);
+  const [clinicalLoading, setClinicalLoading] = useState(false);
+  const [clinicalError, setClinicalError] = useState<string | null>(null);
   // 处理类型变更
   const handleDataTypeChange = (event: SelectChangeEvent<string>) => {
     setDataType(event.target.value as ChartDataType);
@@ -88,10 +91,45 @@ const DataVisualization: React.FC = () => {
     }
   };
 
+  const loadClinical = async () => {
+    setClinicalLoading(true);
+    setClinicalError(null);
+    try {
+      setClinical(await analyticsService.getClinicalOperations());
+    } catch (err: any) {
+      setClinical(null);
+      setClinicalError(err?.response?.data?.detail || err?.message || text('临床记录统计加载失败', 'Clinical records could not be loaded'));
+    } finally {
+      setClinicalLoading(false);
+    }
+  };
+
   // 当数据类型或时间范围变化时重新加载数据
   useEffect(() => {
     loadData();
   }, [dataType, timeRange, text]);
+
+  useEffect(() => {
+    loadClinical();
+  }, [text]);
+
+  const followUpLabel = (key: string) => ({
+    awaiting: text('待填写', 'Awaiting'),
+    in_review: text('审阅中', 'In review'),
+    completed: text('已完成', 'Completed'),
+    overdue: text('逾期', 'Overdue'),
+    lost: text('失访', 'Lost'),
+    missed: text('未到访', 'Missed'),
+    void: text('作废', 'Voided'),
+    other: text('其他', 'Other'),
+  }[key] || key);
+  const planLabel = (key: string) => ({
+    draft: text('草稿', 'Draft'),
+    in_progress: text('进行中', 'In progress'),
+    completed: text('已完成', 'Completed'),
+    unpublished: text('未发布', 'Unpublished'),
+    stopped: text('已停止', 'Stopped'),
+  }[key] || key);
 
   return (
     <Box>
@@ -156,7 +194,7 @@ const DataVisualization: React.FC = () => {
 
       {/* 数据说明（后端 analytics 域已诚实化：全部真实聚合，无随机模拟值） */}
       <Alert severity="info" sx={{ mb: 3 }}>
-        {text('数据说明：趋势、分布、对比三类图表与概览统计均来自后端真实聚合，无演示数据；“康复有效率”与“患者满意度”因系统尚无疗效评定与满意度评价数据，后端如实返回 0 并标记不可用。', 'Data note: trend, distribution, comparison charts, and overview metrics use real backend aggregates. Rehabilitation effectiveness and patient satisfaction are unavailable because the system has no outcome or satisfaction data; the backend returns 0 and marks them unavailable.')}
+        {text('上方统计建档数量：患者按性别、医生按科室、方案按记录状态。下方临床记录使用已保存的随访、自报、方案发布状态和设备上传。系统不计算康复有效率和满意度。', 'The charts above count created records: patients by sex, doctors by department, and plans by stored status. The clinical section uses saved follow-ups, self-reports, plan publication, and device uploads. Effectiveness and satisfaction are not calculated.')}
       </Alert>
 
       {/* 请求失败错误态（分析端点不可达/无权限时展示） */}
@@ -228,24 +266,104 @@ const DataVisualization: React.FC = () => {
           </Card>
         </Grid>
         
-        <Grid item xs={12} sm={6} md={3}>
-          <Card>
-            <CardContent>
-              <Typography color="text.secondary" gutterBottom>
-                {text('平均训练时长', 'Average training duration')}
-              </Typography>
-              <Typography variant="h4" component="div">
-                {statsData?.dataAvailable?.avgTrainingTime === false || statsData?.avgTrainingTime == null
-                  ? text('暂无数据源', 'No data source')
-                  : text(`${statsData.avgTrainingTime}分钟`, `${statsData.avgTrainingTime} min`)}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                {statsData?.dataAvailable?.rehabilitationRate === false
-                  ? text('不计算康复有效率和训练分钟。完成情况看随访完成率与患者自报。', 'Success rate and training minutes are not calculated. Use follow-up completion and self-reports.')
-                  : text(`康复有效率: ${statsData?.rehabilitationRate || 0}%`, `Rehabilitation effectiveness: ${statsData?.rehabilitationRate || 0}%`)}
-              </Typography>
-            </CardContent>
-          </Card>
+        {statsData?.dataAvailable?.avgTrainingTime !== false && statsData?.avgTrainingTime != null && (
+          <Grid item xs={12} sm={6} md={3}>
+            <Card>
+              <CardContent>
+                <Typography color="text.secondary" gutterBottom>
+                  {text('平均训练时长', 'Average training duration')}
+                </Typography>
+                <Typography variant="h4" component="div">
+                  {text(`${statsData.avgTrainingTime}分钟`, `${statsData.avgTrainingTime} min`)}
+                </Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+        )}
+        {statsData?.dataAvailable?.rehabilitationRate !== false && statsData?.rehabilitationRate != null && (
+          <Grid item xs={12} sm={6} md={3}>
+            <Card>
+              <CardContent>
+                <Typography color="text.secondary" gutterBottom>
+                  {text('康复有效率', 'Rehabilitation effectiveness')}
+                </Typography>
+                <Typography variant="h4" component="div">
+                  {`${statsData.rehabilitationRate}%`}
+                </Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+        )}
+      </Grid>
+
+      <Typography variant="h6" sx={{ mb: 2 }}>{text('临床记录', 'Clinical records')}</Typography>
+      {clinicalError && (
+        <Alert severity="error" sx={{ mb: 3 }} action={<Button color="inherit" size="small" onClick={loadClinical}>{text('重试', 'Retry')}</Button>}>
+          {clinicalError}
+        </Alert>
+      )}
+      <Grid container spacing={3} mb={4}>
+        <Grid item xs={12} md={6}>
+          <Paper sx={{ p: 3 }}>
+            <Typography variant="h6" gutterBottom>{text('随访状态', 'Follow-up status')}</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{clinical?.notes.followUps}</Typography>
+            {clinical && <Typography variant="body2" sx={{ mb: 2 }}>{text(
+              `完成 ${clinical.followUpCompletion.completed} / ${clinical.followUpCompletion.total}，作废 ${clinical.followUpCompletion.excluded}`,
+              `Completed ${clinical.followUpCompletion.completed} / ${clinical.followUpCompletion.total}, voided ${clinical.followUpCompletion.excluded}`)}</Typography>}
+            <AnalyticsChart type="bar" height={280} loading={clinicalLoading}
+              data={(clinical?.followUps ?? []).filter(row => ['awaiting', 'completed', 'overdue', 'lost'].includes(row.key) || row.count > 0).map(row => ({
+                name: followUpLabel(row.key), [text('次数', 'Count')]: row.count,
+              }))}
+              xKey="name" yKeys={[text('次数', 'Count')]} />
+          </Paper>
+        </Grid>
+        <Grid item xs={12} md={6}>
+          <Paper sx={{ p: 3 }}>
+            <Typography variant="h6" gutterBottom>{text('方案发布状态', 'Plan publication')}</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{clinical?.notes.plans}</Typography>
+            {clinicalLoading || clinical?.plans.some(row => row.count > 0)
+              ? <AnalyticsChart type="pie" height={280} loading={clinicalLoading}
+                data={(clinical?.plans ?? []).filter(row => row.count > 0).map(row => ({ name: planLabel(row.key), value: row.count }))}
+                nameKey="name" valueKey="value" />
+              : clinical ? <Typography>{text('还没有康复方案。', 'No rehabilitation plans yet.')}</Typography> : null}
+          </Paper>
+        </Grid>
+        <Grid item xs={12}>
+          <Paper sx={{ p: 3 }}>
+            <Typography variant="h6" gutterBottom>{text('近 8 周患者自报', 'Self-reports, last 8 weeks')}</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{clinical?.notes.selfReports}</Typography>
+            <AnalyticsChart type="bar" height={300} loading={clinicalLoading}
+              data={(clinical?.selfReportsByWeek ?? []).map(row => ({
+                week: row.weekStart.slice(5),
+                [text('已完成', 'Completed')]: row.completed,
+                [text('部分完成', 'Partial')]: row.partial,
+                [text('未完成', 'Not done')]: row.not_done,
+              }))}
+              xKey="week" yKeys={[text('已完成', 'Completed'), text('部分完成', 'Partial'), text('未完成', 'Not done')]} />
+          </Paper>
+        </Grid>
+        {(clinical?.selfReportsByWeek ?? []).some(row => row.medicationTaken + row.medicationSkipped > 0) && (
+          <Grid item xs={12}>
+            <Paper sx={{ p: 3 }}>
+              <Typography variant="h6" gutterBottom>{text('近 8 周用药自报', 'Medication self-reports, last 8 weeks')}</Typography>
+              <AnalyticsChart type="bar" height={280} loading={clinicalLoading}
+                data={(clinical?.selfReportsByWeek ?? []).map(row => ({
+                  week: row.weekStart.slice(5),
+                  [text('已服用', 'Taken')]: row.medicationTaken,
+                  [text('跳过', 'Skipped')]: row.medicationSkipped,
+                }))}
+                xKey="week" yKeys={[text('已服用', 'Taken'), text('跳过', 'Skipped')]} />
+            </Paper>
+          </Grid>
+        )}
+        <Grid item xs={12}>
+          <Paper sx={{ p: 3 }}>
+            <Typography variant="h6" gutterBottom>{text('近 8 周设备上传', 'Device uploads, last 8 weeks')}</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{clinical?.notes.deviceUploads}</Typography>
+            <AnalyticsChart type="line" height={280} loading={clinicalLoading}
+              data={(clinical?.deviceUploadsByWeek ?? []).map(row => ({ week: row.weekStart.slice(5), [text('次数', 'Count')]: row.count }))}
+              xKey="week" yKeys={[text('次数', 'Count')]} />
+          </Paper>
         </Grid>
       </Grid>
 
@@ -264,10 +382,10 @@ const DataVisualization: React.FC = () => {
           <Grid item xs={12}>
             <Paper sx={{ p: 3 }}>
               <Typography variant="h6" gutterBottom>
-                {dataType === 'patient' && text('患者数量趋势', 'Patient count trend')}
-                {dataType === 'doctor' && text('医生工作量趋势', 'Doctor workload trend')}
-                {dataType === 'device' && text('设备使用趋势', 'Device usage trend')}
-                {dataType === 'rehabilitation' && text('康复效果趋势', 'Rehabilitation outcomes trend')}
+                {dataType === 'patient' && text('新增患者', 'New patients')}
+                {dataType === 'doctor' && text('新增医生', 'New doctors')}
+                {dataType === 'device' && text('新增设备档案', 'New device records')}
+                {dataType === 'rehabilitation' && text('新增康复方案', 'New rehabilitation plans')}
               </Typography>
               <Divider sx={{ mb: 2 }} />
               <AnalyticsChart 
@@ -285,10 +403,10 @@ const DataVisualization: React.FC = () => {
           <Grid item xs={12} md={6}>
             <Paper sx={{ p: 3 }}>
               <Typography variant="h6" gutterBottom>
-                {dataType === 'patient' && text('患者年龄分布', 'Patient age distribution')}
-                {dataType === 'doctor' && text('医生专业分布', 'Doctor specialty distribution')}
+                {dataType === 'patient' && text('患者性别分布', 'Patient sex distribution')}
+                {dataType === 'doctor' && text('医生科室分布', 'Doctor department distribution')}
                 {dataType === 'device' && text('设备类型分布', 'Device type distribution')}
-                {dataType === 'rehabilitation' && text('康复类型分布', 'Rehabilitation type distribution')}
+                {dataType === 'rehabilitation' && text('方案记录状态', 'Stored plan status')}
               </Typography>
               <Divider sx={{ mb: 2 }} />
               <AnalyticsChart 
@@ -303,26 +421,6 @@ const DataVisualization: React.FC = () => {
             </Paper>
           </Grid>
           
-          <Grid item xs={12} md={6}>
-            <Paper sx={{ p: 3 }}>
-              <Typography variant="h6" gutterBottom>
-                {dataType === 'patient' && text('患者满意度', 'Patient satisfaction')}
-                {dataType === 'doctor' && text('医生评分', 'Doctor rating')}
-                {dataType === 'device' && text('设备利用率', 'Device utilization')}
-                {dataType === 'rehabilitation' && text('康复进度', 'Rehabilitation progress')}
-              </Typography>
-              <Divider sx={{ mb: 2 }} />
-              <AnalyticsChart 
-                type="bar"
-                data={trendData.slice(-5)} // 只显示最近5条数据
-                height={300}
-                loading={loading}
-                xKey="date"
-                yKeys={["value"]}
-                title={text('评分情况', 'Ratings')}
-              />
-            </Paper>
-          </Grid>
         </Grid>
       )}
 
@@ -332,7 +430,7 @@ const DataVisualization: React.FC = () => {
           <Grid item xs={12}>
             <Paper sx={{ p: 3 }}>
               <Typography variant="h6" gutterBottom>
-                {text('不同时间段对比', 'Compare time periods')}
+                {text('本期新增与上一期', 'New records this period and the previous period')}
               </Typography>
               <Divider sx={{ mb: 2 }} />
               <AnalyticsChart 
@@ -347,23 +445,6 @@ const DataVisualization: React.FC = () => {
             </Paper>
           </Grid>
           
-          <Grid item xs={12}>
-            <Paper sx={{ p: 3 }}>
-              <Typography variant="h6" gutterBottom>
-                {text('不同类别对比', 'Compare categories')}
-              </Typography>
-              <Divider sx={{ mb: 2 }} />
-              <AnalyticsChart 
-                type="bar"
-                data={comparisonData}
-                height={400}
-                loading={loading}
-                xKey="category"
-                yKeys={Object.keys(comparisonData[0] || {}).filter(k => k !== 'category')}
-                title={text('类别对比', 'Category comparison')}
-              />
-            </Paper>
-          </Grid>
         </Grid>
       )}
 
@@ -403,23 +484,6 @@ const DataVisualization: React.FC = () => {
             </Paper>
           </Grid>
           
-          <Grid item xs={12}>
-            <Paper sx={{ p: 3 }}>
-              <Typography variant="h6" gutterBottom>
-                {text('数据趋势分析', 'Data trends')}
-              </Typography>
-              <Divider sx={{ mb: 2 }} />
-              <AnalyticsChart 
-                type="area"
-                data={trendData}
-                height={350}
-                loading={loading}
-                xKey="date"
-                yKeys={["value"]}
-                title={text('数据趋势图', 'Data trend chart')}
-              />
-            </Paper>
-          </Grid>
         </Grid>
       )}
     </Box>

@@ -77,7 +77,7 @@ export default function ClinicalReviewQueue({kind, basePath, queue}: {
   const [selected, setSelected] = useState<MonitoringAlert | null>(null);
   const [history, setHistory] = useState(false);
   const [receipt, setReceipt] = useState('');
-  if (kind === 'training' && result && !result.rows.length) return null;
+  if (kind === 'training' && result && !result.rows.length && !result.total) return null;
   const caption = kind === 'training' ? text('待核验训练', 'Training awaiting review') : text('待处置监测预警', 'Active monitoring alerts');
   return <Box component="section" aria-label={caption}>
     <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>

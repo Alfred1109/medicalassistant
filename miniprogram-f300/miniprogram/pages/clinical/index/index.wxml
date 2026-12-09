@@ -14,27 +14,6 @@
 
   <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="staff-queues">
     <view class="staff-section-title staff-work-heading">患者工作</view>
-    <view class="staff-queue-overview">
-      <button class="staff-queue-option {{activeQueue === 'alerts' ? 'selected' : ''}}" data-queue="alerts"
-        aria-pressed="{{activeQueue === 'alerts'}}" bindtap="selectWorkbenchQueue">
-        <text class="queue-label">健康预警</text>
-        <text wx:if="{{activeAlertCountError}}" class="queue-status">读取失败</text>
-        <text wx:elif="{{activeAlertCount === null}}" class="queue-status">{{alertsLoading ? '读取中' : '待查询'}}</text>
-        <text wx:else class="queue-status"><text class="queue-number">{{activeAlertHasMore ? '至少 ' : ''}}{{activeAlertCount}}</text> 项</text>
-      </button>
-      <button class="staff-queue-option {{activeQueue === 'followups' ? 'selected' : ''}}" data-queue="followups"
-        aria-pressed="{{activeQueue === 'followups'}}" bindtap="selectWorkbenchQueue">
-        <text class="queue-label">随访待办</text>
-        <text wx:if="{{error || overviewTotal === null}}" class="queue-status">{{error ? '读取失败' : '读取中'}}</text>
-        <text wx:else class="queue-status"><text class="queue-number">{{overviewTotal}}</text> 项</text>
-      </button>
-      <button class="staff-queue-option {{activeQueue === 'training' ? 'selected' : ''}}" data-queue="training"
-        aria-pressed="{{activeQueue === 'training'}}" bindtap="selectWorkbenchQueue">
-        <text class="queue-label">待核验训练</text>
-        <text wx:if="{{trainingQueueError || trainingTotal === null}}" class="queue-status">{{trainingQueueError ? '读取失败' : '读取中'}}</text>
-        <text wx:else class="queue-status"><text class="queue-number">{{trainingTotal}}</text> 项</text>
-      </button>
-    </view>
     <view class="staff-directory-heading">患者管理</view>
     <button class="staff-directory-link" data-view="patients" bindtap="openDirectory">
       <view class="staff-directory-icon"><view class="staff-icon people"></view></view>
@@ -44,7 +23,7 @@
   </view>
 
   <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="staff-tasks-title">待处理事项</view>
-  <view wx:if="{{(viewMode === 'followups' || (viewMode === 'workbench' && actorId && activeQueue === 'followups')) && !selectedPatientId}}" class="card staff-queue-panel">
+  <view wx:if="{{(viewMode === 'followups' || (viewMode === 'workbench' && actorId)) && !selectedPatientId}}" class="card staff-queue-panel">
     <view wx:if="{{viewMode === 'workbench'}}" class="section-heading staff-overview-heading">
       <view class="staff-section-title">随访待办<text wx:if="{{overviewTotal !== null && !error}}" class="staff-count">{{overviewTotal}} 项</text></view>
       <button wx:if="{{actorId}}" class="staff-link" data-view="followups" bindtap="openDirectory">全部随访<text class="staff-arrow" aria-hidden="true">›</text></button>
@@ -81,7 +60,7 @@
     <view wx:if="{{overviewLoading && overviewItems.length}}" class="muted">正在更新…</view>
   </view>
 
-  <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId && activeQueue === 'training'}}" class="card staff-queue-panel">
+  <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="card staff-queue-panel">
     <view class="staff-section-title">待核验训练</view>
     <view wx:if="{{trainingQueueError}}" class="notice error">{{trainingQueueError}}
       <button class="secondary small" bindtap="retryTrainingQueue">重新读取训练</button>
@@ -93,7 +72,7 @@
     </button>
     <button wx:if="{{trainingHasMore}}" class="secondary more" bindtap="loadMoreTraining" loading="{{trainingQueueLoading}}" disabled="{{trainingQueueLoading}}">加载更多训练</button>
   </view>
-  <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId && activeQueue === 'alerts'}}" class="card staff-queue-panel">
+  <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="card staff-queue-panel">
     <view class="staff-section-title">健康预警</view>
     <view class="patient-tabs">
       <button class="{{alertStatus === 'active' ? 'active' : ''}}" data-status="active" bindtap="selectAlertStatus" disabled="{{alertsLoading}}">待处置</button>
@@ -118,9 +97,6 @@
   <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="staff-shortcuts staff-shortcuts-after-queue">
     <view class="staff-section-title">常用业务</view>
     <view class="staff-grid">
-      <button data-view="patients" bindtap="openDirectory" hover-class="staff-press">
-        <view class="staff-symbol blue"><view class="staff-icon people"></view></view><text>患者目录</text>
-      </button>
       <button wx:if="{{sessionRole === 'doctor'}}" data-view="followups" bindtap="openDirectory" hover-class="staff-press">
         <view class="staff-symbol violet"><view class="staff-icon calendar"></view></view><text>随访管理</text>
       </button>
