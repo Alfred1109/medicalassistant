@@ -1,7 +1,7 @@
 <view class="page capture-page {{user.role === 'patient' ? 'patient-layout' : 'staff-layout'}}">
   <view class="capture-header row spread">
     <view>
-      <view class="eyebrow">F300 · {{user.role === 'patient' ? '本人采集' : '患者设备采集'}}</view>
+      <view class="eyebrow">Veepoo 手表 · {{user.role === 'patient' ? '本人采集' : '患者设备采集'}}</view>
       <view class="title">设备采集</view>
     </view>
     <button class="small secondary" disabled="{{busy || measuring}}" bindtap="goBack">返回</button>
@@ -96,9 +96,9 @@
         <view class="notice">{{busy ? '正在读取本人资料…' : '暂时无法读取采集对象。'}}</view>
         <button wx:if="{{!busy && user.role === 'patient'}}" class="secondary" bindtap="refreshPatients">重新读取</button>
       </block>
-      <view wx:if="{{devices.length === 1}}" class="muted device-selection">{{devices[0].name || 'F300'}}{{watchSuffix && user.role !== 'patient' ? ' · 手表尾号 ' + watchSuffix : ''}}</view>
+      <view wx:if="{{devices.length === 1}}" class="muted device-selection">{{devices[0].name || devices[0].model || '手表'}}{{watchSuffix && user.role !== 'patient' ? ' · 手表尾号 ' + watchSuffix : ''}}</view>
       <picker wx:elif="{{devices.length > 1}}" range="{{devices}}" range-key="name" value="{{deviceIndex}}" disabled="{{busy || measuring}}" bindchange="onDeviceChange">
-        <view class="picker">{{devices[deviceIndex].name || '请选择 F300'}}{{watchSuffix && user.role !== 'patient' ? ' · 手表尾号 ' + watchSuffix : ''}}</view>
+        <view class="picker">{{devices[deviceIndex].name || devices[deviceIndex].model || '请选择手表'}}{{watchSuffix && user.role !== 'patient' ? ' · 手表尾号 ' + watchSuffix : ''}}</view>
       </picker>
       <button wx:if="{{patientIndex < 0 && user.role !== 'patient'}}" class="secondary text-action" disabled="{{busy}}" bindtap="openDiagnostics">测试设备连接与采集</button>
       <view wx:if="{{patientIndex >= 0 && captureTab !== 'saved'}}" class="capture-stage">
@@ -115,7 +115,7 @@
         </button>
         <block wx:if="{{authenticated && !devices.length}}">
           <view class="muted">手表已通过认证。确认归属并绑定后即可采集。</view>
-          <checkbox-group bindchange="onBindingConfirmChange"><label class="confirm"><checkbox value="confirmed" checked="{{confirmBinding}}" />{{user.role === 'patient' ? '我确认这台 F300 由本人使用' : '我确认这台 F300 由所选患者本人使用'}}</label></checkbox-group>
+          <checkbox-group bindchange="onBindingConfirmChange"><label class="confirm"><checkbox value="confirmed" checked="{{confirmBinding}}" />{{user.role === 'patient' ? '我确认这块手表由本人使用' : '我确认这块手表由所选患者本人使用'}}</label></checkbox-group>
           <button class="primary" loading="{{busy}}" disabled="{{!confirmBinding || busy || measuring}}" bindtap="bindConnectedDevice">{{user.role === 'patient' ? '绑定到我的账号' : '绑定到所选患者'}}</button>
         </block>
         <checkbox-group wx:if="{{authenticated && needsHardwareConfirmation}}" bindchange="onBindingConfirmChange">

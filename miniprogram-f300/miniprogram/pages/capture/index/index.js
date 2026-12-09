@@ -7,7 +7,7 @@ const { createEcgCapture } = require('../../../utils/veepooEcg');
 const { createVeepooHistory, canReadEcgHistory, isEcgRecordId, watchEcgTime } = require('../../../utils/veepooHistory');
 const api = require('../../../services/api');
 const captureDraft = require('../../../services/captureDraft');
-const { preferredVeepooDevice, matchesVeepooDevice } = require('../../../utils/veepooConnection');
+const { preferredVeepooDevice, matchesVeepooDevice, isVeepooWatch, watchModelFromAdvertisement } = require('../../../utils/veepooConnection');
 const { localRecordTime } = require('../../../utils/recordTime');
 const { captureOwner, sameOwner, savingActions } = require('../../../services/captureSave');
 const { archiveDefaults, createCaptureArchiveActions } = require('../../../services/captureArchive');
@@ -272,7 +272,7 @@ Page({
     const query = user.role === 'patient' ? '' : `?patient_id=${encodeURIComponent(idOf(patient))}`;
     const devices = asArray(await request(`/devices/${query}`));
     if (generation !== this._deviceListGeneration || !this.isCurrentSession(session)) return;
-    const eligible = devices.filter((device) => String(device.model || '').toLowerCase().includes('f300') && device.status !== 'deleted');
+    const eligible = devices.filter((device) => isVeepooWatch(device) && device.status !== 'deleted');
     let deviceIndex = eligible.findIndex(device => idOf(device) === this.data.selectedDeviceId);
     if (deviceIndex < 0 && eligible.length === 1) deviceIndex = 0;
     const device = eligible[deviceIndex];
@@ -282,7 +282,7 @@ Page({
     const needsHardwareConfirmation = !!device && matchesVeepooDevice(device, this.data.hardwareId) === null;
     this.setData({ devices: eligible, deviceIndex, selectedDeviceId, needsHardwareConfirmation,
       watchSuffix: this.deviceSuffix(device), saveReceipt: null, ecgReceipt: null, historyResult: '',
-      message: eligible.length > 1 && !device ? '请选择本次使用的手表。' : (eligible.length ? '' : '请连接这位患者的 F300，核对后即可绑定。') });
+      message: eligible.length > 1 && !device ? '请选择本次使用的手表。' : (eligible.length ? '' : '请连接这位患者的 Veepoo 手表，核对后即可绑定。') });
     if (selectedDeviceId && this.data.captureTab === 'saved') await this.loadSavedPage();
     return true;
   },
@@ -415,7 +415,7 @@ Page({
     this.finishScan();
     if (this.data.measuring) this.stopMeasurement();
     this._features = {};
-    this.setData({ scanning: false, connected: false, authenticated: false, hardwareId: '', firmware: '',
+    this.setData({ scanning: false, connected: false, authenticated: false, hardwareId: '', firmware: '', advertisedName: device.name || device.localName || '',
       ecgHistoryStatus: 'unknown', ecgLiveAvailable: false, ecgLiveHint: '', ecgRecordId: '', ecgRecordIds: [], ecgAdvanced: false,
       confirmBinding: false, needsHardwareConfirmation: false, bleStatus: '连接中', deviceDetailsOpen: false, message: '' });
     this._authTimer = setTimeout(() => {
@@ -792,10 +792,12 @@ Page({
     if (!this.isCurrentSession() || !patient || this.data.devices.length || !this.data.authenticated || !hardwareId || !this.data.confirmBinding) return;
     return this.withBusy(async () => {
       const session = this._session;
+      const model = watchModelFromAdvertisement(this.data.advertisedName);
       const payload = {
-        device_type: '手环', name: 'Veepoo F300', manufacturer: 'Veepoo',
-        model: 'F300', connection_type: 'bluetooth', settings: { claimed_hardware_id: hardwareId },
+        device_type: '手环', name: /^veepoo/i.test(model) ? model : `Veepoo ${model}`, manufacturer: 'Veepoo',
+        model, connection_type: 'bluetooth', settings: { claimed_hardware_id: hardwareId },
       };
+      if (this.data.firmware) payload.firmware_version = this.data.firmware;
       if (this.data.user.role !== 'patient') payload.patient_id = idOf(patient);
       const device = await request('/devices/bind', { method: 'POST', data: payload,
         header: { 'content-type': 'application/json' } });

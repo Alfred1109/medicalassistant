@@ -1,4 +1,5 @@
 const api = require('../../../services/api');
+const { isVeepooWatch } = require('../../../utils/veepooConnection');
 const { AUTH_HOME, openCapture } = require('../../../services/navigation');
 const captureDraft = require('../../../services/captureDraft');
 const { clearTaskResume } = require('../../../services/taskResume');
@@ -50,7 +51,7 @@ Page({
       if (session !== api.getSession() || token !== this._deviceRequest) return;
       if (!Array.isArray(rows)) throw Error('设备列表格式异常。');
       this.setData({ devices: rows.filter(row => row.id && row.status !== 'deleted').map(row => ({
-        id: row.id, title: row.name || row.model || '设备', model: row.model || '', isWatch: /f300/i.test(row.model || ''),
+        id: row.id, title: row.name || row.model || '设备', model: row.model || '', isWatch: isVeepooWatch(row),
       })) });
     } catch (error) {
       if (session === api.getSession() && token === this._deviceRequest) this.setData({ devices: [], devicesError: error.message || '设备暂时无法读取。' });

@@ -374,7 +374,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         {text('返回该患者工作区', 'Return to patient workspace')}
       </Button>}
       <Typography variant="body2" color="text.secondary" paragraph>
-        {text('查看并管理患者的随访计划。手工录入后进入待审阅，责任医护审阅通过后完成随访。系统会按后台规则自动标记逾期并在满足失访判定条件时自动认定失访（阈值口径待临床确认）；医护仍可写明原因手工标记逾期、认定失访，或恢复已失访的随访。', 'View and manage patient follow-up plans. Manual entries await review and are complete after clinical approval. The system marks overdue follow-ups and identifies loss to follow-up using backend rules (thresholds require clinical confirmation). Clinicians can also record reasons to mark a follow-up overdue or lost, or restore a lost follow-up.')}
+        {text('查看并管理患者的随访计划。手工录入后进入待审阅，责任医护审阅通过后完成随访。当前口径：计划时间过后 1 天仍未完成记为逾期；计划时间过后 30 天且已向患者提醒至少 3 次仍无响应记为失访。管理员可调整这些天数。医护仍可写明原因手工标记逾期、认定失访，或恢复已失访的随访。', 'View and manage patient follow-up plans. Manual entries await review and are complete after clinical approval. Current rule: a visit becomes overdue one day after its scheduled time, and lost after 30 days with at least 3 patient reminders. An administrator can change these numbers. Clinicians can also record reasons to mark a follow-up overdue or lost, or restore a lost follow-up.')}
       </Typography>
       {statusCounts && Object.keys(statusCounts).length > 0 && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
@@ -467,10 +467,10 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         <DialogContent>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             {disposition?.kind === 'lost'
-              ? text('只有已经逾期的随访可以认定失访。认定后不能再复评，但可人工恢复。系统也会按后台规则自动认定（口径待临床确认）。', 'Only overdue follow-ups can be marked as lost. They cannot be reassessed after this action, but can be restored manually. The system may also identify lost follow-ups using backend rules (criteria require clinical confirmation).')
+              ? text('只有已经逾期的随访可以认定失访。认定后不能再复评，但可人工恢复。当前也会在计划时间过后 30 天且已提醒至少 3 次时自动认定。', 'Only overdue follow-ups can be marked as lost. They cannot be reassessed after this action, but can be restored manually. The current rule also marks a visit lost 30 days after the scheduled time once 3 reminders have been sent.')}
               : disposition?.kind === 'restore'
                 ? text('恢复后随访回到待填写状态，可继续补填或催办；若患者继续无响应，将按后台规则再次进入逾期/失访流转。', 'Restored follow-ups return to awaiting completion and can be completed or reminded. If the patient remains unresponsive, backend rules may mark them overdue or lost again.')
-                : text('用于仍待填写、且医护确认已经超过应访时间的随访。系统也会按后台规则自动标记逾期（口径待临床确认）。', 'Use for follow-ups awaiting completion that clinicians confirm are past due. Backend rules may also mark follow-ups overdue (criteria require clinical confirmation).')}
+                : text('用于仍待填写、且医护确认已经超过应访时间的随访。当前也会在计划时间过后 1 天自动标记逾期。', 'Use for follow-ups awaiting completion that clinicians confirm are past due. The current rule also marks a visit overdue one day after the scheduled time.')}
           </Typography>
           <TextField fullWidth required label={text('原因（入审计）', 'Reason (recorded in audit log)')} value={dispositionReason} onChange={event => setDispositionReason(event.target.value)} />
         </DialogContent>

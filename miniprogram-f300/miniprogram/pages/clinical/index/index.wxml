@@ -137,7 +137,7 @@
         <view class="staff-symbol pink"><view class="staff-icon watch"></view></view><text>设备采集</text>
       </button>
     </view>
-    <button class="secondary small staff-diagnostics" bindtap="openDiagnostics">测试 F300 连接与采集</button>
+    <button class="secondary small staff-diagnostics" bindtap="openDiagnostics">测试手表连接与采集</button>
   </view>
 
   <view wx:if="{{!selectedPatientId && viewMode === 'patients'}}" class="card">
@@ -145,7 +145,7 @@
       <text>先选择本次随访的患者。</text>
       <button class="secondary small" bindtap="backToPatients">取消</button>
     </view>
-    <view wx:if="{{chooseForCapture}}" class="muted">请选择佩戴 F300 的患者。</view>
+    <view wx:if="{{chooseForCapture}}" class="muted">请选择佩戴 Veepoo 手表的患者。</view>
     <view class="directory-search">
       <input class="input" confirm-type="search" maxlength="100" placeholder="姓名、患者编号或诊断" value="{{patientKeyword}}" bindinput="onPatientSearch" bindconfirm="searchPatients" />
       <button class="primary small" bindtap="searchPatients">搜索</button>
@@ -180,7 +180,7 @@
           <view class="staff-symbol teal" aria-hidden="true"><view class="staff-icon document"/></view><text>患者问卷</text>
         </button>
         <button hover-class="staff-press" bindtap="openPatientCapture">
-          <view class="staff-symbol pink" aria-hidden="true"><view class="staff-icon watch"/></view><text>F300 采集</text>
+          <view class="staff-symbol pink" aria-hidden="true"><view class="staff-icon watch"/></view><text>手表采集</text>
         </button>
         <button hover-class="staff-press" bindtap="openSavedEcg">
           <view class="staff-symbol blue" aria-hidden="true"><view class="staff-icon document"/></view><text>已上传心电</text>

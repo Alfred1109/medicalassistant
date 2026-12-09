@@ -51,6 +51,12 @@ import { deviceService, Device, DeviceCreatePayload, DeviceStatus } from '../../
 import { apiErrorMessage } from '../../services/patientErrors';
 import { useInterface } from '../../interface/InterfaceProvider';
 
+function isVeepooWatch(device?: { manufacturer?: string | null; model?: string | null } | null) {
+  const manufacturer = device?.manufacturer?.trim() || '';
+  const model = device?.model?.trim() || '';
+  return /veepoo/i.test(manufacturer) || /veepoo|f300/i.test(model);
+}
+
 // 绑定表单状态接口
 interface BindFormState {
   open: boolean;
@@ -364,7 +370,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
       <Typography variant="h5" component="h1" gutterBottom>
         {patientId ? text(`${patientName || '当前患者'}的设备`, `Devices for ${patientName || 'current patient'}`) : text('设备绑定与管理', 'Device binding and management')}
       </Typography>
-      <Alert severity="info" sx={{ mb: 2 }}>{text('设备登记不代表已经连接。F300 读数可由已配置的采集小程序上传；其他设备请以实际接入情况为准。', 'Registering a device does not mean it is connected. F300 readings can be uploaded by a configured collection mini program; other devices depend on their actual integrations.')}</Alert>
+      <Alert severity="info" sx={{ mb: 2 }}>{text('设备登记不代表已经连接。Veepoo 手表读数可由已配置的采集小程序上传；其他设备请以实际接入情况为准。', 'Registering a device does not mean it is connected. Veepoo watch readings can be uploaded by a configured collection mini program; other devices depend on their actual integrations.')}</Alert>
 
       {/* 主标签页切换 */}
       <Paper sx={{ mb: 3 }}>
@@ -518,11 +524,11 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
               <TextField select label={text('选择设备', 'Select device')} value={dataDevice.id} onChange={event => setDataDeviceId(event.target.value)} size="small" sx={{ mb: 3, width: { xs: '100%', sm: 240 } }}>
                 {devices.map(device => <MenuItem key={device.id} value={device.id}>{device.name}</MenuItem>)}
               </TextField>
-              {dataDevice.model?.trim().toUpperCase() === 'F300' && <DeviceCaptureArchive key={dataDevice.id} deviceId={dataDevice.id} />}
+              {isVeepooWatch(dataDevice) && <DeviceCaptureArchive key={dataDevice.id} deviceId={dataDevice.id} />}
               <DeviceDataDisplay
                 key={dataDevice.id}
                 deviceId={dataDevice.id}
-                excludeArchives={dataDevice.model?.trim().toUpperCase() === 'F300'}
+                excludeArchives={isVeepooWatch(dataDevice)}
                 showChart={true}
                 timeRange="day"
                 onError={(error) => {
@@ -726,8 +732,8 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                     {text('设备数据', 'Device data')}
                   </Typography>
                   <Alert severity="info" sx={{ textAlign: 'left', mb: 2 }}>
-                    {selectedDevice?.model?.toUpperCase() === 'F300'
-                      ? text('请在小程序中连接 F300 并上传读数，然后在这里查看。也可以手工登记实际看到的读数。', 'Connect F300 in the mini program and upload readings to view them here. You can also enter a reading you observed manually.')
+                    {isVeepooWatch(selectedDevice)
+                      ? text('请在小程序中连接这块 Veepoo 手表并上传读数，然后在这里查看。也可以手工登记实际看到的读数。', 'Connect this Veepoo watch in the mini program and upload readings to view them here. You can also enter a reading you observed manually.')
                       : text('设备采集需先完成对应厂商接入。下面可以登记实际看到的读数，记录会标明“手工登记”。', 'Device collection requires an integration with its manufacturer. You can enter an observed reading below; it will be marked as manually recorded.')}
                   </Alert>
                   <Stack direction="row" spacing={1} justifyContent="center" sx={{ mb: 2 }}>
@@ -750,7 +756,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                     }}>{text('登记读数', 'Record reading')}</Button>
                   </Stack>
 
-                  {selectedDevice?.model?.toUpperCase() === 'F300' ? null : syncing ? (
+                  {isVeepooWatch(selectedDevice) ? null : syncing ? (
                     <Box sx={{ width: '100%', mt: 3 }}>
                       <LinearProgress />
                       <Typography variant="body2" sx={{ mt: 2 }}>
@@ -777,9 +783,9 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
 
                   {/* 真实设备数据展示（无数据时显示诚实空状态） */}
                   <Box sx={{ mt: 5, textAlign: 'left' }}>
-                    {selectedDevice.model?.trim().toUpperCase() === 'F300' && <DeviceCaptureArchive key={selectedDevice.id} deviceId={selectedDevice.id} />}
+                    {isVeepooWatch(selectedDevice) && <DeviceCaptureArchive key={selectedDevice.id} deviceId={selectedDevice.id} />}
                     <DeviceDataDisplay
-                      excludeArchives={selectedDevice.model?.trim().toUpperCase() === 'F300'}
+                      excludeArchives={isVeepooWatch(selectedDevice)}
                       key={readingVersion}
                       deviceId={selectedDevice.id}
                       showChart={true}

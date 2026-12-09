@@ -107,7 +107,7 @@ function FollowUpDetailsContent({ followUpId, actor, onClose, onOpen, onReEvalua
         </Typography>}
         {record.status === 'overdue' && (() => {
           const marker = getOverdueMarker(record.metadata);
-          if (marker?.source === 'automated') return <Typography variant="body2" color="text.secondary">{uiLabel("逾期来源：系统按后台规则自动标记（阈值口径待临床确认）")}</Typography>;
+          if (marker?.source === 'automated') return <Typography variant="body2" color="text.secondary">{uiLabel("逾期来源：系统按当前规则自动标记（计划时间过后 1 天）。")}</Typography>;
           if (marker?.operator_id) return <Typography variant="body2" color="text.secondary">{uiLabel("逾期来源：医护手工标记")}</Typography>;
           return null;
         })()}

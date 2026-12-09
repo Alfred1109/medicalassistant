@@ -85,7 +85,7 @@ DEFAULT_METRIC_CONFIGS = [
     {
         "metric_key": "followup_completion_rate",
         "name": "随访完成率",
-        "description": "非作废随访中完成节点的占比，未终态按未完成计；待临床确认。",
+        "description": "非作废随访中完成节点的占比，未终态按未完成计。",
         "enabled": True,
         "params": {"min_rate": 0.8, "completion_policy": FOLLOWUP_COMPLETION_POLICY},
     },

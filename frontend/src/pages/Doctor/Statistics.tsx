@@ -12,6 +12,7 @@ import {
   CircularProgress,
 } from '@mui/material';
 import { useSelector } from 'react-redux';
+import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import api, { apiService } from '../../services/api';
 import { apiErrorMessage } from '../../services/patientErrors';
 import { RootState } from '../../store';
@@ -26,6 +27,10 @@ interface WorkStatistics {
   rehabPlans: { total: number; active: number; completed: number };
   patientSelfReportsThisMonth: {
     total: number; completed: number; partial: number; not_done: number;
+    periodStart: string; periodEnd: string;
+  };
+  medicationSelfReportsThisMonth?: {
+    total: number; taken: number; skipped: number; takenRate: number | null;
     periodStart: string; periodEnd: string;
   };
   followUps?: { total: number; completed: number; pending: number };
@@ -81,6 +86,7 @@ const Statistics: React.FC = () => {
           periodStart: reportStats.periodStart,
           periodEnd: reportStats.periodEnd,
         },
+        medicationSelfReportsThisMonth: statsRes.data?.medicationSelfReportsThisMonth,
         followUps: statsRes.data?.followUps
           ? {
             total: Number(statsRes.data.followUps.total ?? 0),
@@ -104,8 +110,8 @@ const Statistics: React.FC = () => {
 
   // 无数据源的指标卡片（后端无疗效评定类数据，如实展示"暂无数据源"）
   const noSourceMetrics = [
-    { label: text('平均康复时间', 'Average rehabilitation time'), unit: text('天', 'days'), desc: text('患者平均康复所需时间', 'Average time patients need for rehabilitation') },
-    { label: text('康复成功率', 'Rehabilitation success rate'), unit: '%', desc: text('康复治疗的成功比例', 'Share of successful rehabilitation outcomes') },
+    { label: text('平均康复时间', 'Average rehabilitation time'), unit: text('天', 'days'), desc: text('方案不记录康复天数，因此不计算平均康复时间。', 'Plans do not record a rehabilitation duration, so no average is calculated.') },
+    { label: text('康复成功率', 'Rehabilitation success rate'), unit: '%', desc: text('没有疗效评定记录，因此不计算成功率。完成情况看随访完成率和患者自报。', 'No outcome assessment is stored, so no success rate is calculated. Use follow-up completion and self-reports.') },
   ];
 
   return (
@@ -239,8 +245,8 @@ const Statistics: React.FC = () => {
                 <Typography variant="body2" color="text.secondary">
                   {metric.desc}
                 </Typography>
-                <Typography variant="caption" color="warning.main" component="div" sx={{ mt: 1 }}>
-                  {text('暂无数据源：后端尚无经确认的训练场次统计口径。', 'No data source: the backend has no confirmed definition for training-session statistics.')}
+                <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 1 }}>
+                  {text('当前不计算这两项。', 'These two figures are not calculated.')}
                 </Typography>
               </CardContent>
             </Card>
@@ -252,12 +258,28 @@ const Statistics: React.FC = () => {
             <Typography variant="h6" gutterBottom>
               {text('详细统计数据', 'Detailed statistics')}
             </Typography>
-            <Typography variant="body1">
-              {text('此页面计划展示康复治疗的详细统计数据和图表，包括治疗成功率、按疾病类型分类的患者数量、治疗时长分布等。', 'This page is planned to show detailed rehabilitation statistics and charts, including success rates, patient counts by condition, and treatment duration.')}
+            <Box sx={{ width: '100%', height: 220 }}>
+              <ResponsiveContainer>
+                <BarChart data={[
+                  { name: text('已完成', 'Completed'), count: workStats?.patientSelfReportsThisMonth.completed ?? 0 },
+                  { name: text('部分完成', 'Partial'), count: workStats?.patientSelfReportsThisMonth.partial ?? 0 },
+                  { name: text('未完成', 'Not done'), count: workStats?.patientSelfReportsThisMonth.not_done ?? 0 },
+                ]}>
+                  <XAxis dataKey="name" />
+                  <YAxis allowDecimals={false} />
+                  <Tooltip />
+                  <Bar dataKey="count" name={text('次数', 'Count')} fill="#1565c0" />
+                </BarChart>
+              </ResponsiveContainer>
+            </Box>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+              {workStats?.medicationSelfReportsThisMonth?.takenRate == null
+                ? text('本月没有逐次用药自报，因此不计算服药比例。', 'No dose self-reports this month, so no medication rate is calculated.')
+                : text(`本月用药自报已服 ${workStats.medicationSelfReportsThisMonth.taken} / 共 ${workStats.medicationSelfReportsThisMonth.total}，已服比例 ${Math.round(workStats.medicationSelfReportsThisMonth.takenRate * 100)}%。`, `Medication self-reports taken ${workStats.medicationSelfReportsThisMonth.taken} of ${workStats.medicationSelfReportsThisMonth.total} (${Math.round(workStats.medicationSelfReportsThisMonth.takenRate * 100)}%).`)}
             </Typography>
             <Box sx={{ mt: 2 }}>
               <Alert severity="info">
-                {text('患者总数、康复计划数、本月患者自报数已接入真实统计端点（', 'Patient totals, rehabilitation plan counts, and monthly self-reports use live statistics (')}{statisticsPath}{text('），自报不等同于已核验训练场次；平均康复时间、康复成功率等指标依赖疗效评定类数据，后端补齐前保持"暂无数据源"，不展示演示数据。', '). Self-reports are not verified training sessions. Metrics such as average rehabilitation time and success rate require outcome data, so no demo values are shown.')}
+                {text('柱状图是本月患者自报次数，不是已核验训练场次，也不换算分钟。数据来自 ', 'The bars count this month’s patient self-reports. They are not verified sessions and are not converted to minutes. Source: ')}{statisticsPath}
               </Alert>
             </Box>
           </Paper>

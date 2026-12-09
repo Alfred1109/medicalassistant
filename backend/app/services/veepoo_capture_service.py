@@ -66,7 +66,7 @@ async def _store_raw_bundle(db, device, actor, *, hardware_id, capture_id,
         settings = current.get("settings") or {}
         expected_hardware_id = settings.get("veepoo_hardware_id")
         if not _same_hardware_id(expected_hardware_id, hardware_id):
-            raise DeviceIngestionError("F300 设备标识不匹配，未保存采集数据", 409)
+            raise DeviceIngestionError("手表设备标识不匹配，未保存采集数据", 409)
         fence_value = current.get("_device_write_fence", 0)
         if type(fence_value) is not int or fence_value < 0:
             raise DeviceIngestionError("设备写入并发状态无效", 503)

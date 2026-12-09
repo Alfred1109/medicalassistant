@@ -241,7 +241,7 @@ const DataVisualization: React.FC = () => {
               </Typography>
               <Typography variant="body2" color="text.secondary">
                 {statsData?.dataAvailable?.rehabilitationRate === false
-                  ? text('康复有效率: 暂无数据源（无疗效评定数据）', 'Rehabilitation effectiveness: unavailable (no outcome data)')
+                  ? text('不计算康复有效率和训练分钟。完成情况看随访完成率与患者自报。', 'Success rate and training minutes are not calculated. Use follow-up completion and self-reports.')
                   : text(`康复有效率: ${statsData?.rehabilitationRate || 0}%`, `Rehabilitation effectiveness: ${statsData?.rehabilitationRate || 0}%`)}
               </Typography>
             </CardContent>

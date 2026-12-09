@@ -1,5 +1,6 @@
 const api = require('../../../services/api');
 const { watchEcgTime } = require('../../../utils/veepooHistory');
+const { isVeepooWatch } = require('../../../utils/veepooConnection');
 const { extractWaveformSamples, renderEcgWaveform } = require('../../../utils/ecgWaveform');
 
 const PAGE_SIZE = 20;
@@ -92,7 +93,7 @@ Page({
       if (!current()) return;
       if (!Array.isArray(result)) throw new Error('无法读取已绑定设备，请重试。');
       const devices = result
-        .filter(row => objectId(row?.id) && row.status !== 'deleted' && /f300/i.test(row.model || ''))
+        .filter(row => objectId(row?.id) && row.status !== 'deleted' && isVeepooWatch(row))
         .map(row => ({
           id: row.id,
           label: (row.name || row.model) + ' · ' + row.id.slice(-6).toUpperCase(),

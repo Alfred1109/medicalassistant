@@ -90,6 +90,13 @@ def _same_hardware_id(left: Any, right: Any) -> bool:
             and secrets.compare_digest(left_bytes, right_bytes))
 
 
+def is_veepoo_wechat_watch(device: Dict[str, Any]) -> bool:
+    """Veepoo 微信采集不按单一型号放行。厂商为 Veepoo，或档案型号仍是已接入的 F300。"""
+    manufacturer = str(device.get("manufacturer") or "").strip().casefold()
+    model = str(device.get("model") or "").strip().casefold()
+    return manufacturer == "veepoo" or "f300" in model or model.startswith("veepoo")
+
+
 def veepoo_storage_receipt(document):
     created_at = document.get("created_at")
     return {
@@ -270,14 +277,14 @@ class DeviceIngestionService:
     async def pin_veepoo_hardware_id(
         self, device: Dict[str, Any], hardware_id: str, *, actor,
     ) -> Dict[str, Any]:
-        """Bind the first user-confirmed Veepoo identity to an F300 record.
+        """Bind the first user-confirmed Veepoo identity to a watch record.
 
         This associates an authenticated account's selected watch with its
         already-bound device record. It is not cryptographic BLE attestation.
         Later uploads must present the same SDK-reported hardware identifier.
         """
-        if str(device.get("model") or "").strip().casefold() != "f300":
-            raise DeviceIngestionError("此设备不是已登记的 F300", 422)
+        if not is_veepoo_wechat_watch(device):
+            raise DeviceIngestionError("此设备不是已登记的 Veepoo 手表", 422)
         if device.get("status") == "deleted" or not device.get("patient_id"):
             raise DeviceIngestionError("设备未绑定有效患者", 409)
         if (not isinstance(hardware_id, str) or not hardware_id.strip()
@@ -295,7 +302,7 @@ class DeviceIngestionService:
                 {"_id": ObjectId(device_internal_id)}, session=session)
             if (not current or current.get("status") == "deleted"
                     or str(current.get("patient_id")) != str(device.get("patient_id"))
-                    or str(current.get("model") or "").strip().casefold() != "f300"):
+                    or not is_veepoo_wechat_watch(current)):
                 raise DeviceIngestionError("设备归属或状态已变化", 409)
             from app.core.device_access import ensure_device_access
             from .device_service import DEVICE_READ_ROLES
@@ -354,7 +361,7 @@ class DeviceIngestionService:
         settings = device.get("settings") or {}
         expected_hardware_id = settings.get("veepoo_hardware_id")
         if not isinstance(expected_hardware_id, str) or not expected_hardware_id:
-            raise DeviceIngestionError("F300 尚未关联 Veepoo 设备标识", 409)
+            raise DeviceIngestionError("手表尚未关联 Veepoo 设备标识", 409)
         parsed = []
         for index, item in enumerate(readings):
             if not isinstance(item, dict):
@@ -547,7 +554,7 @@ class DeviceIngestionService:
                     if isinstance(current_settings, dict) else None
                 if not _same_hardware_id(current_hardware_id, expected_hardware_id):
                     raise DeviceIngestionError(
-                        "F300 设备标识在上报期间已变化，未保存本条读数", 409)
+                        "手表设备标识在上报期间已变化，未保存本条读数", 409)
             if not isinstance(current.get("patient_id"), (str, ObjectId)) or not str(current["patient_id"]):
                 raise DeviceIngestionError("设备尚未关联患者，未保存本条读数", 409)
             fence = current.get("_device_write_fence", 0)

@@ -4,7 +4,7 @@
 `schemas.followup.FollowUpStatus` 保留兼容导入。历史别名只影响读取和统计，
 不增加节点写入或状态流转许可。
 
-当前只支持 `conservative_non_void`，**待临床确认**：
+当前只支持 `conservative_non_void`，作为正在执行的完成率口径：
 
 - `completed`（含历史 `done`、`finished`）计为完成。
 - `canceled`（含历史 `cancelled`、`void`）作为作废记录排除分母。

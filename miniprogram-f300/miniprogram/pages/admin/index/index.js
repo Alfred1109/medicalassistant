@@ -4,10 +4,10 @@ const { apiBaseUrl } = require('../../../config');
 const { webAppUrl } = require('../../../services/webNavigation');
 
 const mobileOperations = [
-  { title: '患者与设备', detail: '查找患者，连接 F300', icon: 'people', color: 'blue', view: 'patients' },
+  { title: '患者与设备', detail: '查找患者，连接手表', icon: 'people', color: 'blue', view: 'patients' },
   { title: '手表心电', detail: '读取已保存的心电', icon: 'watch', color: 'pink', view: 'patients', intent: 'ecg-history' },
   { title: '设备台账', detail: '设备绑定与采集记录', icon: 'watch', color: 'teal', view: 'devices' },
-  { title: 'F300 设备测试', detail: '验证蓝牙连接与采集', icon: 'watch', color: 'blue', view: 'diagnostics' },
+  { title: '手表连接测试', detail: '验证蓝牙连接与采集', icon: 'watch', color: 'blue', view: 'diagnostics' },
   { title: '问卷任务', detail: '分配与跟进问卷', icon: 'document', color: 'teal', view: 'questionnaires' },
   { title: '接入审批', detail: '核验并处理申请', icon: 'person-card', color: 'violet', view: 'applications' },
 ];

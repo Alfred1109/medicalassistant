@@ -36,6 +36,27 @@ export function getFollowUpTypeLabel(type: string): string {
   return followUpTypes.find(item => item.value === type)?.label ?? type;
 }
 
+const completionAliases: Record<string, string> = {
+  done: 'completed', finished: 'completed', cancelled: 'canceled', void: 'canceled', pending: 'pending_schedule',
+};
+
+/** 与 followup_semantics.followup_completion 同一口径：作废排除，仅 completed 计入分子。 */
+export function summarizeFollowUpCompletion(statuses: string[]) {
+  let completed = 0;
+  let total = 0;
+  let excluded = 0;
+  for (const raw of statuses) {
+    const status = completionAliases[raw] ?? raw;
+    if (status === 'canceled') {
+      excluded += 1;
+      continue;
+    }
+    total += 1;
+    if (status === 'completed') completed += 1;
+  }
+  return { completed, total, excluded, value: total ? Math.round((completed / total) * 1000) / 1000 : null };
+}
+
 // T73 状态徽章：overdue/lost 区分自动（后台按规则标记）与人工（metadata 记录操作人）来源。
 // 存量手工标记无 source 字段，按 operator_id / recognized_by 存在视为人工。
 type DispositionRecord = Pick<FollowUpRecord, 'status' | 'metadata'>;

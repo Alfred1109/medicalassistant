@@ -454,7 +454,7 @@ const DeviceIngestionPanel: React.FC<{
                           <TableCell>{displayReadingValue(reading)}</TableCell>
                           <TableCell>{reading.unit || '—'}</TableCell>
                           <TableCell>
-                            {reading.metadata?.source === 'veepoo_wechat' ? 'F300 小程序' : '设备网关'}
+                            {reading.metadata?.source === 'veepoo_wechat' ? 'Veepoo 小程序' : '设备网关'}
                           </TableCell>
                           <TableCell>
                             {reading.quality_flags && reading.quality_flags.length > 0 ? (

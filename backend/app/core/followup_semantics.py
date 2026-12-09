@@ -36,7 +36,7 @@ FOLLOWUP_STATUS_ALIASES = {"done": "completed", "finished": "completed",
                            "cancelled": "canceled", "void": "canceled", "pending": "pending_schedule"}
 FOLLOWUP_STATUSES = tuple(status.value for status in FollowUpStatus) + tuple(FOLLOWUP_STATUS_ALIASES)
 FOLLOWUP_COMPLETION_POLICY = "conservative_non_void"
-FOLLOWUP_COMPLETION_NOTE = "待临床确认：非作废节点均计入分母，仅完成节点计入分子，未终态及未知状态均按未完成统计。"
+FOLLOWUP_COMPLETION_NOTE = "当前口径：非作废节点均计入分母，仅完成节点计入分子，未终态及未知状态均按未完成统计。"
 
 
 def followup_completion(counts, params=None):

@@ -108,7 +108,7 @@
       <view class="muted" wx:if="{{item.doctor_assigned}}">负责医生：{{item.doctor_assigned}}</view>
       <view class="muted" wx:if="{{item.diagnosis}}">诊断：{{item.diagnosis}}</view>
       <view wx:if="{{item.status !== '停用'}}" class="patient-actions">
-        <button wx:if="{{captureIntent !== 'ecg-history'}}" class="primary" data-patient-id="{{item.id}}" bindtap="startCapture">连接 F300</button>
+        <button wx:if="{{captureIntent !== 'ecg-history'}}" class="primary" data-patient-id="{{item.id}}" bindtap="startCapture">连接手表</button>
         <button class="{{captureIntent === 'ecg-history' ? 'primary' : 'secondary'}}" data-patient-id="{{item.id}}" data-intent="ecg-history" bindtap="startCapture">读取手表心电</button>
       </view>
       <view wx:else class="muted">账号已停用，当前不能发起设备采集。</view>

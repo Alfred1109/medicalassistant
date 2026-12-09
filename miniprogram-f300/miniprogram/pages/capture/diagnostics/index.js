@@ -66,7 +66,7 @@ Page({
     const generation = ++this._generation;
     this._adapterStarted = true;
     this._devices.clear();
-    this.setData({ ...emptyConnection, phase: 'scanning', message: '让 F300 靠近手机。' });
+    this.setData({ ...emptyConnection, phase: 'scanning', message: '让手表靠近手机。' });
     this._timer = setTimeout(() => {
       if (!this.isCurrent(generation)) return;
       this.stopScan();
@@ -148,7 +148,7 @@ Page({
       const content = event.content || {};
       const hardwareId = String(content.VPDeviceMAC || '').trim();
       if (content.VPDeviceAck !== 'successfulVerification' || !hardwareId) {
-        this.resetConnection('设备认证未通过，请确认选择了正确的 F300 后重试。');
+        this.resetConnection('设备认证未通过，请确认选择了正确的手表后重试。');
         return;
       }
       this.clearTimer();

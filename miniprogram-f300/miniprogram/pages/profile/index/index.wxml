@@ -21,7 +21,7 @@
           <text>{{item.title}}{{item.model && item.title !== item.model ? ' · ' + item.model : ''}}</text>
           <button wx:if="{{item.isWatch}}" class="device-action" data-id="{{item.id}}" bindtap="openDeviceArchive">查看已上传心电</button>
         </view>
-        <button class="device-action" bindtap="connectWatch">连接 F300</button>
+        <button class="device-action" bindtap="connectWatch">连接手表</button>
       </view>
       <view class="shortcut" bindtap="openConsents">
         <view class="shortcut-copy"><view class="shortcut-title">知情同意</view><view class="shortcut-hint">查看已收到的授权文件</view></view>

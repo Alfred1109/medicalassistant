@@ -2,7 +2,7 @@
   <view wx:if="{{!permitted}}" class="notice">请使用已确认身份的管理员账号查看设备台账。</view>
   <block wx:else>
     <view class="card search-panel">
-      <button class="secondary diagnostics-link" bindtap="openDiagnostics">测试 F300 连接与采集</button>
+      <button class="secondary diagnostics-link" bindtap="openDiagnostics">测试手表连接与采集</button>
       <view class="search-row">
         <input class="search" value="{{searchInput}}" maxlength="100" placeholder="设备名称、编号或患者姓名" aria-label="查找设备" confirm-type="search" bindinput="onSearchInput" bindconfirm="search"/>
         <button class="primary search-button" bindtap="search">搜索</button>

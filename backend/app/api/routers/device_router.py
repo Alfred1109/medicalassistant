@@ -23,6 +23,7 @@ from ...core.auth import get_current_active_user
 from ...services.device_ingestion_service import (
     device_ingestion_service,
     DeviceIngestionError,
+    is_veepoo_wechat_watch,
 )
 
 
@@ -456,7 +457,7 @@ def _device_observation_scope(device):
     if not isinstance(patient_id, (str, ObjectId)) or not str(patient_id).strip():
         return None
     return {"owner_patient_id": patient_id,
-            "allow_unowned_legacy": "f300" not in str(device.get("model") or "").casefold()}
+            "allow_unowned_legacy": not is_veepoo_wechat_watch(device)}
 
 
 @router.get("/{device_id}/data", response_model=List[DeviceObservationResponse])

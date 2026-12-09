@@ -198,7 +198,7 @@ function InterventionEditor({ item, index, disabled, isDoctor, change, remove, l
   </Paper>;
 }
 
-// T72 禁忌规则核对结果（warn 提示、block 阻断；规则口径待临床确认）
+// T72 禁忌规则核对结果（warn 提示、block 阻断）
 function ContraindicationNotice({ report }: { report: ContraindicationReport | null | undefined }) {
   const { label: uiLabel } = useInterface();
   const lines = findingLines(report);
@@ -207,7 +207,7 @@ function ContraindicationNotice({ report }: { report: ContraindicationReport | n
   return <Alert severity={blocked ? 'error' : 'warning'}>
     <Typography variant="body2">{blocked
       ? '禁忌规则核对存在阻断项，发布将被系统拒绝；请调整处方后重试。'
-      : '禁忌规则核对产生以下提示，请核实后再发布。'}{uiLabel("（规则口径待临床确认）")}</Typography>
+      : '禁忌规则核对产生以下提示，请核实后再发布。'}{uiLabel("（以下为当前启用的核对规则）")}</Typography>
     {lines.map(line => <Typography key={line} variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{line}</Typography>)}
   </Alert>;
 }

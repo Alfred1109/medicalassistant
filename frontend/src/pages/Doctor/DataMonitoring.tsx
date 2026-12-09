@@ -711,7 +711,7 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                 <Paper sx={{ p: 3 }}>
                   <Typography variant="h6" gutterBottom>服药依从性</Typography>
                   <Alert severity="info">
-                    暂无数据源：后端未提供服药依从率统计端点，依从率与依从趋势待后端支持后接入。
+                    服药比例按本月用药自报的已服次数除以已服加跳过。没有逐次用药自报时不显示比例。汇总在康复统计分析。
                   </Alert>
                 </Paper>
               </Grid>
@@ -769,14 +769,14 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                             训练项目数: {rehabPlan.exerciseCount}
                           </Typography>
                           <Typography variant="body2">
-                            下次复诊: 暂无数据源（后端未提供复诊预约查询端点）
+                            下次复诊没有单独的预约记录，已排期随访在随访管理中查看。
                           </Typography>
                         </Box>
                       </Grid>
 
                       <Grid item xs={12} md={6}>
                         <Alert severity="info" action={<Button component={Link} to="/app/rehab-plans">查看患者自述</Button>}>
-                          可在新版已发布方案中查看患者自述及感受；训练完成率暂不可计算。
+                          可在已发布方案中查看患者自述。完成率按已完成自报除以全部自报，不换算分钟。
                         </Alert>
                       </Grid>
                     </Grid>

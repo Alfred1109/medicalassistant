@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { matchesVeepooDevice, preferredVeepooDevice } = require('../miniprogram/utils/veepooConnection');
+const { matchesVeepooDevice, preferredVeepooDevice, isVeepooWatch, watchModelFromAdvertisement } = require('../miniprogram/utils/veepooConnection');
 const { createVeepooHistory, watchEcgTime } = require('../miniprogram/utils/veepooHistory');
 
 const mac = '02:11:22:33:44:55';
@@ -55,4 +55,12 @@ test('a discovery callback has an ID only, while an ECG record has its own watch
     '2026-0-2-0-0-0', '2026-1-0-0-0-0', '2026-12-01T23:60:00', '2026-12-01T07:01:00Z']) {
     assert.equal(watchEcgTime(invalid), '');
   }
+});
+
+test('a Veepoo watch is recognized by manufacturer, not only the F300 model', () => {
+  assert.equal(isVeepooWatch({ model: 'F300' }), true);
+  assert.equal(isVeepooWatch({ model: 'F540', manufacturer: 'Veepoo' }), true);
+  assert.equal(isVeepooWatch({ model: 'JMD-540' }), false);
+  assert.equal(watchModelFromAdvertisement('F540'), 'F540');
+  assert.equal(watchModelFromAdvertisement('未命名手表'), 'Veepoo');
 });

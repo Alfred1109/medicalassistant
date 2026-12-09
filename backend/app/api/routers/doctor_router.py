@@ -301,8 +301,9 @@ async def collect_work_statistics(
     返回值均来自真实集合，无数据时如实为 0：
     patientCount / rehabPlans{total,active,completed} /
     patientSelfReportsThisMonth{total,completed,partial,not_done} /
+    medicationSelfReportsThisMonth{taken,skipped,total,takenRate} /
     （可选）followUps{total,completed,pending}。患者自报按 performed_at 统计，
-    只表示自报条数，不代表已核验训练场次或依从性。
+    只表示自报条数，不代表已核验训练场次。服药比例只统计带 medication_log 的自报。
     """
     operator = await db["users"].find_one(
         {"_id": ObjectId(str(operator_id)), "role": operator_role})
@@ -344,6 +345,15 @@ async def collect_work_statistics(
     patient_reports = {"total": sum(report_counts.values()), **report_counts,
                        "periodStart": month_start.isoformat() + "Z",
                        "periodEnd": now.isoformat() + "Z"}
+    medication_counts = {
+        state: await reports.count_documents({**report_scope, "medication_log.status": state})
+        for state in ("taken", "skipped")
+    } if patient_keys else {"taken": 0, "skipped": 0}
+    medication_total = medication_counts["taken"] + medication_counts["skipped"]
+    medication_reports = {**medication_counts, "total": medication_total,
+                          "takenRate": round(medication_counts["taken"] / medication_total, 4) if medication_total else None,
+                          "periodStart": patient_reports["periodStart"],
+                          "periodEnd": patient_reports["periodEnd"]}
 
     statistics: Dict[str, Any] = {
         "implemented": True,
@@ -354,6 +364,7 @@ async def collect_work_statistics(
             "completed": completed_plans,
         },
         "patientSelfReportsThisMonth": patient_reports,
+        "medicationSelfReportsThisMonth": medication_reports,
     }
 
     if followup_service is not None:

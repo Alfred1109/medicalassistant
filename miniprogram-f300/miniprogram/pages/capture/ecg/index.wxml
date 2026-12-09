@@ -33,7 +33,7 @@
       </picker>
     </view>
     <view wx:if="{{loading && !records.length}}" class="status">{{deviceIndex < 0 && !devicesLoaded ? '正在读取心电归档…' : '正在读取心电记录…'}}</view>
-    <view wx:elif="{{devicesLoaded && !devices.length && !error}}" class="status">当前没有已绑定的 F300 设备。</view>
+    <view wx:elif="{{devicesLoaded && !devices.length && !error}}" class="status">当前没有已绑定的 Veepoo 手表。</view>
     <view wx:elif="{{!records.length && !error}}" class="status">这台设备暂无已上传心电。上传成功后，记录会显示在这里。</view>
     <view wx:if="{{records.length}}" class="card">
       <button wx:for="{{records}}" wx:key="id" class="entry" data-id="{{item.id}}" bindtap="openRecord" disabled="{{loading}}">

@@ -292,7 +292,7 @@ function MetricsTab({ patientId, run, onMessage }: {
     } });
     setMetrics(null);
     await loadConfigs();
-    onMessage('随访完成率阈值已保存；当前口径待临床确认。');
+    onMessage('随访完成率阈值已保存。');
   });
 
   return (
@@ -330,7 +330,7 @@ function MetricsTab({ patientId, run, onMessage }: {
           <Typography variant="body2" color="text.secondary">{config.description}</Typography>
           <Typography variant="body2">阈值参数：{JSON.stringify(config.params)}</Typography>
           {config.metric_key === 'followup_completion_rate' && <Stack spacing={1} sx={{ mt: 1 }}>
-            <Typography variant="body2" color="text.secondary">待临床确认：默认排除作废节点，其他未终态及未知状态均按未完成计入分母；兼容历史完成状态。ICF 保留按计划时间升序前 500 条的既有取样（含空时间排序），未对总体完成率作推断。</Typography>
+            <Typography variant="body2" color="text.secondary">当前口径：排除作废节点，其他未终态及未知状态均按未完成计入分母；兼容历史完成状态。ICF 保留按计划时间升序前 500 条的既有取样（含空时间排序），未对总体完成率作推断。</Typography>
             <TextField size="small" type="number" label="完成率预警阈值（0—1）" inputProps={{ min: 0, max: 1, step: 0.05 }}
               value={followupRates[config.id] ?? String(config.params.min_rate ?? 0.8)}
               onChange={event => setFollowupRates(values => ({ ...values, [config.id]: event.target.value }))} />

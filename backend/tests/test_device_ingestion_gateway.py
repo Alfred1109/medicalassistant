@@ -413,6 +413,12 @@ class VeePooF300IngestionTests(IngestionServiceTestBase):
             await self.service.pin_veepoo_hardware_id(
                 make_device(model="JMD-540"), "AA:BB:CC:DD", actor=object())
 
+    def test_veepoo_watch_recognition_uses_manufacturer_not_one_model(self):
+        self.assertFalse(ingestion_module.is_veepoo_wechat_watch(make_device(model="JMD-540")))
+        self.assertTrue(ingestion_module.is_veepoo_wechat_watch(make_device(model="F300")))
+        self.assertTrue(ingestion_module.is_veepoo_wechat_watch(
+            make_device(model="F540", manufacturer="Veepoo")))
+
     async def test_hardware_identity_rejects_unencodable_unicode_without_crashing(self):
         device = make_device(model="F300")
         with self.assertRaises(DeviceIngestionError) as ctx:

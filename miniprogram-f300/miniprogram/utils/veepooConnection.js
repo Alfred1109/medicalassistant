@@ -39,6 +39,17 @@ function advertisedMac(device) {
   return macs.size === 1 ? macs.values().next().value : '';
 }
 
+function isVeepooWatch(device) {
+  const manufacturer = String(device?.manufacturer || '');
+  const model = String(device?.model || '');
+  return /veepoo/i.test(manufacturer) || /veepoo|f300/i.test(model);
+}
+
+function watchModelFromAdvertisement(name) {
+  const text = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  return text && text !== '未命名手表' ? text : 'Veepoo';
+}
+
 function preferredVeepooDevice(device, scanResults) {
   // The SDK can copy `mac` from a same-name result. iOS deviceId identifies
   // the peripheral on this phone. Neither field is a binding identifier.
@@ -47,4 +58,4 @@ function preferredVeepooDevice(device, scanResults) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-module.exports = { preferredVeepooDevice, matchesVeepooDevice };
+module.exports = { preferredVeepooDevice, matchesVeepooDevice, isVeepooWatch, watchModelFromAdvertisement };
