@@ -53,7 +53,6 @@
             <view class="muted">{{activeConversation.other_user.role === 'doctor' ? '医生' : activeConversation.other_user.role === 'health_manager' ? '健康管理师' : activeConversation.other_user.role === 'patient' ? '患者' : ''}}</view>
           </view>
           <view wx:if="{{activeConversation.can_send === false}}" class="status-chip read-only-chip">仅查看</view>
-          <view wx:else class="status-chip available-chip">可发送</view>
         </view>
         <scroll-view class="messages" scroll-y="true" scroll-into-view="{{messageAnchor}}">
           <button wx:if="{{canLoadEarlier}}" class="older" loading="{{loadingEarlier}}" bindtap="loadEarlier">加载更早消息</button>

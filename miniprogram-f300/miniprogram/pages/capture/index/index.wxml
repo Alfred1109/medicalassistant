@@ -19,15 +19,6 @@
     </view>
     <view wx:if="{{pendingReading || pendingRaw}}" class="card capture-result">
       <view class="result-heading"><view class="section-title">{{busy ? '正在保存' : '采集完成'}}</view><text class="pending-status">{{busy ? '等待系统回执' : '待保存'}}</text></view>
-      <view class="result-facts">
-        <view class="result-datum"><text>保存到</text><text>{{user.role === 'patient' ? '我的健康档案' : (pendingOwner.patientName || selectedPatientName) + '的档案'}}{{user.role !== 'patient' && patients[patientIndex].reference ? ' · ' + patients[patientIndex].reference : ''}}</text></view>
-        <view wx:if="{{(pendingOwner.watchSuffix || watchSuffix) && user.role !== 'patient'}}" class="result-datum"><text>手表尾号</text><text>{{pendingOwner.watchSuffix || watchSuffix}}</text></view>
-        <view class="result-datum"><text>采集项目</text><text>{{pendingRaw.label || pendingOwner.label || '设备读数'}}</text></view>
-        <view wx:if="{{pendingRaw && pendingRaw.watchRecordId != null && pendingRaw.watchRecordId !== ''}}" class="result-datum"><text>手表记录编号</text><text>{{pendingRaw.watchRecordId}}</text></view>
-        <view wx:if="{{pendingRaw.samples}}" class="result-datum"><text>波形采样点</text><text>{{pendingRaw.samples}} 个</text></view>
-        <view wx:elif="{{pendingRaw.count}}" class="result-datum"><text>读取数量</text><text>{{pendingRaw.count}} 条</text></view>
-        <view class="result-datum"><text>{{pendingRaw.timeLabel || '测量时间'}}</text><text>{{pendingRaw.time || pendingReading.time || pendingReading.measured_at || '未记录'}}</text></view>
-      </view>
       <view wx:if="{{pendingReading}}" class="result-readings">
         <view wx:for="{{pendingReading.readings}}" wx:key="data_type" class="reading">
           <text wx:if="{{item.data_type === 'systolic_pressure'}}" class="muted">收缩压</text>
@@ -40,6 +31,15 @@
         <canvas id="pending-ecg-waveform" canvas-id="pending-ecg-waveform" class="waveform"
           aria-label="本次手表心电原始波形概览"></canvas>
         <view class="muted">{{pendingWaveformError || '按采样顺序展示，幅度为相对刻度。'}}</view>
+      </view>
+      <view class="result-facts">
+        <view class="result-datum"><text>保存到</text><text>{{user.role === 'patient' ? '我的健康档案' : (pendingOwner.patientName || selectedPatientName) + '的档案'}}{{user.role !== 'patient' && patients[patientIndex].reference ? ' · ' + patients[patientIndex].reference : ''}}</text></view>
+        <view wx:if="{{(pendingOwner.watchSuffix || watchSuffix) && user.role !== 'patient'}}" class="result-datum"><text>手表尾号</text><text>{{pendingOwner.watchSuffix || watchSuffix}}</text></view>
+        <view class="result-datum"><text>采集项目</text><text>{{pendingRaw.label || pendingOwner.label || '设备读数'}}</text></view>
+        <view wx:if="{{user.role !== 'patient' && pendingRaw && pendingRaw.watchRecordId != null && pendingRaw.watchRecordId !== ''}}" class="result-datum"><text>手表记录编号</text><text>{{pendingRaw.watchRecordId}}</text></view>
+        <view wx:if="{{pendingRaw.samples}}" class="result-datum"><text>波形采样点</text><text>{{pendingRaw.samples}} 个</text></view>
+        <view wx:elif="{{pendingRaw.count}}" class="result-datum"><text>读取数量</text><text>{{pendingRaw.count}} 条</text></view>
+        <view class="result-datum"><text>{{pendingRaw.timeLabel || '测量时间'}}</text><text>{{pendingRaw.time || pendingReading.time || pendingReading.measured_at || '未记录'}}</text></view>
       </view>
       <view class="muted retention-note">结果暂存在本次小程序会话。网络恢复后可在此重试保存。</view>
       <view wx:if="{{message}}" class="capture-feedback" aria-live="polite">{{message}}</view>

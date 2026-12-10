@@ -9,7 +9,7 @@ const sameSession = (expected) => {
 const statusLabels = { pending: '待阅读与回应', signed: '已同意', declined: '已拒绝' };
 
 Page({
-  data: { documentId: '', document: null, signedName: '', loading: false, loaded: false, submitting: false, error: '' },
+  data: { documentId: '', document: null, signedName: '', accountName: '', loading: false, loaded: false, submitting: false, error: '' },
   onLoad(options) { this.setData({ documentId: String(options.document_id || '') }); },
   onShow() {
     if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
@@ -20,7 +20,9 @@ Page({
       return;
     }
     const key = sessionKey(session);
-    if (this._sessionKey !== key) this.setData({ document: null, signedName: '', loaded: false, error: '' });
+    const accountName = String(session.user?.name || session.user?.display_name || '').trim();
+    if (this._sessionKey !== key) this.setData({ document: null, signedName: '', accountName, loaded: false, error: '' });
+    else if (accountName !== this.data.accountName) this.setData({ accountName });
     this._sessionKey = key;
     this.loadDocument(session);
   },
@@ -43,6 +45,9 @@ Page({
     } finally { this.setData({ loading: false }); }
   },
   onSignedNameInput(event) { this.setData({ signedName: event.detail.value }); },
+  fillAccountName() {
+    if (this.data.accountName) this.setData({ signedName: this.data.accountName });
+  },
   confirmAccept() {
     const name = String(this.data.signedName || '').trim();
     if (!name) return wx.showToast({ title: '请填写签署姓名', icon: 'none' });

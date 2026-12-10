@@ -25,7 +25,6 @@ import ClinicalReviewQueue, { useClinicalReviewQueue } from './ClinicalReviewQue
 
 const REVIEW = { status: 'in_review' };
 const OVERDUE = { status: 'overdue' };
-const purple = '#563391';
 
 export default function ClinicianHome() {
   const actor = useSelector((state: RootState) => state.auth.user);
@@ -69,7 +68,7 @@ function ClinicianDashboard({actor}: {actor:NonNullable<RootState['auth']['user'
 
   return <Stack spacing={{ xs: 2, md: 3 }} sx={{ width: '100%', maxWidth: 1180, mx: 'auto' }}>
     <Box component="header">
-      <Typography sx={{ color: theme => theme.palette.mode === 'dark' ? '#c6b2ed' : purple, fontSize: 18, fontWeight: 750, letterSpacing: '.02em' }}>
+      <Typography sx={{ color: 'primary.main', fontSize: 18, fontWeight: 750, letterSpacing: '.02em' }}>
         e智同行
       </Typography>
       <Typography variant="h4" component="h1" fontWeight={700} sx={{ mt: 1 }}>
@@ -107,6 +106,21 @@ function ClinicianDashboard({actor}: {actor:NonNullable<RootState['auth']['user'
           {text('打开患者目录', 'Open patient directory')}
         </Button>
       </Stack>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' }, gap: 1.5, mt: 2 }}>
+        {[
+          { label: text('在管患者', 'Patients in care'), value: patientCount.data, to: `${basePath}/patients`, loading: patientCount.loading },
+          { label: text('待医护审阅随访', 'Follow-ups to review'), value: review.total, to: `${followupsPath}?status=in_review`, loading: review.loading },
+          { label: text('逾期随访', 'Overdue follow-ups'), value: overdue.total, to: `${followupsPath}?status=overdue`, loading: overdue.loading },
+        ].map(stat => (
+          <Paper key={stat.label} component={Link} to={stat.to} variant="outlined"
+            sx={{ p: 1.5, borderRadius: 1.5, textDecoration: 'none', color: 'text.primary', display: 'flex', justifyContent: 'space-between', alignItems: 'center', '&:hover': { bgcolor: 'action.hover' } }}>
+            <Typography variant="body2" color="text.secondary" fontWeight={600}>{stat.label}</Typography>
+            <Typography variant="h6" fontWeight={750} color="primary.main" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+              {stat.loading ? '…' : (stat.value ?? '—')}
+            </Typography>
+          </Paper>
+        ))}
+      </Box>
     </Paper>
 
     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', lg: 'minmax(0,1.55fr) minmax(275px,1fr)' }, gap: 2, alignItems: 'start' }}>
@@ -154,7 +168,7 @@ function ClinicianDashboard({actor}: {actor:NonNullable<RootState['auth']['user'
           {links.map(({label, detail, to, icon: Icon}) => <CardActionArea key={to} component={Link} to={to}
             sx={{ display: 'flex', alignItems: 'center', gap: 1.5, borderRadius: 1, p: 1, minHeight: 62 }}>
             <Box sx={{ width: 38, height: 38, borderRadius: 1.5, display: 'grid', placeItems: 'center', flex: '0 0 auto',
-              color: theme => theme.palette.mode === 'dark' ? '#c6b2ed' : purple,
+              color: 'primary.main',
               bgcolor: theme => alpha(theme.palette.primary.main, 0.09) }}><Icon fontSize="small" /></Box>
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Typography variant="body2" fontWeight={650}>{label}</Typography>

@@ -7,6 +7,8 @@ import {
   CircularProgress,
   Paper,
   Stack,
+  Tab,
+  Tabs,
   Typography,
 } from '@mui/material';
 import EventNoteIcon from '@mui/icons-material/EventNote';
@@ -43,6 +45,7 @@ function FollowUpHistory({ accountId }: { accountId: string }) {
   const { text } = useInterface();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [statusTab, setStatusTab] = React.useState<'all' | 'pending' | 'completed'>('all');
   const rawPage = Number(searchParams.get('page'));
   const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 0;
   const load = React.useCallback(async (signal: AbortSignal) => {
@@ -53,6 +56,11 @@ function FollowUpHistory({ accountId }: { accountId: string }) {
   }, [page]);
   const { data, error, loading, reload } = useAsyncResource(load, Boolean(accountId));
   const records = data?.records ?? [];
+  const visibleRecords = records.filter(record => {
+    if (statusTab === 'completed') return record.status === 'completed';
+    if (statusTab === 'pending') return record.status !== 'completed' && record.status !== 'cancelled';
+    return true;
+  });
 
   return (
     <Paper sx={{ p: { xs: 2, md: 3 }, maxWidth: 850, mx: 'auto' }}>
@@ -64,12 +72,17 @@ function FollowUpHistory({ accountId }: { accountId: string }) {
         <Typography variant="body2" color="text.secondary">
           {text('查看医护为你安排的随访。如需调整时间或补填信息，请联系负责的医护人员。', 'View follow-ups arranged by your care team. Contact them to change an appointment or complete missing information.')}
         </Typography>
+        <Tabs value={statusTab} onChange={(_e, next: 'all' | 'pending' | 'completed') => setStatusTab(next)} sx={{ borderBottom: 1, borderColor: 'divider' }}>
+          <Tab value="all" label={text('全部', 'All')} />
+          <Tab value="pending" label={text('待随访', 'Pending')} />
+          <Tab value="completed" label={text('已完成', 'Completed')} />
+        </Tabs>
         {loading && <Box role="status"><CircularProgress size={24} aria-label={text('正在加载随访记录', 'Loading follow-ups')} /></Box>}
         {!!error && <Alert severity="error" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>{apiErrorMessage(error, text('随访记录加载失败', 'Could not load follow-ups'))}</Alert>}
-        {data && records.length === 0 && (
-          <Alert severity="info">{page > 0 ? text('本页没有随访记录。', 'No follow-ups on this page.') : text('目前没有你的随访记录。', 'You have no follow-up records yet.')}</Alert>
+        {data && visibleRecords.length === 0 && (
+          <Alert severity="info">{page > 0 ? text('本页没有符合条件的随访记录。', 'No matching follow-ups on this page.') : text('目前没有符合条件的随访记录。', 'No matching follow-up records yet.')}</Alert>
         )}
-        {records.map(record => {
+        {visibleRecords.map(record => {
           const status = getFollowUpStatusInfo(record.status);
           const statusEnglish: Record<string, string> = { '待安排': 'Pending scheduling', '已计划': 'Scheduled', '待填写': 'Awaiting completion', '待医护审阅': 'Awaiting care-team review', '已完成': 'Completed', '已取消': 'Cancelled', '已错过': 'Missed', '已逾期': 'Overdue', '已失访': 'Lost to follow-up', '已重新安排': 'Rescheduled' };
           const typeEnglish: Record<string, string> = { '电话随访': 'Phone', '线上随访': 'Online', '门诊随访': 'In person', '家庭访视': 'Home visit', '远程监测': 'Remote monitoring', '小组随访': 'Group', '其他': 'Other' };
@@ -84,9 +97,12 @@ function FollowUpHistory({ accountId }: { accountId: string }) {
                   </Button>
                 )}
               </Stack>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                {text('计划时间：', 'Scheduled: ')}{formatAppDate(record.scheduled_date, 'minute', { empty: text('待定', 'Not scheduled'), invalid: text('待定', 'Not scheduled'), assumeUtc: true })}
-              </Typography>
+              <Box sx={{ mt: 1.25, px: 1.5, py: 1, borderRadius: 1.5, bgcolor: '#FDF5DC', color: '#876010', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+                <Typography variant="body2" fontWeight={700}>{text('计划时间', 'Scheduled')}</Typography>
+                <Typography variant="body2" fontWeight={700}>
+                  {formatAppDate(record.scheduled_date, 'minute', { empty: text('待定', 'Not scheduled'), invalid: text('待定', 'Not scheduled'), assumeUtc: true })}
+                </Typography>
+              </Box>
               {record.description && (
                 <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', mt: 0.5 }}>
                   {text('说明：', 'Notes: ')}{record.description}

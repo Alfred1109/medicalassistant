@@ -12,7 +12,10 @@
     </view>
     <view wx:if="{{document.status === 'pending'}}" class="card actions">
       <view class="notice">请先阅读全文，再选择同意或拒绝。你的选择会提交给系统并记录当前状态。</view>
-      <view class="label">签署姓名（同意时必填）</view>
+      <view class="label-row">
+        <view class="label">签署姓名（同意时必填）</view>
+        <button wx:if="{{accountName && signedName !== accountName}}" class="quick-fill-name" disabled="{{submitting}}" bindtap="fillAccountName">填入 {{accountName}}</button>
+      </view>
       <input class="input" maxlength="120" placeholder="填写你的姓名" value="{{signedName}}" bindinput="onSignedNameInput" />
       <button class="accept" loading="{{submitting}}" disabled="{{submitting}}" bindtap="confirmAccept">阅读并同意</button>
       <button class="decline" loading="{{submitting}}" disabled="{{submitting}}" bindtap="confirmDecline">拒绝</button>

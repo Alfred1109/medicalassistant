@@ -1,8 +1,8 @@
 import { formatAppDate } from '../../utils/dateTime';
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useState } from 'react';
-import { Alert, Box, Button, Card, CardContent, CircularProgress, Divider, Grid, IconButton,
-  List, ListItem, ListItemText, Paper, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Grid,
+  List, ListItem, ListItemText, Paper, Stack, TextField, Typography } from '@mui/material';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
@@ -53,7 +53,7 @@ const parseRecord = (value: unknown): DailyRecord => {
 
 const DailyRecords: React.FC = () => {
   const { text } = useInterface();
-  const [selectedDate, setSelectedDate] = useState<Date | null>(new Date());
+  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [records, setRecords] = useState<DailyRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
@@ -104,7 +104,6 @@ const DailyRecords: React.FC = () => {
       if (editingId && saved.id !== editingId) throw new Error('响应ID不匹配');
       setRecords(previous => [...previous.filter(record => record.id !== saved.id), saved]
         .sort((left, right) => right.date.localeCompare(left.date)));
-      setSelectedDate(form.date);
       setIsAdding(false);
       setEditingId(null);
       setForm(freshForm());
@@ -170,16 +169,17 @@ const DailyRecords: React.FC = () => {
               : !filterValid ? <Typography>{text('请选择有效日期。', 'Select a valid date.')}</Typography>
               : filteredRecords.length === 0 ? <Typography>{selectedDate ? text('该日期没有记录', 'No records for this date') : text('暂无日常记录', 'No daily records yet')}</Typography>
               : <List>{filteredRecords.map(record => <React.Fragment key={record.id}>
-                <ListItem secondaryAction={<Box>
-                  <IconButton aria-label={text('编辑记录', 'Edit record')} onClick={() => openForm(record)} disabled={busy}><EditIcon /></IconButton>
-                  <IconButton aria-label={text('删除记录', 'Delete record')} onClick={() => void handleDeleteRecord(record.id)} disabled={busy}><DeleteIcon /></IconButton>
-                </Box>}>
+                <ListItem sx={{ alignItems: 'flex-start', flexDirection: { xs: 'column', sm: 'row' }, gap: 1.5, px: { xs: 0, sm: 1 } }}>
                   <ListItemText secondaryTypographyProps={{ component: 'div' }}
                     primary={`${formatAppDate(recordDate(record.date), 'localeDay', { empty: text(`日期无效（${record.date}）`, `Invalid date (${record.date})`) })} ${text('记录', 'record')}`}
                     secondary={<Box>
                       <Typography component="span" variant="body2">{text('疼痛程度:', 'Pain:')} {record.pain_level === undefined ? text('未记录', 'Not recorded') : `${record.pain_level}/10`} | {text('心情:', 'Mood:')} {record.mood ?? text('未记录', 'Not recorded')} | {text('睡眠:', 'Sleep:')} {record.sleep ?? text('未记录', 'Not recorded')} | {text('完成训练:', 'Exercise completed:')} {record.exercise_completed === undefined ? text('未记录', 'Not recorded') : record.exercise_completed ? text('是', 'Yes') : text('否', 'No')}</Typography>
                       <Typography component="p" variant="body2" sx={{ mt: 1 }}>{record.note ?? text('未记录备注', 'No note recorded')}</Typography>
                     </Box>} />
+                  <Stack direction="row" spacing={1} sx={{ flexShrink: 0, alignSelf: { xs: 'flex-end', sm: 'center' } }}>
+                    <Button size="small" variant="outlined" startIcon={<EditIcon />} onClick={() => openForm(record)} disabled={busy}>{text('编辑', 'Edit')}</Button>
+                    <Button size="small" variant="outlined" color="error" startIcon={<DeleteIcon />} onClick={() => void handleDeleteRecord(record.id)} disabled={busy}>{text('删除', 'Delete')}</Button>
+                  </Stack>
                 </ListItem><Divider />
               </React.Fragment>)}</List>}
           </Paper>
@@ -192,31 +192,84 @@ const DailyRecords: React.FC = () => {
           <Typography variant="body2">{text('完成训练天数:', 'Days with exercise completed:')} {loaded ? text(`${trainingDays.size} 天`, `${trainingDays.size} days`) : text('未加载', 'Not loaded')}</Typography>
         </CardContent></Card></Grid>
       </Grid>
-      {isAdding && <Paper sx={{ p: 3, mb: 3 }}>
-        <Typography variant="h6" gutterBottom>{editingId ? text('编辑记录', 'Edit record') : text('添加新记录', 'Add a record')}</Typography>
-        <Grid container spacing={3}>
-          <Grid item xs={12} md={6}><DatePicker<Date> label={text('日期', 'Date')} value={form.date}
-            onChange={date => setForm(previous => ({ ...previous, date }))} disabled={busy}
-            slotProps={{ textField: { fullWidth: true, required: true, error: !validDate(form.date) } }} /></Grid>
-          <Grid item xs={12} md={6}><TextField label={text('疼痛程度 (0-10)', 'Pain level (0–10)')} type="number" fullWidth required
-            inputProps={{ min: 0, max: 10, step: 1 }} value={form.painLevel} disabled={busy}
-            onChange={event => setForm({ ...form, painLevel: event.target.value })} /></Grid>
-          <Grid item xs={12} md={6}><TextField label={text('心情', 'Mood')} fullWidth required value={form.mood} disabled={busy}
-            onChange={event => setForm({ ...form, mood: event.target.value })} /></Grid>
-          <Grid item xs={12} md={6}><TextField label={text('睡眠时间', 'Sleep duration')} fullWidth required value={form.sleep} disabled={busy}
-            onChange={event => setForm({ ...form, sleep: event.target.value })} /></Grid>
-          <Grid item xs={12}><TextField label={text('是否完成训练', 'Did you complete your exercises?')} select fullWidth value={String(form.exerciseCompleted)}
-            disabled={busy} SelectProps={{ native: true }} onChange={event => setForm({ ...form, exerciseCompleted: event.target.value === 'true' })}>
-            <option value="true">{text('是', 'Yes')}</option><option value="false">{text('否', 'No')}</option>
-          </TextField></Grid>
-          <Grid item xs={12}><TextField label={text('备注', 'Notes')} multiline rows={4} fullWidth required value={form.note} disabled={busy}
-            onChange={event => setForm({ ...form, note: event.target.value })} /></Grid>
-          <Grid item xs={12}><Box display="flex" justifyContent="flex-end" gap={2}>
-            <Button variant="outlined" disabled={busy} onClick={() => setIsAdding(false)}>{text('取消', 'Cancel')}</Button>
-            <Button variant="contained" disabled={!formValid || busy} onClick={() => void handleSaveRecord()}>{busy ? text('处理中...', 'Processing...') : text('保存记录', 'Save record')}</Button>
-          </Box></Grid>
-        </Grid>
-      </Paper>}
+      <Dialog open={isAdding} onClose={() => !busy && setIsAdding(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>{editingId ? text('编辑记录', 'Edit record') : text('添加新记录', 'Add a record')}</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={2.25} sx={{ pt: 0.5 }}>
+            <DatePicker<Date> label={text('日期', 'Date')} value={form.date}
+              onChange={date => setForm(previous => ({ ...previous, date }))} disabled={busy}
+              slotProps={{ textField: { fullWidth: true, required: true, error: !validDate(form.date) } }} />
+            <Box>
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1 }}>
+                {[
+                  { label: text('无痛 (0)', 'None (0)'), value: '0' },
+                  { label: text('轻度 (2)', 'Mild (2)'), value: '2' },
+                  { label: text('中度 (5)', 'Moderate (5)'), value: '5' },
+                  { label: text('较重 (8)', 'Severe (8)'), value: '8' },
+                ].map(item => (
+                  <Chip key={item.value} label={item.label} clickable disabled={busy}
+                    color={form.painLevel === item.value ? 'primary' : 'default'}
+                    variant={form.painLevel === item.value ? 'filled' : 'outlined'}
+                    onClick={() => setForm(previous => ({ ...previous, painLevel: item.value }))} />
+                ))}
+              </Stack>
+              <TextField label={text('疼痛程度 (0-10)', 'Pain level (0–10)')} type="number" fullWidth required
+                inputProps={{ min: 0, max: 10, step: 1 }} value={form.painLevel} disabled={busy}
+                onChange={event => setForm({ ...form, painLevel: event.target.value })} />
+            </Box>
+            <Box>
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1 }}>
+                {[
+                  { zh: '不错', en: 'Good' },
+                  { zh: '平静', en: 'Calm' },
+                  { zh: '疲惫', en: 'Tired' },
+                  { zh: '烦躁', en: 'Irritable' },
+                ].map(item => {
+                  const val = text(item.zh, item.en);
+                  return (
+                    <Chip key={item.zh} label={val} clickable disabled={busy}
+                      color={form.mood === val ? 'primary' : 'default'}
+                      variant={form.mood === val ? 'filled' : 'outlined'}
+                      onClick={() => setForm(previous => ({ ...previous, mood: val }))} />
+                  );
+                })}
+              </Stack>
+              <TextField label={text('心情', 'Mood')} fullWidth required value={form.mood} disabled={busy}
+                onChange={event => setForm({ ...form, mood: event.target.value })} />
+            </Box>
+            <Box>
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1 }}>
+                {[
+                  { zh: '睡得香', en: 'Well' },
+                  { zh: '一般', en: 'Fair' },
+                  { zh: '容易醒', en: 'Light' },
+                  { zh: '没睡好', en: 'Poor' },
+                ].map(item => {
+                  const val = text(item.zh, item.en);
+                  return (
+                    <Chip key={item.zh} label={val} clickable disabled={busy}
+                      color={form.sleep === val ? 'primary' : 'default'}
+                      variant={form.sleep === val ? 'filled' : 'outlined'}
+                      onClick={() => setForm(previous => ({ ...previous, sleep: val }))} />
+                  );
+                })}
+              </Stack>
+              <TextField label={text('睡眠时间', 'Sleep duration')} fullWidth required value={form.sleep} disabled={busy}
+                onChange={event => setForm({ ...form, sleep: event.target.value })} />
+            </Box>
+            <TextField label={text('是否完成训练', 'Did you complete your exercises?')} select fullWidth value={String(form.exerciseCompleted)}
+              disabled={busy} SelectProps={{ native: true }} onChange={event => setForm({ ...form, exerciseCompleted: event.target.value === 'true' })}>
+              <option value="true">{text('是', 'Yes')}</option><option value="false">{text('否', 'No')}</option>
+            </TextField>
+            <TextField label={text('备注', 'Notes')} multiline rows={3} fullWidth required value={form.note} disabled={busy}
+              onChange={event => setForm({ ...form, note: event.target.value })} />
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button variant="outlined" disabled={busy} onClick={() => setIsAdding(false)}>{text('取消', 'Cancel')}</Button>
+          <Button variant="contained" disabled={!formValid || busy} onClick={() => void handleSaveRecord()}>{busy ? text('处理中...', 'Processing...') : text('保存记录', 'Save record')}</Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   </LocalizationProvider>;
 };
