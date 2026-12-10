@@ -13,7 +13,7 @@ const AuthPage: React.FC = () => {
       minHeight: '100dvh',
       display: 'grid',
       placeItems: 'center',
-      background: `radial-gradient(ellipse at 15% 0%, ${alpha(theme.palette.primary.main, 0.16)}, transparent 55%), #f3f6fb`,
+      background: `radial-gradient(ellipse at 15% 0%, ${alpha(theme.palette.primary.main, 0.12)}, transparent 55%), ${theme.palette.background.default}`,
     })}>
       <Container maxWidth={false} sx={{ width: '100%', maxWidth: 472, px: { xs: '14px', sm: '20px' }, py: { xs: '16px', sm: '24px' } }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
@@ -25,7 +25,7 @@ const AuthPage: React.FC = () => {
         <Paper variant="outlined" sx={{
           p: { xs: '22px', sm: '34px' },
           borderRadius: '20px',
-          borderColor: '#dce3ef',
+          borderColor: 'divider',
           boxShadow: '0 16px 48px rgba(27, 49, 80, 0.05)',
           '& .MuiTypography-h5': { fontSize: 26, letterSpacing: '-0.4px', lineHeight: 1.3, color: '#172033' },
           '& .MuiButton-contained, & .MuiButton-outlined': { borderRadius: '10px', minHeight: 48, fontWeight: 650, fontSize: 15 },

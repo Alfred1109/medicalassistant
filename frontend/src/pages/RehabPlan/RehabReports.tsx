@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  Alert, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
+  Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
   Divider, MenuItem, Paper, Stack, TextField, Typography,
 } from '@mui/material';
 import { rehabReports, type RehabReport, type RehabReportSummary } from '../../services/rehabReports';
@@ -31,32 +31,61 @@ function inputDay(value: string | undefined, fallback: string) {
 
 function ReportContent({ row }: { row: RehabReport }) {
   const facts = row.snapshot;
-  return <Stack spacing={1.5}>
-    <div>
-      <Typography variant="h6">{facts.patient_name} · {facts.plan_name}</Typography>
-      <Typography color="text.secondary">{row.start_date} 至 {row.end_date}（北京时间）</Typography>
-    </div>
-    <Divider />
-    <div>
-      <Typography component="h3" fontWeight={600}>本期康复目标</Typography>
-      <Typography sx={{ overflowWrap: 'anywhere' }}>{facts.goal || '未记录康复目标'}</Typography>
-    </div>
-    <div>
-      <Typography component="h3" fontWeight={600}>随访与问卷</Typography>
-      <Typography>本期审阅通过的随访 {facts.followup_count} 次。已核验且无待复核标记的问卷 {facts.questionnaire_count} 份。</Typography>
-    </div>
-    <div>
-      <Typography component="h3" fontWeight={600}>生命体征</Typography>
-      {facts.measurements.length === 0 && <Typography>本期未取得可汇总的体征记录。</Typography>}
-      {facts.measurements.map((value, index) => <Typography key={`${value.label}-${index}`}>
-        {value.label} {value.value} {value.unit} · {formatAppDate(value.at, 'zoned', { timeZone: 'Asia/Shanghai' })} · 本期 {value.count} 条
-      </Typography>)}
-    </div>
-    <div>
-      <Typography component="h3" fontWeight={600}>康复执行</Typography>
-      <Typography>本期反馈 {facts.feedback_count} 条，医护已核验 {facts.verified_feedback_count} 条。
-        完整落在本期内且已验收的训练周期 {facts.accepted_cycle_count} 个。</Typography>
-    </div>
+  const metrics = [
+    { label: '审阅通过随访', value: `${facts.followup_count}`, unit: '次', bg: '#E8F1F8', fg: '#2A5E8A' },
+    { label: '已核验问卷', value: `${facts.questionnaire_count}`, unit: '份', bg: '#FDF5DC', fg: '#876010' },
+    { label: '核验训练反馈', value: `${facts.verified_feedback_count} / ${facts.feedback_count}`, unit: '条', bg: '#E7F3EB', fg: '#226845' },
+    { label: '已验收周期', value: `${facts.accepted_cycle_count}`, unit: '个', bg: '#FCEBEF', fg: '#9E3B4A' },
+  ];
+  return <Stack spacing={2}>
+    <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, bgcolor: 'background.default' }}>
+      <Stack direction="row" justifyContent="space-between" alignItems="flex-start" flexWrap="wrap" gap={1}>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography variant="h6" fontWeight={700}>{facts.patient_name} · {facts.plan_name}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>统计周期：{row.start_date} 至 {row.end_date}（北京时间）</Typography>
+        </Box>
+        <Chip size="small" color="primary" variant="outlined" label="阶段康复报告" />
+      </Stack>
+    </Paper>
+
+    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(4, minmax(0, 1fr))' }, gap: 1.25 }}>
+      {metrics.map(item => (
+        <Paper key={item.label} variant="outlined" sx={{ p: 1.5, borderRadius: 2, bgcolor: item.bg, borderColor: 'transparent' }}>
+          <Typography variant="caption" sx={{ color: item.fg, fontWeight: 700, display: 'block' }}>{item.label}</Typography>
+          <Typography variant="h6" fontWeight={800} sx={{ color: item.fg, mt: 0.5, fontVariantNumeric: 'tabular-nums' }}>
+            {item.value} <Typography component="span" variant="caption" sx={{ color: item.fg, fontWeight: 600 }}>{item.unit}</Typography>
+          </Typography>
+        </Paper>
+      ))}
+    </Box>
+
+    <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+      <Typography component="h3" variant="subtitle2" fontWeight={700} color="text.secondary" gutterBottom>本期康复目标</Typography>
+      <Typography sx={{ overflowWrap: 'anywhere', lineHeight: 1.65 }}>{facts.goal || '未记录康复目标'}</Typography>
+    </Paper>
+
+    <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+      <Typography component="h3" variant="subtitle2" fontWeight={700} color="text.secondary" gutterBottom>生命体征汇总</Typography>
+      {facts.measurements.length === 0 ? (
+        <Typography color="text.secondary">本期未取得可汇总的体征记录。</Typography>
+      ) : (
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 1.25, mt: 1 }}>
+          {facts.measurements.map((value, index) => (
+            <Box key={`${value.label}-${index}`} sx={{ p: 1.5, borderRadius: 1.5, border: 1, borderColor: 'divider', bgcolor: 'background.default' }}>
+              <Stack direction="row" justifyContent="space-between" alignItems="baseline" gap={1}>
+                <Typography variant="body2" fontWeight={700}>{value.label}</Typography>
+                <Typography variant="subtitle1" fontWeight={800} color="primary.main" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {value.value} {value.unit}
+                </Typography>
+              </Stack>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                {formatAppDate(value.at, 'zoned', { timeZone: 'Asia/Shanghai' })} · 本期 {value.count} 条
+              </Typography>
+            </Box>
+          ))}
+        </Box>
+      )}
+    </Paper>
   </Stack>;
 }
 

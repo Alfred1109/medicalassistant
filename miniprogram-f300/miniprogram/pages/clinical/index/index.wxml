@@ -52,8 +52,7 @@
         <button wx:if="{{item.canComplete}}" class="{{viewMode === 'workbench' ? 'primary' : 'secondary'}} small" data-id="{{item.id}}" bindtap="openCompletion">录入结果</button>
         <button wx:if="{{item.canReview}}" class="{{viewMode === 'workbench' ? 'primary' : 'secondary'}} small" data-id="{{item.id}}" bindtap="openReview">审阅</button>
         <button class="secondary small" data-patient-id="{{item.patientId}}" data-patient-name="{{item.patientName}}" bindtap="viewPatientFromFollowup">查看患者</button>
-        <button wx:if="{{item.canReevaluate}}" class="secondary small" data-id="{{item.id}}" bindtap="openReevaluate">安排复评</button>
-        <button wx:if="{{item.managementActions.length}}" class="secondary small" data-id="{{item.id}}" bindtap="openFollowupManagement">管理随访</button>
+        <button wx:if="{{item.canReevaluate || item.managementActions.length}}" class="secondary small" data-id="{{item.id}}" bindtap="openFollowupMoreActions">更多操作</button>
       </view>
     </view>
     <button wx:if="{{overviewHasMore && !overviewLoading}}" class="secondary more" loading="{{overviewLoading}}" bindtap="loadMoreOverview">加载更多</button>

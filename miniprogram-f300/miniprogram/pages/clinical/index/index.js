@@ -664,6 +664,21 @@ Page({
     };
   },
   async loadMore() { await this.loadPatientDetail(false); },
+  openFollowupMoreActions(event) {
+    if (this.data.busy || !this.reconcileIdentity()) return;
+    const rows = this.data.selectedPatientId ? this.data.followups : this.data.overviewItems;
+    const item = rows.find(row => row.id === event.currentTarget.dataset.id);
+    if (!item) return;
+    const options = [];
+    if (item.canReevaluate) options.push({ label: '安排复评', run: () => this.openReevaluate(event) });
+    if (item.managementActions?.length) options.push({ label: '管理随访', run: () => this.openFollowupManagement(event) });
+    if (options.length === 1) return options[0].run();
+    if (!options.length) return;
+    wx.showActionSheet({
+      itemList: options.map(o => o.label),
+      success: ({ tapIndex }) => options[tapIndex]?.run(),
+    });
+  },
   openFollowupManagement(event) {
     if (this.data.busy || !this.reconcileIdentity()) return;
     const rows = this.data.selectedPatientId ? this.data.followups : this.data.overviewItems;

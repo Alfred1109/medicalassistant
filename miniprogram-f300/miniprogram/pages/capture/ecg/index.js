@@ -69,6 +69,7 @@ Page({
     return this.loadPage(true);
   },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     if (!this.isCurrent()) this.resetExpired();
   },
   onUnload() {
