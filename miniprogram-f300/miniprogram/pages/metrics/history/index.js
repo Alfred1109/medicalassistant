@@ -31,6 +31,7 @@ Page({
     return this.load(true);
   },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     if (this._session && this._session !== getSession()) {
       this._session = null;
       this.setData({ permitted: false, rows: [], hasMore: false, loading: false, error: '登录身份已变化，请重新进入。' });

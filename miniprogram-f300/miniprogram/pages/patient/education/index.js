@@ -25,6 +25,7 @@ Page({
     assignedError: '', submissionError: '', savingAssignment: '', feedbackDrafts: {}, mediaFiles: {}, mediaLoading: '',
   },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     this.syncIdentity();
     return Promise.all([this.loadEducation(true), this.loadAssignedEducation()]);
   },

@@ -15,6 +15,7 @@ Page({
     this.setData({ version: /^[a-f0-9]{24}$/i.test(version) ? version : '' });
   },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     this._openingCareTeam = false;
     const key = owner();
     if (this._owner !== key) {

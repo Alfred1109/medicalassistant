@@ -31,9 +31,9 @@
   ],
   "window": {
     "navigationBarTitleText": "智能康复助手",
-    "navigationBarBackgroundColor": "#f3f6fa",
+    "navigationBarBackgroundColor": "#fcf9f4",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#f3f6fa"
+    "backgroundColor": "#fcf9f4"
   },
   "style": "v2",
   "sitemapLocation": "sitemap.json"

@@ -116,6 +116,7 @@ Page({
     }
   },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     if (this._session && !this.isCurrentSession(this._session)) this.expireSession();
   },
   onUnload() {

@@ -75,6 +75,7 @@ Page({
     this.setData({ planId: String(options.plan_id || '') });
   },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     const session = getSession() || {};
     if (!session.identityConfirmed || session.role !== 'patient') {
       this._sessionKey = '';

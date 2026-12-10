@@ -57,25 +57,43 @@ declare module '@mui/material/styles' {
   }
 }
 
+export type PatientPalette = 'peach' | 'candy';
+
 // 主题配色方案
 // 创建医疗主题配色
-export function createMedicalTheme({ dark = false, compactMode = false, animate = true, language = 'zh-CN', workspace = false } = {}) {
-  return createTheme({
-    spacing: compactMode ? 6 : 8,
-    palette: {
-      mode: dark ? 'dark' : 'light',
-      primary: {
+export function createMedicalTheme({ dark = false, compactMode = false, animate = true, language = 'zh-CN', workspace = false, patientPalette = null as PatientPalette | null } = {}) {
+  const isPatientLight = !dark && (patientPalette === 'peach' || patientPalette === 'candy');
+  const isCandy = patientPalette === 'candy';
+  const primaryPalette = isPatientLight
+    ? (isCandy
+      ? { main: '#D84B82', light: '#FFE8F1', dark: '#9E2B5B', contrastText: '#FFFFFF' }
+      : { main: '#C85A6A', light: '#FCEBEF', dark: '#9E3B4A', contrastText: '#FFFFFF' })
+    : {
         main: workspace ? (dark ? '#BAA6E4' : '#563391') : '#2563EB',
         light: workspace ? '#BAA6E4' : '#60A5FA',
         dark: workspace ? '#492879' : '#1E40AF',
         contrastText: workspace && dark ? '#211532' : '#FFFFFF',
-      },
-      secondary: {
+      };
+  const secondaryPalette = isPatientLight
+    ? (isCandy
+      ? { main: '#156E4B', light: '#E2F8EE', dark: '#0E4E35', contrastText: '#FFFFFF' }
+      : { main: '#226845', light: '#E7F3EB', dark: '#164E32', contrastText: '#FFFFFF' })
+    : {
         main: '#10B981', // 治愈绿色
         light: '#34D399',
         dark: '#059669',
         contrastText: '#FFFFFF',
-      },
+      };
+  const canvasBg = dark ? '#111827' : isPatientLight ? (isCandy ? '#FDF8FF' : '#FCF9F4') : '#F7F6F4';
+  const primaryText = dark ? '#F3F4F6' : isPatientLight ? (isCandy ? '#231E2E' : '#24212B') : '#111827';
+  const secondaryText = dark ? '#C4CBD6' : isPatientLight ? (isCandy ? '#574F66' : '#575361') : '#6B7280';
+
+  return createTheme({
+    spacing: compactMode ? 6 : 8,
+    palette: {
+      mode: dark ? 'dark' : 'light',
+      primary: primaryPalette,
+      secondary: secondaryPalette,
       error: {
         main: '#EF4444',
         light: '#F87171',
@@ -113,12 +131,12 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
         contrastText: '#FFFFFF',
       },
       background: {
-        default: dark ? '#111827' : '#F9FAFB',
+        default: canvasBg,
         paper: dark ? '#1F2937' : '#FFFFFF',
       },
       text: {
-        primary: dark ? '#F3F4F6' : '#111827',
-        secondary: dark ? '#C4CBD6' : '#6B7280',
+        primary: primaryText,
+        secondary: secondaryText,
         disabled: dark ? '#8A96A8' : '#9CA3AF',
       },
     },
@@ -163,21 +181,21 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
         fontWeight: 500,
       },
       body1: {
-        fontSize: '1rem',
-        lineHeight: 1.5,
+        fontSize: isPatientLight ? '1.0625rem' : '1rem',
+        lineHeight: 1.55,
       },
       body2: {
-        fontSize: '0.875rem',
-        lineHeight: 1.5,
+        fontSize: isPatientLight ? '0.9375rem' : '0.875rem',
+        lineHeight: 1.55,
       },
       button: {
         fontWeight: 600,
-        fontSize: '0.875rem',
+        fontSize: isPatientLight ? '0.95rem' : '0.875rem',
         textTransform: 'none',
       },
     },
     shape: {
-      borderRadius: 10,
+      borderRadius: isPatientLight ? 14 : 10,
     },
     status: {
       danger: '#FF1943',
@@ -192,7 +210,8 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
         styleOverrides: {
           root: {
             textTransform: 'none',
-            borderRadius: 8,
+            borderRadius: isPatientLight ? 12 : 8,
+            minHeight: isPatientLight ? 44 : undefined,
             boxShadow: 'none',
             fontWeight: 600,
             ':hover': {

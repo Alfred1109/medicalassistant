@@ -1,25 +1,33 @@
 @import "../patient-theme.wxss";
 
-.page { padding: 1rpx 0 38rpx; box-sizing: border-box; }
-.card, .state { margin: 0 22rpx; padding: 24rpx; border-radius: 14rpx; background: #fff; }
-.card + .card { margin-top: 12rpx; }
-.record-title { color: var(--patient-ink); font-size: 29rpx; font-weight: 650; }
-.meta, .tags { margin-top: 12rpx; color: var(--patient-muted); font-size: 23rpx; overflow-wrap: anywhere; }
-.content { margin-top: 18rpx; color: var(--patient-ink); font-size: 26rpx; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-.state { color: var(--patient-muted); font-size: 25rpx; line-height: 1.6; }
-.error, .error-text { color: #a13e3e; }
-.retry, .load-more button { color: var(--patient-accent); background: var(--patient-accent-soft); font-size: 24rpx; }
-.footnote { padding: 18rpx; color: var(--patient-muted); text-align: center; font-size: 23rpx; }
-.load-more { padding: 18rpx 22rpx; text-align: center; }
-.error-text { font-size: 23rpx; }
+.page { padding: 12rpx 0 42rpx; box-sizing: border-box; }
+.card, .state { margin: 0 22rpx; padding: 28rpx; border-radius: 24rpx; background: #fff; box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
+.card + .card { margin-top: 14rpx; }
+.record-title { color: var(--patient-ink); font-size: 33rpx; font-weight: 700; }
+.meta, .tags { margin-top: 12rpx; color: var(--patient-muted); font-size: 27rpx; overflow-wrap: anywhere; }
+.content { margin-top: 18rpx; color: var(--patient-ink); font-size: 30rpx; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.state { color: var(--patient-muted); font-size: 29rpx; line-height: 1.6; }
+.error, .error-text { color: var(--patient-danger); }
+.retry, .load-more button { color: var(--patient-accent-ink); background: var(--patient-accent-soft); font-size: 28rpx; }
+.footnote { padding: 20rpx; color: var(--patient-muted); text-align: center; font-size: 27rpx; }
+.load-more { padding: 20rpx 22rpx; text-align: center; }
+.error-text { font-size: 27rpx; }
 
-.metric-row, .metric-state { padding: 22rpx 24rpx; font-size: 26rpx; }
+.metric-row, .metric-state { padding: 26rpx 28rpx; font-size: 30rpx; }
 .metric-state { color: var(--patient-muted); }
-.metric-state.error { color: #a13e3e; }
+.metric-state.error { color: var(--patient-danger); }
 .metric-row + .metric-row { border-top: 1rpx solid var(--patient-line); }
 .metric-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16rpx; }
-.metric-value { color: var(--patient-accent); font-weight: 650; text-align: right; overflow-wrap: anywhere; }
+.metric-value { color: var(--patient-accent-ink); font-weight: 700; text-align: right; overflow-wrap: anywhere; }
 
-button.metric-row { display: block; width: 100%; margin: 0; background: #fff; border-radius: 0; text-align: left; line-height: 1.45; }
+button.metric-row { display: block; width: 100%; margin: 0; background: #fff; border-radius: 0; text-align: left; line-height: 1.5; }
 button.metric-row::after { border: 0; }
-.metric-drill { margin-top: 6rpx; color: var(--patient-accent); font-size: 23rpx; }
+.metric-drill { margin-top: 8rpx; color: var(--patient-accent-ink); font-size: 27rpx; }
+
+.record-tabs { display: flex; gap: 8rpx; margin: 16rpx 22rpx 0; padding: 8rpx; border-radius: 20rpx; background: var(--patient-accent-soft); }
+button.record-tab { flex: 1; min-width: 0; min-height: 84rpx; margin: 0; padding: 12rpx 8rpx; border-radius: 14rpx; color: var(--patient-muted); background: transparent; font-size: 30rpx; font-weight: 600; line-height: 1.4; }
+button.record-tab::after { border: 0; }
+button.record-tab.selected { color: var(--patient-accent-ink); background: #fff; font-weight: 700; box-shadow: 0 2rpx 8rpx rgba(130, 82, 92, 0.08); }
+.metric-name { font-weight: 650; color: var(--patient-ink); }
+.metric-right { display: flex; align-items: center; gap: 10rpx; flex: none; }
+.metric-arrow { color: var(--patient-muted); font-size: 36rpx; line-height: 1; }

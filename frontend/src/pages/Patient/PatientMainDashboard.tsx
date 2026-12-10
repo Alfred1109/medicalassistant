@@ -4,6 +4,7 @@ import { useSelector } from 'react-redux';
 import dashboardService, { type ActionableTodo } from '../../services/dashboardService';
 import { rehabPublications, PublishedRehabPlan } from '../../services/rehabPublications';
 import { useInterface } from '../../interface/InterfaceProvider';
+import { menuPathFor } from '../../config/appRoutes';
 import type { RootState } from '../../store';
 import {
   Box,
@@ -148,7 +149,7 @@ function PatientHome() {
             : text('暂时没有待处理事项', 'No pending tasks')}</Typography>}
       </Paper>
 
-      <Paper component="section" aria-labelledby="patient-plan-title" sx={{ p: { xs: 2, sm: 2.5 } }}>
+      <Paper component="section" aria-labelledby="patient-plan-title" sx={{ p: { xs: 2, sm: 2.5 }, mb: 2 }}>
         <Typography id="patient-plan-title" component="h2" variant="h6" sx={{ mb: 1 }}>{text('当前方案', 'Current plan')}</Typography>
         {loading ? <PanelLoading label={text('正在读取方案状态…', 'Loading plan status…')} /> :
           rehabPlansError ? <PanelError message={text('方案状态暂不可用', 'Plan status unavailable')} retryLabel={text('重试', 'Retry')} onRetry={() => setPlanReload(value => value + 1)} /> :
@@ -158,6 +159,26 @@ function PatientHome() {
             {planAction && <Button component={Link} to={planAction.href} state={homeReturn} variant={taskAction ? 'text' : 'contained'}>{planAction.label}</Button>}
           </Stack>}
       </Paper>
+
+      <Typography component="h2" variant="h6" sx={{ mb: 1.5, mt: 1 }}>{text('常用功能', 'Quick actions')}</Typography>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' }, gap: 1.5 }}>
+        {[
+          { id: 'patient.daily-records' as const, mark: '记', title: text('日常记录', 'Daily log'), desc: text('疼痛、心情与睡眠', 'Pain, mood & sleep'), bg: '#E7F3EB', fg: '#226845' },
+          { id: 'patient.education' as const, mark: '课', title: text('健康课堂', 'Education'), desc: text('医护分配的课程', 'Assigned lessons'), bg: '#FDF5DC', fg: '#876010' },
+          { id: 'patient.assistant' as const, mark: '问', title: text('康复助手', 'Assistant'), desc: text('提问与康复咨询', 'Ask rehab questions'), bg: '#E8F1F8', fg: '#2A5E8A' },
+        ].map(item => (
+          <Paper key={item.id} component={Link} to={menuPathFor(item.id)} state={homeReturn}
+            sx={{ p: 2, display: 'flex', flexDirection: { xs: 'row', sm: 'column' }, alignItems: { xs: 'center', sm: 'flex-start' }, gap: 1.25, textDecoration: 'none', color: 'text.primary', transition: 'transform 0.15s', '&:hover': { transform: 'translateY(-2px)' } }}>
+            <Box sx={{ width: 42, height: 42, borderRadius: 2.5, display: 'grid', placeItems: 'center', bgcolor: item.bg, color: item.fg, fontWeight: 700, fontSize: '1.05rem', flexShrink: 0 }}>
+              {item.mark}
+            </Box>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography fontWeight={700}>{item.title}</Typography>
+              <Typography variant="body2" color="text.secondary">{item.desc}</Typography>
+            </Box>
+          </Paper>
+        ))}
+      </Box>
     </Box>
   );
 }

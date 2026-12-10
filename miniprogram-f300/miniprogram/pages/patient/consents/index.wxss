@@ -1,15 +1,15 @@
 @import "../patient-theme.wxss";
 
-.page { min-height: 100vh; padding: 30rpx 26rpx 60rpx; background: var(--patient-canvas); box-sizing: border-box; }
+.page { min-height: 100vh; padding: 30rpx 26rpx 64rpx; background: var(--patient-canvas); box-sizing: border-box; }
 .heading { padding: 14rpx 8rpx 22rpx; }
-.title { color: var(--patient-ink); font-size: 40rpx; font-weight: 700; }
-.subtitle { margin-top: 12rpx; color: var(--patient-muted); font-size: 24rpx; }
-.state { margin: 18rpx 0; padding: 28rpx; border-radius: 14rpx; background: #fff; }
-.status { flex: none; padding: 8rpx 14rpx; border-radius: 24rpx; background: var(--patient-accent-soft); color: var(--patient-accent); font-size: 20rpx; }
-.state { color: var(--patient-muted); font-size: 25rpx; line-height: 1.6; }
-.error { color: #a13e3e; }
-.retry { margin: 20rpx 0 0; color: var(--patient-accent); background: var(--patient-accent-soft); font-size: 24rpx; }
-.footnote { padding: 18rpx; color: var(--patient-muted); text-align: center; font-size: 22rpx; }
+.title { color: var(--patient-ink); font-size: 44rpx; font-weight: 700; }
+.subtitle { margin-top: 12rpx; color: var(--patient-muted); font-size: 28rpx; line-height: 1.5; }
+.state { margin: 18rpx 0; padding: 30rpx; border-radius: 24rpx; background: #fff; box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
+.status { flex: none; padding: 8rpx 18rpx; border-radius: 999rpx; background: var(--patient-accent-soft); color: var(--patient-accent-ink); font-size: 25rpx; font-weight: 600; }
+.state { color: var(--patient-muted); font-size: 29rpx; line-height: 1.6; }
+.error { color: var(--patient-danger); }
+.retry { margin: 20rpx 0 0; color: var(--patient-accent-ink); background: var(--patient-accent-soft); font-size: 28rpx; }
+.footnote { padding: 20rpx; color: var(--patient-muted); text-align: center; font-size: 26rpx; }
 
 
 .patient-list { margin: 0; }

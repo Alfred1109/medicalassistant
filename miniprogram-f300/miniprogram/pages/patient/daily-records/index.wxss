@@ -1,34 +1,46 @@
 @import "../patient-theme.wxss";
 
-.page { min-height: 100vh; padding: 30rpx 26rpx 60rpx; background: var(--patient-canvas); box-sizing: border-box; }
+.page { min-height: 100vh; padding: 30rpx 26rpx 64rpx; background: var(--patient-canvas); box-sizing: border-box; }
 .heading { padding: 14rpx 8rpx 22rpx; }
-.title { color: var(--patient-ink); font-size: 40rpx; font-weight: 700; }
-.subtitle { margin-top: 12rpx; color: var(--patient-muted); font-size: 24rpx; }
-.card, .state { margin: 18rpx 0; padding: 28rpx; border-radius: 14rpx; background: #fff; }
-.section-title, .section-heading { color: var(--patient-ink); font-size: 29rpx; font-weight: 650; }
-.section-heading { margin: 30rpx 8rpx 12rpx; }
-.label { margin: 18rpx 0 8rpx; color: #60737d; font-size: 23rpx; }
-.field, .textarea { box-sizing: border-box; width: 100%; margin-top: 10rpx; padding: 20rpx; border-radius: 12rpx; background: var(--patient-canvas); color: #405762; font-size: 25rpx; }
-.textarea { min-height: 130rpx; }
+.title { color: var(--patient-ink); font-size: 44rpx; font-weight: 700; }
+.subtitle { margin-top: 12rpx; color: var(--patient-muted); font-size: 28rpx; line-height: 1.5; }
+.card, .state { margin: 18rpx 0; padding: 30rpx; border-radius: 24rpx; background: #fff; box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
+.section-title, .section-heading { color: var(--patient-ink); font-size: 33rpx; font-weight: 700; }
+.section-heading { margin: 32rpx 8rpx 14rpx; }
+.label { margin: 20rpx 0 10rpx; color: var(--patient-ink); font-size: 28rpx; font-weight: 600; }
+.field, .textarea { box-sizing: border-box; width: 100%; margin-top: 10rpx; padding: 22rpx; border-radius: 16rpx; background: var(--patient-canvas); border: 1rpx solid var(--patient-line); color: var(--patient-ink); font-size: 30rpx; }
+.textarea { min-height: 150rpx; }
 .switch-row, .row { display: flex; align-items: center; justify-content: space-between; }
-.switch-row { margin: 22rpx 0; color: #405762; font-size: 24rpx; }
-.primary { margin-top: 20rpx; color: #fff; background: var(--patient-accent); font-size: 26rpx; }
-.secondary { margin-top: 16rpx; color: var(--patient-accent); background: var(--patient-accent-soft); font-size: 24rpx; }
-.record-actions { display: flex; gap: 16rpx; margin-top: 18rpx; }
-.record-actions button { flex: 1; margin: 0; font-size: 23rpx; }
-.delete { color: #a13e3e; background: #f9ecec; }
-.record-date { color: var(--patient-ink); font-size: 27rpx; font-weight: 650; }
-.pain { color: #56736e; font-size: 23rpx; }
-.meta { margin-top: 12rpx; color: #74848d; font-size: 23rpx; }
-.note { margin-top: 16rpx; color: #4d626f; font-size: 24rpx; line-height: 1.5; white-space: pre-wrap; }
-.state { color: var(--patient-muted); font-size: 25rpx; line-height: 1.6; }
-.error, .load-error { color: #a13e3e; font-size: 23rpx; line-height: 1.5; }
-.success { margin-top: 16rpx; color: var(--patient-accent); font-size: 23rpx; }
-.retry { margin-top: 14rpx; background: var(--patient-accent-soft); color: var(--patient-accent); font-size: 23rpx; }
-.required { margin-left: 10rpx; color: #9b5c20; font-size: 20rpx; }
-.form-hint { margin-top: 8rpx; color: var(--patient-muted); font-size: 22rpx; line-height: 1.5; }
+.switch-row { margin: 24rpx 0; color: var(--patient-ink); font-size: 30rpx; }
+.primary { margin-top: 22rpx; color: #fff; background: var(--patient-accent); font-size: 31rpx; }
+.secondary { margin-top: 16rpx; color: var(--patient-accent-ink); background: var(--patient-accent-soft); font-size: 28rpx; }
+.record-actions { display: flex; gap: 16rpx; margin-top: 20rpx; }
+.record-actions button { flex: 1; margin: 0; font-size: 28rpx; min-height: 86rpx; }
+.delete { color: var(--patient-danger); background: var(--patient-danger-soft); }
+.record-date { color: var(--patient-ink); font-size: 31rpx; font-weight: 700; }
+.pain { color: var(--patient-butter); font-size: 27rpx; font-weight: 600; }
+.meta { margin-top: 12rpx; color: var(--patient-muted); font-size: 27rpx; }
+.note { margin-top: 16rpx; color: var(--patient-ink); font-size: 29rpx; line-height: 1.55; white-space: pre-wrap; }
+.state { color: var(--patient-muted); font-size: 29rpx; line-height: 1.6; }
+.error, .load-error { color: var(--patient-danger); font-size: 27rpx; line-height: 1.5; }
+.success { margin-top: 16rpx; color: var(--patient-sage); font-size: 28rpx; font-weight: 600; }
+.retry { margin-top: 16rpx; background: var(--patient-accent-soft); color: var(--patient-accent-ink); font-size: 28rpx; }
+.required { margin-left: 10rpx; color: var(--patient-butter); font-size: 24rpx; font-weight: 600; }
+.form-hint { margin-top: 10rpx; color: var(--patient-muted); font-size: 26rpx; line-height: 1.5; }
 .tap-active { opacity: .8; }
 
 .history-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 12rpx; }
 .history-tools .section-heading { flex: 1; }
-.history-date, button.history-clear { min-height: 78rpx; margin: 0; padding: 0 10rpx; line-height: 78rpx; color: var(--patient-accent); background: transparent; font-size: 25rpx; }
+.history-date, button.history-clear { min-height: 82rpx; margin: 0; padding: 0 12rpx; line-height: 82rpx; color: var(--patient-accent-ink); background: transparent; font-size: 28rpx; }
+
+.quick-chips { display: flex; flex-wrap: wrap; gap: 10rpx; margin: 8rpx 0 6rpx; }
+button.quick-chip {
+  flex: 0 0 auto; width: auto; min-height: 76rpx; margin: 0; padding: 12rpx 22rpx;
+  border-radius: 999rpx; border: 1rpx solid var(--patient-line); background: var(--patient-canvas);
+  color: var(--patient-ink); font-size: 27rpx; font-weight: 500; line-height: 1.35;
+}
+button.quick-chip::after { border: 0; }
+button.quick-chip.selected {
+  border-color: var(--patient-accent); background: var(--patient-accent-soft);
+  color: var(--patient-accent-ink); font-weight: 700;
+}

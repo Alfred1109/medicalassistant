@@ -1,15 +1,15 @@
 @import "../patient-theme.wxss";
 
-.page { padding: 26rpx 0 38rpx; box-sizing: border-box; }
-.plan-name { font-weight: 650; }
+.page { padding: 28rpx 0 42rpx; box-sizing: border-box; }
+.plan-name { font-weight: 700; font-size: 32rpx; }
 .plan-entry + .plan-entry { border-top: 1rpx solid var(--patient-line); }
-.plan-actions { display: flex; justify-content: flex-end; padding: 0 22rpx 12rpx; }
-button.history-link { margin: 0; padding: 0 20rpx; min-height: 68rpx; line-height: 1.4; font-size: 24rpx; color: var(--patient-accent); background: var(--patient-accent-soft); border-radius: 14rpx; }
-.description { margin-top: 8rpx; color: var(--patient-ink); font-size: 25rpx; }
-.meta { margin-top: 8rpx; color: var(--patient-muted); font-size: 23rpx; }
-.state { padding: 24rpx; color: var(--patient-muted); font-size: 25rpx; }
-.error, .error-text { color: #a13e3e; }
-.retry, .load-more button { color: var(--patient-accent); background: var(--patient-accent-soft); font-size: 24rpx; }
-.footnote { padding: 18rpx; color: var(--patient-muted); text-align: center; font-size: 23rpx; }
-.load-more { padding: 18rpx 22rpx; text-align: center; }
-.error-text { font-size: 23rpx; }
+.plan-actions { display: flex; justify-content: flex-end; padding: 0 24rpx 16rpx; }
+button.history-link { margin: 0; padding: 0 24rpx; min-height: 80rpx; line-height: 1.4; font-size: 28rpx; color: var(--patient-accent-ink); background: var(--patient-accent-soft); border-radius: 16rpx; }
+.description { margin-top: 10rpx; color: var(--patient-ink); font-size: 29rpx; line-height: 1.55; }
+.meta { margin-top: 10rpx; color: var(--patient-muted); font-size: 27rpx; }
+.state { padding: 28rpx; color: var(--patient-muted); font-size: 29rpx; line-height: 1.6; }
+.error, .error-text { color: var(--patient-danger); }
+.retry, .load-more button { color: var(--patient-accent-ink); background: var(--patient-accent-soft); font-size: 28rpx; }
+.footnote { padding: 20rpx; color: var(--patient-muted); text-align: center; font-size: 27rpx; }
+.load-more { padding: 20rpx 22rpx; text-align: center; }
+.error-text { font-size: 27rpx; }

@@ -1,36 +1,43 @@
 @import "../patient-theme.wxss";
 
-.page { min-height: 100vh; padding: 28rpx 24rpx 60rpx; background: var(--patient-canvas); box-sizing: border-box; }
-.hero, .card, .state { margin: 16rpx 0; padding: 28rpx; border-radius: 14rpx; background: #fff; }
+.page { min-height: 100vh; padding: 28rpx 24rpx 64rpx; background: var(--patient-canvas); box-sizing: border-box; }
+.hero, .card, .state { margin: 18rpx 0; padding: 30rpx; border-radius: 24rpx; background: #fff; box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
 .hero { color: #fff; background: var(--patient-accent); }
-.title { font-size: 36rpx; font-weight: 700; }
-.goal { margin-top: 18rpx; font-size: 25rpx; line-height: 1.6; }
-.section-title { margin-bottom: 18rpx; color: var(--patient-ink); font-size: 30rpx; font-weight: 650; }
-.body, .instructions { color: #4d626f; font-size: 25rpx; line-height: 1.65; white-space: pre-wrap; }
-.instructions { margin-top: 18rpx; padding: 18rpx; border-radius: 12rpx; background: #eff8f6; }
-.label { margin-bottom: 8rpx; color: var(--patient-accent); font-size: 24rpx; font-weight: 650; }
-.meta { margin-top: 12rpx; color: var(--patient-muted); font-size: 22rpx; }
-.item { margin-top: 20rpx; padding-top: 20rpx; border-top: 1rpx solid var(--patient-line); }
-.questionnaire-item { margin-top: 8rpx; padding: 12rpx 16rpx; border-radius: 12rpx; background: #f4f8fb; }
-.item-name { display: inline-block; color: var(--patient-ink); font-size: 27rpx; font-weight: 650; }
-.tag { display: inline-block; margin-left: 14rpx; padding: 4rpx 12rpx; border-radius: 20rpx; background: #eef4f3; color: #55736e; font-size: 20rpx; }
-.requirement { margin-top: 10rpx; color: #536873; font-size: 24rpx; line-height: 1.5; }
-.video { width: 100%; margin-top: 18rpx; border-radius: 12rpx; }
-.hint, .empty { margin: 12rpx 0; color: #7a8992; font-size: 23rpx; line-height: 1.55; }
-.picker, .textarea { margin-top: 16rpx; padding: 20rpx; border-radius: 12rpx; background: var(--patient-canvas); color: #405762; font-size: 25rpx; }
-.textarea { box-sizing: border-box; width: 100%; min-height: 140rpx; }
-.primary { margin-top: 18rpx; color: #fff; background: var(--patient-accent); font-size: 26rpx; }
-.feedback-item { padding: 16rpx 0; border-top: 1rpx solid var(--patient-line); }
-.row { display: flex; justify-content: space-between; color: #36515f; font-size: 24rpx; }
-.inline-error, .error { color: #a13e3e; }
-.state { color: var(--patient-muted); font-size: 25rpx; line-height: 1.6; }
-.retry { margin-top: 20rpx; color: var(--patient-accent); background: var(--patient-accent-soft); font-size: 24rpx; }
+.title { font-size: 42rpx; font-weight: 700; line-height: 1.3; }
+.goal { margin-top: 18rpx; font-size: 29rpx; line-height: 1.6; }
+.section-title { margin-bottom: 18rpx; color: var(--patient-ink); font-size: 34rpx; font-weight: 700; }
+.body, .instructions { color: var(--patient-ink); font-size: 29rpx; line-height: 1.65; white-space: pre-wrap; }
+.instructions { margin-top: 18rpx; padding: 22rpx; border-radius: 16rpx; background: var(--patient-sage-soft); color: var(--patient-ink); }
+.label { margin-bottom: 10rpx; color: var(--patient-sage); font-size: 28rpx; font-weight: 700; }
+.meta { margin-top: 14rpx; color: var(--patient-muted); font-size: 26rpx; }
+.item { margin-top: 22rpx; padding-top: 22rpx; border-top: 1rpx solid var(--patient-line); }
+.questionnaire-item { margin-top: 12rpx; padding: 18rpx 20rpx; border-radius: 16rpx; background: var(--patient-mist-soft); }
+.item-name { display: inline-block; color: var(--patient-ink); font-size: 31rpx; font-weight: 700; }
+.tag { display: inline-block; margin-left: 14rpx; padding: 6rpx 16rpx; border-radius: 999rpx; background: var(--patient-sage-soft); color: var(--patient-sage); font-size: 25rpx; font-weight: 600; }
+.requirement { margin-top: 12rpx; color: var(--patient-muted); font-size: 28rpx; line-height: 1.55; }
+.video { width: 100%; margin-top: 18rpx; border-radius: 16rpx; }
+.hint, .empty { margin: 14rpx 0; color: var(--patient-muted); font-size: 27rpx; line-height: 1.55; }
+.picker, .textarea { margin-top: 16rpx; padding: 22rpx; border-radius: 16rpx; background: var(--patient-canvas); border: 1rpx solid var(--patient-line); color: var(--patient-ink); font-size: 30rpx; }
+.textarea { box-sizing: border-box; width: 100%; min-height: 160rpx; }
+.primary { margin-top: 20rpx; color: #fff; background: var(--patient-accent); font-size: 31rpx; }
+.feedback-item { padding: 18rpx 0; border-top: 1rpx solid var(--patient-line); }
+.row { display: flex; justify-content: space-between; color: var(--patient-ink); font-size: 28rpx; }
+.inline-error, .error { color: var(--patient-danger); }
+.state { color: var(--patient-muted); font-size: 29rpx; line-height: 1.6; }
+.retry { margin-top: 20rpx; color: var(--patient-accent-ink); background: var(--patient-accent-soft); font-size: 28rpx; }
 
-.awaiting-supplement { border: 1rpx solid #edcea1; }
-.awaiting-supplement .section-title { color: #835519; }
-.supplement-box + .supplement-box { margin-top: 20rpx; padding-top: 20rpx; border-top: 1rpx solid #edcea1; }
-.detail-links { display: flex; gap: 12rpx; flex-wrap: wrap; padding: 16rpx; }
-.detail-links button.retry { flex: 1; margin: 0; min-height: 70rpx; padding: 8rpx 12rpx; }
-.current-cycle .section-title { margin-bottom: 12rpx; }
-.upload-progress { margin-top: 14rpx; padding: 14rpx; border-radius: 12rpx; background: var(--patient-accent-soft); font-size: 24rpx; color: var(--patient-accent); }
+.awaiting-supplement { border: 2rpx solid #edd19a; background: #fffdf8; }
+.awaiting-supplement .section-title { color: var(--patient-butter); }
+.supplement-box + .supplement-box { margin-top: 20rpx; padding-top: 20rpx; border-top: 1rpx solid #edd19a; }
+.detail-links { display: flex; flex-direction: column; gap: 14rpx; padding: 20rpx; }
+.detail-sublinks { display: flex; gap: 14rpx; flex-wrap: wrap; }
+button.primary-link { width: 100%; margin: 0; min-height: 96rpx; color: #fff; background: var(--patient-accent); font-size: 32rpx; font-weight: 700; }
+.detail-links button.retry { flex: 1; margin: 0; min-height: 82rpx; padding: 12rpx 16rpx; }
+.item-header { display: flex; flex-wrap: wrap; align-items: center; gap: 10rpx; margin-bottom: 10rpx; }
+.item-index { padding: 4rpx 14rpx; border-radius: 999rpx; background: var(--patient-accent-soft); color: var(--patient-accent-ink); font-size: 24rpx; font-weight: 700; }
+.schedule-pills { display: flex; flex-wrap: wrap; gap: 10rpx; margin-top: 14rpx; }
+.schedule-pill { padding: 8rpx 18rpx; border-radius: 14rpx; background: var(--patient-butter-soft); color: var(--patient-butter); font-size: 27rpx; font-weight: 600; }
+navigator.retry { display: inline-flex; align-items: center; justify-content: center; margin: 0 0 16rpx; padding: 14rpx 24rpx; border-radius: 16rpx; font-weight: 600; }
+.current-cycle .section-title { margin-bottom: 14rpx; }
+.upload-progress { margin-top: 16rpx; padding: 18rpx; border-radius: 16rpx; background: var(--patient-accent-soft); font-size: 28rpx; color: var(--patient-accent-ink); }
 .upload-progress progress { margin-top: 10rpx; }

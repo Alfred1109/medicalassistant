@@ -1,4 +1,4 @@
-<view class="page">
+<view class="page {{themeClass}}">
   <view class="heading"><view class="title">康复指导与宣教</view></view>
   <view class="section-title">医护分配的课程和材料</view>
   <view wx:if="{{assignedLoading && !assignedLoaded}}" class="state">正在读取宣教…</view>
@@ -6,13 +6,15 @@
   <view wx:elif="{{assignedLoaded && courses.length === 0 && materials.length === 0}}" class="state">目前没有分配给你的课程和材料。</view>
   <view wx:if="{{submissionError}}" class="state error" role="alert">{{submissionError}}</view>
   <view wx:for="{{courses}}" wx:for-item="course" wx:key="assignment_id" class="card">
-    <view class="plan-title">{{course.title}}</view>
-    <view class="subtitle">已完成 {{course.completed_count}} / {{course.lesson_count}} 节</view>
+    <view class="course-head">
+      <view class="plan-title">{{course.title}}</view>
+      <view class="progress-pill">已完成 {{course.completed_count}} / {{course.lesson_count}} 节</view>
+    </view>
     <view wx:if="{{course.summary}}" class="guidance">{{course.summary}}</view>
-    <button wx:if="{{course.nextLesson}}" class="retry" data-course-id="{{course.assignment_id}}" data-lesson-id="{{course.nextLesson}}" data-resume="{{true}}" bindtap="selectLesson">{{course.completed_count ? '继续学习' : '开始学习'}}</button>
+    <button wx:if="{{course.nextLesson}}" class="primary-action" data-course-id="{{course.assignment_id}}" data-lesson-id="{{course.nextLesson}}" data-resume="{{true}}" bindtap="selectLesson">{{course.completed_count ? '继续学习' : '开始学习'}}</button>
     <view wx:for="{{course.lessons}}" wx:for-item="lesson" wx:key="id" class="guidance-item" id="lesson-{{course.assignment_id}}-{{lesson.id}}">
       <button class="lesson-row" data-course-id="{{course.assignment_id}}" data-lesson-id="{{lesson.id}}" bindtap="selectLesson" aria-expanded="{{openCourseId === course.assignment_id && openLessonId === lesson.id}}">
-        <text>{{lesson.title}}</text><text class="lesson-state">{{lesson.done ? '已完成' : '待学习'}} {{openCourseId === course.assignment_id && openLessonId === lesson.id ? '⌄' : '›'}}</text>
+        <text class="lesson-title">{{lesson.title}}</text><text class="lesson-state {{lesson.done ? 'done' : ''}}">{{lesson.done ? '已完成' : '待学习'}} {{openCourseId === course.assignment_id && openLessonId === lesson.id ? '⌄' : '›'}}</text>
       </button>
       <block wx:if="{{openCourseId === course.assignment_id && openLessonId === lesson.id}}">
       <view wx:if="{{lesson.body}}" class="guidance">{{lesson.body}}</view>
@@ -26,7 +28,7 @@
           {{media.kind === 'video' ? '加载视频' : '查看图片'}} · {{media.filename}}
         </button>
       </view>
-      <button wx:if="{{!lesson.done}}" class="retry" data-id="{{course.assignment_id}}" data-lesson-id="{{lesson.id}}"
+      <button wx:if="{{!lesson.done}}" class="primary-action" data-id="{{course.assignment_id}}" data-lesson-id="{{lesson.id}}"
         loading="{{savingAssignment === lesson.id}}" disabled="{{!!savingAssignment || assignedLoading}}" bindtap="completeLesson">完成本节</button>
       </block>
     </view>
@@ -40,8 +42,8 @@
       <textarea class="feedback" maxlength="1000" placeholder="可填写疑问或阅读感受"
         value="{{feedbackDrafts[item.assignment_id] !== undefined ? feedbackDrafts[item.assignment_id] : item.feedback}}"
         data-id="{{item.assignment_id}}" bindinput="onFeedback" aria-label="阅读反馈" />
-      <view wx:if="{{item.status === 'read'}}" class="subtitle">已读</view>
-      <button class="retry" data-id="{{item.assignment_id}}" bindtap="submitFeedback"
+      <view wx:if="{{item.status === 'read'}}" class="read-pill">已读</view>
+      <button class="primary-action" data-id="{{item.assignment_id}}" bindtap="submitFeedback"
         loading="{{savingAssignment === item.assignment_id}}" disabled="{{!!savingAssignment || assignedLoading}}">
         {{item.status === 'read' ? '保存阅读反馈' : '确认已读'}}
       </button>

@@ -1,12 +1,24 @@
-<view class="page">
+<view class="page {{themeClass}}">
   <view class="heading"><view class="title">日常记录</view><view class="subtitle">记录你当天的身体感受和训练情况。</view></view>
   <view class="card">
     <view class="section-title">{{editingRecordId ? '编辑记录' : '新增记录'}}</view><view class="form-hint">带“必填”的项目需要填写后才能保存。</view>
     <picker mode="date" value="{{date}}" bindchange="onDateChange"><view class="field">日期：{{date}}</view></picker>
-    <view class="label">疼痛程度（0–10）<text class="required">必填</text></view><input class="field" type="number" maxlength="2" placeholder="0 到 10 的整数" value="{{painLevel}}" bindinput="onPainInput" />
-    <view class="label">心情<text class="required">必填</text></view><input class="field" maxlength="100" placeholder="描述今天的心情" value="{{mood}}" bindinput="onMoodInput" />
-    <view class="label">睡眠<text class="required">必填</text></view><input class="field" maxlength="100" placeholder="描述昨晚睡眠情况" value="{{sleep}}" bindinput="onSleepInput" />
-    <view class="switch-row"><view>今天完成了康复训练</view><switch checked="{{exerciseCompleted}}" color="#1756b5" bindchange="onExerciseChange" /></view>
+    <view class="label">疼痛程度（0–10）<text class="required">必填</text></view>
+    <view class="quick-chips">
+      <button wx:for="{{painPresets}}" wx:key="value" class="quick-chip {{painLevel === item.value ? 'selected' : ''}}" data-value="{{item.value}}" bindtap="selectPain">{{item.label}}</button>
+    </view>
+    <input class="field" type="number" maxlength="2" placeholder="或手动输入 0 到 10 的整数" value="{{painLevel}}" bindinput="onPainInput" />
+    <view class="label">心情<text class="required">必填</text></view>
+    <view class="quick-chips">
+      <button wx:for="{{moodPresets}}" wx:key="*this" class="quick-chip {{mood === item ? 'selected' : ''}}" data-value="{{item}}" bindtap="selectMood">{{item}}</button>
+    </view>
+    <input class="field" maxlength="100" placeholder="可点选上方标签，或补充描述" value="{{mood}}" bindinput="onMoodInput" />
+    <view class="label">睡眠<text class="required">必填</text></view>
+    <view class="quick-chips">
+      <button wx:for="{{sleepPresets}}" wx:key="*this" class="quick-chip {{sleep === item ? 'selected' : ''}}" data-value="{{item}}" bindtap="selectSleep">{{item}}</button>
+    </view>
+    <input class="field" maxlength="100" placeholder="可点选上方标签，或补充描述" value="{{sleep}}" bindinput="onSleepInput" />
+    <view class="switch-row"><view>今天完成了康复训练</view><switch checked="{{exerciseCompleted}}" color="{{theme === 'candy' ? '#d84b82' : '#c85a6a'}}" bindchange="onExerciseChange" /></view>
     <view class="label">备注<text class="required">必填</text></view><textarea class="textarea" maxlength="2000" placeholder="记录其他身体变化或情况" value="{{note}}" bindinput="onNoteInput" />
     <view wx:if="{{error}}" class="error">{{error}}</view><view wx:if="{{success}}" class="success">{{success}}</view>
     <button class="primary" loading="{{saving}}" disabled="{{saving || deletingRecordId || deleteConfirming}}" bindtap="saveRecord">{{editingRecordId ? '保存修改' : '保存记录'}}</button>

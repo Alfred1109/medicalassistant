@@ -37,6 +37,7 @@ import {
   Person as PersonIcon,
   Logout as LogoutIcon,
   ChevronLeft as ChevronLeftIcon,
+  ChevronRight as ChevronRightIcon,
   ExpandLess,
   ExpandMore,
   AdminPanelSettings as AdminIcon,
@@ -324,10 +325,21 @@ const Layout: React.FC = () => {
   const [openSubmenu, setOpenSubmenu] = useState<string | null>(null);
   const userRole = user?.role || '';
   const adminDesktop = userRole === 'admin' && !isMobile;
+  const [adminCollapsed, setAdminCollapsed] = useState(() => {
+    try { return window.localStorage.getItem('rehabman.admin-sidebar-collapsed') === '1'; } catch { return false; }
+  });
+  const toggleAdminCollapsed = useCallback(() => {
+    setAdminCollapsed(prev => {
+      const next = !prev;
+      try { window.localStorage.setItem('rehabman.admin-sidebar-collapsed', next ? '1' : '0'); } catch { /* Optional. */ }
+      return next;
+    });
+  }, []);
+  const isAdminMini = adminDesktop && adminCollapsed;
   const workspaceRole = hasWorkspaceTabs(userRole) ? userRole : null;
   const currentTab = workspaceRole && workspaceTabTitle(workspaceRole, location.pathname);
   const temporaryMenu = isMobile || Boolean(workspaceRole);
-  const drawerWidth = adminDesktop ? 232 : DRAWER_WIDTH;
+  const drawerWidth = adminDesktop ? (adminCollapsed ? 72 : 232) : DRAWER_WIDTH;
   
   const [recentPaths, setRecentPaths] = useState<string[]>(() => {
     try {
@@ -507,40 +519,41 @@ const Layout: React.FC = () => {
         </Box>
       ) : <Toolbar />}
 
-      <Box sx={{ mb: 1, px: 2, pt: 1.5 }}>
-        <TextField
-          fullWidth
-          placeholder={text('搜索菜单…', 'Search menu…')}
-          size="small"
-          type="search"
-          variant="outlined"
-          value={searchQuery}
-          onChange={handleSearchChange}
-          inputProps={{ 'aria-label': text('搜索菜单', 'Search menu') }}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              setSearchQuery('');
-            }
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing && searchResults.length === 1) {
-              event.preventDefault();
-              handleNavigate(searchResults[0].path);
-            }
-          }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon fontSize="small" />
-              </InputAdornment>
-            ),
-          }}
-          sx={{
-            '& .MuiOutlinedInput-root': {
-              borderRadius: 2,
-            }
-          }}
-        />
-        
-      </Box>
+      {!isAdminMini && (
+        <Box sx={{ mb: 1, px: 2, pt: 1.5 }}>
+          <TextField
+            fullWidth
+            placeholder={text('搜索菜单…', 'Search menu…')}
+            size="small"
+            type="search"
+            variant="outlined"
+            value={searchQuery}
+            onChange={handleSearchChange}
+            inputProps={{ 'aria-label': text('搜索菜单', 'Search menu') }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                setSearchQuery('');
+              }
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing && searchResults.length === 1) {
+                event.preventDefault();
+                handleNavigate(searchResults[0].path);
+              }
+            }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon fontSize="small" />
+                </InputAdornment>
+              ),
+            }}
+            sx={{
+              '& .MuiOutlinedInput-root': {
+                borderRadius: 2,
+              }
+            }}
+          />
+        </Box>
+      )}
       <Box sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }}>
         {query ? (
           <List component="nav" aria-label={text('菜单搜索结果', 'Menu search results')} dense>
@@ -572,6 +585,16 @@ const Layout: React.FC = () => {
       </Box>
       
       <Divider sx={{ mt: 'auto' }} />
+      {adminDesktop && (
+        <List sx={{ py: 0 }}>
+          <ListItem disablePadding>
+            <ListItemButton onClick={toggleAdminCollapsed} aria-label={isAdminMini ? text('展开侧栏', 'Expand sidebar') : text('收起侧栏', 'Collapse sidebar')}>
+              <ListItemIcon>{isAdminMini ? <ChevronRightIcon /> : <ChevronLeftIcon />}</ListItemIcon>
+              <ListItemText primary={text('收起菜单', 'Collapse')} />
+            </ListItemButton>
+          </ListItem>
+        </List>
+      )}
       <List sx={{ py: 0 }}>
         <ListItem disablePadding>
           <ListItemButton
@@ -819,6 +842,13 @@ const Layout: React.FC = () => {
               '& .MuiDivider-root': { borderColor: '#3d495a' },
               '& .MuiOutlinedInput-root': { bgcolor: '#f6f8ff', color: '#202c40' },
               '& .MuiInputAdornment-root': { color: '#45536b' },
+              ...(isAdminMini && {
+                '& .MuiListItemButton-root': { justifyContent: 'center', px: 1.5 },
+                '& .MuiListItemIcon-root': { minWidth: 0, justifyContent: 'center' },
+                '& .MuiListItemText-root, & .MuiChip-root': { display: 'none' },
+                '& .MuiCollapse-root': { display: 'none' },
+                '& .MuiListItemButton-root > svg:last-child': { display: 'none' },
+              }),
             })
           },
         }}
@@ -848,7 +878,7 @@ const Layout: React.FC = () => {
         }}
       >
         {userRole === 'admin' && !isMobile && <AdminWorkspaceTabs key={user?.id} home={roleHome} active={activeNavigation} />}
-        {activeNavigation && (
+        {activeNavigation && !(Boolean(currentTab) && location.pathname === activeNavigation.path) && (
           <Breadcrumbs aria-label={text('当前位置', 'Current location')} sx={{ mb: 2, minWidth: 0 }}
             separator="›">
             <MuiLink component={Link} to={roleHome} underline="hover" color="text.secondary" variant="body2">

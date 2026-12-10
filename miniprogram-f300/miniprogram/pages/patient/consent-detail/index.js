@@ -12,6 +12,7 @@ Page({
   data: { documentId: '', document: null, signedName: '', loading: false, loaded: false, submitting: false, error: '' },
   onLoad(options) { this.setData({ documentId: String(options.document_id || '') }); },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     const session = getSession() || {};
     if (!session.identityConfirmed || session.role !== 'patient') {
       this._sessionKey = '';

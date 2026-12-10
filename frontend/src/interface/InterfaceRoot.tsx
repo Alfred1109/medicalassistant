@@ -8,12 +8,21 @@ import { enUS, zhCN } from 'date-fns/locale';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../store';
 import httpClient from '../services/httpClient';
-import { createMedicalTheme } from '../theme';
+import { createMedicalTheme, type PatientPalette } from '../theme';
 import { englishLabels } from './labels';
 
 import { defaultInterfacePreferences, InterfaceContext, type InterfaceContextValue, type InterfacePreferences, type Language } from './InterfaceProvider';
 
 const LANGUAGE_STORAGE_KEY = 'rehabman.interface-language';
+const PATIENT_PALETTE_KEY = 'rehabman.patient-palette';
+
+function storedPatientPalette(): PatientPalette {
+  try {
+    return window.localStorage.getItem(PATIENT_PALETTE_KEY) === 'candy' ? 'candy' : 'peach';
+  } catch {
+    return 'peach';
+  }
+}
 
 function browserLanguage(): Language {
   try {
@@ -40,7 +49,13 @@ function initialPreferences(): InterfacePreferences {
 
 export default function InterfaceRoot({ children }: { children: ReactNode }) {
   const account = useSelector((state: RootState) => state.auth.user?.id);
+  const userRole = useSelector((state: RootState) => state.auth.user?.role);
   const workspace = Boolean(account);
+  const [patientPalette, setPatientPaletteState] = useState<PatientPalette>(storedPatientPalette);
+  const setPatientPalette = useCallback((palette: PatientPalette) => {
+    setPatientPaletteState(palette);
+    try { window.localStorage.setItem(PATIENT_PALETTE_KEY, palette); } catch { /* Storage is optional. */ }
+  }, []);
   const [state, setState] = useState(() => ({ account, preferences: initialPreferences(), ready: !account }));
   const [savingAccount, setSavingAccount] = useState<string | null>(null);
   const session = useRef<AbortController | null>(null);
@@ -98,13 +113,15 @@ export default function InterfaceRoot({ children }: { children: ReactNode }) {
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const dark = mode === 'dark' || (mode === 'auto' && systemDark);
   const animate = enableAnimations && !reducedMotion;
-  const theme = useMemo(() => createMedicalTheme({ dark, compactMode, animate, language, workspace }),
-    [dark, compactMode, animate, language, workspace]);
+  const theme = useMemo(() => createMedicalTheme({
+    dark, compactMode, animate, language, workspace,
+    patientPalette: userRole === 'patient' ? patientPalette : null,
+  }), [dark, compactMode, animate, language, workspace, userRole, patientPalette]);
   const value = useMemo<InterfaceContextValue>(() => ({
-    preferences, ready, saving, save,
+    preferences, patientPalette, setPatientPalette, ready, saving, save,
     text: (zh, en) => language === 'en-US' ? en : zh,
     label: zh => language === 'en-US' && Object.prototype.hasOwnProperty.call(englishLabels, zh) ? englishLabels[zh] : zh,
-  }), [preferences, ready, saving, save, language]);
+  }), [preferences, patientPalette, setPatientPalette, ready, saving, save, language]);
 
   useEffect(() => {
     document.documentElement.lang = language;

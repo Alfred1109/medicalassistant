@@ -17,8 +17,17 @@ Page({
     historyDate: '', records: [], loading: false, loaded: false, saving: false, deletingRecordId: '', deleteConfirming: false,
     editingRecordId: '', error: '', success: '',
     date: today(), painLevel: '', mood: '', sleep: '', exerciseCompleted: false, note: '',
+    painPresets: [
+      { label: '无痛 (0)', value: '0' },
+      { label: '轻度 (2)', value: '2' },
+      { label: '中度 (5)', value: '5' },
+      { label: '较重 (8)', value: '8' },
+    ],
+    moodPresets: ['不错', '平静', '疲惫', '烦躁'],
+    sleepPresets: ['睡得香', '一般', '容易醒', '没睡好'],
   },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     const session = getSession() || {};
     const key = sessionKey(session);
     if (this._sessionKey !== key) {
@@ -78,8 +87,11 @@ Page({
   },
   onDateChange(event) { this.setData({ date: event.detail.value }); },
   onPainInput(event) { this.setData({ painLevel: event.detail.value }); },
+  selectPain(event) { this.setData({ painLevel: String(event.currentTarget.dataset.value ?? '') }); },
   onMoodInput(event) { this.setData({ mood: event.detail.value }); },
+  selectMood(event) { this.setData({ mood: String(event.currentTarget.dataset.value || '') }); },
   onSleepInput(event) { this.setData({ sleep: event.detail.value }); },
+  selectSleep(event) { this.setData({ sleep: String(event.currentTarget.dataset.value || '') }); },
   onExerciseChange(event) { this.setData({ exerciseCompleted: event.detail.value }); },
   onNoteInput(event) { this.setData({ note: event.detail.value }); },
   async saveRecord() {

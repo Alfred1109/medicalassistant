@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import {
   Alert, Avatar, Box, Button, Container, Dialog, DialogActions, DialogContent,
-  DialogTitle, Divider, Grid, Paper, TextField, Typography,
+  DialogTitle, Divider, Grid, Paper, Stack, TextField, Typography,
 } from '@mui/material';
 import { CloudUpload, Edit, Key } from '@mui/icons-material';
 import type { AppDispatch, RootState } from '../../store';
@@ -15,7 +15,7 @@ const roleNames: Record<string, string> = {
 };
 
 const Profile = () => {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text, patientPalette, setPatientPalette } = useInterface();
   const dispatch = useDispatch<AppDispatch>();
   const user = useSelector((state: RootState) => state.auth.user);
   const [editing, setEditing] = useState(false);
@@ -111,6 +111,34 @@ const Profile = () => {
             <Typography variant="body2" gutterBottom><strong>邮箱：</strong>{user.email}</Typography>
             <Button variant="outlined" startIcon={<Key />} fullWidth sx={{ mt: 2 }} onClick={() => setPasswordOpen(true)}>{uiLabel("修改密码")}</Button>
           </Paper>
+          {user.role === 'patient' && (
+            <Paper sx={{ p: 3, mt: 3 }}>
+              <Typography variant="h6" gutterBottom>{text('界面配色', 'Color theme')}</Typography>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                {([
+                  { key: 'peach', name: text('蜜桃奶酪鼠尾草', 'Peach & Sage'), dots: ['#C85A6A', '#FDF5DC', '#E7F3EB'] },
+                  { key: 'candy', name: text('梦幻糖果色', 'Dreamy Candy'), dots: ['#D84B82', '#E3F4FF', '#FFF6D6'] },
+                ] as const).map(option => {
+                  const active = patientPalette === option.key;
+                  return (
+                    <Button
+                      key={option.key}
+                      variant={active ? 'contained' : 'outlined'}
+                      onClick={() => setPatientPalette(option.key)}
+                      sx={{ flex: 1, justifyContent: 'flex-start', gap: 1.5, py: 1.5, px: 2 }}
+                    >
+                      <Stack direction="row" spacing={0.75} aria-hidden>
+                        {option.dots.map(color => (
+                          <Box key={color} sx={{ width: 14, height: 14, borderRadius: '50%', bgcolor: color, border: '1px solid rgba(0,0,0,0.12)' }} />
+                        ))}
+                      </Stack>
+                      <span>{option.name}</span>
+                    </Button>
+                  );
+                })}
+              </Stack>
+            </Paper>
+          )}
         </Grid>
         <Grid item xs={12} md={8}>
           <Paper sx={{ p: 3 }}>
@@ -125,6 +153,34 @@ const Profile = () => {
               <Grid item xs={12}><TextField fullWidth label={uiLabel("个人简介")} value={user.bio || '未提供'} InputProps={{ readOnly: true }} multiline rows={4} /></Grid>
             </Grid>
           </Paper>
+          {user.role === 'patient' && (
+            <Paper sx={{ p: 3, mt: 3 }}>
+              <Typography variant="h6" gutterBottom>{text('界面配色', 'Color theme')}</Typography>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                {([
+                  { key: 'peach', name: text('蜜桃奶酪鼠尾草', 'Peach & Sage'), dots: ['#C85A6A', '#FDF5DC', '#E7F3EB'] },
+                  { key: 'candy', name: text('梦幻糖果色', 'Dreamy Candy'), dots: ['#D84B82', '#E3F4FF', '#FFF6D6'] },
+                ] as const).map(option => {
+                  const active = patientPalette === option.key;
+                  return (
+                    <Button
+                      key={option.key}
+                      variant={active ? 'contained' : 'outlined'}
+                      onClick={() => setPatientPalette(option.key)}
+                      sx={{ flex: 1, justifyContent: 'flex-start', gap: 1.5, py: 1.5, px: 2 }}
+                    >
+                      <Stack direction="row" spacing={0.75} aria-hidden>
+                        {option.dots.map(color => (
+                          <Box key={color} sx={{ width: 14, height: 14, borderRadius: '50%', bgcolor: color, border: '1px solid rgba(0,0,0,0.12)' }} />
+                        ))}
+                      </Stack>
+                      <span>{option.name}</span>
+                    </Button>
+                  );
+                })}
+              </Stack>
+            </Paper>
+          )}
         </Grid>
       </Grid>
       <Dialog open={editing} onClose={() => setEditing(false)} fullWidth>

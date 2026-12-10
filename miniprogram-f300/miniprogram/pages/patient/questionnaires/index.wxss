@@ -2,23 +2,24 @@
 
 .page { min-height: 100vh; box-sizing: border-box; padding: 30rpx 26rpx 150rpx; background: var(--patient-canvas); }
 .heading { padding: 14rpx 8rpx 22rpx; }
-.title { color: var(--patient-ink); font-size: 40rpx; font-weight: 700; }
-.subtitle, .muted { margin-top: 12rpx; color: var(--patient-muted); font-size: 24rpx; line-height: 1.55; }
-.card, .state { margin: 18rpx 0; padding: 28rpx; border: 1rpx solid var(--patient-line); border-radius: 14rpx; background: #fff; }
-.task-title { color: var(--patient-ink); font-size: 29rpx; font-weight: 650; line-height: 1.45; }
-.task-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12rpx; margin-top: 12rpx; }
-.task-meta .muted { margin: 0; font-size: 21rpx; }
-.status { padding: 8rpx 14rpx; border-radius: 999rpx; color: var(--patient-accent); background: var(--patient-accent-soft); font-size: 21rpx; }
-.state { color: var(--patient-muted); font-size: 25rpx; line-height: 1.6; }
-.state.error, .error { color: #a13e3e; }
-.empty-title { margin-bottom: 8rpx; color: var(--patient-ink); font-weight: 650; }
-button { min-height: 88rpx; box-sizing: border-box; border-radius: 14rpx; font-size: 25rpx; }
+.title { color: var(--patient-ink); font-size: 44rpx; font-weight: 700; }
+.subtitle, .muted { margin-top: 12rpx; color: var(--patient-muted); font-size: 28rpx; line-height: 1.55; }
+.card, .state { margin: 18rpx 0; padding: 30rpx; border: 1rpx solid var(--patient-line); border-radius: 24rpx; background: #fff; box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
+.task-title { color: var(--patient-ink); font-size: 33rpx; font-weight: 700; line-height: 1.45; }
+.task-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12rpx; margin-top: 14rpx; }
+.task-meta .muted { margin: 0; font-size: 26rpx; }
+.status { padding: 8rpx 18rpx; border-radius: 999rpx; color: var(--patient-accent-ink); background: var(--patient-accent-soft); font-size: 26rpx; font-weight: 600; }
+.state { color: var(--patient-muted); font-size: 29rpx; line-height: 1.6; }
+.state.error, .error { color: var(--patient-danger); }
+.empty-title { margin-bottom: 8rpx; color: var(--patient-ink); font-weight: 700; font-size: 32rpx; }
+button { min-height: 96rpx; box-sizing: border-box; border-radius: 18rpx; font-size: 30rpx; }
 button::after { border: 0; }
-.primary { margin-top: 20rpx; color: #fff; background: var(--patient-accent); }
-.secondary { margin-top: 14rpx; color: var(--patient-accent); background: var(--patient-accent-soft); }
+.primary { margin-top: 22rpx; color: #fff; background: var(--patient-accent); }
+.secondary { margin-top: 16rpx; color: var(--patient-accent-ink); background: var(--patient-accent-soft); }
 .load-more { width: 100%; margin: 18rpx 0; }
-.task-filters { display: flex; flex-wrap: wrap; gap: 8rpx; }
-.task-filter { min-height: 72rpx; margin: 0; padding: 0 16rpx; border-radius: 10rpx; color: var(--patient-muted); background: #fff; font-size: 22rpx; }
-.task-filter.selected { color: var(--patient-accent); background: var(--patient-accent-soft); font-weight: 650; }
-.task-receipt, .recent-task { margin-top: 12rpx; padding: 16rpx; border-radius: 12rpx; color: var(--patient-accent); background: var(--patient-accent-soft); font-size: 23rpx; line-height: 1.6; overflow-wrap: anywhere; }
+.task-filters { display: flex; flex-wrap: nowrap; gap: 8rpx; padding: 8rpx; border-radius: 20rpx; background: var(--patient-accent-soft); }
+.task-filter { flex: 1 1 0; min-width: 0; min-height: 82rpx; margin: 0; padding: 0 10rpx; border-radius: 14rpx; color: var(--patient-muted); background: transparent; font-size: 27rpx; }
+.task-filter.selected { color: var(--patient-accent-ink); background: #fff; font-weight: 700; box-shadow: 0 2rpx 8rpx rgba(130, 82, 92, 0.08); }
+.task-receipt, .recent-task { margin-top: 14rpx; padding: 18rpx 20rpx; border-radius: 16rpx; color: var(--patient-sage); background: var(--patient-sage-soft); font-size: 27rpx; line-height: 1.6; overflow-wrap: anywhere; }
 .recent-task .status { width: fit-content; padding: 6rpx 0; }
+.receipt-id { display: block; margin-top: 6rpx; color: var(--patient-muted); font-size: 24rpx; }

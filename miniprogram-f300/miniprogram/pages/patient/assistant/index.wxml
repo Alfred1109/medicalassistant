@@ -1,10 +1,14 @@
-<view class="page">
+<view class="page {{themeClass}}">
   <view class="shortcuts">
     <button class="link" data-key="ecg" bindtap="openShortcut">手表心电</button>
     <button class="link" data-key="education" bindtap="openShortcut">宣教课程</button>
     <button class="link" data-key="doctor" bindtap="openShortcut">联系医护</button>
   </view>
   <button wx:if="{{before}}" disabled="{{busy}}" bindtap="older">查看更早对话</button>
+  <view wx:if="{{loaded && !messages.length && !error}}" class="empty-card">
+    <view class="empty-title">您好，我是您的康复助手</view>
+    <view class="empty-hint">您可以直接打字问我：今天的康复训练怎么做、动作注意事项或日常恢复疑问。</view>
+  </view>
   <view wx:for="{{messages}}" wx:key="id" class="bubble {{item.role === 'user' ? 'own' : ''}}">
     <view class="label">{{item.role === 'user' ? '我' : '康复助手'}}</view>
     <text selectable>{{item.content}}</text>
@@ -12,9 +16,9 @@
   </view>
   <view wx:if="{{error}}" class="error">{{error}}</view>
   <button wx:if="{{!loaded && !busy}}" bindtap="reload">重新读取对话</button>
-  <button wx:if="{{version}}" disabled="{{busy}}" bindtap="detach">已引用当前发布方案 · 移除</button>
-  <view class="label">模型服务会处理本次提问和相关对话。请勿输入姓名、证件号或联系方式。</view>
-  <textarea value="{{draft}}" bindinput="input" maxlength="1200" disabled="{{!loaded || busy}}" placeholder="向康复助手提问" />
-  <button type="primary" loading="{{busy}}" disabled="{{busy || !loaded || !draft}}" bindtap="send">发送</button>
+  <button wx:if="{{version}}" class="detach-btn" disabled="{{busy}}" bindtap="detach">已引用当前发布方案 · 点击移除</button>
+  <view class="label privacy-note">模型服务会处理本次提问和相关对话。请勿输入姓名、证件号或联系方式。</view>
+  <textarea value="{{draft}}" bindinput="input" maxlength="1200" disabled="{{!loaded || busy}}" placeholder="输入您想问的康复问题…" />
+  <button class="send-btn" type="primary" loading="{{busy}}" disabled="{{busy || !loaded || !draft}}" bindtap="send">发送提问</button>
 </view>
 <role-nav current="assistant" />

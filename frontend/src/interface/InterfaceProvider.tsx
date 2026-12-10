@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import type { PatientPalette } from '../theme';
 
 export type Language = 'zh-CN' | 'en-US';
 export type InterfacePreferences = {
@@ -17,6 +18,8 @@ export const defaultInterfacePreferences: InterfacePreferences = {
 
 export type InterfaceContextValue = {
   preferences: InterfacePreferences;
+  patientPalette: PatientPalette;
+  setPatientPalette: (palette: PatientPalette) => void;
   ready: boolean;
   saving: boolean;
   text: (zh: string, en: string) => string;
@@ -26,6 +29,8 @@ export type InterfaceContextValue = {
 
 export const InterfaceContext = createContext<InterfaceContextValue>({
   preferences: defaultInterfacePreferences,
+  patientPalette: 'peach',
+  setPatientPalette: () => {},
   ready: true,
   saving: false,
   text: zh => zh,

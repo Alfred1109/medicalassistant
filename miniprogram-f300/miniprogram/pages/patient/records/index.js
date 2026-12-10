@@ -9,8 +9,9 @@ const sameSession = (expected) => {
 const emptyMetrics = { metrics: [], metricsLoading: false, metricsLoaded: false, metricsError: '' };
 
 Page({
-  data: { records: [], patientAccess: false, loading: false, loadingMore: false, loaded: false, hasMore: false, moreError: '', error: '', ...emptyMetrics },
+  data: { activeTab: 'records', records: [], patientAccess: false, loading: false, loadingMore: false, loaded: false, hasMore: false, moreError: '', error: '', ...emptyMetrics },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     const session = getSession() || {};
     const canLoad = Boolean(session.identityConfirmed && session.role === 'patient');
     const key = canLoad ? sessionKey(session) : '';
@@ -22,6 +23,10 @@ Page({
     return Promise.all([this.loadRecords(true), this.loadMetrics()]);
   },
   async onPullDownRefresh() { try { await this.onShow(); } finally { wx.stopPullDownRefresh(); } },
+  selectTab(event) {
+    const tab = event?.currentTarget?.dataset?.tab;
+    if (tab === 'records' || tab === 'metrics') this.setData({ activeTab: tab });
+  },
   openDailyRecords() {
     const session = getSession();
     if (session?.identityConfirmed && session.role === 'patient' && this._sessionKey === sessionKey(session)) {

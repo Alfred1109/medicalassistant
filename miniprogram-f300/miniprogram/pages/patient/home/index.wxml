@@ -1,4 +1,4 @@
-<view class="page">
+<view class="page {{themeClass}}">
   <view wx:if="{{error}}" class="state error">{{error}}</view>
   <view wx:else class="sections">
     <view wx:if="{{!taskView}}" class="hero">
@@ -17,7 +17,10 @@
         <view wx:elif="{{todoError}}" class="mini-state error">{{todoError}}<button class="retry" data-block="todos" bindtap="retryBlock">重试</button></view>
         <block wx:else>
           <view wx:if="{{nextTodo}}" class="next-task-content">
-            <view class="next-label">待你处理</view>
+            <view class="next-label-row">
+              <view class="next-label">待你处理</view>
+              <view wx:if="{{todos.length > 1}}" class="todo-count-pill">共 {{todos.length}} 项</view>
+            </view>
             <view class="next-title">{{nextTodo.title || '待处理事项'}}</view>
             <view wx:if="{{nextTodo.description}}" class="data-meta">{{nextTodo.description}}</view>
             <button class="next-action" data-id="{{nextTodo.id}}" bindtap="openTodo">{{nextTodo.actionLabel}}</button>
@@ -47,10 +50,29 @@
         </view>
       </view>
 
+      <view class="home-heading"><text>常用功能</text></view>
+      <view class="service-grid">
+        <button class="service-card" hover-class="patient-pressed" data-key="daily-records" bindtap="openSection">
+          <view class="service-symbol">记</view>
+          <view class="service-name">日常记录</view>
+          <view class="service-description">疼痛、心情与睡眠</view>
+        </button>
+        <button class="service-card" hover-class="patient-pressed" data-key="education" bindtap="openSection">
+          <view class="service-symbol education">课</view>
+          <view class="service-name">健康课堂</view>
+          <view class="service-description">医护分配的课程</view>
+        </button>
+        <button class="service-card" hover-class="patient-pressed" data-key="assistant" bindtap="openSection">
+          <view class="service-symbol messages">问</view>
+          <view class="service-name">康复助手</view>
+          <view class="service-description">提问与康复咨询</view>
+        </button>
+      </view>
+
       <view class="home-heading"><text>手表</text></view>
       <view class="patient-list">
         <button class="patient-link" hover-class="patient-pressed" bindtap="openCapture">
-          <view class="patient-link-text">连接手表<text class="patient-link-detail">测量后需手动保存到健康档案</text></view>
+          <view class="patient-link-text">连接手表<text class="patient-link-detail">测完记得点“保存”，医生才能看到</text></view>
           <view aria-hidden="true" class="patient-link-arrow"/>
         </button>
       </view>

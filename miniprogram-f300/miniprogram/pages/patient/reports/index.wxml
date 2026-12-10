@@ -1,4 +1,4 @@
-<view class="report-page">
+<view class="page report-page {{themeClass}}">
   <view wx:if="{{!patientAccess}}" class="report-card">请先使用患者账号登录并确认身份。</view>
   <block wx:else>
     <view class="report-card">
@@ -12,14 +12,14 @@
         <button class="secondary" disabled="{{choosing || uploading}}" data-source="pdf" bindtap="selectFile">从聊天选 PDF</button>
       </view>
       <view wx:if="{{fileName}}" class="report-meta">已选 {{fileName}}</view>
-      <progress wx:if="{{uploading}}" percent="{{uploadProgress}}" show-info activeColor="#08774f" />
+      <progress wx:if="{{uploading}}" percent="{{uploadProgress}}" show-info activeColor="{{theme === 'candy' ? '#d84b82' : '#c85a6a'}}" />
       <view wx:if="{{uploadError}}" class="report-error">{{uploadError}}</view>
       <view wx:if="{{receipt}}" class="report-receipt">{{receipt}}</view>
       <button class="primary report-submit" disabled="{{choosing || uploading || loading || needsRefresh}}" loading="{{uploading}}" bindtap="submitReport">提交本人报告</button>
     </view>
     <view class="report-heading">
-      <text>报告与审核结果</text>
-      <button class="secondary" size="mini" disabled="{{loading || uploading}}" bindtap="loadReports">刷新</button>
+      <text class="report-section-title">报告与审核结果</text>
+      <button class="secondary refresh-btn" disabled="{{loading || uploading}}" bindtap="loadReports">刷新</button>
     </view>
     <view wx:if="{{loading}}" class="report-card report-meta">正在读取报告…</view>
     <view wx:elif="{{loadError}}" class="report-card report-error">{{loadError}}</view>
@@ -30,9 +30,11 @@
         <text class="report-status {{item.status.tone}}">{{item.status.label}}</text>
       </view>
       <view class="report-meta">报告日期 {{item.date || '未记录'}}</view>
-      <view wx:if="{{item.note}}" class="report-note">医护说明：{{item.note}}</view>
-      <view wx:for="{{item.findings}}" wx:for-item="finding" wx:key="index" class="report-note">
-        {{finding.label}}：{{finding.value}} {{finding.unit}}
+      <view wx:if="{{item.note || item.findings.length}}" class="report-details">
+        <view wx:if="{{item.note}}" class="report-note">医护说明：{{item.note}}</view>
+        <view wx:for="{{item.findings}}" wx:for-item="finding" wx:key="index" class="report-note">
+          {{finding.label}}：{{finding.value}} {{finding.unit}}
+        </view>
       </view>
     </view>
   </block>

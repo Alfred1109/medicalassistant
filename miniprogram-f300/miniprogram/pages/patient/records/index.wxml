@@ -1,58 +1,70 @@
-<view class="page">
+<view class="page {{themeClass}}">
   <block wx:if="{{patientAccess}}">
-    <view class="patient-group-label">健康记录</view>
-    <view class="patient-list">
-      <button class="patient-link" hover-class="patient-pressed" bindtap="openSavedEcg">
-        <view class="patient-link-text">已上传心电（ECG）</view><view aria-hidden="true" class="patient-link-arrow"/>
-      </button>
-      <button class="patient-link" hover-class="patient-pressed" bindtap="openDeviceHistory">
-        <view class="patient-link-text">已上传的设备读数</view><view aria-hidden="true" class="patient-link-arrow"/>
-      </button>
-      <button class="patient-link" hover-class="patient-pressed" bindtap="openDailyRecords">
-        <view class="patient-link-text">日常记录</view><view aria-hidden="true" class="patient-link-arrow"/>
-      </button>
-      <button class="patient-link" hover-class="patient-pressed" bindtap="openReports">
-        <view class="patient-link-text">我的检查报告<text class="patient-link-detail">上传报告并查看医护审核结果</text></view>
-        <view aria-hidden="true" class="patient-link-arrow"/>
-      </button>
+    <view class="record-tabs" role="tablist">
+      <button class="record-tab {{activeTab === 'records' ? 'selected' : ''}}" role="tab" aria-selected="{{activeTab === 'records'}}" data-tab="records" bindtap="selectTab">记录与测量</button>
+      <button class="record-tab {{activeTab === 'metrics' ? 'selected' : ''}}" role="tab" aria-selected="{{activeTab === 'metrics'}}" data-tab="metrics" bindtap="selectTab">指标与档案</button>
     </view>
-    <view class="patient-group-label">手表采集</view>
-    <view class="patient-list">
-      <button class="patient-link" hover-class="patient-pressed" data-view="measure" bindtap="openDeviceHistory">
-        <view class="patient-link-text">设备测量</view><view aria-hidden="true" class="patient-link-arrow"/>
-      </button>
-      <button class="patient-link" hover-class="patient-pressed" data-view="ecg-history" bindtap="openDeviceHistory">
-        <view class="patient-link-text">读取手表已有心电</view><view aria-hidden="true" class="patient-link-arrow"/>
-      </button>
-    </view>
-    <view class="patient-group-label">最近健康指标</view>
-    <view class="patient-list">
-      <view wx:if="{{metricsLoading && !metricsLoaded}}" class="metric-state">正在读取健康指标…</view>
-      <view wx:elif="{{metricsError}}" class="metric-state error">{{metricsError}}<button class="retry" bindtap="loadMetrics">重试</button></view>
-      <view wx:elif="{{metricsLoaded && !metrics.length}}" class="metric-state">暂无健康指标。</view>
-      <button wx:for="{{metrics}}" wx:key="id" class="metric-row" data-id="{{item.id}}" bindtap="showMetric" disabled="{{!item.type}}">
-        <view class="metric-header">
-          <text>{{item.name || item.type || '健康指标'}}</text>
-          <text class="metric-value">{{item.value === null || item.value === undefined ? '—' : item.value}} {{item.unit}}</text>
-        </view>
-        <view wx:if="{{item.type}}" class="metric-drill">查看指标历史 ›</view>
-        <view class="meta">记录时间 {{item.timestamp || '未提供'}}</view>
-        <view wx:if="{{item.quality_flags.length}}" class="meta">数据质量标记 {{item.quality_flags}}</view>
-      </button>
-    </view>
-    <view class="patient-group-label">医护档案</view>
+    <block wx:if="{{activeTab === 'records'}}">
+      <view class="patient-group-label">健康记录</view>
+      <view class="patient-list">
+        <button class="patient-link" hover-class="patient-pressed" bindtap="openSavedEcg">
+          <view class="patient-link-text">已上传心电（ECG）</view><view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
+        <button class="patient-link" hover-class="patient-pressed" bindtap="openDeviceHistory">
+          <view class="patient-link-text">已上传的设备读数</view><view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
+        <button class="patient-link" hover-class="patient-pressed" bindtap="openDailyRecords">
+          <view class="patient-link-text">日常记录</view><view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
+        <button class="patient-link" hover-class="patient-pressed" bindtap="openReports">
+          <view class="patient-link-text">我的检查报告<text class="patient-link-detail">上传报告并查看医护审核结果</text></view>
+          <view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
+      </view>
+      <view class="patient-group-label">手表采集</view>
+      <view class="patient-list">
+        <button class="patient-link" hover-class="patient-pressed" data-view="measure" bindtap="openDeviceHistory">
+          <view class="patient-link-text">设备测量</view><view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
+        <button class="patient-link" hover-class="patient-pressed" data-view="ecg-history" bindtap="openDeviceHistory">
+          <view class="patient-link-text">读取手表已有心电</view><view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
+      </view>
+    </block>
+    <block wx:if="{{activeTab === 'metrics'}}">
+      <view class="patient-group-label">最近健康指标</view>
+      <view class="patient-list">
+        <view wx:if="{{metricsLoading && !metricsLoaded}}" class="metric-state">正在读取健康指标…</view>
+        <view wx:elif="{{metricsError}}" class="metric-state error">{{metricsError}}<button class="retry" bindtap="loadMetrics">重试</button></view>
+        <view wx:elif="{{metricsLoaded && !metrics.length}}" class="metric-state">暂无健康指标。</view>
+        <button wx:for="{{metrics}}" wx:key="id" class="metric-row" hover-class="patient-pressed" data-id="{{item.id}}" bindtap="showMetric" disabled="{{!item.type}}">
+          <view class="metric-header">
+            <text class="metric-name">{{item.name || item.type || '健康指标'}}</text>
+            <view class="metric-right">
+              <text class="metric-value">{{item.value === null || item.value === undefined ? '—' : item.value}} {{item.unit}}</text>
+              <text wx:if="{{item.type}}" class="metric-arrow" aria-hidden="true">›</text>
+            </view>
+          </view>
+          <view class="meta">记录时间 {{item.timestamp || '未提供'}}</view>
+          <view wx:if="{{item.quality_flags.length}}" class="meta">数据质量标记 {{item.quality_flags}}</view>
+        </button>
+      </view>
+      <view class="patient-group-label">医护档案</view>
+    </block>
   </block>
-  <view wx:if="{{loading && !loaded}}" class="state">正在读取健康档案…</view>
-  <view wx:elif="{{error}}" class="state error"><view>{{error}}</view><button class="retry" bindtap="loadRecords">重试</button></view>
-  <view wx:elif="{{loaded && records.length === 0}}" class="state">目前没有可查看的健康档案记录。</view>
-  <view wx:for="{{records}}" wx:key="id" class="card">
-    <view class="record-title">{{item.title}}</view>
-    <view class="meta">{{item.record_type}}　{{item.created_at || item.updated_at}}</view>
-    <view class="content">{{item.content}}</view>
-    <view wx:if="{{item.tags.length}}" class="tags">标签：<text wx:for="{{item.tags}}" wx:for-item="tag" wx:key="index">{{tag}}<text wx:if="{{index + 1 < item.tags.length}}">、</text></text></view>
-    <view wx:if="{{item.attachments.length}}" class="meta">附件 {{item.attachments.length}} 项（请通过系统联系医护获取）</view>
-  </view>
-  <view wx:if="{{hasMore}}" class="load-more"><view wx:if="{{moreError}}" class="error-text">{{moreError}}</view><button loading="{{loadingMore}}" disabled="{{loadingMore}}" bindtap="loadMore">加载更多</button></view>
-  <view wx:if="{{loading && loaded}}" class="footnote">正在刷新…</view>
+  <block wx:if="{{!patientAccess || activeTab === 'metrics'}}">
+    <view wx:if="{{loading && !loaded}}" class="state">正在读取健康档案…</view>
+    <view wx:elif="{{error}}" class="state error"><view>{{error}}</view><button class="retry" bindtap="loadRecords">重试</button></view>
+    <view wx:elif="{{loaded && records.length === 0}}" class="state">目前没有可查看的健康档案记录。</view>
+    <view wx:for="{{records}}" wx:key="id" class="card">
+      <view class="record-title">{{item.title}}</view>
+      <view class="meta">{{item.record_type}}　{{item.created_at || item.updated_at}}</view>
+      <view class="content">{{item.content}}</view>
+      <view wx:if="{{item.tags.length}}" class="tags">标签：<text wx:for="{{item.tags}}" wx:for-item="tag" wx:key="index">{{tag}}<text wx:if="{{index + 1 < item.tags.length}}">、</text></text></view>
+      <view wx:if="{{item.attachments.length}}" class="meta">附件 {{item.attachments.length}} 项（请通过系统联系医护获取）</view>
+    </view>
+    <view wx:if="{{hasMore}}" class="load-more"><view wx:if="{{moreError}}" class="error-text">{{moreError}}</view><button loading="{{loadingMore}}" disabled="{{loadingMore}}" bindtap="loadMore">加载更多</button></view>
+    <view wx:if="{{loading && loaded}}" class="footnote">正在刷新…</view>
+  </block>
 </view>
 <role-nav current="health" />

@@ -64,6 +64,7 @@ Page({
     this.setData({ detailMode: hasFollowupId });
   },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     const session = getSession() || {};
     const key = sessionKey(session);
     if (this._sessionKey !== key) {

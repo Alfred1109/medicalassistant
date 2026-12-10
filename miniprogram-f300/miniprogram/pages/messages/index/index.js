@@ -139,6 +139,7 @@ Page({
   },
 
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     if (this.loadSession()) this.refreshInboxes(true);
     this.startRefresh();
   },

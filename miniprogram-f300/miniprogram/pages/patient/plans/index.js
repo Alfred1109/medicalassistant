@@ -9,6 +9,7 @@ const sameSession = (expected) => {
 Page({
   data: { plans: [], loading: false, loadingMore: false, loaded: false, hasMore: false, moreError: '', error: '' },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     const session = getSession() || {};
     const key = sessionKey(session);
     if (this._sessionKey !== key) this.setData({ plans: [], loaded: false, hasMore: false, moreError: '', error: '' });

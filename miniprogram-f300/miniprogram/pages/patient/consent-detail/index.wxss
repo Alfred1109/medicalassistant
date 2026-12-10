@@ -1,20 +1,20 @@
 @import "../patient-theme.wxss";
 
-.page { min-height: 100vh; padding: 28rpx 24rpx 60rpx; background: var(--patient-canvas); box-sizing: border-box; }
-.card, .state { margin: 16rpx 0; padding: 28rpx; border-radius: 14rpx; background: #fff; }
+.page { min-height: 100vh; padding: 28rpx 24rpx 64rpx; background: var(--patient-canvas); box-sizing: border-box; }
+.card, .state { margin: 18rpx 0; padding: 30rpx; border-radius: 24rpx; background: #fff; box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
 .header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14rpx; }
-.title { flex: 1; min-width: 0; overflow-wrap: anywhere; word-break: break-word; color: var(--patient-ink); font-size: 34rpx; font-weight: 700; }
-.status { flex: none; padding: 8rpx 14rpx; border-radius: 24rpx; background: var(--patient-accent-soft); color: var(--patient-accent); font-size: 21rpx; }
-.section-title { margin-bottom: 18rpx; color: var(--patient-ink); font-size: 28rpx; font-weight: 650; }
-.body { color: #344d59; font-size: 26rpx; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
-.meta { margin-top: 16rpx; color: var(--patient-muted); font-size: 22rpx; }
-.notice { color: #6d7e87; font-size: 23rpx; line-height: 1.6; }
-.label { margin-top: 20rpx; color: #526a75; font-size: 23rpx; }
-.input { margin-top: 12rpx; padding: 20rpx; border-radius: 12rpx; background: var(--patient-canvas); color: #405762; font-size: 25rpx; }
-.accept, .decline, .secondary, .retry { margin-top: 18rpx; font-size: 25rpx; }
+.title { flex: 1; min-width: 0; overflow-wrap: anywhere; word-break: break-word; color: var(--patient-ink); font-size: 38rpx; font-weight: 700; line-height: 1.35; }
+.status { flex: none; padding: 8rpx 18rpx; border-radius: 999rpx; background: var(--patient-accent-soft); color: var(--patient-accent-ink); font-size: 26rpx; font-weight: 600; }
+.section-title { margin-bottom: 18rpx; color: var(--patient-ink); font-size: 33rpx; font-weight: 700; }
+.body { color: var(--patient-ink); font-size: 30rpx; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.meta { margin-top: 16rpx; color: var(--patient-muted); font-size: 26rpx; }
+.notice { color: var(--patient-muted); font-size: 27rpx; line-height: 1.6; }
+.label { margin-top: 22rpx; color: var(--patient-ink); font-size: 28rpx; font-weight: 600; }
+.input { margin-top: 12rpx; padding: 22rpx; border-radius: 16rpx; background: var(--patient-canvas); border: 1rpx solid var(--patient-line); color: var(--patient-ink); font-size: 30rpx; }
+.accept, .decline, .secondary, .retry { margin-top: 20rpx; font-size: 30rpx; }
 .accept { color: #fff; background: var(--patient-accent); }
-.decline { color: #a84242; background: #fff1f0; }
-.secondary, .retry { color: var(--patient-accent); background: var(--patient-accent-soft); }
-.state { color: var(--patient-muted); font-size: 25rpx; line-height: 1.6; }
-.error, .inline-error { color: #a13e3e; }
-.footnote { padding: 18rpx 10rpx; color: var(--patient-muted); font-size: 21rpx; line-height: 1.5; }
+.decline { color: var(--patient-danger); background: var(--patient-danger-soft); }
+.secondary, .retry { color: var(--patient-accent-ink); background: var(--patient-accent-soft); }
+.state { color: var(--patient-muted); font-size: 29rpx; line-height: 1.6; }
+.error, .inline-error { color: var(--patient-danger); }
+.footnote { padding: 20rpx 10rpx; color: var(--patient-muted); font-size: 26rpx; line-height: 1.5; }

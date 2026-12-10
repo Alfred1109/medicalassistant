@@ -37,6 +37,7 @@ Page({
     if (typeof wx !== 'undefined') wx.setNavigationBarTitle?.({ title: taskView ? '待办' : '首页' });
   },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     const session = getSession() || {};
     if (!session.identityConfirmed || session.role !== 'patient') {
       this._sessionKey = '';

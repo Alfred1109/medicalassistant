@@ -1,4 +1,4 @@
-<view class="page">
+<view class="page {{themeClass}}">
   <view class="heading">
     <view class="title">{{detailMode ? '随访详情' : '随访安排'}}</view>
     <view wx:if="{{!detailMode}}" class="subtitle">查看康复团队为你安排的联系和复诊计划。</view>
@@ -14,7 +14,10 @@
   <view wx:elif="{{loaded && followups.length === 0}}" class="state">{{followupFilter === 'pending' ? '目前没有待随访安排。' : followupFilter === 'completed' ? '目前没有已完成的随访。' : '目前没有随访安排。'}}</view>
   <view wx:for="{{followups}}" wx:key="id" class="card">
     <view class="row"><view class="type">{{item.type_label}}随访</view><view class="status">{{item.status_label}}</view></view>
-    <view wx:if="{{item.scheduledLabel}}" class="scheduled">计划时间：{{item.scheduledLabel}}</view>
+    <view wx:if="{{item.scheduledLabel}}" class="scheduled-box">
+      <text class="scheduled-label">计划时间</text>
+      <text class="scheduled-time">{{item.scheduledLabel}}</text>
+    </view>
     <view wx:if="{{item.description}}" class="body">{{item.description}}</view>
     <view wx:if="{{item.actualLabel}}" class="meta">实际随访时间：{{item.actualLabel}}</view>
     <view wx:if="{{item.appointmentReply}}" class="summary">
@@ -30,8 +33,10 @@
     </view>
     <view wx:if="{{replyTargetId === item.id && replyEditorOpen && item.canRequest}}" class="summary">
       <view>请提出方便的时间，医护确认前仍按原安排。</view>
-      <picker mode="date" disabled="{{replySaving}}" value="{{proposedDate}}" bindchange="onProposedDate"><view class="reply-field">{{proposedDate || '选择日期'}} ›</view></picker>
-      <picker mode="time" disabled="{{replySaving}}" value="{{proposedTime}}" bindchange="onProposedTime"><view class="reply-field">{{proposedTime || '选择时间（北京时间）'}} ›</view></picker>
+      <view class="reply-picker-row">
+        <picker class="reply-picker" mode="date" disabled="{{replySaving}}" value="{{proposedDate}}" bindchange="onProposedDate"><view class="reply-field">{{proposedDate || '选择日期'}} ›</view></picker>
+        <picker class="reply-picker" mode="time" disabled="{{replySaving}}" value="{{proposedTime}}" bindchange="onProposedTime"><view class="reply-field">{{proposedTime || '选择时间'}} ›</view></picker>
+      </view>
       <textarea class="reply-reason" disabled="{{replySaving}}" value="{{replyReason}}" maxlength="500" placeholder="填写改期说明" bindinput="onReplyReason" />
       <view class="reply-actions">
         <button class="reply-primary" loading="{{replySaving}}" disabled="{{replySaving}}" bindtap="sendAppointmentRequest">提交改期申请</button>
@@ -45,8 +50,8 @@
         {{entry.label}} · {{entry.proposedLabel || entry.originalLabel}}
       </view>
     </view>
-    <view wx:if="{{item.followup_summary.conclusion}}" class="summary"><view class="label">随访小结</view>{{item.followup_summary.conclusion}}</view>
-    <view wx:if="{{item.followup_summary.next_plan_suggestion}}" class="summary"><view class="label">后续建议</view>{{item.followup_summary.next_plan_suggestion}}</view>
+    <view wx:if="{{item.followup_summary.conclusion}}" class="summary summary-clinical"><view class="label clinical-label">随访小结</view>{{item.followup_summary.conclusion}}</view>
+    <view wx:if="{{item.followup_summary.next_plan_suggestion}}" class="summary summary-clinical"><view class="label clinical-label">后续建议</view>{{item.followup_summary.next_plan_suggestion}}</view>
     <view wx:if="{{item.notes}}" class="summary"><view class="label">记录</view>{{item.notes}}</view>
   </view>
   <view wx:if="{{hasMore}}" class="load-more"><view wx:if="{{moreError}}" class="error-text">{{moreError}}</view><button loading="{{loadingMore}}" disabled="{{loadingMore}}" bindtap="loadMore">加载更多</button></view>

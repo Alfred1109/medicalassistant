@@ -29,6 +29,7 @@ function reviewStatus(report) {
 Page({
   data: { ...EMPTY },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     const session = getSession();
     const patientAccess = Boolean(session?.identityConfirmed && session.role === 'patient');
     if (!patientAccess || this._session !== session) {

@@ -21,6 +21,7 @@ Page({
     this.setData({ taskDetail: !!taskId });
   },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     const current = stamp(getSession());
     if (current !== this._stamp) {
       this._returnTaskId = '';

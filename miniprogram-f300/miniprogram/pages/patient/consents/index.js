@@ -10,6 +10,7 @@ const statusLabels = { pending: '待阅读与回应', signed: '已同意', decli
 Page({
   data: { documents: [], groups: [], loading: false, loaded: false, error: '' },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     const session = getSession() || {};
     const key = sessionKey(session);
     if (this._sessionKey !== key) this.setData({ documents: [], groups: [], loaded: false, error: '' });

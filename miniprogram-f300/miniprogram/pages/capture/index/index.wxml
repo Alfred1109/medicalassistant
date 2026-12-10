@@ -1,4 +1,4 @@
-<view class="page capture-page {{user.role === 'patient' ? 'patient-layout' : 'staff-layout'}}">
+<view class="page capture-page {{user.role === 'patient' ? 'patient-layout ' + themeClass : 'staff-layout'}}">
   <view class="capture-header row spread">
     <view>
       <view class="eyebrow">Veepoo 手表 · {{user.role === 'patient' ? '本人采集' : '患者设备采集'}}</view>

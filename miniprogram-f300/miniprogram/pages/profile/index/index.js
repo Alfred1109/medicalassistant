@@ -7,12 +7,22 @@ const buildId = require('../../../build-id');
 const emptyDevices = { devicesOpen: false, devices: [], devicesLoading: false, devicesError: '' };
 const environments = { develop: '开发 / 预览', trial: '体验版', release: '正式版' };
 Page({
-  data: { ...emptyDevices, user: null, role: '', roleLabel: '', buildId, environment: '未知', version: '' },
+  data: { ...emptyDevices, user: null, role: '', roleLabel: '', theme: 'peach', themeClass: 'theme-peach', buildId, environment: '未知', version: '' },
   onLoad() {
     try {
       const info = wx.getAccountInfoSync().miniProgram;
       this.setData({ environment: environments[info.envVersion] || '未知', version: info.version || '' });
     } catch (_) { /* Older clients still display the bundled build ID. */ }
+  },
+  selectTheme(event) {
+    const next = event?.currentTarget?.dataset?.theme;
+    if (!next) return;
+    const appTheme = typeof getApp === 'function' ? getApp()?.theme : null;
+    appTheme?.setTheme?.(next);
+    appTheme?.syncPageTheme?.(this);
+    if (typeof this.selectComponent === 'function') {
+      this.selectComponent('role-nav')?.refresh?.();
+    }
   },
   copyVersion() {
     const { environment, version } = this.data;
@@ -22,6 +32,7 @@ Page({
     });
   },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     const session = api.getSession();
     if (this._session !== session) this.setData(emptyDevices);
     this._session = session;

@@ -1,4 +1,4 @@
-<view class="page {{role === 'patient' ? 'patient-layout' : 'staff-layout'}}">
+<view class="page {{role === 'patient' ? 'patient-layout' : 'staff-layout'}} {{themeClass}}">
   <view wx:if="{{user}}" class="profile-content">
     <view class="hero card">
       <view class="avatar">{{role === 'patient' ? '我' : roleLabel}}</view>
@@ -27,25 +27,34 @@
         <view class="shortcut-copy"><view class="shortcut-title">知情同意</view><view class="shortcut-hint">查看已收到的授权文件</view></view>
         <text class="arrow">›</text>
       </view>
-      <view class="shortcut" data-key="assistant" bindtap="openPage">
-        <view class="shortcut-copy"><view class="shortcut-title">康复助手</view><view class="shortcut-hint">提问与查看对话</view></view>
-        <text class="arrow">›</text>
-      </view>
-      <view class="shortcut" data-key="education" bindtap="openPage">
-        <view class="shortcut-copy"><view class="shortcut-title">健康课堂</view><view class="shortcut-hint">查看医护分配的课程</view></view>
-        <text class="arrow">›</text>
-      </view>
       <view class="shortcut" data-key="records" bindtap="openPage">
         <view class="shortcut-copy"><view class="shortcut-title">健康档案</view><view class="shortcut-hint">查看已记录的健康数据</view></view>
-        <text class="arrow">›</text>
-      </view>
-      <view class="shortcut" data-key="daily" bindtap="openPage">
-        <view class="shortcut-copy"><view class="shortcut-title">日常记录</view><view class="shortcut-hint">查看或填写每日情况</view></view>
         <text class="arrow">›</text>
       </view>
       <view class="shortcut" data-key="followups" bindtap="openPage">
         <view class="shortcut-copy"><view class="shortcut-title">随访安排</view><view class="shortcut-hint">查看随访和问卷</view></view>
         <text class="arrow">›</text>
+      </view>
+    </view>
+    <view wx:if="{{role === 'patient'}}" class="card theme-card">
+      <view class="section-title">界面配色</view>
+      <view class="theme-options">
+        <button class="theme-option {{theme === 'peach' ? 'active' : ''}}" data-theme="peach" bindtap="selectTheme">
+          <view class="theme-swatches" aria-hidden="true">
+            <text class="theme-dot dot-peach"></text>
+            <text class="theme-dot dot-butter"></text>
+            <text class="theme-dot dot-sage"></text>
+          </view>
+          <text class="theme-name">蜜桃奶酪鼠尾草</text>
+        </button>
+        <button class="theme-option {{theme === 'candy' ? 'active' : ''}}" data-theme="candy" bindtap="selectTheme">
+          <view class="theme-swatches" aria-hidden="true">
+            <text class="theme-dot dot-candy-pink"></text>
+            <text class="theme-dot dot-candy-blue"></text>
+            <text class="theme-dot dot-candy-lemon"></text>
+          </view>
+          <text class="theme-name">梦幻糖果色</text>
+        </button>
       </view>
     </view>
     <view class="account-actions card">
@@ -57,11 +66,8 @@
     <view class="expired-title">登录已失效</view>
     <button class="secondary" bindtap="returnToLogin">返回登录</button>
   </view>
-  <view class="card version-card">
-    <view class="section-title">小程序版本</view>
-    <view>{{environment}}<text wx:if="{{version}}"> · {{version}}</text></view>
-    <text selectable class="hint">构建 {{buildId}}</text>
-    <button class="secondary" bindtap="copyVersion">复制版本信息</button>
+  <view class="version-footer" bindtap="copyVersion">
+    <text>{{environment}}</text><text wx:if="{{version}}"> · {{version}}</text><text> · 构建 {{buildId}}（点击复制）</text>
   </view>
 </view>
 <role-nav current="profile" />
