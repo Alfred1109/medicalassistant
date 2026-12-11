@@ -13,7 +13,6 @@ def register_routers(app) -> None:
     from app.api.routers.device_repair_router import router as device_repair_router
     from app.api.routers.device_router import router as device_router
     from app.api.routers.followup_reminder_router import router as followup_reminder_router
-    from app.api.routers.health_plan_layout_router import router as health_plan_layout_router
     from app.api.routers.icf_router import router as icf_router
     from app.api.routers.patient_account_binding_router import router as patient_account_binding_router
     from app.api.routers.patient_assistant_router import router as patient_assistant_router
@@ -44,7 +43,6 @@ def register_routers(app) -> None:
     app.include_router(patient_account_binding_router, prefix="/api", tags=["patient-account-bindings"])
     app.include_router(patient_assistant_router, prefix="/api")
     app.include_router(service_package_router, prefix="/api")
-    app.include_router(health_plan_layout_router, prefix="/api")
     app.include_router(system_admin_router, prefix="/api/admin", tags=["admin"])
     app.include_router(followup_reminder_router, prefix="/api")
     app.include_router(rehab_publication_router, prefix="/api")

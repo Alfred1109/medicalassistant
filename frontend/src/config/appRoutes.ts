@@ -246,7 +246,6 @@ export const APP_ROUTES: AppRouteNode[] = [
     children: [
       { id: 'admin.index', index: true, hidden: true },
       { id: 'admin.workspace', path: 'workspace', menu: { name: '管理工作台', icon: 'dashboard' } },
-      { id: 'admin.health-plans', path: 'health-plans', menu: { name: '健康方案', icon: 'timeline' } },
       { id: 'admin.doctors', path: 'doctors', menu: { name: '医生管理', icon: 'doctor' } },
       { id: 'admin.patients', path: 'patients', menu: { name: '患者管理', icon: 'patient' } },
       { id: 'admin.patient-links', path: 'patient-links', menu: { name: '患者与问卷来源', icon: 'assignment' } },
@@ -345,7 +344,6 @@ export const NAV_SECTIONS: NavGroup[] = [
     roles: ADMIN_ROLES,
     path: '/app/admin/operations',
     children: [
-      { routeId: 'admin.health-plans' },
       { routeId: 'admin.workspace' },
       { routeId: 'admin.clinical' },
       { routeId: 'admin.service-packages' },

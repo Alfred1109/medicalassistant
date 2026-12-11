@@ -33,6 +33,106 @@ const dateText = (value: string) => {
   return formatAppDate(value, 'localeZh24', { empty: '时间未识别', invalid: '时间未识别', assumeUtc: true });
 };
 
+interface RehabPresetTemplate {
+  key: string;
+  label: string;
+  content: Omit<FormContent, 'start_date' | 'end_date'>;
+  items: DraftItem[];
+}
+
+const REHAB_PRESET_TEMPLATES: RehabPresetTemplate[] = [
+  {
+    key: 'orthopedic',
+    label: '骨科术后基础康复模板',
+    content: {
+      name: '骨科术后基础康复方案',
+      description: '适用于骨科术后早期关节活动度恢复与基础肌力维持。',
+      goal: '逐步恢复患侧关节活动度，预防肌肉萎缩与关节僵硬，安全过渡至日常活动。',
+      frequency: '每日 2 次，每次 15–20 分钟',
+      patient_instructions: '训练前做好热身，如出现明显锐痛、关节肿胀加重或头晕请立即停止并联系医护。',
+    },
+    items: [
+      {
+        intervention_type: 'exercise',
+        name: '关节被动/主动活动度训练',
+        description: '在无痛或微痛范围内缓慢完成关节屈伸练习。',
+        schedule: { sets: 3, reps: 10, duration_minutes: 10 },
+        execution_requirements: ['动作缓慢平稳，切忌暴力牵拉', '配合均匀呼吸，不要憋气'],
+        patient_instructions: '以次日不引起持续疼痛为准。',
+      },
+      {
+        intervention_type: 'exercise',
+        name: '等长肌力收缩练习',
+        description: '保持关节位置不动，缓慢收紧目标肌群 5 秒后放松。',
+        schedule: { sets: 3, reps: 12, duration_minutes: 10 },
+        execution_requirements: ['每次收缩维持 5 秒，放松 5 秒'],
+      },
+      {
+        intervention_type: 'psychology',
+        name: '术后居家心理调适与安全指导',
+        description: '保持平和心态，训练后如局部微热可适当休息与冰敷 10–15 分钟，避免急躁冒进。',
+      },
+    ],
+  },
+  {
+    key: 'cardiopulmonary',
+    label: '心肺功能恢复模板',
+    content: {
+      name: '心肺功能循序恢复方案',
+      description: '以低至中等强度有氧训练与呼吸训练为核心，改善心肺耐力。',
+      goal: '提升静息与活动耐受度，稳定血压心率波动，改善气短乏力症状。',
+      frequency: '每周 5 天，每次 20–30 分钟',
+      patient_instructions: '训练前后请配合手表采集心率/血压；若出现胸闷、心悸或呼吸困难请立即休息。',
+    },
+    items: [
+      {
+        intervention_type: 'exercise',
+        name: '缩唇腹式呼吸训练',
+        description: '鼻吸气 2–3 秒，缩唇缓慢呼气 4–6 秒。',
+        schedule: { sets: 3, reps: 8, duration_minutes: 10 },
+        execution_requirements: ['保持肩颈放松，避免过度换气'],
+      },
+      {
+        intervention_type: 'exercise',
+        name: '低强度室内步行/踏步',
+        description: '保持可正常说话的步速进行有氧活动。',
+        schedule: { sets: 1, reps: 1, duration_minutes: 20 },
+        execution_requirements: ['佩戴监测手表，出现胸闷或头晕立即停下'],
+      },
+      {
+        intervention_type: 'psychology',
+        name: '心肺训练信心建立与不适信号识别',
+        description: '学习使用自觉劳累评分控制运动强度，避免紧张焦虑，了解需及时就医的信号。',
+      },
+    ],
+  },
+  {
+    key: 'chronic',
+    label: '慢病居家运动与监测模板',
+    content: {
+      name: '慢病居家综合康复方案',
+      description: '结合规律低强度运动、日常状态打卡与健康宣教，建立长期居家管理习惯。',
+      goal: '维持规律运动习惯，稳定日常血压/睡眠/情绪指标，减少急性波动风险。',
+      frequency: '每日 1 次，每次 20 分钟',
+      patient_instructions: '按时服药并在日常记录中反馈疼痛、睡眠与心情变化，按期完成随访。',
+    },
+    items: [
+      {
+        intervention_type: 'exercise',
+        name: '全身柔和拉伸与平衡练习',
+        description: '扶稳椅背或墙面进行下肢站立平衡与肩背拉伸。',
+        schedule: { sets: 2, reps: 10, duration_minutes: 15 },
+        execution_requirements: ['周围保持防滑整洁，必要时扶稳支撑物'],
+      },
+      {
+        intervention_type: 'diet',
+        name: '居家低盐低脂均衡饮食安排',
+        description: '保持清淡均衡饮食，控制钠盐与油脂摄入，保证充足饮水。',
+      },
+    ],
+  },
+];
+
 export function ClinicalContentFields({ value, onChange, disabled = false, includePatientInstructions = true }: {
   value: FormContent; onChange: (value: FormContent) => void; disabled?: boolean; includePatientInstructions?: boolean;
 }) {
@@ -582,6 +682,43 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
     setSelectedItem(destination);
     changed();
   };
+  const duplicateItem = (index: number) => {
+    const source = items[index];
+    if (!source || items.length >= 200) return;
+    const copy: DraftItem = {
+      ...source,
+      item_id: undefined,
+      name: source.name ? `${source.name}（副本）` : '',
+      schedule: source.schedule ? { ...source.schedule } : source.schedule,
+      execution_requirements: source.execution_requirements ? [...source.execution_requirements] : source.execution_requirements,
+      applicability_conditions: source.applicability_conditions ? [...source.applicability_conditions] : source.applicability_conditions,
+      diet_fields: source.diet_fields ? { ...source.diet_fields } : source.diet_fields,
+      medication_fields: source.medication_fields ? {
+        ...source.medication_fields,
+        daily_dose_times: Array.isArray(source.medication_fields.daily_dose_times)
+          ? [...source.medication_fields.daily_dose_times]
+          : source.medication_fields.daily_dose_times,
+      } : source.medication_fields,
+    };
+    setItems(value => [...value.slice(0, index + 1), copy, ...value.slice(index + 1)]);
+    setSelectedItem(index + 1);
+    changed();
+  };
+  const applyPresetTemplate = (key: string) => {
+    const preset = REHAB_PRESET_TEMPLATES.find(entry => entry.key === key);
+    if (!preset) return;
+    if ((items.length > 0 || form.name.trim()) && !window.confirm(uiLabel('导入标准模板将覆盖当前草稿名称、目标与干预列表，是否继续？'))) {
+      return;
+    }
+    setForm(current => ({ ...current, ...preset.content }));
+    setItems(preset.items.map(item => ({
+      ...item,
+      schedule: item.schedule ? { ...item.schedule } : undefined,
+      execution_requirements: item.execution_requirements ? [...item.execution_requirements] : undefined,
+    })));
+    setSelectedItem(0);
+    changed();
+  };
   const mutation = async (action: () => Promise<void>) => {
     setPending(true); setError(''); setMessage('');
     try { await action(); }
@@ -768,7 +905,16 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
           <Box><Button variant="contained" onClick={() => setStage('edit')}>{uiLabel('继续编辑草稿')}</Button></Box>
           </>}
           {stage === 'edit' && <>
-          <Typography variant="h6">{uiLabel("医护草稿")}</Typography>
+          <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} justifyContent="space-between" gap={1} flexWrap="wrap">
+            <Typography variant="h6">{uiLabel("医护草稿")}</Typography>
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+              <Typography variant="caption" color="text.secondary">{uiLabel('套用标准模板：')}</Typography>
+              {REHAB_PRESET_TEMPLATES.map(preset => (
+                <Button key={preset.key} size="small" variant="outlined" disabled={pending || needsReload}
+                  onClick={() => applyPresetTemplate(preset.key)}>{uiLabel(preset.label)}</Button>
+              ))}
+            </Stack>
+          </Stack>
           <ClinicalContentFields value={form} disabled={pending || needsReload} onChange={next => { setForm(next); changed(); }} />
           <Typography variant="h6">{uiLabel("干预内容")}</Typography>
           {questionnaireTasksError && <Alert severity="warning">{questionnaireTasksError}</Alert>}
@@ -793,12 +939,14 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
               {!items.length && <Typography variant="body2" color="text.secondary">{uiLabel('选择干预类型后，在此安排方案内容。')}</Typography>}
               <Stack spacing={1}>
                 {items.map((item, index) => <Box key={item.item_id || `new-${index}`} sx={{ border: 1, borderColor: selectedItem === index ? 'primary.main' : 'divider', borderRadius: 1, p: 0.75 }}>
-                  <Button fullWidth disabled={pending || needsReload} aria-pressed={selectedItem === index} onClick={() => setSelectedItem(index)} sx={{ textAlign: 'left', justifyContent: 'flex-start', overflowWrap: 'anywhere' }}>
-                    {index + 1}. {item.name || uiLabel(`未命名${interventionLabels[item.intervention_type]}`)}
+                  <Button fullWidth disabled={pending || needsReload} aria-pressed={selectedItem === index} onClick={() => setSelectedItem(index)} sx={{ textAlign: 'left', justifyContent: 'space-between', gap: 1, overflowWrap: 'anywhere' }}>
+                    <Box component="span" sx={{ minWidth: 0 }}>{index + 1}. {item.name || uiLabel(`未命名${interventionLabels[item.intervention_type]}`)}</Box>
+                    <Chip size="small" label={uiLabel(interventionLabels[item.intervention_type])} sx={{ flexShrink: 0 }} />
                   </Button>
-                  <Stack direction="row" spacing={0.5}>
+                  <Stack direction="row" spacing={0.5} flexWrap="wrap">
                     <Button size="small" disabled={pending || needsReload || index === 0} onClick={() => moveItem(index, -1)} aria-label={`${uiLabel('上移')}${item.name || interventionLabels[item.intervention_type]}`}>{uiLabel('上移')}</Button>
                     <Button size="small" disabled={pending || needsReload || index === items.length - 1} onClick={() => moveItem(index, 1)} aria-label={`${uiLabel('下移')}${item.name || interventionLabels[item.intervention_type]}`}>{uiLabel('下移')}</Button>
+                    <Button size="small" disabled={pending || needsReload || items.length >= 200} onClick={() => duplicateItem(index)} aria-label={`${uiLabel('复制')}${item.name || interventionLabels[item.intervention_type]}`}>{uiLabel('复制')}</Button>
                   </Stack>
                 </Box>)}
               </Stack>
