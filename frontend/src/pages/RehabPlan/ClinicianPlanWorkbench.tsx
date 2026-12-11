@@ -905,6 +905,24 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
           <Box><Button variant="contained" onClick={() => setStage('edit')}>{uiLabel('继续编辑草稿')}</Button></Box>
           </>}
           {stage === 'edit' && <>
+          <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2, bgcolor: dirty ? 'warning.50' : 'background.default', borderColor: dirty ? 'warning.light' : 'divider' }}>
+            <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} justifyContent="space-between" gap={1.5} flexWrap="wrap">
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                <Chip size="small" color={dirty ? 'warning' : 'success'} label={dirty ? uiLabel('有未保存修改') : uiLabel('草稿已保存')} />
+                <Typography variant="body2" color="text.secondary">
+                  {items.length} {uiLabel('项干预')}
+                </Typography>
+              </Stack>
+              <Stack direction="row" spacing={1} flexWrap="wrap">
+                <Button size="small" variant="contained" disabled={pending || needsReload} onClick={save}>{uiLabel("保存医护草稿")}</Button>
+                {!dirty && snapshot.draft && items.length > 0 && (
+                  <Button size="small" variant="outlined" disabled={pending || needsReload} onClick={() => setStage('publish')}>
+                    {uiLabel('前往确认发布')} ›
+                  </Button>
+                )}
+              </Stack>
+            </Stack>
+          </Paper>
           <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} justifyContent="space-between" gap={1} flexWrap="wrap">
             <Typography variant="h6">{uiLabel("医护草稿")}</Typography>
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
@@ -968,50 +986,71 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
                 </Paper>}
             </Box>
           </Box>
-          <Box><Button variant="contained" disabled={pending || needsReload} onClick={save}>{uiLabel("保存医护草稿")}</Button></Box>
+          <Stack direction="row" spacing={1.5} flexWrap="wrap">
+            <Button variant="contained" disabled={pending || needsReload} onClick={save}>{uiLabel("保存医护草稿")}</Button>
+            {!dirty && snapshot.draft && items.length > 0 && (
+              <Button variant="outlined" disabled={pending || needsReload} onClick={() => setStage('publish')}>
+                {uiLabel('前往确认发布')} ›
+              </Button>
+            )}
+          </Stack>
           </>}
           {stage === 'publish' && <>
-          <Typography variant="h6">{uiLabel("确认发布给患者（医护签署）")}</Typography>
-          <Typography>{form.name} · {items.length} {uiLabel('项干预')}</Typography>
-          {items.map((item, i) => {
-            const times = doseTimes(item.medication_fields?.daily_dose_times);
-            return <Typography key={item.item_id || i} variant="body2">{interventionLabels[item.intervention_type]} · {item.name}
-              {times.length > 0 && ` · ${uiLabel('每天（北京时间）')} ${times.join('、')}`}</Typography>;
-          })}
-          {(!snapshot.draft || dirty) && <Alert severity="info" action={<Button onClick={() => setStage('edit')}>{uiLabel('编辑草稿')}</Button>}>{uiLabel('请先保存当前草稿。')}</Alert>}
-          <FormControlLabel control={<Checkbox checked={confirmed} disabled={pending || dirty || !snapshot.draft || needsReload}
-            onChange={event => setConfirmed(event.target.checked)} />} label={uiLabel("我已核对以上完整方案和干预内容，确认发布给患者")} />
-          <TextField label={uiLabel("确认说明")} multiline minRows={2} value={note} disabled={pending || needsReload} inputProps={{ maxLength: 2000 }} onChange={event => setNote(event.target.value)} />
-          {declaration?.declaration && <Paper variant="outlined" sx={{ p: 2 }}>
-            <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-              {uiLabel("签署声明")}{declaration.status ? `（${declaration.status}）` : ''}：{declaration.declaration}</Typography>
-          </Paper>}
-          <FormControlLabel control={<Checkbox checked={declarationAcknowledged} disabled={pending || dirty || !snapshot.draft || needsReload}
-            onChange={event => setDeclarationAcknowledged(event.target.checked)} />}
-            label={declaration?.declaration ? '我已阅读并同意以上签署声明' : '我确认本次发布并同意随版本保存签署声明'} />
-          {needsMedicationReview && <FormControlLabel label={uiLabel('我已核对当前处方、过敏史和用药执行安排')}
-            control={<Checkbox checked={medicationReconciled} disabled={pending || dirty || needsReload || !isDoctor}
-              onChange={event => setMedicationReconciled(event.target.checked)} />} />}
-          <Box><Button variant="contained" disabled={pending || needsReload || dirty || !snapshot.draft || !items.length
-            || !confirmed || !declarationAcknowledged || !note.trim() || (needsMedicationReview && !medicationReconciled)
-            || ((!!snapshot.draft.comprehensive_generation || requiresDoctorForDoseTimes) && !isDoctor)} onClick={publish}>{uiLabel("确认并签署发布方案")}</Button></Box>
-          {requiresDoctorForDoseTimes && !isDoctor && <Typography variant="body2">{uiLabel('逐次用药时点须由医生签发。')}</Typography>}
+          <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 2 }}>
+            <Stack spacing={1.75}>
+              <Typography variant="h6">{uiLabel("确认发布给患者（医护签署）")}</Typography>
+              <Typography fontWeight={600}>{form.name} · {items.length} {uiLabel('项干预')}</Typography>
+              <Stack spacing={0.75}>
+                {items.map((item, i) => {
+                  const times = doseTimes(item.medication_fields?.daily_dose_times);
+                  return <Stack key={item.item_id || i} direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                    <Chip size="small" label={uiLabel(interventionLabels[item.intervention_type])} />
+                    <Typography variant="body2">{item.name}{times.length > 0 && ` · ${uiLabel('每天（北京时间）')} ${times.join('、')}`}</Typography>
+                  </Stack>;
+                })}
+              </Stack>
+              {(!snapshot.draft || dirty) && <Alert severity="info" action={<Button onClick={() => setStage('edit')}>{uiLabel('编辑草稿')}</Button>}>{uiLabel('请先保存当前草稿。')}</Alert>}
+              <FormControlLabel control={<Checkbox checked={confirmed} disabled={pending || dirty || !snapshot.draft || needsReload}
+                onChange={event => setConfirmed(event.target.checked)} />} label={uiLabel("我已核对以上完整方案和干预内容，确认发布给患者")} />
+              <TextField label={uiLabel("确认说明")} multiline minRows={2} value={note} disabled={pending || needsReload} inputProps={{ maxLength: 2000 }} onChange={event => setNote(event.target.value)} />
+              {declaration?.declaration && <Paper variant="outlined" sx={{ p: 2, bgcolor: 'background.default' }}>
+                <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                  {uiLabel("签署声明")}{declaration.status ? `（${declaration.status}）` : ''}：{declaration.declaration}</Typography>
+              </Paper>}
+              <FormControlLabel control={<Checkbox checked={declarationAcknowledged} disabled={pending || dirty || !snapshot.draft || needsReload}
+                onChange={event => setDeclarationAcknowledged(event.target.checked)} />}
+                label={declaration?.declaration ? '我已阅读并同意以上签署声明' : '我确认本次发布并同意随版本保存签署声明'} />
+              {needsMedicationReview && <FormControlLabel label={uiLabel('我已核对当前处方、过敏史和用药执行安排')}
+                control={<Checkbox checked={medicationReconciled} disabled={pending || dirty || needsReload || !isDoctor}
+                  onChange={event => setMedicationReconciled(event.target.checked)} />} />}
+              <Box><Button variant="contained" disabled={pending || needsReload || dirty || !snapshot.draft || !items.length
+                || !confirmed || !declarationAcknowledged || !note.trim() || (needsMedicationReview && !medicationReconciled)
+                || ((!!snapshot.draft.comprehensive_generation || requiresDoctorForDoseTimes) && !isDoctor)} onClick={publish}>{uiLabel("确认并签署发布方案")}</Button></Box>
+              {requiresDoctorForDoseTimes && !isDoctor && <Typography variant="body2" color="warning.main">{uiLabel('逐次用药时点须由医生签发。')}</Typography>}
+            </Stack>
+          </Paper>
           </>}
         </>}
-        {stage === 'publish' && snapshot.published_version_id && <>
-          <Divider /><Typography variant="h6">{uiLabel("停止患者查看")}</Typography>
-          <Typography variant="body2">{uiLabel("撤回、取消或归档后，患者立即不能查看该方案，历史记录仍保留。")}</Typography>
-          <TextField select label={uiLabel("处理方式")} value={withdrawAction} disabled={pending || needsReload} onChange={event => setWithdrawAction(event.target.value as typeof withdrawAction)}>
-            <MenuItem value="withdraw">{uiLabel("撤回发布")}</MenuItem><MenuItem value="cancel">{uiLabel("取消方案")}</MenuItem><MenuItem value="archive">{uiLabel("归档方案")}</MenuItem>
-          </TextField>
-          <TextField label={uiLabel("处理原因")} multiline minRows={2} value={reason} disabled={pending || needsReload} inputProps={{ maxLength: 2000 }} onChange={event => setReason(event.target.value)} />
-          <Box><Button color="error" disabled={pending || needsReload || !reason.trim()} onClick={withdraw}>{uiLabel("确认停止患者查看")}</Button></Box>
-        </>}
         {isDoctor && snapshot.published_version_id && stage === 'publish' &&
-          <PlanCompletion key={snapshot.published_version_id} planId={plan._id} publicationId={snapshot.published_version_id}
-            patientId={plan.patient_id} startDate={snapshot.published?.content.start_date ?? undefined}
-            disabled={pending || dirty || loading || needsReload}
-            onCompleted={() => { setReload(value => value + 1); onChanged(); }} />}
+          <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 2 }}>
+            <PlanCompletion key={snapshot.published_version_id} planId={plan._id} publicationId={snapshot.published_version_id}
+              patientId={plan.patient_id} startDate={snapshot.published?.content.start_date ?? undefined}
+              disabled={pending || dirty || loading || needsReload}
+              onCompleted={() => { setReload(value => value + 1); onChanged(); }} />
+          </Paper>}
+        {stage === 'publish' && snapshot.published_version_id && <>
+          <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 2, borderColor: 'error.light', bgcolor: 'background.paper' }}>
+            <Stack spacing={1.5}>
+              <Typography variant="h6" color="error.main">{uiLabel("停止患者查看")}</Typography>
+              <Typography variant="body2" color="text.secondary">{uiLabel("撤回、取消或归档后，患者立即不能查看该方案，历史记录仍保留。")}</Typography>
+              <TextField select label={uiLabel("处理方式")} value={withdrawAction} disabled={pending || needsReload} onChange={event => setWithdrawAction(event.target.value as typeof withdrawAction)}>
+                <MenuItem value="withdraw">{uiLabel("撤回发布")}</MenuItem><MenuItem value="cancel">{uiLabel("取消方案")}</MenuItem><MenuItem value="archive">{uiLabel("归档方案")}</MenuItem>
+              </TextField>
+              <TextField label={uiLabel("处理原因")} multiline minRows={2} value={reason} disabled={pending || needsReload} inputProps={{ maxLength: 2000 }} onChange={event => setReason(event.target.value)} />
+              <Box><Button variant="outlined" color="error" disabled={pending || needsReload || !reason.trim()} onClick={withdraw}>{uiLabel("确认停止患者查看")}</Button></Box>
+            </Stack>
+          </Paper>
+        </>}
         </>}
         {(stage === 'progress' || snapshot.published?.completion) && <>{feedbackId && <Button onClick={showAllFeedback}>{uiLabel('查看此方案全部训练反馈')}</Button>}
         {!feedbackId && <TrainingCycles key={`${plan._id}:training-cycles`} planId={plan._id}
