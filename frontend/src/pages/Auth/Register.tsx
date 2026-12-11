@@ -49,7 +49,7 @@ const Register: React.FC = () => {
           variant="contained"
           fullWidth
           endIcon={<ArrowForward />}
-          sx={{ minHeight: 48, boxShadow: '0 8px 20px rgba(37, 99, 235, 0.2)' }}
+          sx={{ minHeight: 48 }}
         >
           {text('前往注册', 'Continue to registration')}
         </Button>

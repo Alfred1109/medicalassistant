@@ -1,113 +1,166 @@
-import React from 'react';
+import { useMemo } from 'react';
 import { Link, Outlet } from 'react-router-dom';
-import { alpha, Button, Container, Box, Paper, Typography } from '@mui/material';
+import { alpha, Box, Button, Container, MenuItem, Paper, Select, Stack, Typography, useMediaQuery } from '@mui/material';
+import { darken, ThemeProvider } from '@mui/material/styles';
+import { ArrowBack, MonitorHeartOutlined } from '@mui/icons-material';
 import { useInterface } from '../../interface/InterfaceProvider';
 import LanguageSwitch from '../../interface/LanguageSwitch';
-import { ArrowBack, MonitorHeartOutlined } from '@mui/icons-material';
+import { createMedicalTheme, type PatientPalette } from '../../theme';
+import rehabilitation from './assets/rehabilitation.webp';
 
-const AuthPage: React.FC = () => {
-  const { text } = useInterface();
+export default function AuthPage() {
+  const { patientPalette, setPatientPalette, preferences, text } = useInterface();
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const { language, compactMode, enableAnimations } = preferences;
+  const theme = useMemo(() => createMedicalTheme({
+    patientPalette, language, compactMode, animate: enableAnimations && !reducedMotion,
+  }), [patientPalette, language, compactMode, enableAnimations, reducedMotion]);
 
   return (
-    <Box
-      component="main"
-      sx={(theme) => {
-        const isDark = theme.palette.mode === 'dark';
-        return {
+    <ThemeProvider theme={theme}>
+      <Box
+        component="main"
+        sx={{
           minHeight: '100dvh',
           display: 'grid',
-          placeItems: 'center',
-          overflowX: 'clip',
-          background: isDark
-            ? `radial-gradient(ellipse 80% 55% at 15% 0%, ${alpha(theme.palette.primary.main, 0.2)}, transparent 60%), radial-gradient(ellipse 60% 50% at 88% 95%, ${alpha(theme.palette.secondary.main, 0.14)}, transparent 55%), ${theme.palette.background.default}`
-            : `radial-gradient(ellipse 80% 55% at 15% 0%, ${alpha(theme.palette.primary.main, 0.14)}, transparent 60%), radial-gradient(ellipse 55% 45% at 88% 95%, ${alpha(theme.palette.secondary.main, 0.1)}, transparent 55%), #f4f7fb`,
-        };
-      }}
-    >
-      <Container maxWidth={false} sx={{ width: '100%', maxWidth: 480, px: { xs: '14px', sm: '20px' }, py: { xs: '14px', sm: '24px' } }}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
-          <Button
-            component={Link}
-            to="/"
-            color="inherit"
-            size="small"
-            startIcon={<ArrowBack />}
-            sx={{ minHeight: 40, borderRadius: '10px', color: 'text.secondary', '&:hover': { color: 'text.primary' } }}
-          >
-            {text('返回首页', 'Back to home')}
-          </Button>
-          <LanguageSwitch />
-        </Box>
-
-        <Paper
-          variant="outlined"
-          sx={(theme) => ({
-            p: { xs: '22px', sm: '34px' },
-            borderRadius: '24px',
-            borderColor: alpha(theme.palette.divider, 0.9),
-            bgcolor: alpha(theme.palette.background.paper, theme.palette.mode === 'dark' ? 0.9 : 0.95),
-            backdropFilter: 'blur(12px)',
-            boxShadow: theme.palette.mode === 'dark'
-              ? '0 24px 56px rgba(0, 0, 0, 0.36)'
-              : '0 20px 52px rgba(20, 40, 75, 0.06)',
-            backgroundImage: 'none',
-            '& .MuiTypography-h5': {
-              fontSize: { xs: 23, sm: 26 },
-              letterSpacing: '-0.02em',
-              lineHeight: 1.28,
-              color: theme.palette.text.primary,
-            },
-            '& .MuiButton-contained, & .MuiButton-outlined': {
-              borderRadius: '12px',
-              minHeight: 48,
-              fontWeight: 650,
-              fontSize: 15,
-            },
-          })}
+          alignItems: 'center',
+          bgcolor: 'background.default',
+          color: 'text.primary',
+          '& .MuiButton-root.Mui-focusVisible, & .MuiSelect-select:focus-visible': {
+            outline: '2px solid',
+            outlineColor: 'primary.dark',
+            outlineOffset: '3px',
+          },
+        }}
+      >
+        <Container
+          maxWidth={false}
+          sx={{ maxWidth: { xs: 520, md: 1056 }, px: { xs: 2, sm: 3, md: 5 }, py: { xs: 1.5, md: 4 } }}
         >
-          <Box
-            sx={(theme) => ({
-              display: 'flex',
+          <Stack
+            component="header"
+            direction="row"
+            useFlexGap
+            sx={{
+              justifyContent: 'space-between',
               alignItems: 'center',
-              gap: 1.25,
-              mb: 2.5,
-              pb: 2,
-              borderBottom: `1px solid ${alpha(theme.palette.divider, 0.65)}`,
-            })}
+              flexWrap: 'wrap',
+              gap: 0.5,
+              mb: { xs: 1, md: 3 },
+              '& .MuiButton-root': { minHeight: 40 },
+            }}
           >
-            <Box
-              sx={(theme) => ({
-                width: 34,
-                height: 34,
-                borderRadius: '10px',
-                display: 'grid',
-                placeItems: 'center',
-                color: theme.palette.mode === 'dark' ? 'primary.light' : 'primary.dark',
-                bgcolor: alpha(theme.palette.primary.main, 0.12),
-                border: `1px solid ${alpha(theme.palette.primary.main, 0.18)}`,
-              })}
+            <Button
+              component={Link}
+              to="/"
+              color="inherit"
+              size="small"
+              startIcon={<ArrowBack />}
+              sx={{ px: 0.5, color: 'text.secondary' }}
             >
-              <MonitorHeartOutlined aria-hidden="true" sx={{ fontSize: 20 }} />
+              {text('返回首页', 'Back to home')}
+            </Button>
+            <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>
+              <Select<PatientPalette>
+                size="small"
+                value={patientPalette}
+                onChange={(event) => setPatientPalette(event.target.value as PatientPalette)}
+                inputProps={{ 'aria-label': text('界面配色', 'Color theme') }}
+                sx={{ minHeight: 40, bgcolor: 'background.paper', fontSize: '0.8125rem' }}
+              >
+                <MenuItem value="peach">{text('蜜桃奶酪鼠尾草', 'Peach & Sage')}</MenuItem>
+                <MenuItem value="candy">{text('梦幻糖果色', 'Dreamy Candy')}</MenuItem>
+              </Select>
+              <LanguageSwitch />
+            </Stack>
+          </Stack>
+
+          <Box sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1.12fr) minmax(0, 1fr)' },
+            alignItems: 'center',
+            gap: { xs: 1.5, md: 5 },
+          }}>
+            <Box sx={(theme) => ({
+              display: 'flex',
+              flexDirection: { xs: 'row', md: 'column' },
+              alignItems: { xs: 'center', md: 'stretch' },
+              justifyContent: 'space-between',
+              gap: { xs: 1.5, md: 1 },
+              px: { xs: 2, md: 3 },
+              py: { md: 3 },
+              borderRadius: { xs: '16px', md: '28px' },
+              background: `linear-gradient(145deg, ${theme.palette.primary.light}, ${theme.palette.background.default} 60%, ${theme.palette.secondary.light})`,
+            })}>
+              <Stack direction="row" spacing={1.25} alignItems="center">
+                <Box sx={{
+                  width: 40, height: 40, flexShrink: 0, display: 'grid', placeItems: 'center',
+                  borderRadius: '12px', color: 'primary.dark', bgcolor: 'background.paper',
+                }}>
+                  <MonitorHeartOutlined aria-hidden="true" />
+                </Box>
+                <Box>
+                  <Typography component="p" fontWeight={750} sx={{ lineHeight: 1.25 }}>RehabAssist</Typography>
+                  <Typography component="p" variant="body2" color="text.secondary">
+                    {text('康复平台', 'Rehabilitation Platform')}
+                  </Typography>
+                </Box>
+              </Stack>
+              <Box
+                component="img"
+                src={rehabilitation}
+                alt=""
+                width={960}
+                height={960}
+                decoding="async"
+                sx={{
+                  display: 'block',
+                  alignSelf: 'center',
+                  width: { xs: 76, sm: 86, md: '100%' },
+                  maxWidth: 400,
+                  height: 'auto',
+                  flexShrink: 0,
+                }}
+              />
             </Box>
+
             <Box>
-              <Typography component="span" variant="body2" fontWeight={700} sx={{ display: 'block', lineHeight: 1.2 }}>
-                RehabAssist
-              </Typography>
-              <Typography component="span" variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.2 }}>
-                {text('康复平台', 'Rehabilitation Platform')}
+              <Paper
+                variant="outlined"
+                sx={(theme) => ({
+                  p: { xs: 2, sm: 4 },
+                  borderRadius: { xs: '20px', md: '24px' },
+                  boxShadow: `0 12px 36px ${alpha(theme.palette.text.primary, 0.06)}`,
+                  '& .MuiTypography-h5': {
+                    fontSize: { xs: 24, sm: 30 },
+                    lineHeight: 1.25,
+                    letterSpacing: '-0.02em',
+                  },
+                  '& .MuiButton-contained, & .MuiButton-outlined': {
+                    minHeight: 48,
+                    fontSize: 15,
+                  },
+                  '& .MuiButton-containedPrimary:not(.Mui-disabled)': {
+                    bgcolor: 'primary.dark',
+                    '&:hover': {
+                      bgcolor: darken(theme.palette.primary.dark, 0.08),
+                      boxShadow: `0 4px 14px ${alpha(theme.palette.primary.dark, 0.28)}`,
+                    },
+                  },
+                  '& .MuiButton-textPrimary:not(.Mui-disabled), & .MuiButton-outlinedPrimary:not(.Mui-disabled)': {
+                    color: 'primary.dark',
+                  },
+                })}
+              >
+                <Outlet />
+              </Paper>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'center', mt: 1.5 }}>
+                {text('受控会话 · 医疗数据按角色授权访问', 'Protected session · Role-based clinical data access')}
               </Typography>
             </Box>
           </Box>
-
-          <Outlet />
-        </Paper>
-
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'center', mt: 2, px: 1 }}>
-          {text('受控会话 · 医疗数据按角色授权访问', 'Protected session · Role-based clinical data access')}
-        </Typography>
-      </Container>
-    </Box>
+        </Container>
+      </Box>
+    </ThemeProvider>
   );
-};
-
-export default AuthPage;
+}

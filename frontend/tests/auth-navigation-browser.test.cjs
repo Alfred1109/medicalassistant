@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { existsSync } = require('node:fs');
+const { mkdir, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { test } = require('node:test');
 
@@ -11,6 +12,45 @@ const origin = 'https://rehab.test';
 const prefix = '/medical';
 const dist = process.env.REHAB_WEB_DIST || path.resolve(__dirname, '../dist');
 const idp = 'https://oneid.test';
+const reviewDir = process.env.REHAB_AUTH_REVIEW_DIR;
+const palettes = [
+  { id: 'peach', label: '蜜桃奶酪鼠尾草' },
+  { id: 'candy', label: '梦幻糖果色' },
+];
+const screens = [
+  { id: 'login', label: '登录', route: '/auth/login', action: '使用 OneID 登录' },
+  { id: 'register', label: '注册入口', route: '/auth/register', action: '前往注册' },
+  { id: 'callback', label: '回跳失败', route: '/auth/oidc/complete?error=OIDC_VALIDATION_FAILED', action: '使用 OneID 登录' },
+];
+const viewports = [[320, 568], [390, 844], [1366, 900]];
+
+async function writeReviewIndex() {
+  const figure = (palette, screen, width) => {
+    const file = `${palette.id}-${screen.id}-${width}.png`;
+    return `<figure><figcaption>${palette.label} · ${screen.label} · ${width}px</figcaption>
+      <a href="${file}"><img src="${file}" width="${width}" alt="${palette.label} ${screen.label} ${width}px" loading="lazy"></a></figure>`;
+  };
+  const priority = [
+    figure(palettes[0], screens[0], 1366),
+    figure(palettes[1], screens[0], 1366),
+    figure(palettes[1], screens[2], 320),
+  ].join('');
+  await writeFile(path.join(reviewDir, 'index.html'), `<!doctype html>
+  <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rehabman 认证页面视觉证据</title>
+  <style>
+    body{margin:0 auto;max-width:1400px;padding:24px;background:#f8f7f4;color:#24262b;font:16px/1.5 system-ui,sans-serif}
+    h1{font-size:26px} .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px}
+    figure{margin:0} figcaption{margin:6px 0} img{display:block;max-width:100%;height:auto;border:1px solid #ddd}
+    summary{margin:20px 0;cursor:pointer} a:focus-visible,summary:focus-visible{outline:3px solid #315e77}
+  </style>
+  <h1>Rehabman 认证页面视觉证据</h1>
+  <p>18 个组合通过浏览器检查。先看两套主题的主次关系，再看窄屏回跳时错误与重试是否清楚。点击图片可查看原尺寸。</p>
+  <div class="grid">${priority}</div>
+  <details><summary>查看全部 18 张截图</summary><div class="grid">
+    ${viewports.flatMap(([w]) => screens.flatMap(s => palettes.map(p => figure(p, s, w)))).join('')}
+  </div></details><p>生成时间 UTC <time>${new Date().toISOString()}</time></p></html>`);
+}
 
 test('OneID direct entry, callback and pending linkage stay on the correct screen',
   { skip: !chromium || !existsSync(path.join(dist, 'index.html')), timeout: 30000 }, async t => {
@@ -22,7 +62,7 @@ test('OneID direct entry, callback and pending linkage stay on the correct scree
     page.on('pageerror', error => errors.push(error.message));
     let starts = 0;
     let session = 'absent';
-    await page.route('**/*', async route => {
+    const serveFixture = async route => {
       const url = new URL(route.request().url());
       if (url.origin === idp) {
         assert.equal(url.search, '', 'the protected path stays on the relying party');
@@ -31,7 +71,11 @@ test('OneID direct entry, callback and pending linkage stay on the correct scree
       if (url.origin !== origin) return route.abort();
       const relative = url.pathname.replace(/^\/medical(?=\/|$)/, '');
       if (relative === '/api/auth/config') {
-        return route.fulfill({ json: { mode: 'oidc', login_url: origin + prefix + '/api/auth/oidc/start' } });
+        return route.fulfill({ json: {
+          mode: 'oidc',
+          login_url: origin + prefix + '/api/auth/oidc/start',
+          registration_url: idp + '/register/rehabman',
+        } });
       }
       if (relative === '/api/auth/session') {
         if (session === 'absent') return route.fulfill({ status: 401, json: { authenticated: false } });
@@ -54,7 +98,8 @@ test('OneID direct entry, callback and pending linkage stay on the correct scree
       if (relative.startsWith('/api/')) return route.fulfill({ json: {} });
       if (relative.startsWith('/assets/')) return route.fulfill({ path: path.join(dist, relative) });
       return route.fulfill({ path: path.join(dist, 'index.html') });
-    });
+    };
+    await page.route('**/*', serveFixture);
 
     const login = page.getByRole('link', { name: '使用 OneID 登录' });
     const task = '/app/admin/audit-logs?severity=warning#recent';
@@ -94,4 +139,52 @@ test('OneID direct entry, callback and pending linkage stay on the correct scree
     assert.equal(await login.count(), 0);
     assert.equal(starts, 2);
     assert.deepEqual(errors, []);
+
+    const viewportWorkers = process.env.REHAB_SERIAL_BROWSER_SCENARIOS === '1' ? 1 : 3;
+    await t.test('each theme keeps the primary action in the first viewport', { concurrency: viewportWorkers }, async matrix => {
+      session = 'absent';
+      if (reviewDir) await mkdir(reviewDir, { recursive: true });
+      let passed = 0;
+      await Promise.all(viewports.map(([width, height]) => matrix.test(`${width}px`, async viewportTest => {
+        const view = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
+        viewportTest.after(() => view.close());
+        const viewportErrors = [];
+        view.on('pageerror', error => viewportErrors.push(error.message));
+        await view.route('**/*', serveFixture);
+        await view.goto(origin + prefix + '/auth/login');
+        const picker = view.getByRole('combobox', { name: '界面配色' });
+        const loginButtonColors = new Set();
+        for (const palette of palettes) {
+          if ((await picker.innerText()).trim() !== palette.label) {
+            await picker.press('Enter');
+            await view.keyboard.press('ArrowDown');
+            await view.keyboard.press('Enter');
+          }
+          for (const screen of screens) {
+            await view.goto(origin + prefix + screen.route);
+            const action = view.getByRole('link', { name: screen.action });
+            await action.waitFor();
+            const scenario = `${palette.label} / ${screen.label} / ${width}px`;
+            assert.equal((await picker.innerText()).trim(), palette.label, scenario);
+            assert.ok(await view.evaluate(() => document.documentElement.scrollWidth <= innerWidth), scenario);
+            const box = await action.boundingBox();
+            assert.ok(box && box.y >= 0 && box.y + box.height <= height, `${scenario}: action fits in viewport`);
+            if (screen.id === 'login') {
+              loginButtonColors.add(await action.evaluate(el => getComputedStyle(el).backgroundColor));
+            }
+            await view.waitForFunction(() => document.querySelector('main img')?.naturalWidth > 0);
+            if (screen.id === 'callback') {
+              await view.getByRole('alert').getByText('登录验证未完成，请重新尝试').waitFor();
+            }
+            if (reviewDir) await view.screenshot({
+              path: path.join(reviewDir, `${palette.id}-${screen.id}-${width}.png`), fullPage: true,
+            });
+          }
+        }
+        assert.equal(loginButtonColors.size, palettes.length, 'each theme renders a distinct login button color');
+        assert.deepEqual(viewportErrors, []);
+        passed += 1;
+      })));
+      if (reviewDir && passed === viewports.length) await writeReviewIndex();
+    });
   });

@@ -300,7 +300,7 @@ const Login: React.FC = () => {
             href={loginUrl || undefined}
             disabled={!loginUrl}
             endIcon={<ArrowForward />}
-            sx={{ minHeight: 48, boxShadow: '0 8px 20px rgba(37, 99, 235, 0.2)' }}
+            sx={{ minHeight: 48 }}
           >
             {text('使用 OneID 登录', 'Sign in with OneID')}
           </Button>
@@ -375,15 +375,15 @@ const Login: React.FC = () => {
             sx={{
               p: 2,
               mb: 3,
-              backgroundColor: '#f5f8ff',
-              borderColor: '#c2d6ff',
+              backgroundColor: 'primary.light',
+              borderColor: 'divider',
               borderRadius: '14px',
             }}
           >
             <Box display="flex" flexDirection="column" gap={1}>
               <Box display="flex" alignItems="center">
                 <InfoIcon color="primary" sx={{ mr: 1 }} />
-                <Typography variant="body2" fontWeight="medium" color="primary.main">
+                <Typography variant="body2" fontWeight="medium" color="primary.dark">
                   {text('演示账号', 'Demo accounts')}
                 </Typography>
               </Box>
