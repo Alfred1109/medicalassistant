@@ -112,4 +112,12 @@ sudo journalctl -t rehabman-mongodb-backup-alert -p err --grep='^REHABMAN_BACKUP
 
 2026-12-01 在本机 systemd 259 和两个独立的 MongoDB 7.0.16 容器副本集上实测。定时器触发备份，产出一对归档和 manifest 并记录成功。用 `mongorestore --oplogReplay` 恢复至第二个副本集，1 个库、1 个集合、2 个索引及 2 条合成记录核对通过。改用无效的测试凭据和模拟 `mongodump` 卡住，分别触发失败与超时告警，原归档均保留。备份与恢复专项共 23 项通过。生产环境仍须安装单元并核对实际告警接收。
 
+### 119.45 同机加密归档
+
+119.45 的 `rehabman-mongodb-backup.timer` 每天北京时间 03:30 调用备份服务。服务继续使用本目录的 systemd 单元，通过 [同机加密入口](./run-encrypted-backup.sh) 调用原归档脚本。原脚本安装为 `/usr/local/libexec/rehabman-mongodb-dump`，加密入口安装为 `/usr/local/libexec/rehabman-mongodb-backup`。服务 drop-in 提供 `REHABMAN_BACKUP_BACKEND=/opt/rehabman-backup`、专用 Python 依赖目录、归档密钥凭据和 `/var/backups/rehabman` 的写入权限。
+
+明文归档及清单暂存在 systemd 的私有 `/run` 目录，加密完成后发布到 `/var/backups/rehabman/backup-*.tar.gpg`。密钥由主机管理员保存在 root 专用目录，通过 systemd 凭据交给服务。恢复时在私有内存目录解密，核对清单中的 SHA-256，再向独立回环副本集执行 `mongorestore --oplogReplay` 并运行 `scripts.verify_restore` 对账。同机存储可用于数据库恢复，主机或磁盘整体丢失时需要另外的备份副本。
+
+通过 `REHABMAN_ENCRYPTED_BACKUP_OK` 确认密文已发布，通过 `REHABMAN_BACKUP_FAILED` 查阅本机失败告警。当前不自动删除归档。现场恢复结果见 [119.45 测试数据与运维复验](../../docs/goal-acceptance-2026-12-01.md#11945-测试数据与运维复验12-月-6-日洛杉矶时间)。
+
 2026-11-08 在独立 `mongo:7.0.16` 临时容器、tmpfs 数据和合成库中验证了 `hello` 返回副本集主节点、真实事务提交以及异常后的全量回滚；随访真实数据库测试 8 项通过（副本集 7 项、standalone 1 项）。standalone 临时实例上的取消并改期返回 `503 / FOLLOWUP_TRANSACTION_UNAVAILABLE`，原节点、节点总数与时间线均未改变。另以本目录配置和独立临时 Compose 项目实测首次启动、重复启动、主节点选举、跨集合事务回滚及停止流程，并清理该测试项目容器、卷和网络。测试结论不代表现有业务数据库已迁移或正式部署完成。
