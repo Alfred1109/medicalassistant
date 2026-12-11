@@ -23,11 +23,13 @@ const coreCategories = new Set<RehabInterventionType>(['diet', 'exercise', 'medi
 const labels: Record<string, string> = {
   days_per_week: '每周天数', sets: '组数', reps: '每组次数', repetitions: '每组次数',
   duration_minutes: '时长（分钟）', frequency: '频率', time_of_day: '时间',
+  exercise_modality: '运动类型', intensity: '运动强度',
   drug_ref: '药品', dosage: '剂量', route: '给药方式', monitoring: '监测要求',
   daily_dose_times: '每日计划用药时点（北京时间）',
   meal_structure_ref: '膳食安排', energy_target: '能量目标', nutrient_targets: '营养目标',
   food_restrictions: '食物限制', modality_ref: '干预形式', session_plan: '会话安排',
   instrument_refs: '量表', duration_days: '疗程天数', sessions_total: '疗程总次数',
+  phase: '进阶阶段', progression_rule: '进阶规则',
 };
 
 function newRequestId(): string {

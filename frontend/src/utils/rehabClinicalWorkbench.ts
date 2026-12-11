@@ -54,8 +54,14 @@ export function validateItems(items: DraftItem[]): DraftItem[] {
     };
     const requirements = item.execution_requirements?.map(line => line.trim()).filter(Boolean);
     const requirementLines = requirements && requirements.length ? requirements : null;
-    const course = item.course && (item.course.duration_days || item.course.sessions_total || item.course.note?.trim())
-      ? { ...item.course, note: item.course.note?.trim() || null } : null;
+    const course = item.course && (item.course.duration_days || item.course.sessions_total || item.course.note?.trim()
+      || item.course.phase?.trim() || item.course.progression_rule?.trim())
+      ? {
+        ...item.course,
+        note: item.course.note?.trim() || null,
+        ...(item.course.phase !== undefined ? { phase: item.course.phase?.trim() || null } : {}),
+        ...(item.course.progression_rule !== undefined ? { progression_rule: item.course.progression_rule?.trim() || null } : {}),
+      } : null;
     return { ...item, name: item.name.trim(), description: item.description?.trim() || null,
       patient_instructions: item.patient_instructions?.trim() || null,
       guidance_video_url: item.guidance_video_url?.trim() || null,

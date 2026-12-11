@@ -102,10 +102,13 @@ class PrescriptionSchedule(BaseModel):
     duration_minutes: Optional[int] = None
     frequency: Optional[str] = None
     time_of_day: Optional[str] = None
+    # ACSM FITT-VP 扩展字段（T 类型 / I 强度）
+    exercise_modality: Optional[str] = Field(default=None, max_length=60)
+    intensity: Optional[str] = Field(default=None, max_length=200)
 
 
 class PrescriptionCourse(BaseModel):
-    """处方项疗程结构（T72 增量字段位：疗程天数 / 总次数 / 说明）。
+    """处方项疗程结构（T72 增量字段位：疗程天数 / 总次数 / 说明；FITT-VP P 进阶阶段与规则）。
 
     具体疗程口径待临床确认；字段全部可选，缺省不出现在快照里，
     兼容既有 items_snapshot 历史（增量字段，不破坏已发布内容）。
@@ -114,6 +117,8 @@ class PrescriptionCourse(BaseModel):
     duration_days: Optional[int] = None
     sessions_total: Optional[int] = None
     note: Optional[str] = Field(default=None, max_length=2000)
+    phase: Optional[str] = Field(default=None, max_length=60)
+    progression_rule: Optional[str] = Field(default=None, max_length=500)
 
     @model_validator(mode="after")
     def positive_quantities(self):
@@ -122,7 +127,9 @@ class PrescriptionCourse(BaseModel):
             if value is not None and value <= 0:
                 raise ValueError("course quantities must be positive")
         if (self.duration_days is None and self.sessions_total is None
-                and not (self.note or "").strip()):
+                and not (self.note or "").strip()
+                and not (self.phase or "").strip()
+                and not (self.progression_rule or "").strip()):
             raise ValueError("an empty course carries no information")
         return self
 

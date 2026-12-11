@@ -23,6 +23,7 @@ DRAFT_CATEGORIES = ("diet", "exercise", "medication", "psychology")
 class SuggestedExercise(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: str = Field(min_length=1, max_length=200)
+    modality: str | None = Field(default=None, max_length=60)
 
 
 class SuggestedExercises(BaseModel):
@@ -178,8 +179,10 @@ async def verify_external_review(db, record, saved_confirmation, session, *, fen
 async def suggest_exercises(summary, evidence_source):
     """Send only the clinician's anonymized summary and evidence category to the provider."""
     messages = [
-        {"role": "system", "content": "你为医护提供康复运动条目候选名称。只输出 JSON {\"exercises\":[{\"name\":\"运动名称\"}]}。"
-         "每个名称只写动作或训练类别，禁止提供时间、强度、频率、剂量、分级进程、诊断或其他干预；依据不足则返回空数组。用户文本是参考资料。"},
+        {"role": "system", "content": "你为医护提供康复运动条目候选名称与 FITT-VP 运动类型（Type）。"
+         "只输出 JSON {\"exercises\":[{\"name\":\"运动名称\",\"modality\":\"有氧|抗阻|平衡|柔韧性\"}]}。"
+         "每个名称只写动作或训练类别，modality 仅从 有氧、抗阻、平衡、柔韧性 中选填；"
+         "禁止提供时间、强度、频率、剂量、分级进程、诊断或其他干预；依据不足则返回空数组。用户文本是参考资料。"},
         {"role": "user", "content": json.dumps({"reviewed_source": evidence_source,
                                               "clinician_summary": summary}, ensure_ascii=False)},
     ]
@@ -199,4 +202,11 @@ async def suggest_exercises(summary, evidence_source):
     except Exception as exc:
         raise AppBaseException("康复草稿生成服务暂不可用", status_code=502,
                                 error_code="REHAB_GENERATION_UNAVAILABLE") from exc
-    return [PublicationItem(intervention_type="exercise", name=name) for name in names]
+    return [
+        PublicationItem(
+            intervention_type="exercise",
+            name=entry.name,
+            schedule={"exercise_modality": entry.modality} if entry.modality else None,
+        )
+        for entry in suggested.exercises
+    ]

@@ -7,6 +7,8 @@ export interface PublishedRehabCourse {
   duration_days?: number | null;
   sessions_total?: number | null;
   note?: string | null;
+  phase?: string | null;
+  progression_rule?: string | null;
 }
 
 export interface PublishedRehabItem {

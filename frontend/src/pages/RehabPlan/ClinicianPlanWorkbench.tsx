@@ -42,6 +42,58 @@ interface RehabPresetTemplate {
 
 const REHAB_PRESET_TEMPLATES: RehabPresetTemplate[] = [
   {
+    key: 'renal_fitt_vp',
+    label: '肾脏康复 FITT-VP 标准模板',
+    content: {
+      name: '肾脏康复 FITT-VP 综合运动处方',
+      description: '基于 ACSM FITT-VP 原则（频率/强度/时间/类型/总量/进阶）制定的肾脏康复个体化运动处方。',
+      goal: '每周累计 100–150 分钟中等强度活动（RPE 11–13），安全提升心肺耐力与肌力，每 2–4 周评估进阶。',
+      frequency: '每周 3–5 次（每次 20–30 min，可拆分）',
+      patient_instructions: '运动保持 RPE 11–13（稍费力、可以说话）；若出现胸闷、头晕、心悸或明显乏力请立即减量或暂停并联系医护。',
+    },
+    items: [
+      {
+        intervention_type: 'exercise',
+        name: '有氧步行 / 功率踏车',
+        description: '中等强度有氧耐力训练，可根据耐受情况分段完成。',
+        schedule: {
+          exercise_modality: '有氧',
+          days_per_week: 4,
+          duration_minutes: 25,
+          intensity: '中等强度，RPE 11–13（稍费力，可以说话）',
+          frequency: '每周 3–5 次',
+        },
+        course: {
+          duration_days: 28,
+          phase: '适应期',
+          progression_rule: '每 2–4 周评估，小幅增加时长或强度，出现不适回落',
+        },
+        execution_requirements: ['每次 20–30 min（可拆分为 2 段完成）', '每周累计 100–150 min 中等强度活动'],
+        patient_instructions: '热身与整理各 3–5 分钟，保持呼吸均匀。',
+      },
+      {
+        intervention_type: 'exercise',
+        name: '低负荷抗阻训练',
+        description: '大肌群低负荷抗阻练习，维持肌肉力量与日常功能。',
+        schedule: {
+          exercise_modality: '抗阻',
+          days_per_week: 2,
+          sets: 2,
+          reps: 12,
+          duration_minutes: 15,
+          intensity: '低至中等负荷，RPE 11–13（不憋气）',
+          frequency: '每周 2–3 次',
+        },
+        course: {
+          duration_days: 28,
+          phase: '适应期',
+          progression_rule: '每 2–4 周评估，先加次数再小幅加负荷，出现不适回落',
+        },
+        execution_requirements: ['避免 Valsalva 憋气动作，发力时呼气', '大肌群为主，组间休息 60–90 秒'],
+      },
+    ],
+  },
+  {
     key: 'orthopedic',
     label: '骨科术后基础康复模板',
     content: {
@@ -239,21 +291,68 @@ function InterventionEditor({ item, index, disabled, isDoctor, change, remove, l
           else delete medicationFields.daily_dose_times;
           change({ ...item, medication_fields: Object.keys(medicationFields).length ? medicationFields : null });
         }} />}
-      {item.intervention_type === 'exercise' && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-        {(['days_per_week', 'sets', 'reps', 'duration_minutes'] as const).map((key, position) => <TextField key={key}
-          label={['每周天数（选填）', '组数（选填）', '每组次数（选填）', '时长分钟（选填）'][position]} type="number"
-          value={item.schedule?.[key] ?? (key === 'reps' ? item.schedule?.repetitions : undefined) ?? ''} disabled={disabled} inputProps={{ min: 0, step: 1 }}
-          onChange={event => { const schedule = { ...item.schedule, [key]: event.target.value === '' ? null : Number(event.target.value) };
-            if (key === 'reps') delete schedule.repetitions;
-            change({ ...item, schedule }); }} />)}
+      {item.intervention_type === 'exercise' && <Stack spacing={1.25} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}>
+        <Typography variant="subtitle2" color="primary">ACSM FITT-VP 运动处方要素</Typography>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+          <TextField select label="运动类型 Type（选填）" value={String(item.schedule?.exercise_modality || '')} disabled={disabled}
+            sx={{ minWidth: 160 }}
+            onChange={event => change({ ...item, schedule: { ...item.schedule, exercise_modality: event.target.value || null } })}>
+            <MenuItem value="">未指定</MenuItem>
+            {['有氧', '抗阻', '平衡', '柔韧性', '综合'].map(modality => (
+              <MenuItem key={modality} value={modality}>{modality}</MenuItem>
+            ))}
+          </TextField>
+          <TextField fullWidth label="运动强度 Intensity（选填，如 RPE 11–13 / 心率区间）"
+            value={String(item.schedule?.intensity || '')} disabled={disabled} inputProps={{ maxLength: 200 }}
+            onChange={event => change({ ...item, schedule: { ...item.schedule, intensity: event.target.value || null } })} />
+        </Stack>
+        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+          {['低强度（RPE 9–10，轻松）', '中等强度（RPE 11–13，稍费力可说话）', '较高强度（RPE 14–15，微喘）'].map(preset => (
+            <Chip key={preset} size="small" variant="outlined" label={preset} disabled={disabled}
+              onClick={() => change({ ...item, schedule: { ...item.schedule, intensity: preset } })} />
+          ))}
+        </Stack>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+          {(['days_per_week', 'sets', 'reps', 'duration_minutes'] as const).map((key, position) => <TextField key={key}
+            label={['每周天数 F（选填）', '组数（选填）', '每组次数（选填）', '单次时长分钟 T（选填）'][position]} type="number"
+            value={item.schedule?.[key] ?? (key === 'reps' ? item.schedule?.repetitions : undefined) ?? ''} disabled={disabled} inputProps={{ min: 0, step: 1 }}
+            onChange={event => { const schedule = { ...item.schedule, [key]: event.target.value === '' ? null : Number(event.target.value) };
+              if (key === 'reps') delete schedule.repetitions;
+              change({ ...item, schedule }); }} />)}
+        </Stack>
+        {(() => {
+          const days = Number(item.schedule?.days_per_week || 0);
+          const dur = Number(item.schedule?.duration_minutes || 0);
+          const sets = Number(item.schedule?.sets || 0);
+          const reps = Number(item.schedule?.reps ?? item.schedule?.repetitions ?? 0);
+          const parts: string[] = [];
+          if (days > 0 && dur > 0) parts.push(`周累计时长 ${days * dur} 分钟/周`);
+          if (sets > 0 && reps > 0) parts.push(`单次抗阻总量 ${sets} 组 × ${reps} 次 = ${sets * reps} 次`);
+          return parts.length > 0 ? (
+            <Typography variant="caption" color="text.secondary">
+              预计运动总量 Volume（自动计算）：{parts.join(' · ')}
+            </Typography>
+          ) : null;
+        })()}
       </Stack>}
-      <Typography variant="body2">{uiLabel("疗程（选填，发布后随处方展示给患者）")}</Typography>
+      <Typography variant="body2">{uiLabel("疗程与进阶 P（选填，发布后随处方展示给患者）")}</Typography>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
         {(['duration_days', 'sessions_total'] as const).map((key, position) => <TextField key={key}
           label={['疗程天数（选填）', '疗程总次数（选填）'][position]} type="number" value={item.course?.[key] ?? ''}
           disabled={disabled} inputProps={{ min: 0, step: 1 }}
           onChange={event => change({ ...item, course: { ...item.course, [key]: event.target.value === '' ? null : Number(event.target.value) } })} />)}
+        <TextField select label="进阶阶段 Progression（选填）" value={item.course?.phase || ''} disabled={disabled}
+          sx={{ minWidth: 160 }}
+          onChange={event => change({ ...item, course: { ...item.course, phase: event.target.value || null } })}>
+          <MenuItem value="">未指定</MenuItem>
+          {['适应期', '提高期', '稳定期'].map(phase => (
+            <MenuItem key={phase} value={phase}>{phase}</MenuItem>
+          ))}
+        </TextField>
       </Stack>
+      <TextField label={uiLabel("进阶规则 Progression（选填，如：每 2–4 周评估，小幅增加时长/强度，不适回落）")}
+        value={item.course?.progression_rule || ''} disabled={disabled} inputProps={{ maxLength: 500 }}
+        onChange={event => change({ ...item, course: { ...item.course, progression_rule: event.target.value || null } })} />
       <TextField label={uiLabel("疗程说明（选填）")} value={item.course?.note || ''} disabled={disabled}
         inputProps={{ maxLength: 2000 }} onChange={event => change({ ...item, course: { ...item.course, note: event.target.value } })} />
       <TextField label={uiLabel("执行要求（选填，每行一条）")} multiline minRows={2} value={lines(item.execution_requirements)}
