@@ -1,5 +1,5 @@
 const { request, uploadFile, getSession } = require('../../../services/api');
-const { returnToRoleHome } = require('../../../services/navigation');
+const { returnToRoleHome, openCapture } = require('../../../services/navigation');
 const { localRecordTime } = require('../../../utils/recordTime');
 const sessionKey = (session) => `${String(session && session.user && (session.user.id || session.user.actor_id) || '')}|${String(session && session.sessionId || '')}`;
 const sameSession = (expected) => {
@@ -15,7 +15,16 @@ function eventId() {
 }
 const feedbackStatusLabels = { completed: '已完成', partial: '部分完成', not_done: '未完成' };
 const reviewStatusLabels = { pending: '待医护核验', verified: '核验通过', return_for_supplement: '请补充材料' };
-const interventionLabels = { diet: '饮食', exercise: '运动', medication: '用药', psychology: '心理', questionnaire: '问卷' };
+const interventionLabels = {
+  diet: '饮食',
+  exercise: '运动',
+  medication: '用药',
+  psychology: '心理',
+  questionnaire: '问卷',
+  monitoring: '监测',
+  education: '宣教',
+  physiotherapy: '理疗护理',
+};
 const SUPPLEMENT_PAGE_SIZE = 20;
 const emptyUpload = { submitPhase: '', uploadProgress: 0 };
 const emptySupplements = {
@@ -399,6 +408,22 @@ Page({
       return wx.showToast({ title: '问卷任务不可用，请联系医护人员', icon: 'none' });
     }
     wx.navigateTo({ url: `/pages/patient/questionnaires/index?task_id=${encodeURIComponent(item.questionnaireTaskId)}` });
+  },
+  openMonitoringCapture() {
+    const session = getSession() || {};
+    if (sameSession(session) && this._planSessionKey === sessionKey(session)) openCapture();
+  },
+  openDailyRecords() {
+    const session = getSession() || {};
+    if (sameSession(session) && this._planSessionKey === sessionKey(session)) {
+      wx.navigateTo({ url: '/pages/patient/daily-records/index' });
+    }
+  },
+  openEducation() {
+    const session = getSession() || {};
+    if (sameSession(session) && this._planSessionKey === sessionKey(session)) {
+      wx.navigateTo({ url: '/pages/patient/education/index' });
+    }
   },
   onStatusChange(event) {
     if (this.data.submitting) return;

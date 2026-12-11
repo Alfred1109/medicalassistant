@@ -17,7 +17,9 @@ import RehabReports from './RehabReports';
 
 const categories: Record<RehabInterventionType, string> = {
   diet: '饮食', exercise: '运动', medication: '用药', psychology: '心理', questionnaire: '问卷',
+  monitoring: '体征监测', education: '健康宣教', physiotherapy: '理疗护理',
 };
+const coreCategories = new Set<RehabInterventionType>(['diet', 'exercise', 'medication', 'psychology', 'questionnaire']);
 const labels: Record<string, string> = {
   days_per_week: '每周天数', sets: '组数', reps: '每组次数', repetitions: '每组次数',
   duration_minutes: '时长（分钟）', frequency: '频率', time_of_day: '时间',
@@ -261,6 +263,7 @@ function PlanSummary({ plan, onFeedbackSaved, onUnavailable }: { plan: Published
     {plan.content.patient_instructions && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{uiLabel("注意事项：")}{plan.content.patient_instructions}</Typography>}
     {(Object.keys(categories) as RehabInterventionType[]).map(type => {
       const items = plan.items.filter(item => item.intervention_type === type);
+      if (items.length === 0 && !coreCategories.has(type)) return null;
       return <Box key={type} id={type === 'exercise' && items.length > 0 ? 'patient-feedback' : undefined}
         tabIndex={type === 'exercise' ? -1 : undefined} sx={{ scrollMarginTop: 96 }}><Divider sx={{ mb: 2 }} /><Typography variant="h6" gutterBottom>{uiLabel(categories[type])}</Typography>
         {items.length === 0 ? <Typography color="text.secondary">{uiLabel("医护尚未配置")}</Typography> :
@@ -290,6 +293,17 @@ function PlanSummary({ plan, onFeedbackSaved, onUnavailable }: { plan: Published
                 videoUrl={videoUrl} feedback={feedback} /></Box> : <>
                 {videoUrl && <Box><Typography variant="body2">{uiLabel("本项指导动作")}</Typography>
                   <video src={videoUrl} controls style={{ width: '100%', maxHeight: 320 }} /></Box>}
+                {item.intervention_type === 'monitoring' && (
+                  <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ my: 1 }}>
+                    <Button size="small" variant="outlined" component={RouterLink} to="/app/patient/daily-records">{uiLabel('去日常记录')}</Button>
+                    <Button size="small" variant="outlined" component={RouterLink} to="/app/patient/devices">{uiLabel('设备采集')}</Button>
+                  </Stack>
+                )}
+                {item.intervention_type === 'education' && (
+                  <Box sx={{ my: 1 }}>
+                    <Button size="small" variant="outlined" component={RouterLink} to="/app/patient/education">{uiLabel('前往健康课堂')}</Button>
+                  </Box>
+                )}
                 {arrangement}
                 {feedback}
               </>}

@@ -84,6 +84,11 @@
           <text wx:if="{{item.schedule.duration_minutes}}" class="schedule-pill">{{item.schedule.duration_minutes}} 分钟</text>
         </view>
         <video wx:if="{{item.guidance_video_url}}" class="video" src="{{item.guidance_video_url}}" controls show-center-play-btn="true" />
+        <view wx:if="{{item.intervention_type === 'monitoring'}}" class="detail-sublinks">
+          <button class="retry" bindtap="openMonitoringCapture">去手表测量</button>
+          <button class="retry" bindtap="openDailyRecords">去日常记录</button>
+        </view>
+        <button wx:if="{{item.intervention_type === 'education'}}" class="retry" bindtap="openEducation">前往健康课堂</button>
         <button wx:if="{{!plan.completion && item.feedbackIndex !== undefined}}" class="retry" data-index="{{item.feedbackIndex}}" bindtap="openItemFeedback">记录此项目的执行情况</button>
       </view>
     </view>

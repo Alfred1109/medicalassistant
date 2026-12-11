@@ -16,11 +16,14 @@ DOSE_TIME_PATTERN = r"^(?:[01]\d|2[0-3]):[0-5]\d$"
 
 
 class InterventionType(str, Enum):
-    """四类干预：饮食 / 运动 / 用药 / 心理（REH01 结构枚举，非临床规则）。"""
+    """干预类型枚举：饮食 / 运动 / 用药 / 心理 / 监测 / 宣教 / 理疗护理。"""
     DIET = "diet"
     EXERCISE = "exercise"
     MEDICATION = "medication"
     PSYCHOLOGY = "psychology"
+    MONITORING = "monitoring"
+    EDUCATION = "education"
+    PHYSIOTHERAPY = "physiotherapy"
 
 
 # ── 四类干预结构化字段位（值全部待定 D05）────────────────────────────────

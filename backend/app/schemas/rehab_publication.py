@@ -39,7 +39,16 @@ class PublicationContent(BaseModel):
 class PublicationItem(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     item_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{24}$")
-    intervention_type: Literal["diet", "exercise", "medication", "psychology", "questionnaire"]
+    intervention_type: Literal[
+        "diet",
+        "exercise",
+        "medication",
+        "psychology",
+        "questionnaire",
+        "monitoring",
+        "education",
+        "physiotherapy",
+    ]
     name: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
     schedule: PrescriptionSchedule | None = None

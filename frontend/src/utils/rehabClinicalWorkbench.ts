@@ -2,7 +2,16 @@ import { formatAppDate } from './dateTime';
 import type { ClinicalPlan, ContraindicationFinding, ContraindicationReport, DraftContent, DraftItem } from '../services/rehabClinicalWorkbench';
 import { patientDomainErrorCopy } from '../services/patientErrors';
 
-export const interventionLabels = { diet: '饮食', exercise: '运动', medication: '用药', psychology: '心理', questionnaire: '问卷' } as const;
+export const interventionLabels = {
+  diet: '饮食',
+  exercise: '运动',
+  medication: '用药',
+  psychology: '心理',
+  questionnaire: '问卷',
+  monitoring: '监测',
+  education: '宣教',
+  physiotherapy: '理疗护理',
+} as const;
 export type FormContent = { name: string; description: string; goal: string; start_date: string;
   end_date: string; frequency: string; patient_instructions: string };
 export const emptyContent = (): FormContent => ({ name: '', description: '', goal: '', start_date: '',

@@ -22,7 +22,16 @@ PAGE_TURNS = 15
 CONTEXT_TURNS = 8
 CONTEXT_MAX_BYTES = 12_000
 MAX_SCHEDULE_FACTS = 12
-INTERVENTION_TYPES = {"diet", "exercise", "medication", "psychology", "questionnaire"}
+INTERVENTION_TYPES = {
+    "diet",
+    "exercise",
+    "medication",
+    "psychology",
+    "questionnaire",
+    "monitoring",
+    "education",
+    "physiotherapy",
+}
 PROVIDER_TIMEOUT_SECONDS = 30
 LEASE_SECONDS = 75
 
