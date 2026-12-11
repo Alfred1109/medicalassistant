@@ -1,6 +1,6 @@
 import InformedConsent from '../Doctor/InformedConsent';
 import { useCallback } from 'react';
-import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Container, Stack, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -17,7 +17,7 @@ function DocumentList() {
     return data.documents;
   }, []);
   const { data, loading, error, reload } = useAsyncResource(load);
-  return <Stack spacing={2}>
+  return <Container maxWidth="md" sx={{ py: 3 }}><Stack spacing={2}>
     <Typography variant="h5" component="h1">{text('知情同意文档', 'Informed consent documents')}</Typography>
     {loading && <CircularProgress size={24} aria-label={text('正在加载文档', 'Loading documents')} />}
     {!!error && <Alert severity="error" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>{text('无法读取知情同意文档。', 'Unable to load consent documents.')}</Alert>}
@@ -27,7 +27,7 @@ function DocumentList() {
         {row.title}（{row.status === 'signed' ? text('已签署', 'Signed') : row.status === 'declined' ? text('已拒绝', 'Declined') : row.status === 'pending' ? text('待签署', 'Pending signature') : row.status}）
       </Button>
     </Box>)}
-  </Stack>;
+  </Stack></Container>;
 }
 
 export default function ConsentDocumentList() {

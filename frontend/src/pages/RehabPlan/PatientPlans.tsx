@@ -142,7 +142,7 @@ function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable }: { pl
       return;
     }
     if (files.length > 4) { setError(uiLabel("每次最多上传 4 个图片或视频。")); return; }
-    if (isExercise && status !== 'not_done' && !files.some(file => ['video/mp4', 'video/webm'].includes(file.type))) {
+    if (isExercise && status !== 'not_done' && !files.some(file => ['video/mp4', 'video/webm', 'video/quicktime'].includes(file.type) || /\.(mp4|webm|mov)$/i.test(file.name))) {
       setError(uiLabel("请上传训练视频，供医护核验。")); return;
     }
     try { if (!attempt.current) attempt.current = newRequestId(); }
@@ -183,7 +183,7 @@ function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable }: { pl
     <TextField label={isDiet ? text('感受或备注（选填）', 'How you felt or notes (optional)') : uiLabel("您的感受或遇到的问题")} multiline minRows={2} value={feelings} disabled={pending} inputProps={{ maxLength: 2000 }} onChange={event => { changed(); setFeelings(event.target.value); }} />
     {isExercise && <Typography variant="body2" color="text.secondary">{uiLabel("已执行或部分执行时，请上传训练视频供医护核验；未执行可不上传。")}</Typography>}
     <Button component="label" disabled={pending}>{isDiet ? text('上传餐食照片（选填）', 'Add meal photos (optional)') : uiLabel("上传图片或视频")}{' '}
-      <input hidden type="file" accept={isDiet ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,video/mp4,video/webm'} multiple onChange={event => {
+      <input hidden type="file" accept={isDiet ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime,.mov'} multiple onChange={event => {
         changed();
         const selected = Array.from(event.target.files || []);
         event.target.value = '';
@@ -224,7 +224,7 @@ function SupplementForm({ planId, feedbackId, onSaved }: { planId: string; feedb
   const attempt = useRef<string | null>(null);
   const uploaded = useRef<{ file: File; id: string } | null>(null);
   const submit = async () => {
-    if (!note.trim() || !file || !['video/mp4', 'video/webm'].includes(file.type)) {
+    if (!note.trim() || !file || (!['video/mp4', 'video/webm', 'video/quicktime'].includes(file.type) && !/\.(mp4|webm|mov)$/i.test(file.name))) {
       setError(uiLabel("请填写补充说明并上传训练视频。")); return;
     }
     setPending(true); setError('');

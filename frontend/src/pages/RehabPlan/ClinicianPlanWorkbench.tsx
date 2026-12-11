@@ -948,7 +948,7 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
   };
   return <Paper component="section" variant="outlined" sx={{ p: {xs: 1.5, md: 3} }}>
     <Stack spacing={2}>
-      <Box sx={{position:{md:'sticky'}, top:64, zIndex:2, bgcolor:'background.paper', py:1}}>
+      <Box sx={{ bgcolor: 'background.paper', py: 1 }}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
         <Box><Typography variant="body2" color="text.secondary">{patientName}</Typography>
           <Typography variant="h5" component="h2">{plan.name}</Typography></Box>
@@ -1089,8 +1089,8 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
           {questionnaireTasksError && <Alert severity="warning">{questionnaireTasksError}</Alert>}
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(145px, 1fr) minmax(185px, 1.25fr) minmax(0, 2.4fr)' }, gap: 2, alignItems: 'start' }}>
             <Paper component="section" aria-label={uiLabel('干预类型')} variant="outlined" sx={{
-              p: 2, minWidth: 0, position: { md: 'sticky' }, top: { md: 210 },
-              maxHeight: { md: 'calc(100vh - 230px)' }, overflowY: 'auto',
+              p: 2, minWidth: 0, position: { md: 'sticky' }, top: { md: 80 },
+              maxHeight: { md: 'calc(100vh - 100px)' }, overflowY: 'auto',
             }}>
               <Typography variant="subtitle1" fontWeight="medium" gutterBottom>{uiLabel('添加干预')}</Typography>
               <Stack spacing={0.5}>
@@ -1101,8 +1101,8 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
               </Stack>
             </Paper>
             <Paper component="section" aria-label={uiLabel('方案干预顺序')} variant="outlined" sx={{
-              p: 2, minWidth: 0, position: { md: 'sticky' }, top: { md: 210 },
-              maxHeight: { md: 'calc(100vh - 230px)' }, overflowY: 'auto',
+              p: 2, minWidth: 0, position: { md: 'sticky' }, top: { md: 80 },
+              maxHeight: { md: 'calc(100vh - 100px)' }, overflowY: 'auto',
             }}>
               <Typography variant="subtitle1" fontWeight="medium" gutterBottom>{uiLabel('方案内容')} · {items.length}</Typography>
               {!items.length && <Typography variant="body2" color="text.secondary">{uiLabel('选择干预类型后，在此安排方案内容。')}</Typography>}
@@ -1343,10 +1343,15 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
       <DialogTitle>{uiLabel("新建方案草稿")} · {patient.name}</DialogTitle><DialogContent dividers>
         <Stack spacing={2}><Typography variant="body2">{uiLabel("填写经核实的方案基本信息，保存后继续配置四类干预。草稿不会直接展示给患者。")}</Typography>
           <Button disabled={pending || uncertain} onClick={async () => {
-            const { data } = await httpClient.get<{ name: string; description: string; goal: string; missing: string[]; published: boolean }>(`/clinical/patients/${patient.id}/recorded-plan`);
-            if (data.published) { setCreateError('已记录资料不能直接发布。'); return; }
-            setForm(current => ({ ...current, name: data.name || current.name, description: data.description || current.description, goal: data.goal || current.goal }));
-            setSourceNote(data.missing?.length ? `没有写入：${data.missing.join('、')}。这些项留空，需要医护另行核实后再填。` : '已填入档案和已审核报告里的文字。发布前仍需逐项核对。');
+            setCreateError('');
+            try {
+              const { data } = await httpClient.get<{ name: string; description: string; goal: string; missing: string[]; published: boolean }>(`/clinical/patients/${patient.id}/recorded-plan`);
+              if (data.published) { setCreateError('已记录资料不能直接发布。'); return; }
+              setForm(current => ({ ...current, name: data.name || current.name, description: data.description || current.description, goal: data.goal || current.goal }));
+              setSourceNote(data.missing?.length ? `没有写入：${data.missing.join('、')}。这些项留空，需要医护另行核实后再填。` : '已填入档案和已审核报告里的文字。发布前仍需逐项核对。');
+            } catch (err) {
+              setCreateError(workbenchError(err, '读取已保存的病情和记录失败。'));
+            }
           }}>{uiLabel("填入已保存的病情和记录")}</Button>
           {sourceNote && <Alert severity="info">{sourceNote}</Alert>}
           <ClinicalContentFields value={form} onChange={setForm} disabled={pending || uncertain} includePatientInstructions={false} />{createError && <Alert severity="error">{createError}</Alert>}</Stack>
@@ -1375,10 +1380,16 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
   const changePatient = (option: PatientOption | null) => {
     const id = option?.id || ''; setPicked(option);
     const next = new URLSearchParams(searchParams);
-    if (!id || next.get('patientId') !== id) { next.delete('planId'); next.delete('page'); next.delete('create'); next.delete('feedbackId'); }
+    const prevPatientId = next.get('patientId') || '';
+    if (!id || prevPatientId !== id) {
+      next.delete('planId');
+      next.delete('page');
+      next.delete('feedbackId');
+      if (!id || prevPatientId) next.delete('create');
+    }
     if (id) next.set('patientId', id);
     else next.delete('patientId');
-    setSearchParams(next, { replace: true });
+    setSearchParams(next, { replace: true, state: location.state });
   };
   return <Container maxWidth="lg" sx={{ py: 3 }}><Stack spacing={2.5}>
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1}>

@@ -1,6 +1,7 @@
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
+  Alert,
   Box,
   Typography,
   Button,
@@ -63,6 +64,7 @@ const DoctorManagement: React.FC = () => {
   const [viewMode, setViewMode] = useState<'list' | 'card'>('list');
   const [tabValue, setTabValue] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -209,14 +211,14 @@ const DoctorManagement: React.FC = () => {
         </Box>
       </Box>
 
-      <Box mb={3} display="flex" alignItems="flex-start">
+      <Box mb={3} display="flex" alignItems="flex-start" flexWrap="wrap" gap={2}>
         <TextField
           fullWidth
           placeholder={uiLabel("搜索医生姓名、科室或专长...")}
           variant="outlined"
           value={searchTerm}
           onChange={handleSearchChange}
-          sx={{ mr: 2 }}
+          sx={{ flex: '1 1 240px' }}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
@@ -226,7 +228,7 @@ const DoctorManagement: React.FC = () => {
           }}
         />
 
-        <FormControl sx={{ minWidth: 120, mr: 2 }}>
+        <FormControl sx={{ minWidth: 120 }}>
           <InputLabel>{uiLabel("科室")}</InputLabel>
           <Select
             value={filterDepartment}
@@ -523,12 +525,23 @@ const DoctorManagement: React.FC = () => {
             </Grid>
           </Grid>
         </DialogContent>
+        {actionError && <Alert severity="error" sx={{ mx: 3, mb: 1 }}>{actionError}</Alert>}
         <DialogActions>
-          {selectedDoctor?.id && <Button onClick={async () => {
-            await apiClient.put(`/admin/accounts/${selectedDoctor.id}/active`, { active: false });
-            handleCloseDialog();
-            setReloadKey(key => key + 1);
-          }}>{uiLabel("停用账号")}</Button>}
+          {selectedDoctor?.id && (() => {
+            const doctorActive = !['inactive', 'disabled', '停用', '已停用'].includes(String(selectedDoctor.status || '').toLowerCase());
+            return (
+              <Button color={doctorActive ? 'warning' : 'primary'} onClick={async () => {
+                setActionError(null);
+                try {
+                  await apiClient.put(`/admin/accounts/${selectedDoctor.id}/active`, { active: !doctorActive });
+                  handleCloseDialog();
+                  setReloadKey(key => key + 1);
+                } catch {
+                  setActionError(doctorActive ? '停用账号失败，请重试。' : '恢复账号失败，请重试。');
+                }
+              }}>{uiLabel(doctorActive ? "停用账号" : "恢复账号")}</Button>
+            );
+          })()}
           <Button onClick={handleCloseDialog}>{uiLabel("关闭")}</Button>
         </DialogActions>
       </Dialog>

@@ -137,7 +137,7 @@ function AdminHomeForAccount() {
         <Typography id="admin-clinical-heading" component="h2" variant="h6" fontWeight={700} mb={1.25}>
           {text('康复业务入口', 'Rehabilitation workflows')}
         </Typography>
-        <Box sx={{ display: 'grid', gap: { xs: 0.75, md: 1.25 }, gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+        <Box sx={{ display: 'grid', gap: { xs: 0.75, md: 1.25 }, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' } }}>
           {clinicalShortcuts.map(({ title, description, to, Icon }) => <Card variant="outlined" key={to} sx={{ borderRadius: 1.5, boxShadow: 'none' }}>
             <CardActionArea component={Link} to={to} sx={{
               display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'auto minmax(0, 1fr) auto' },
@@ -203,7 +203,7 @@ function AdminHomeForAccount() {
         {!!overview.error && <Alert severity="warning" action={<Button onClick={overview.reload}>{text('重试', 'Retry')}</Button>}>
           {text('系统概览暂时无法加载。', 'System overview unavailable.')}
         </Alert>}
-        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', p: 1.5, gap: 1 }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))' }, p: 1.5, gap: 1 }}>
           {totals.map(metric => <CardActionArea component={Link} key={metric.to} to={metric.to} sx={{
             display: 'flex', alignItems: 'flex-start', flexDirection: 'column', gap: 0.5, px: 1.25, py: 1,
             minHeight: 72, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'action.hover',

@@ -1,16 +1,19 @@
 const { request, getSession } = require('../../../services/api');
 const { patientSelfSnapshotDigest } = require('../../../utils/reviewEvidence');
 const { openCapture } = require('../../../services/navigation');
+const {
+  validObjectId,
+  VITAL_LABELS: vitalLabels,
+  ROLE_LABELS,
+  FOLLOWUP_TYPES: followupTypes,
+  FOLLOWUP_ACTIONS: followupActions,
+  followupManagementActions,
+} = require('../../../shared/contracts');
 
 const PATIENT_PAGE_SIZE = 100;
 const WORKBENCH_PREVIEW_SIZE = 3;
 const ALERTS_PATH = '/health/alerts/alerts';
-const validObjectId = value => typeof value === 'string' && /^[0-9a-f]{24}$/i.test(value);
 const queueKeys = ['alerts', 'followups', 'training'];
-const vitalLabels = {
-  blood_pressure: '血压', heart_rate: '心率', blood_glucose: '血糖',
-  body_temperature: '体温', respiratory_rate: '呼吸频率', oxygen_saturation: '血氧饱和度',
-};
 const alertStatusLabels = { active: '待处置', resolved: '已解决', ignored: '已忽略' };
 const emptyCareWork = {
   activeQueue: 'alerts', activeAlertCount: null, activeAlertHasMore: false, activeAlertCountError: false,
@@ -18,13 +21,7 @@ const emptyCareWork = {
   healthAlerts: [], alertsLoading: false, alertsError: '', alertStatus: 'active', alertsSkip: 0, alertsHasMore: false,
     selectedAlert: null, alertNote: '', alertSaving: false, alertDispositionError: '',
 };
-const roleLabels = { doctor: '医生', health_manager: '健康管理师' };
-const followupTypes = [
-  { value: 'phone', label: '电话随访' }, { value: 'online', label: '线上随访' },
-  { value: 'onsite', label: '门诊随访' }, { value: 'home_visit', label: '家庭访视' },
-  { value: 'remote_monitoring', label: '远程监测' }, { value: 'group', label: '小组随访' },
-  { value: 'other', label: '其他' },
-];
+const roleLabels = { doctor: ROLE_LABELS.doctor, health_manager: ROLE_LABELS.health_manager };
 const statusLabels = {
   pending_schedule: '待安排', scheduled: '待随访', awaiting_fill: '待填写', in_review: '待审阅', completed: '已完成',
   overdue: '逾期', lost: '已失访', canceled: '已取消', cancelled: '已取消', missed: '未到访', rescheduled: '已改期',
@@ -34,25 +31,8 @@ const appointmentLabels = { confirmed: '患者已确认参加', reschedule_reque
 const followupFilters = [{ label: '全部状态', status: '' },
   ...['pending_schedule', 'scheduled', 'awaiting_fill', 'in_review', 'completed', 'overdue', 'lost', 'canceled', 'rescheduled', 'missed']
     .map(status => ({ label: statusLabels[status], status }))];
-const followupActions = {
-  reschedule: { key: 'reschedule', label: '重新安排时间', status: 'rescheduled', receipt: '随访已改期至 ' },
-  cancel: { key: 'cancel', label: '取消随访', status: 'canceled', receipt: '随访已取消。' },
-  overdue: { key: 'overdue', label: '标记逾期', status: 'overdue', receipt: '随访已标记为逾期。' },
-  lost: { key: 'lost', label: '认定失访', status: 'lost', receipt: '随访已认定为失访。' },
-  restore: { key: 'restore', label: '恢复随访', status: 'awaiting_fill', receipt: '随访已恢复为待填写。' },
-};
 const emptyManagement = { managementTarget: null, managementAction: '', managementReason: '',
   managementDate: '', managementTime: '', managementMinDate: '', managementError: '', managementStale: false };
-
-function followupManagementActions(item) {
-  if (item.status === 'overdue') return [followupActions.lost];
-  if (item.status === 'lost') return [followupActions.restore];
-  if (!['scheduled', 'awaiting_fill', 'rescheduled'].includes(item.status)) return [];
-  const actions = [followupActions.reschedule];
-  if (!item.next_visit_id && !item.next_follow_up_id) actions.push(followupActions.cancel);
-  if (item.scheduled_date && new Date(item.scheduled_date).getTime() <= Date.now()) actions.push(followupActions.overdue);
-  return actions;
-}
 
 function dispositionReason(item) {
   const metadata = item.metadata;

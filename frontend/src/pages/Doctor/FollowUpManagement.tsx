@@ -209,6 +209,10 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
       setCreateError(text('请填写随访说明', 'Enter a follow-up description.'));
       return;
     }
+    if (!createForm.scheduled_date || Number.isNaN(createForm.scheduled_date.getTime())) {
+      setCreateError(text('请选择有效的随访日期', 'Select a valid follow-up date.'));
+      return;
+    }
     try {
       setSubmitting(true);
       await apiService.createFollowUp({
@@ -224,7 +228,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
       showSnackbar(text('随访创建成功', 'Follow-up created.'), 'success');
       await loadFollowUps();
     } catch (err) {
-      showSnackbar(apiErrorMessage(err, text('创建随访失败', 'Could not create follow-up.')), 'error');
+      setCreateError(apiErrorMessage(err, text('创建随访失败', 'Could not create follow-up.')));
     } finally {
       setSubmitting(false);
     }
@@ -244,6 +248,14 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
 
   const handleEditSubmit = async () => {
     if (!editTarget) return;
+    if (!editForm.description.trim()) {
+      showSnackbar(text('请填写随访说明', 'Enter a follow-up description.'), 'warning');
+      return;
+    }
+    if (!editForm.scheduled_date || Number.isNaN(editForm.scheduled_date.getTime())) {
+      showSnackbar(text('请选择有效的随访日期', 'Select a valid follow-up date.'), 'warning');
+      return;
+    }
     try {
       setSubmitting(true);
       await apiService.updateFollowUp(editTarget.id, {
@@ -303,6 +315,10 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
     if (!rescheduleTarget) return;
     if (!rescheduleForm.reason.trim()) {
       showSnackbar(text('请填写重新安排的原因', 'Enter a reason for rescheduling.'), 'warning');
+      return;
+    }
+    if (!rescheduleForm.new_date || Number.isNaN(rescheduleForm.new_date.getTime())) {
+      showSnackbar(text('请选择有效的随访日期', 'Select a valid follow-up date.'), 'warning');
       return;
     }
     try {
@@ -476,7 +492,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setDisposition(null)}>{text('取消', 'Cancel')}</Button>
-          <Button variant="contained" disabled={submitting} onClick={submitDisposition}>{text('确认', 'Confirm')}</Button>
+          <Button variant="contained" disabled={submitting || !dispositionReason.trim()} onClick={submitDisposition}>{text('确认', 'Confirm')}</Button>
         </DialogActions>
       </Dialog>
 

@@ -406,7 +406,7 @@ const SystemSettings: React.FC = () => {
             <Typography variant="h6" gutterBottom>
               {uiLabel("会话管理")}
             </Typography>
-            <FormControl margin="normal" sx={{ minWidth: 200 }}>
+            <FormControl margin="normal" sx={{ minWidth: 200 }} disabled={userRole !== 'admin'}>
               <InputLabel>{uiLabel("会话超时时间")}</InputLabel>
               <Select
                 value={securitySettings.sessionTimeout}

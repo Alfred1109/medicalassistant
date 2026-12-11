@@ -1,13 +1,8 @@
-const selfTaskFilters = [
-  { value: '', label: '全部' },
-  { value: 'pending', label: '待填写' },
-  { value: 'submitted', label: '待核实' },
-  { value: 'confirmed', label: '已核实' },
-  { value: 'closed', label: '已关闭' },
-];
-
-const selfTaskLaunchStatuses = ['assigned', 'active'];
-const staffTaskLaunchStatuses = ['session_created', 'waiting_fill'];
+const {
+  SELF_TASK_FILTERS: selfTaskFilters,
+  SELF_TASK_LAUNCH_STATUSES: selfTaskLaunchStatuses,
+  STAFF_TASK_LAUNCH_STATUSES: staffTaskLaunchStatuses,
+} = require('../shared/contracts');
 
 function taskTime(value) {
   if (typeof value !== 'string' || !value) return '';

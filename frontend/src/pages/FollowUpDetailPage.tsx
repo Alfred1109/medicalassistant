@@ -64,6 +64,9 @@ function FollowUpDetail({ actor, followUpId }: {
   }, [actor?.id, actor?.role, followUpId, reload, text]);
   const workspace = actor?.role === 'doctor' ? '/app/doctor/follow-ups' :
     actor?.role === 'health_manager' ? '/app/health-manager/follow-ups' : null;
+  const workspaceUrl = workspace && record
+    ? `${workspace}?patientId=${encodeURIComponent(record.patient_id)}&followUp=${encodeURIComponent(record.id)}`
+    : workspace;
   return <Paper sx={{ p: { xs: 2, md: 3 }, maxWidth: 850, mx: 'auto' }}>
     <Stack spacing={3}>
       <Typography variant="h5" component="h1">{text('随访安排', 'Follow-up appointment')}</Typography>
@@ -74,7 +77,7 @@ function FollowUpDetail({ actor, followUpId }: {
         {patientListReturn && <Button onClick={() => navigate(patientListReturn)}>{text('返回我的随访', 'Back to my follow-ups')}</Button>}
         <Button onClick={() => navigate('/app/notifications')}>{text('返回通知中心', 'Back to notifications')}</Button>
         <Button disabled={loading} onClick={() => setReload(value => value + 1)}>{text('重新加载', 'Reload')}</Button>
-        {workspace && <Button onClick={() => navigate(workspace)}>{text('前往随访工作台', 'Open follow-up workspace')}</Button>}
+        {workspaceUrl && <Button onClick={() => navigate(workspaceUrl)}>{text('前往随访工作台', 'Open follow-up workspace')}</Button>}
       </Stack>
     </Stack>
   </Paper>;

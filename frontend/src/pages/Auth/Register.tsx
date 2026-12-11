@@ -22,7 +22,7 @@ const Register: React.FC = () => {
     </Button> : <Alert severity="info">{text('统一注册入口暂不可用，请先前往统一登录。', 'Registration is currently unavailable. Continue to sign in instead.')}</Alert>}
     <Box sx={{ mt: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap' }}>
       <Typography variant="body2" color="text.secondary">{text('已有统一账号？', 'Already have an account?')}</Typography>
-      <Button component={Link} to="/" sx={{ minHeight: 40 }}>{text('返回登录', 'Back to sign in')}</Button>
+      <Button component={Link} to="/auth/login" sx={{ minHeight: 40 }}>{text('返回登录', 'Back to sign in')}</Button>
     </Box>
   </Box>;
 };

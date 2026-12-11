@@ -68,4 +68,4 @@
   </view>
   <view wx:if="{{hasMore}}" class="load-more"><view wx:if="{{moreError}}" class="error-text">{{moreError}}</view><button loading="{{loadingMore}}" disabled="{{loadingMore}}" bindtap="loadMore">加载更多方案</button></view>
 </view>
-<role-nav current="plans" />
+<role-nav current="home" />

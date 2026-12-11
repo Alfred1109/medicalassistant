@@ -158,17 +158,21 @@ const HealthManagerManagement: React.FC = () => {
         </Box>
       </Box>
 
-      <Box mb={3} display="flex" alignItems="center">
-        {error && <Typography color="error" role="alert">{error}</Typography>}
-        {actionError && <Typography color="error" role="alert">{actionError}</Typography>}
-        {isLoading && <CircularProgress size={20} sx={{ ml: 1 }} />}
+      {(error || actionError || isLoading) && (
+        <Box mb={2} display="flex" alignItems="center" gap={1.5} flexWrap="wrap">
+          {error && <Typography color="error" role="alert">{error}</Typography>}
+          {actionError && <Typography color="error" role="alert">{actionError}</Typography>}
+          {isLoading && <CircularProgress size={20} />}
+        </Box>
+      )}
+      <Box mb={3} display="flex" alignItems="center" flexWrap="wrap" gap={2}>
         <TextField
           fullWidth
           placeholder={uiLabel("搜索管理师姓名、科室或专长...")}
           variant="outlined"
           value={searchTerm}
           onChange={handleSearchChange}
-          sx={{ mr: 2 }}
+          sx={{ flex: '1 1 240px' }}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">

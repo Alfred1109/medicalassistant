@@ -437,12 +437,27 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
         }}>朗读正文</Button>
         {clinical && item.assignment_id && <>
           <TextField size="small" placeholder="给患者的指导" value={guidance[item.assignment_id] || ''} onChange={event => setGuidance(current => ({ ...current, [item.assignment_id || '']: event.target.value }))} />
-          <Button size="small" onClick={async () => { await httpClient.post(`/clinical/education/assignments/${item.assignment_id}/guidance`, { guidance: guidance[item.assignment_id!] || '' }); await load(selected); }}>保存指导</Button>
+          <Button size="small" onClick={async () => {
+            try {
+              await httpClient.post(`/clinical/education/assignments/${item.assignment_id}/guidance`, { guidance: guidance[item.assignment_id!] || '' });
+              await load(selected);
+            } catch {
+              setError('保存宣教指导失败，请重试。');
+            }
+          }}>保存指导</Button>
         </>}
       </Box>)}
       {actor.role === 'patient' && materials.filter(item => item.assignment_id && item.status !== 'read').map(item => <Box key={item.assignment_id}>
         <TextField size="small" fullWidth label="阅读反馈" value={feedback} onChange={event => setFeedback(event.target.value)} />
-        <Button sx={{ mt: 1 }} onClick={async () => { await httpClient.post(`/clinical/education/assignments/${item.assignment_id}/read`, { feedback }); setFeedback(''); await load(selected); }}>标记已读</Button>
+        <Button sx={{ mt: 1 }} onClick={async () => {
+          try {
+            await httpClient.post(`/clinical/education/assignments/${item.assignment_id}/read`, { feedback });
+            setFeedback('');
+            await load(selected);
+          } catch {
+            setError('标记已读失败，请重试。');
+          }
+        }}>标记已读</Button>
       </Box>)}
     </Stack>}
     {selected && tab === 'reports' && isCareStaff && <Box sx={{ mb: 2 }}>
@@ -453,11 +468,19 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
       <TextField size="small" type="date" label="报告日期" value={reportDate} InputLabelProps={{ shrink: true }} onChange={event => setReportDate(event.target.value)} />
       <Button variant="outlined" component="label">上传报告
         <input hidden type="file" accept="application/pdf,image/jpeg,image/png" onChange={async event => {
-          const file = event.target.files?.[0];
+          const input = event.target;
+          const file = input.files?.[0];
           if (!file || !selected) return;
           const form = new FormData();
           form.set('file', file); form.set('report_date', reportDate); form.set('stated_patient_id', selected);
-          await sendFile(`/clinical/patients/${selected}/reports`, form); await load(selected);
+          try {
+            await sendFile(`/clinical/patients/${selected}/reports`, form);
+            await load(selected);
+          } catch {
+            setError('上传报告失败，请核对文件格式或稍后重试。');
+          } finally {
+            input.value = '';
+          }
         }} />
       </Button>
       {reportId && <Stack direction="row" spacing={1} alignItems="center">
@@ -480,8 +503,14 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
           {event.content_revision ? `内容版本 ${event.content_revision}` : '历史未版本化审核'}：{event.accepted ? '通过' : '退回'}，{event.note || '未记录说明'}
         </Typography>)}
         <Button size="small" onClick={async () => {
-          const { data } = await httpClient.get(`/clinical/reports/${row.id}/content`, { responseType: 'blob' });
-          window.open(URL.createObjectURL(data), '_blank');
+          try {
+            const { data } = await httpClient.get(`/clinical/reports/${row.id}/content`, { responseType: 'blob' });
+            const url = URL.createObjectURL(data);
+            window.open(url, '_blank');
+            window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+          } catch {
+            setError('打开报告原件失败，请重试。');
+          }
         }}>查看原件</Button>
         {clinical && <>
           <TextField size="small" placeholder="人工审核说明" value={reviewNote[row.id] || ''} onChange={event => setReviewNote(current => ({ ...current, [row.id]: event.target.value }))} />
@@ -524,8 +553,12 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
             form.set('file', new File([blob], 'voice.webm', { type: blob.type }));
             form.set('consent', 'true');
             if (heard.trim()) form.set('browser_transcript', heard.trim());
-            await sendFile(`/clinical/patients/${selected}/voice`, form);
-            await load(selected);
+            try {
+              await sendFile(`/clinical/patients/${selected}/voice`, form);
+              await load(selected);
+            } catch {
+              setError('上传语音失败，请重试。');
+            }
           };
           recorder.start();
           window.setTimeout(() => { if (recorder.state !== 'inactive') recorder.stop(); }, 5000);
@@ -539,12 +572,25 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
         <Typography>语音 {row.size} 字节，转写：{displayLabel[row.transcription_status] || row.transcription_status}</Typography>
         {row.transcript && <Typography color="text.secondary">{row.transcript}</Typography>}
         <Button size="small" onClick={async () => {
-          const { data } = await httpClient.get(`/clinical/voice/${row.id}/content`, { responseType: 'blob' });
-          const audio = new Audio(URL.createObjectURL(data));
-          await audio.play();
+          try {
+            const { data } = await httpClient.get(`/clinical/voice/${row.id}/content`, { responseType: 'blob' });
+            const url = URL.createObjectURL(data);
+            const audio = new Audio(url);
+            audio.onended = () => URL.revokeObjectURL(url);
+            await audio.play();
+          } catch {
+            setError('播放原录音失败，请重试。');
+          }
         }}>播放原录音</Button>
         <TextField size="small" placeholder="听原声后填写转写" value={transcriptDraft[row.id] || ''} onChange={event => setTranscriptDraft(current => ({ ...current, [row.id]: event.target.value }))} />
-        <Button size="small" onClick={async () => { await httpClient.post(`/clinical/voice/${row.id}/transcript`, { text: transcriptDraft[row.id] || '' }); await load(selected); }}>保存人工转写</Button>
+        <Button size="small" onClick={async () => {
+          try {
+            await httpClient.post(`/clinical/voice/${row.id}/transcript`, { text: transcriptDraft[row.id] || '' });
+            await load(selected);
+          } catch {
+            setError('保存人工转写失败，请重试。');
+          }
+        }}>保存人工转写</Button>
       </Box>)}
     </Stack>}
     {patientDataReady && tab === 'indicators' && <Stack spacing={2}>
@@ -579,16 +625,24 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
           if (selected) await load(selected);
         }}>保存这条指标</Button>
         {(indicators?.indicators || []).map(item => <Button key={`retire-${item.id}`} size="small" onClick={async () => {
-          await httpClient.post(`/clinical/indicators/${item.id}/retire`);
-          if (selected) await load(selected);
+          try {
+            await httpClient.post(`/clinical/indicators/${item.id}/retire`);
+            if (selected) await load(selected);
+          } catch {
+            setError('停用指标失败，请重试。');
+          }
         }}>停用 {item.label}</Button>)}
       </>}
       {selected && <Button size="small" onClick={async () => {
-        const { data } = await httpClient.get(`/clinical/patients/${selected}/indicators.csv`, { responseType: 'blob' });
-        const url = URL.createObjectURL(data);
-        const anchor = document.createElement('a');
-        anchor.href = url; anchor.download = 'indicators.csv'; anchor.click();
-        URL.revokeObjectURL(url);
+        try {
+          const { data } = await httpClient.get(`/clinical/patients/${selected}/indicators.csv`, { responseType: 'blob' });
+          const url = URL.createObjectURL(data);
+          const anchor = document.createElement('a');
+          anchor.href = url; anchor.download = 'indicators.csv'; anchor.click();
+          URL.revokeObjectURL(url);
+        } catch {
+          setError('下载指标对照失败，请重试。');
+        }
       }}>下载这次对照</Button>}
     </Stack>}
     {patientDataReady && tab === 'scope' && scope && <Stack spacing={2}>
@@ -600,13 +654,30 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
         <TextField size="small" label="目标项目编号" value={targetProject} onChange={event => setTargetProject(event.target.value)} />
         <TextField size="small" label="申请原因" value={shareReason} onChange={event => setShareReason(event.target.value)} />
         <Button variant="outlined" onClick={async () => {
-          await httpClient.post(`/clinical/patients/${selected}/shares`, { target_project_id: Number(targetProject), reason: shareReason });
-          setShareReason(''); await load(selected);
+          const projectId = Number(targetProject.trim());
+          if (!targetProject.trim() || !Number.isInteger(projectId) || projectId <= 0) {
+            setError('请输入有效的目标项目编号。');
+            return;
+          }
+          try {
+            await httpClient.post(`/clinical/patients/${selected}/shares`, { target_project_id: projectId, reason: shareReason });
+            setShareReason('');
+            await load(selected);
+          } catch {
+            setError('提交共享申请失败，请核对信息后重试。');
+          }
         }}>提交共享申请</Button>
       </>}
       {shares.map(row => <Box key={row.id}>
         <Typography>目标项目 {row.target_project_id}，状态 {SHARE_STATUS[row.status] ?? row.status}</Typography>
-        {row.can_withdraw && <Button size="small" onClick={async () => { await httpClient.post(`/clinical/shares/${row.id}/withdraw`); await load(selected); }}>撤回申请</Button>}
+        {row.can_withdraw && <Button size="small" onClick={async () => {
+          try {
+            await httpClient.post(`/clinical/shares/${row.id}/withdraw`);
+            await load(selected);
+          } catch {
+            setError('撤回共享申请失败，请重试。');
+          }
+        }}>撤回申请</Button>}
       </Box>)}
     </Stack>}
   </Box>;

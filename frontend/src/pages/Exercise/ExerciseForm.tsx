@@ -179,13 +179,19 @@ const ExerciseForm: React.FC = () => {
   // 处理数字输入变化
   const handleNumberInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
-    const numValue = parseInt(value);
-    
-    if (!isNaN(numValue) && numValue >= 0) {
+    if (value === '') {
       setFormData((prev) => ({
         ...prev,
-        [name]: numValue,
+        [name]: '' as unknown as number,
       }));
+    } else {
+      const numValue = parseInt(value, 10);
+      if (!isNaN(numValue) && numValue >= 0) {
+        setFormData((prev) => ({
+          ...prev,
+          [name]: numValue,
+        }));
+      }
     }
     
     // 清除对应的错误
@@ -321,17 +327,17 @@ const ExerciseForm: React.FC = () => {
       isValid = false;
     }
     
-    if (formData.duration_minutes <= 0) {
+    if (Number(formData.duration_minutes) <= 0) {
       errors.duration_minutes = '持续时间必须大于0';
       isValid = false;
     }
     
-    if (formData.repetitions <= 0) {
+    if (Number(formData.repetitions) <= 0) {
       errors.repetitions = '重复次数必须大于0';
       isValid = false;
     }
     
-    if (formData.sets <= 0) {
+    if (Number(formData.sets) <= 0) {
       errors.sets = '组数必须大于0';
       isValid = false;
     }
@@ -401,7 +407,7 @@ const ExerciseForm: React.FC = () => {
         </Alert>
       )}
       
-      {loading && isEditMode ? (
+      {loading && isEditMode && !isSubmitting && !selectedExercise ? (
         <Box display="flex" justifyContent="center" my={4}>
           <CircularProgress />
         </Box>

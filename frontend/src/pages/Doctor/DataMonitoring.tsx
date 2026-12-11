@@ -578,6 +578,7 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                     </Grid>
                   </Grid>
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>血压分量按各自测量时间展示，不将独立读数配对为一次完整血压。</Typography>
+                  <TableContainer>
                   <Table size="small">
                     <TableHead><TableRow><TableCell>分量</TableCell><TableCell>原始数值</TableCell><TableCell>记录时间</TableCell><TableCell>质量标记</TableCell></TableRow></TableHead>
                     <TableBody>{healthObservationsData.filter(point => ['blood_pressure_systolic', 'blood_pressure_diastolic'].includes(point.type)).map((point, index) =>
@@ -588,6 +589,7 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                         <TableCell>{point.qualityFlags.length ? <Chip size="small" color="warning" label={point.qualityFlags.join('、')} /> : '未附质量标记'}</TableCell>
                       </TableRow>)}</TableBody>
                   </Table>
+                  </TableContainer>
                 </Paper>
               </Grid>
 
@@ -662,7 +664,8 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                       variant="outlined"
                       size="small"
                       component={Link}
-                      to={`${recordsBase}/health-records/${selectedPatient}`}
+                      to={`${recordsBase}/health-records/${encodeURIComponent(selectedPatient)}`}
+                      state={{ returnTo: `${recordsBase}/monitoring/${encodeURIComponent(selectedPatient)}` }}
                     >
                       查看完整用药史
                     </Button>
@@ -730,7 +733,7 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                         variant="outlined"
                         size="small"
                         component={Link}
-                        to={`/app/rehab-plans`}
+                        to={`/app/rehab-plans?patientId=${encodeURIComponent(selectedPatient)}&planId=${encodeURIComponent(rehabPlan.id)}`}
                       >
                         查看完整计划
                       </Button>
@@ -775,7 +778,7 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                       </Grid>
 
                       <Grid item xs={12} md={6}>
-                        <Alert severity="info" action={<Button component={Link} to="/app/rehab-plans">查看患者自述</Button>}>
+                        <Alert severity="info" action={<Button component={Link} to={`/app/rehab-plans?patientId=${encodeURIComponent(selectedPatient)}&planId=${encodeURIComponent(rehabPlan.id)}`}>查看患者自述</Button>}>
                           可在已发布方案中查看患者自述。完成率按已完成自报除以全部自报，不换算分钟。
                         </Alert>
                       </Grid>
@@ -784,7 +787,7 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                 </Grid>
 
                 <Grid item xs={12}>
-                  <Alert severity="info" action={<Button component={Link} to="/app/rehab-plans">打开新版方案工作台</Button>}>
+                  <Alert severity="info" action={<Button component={Link} to={`/app/rehab-plans?patientId=${encodeURIComponent(selectedPatient)}&planId=${encodeURIComponent(rehabPlan.id)}`}>打开新版方案工作台</Button>}>
                     本页保留计划和健康事实。训练状态来自患者自述，不再从旧计划进度数组推算完成率、训练次数或疼痛趋势。
                   </Alert>
                 </Grid>

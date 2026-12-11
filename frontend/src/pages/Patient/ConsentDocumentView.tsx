@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Container, Stack, TextField, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import httpClient from '../../services/httpClient';
 import type { RootState } from '../../store';
@@ -16,6 +16,10 @@ interface ConsentDocument {
 }
 function DocumentView({ id, role }: { id: string; role: 'doctor' | 'patient' }) {
   const { text } = useInterface();
+  const location = useLocation();
+  const returnTo = typeof (location.state as { returnTo?: unknown } | null)?.returnTo === 'string'
+    ? (location.state as { returnTo: string }).returnTo
+    : `/app/${role}/documents`;
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -61,8 +65,8 @@ function DocumentView({ id, role }: { id: string; role: 'doctor' | 'patient' }) 
     } catch { setError(text('未能下载文本，请重试。', 'Could not download the text. Please retry.')); }
   };
 
-  return <Stack spacing={2}>
-    <Box><Button component={Link} to={`/app/${role}/documents`}>{text('返回文档列表', 'Back to documents')}</Button></Box>
+  return <Container maxWidth="md" sx={{ py: 3 }}><Stack spacing={2}>
+    <Box><Button component={Link} to={returnTo}>{returnTo === `/app/${role}/documents` ? text('返回文档列表', 'Back to documents') : text('返回', 'Back')}</Button></Box>
     <Typography variant="h5" component="h1">{row?.title || text('知情同意', 'Informed consent')}</Typography>
     {document.loading && <CircularProgress size={24} aria-label={text('正在读取文档', 'Reading document')} />}
     {!!document.error && <Alert severity="error" action={<Button onClick={document.reload}>{text('重试', 'Retry')}</Button>}>{text('无法读取该文档。', 'Unable to load this document.')}</Alert>}
@@ -80,7 +84,7 @@ function DocumentView({ id, role }: { id: string; role: 'doctor' | 'patient' }) 
       </>}
       <Box><Button onClick={() => void downloadText()}>{text('下载文本', 'Download text')}</Button></Box>
     </>}
-  </Stack>;
+  </Stack></Container>;
 }
 
 export default function ConsentDocumentView() {

@@ -1,10 +1,11 @@
 import { formatAppDate } from './dateTime';
 import type { Notification } from '../services/notificationService';
+import { FOLLOWUP_ROLES as SHARED_FOLLOWUP_ROLES, validObjectId } from '../shared/contracts';
 
-const FOLLOWUP_ROLES = new Set(['patient', 'doctor', 'health_manager', 'admin']);
+const FOLLOWUP_ROLES = new Set<string>(SHARED_FOLLOWUP_ROLES);
 
 export function validFollowUpId(value: unknown): value is string {
-  return typeof value === 'string' && /^[a-f\d]{24}$/i.test(value);
+  return validObjectId(value);
 }
 
 /** Notification content is untrusted: only a known entity can select a route. */

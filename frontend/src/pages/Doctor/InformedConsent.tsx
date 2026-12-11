@@ -160,7 +160,7 @@ const InformedConsent: React.FC = () => {
         </>}
       </Stack></Paper>}
     </Stack>
-    {listVisible && <><Stack direction="row" spacing={1} sx={{ mb: 2 }}>
+    {listVisible && <><Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
       <TextField placeholder={text('搜索患者、同意书或状态', 'Search patients, consent forms, or status')} size="small" value={search} onChange={(event) => setSearch(event.target.value)}
         InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment> }} />
       <Button variant="outlined" disabled={loading} onClick={() => void load()}>{text('刷新', 'Refresh')}</Button>

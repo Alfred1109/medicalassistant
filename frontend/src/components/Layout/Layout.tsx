@@ -615,25 +615,27 @@ const Layout: React.FC = () => {
             <ListItemText primary={label('个人资料')} />
           </ListItemButton>
         </ListItem>
-        <ListItem disablePadding>
-          <ListItemButton
-            onClick={() => handleNavigate('/app/settings')}
-            selected={location.pathname === '/app/settings'}
-            sx={{
-              '&.Mui-selected': {
-                backgroundColor: alpha(theme.palette.primary.main, 0.1),
-                '&:hover': {
-                  backgroundColor: alpha(theme.palette.primary.main, 0.2),
+        {userRole !== 'admin' && (
+          <ListItem disablePadding>
+            <ListItemButton
+              onClick={() => handleNavigate('/app/settings')}
+              selected={location.pathname === '/app/settings'}
+              sx={{
+                '&.Mui-selected': {
+                  backgroundColor: alpha(theme.palette.primary.main, 0.1),
+                  '&:hover': {
+                    backgroundColor: alpha(theme.palette.primary.main, 0.2),
+                  }
                 }
-              }
-            }}
-          >
-            <ListItemIcon sx={{ color: location.pathname === '/app/settings' ? 'primary.main' : 'inherit' }}>
-              <SettingsIcon />
-            </ListItemIcon>
-            <ListItemText primary={label('系统设置')} />
-          </ListItemButton>
-        </ListItem>
+              }}
+            >
+              <ListItemIcon sx={{ color: location.pathname === '/app/settings' ? 'primary.main' : 'inherit' }}>
+                <SettingsIcon />
+              </ListItemIcon>
+              <ListItemText primary={label('系统设置')} />
+            </ListItemButton>
+          </ListItem>
+        )}
       </List>
     </>
   );
@@ -878,7 +880,7 @@ const Layout: React.FC = () => {
         }}
       >
         {userRole === 'admin' && !isMobile && <AdminWorkspaceTabs key={user?.id} home={roleHome} active={activeNavigation} />}
-        {activeNavigation && !(Boolean(currentTab) && location.pathname === activeNavigation.path) && (
+        {(userRole !== 'admin' || isMobile) && activeNavigation && !(Boolean(currentTab) && location.pathname === activeNavigation.path) && (
           <Breadcrumbs aria-label={text('当前位置', 'Current location')} sx={{ mb: 2, minWidth: 0 }}
             separator="›">
             <MuiLink component={Link} to={roleHome} underline="hover" color="text.secondary" variant="body2">

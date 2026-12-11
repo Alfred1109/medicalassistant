@@ -179,7 +179,7 @@ function AuthorizedResearchTasks({ onForbidden }: { onForbidden: (failure: unkno
             <Box>{Object.entries(fields).filter(([key])=> key !== 'sites' || current.allow_evaluation).map(([k,v]) =>
               <FormControlLabel key={k} label={v} control={<Checkbox checked={outputs.includes(k)}
                 onChange={e=>setOutputs(e.target.checked ? [...outputs,k] : outputs.filter(x=>x!==k))} />} />)}</Box>
-            <Stack direction="row"><Button variant="contained" disabled={busy || !outputs.length || !note.trim()}
+            <Stack direction="row" spacing={1} flexWrap="wrap"><Button variant="contained" disabled={busy || !outputs.length || !note.trim()}
               onClick={()=>void decide('approve')}>批准所选内容</Button>
               <Button disabled={busy || !note.trim()} onClick={()=>void decide('reject')}>拒绝发布</Button></Stack></>}
           <Button color="error" sx={{alignSelf:"start"}} disabled={busy} onClick={() => {setStopping(true); setStopReason('');}}>停止任务</Button></>}

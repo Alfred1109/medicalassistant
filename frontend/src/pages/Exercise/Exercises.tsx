@@ -81,10 +81,13 @@ const Exercises: React.FC = () => {
   
   // 过滤练习列表
   const filteredExercises = exercises.filter((exercise: any) => {
-    const matchesSearch = exercise.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                         exercise.description.toLowerCase().includes(searchTerm.toLowerCase());
+    const name = String(exercise.name || '').toLowerCase();
+    const description = String(exercise.description || '').toLowerCase();
+    const difficulty = String(exercise.difficulty || '').toLowerCase();
+    const term = searchTerm.toLowerCase();
+    const matchesSearch = name.includes(term) || description.includes(term);
     const matchesBodyPart = bodyPartFilter === 'all' || exercise.body_part === bodyPartFilter;
-    const matchesDifficulty = difficultyFilter === 'all' || exercise.difficulty.toLowerCase() === difficultyFilter.toLowerCase();
+    const matchesDifficulty = difficultyFilter === 'all' || difficulty === difficultyFilter.toLowerCase();
     
     return matchesSearch && matchesBodyPart && matchesDifficulty;
   });

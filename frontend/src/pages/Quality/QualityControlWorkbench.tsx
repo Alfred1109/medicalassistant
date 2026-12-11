@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
 import PatientSelect from '../../components/common/PatientSelect';
-import type { PatientOption } from '../../hooks/usePatientOptions';
+import { useScopedPatientOption, type PatientOption } from '../../hooks/usePatientOptions';
 import type { QualityFact, QualityFilters } from '../../types/quality';
 import { qualityFilters } from '../../utils/quality';
 import QualityMonitoringPanel from './QualityMonitoringPanel';
@@ -28,6 +28,8 @@ function QualityWorkspace({ actor }: {actor: {id: string; role: string}}) {
   const from = query.get('from') || '';
   const to = query.get('to') || '';
   const [patientId, setPatientId] = useState(appliedId);
+  const scoped = useScopedPatientOption(actor.role, actor.id, picked?.id === patientId ? '' : patientId);
+  const resolvedPatient = picked?.id === patientId ? picked : scoped.data;
   const [startDate, setStartDate] = useState(from);
   const [endDate, setEndDate] = useState(to);
   const [filterError, setFilterError] = useState('');
@@ -62,7 +64,7 @@ function QualityWorkspace({ actor }: {actor: {id: string; role: string}}) {
   const clear = () => {
     setPicked(null); setPatientId(''); setStartDate(''); setEndDate(''); updateFilters('', '', '');
   };
-  const patientNames = new Map<string,string>(picked ? [[picked.id, picked.name]] : []);
+  const patientNames = new Map<string,string>(resolvedPatient ? [[resolvedPatient.id, resolvedPatient.name]] : []);
   const scopeKey = JSON.stringify(filters);
   return <Container maxWidth="xl"><Stack spacing={2}>
     <Typography variant="h4" component="h1">{text('过程质控工作台', 'Quality Workbench')}</Typography>
@@ -75,7 +77,7 @@ function QualityWorkspace({ actor }: {actor: {id: string; role: string}}) {
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
         <PatientSelect role={actor.role} actorId={actor.id} size="small" sx={{minWidth:230}}
           label={text('患者范围（留空查看全部授权患者）','Patient scope (blank for all authorized patients)')}
-          value={patientId ? picked?.id === patientId ? picked : {id:patientId,name:patientId} : undefined}
+          value={patientId ? resolvedPatient ?? (scoped.loading ? undefined : {id:patientId,name:patientId}) : undefined}
           onChange={patient => { setPicked(patient); setPatientId(patient?.id || ''); }} />
         {processTab && <><TextField label={text('开始日期（选填）', 'Start date (optional)')} type="date" size="small" value={startDate} onChange={event => setStartDate(event.target.value)} InputLabelProps={{ shrink: true }} />
         <TextField label={text('结束日期（选填）', 'End date (optional)')} type="date" size="small" value={endDate} onChange={event => setEndDate(event.target.value)} InputLabelProps={{ shrink: true }} /></>}

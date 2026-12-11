@@ -1,15 +1,8 @@
 import type { ChipProps } from '@mui/material';
 import type { FollowUpRecord } from '../types/followup';
+import { FOLLOWUP_TYPES } from '../shared/contracts';
 
-export const followUpTypes = [
-  { value: 'phone', label: '电话随访' },
-  { value: 'online', label: '线上随访' },
-  { value: 'onsite', label: '门诊随访' },
-  { value: 'home_visit', label: '家庭访视' },
-  { value: 'remote_monitoring', label: '远程监测' },
-  { value: 'group', label: '小组随访' },
-  { value: 'other', label: '其他' },
-] as const;
+export const followUpTypes = FOLLOWUP_TYPES;
 
 // Display/filter metadata only. Transitions remain server-side domain operations.
 export const followUpStatuses = [

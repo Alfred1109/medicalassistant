@@ -1,0 +1,50 @@
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const sourcePath = path.join(rootDir, 'shared/contracts.mjs');
+const webOutPath = path.join(rootDir, 'frontend/src/shared/contracts.ts');
+const miniOutPath = path.join(rootDir, 'miniprogram-f300/miniprogram/shared/contracts.js');
+
+const source = readFileSync(sourcePath, 'utf8');
+const body = source
+  .split('\n')
+  .filter(line => !line.startsWith('// Canonical cross-platform') && !line.startsWith('// WeChat Miniprogram') && !line.startsWith('// Run `node scripts/sync_shared.mjs`'))
+  .join('\n')
+  .trim();
+
+export function renderWebTarget() {
+  const header = '// GENERATED FROM shared/contracts.mjs — DO NOT EDIT DIRECTLY.\n// Run `node scripts/sync_shared.mjs` to regenerate.\n/* eslint-disable */\n\n';
+  const tsBody = body
+    .replace('export function validObjectId(value)', 'export function validObjectId(value: unknown): value is string')
+    .replace('export function stableJson(value)', 'export function stableJson(value: unknown): string')
+    .replace('export function serializePatientSelfSnapshot(evidence)', 'export function serializePatientSelfSnapshot(evidence: Record<string, unknown>): string')
+    .replace('const snapshot = {};', 'const snapshot: Record<string, unknown> = {};')
+    .replace('    return `{${keys.map(key => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(\',\')}}`;', '    const record = value as Record<string, unknown>;\n    return `{${keys.map(key => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(\',\')}}`;')
+    .replace('export function followupManagementActions(item)', 'export function followupManagementActions(item: { status?: string; next_visit_id?: unknown; next_follow_up_id?: unknown; scheduled_date?: string | null })');
+  return `${header}${tsBody}\n`;
+}
+
+export function renderMiniTarget() {
+  const header = '// GENERATED FROM shared/contracts.mjs — DO NOT EDIT DIRECTLY.\n// Run `node scripts/sync_shared.mjs` to regenerate.\n\n';
+  const exportedNames = [];
+  const cjsBody = body
+    .replace(/^export const (\w+)/gm, (_, name) => {
+      exportedNames.push(name);
+      return `const ${name}`;
+    })
+    .replace(/^export function (\w+)/gm, (_, name) => {
+      exportedNames.push(name);
+      return `function ${name}`;
+    });
+  return `${header}${cjsBody}\n\nmodule.exports = {\n  ${exportedNames.join(',\n  ')},\n};\n`;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  mkdirSync(path.dirname(webOutPath), { recursive: true });
+  mkdirSync(path.dirname(miniOutPath), { recursive: true });
+  writeFileSync(webOutPath, renderWebTarget(), 'utf8');
+  writeFileSync(miniOutPath, renderMiniTarget(), 'utf8');
+  console.log('Synced shared contracts to frontend/src/shared/contracts.ts and miniprogram-f300/miniprogram/shared/contracts.js');
+}

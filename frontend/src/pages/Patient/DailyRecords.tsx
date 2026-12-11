@@ -262,6 +262,7 @@ const DailyRecords: React.FC = () => {
               <option value="true">{text('是', 'Yes')}</option><option value="false">{text('否', 'No')}</option>
             </TextField>
             <TextField label={text('备注', 'Notes')} multiline rows={3} fullWidth required value={form.note} disabled={busy}
+              helperText={!form.note.trim() ? text('请填写备注后保存', 'Notes are required before saving') : undefined}
               onChange={event => setForm({ ...form, note: event.target.value })} />
           </Stack>
         </DialogContent>

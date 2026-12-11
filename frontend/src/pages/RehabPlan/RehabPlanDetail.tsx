@@ -62,7 +62,10 @@ const RehabPlanDetail: React.FC = () => {
     if (!validId) navigate(returnTo);
   }, [validId, navigate, returnTo]);
 
+  const [deleteError, setDeleteError] = React.useState<string | null>(null);
+
   const handleDeleteClick = () => {
+    setDeleteError(null);
     setDeleteDialogOpen(true);
   };
 
@@ -72,10 +75,14 @@ const RehabPlanDetail: React.FC = () => {
 
   const handleDeleteConfirm = () => {
     if (id) {
+      setDeleteError(null);
       dispatch(deleteRehabPlan(id))
         .unwrap()
         .then(() => {
           navigate(returnTo);
+        })
+        .catch((err) => {
+          setDeleteError(apiErrorMessage(err, '删除康复计划失败，请重试。'));
         });
     }
     setDeleteDialogOpen(false);
@@ -125,16 +132,18 @@ const RehabPlanDetail: React.FC = () => {
           <Box>
             <IconButton
               color="primary"
+              aria-label={uiLabel("编辑康复计划")}
               onClick={() => navigate(`/app/rehab-plans/edit/${id}`, {state:{returnTo}})}
               sx={{ mr: 1 }}
             >
               <EditIcon />
             </IconButton>
-            <IconButton color="error" onClick={handleDeleteClick}>
+            <IconButton color="error" aria-label={uiLabel("删除康复计划")} onClick={handleDeleteClick}>
               <DeleteIcon />
             </IconButton>
           </Box>
         </Box>
+        {deleteError && <Alert severity="error" sx={{ mb: 2 }}>{deleteError}</Alert>}
 
         <Chip
           label={selectedPlan.status === 'active' ? uiLabel("进行中") : uiLabel("已完成")}

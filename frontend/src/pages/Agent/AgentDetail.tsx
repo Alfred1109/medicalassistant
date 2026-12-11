@@ -4,6 +4,7 @@ import React, { useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import {
+  Alert,
   Box,
   Button,
   Container,
@@ -54,11 +55,18 @@ const AgentDetail = () => {
     }
   }, [dispatch, id, navigate]);
   
+  const [deleteError, setDeleteError] = React.useState<string | null>(null);
+
   const handleDelete = () => {
     if (id && window.confirm('确定要删除这个助手吗？')) {
+      setDeleteError(null);
       dispatch(deleteAgent(id))
+        .unwrap()
         .then(() => {
           navigate('/app/agents');
+        })
+        .catch((err) => {
+          setDeleteError(typeof err === 'string' ? err : err?.message || '删除助手失败，请重试。');
         });
     }
   };
@@ -142,6 +150,7 @@ const AgentDetail = () => {
         >
           {uiLabel("删除")}{' '}</Button>
       </Box>
+      {deleteError && <Alert severity="error" sx={{ mb: 2 }}>{deleteError}</Alert>}
       
       <Grid container spacing={3}>
         <Grid item xs={12} md={6}>

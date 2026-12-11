@@ -95,12 +95,19 @@ const ExerciseDetail: React.FC = () => {
     setDeleteDialogOpen(false);
   };
   
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   // 确认删除练习
   const handleDeleteExercise = () => {
     if (id) {
+      setDeleteError(null);
       dispatch(deleteExercise(id))
+        .unwrap()
         .then(() => {
           navigate('/app/exercises');
+        })
+        .catch((err) => {
+          setDeleteError(typeof err === 'string' ? err : err?.message || '删除练习失败，请重试。');
         });
     }
     setDeleteDialogOpen(false);
@@ -168,7 +175,7 @@ const ExerciseDetail: React.FC = () => {
         >
           {uiLabel("返回练习列表")}{' '}</Button>
         
-        <Box display="flex" justifyContent="space-between" alignItems="center">
+        <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
           <Typography variant="h4" component="h1" gutterBottom>
             {selectedExercise.name}
           </Typography>
@@ -194,6 +201,7 @@ const ExerciseDetail: React.FC = () => {
             </Box>
           )}
         </Box>
+        {deleteError && <Alert severity="error" sx={{ mt: 2 }}>{deleteError}</Alert>}
       </Box>
       
       <Grid container spacing={3}>
@@ -387,21 +395,31 @@ const ExerciseDetail: React.FC = () => {
         </DialogTitle>
         <DialogContent>
           {selectedExercise.video_url && (
-            <Box sx={{ position: 'relative', paddingTop: '56.25%', width: '100%' }}>
-              <iframe
-                src={selectedExercise.video_url}
-                title={selectedExercise.name}
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  width: '100%',
-                  height: '100%',
-                  border: 'none'
-                }}
-                allowFullScreen
-              />
-            </Box>
+            /\.(mp4|webm|mov)(\?.*)?$/i.test(selectedExercise.video_url) ||
+            selectedExercise.video_url.startsWith('/api/rehabilitation/exercises/media/')
+              ? (
+                <video
+                  src={selectedExercise.video_url}
+                  controls
+                  style={{ width: '100%', maxHeight: '70vh', borderRadius: 4, backgroundColor: '#000' }}
+                />
+              ) : (
+                <Box sx={{ position: 'relative', paddingTop: '56.25%', width: '100%' }}>
+                  <iframe
+                    src={selectedExercise.video_url}
+                    title={selectedExercise.name}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      width: '100%',
+                      height: '100%',
+                      border: 'none'
+                    }}
+                    allowFullScreen
+                  />
+                </Box>
+              )
           )}
         </DialogContent>
       </Dialog>

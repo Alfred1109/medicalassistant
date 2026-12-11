@@ -66,14 +66,24 @@ const RehabPlanForm: React.FC = () => {
   // 手动创建计划提交
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const durationDays = parseInt(formData.duration, 10);
+    if (!formData.title.trim() || !formData.patientName.trim() || !formData.condition.trim()) {
+      setError('请填写计划标题、患者姓名和康复适应症。');
+      return;
+    }
+    if (!Number.isFinite(durationDays) || durationDays <= 0) {
+      setError('请输入有效的计划天数（大于 0）。');
+      return;
+    }
+    setError(null);
     
     // 转换为后端使用的字段名(snake_case)
     const planData: Partial<RehabPlan> = {
-      name: formData.title,
+      name: formData.title.trim(),
       description: formData.description,
-      patient_name: formData.patientName,
-      condition: formData.condition,
-      duration_days: parseInt(formData.duration, 10),
+      patient_name: formData.patientName.trim(),
+      condition: formData.condition.trim(),
+      duration_days: durationDays,
       status: formData.status as RehabPlan['status'],
     };
     
@@ -137,7 +147,14 @@ const RehabPlanForm: React.FC = () => {
       params.set('planId', loadedPlan.id);
       return <Navigate to={`/app/rehab-plans?${params}`} replace />;
     }
-    return <Alert severity={error ? 'error' : 'info'}>{error || uiLabel('正在读取方案')}</Alert>;
+    return (
+      <Alert
+        severity={error ? 'error' : 'info'}
+        action={error ? <Button size="small" color="inherit" onClick={() => navigate('/app/rehab-plans')}>{uiLabel('返回')}</Button> : undefined}
+      >
+        {error || uiLabel('正在读取方案')}
+      </Alert>
+    );
   }
 
   return (

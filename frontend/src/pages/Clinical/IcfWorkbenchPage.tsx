@@ -101,7 +101,7 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
         {error && <Alert severity="error">{error}</Alert>}
         {message && <Alert severity="success">{message}</Alert>}
         <Paper variant="outlined">
-          <Tabs value={tab} onChange={(_, next) => setTab(next)}>
+          <Tabs value={tab} onChange={(_, next) => setTab(next)} variant="scrollable" scrollButtons="auto">
             <Tab label={text('ICF 评估', 'ICF assessment')} />
             <Tab label={text('指标与预警', 'Indicators and alerts')} />
             <Tab label={text('患者评估报告', 'Assessment reports')} />
@@ -109,7 +109,7 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
           <Divider />
           <Box sx={{ p: 2 }}>
             {tab === 0 && <AssessmentTab patientId={activePatientId} medical={medical} run={run} onMessage={setMessage} />}
-            {tab === 1 && <MetricsTab patientId={activePatientId} run={run} onMessage={setMessage} />}
+            {tab === 1 && <MetricsTab patientId={activePatientId} medical={medical} run={run} onMessage={setMessage} />}
             {tab === 2 && <ReportTab patientId={activePatientId} medical={medical} run={run} onMessage={setMessage} />}
           </Box>
         </Paper>
@@ -204,7 +204,7 @@ function AssessmentTab({ patientId, medical, run, onMessage }: {
                   {rows.map(category => (
                     <TextField key={category.id}
                       label={`${category.code} ${category.name}`}
-                      size="small" sx={{ width: 260 }}
+                      size="small" sx={{ width: { xs: '100%', sm: 260 } }}
                       value={draft[category.code] ?? ''}
                       placeholder={text('0-4 或定性', '0–4 or text')}
                       onChange={event => setDraft(previous => ({ ...previous, [category.code]: event.target.value }))}
@@ -256,8 +256,8 @@ function AssessmentTab({ patientId, medical, run, onMessage }: {
 
 // ---------------- 指标与预警 ----------------
 
-function MetricsTab({ patientId, run, onMessage }: {
-  patientId: string; run: (action: () => Promise<void>) => Promise<void>; onMessage: (text: string) => void;
+function MetricsTab({ patientId, medical, run, onMessage }: {
+  patientId: string; medical: boolean; run: (action: () => Promise<void>) => Promise<void>; onMessage: (text: string) => void;
 }) {
   const { text } = useInterface();
   const [metrics, setMetrics] = useState<IcfMetricsResult | null>(null);
@@ -332,15 +332,18 @@ function MetricsTab({ patientId, run, onMessage }: {
           {config.metric_key === 'followup_completion_rate' && <Stack spacing={1} sx={{ mt: 1 }}>
             <Typography variant="body2" color="text.secondary">当前口径：排除作废节点，其他未终态及未知状态均按未完成计入分母；兼容历史完成状态。ICF 保留按计划时间升序前 500 条的既有取样（含空时间排序），未对总体完成率作推断。</Typography>
             <TextField size="small" type="number" label="完成率预警阈值（0—1）" inputProps={{ min: 0, max: 1, step: 0.05 }}
+              disabled={!medical}
               value={followupRates[config.id] ?? String(config.params.min_rate ?? 0.8)}
               onChange={event => setFollowupRates(values => ({ ...values, [config.id]: event.target.value }))} />
-            <Button size="small" onClick={() => saveFollowupConfig(config)}>保存完成率配置</Button>
+            {medical && <Button size="small" onClick={() => saveFollowupConfig(config)}>保存完成率配置</Button>}
           </Stack>}
-          <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-            <Button size="small" onClick={() => toggleConfig(config, !config.enabled)}>
-              {config.enabled ? '停用' : '启用'}
-            </Button>
-          </Stack>
+          {medical && (
+            <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+              <Button size="small" onClick={() => toggleConfig(config, !config.enabled)}>
+                {config.enabled ? '停用' : '启用'}
+              </Button>
+            </Stack>
+          )}
         </Paper>
       ))}
     </Stack>

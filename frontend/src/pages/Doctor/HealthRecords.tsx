@@ -159,7 +159,7 @@ const HealthRecords: React.FC = () => {
             加载患者健康记录...
           </Typography>
         </Box>
-      ) : (
+      ) : error ? null : (
         <Grid container spacing={3}>
           <Grid item xs={12} md={4}>
             <Card>

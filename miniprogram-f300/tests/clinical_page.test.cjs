@@ -30,6 +30,7 @@ function harness(handler) {
       if (name === '../../../services/api') return api;
       if (name === '../../../services/navigation') return { openCapture: (patientId, intent) => calls.push({ capturePatientId: patientId, intent }) };
       if (name === '../../../utils/reviewEvidence') return require('../miniprogram/utils/reviewEvidence');
+      if (name === '../../../shared/contracts') return require('../miniprogram/shared/contracts');
       throw new Error(`Unexpected require: ${name}`);
     },
   };

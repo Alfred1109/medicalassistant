@@ -32,7 +32,7 @@ const HealthThresholdPage = () => {
       <Breadcrumbs aria-label="breadcrumb" sx={{ mb: 2 }}>
         <Link
           component={RouterLink}
-          to="/app/health-manager/patients"
+          to="/app/health-manager"
           underline="hover"
           sx={{ display: 'flex', alignItems: 'center' }}
         >
@@ -54,7 +54,7 @@ const HealthThresholdPage = () => {
         >
           <TuneIcon sx={{ mr: 0.5 }} fontSize="inherit" />
           {text('健康数据阈值管理', 'Health thresholds')}
-          {patientId && ` - ${text('患者ID', 'Patient ID')}: ${patientId}`}
+          {patientId && ` - ${scoped.data?.name || (scoped.loading ? text('加载中…', 'Loading...') : patientId)}`}
         </Typography>
       </Breadcrumbs>
 
@@ -71,7 +71,7 @@ const HealthThresholdPage = () => {
         </Typography>
         {actor && <PatientSelect key={actor.id} role={actor.role} actorId={actor.id} size="small"
           label={text('患者专属阈值', 'Patient-specific thresholds')}
-          value={patientId ? scoped.data ?? { id: patientId, name: patientId } : undefined}
+          value={patientId ? (scoped.data ?? (scoped.loading ? undefined : { id: patientId, name: patientId })) : undefined}
           onChange={patient => navigate('/app/health-manager/thresholds' + (patient ? '/' + encodeURIComponent(patient.id) : ''))}
           sx={{ maxWidth: 370, mb: 2 }} />}
         <Divider sx={{ mb: 3 }} />

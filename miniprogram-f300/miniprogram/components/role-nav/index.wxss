@@ -30,7 +30,7 @@ button.role-nav-item.active { color: var(--selected); background: var(--selected
 .shape, .shape::before, .shape::after { position: absolute; box-sizing: border-box; }
 .shape { inset: 6rpx; }
 .shape-plans, .shape-followups, .shape-todos { border: 3rpx solid currentColor; border-radius: 5rpx; }
-.shape-plans::before, .shape-followups::before {
+.shape-plans::before, .shape-followups::before, .shape-todos::before {
   content: ''; top: 7rpx; left: 4rpx; right: 4rpx; height: 3rpx; background: currentColor;
 }
 .shape-plans::after { content: ''; top: 14rpx; left: 4rpx; width: 12rpx; height: 3rpx; background: currentColor; }

@@ -349,7 +349,7 @@ function TimelineForPatient({ patientId, actorId }: { patientId: string; actorId
 
       {/* 操作按钮 */}
       <Box sx={{ mb: 3, display: 'flex', flexWrap: 'wrap', gap: 1, justifyContent: 'space-between' }}>
-        <Stack direction="row" spacing={2}>
+        <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
           <Button
             variant="outlined"
             startIcon={<RefreshIcon />}
@@ -368,7 +368,7 @@ function TimelineForPatient({ patientId, actorId }: { patientId: string; actorId
             {showAlertsOnly ? text('显示全部数据', 'Show all data') : text('仅显示异常数据', 'Show alerts only')}
           </Button>
         </Stack>
-        <Stack direction="row" spacing={2}>
+        <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
           <Button
             color="primary"
             onClick={() => navigate(`/app/health-manager/health-records/${patientId}`)}

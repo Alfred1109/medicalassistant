@@ -121,7 +121,7 @@ const FormFillEmbedPage: React.FC = () => {
     };
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
-  });
+  }, []);
 
   const sourceExpired = Boolean(task?.remoteStatus && EXPIRED_SOURCE_STATUSES.includes(task.remoteStatus));
   const available = task && !sourceExpired && ['session_created', 'waiting_fill'].includes(task.status);
@@ -163,7 +163,7 @@ const FormFillEmbedPage: React.FC = () => {
       {(phase === 'loading' || phase === 'launching' || phase === 'confirming') && <CircularProgress size={24} />}
       {sourceExpired ? <Alert severity="info">{uiLabel('来源问卷会话已失效。请返回任务列表，为同一患者新建填报任务。')}</Alert>
         : task && !available && <Alert severity="info">当前任务状态为 {task.status}，可以返回任务列表核查。</Alert>}
-      <Stack direction="row" spacing={2}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} flexWrap="wrap">
         {available && <Button variant="contained" disabled={busy.current} onClick={launch}>打开或继续填写</Button>}
         {task && !sourceExpired && <Button disabled={busy.current} onClick={confirm}>核实提交状态</Button>}
         <Button onClick={() => navigate(returnTo)}>{uiLabel(sourceExpired ? '返回任务列表新建' : '返回任务列表')}</Button>

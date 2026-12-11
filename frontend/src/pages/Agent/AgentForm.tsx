@@ -171,6 +171,16 @@ const AgentForm = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     
+    if (!formData.name.trim()) {
+      setSnackbarMessage('请输入助手名称');
+      setSnackbarOpen(true);
+      return;
+    }
+    if (!formData.system_prompt.trim()) {
+      setSnackbarMessage('请输入系统提示词');
+      setSnackbarOpen(true);
+      return;
+    }
     if (jsonError) {
       return; // 不提交表单如果JSON有错误
     }

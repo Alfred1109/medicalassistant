@@ -1,5 +1,6 @@
 import type { FollowUpRecord, ReviewFollowUpRequest } from '../types/followup';
 import type { FillTask, PatientSelfTask } from '../services/formIntegrationService';
+import { serializePatientSelfSnapshot } from '../shared/contracts';
 
 class SourceResponseChangedError extends Error {
   constructor() { super('来源答卷已变更，无法批准。请退回随访并重新提交。'); }
@@ -55,28 +56,8 @@ const nonEmptyAnswers = (answers: unknown): answers is { question_id: number; an
     ((answer as { answer_text?: unknown }).answer_text === null ||
       typeof (answer as { answer_text?: unknown }).answer_text === 'string'));
 
-const stableJson = (value: unknown): string => {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
-  if (value && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>).sort(([left], [right]) => left.localeCompare(right));
-    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(',')}}`;
-  }
-  return JSON.stringify(value) ?? 'null';
-};
-
 async function patientSelfSnapshotDigest(evidence: NonNullable<PatientSelfTask['verifiedEvidence']>): Promise<string> {
-  const snapshot = {
-    fill_mode: evidence.fill_mode,
-    session_uuid: evidence.session_uuid,
-    response_id: evidence.response_id,
-    remote_status: evidence.remote_status,
-    submitted_at: evidence.submitted_at,
-    updated_at: evidence.updated_at,
-    questionnaire_version_ref: evidence.questionnaire_version_ref,
-    visit_code: evidence.visit_code ?? null,
-    answers: evidence.answers,
-  };
-  const bytes = new TextEncoder().encode(stableJson(snapshot));
+  const bytes = new TextEncoder().encode(serializePatientSelfSnapshot(evidence as unknown as Record<string, unknown>));
   const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }

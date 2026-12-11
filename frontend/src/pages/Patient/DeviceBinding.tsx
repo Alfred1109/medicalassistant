@@ -696,7 +696,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                           <Box display="flex" alignItems="center">
                             <Chip
                               size="small"
-                              label={getStatusLabel(displayStatus)}
+                              label={getStatusLabel(displayStatus, text)}
                               color={getStatusChipColor(displayStatus)}
                             />
                             {dialogStatus?.signal_strength != null && (
@@ -736,7 +736,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                       ? text('请在小程序中连接这块 Veepoo 手表并上传读数，然后在这里查看。也可以手工登记实际看到的读数。', 'Connect this Veepoo watch in the mini program and upload readings to view them here. You can also enter a reading you observed manually.')
                       : text('设备采集需先完成对应厂商接入。下面可以登记实际看到的读数，记录会标明“手工登记”。', 'Device collection requires an integration with its manufacturer. You can enter an observed reading below; it will be marked as manually recorded.')}
                   </Alert>
-                  <Stack direction="row" spacing={1} justifyContent="center" sx={{ mb: 2 }}>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="center" flexWrap="wrap" sx={{ mb: 2 }}>
                     <TextField size="small" label={text('类型', 'Type')} value={readingType} onChange={event => setReadingType(event.target.value)} />
                     <TextField size="small" label={text('数值', 'Value')} value={readingValue} onChange={event => setReadingValue(event.target.value)} />
                     <TextField size="small" label={text('单位', 'Unit')} value={readingUnit} onChange={event => setReadingUnit(event.target.value)} />

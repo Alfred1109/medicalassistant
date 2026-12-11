@@ -1,0 +1,126 @@
+// GENERATED FROM shared/contracts.mjs — DO NOT EDIT DIRECTLY.
+// Run `node scripts/sync_shared.mjs` to regenerate.
+
+const FOLLOWUP_ROLES = ['patient', 'doctor', 'health_manager', 'admin'];
+
+const ROLE_LABELS = {
+  doctor: '医生',
+  health_manager: '健康管理师',
+  patient: '患者',
+  admin: '管理员',
+};
+
+const VITAL_LABELS = {
+  blood_pressure: '血压',
+  heart_rate: '心率',
+  blood_glucose: '血糖',
+  body_temperature: '体温',
+  respiratory_rate: '呼吸频率',
+  oxygen_saturation: '血氧饱和度',
+};
+
+const FOLLOWUP_TYPES = [
+  { value: 'phone', label: '电话随访' },
+  { value: 'online', label: '线上随访' },
+  { value: 'onsite', label: '门诊随访' },
+  { value: 'home_visit', label: '家庭访视' },
+  { value: 'remote_monitoring', label: '远程监测' },
+  { value: 'group', label: '小组随访' },
+  { value: 'other', label: '其他' },
+];
+
+const FOLLOWUP_ACTIONS = {
+  reschedule: { key: 'reschedule', label: '重新安排时间', status: 'rescheduled', receipt: '随访已改期至 ' },
+  cancel: { key: 'cancel', label: '取消随访', status: 'canceled', receipt: '随访已取消。' },
+  overdue: { key: 'overdue', label: '标记逾期', status: 'overdue', receipt: '随访已标记为逾期。' },
+  lost: { key: 'lost', label: '认定失访', status: 'lost', receipt: '随访已认定为失访。' },
+  restore: { key: 'restore', label: '恢复随访', status: 'awaiting_fill', receipt: '随访已恢复为待填写。' },
+};
+
+const SELF_TASK_FILTERS = [
+  { value: '', label: '全部' },
+  { value: 'pending', label: '待填写' },
+  { value: 'submitted', label: '待核实' },
+  { value: 'confirmed', label: '已核实' },
+  { value: 'closed', label: '已关闭' },
+];
+
+const SELF_TASK_LAUNCH_STATUSES = ['assigned', 'active'];
+const STAFF_TASK_LAUNCH_STATUSES = ['session_created', 'waiting_fill'];
+
+const PATIENT_QUESTIONNAIRE_STATUS_LABELS = {
+  pending_plan_publication: '待方案发布',
+  assigned: '待填写',
+  active: '填写中',
+  submitted: '已提交 · 待医护核实',
+  confirmed: '已核实',
+  revoking: '正在取消',
+  revoked: '已取消',
+  cancelled: '已取消',
+  revoke_failed: '取消处理中',
+  expired: '已过期',
+};
+
+const PATIENT_SELF_SNAPSHOT_FIELDS = [
+  'fill_mode',
+  'session_uuid',
+  'response_id',
+  'remote_status',
+  'submitted_at',
+  'updated_at',
+  'questionnaire_version_ref',
+  'visit_code',
+  'answers',
+];
+
+function validObjectId(value) {
+  return typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value);
+}
+
+function stableJson(value) {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const keys = Object.keys(value).sort((left, right) => left.localeCompare(right));
+    return `{${keys.map(key => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+function serializePatientSelfSnapshot(evidence) {
+  const snapshot = {};
+  for (let i = 0; i < PATIENT_SELF_SNAPSHOT_FIELDS.length; i += 1) {
+    const key = PATIENT_SELF_SNAPSHOT_FIELDS[i];
+    snapshot[key] = evidence[key] === undefined ? null : evidence[key];
+  }
+  return stableJson(snapshot);
+}
+
+function followupManagementActions(item) {
+  if (!item || typeof item !== 'object') return [];
+  if (item.status === 'overdue') return [FOLLOWUP_ACTIONS.lost];
+  if (item.status === 'lost') return [FOLLOWUP_ACTIONS.restore];
+  if (!item.status || !['scheduled', 'awaiting_fill', 'rescheduled'].includes(item.status)) return [];
+  const actions = [FOLLOWUP_ACTIONS.reschedule];
+  if (!item.next_visit_id && !item.next_follow_up_id) actions.push(FOLLOWUP_ACTIONS.cancel);
+  if (item.scheduled_date && new Date(item.scheduled_date).getTime() <= Date.now()) {
+    actions.push(FOLLOWUP_ACTIONS.overdue);
+  }
+  return actions;
+}
+
+module.exports = {
+  FOLLOWUP_ROLES,
+  ROLE_LABELS,
+  VITAL_LABELS,
+  FOLLOWUP_TYPES,
+  FOLLOWUP_ACTIONS,
+  SELF_TASK_FILTERS,
+  SELF_TASK_LAUNCH_STATUSES,
+  STAFF_TASK_LAUNCH_STATUSES,
+  PATIENT_QUESTIONNAIRE_STATUS_LABELS,
+  PATIENT_SELF_SNAPSHOT_FIELDS,
+  validObjectId,
+  stableJson,
+  serializePatientSelfSnapshot,
+  followupManagementActions,
+};
