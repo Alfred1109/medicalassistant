@@ -16,6 +16,8 @@
 .tag { display: inline-block; margin-left: 14rpx; padding: 6rpx 16rpx; border-radius: 999rpx; background: var(--patient-sage-soft); color: var(--patient-sage); font-size: 25rpx; font-weight: 600; }
 .requirement { margin-top: 12rpx; color: var(--patient-muted); font-size: 28rpx; line-height: 1.55; }
 .video { width: 100%; margin-top: 18rpx; border-radius: 16rpx; }
+.guidance-images { display: flex; flex-direction: column; gap: 12rpx; margin-top: 16rpx; }
+.guidance-image { width: 100%; border-radius: 16rpx; }
 .hint, .empty { margin: 14rpx 0; color: var(--patient-muted); font-size: 27rpx; line-height: 1.55; }
 .picker, .textarea { margin-top: 16rpx; padding: 22rpx; border-radius: 16rpx; background: var(--patient-canvas); border: 1rpx solid var(--patient-line); color: var(--patient-ink); font-size: 30rpx; }
 .textarea { box-sizing: border-box; width: 100%; min-height: 160rpx; }

@@ -275,6 +275,14 @@ function PlanSummary({ plan, onFeedbackSaved, onUnavailable }: { plan: Published
             const videoUrl = /^https?:\/\/\S+$/i.test(guidance) ? guidance
               : /^\/api\/rehabilitation\/exercises\/media\/[a-f\d]{32}\.(mp4|webm)$/i.test(guidance)
                 ? API_BASE_URL + guidance.slice('/api'.length) : undefined;
+            const imageUrls = (item.guidance_image_urls || []).map(raw => {
+              const value = (raw || '').trim();
+              if (/^https?:\/\/\S+$/i.test(value)) return value;
+              if (/^\/api\/rehabilitation\/exercises\/media\/[a-f\d]{32}\.(jpg|jpeg|png|webp)$/i.test(value)) {
+                return API_BASE_URL + value.slice('/api'.length);
+              }
+              return '';
+            }).filter(Boolean);
             const versionedItem = `${plan.version_id}:${item.item_id}`;
             const isExercise = item.intervention_type === 'exercise';
             const times = doseTimes(item.medication_fields?.daily_dose_times);
@@ -292,7 +300,16 @@ function PlanSummary({ plan, onFeedbackSaved, onUnavailable }: { plan: Published
               <Typography fontWeight="medium">{item.name}</Typography>
               {item.description && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.description}</Typography>}
               {isExercise ? <Box sx={{ mt: 1 }}><PatientTrainingGuide key={versionedItem} arrangement={arrangement}
-                videoUrl={videoUrl} feedback={feedback} /></Box> : <>
+                videoUrl={videoUrl} imageUrls={imageUrls} feedback={feedback} /></Box> : <>
+                {imageUrls.length > 0 && <Box sx={{ my: 1 }}>
+                  <Typography variant="body2" gutterBottom>{uiLabel("本项指导图片")}</Typography>
+                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                    {imageUrls.map((imgUrl, idx) => (
+                      <img key={`${imgUrl}-${idx}`} src={imgUrl} alt={uiLabel(`指导图片 ${idx + 1}`)}
+                        style={{ maxWidth: '100%', maxHeight: 280, borderRadius: 8, objectFit: 'contain' }} />
+                    ))}
+                  </Stack>
+                </Box>}
                 {videoUrl && <Box><Typography variant="body2">{uiLabel("本项指导动作")}</Typography>
                   <video src={videoUrl} controls style={{ width: '100%', maxHeight: 320 }} /></Box>}
                 {item.intervention_type === 'monitoring' && (

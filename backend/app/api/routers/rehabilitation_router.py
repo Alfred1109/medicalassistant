@@ -37,7 +37,7 @@ from app.core.auth import get_current_active_user
 router = APIRouter()
 EXERCISE_MEDIA = FilePath(__file__).resolve().parents[3] / "data" / "exercise-media"
 EXERCISE_MEDIA_TYPES = {
-    "image/jpeg": ".jpg", "image/png": ".png", "video/mp4": ".mp4", "video/webm": ".webm",
+    "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "video/mp4": ".mp4", "video/webm": ".webm",
 }
 
 

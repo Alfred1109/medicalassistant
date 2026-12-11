@@ -59,6 +59,7 @@ class PublicationItem(BaseModel):
     applicability_conditions: list[str] | None = Field(default=None, max_length=100)
     patient_instructions: str | None = Field(default=None, max_length=5000)
     guidance_video_url: str | None = Field(default=None, max_length=500)
+    guidance_image_urls: list[str] | None = Field(default=None, max_length=9)
     questionnaire_task_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{24}$")
     questionnaire_phase: Literal["before_training", "after_training"] | None = None
     diet_fields: DietInterventionFields | None = None
@@ -77,6 +78,22 @@ class PublicationItem(BaseModel):
             return value
         raise ValueError("guidance video must be an uploaded file or an http(s) address")
 
+    @field_validator("guidance_image_urls")
+    @classmethod
+    def guidance_images(cls, value):
+        if not value:
+            return None
+        for entry in value:
+            if not isinstance(entry, str) or len(entry) > 500:
+                raise ValueError("guidance image url is invalid")
+            if re.fullmatch(r"/api/rehabilitation/exercises/media/[0-9a-f]{32}\.(jpg|jpeg|png|webp)", entry):
+                continue
+            parsed = urlsplit(entry)
+            if parsed.scheme in {"http", "https"} and parsed.netloc:
+                continue
+            raise ValueError("guidance image must be an uploaded file or an http(s) address")
+        return value
+
     @field_validator("execution_requirements")
     @classmethod
     def non_empty_requirements(cls, value):
@@ -91,7 +108,7 @@ class PublicationItem(BaseModel):
         if self.intervention_type == "questionnaire":
             if not self.questionnaire_task_id:
                 raise ValueError("问卷步骤需要关联患者自填任务")
-            if self.guidance_video_url:
+            if self.guidance_video_url or self.guidance_image_urls:
                 raise ValueError("问卷步骤通过自填任务执行")
         elif self.questionnaire_task_id or self.questionnaire_phase:
             raise ValueError("问卷任务及填写阶段只能用于问卷步骤")

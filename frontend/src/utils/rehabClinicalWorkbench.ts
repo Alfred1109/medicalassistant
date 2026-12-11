@@ -65,6 +65,13 @@ export function validateItems(items: DraftItem[]): DraftItem[] {
     return { ...item, name: item.name.trim(), description: item.description?.trim() || null,
       patient_instructions: item.patient_instructions?.trim() || null,
       guidance_video_url: item.guidance_video_url?.trim() || null,
+      ...(item.guidance_image_urls !== undefined
+        ? {
+          guidance_image_urls: item.guidance_image_urls?.map(url => url.trim()).filter(Boolean).length
+            ? item.guidance_image_urls.map(url => url.trim()).filter(Boolean)
+            : null,
+        }
+        : {}),
       execution_requirements: requirementLines, course };
   });
 }

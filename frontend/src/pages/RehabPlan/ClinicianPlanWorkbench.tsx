@@ -212,6 +212,11 @@ function safeGuidanceVideo(url?: string | null): string {
   return /^(https?:\/\/\S+|\/api\/rehabilitation\/exercises\/media\/[a-f\d]{32}\.(mp4|webm))$/i.test(value) ? value : '';
 }
 
+function safeGuidanceImage(url?: string | null): string {
+  const value = url?.trim() || '';
+  return /^(https?:\/\/\S+|\/api\/rehabilitation\/exercises\/media\/[a-f\d]{32}\.(jpg|jpeg|png|webp))$/i.test(value) ? value : '';
+}
+
 function InterventionEditor({ item, index, disabled, isDoctor, change, remove, library, questionnaireTasks, questionnaireTasksLoading, onCreateQuestionnaire, onVideoUploading }: {
   item: DraftItem; index: number; disabled: boolean; isDoctor: boolean; change: (next: DraftItem) => void; remove: () => void;
   library: { id: string; name: string; video_url: string }[];
@@ -221,7 +226,10 @@ function InterventionEditor({ item, index, disabled, isDoctor, change, remove, l
   const { label: uiLabel } = useInterface();
   const [videoError, setVideoError] = useState('');
   const [videoUploading, setVideoUploading] = useState(false);
+  const [imageError, setImageError] = useState('');
+  const [imageUploading, setImageUploading] = useState(false);
   const video = safeGuidanceVideo(item.guidance_video_url);
+  const images = (item.guidance_image_urls || []).map(safeGuidanceImage).filter(Boolean);
   const lines = (value?: string[] | null) => (value || []).join('\n');
   const parseLines = (value: string) => value.split('\n').map(line => line.trim()).filter(Boolean);
   const labels: Record<string, string> = { drug_ref: '药品', dosage: '用量', frequency: '频率', route: '给药方式',
@@ -393,6 +401,50 @@ function InterventionEditor({ item, index, disabled, isDoctor, change, remove, l
       {videoUploading && <Typography role="status" color="text.secondary">{uiLabel('视频正在上传，请稍候。')}</Typography>}
       {videoError && <Alert severity="error">{videoError}</Alert>}
       {video && <video src={video} controls style={{ width: '100%', maxHeight: 280 }} />}
+      <Typography variant="body2">{uiLabel("指导图片 / 图文宣教（选填，最多 9 张，发布后随这项任务给患者看）")}</Typography>
+      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+        <Button component="label" variant="outlined" size="small" disabled={disabled || images.length >= 9 || imageUploading}>
+          {uiLabel("上传指导图片")}
+          <input hidden type="file" multiple disabled={disabled || images.length >= 9 || imageUploading}
+            accept="image/jpeg,image/png,image/webp" onChange={async event => {
+              const files = Array.from(event.target.files || []).slice(0, Math.max(0, 9 - images.length));
+              event.target.value = '';
+              if (!files.length) return;
+              setImageError('');
+              setImageUploading(true);
+              const uploaded: string[] = [];
+              try {
+                for (const file of files) {
+                  const body = new FormData();
+                  body.append('file', file);
+                  const { data } = await httpClient.post<{ url?: string }>('/rehabilitation/exercises/media', body, { headers: { 'Content-Type': 'multipart/form-data' } });
+                  const validUrl = safeGuidanceImage(data.url);
+                  if (!validUrl) { setImageError('部分图片未能保存。'); continue; }
+                  uploaded.push(validUrl);
+                }
+                if (uploaded.length) {
+                  change({ ...item, guidance_image_urls: [...images, ...uploaded].slice(0, 9) });
+                }
+              } catch { setImageError('图片上传失败，请重试。'); }
+              finally { setImageUploading(false); }
+            }} />
+        </Button>
+        {images.length > 0 && <Typography variant="caption" color="text.secondary">{images.length} / 9 张</Typography>}
+      </Stack>
+      {imageUploading && <Typography role="status" color="text.secondary">{uiLabel('图片正在上传，请稍候。')}</Typography>}
+      {imageError && <Alert severity="error">{imageError}</Alert>}
+      {images.length > 0 && <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+        {images.map((imgUrl, imgIndex) => (
+          <Box key={`${imgUrl}-${imgIndex}`} sx={{ position: 'relative', width: 112 }}>
+            <img src={imgUrl} alt={`指导图 ${imgIndex + 1}`} style={{ width: '100%', height: 84, objectFit: 'cover', borderRadius: 8, display: 'block' }} />
+            <Button size="small" color="error" disabled={disabled} sx={{ mt: 0.25, px: 0.5, minWidth: 0 }}
+              onClick={() => {
+                const next = images.filter((_, idx) => idx !== imgIndex);
+                change({ ...item, guidance_image_urls: next.length ? next : null });
+              }}>{uiLabel("移除")}</Button>
+          </Box>
+        ))}
+      </Stack>}
     </Stack>
   </Paper>;
 }

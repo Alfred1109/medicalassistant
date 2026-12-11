@@ -10,9 +10,10 @@ const trainingStages = [
 
 type TrainingStage = typeof trainingStages[number]['id'];
 
-export default function PatientTrainingGuide({ arrangement, videoUrl, feedback }: {
+export default function PatientTrainingGuide({ arrangement, videoUrl, imageUrls = [], feedback }: {
   arrangement: ReactNode;
   videoUrl?: string | null;
+  imageUrls?: string[];
   feedback?: ReactNode;
 }) {
   const { label: uiLabel } = useInterface();
@@ -47,10 +48,16 @@ export default function PatientTrainingGuide({ arrangement, videoUrl, feedback }
 
     <Box id={`${guideId}-demonstration`} hidden={current !== 'demonstration'}>
       {current === 'demonstration' && <Stack spacing={1}>
+        {imageUrls.length > 0 && <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+          {imageUrls.map((imgUrl, idx) => (
+            <img key={`${imgUrl}-${idx}`} src={imgUrl} alt={uiLabel(`指导图片 ${idx + 1}`)}
+              style={{ maxWidth: '100%', maxHeight: 280, borderRadius: 8, objectFit: 'contain' }} />
+          ))}
+        </Stack>}
         {videoUrl
           ? <video src={videoUrl} controls playsInline preload="none" aria-label={uiLabel('本项指导动作')}
               onError={() => setVideoError(true)} style={{ width: '100%', maxHeight: 320 }} />
-          : <Typography variant="body2" color="text.secondary">{uiLabel('本项没有发布指导视频。')}</Typography>}
+          : imageUrls.length === 0 && <Typography variant="body2" color="text.secondary">{uiLabel('本项没有发布指导视频或图片。')}</Typography>}
         {videoError && <Alert severity="warning">{uiLabel('指导视频暂时无法播放，可回看医护发布的文字安排。')}</Alert>}
         {feedback && <Box><Button size="small" onClick={() => selectStage('feedback')}>{uiLabel('记录本次执行')}</Button></Box>}
       </Stack>}

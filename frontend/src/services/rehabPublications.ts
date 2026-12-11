@@ -21,6 +21,7 @@ export interface PublishedRehabItem {
   execution_requirements?: string[] | null;
   patient_instructions?: string | null;
   guidance_video_url?: string | null;
+  guidance_image_urls?: string[] | null;
   contraindications?: string[] | null;
   diet_fields?: Record<string, unknown> | null;
   medication_fields?: Record<string, unknown> | null;

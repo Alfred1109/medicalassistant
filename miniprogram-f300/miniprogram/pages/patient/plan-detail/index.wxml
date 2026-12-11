@@ -88,6 +88,9 @@
         </view>
         <view wx:if="{{item.schedule.intensity}}" class="meta">强度：{{item.schedule.intensity}}</view>
         <view wx:if="{{item.course.progression_rule}}" class="meta">进阶规则：{{item.course.progression_rule}}</view>
+        <view wx:if="{{item.guidance_image_urls && item.guidance_image_urls.length}}" class="guidance-images">
+          <image wx:for="{{item.guidance_image_urls}}" wx:for-item="imgUrl" wx:key="index" class="guidance-image" src="{{imgUrl}}" mode="widthFix" />
+        </view>
         <video wx:if="{{item.guidance_video_url}}" class="video" src="{{item.guidance_video_url}}" controls show-center-play-btn="true" />
         <view wx:if="{{item.intervention_type === 'monitoring'}}" class="detail-sublinks">
           <button class="retry" bindtap="openMonitoringCapture">去手表测量</button>
