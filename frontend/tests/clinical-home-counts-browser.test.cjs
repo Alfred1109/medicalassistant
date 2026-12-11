@@ -39,12 +39,19 @@ test('clinician home displays authorized counts and leaves failures explicit', {
     const tasks = page.getByRole('region', { name: '待处理工作' });
     await tasks.getByRole('heading', { name: '待医护审阅 · 4' }).waitFor();
     await tasks.getByRole('heading', { name: '待核验训练 · 6' }).waitFor();
-    await work.getByText('在管患者').getByText('7', { exact: true }).waitFor();
+    const countCard = work.getByRole('link', { name: /^在管患者/ });
+    await countCard.getByText('7', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     failCounts = true;
     await page.reload();
-    await page.getByRole('button', { name: '患者数量读取失败，重试' }).waitFor();
-    assert.equal(await work.getByText('在管患者').count(), 0);
+    const retry = work.getByRole('button', { name: '患者数量读取失败，重试' });
+    await retry.waitFor();
+    await countCard.getByText('—', { exact: true }).waitFor();
+    assert.equal(await work.getByText('7', { exact: true }).count(), 0);
+    failCounts = false;
+    await retry.click();
+    await countCard.getByText('7', { exact: true }).waitFor();
+    await retry.waitFor({ state: 'hidden' });
     await page.close();
   }
 });

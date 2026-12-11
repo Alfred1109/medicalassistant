@@ -45,6 +45,16 @@ npm run dev
 npm run build
 ```
 
+### Batch review of the auth screens
+
+After building the frontend, run this from `frontend/` with Playwright and Chrome available:
+
+```bash
+REHAB_AUTH_REVIEW_DIR=../output/playwright/auth-review node --test tests/auth-navigation-browser.test.cjs
+```
+
+Set `REHAB_PLAYWRIGHT_MODULE` if Playwright is installed outside this package. Check that the browser test ran without skips, then open the generated `index.html`. It shows three priority views and links to all 18 screenshots. Without `REHAB_AUTH_REVIEW_DIR`, the same browser checks run without saving screenshots.
+
 ## Project Structure
 
 ```
@@ -116,10 +126,9 @@ npm run format
 ```bash
 # Run tests
 npm test
-
-# Run tests in watch mode
-npm run test:watch
 ```
+
+Test files run with four Node workers. Build first and provide Playwright/Chrome for the browser suites. To run Web alongside the other project suites, see the root README.
 
 ## Component Examples
 

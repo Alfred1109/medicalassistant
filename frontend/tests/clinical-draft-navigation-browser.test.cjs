@@ -91,7 +91,8 @@ test('the clinical editor protects dirty drafts across links, history and browse
   await dirtyDialog.getByRole('button', { name: '放弃修改' }).click();
   await page.waitForFunction(() => document.querySelector('textarea')?.value === '原方案说明');
   await description.fill('保存后的说明');
-  await page.getByRole('button', { name: '保存医护草稿' }).click();
+  // Exercise the second save entry; the layout test exercises the first one.
+  await page.getByRole('button', { name: '保存医护草稿', exact: true }).last().click();
   await page.getByText('草稿已保存，患者尚看不到这次修改。').waitFor();
   await page.getByRole('button', { name: '返回方案列表' }).click();
   await page.getByRole('button', { name: '管理内容、发布与患者反馈' }).waitFor();

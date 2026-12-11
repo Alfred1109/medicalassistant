@@ -39,6 +39,10 @@ test('patient links a report and revises intake after a doctor returns it', {
         user: { id: role + '-account', role, name: role === 'doctor' ? '演示医生' : '演示患者', is_active: true },
       } });
       if (relative === '/api/health-records/patient-context') return route.fulfill({ json: { patient_id: patientId } });
+      if (relative === '/api/rehabilitation/reports') {
+        assert.equal(url.searchParams.get('patient_id'), patientId);
+        return route.fulfill({ json: { items: [], has_more: false } });
+      }
       if (relative.endsWith('/portrait')) return route.fulfill({ json: {
         patient: { id: patientId, name: '演示患者' }, plans: [], followups: [], timeline: [], recorded_at: time,
       } });

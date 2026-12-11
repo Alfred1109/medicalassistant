@@ -1,4 +1,4 @@
-"""Shared provisional follow-up metrics retain facts and historical spellings."""
+"""Shared follow-up metrics retain facts and historical spellings."""
 import unittest
 from collections import Counter
 from types import SimpleNamespace
@@ -31,16 +31,17 @@ class FollowupMetricTests(unittest.TestCase):
         result = _compute_followup_completion([{"status": state} for state in states], {})
         self.assertEqual(result["value"], expected["value"])
         self.assertEqual(result["detail"][0], expected)
-        self.assertIn("待临床确认", result["message"])
+        self.assertIn("当前口径：非作废节点均计入分母", result["message"])
+        self.assertIn("未终态及未知状态均按未完成统计", result["message"])
 
-    def test_no_denominator_is_unavailable_and_success_remains_provisional(self):
+    def test_no_denominator_is_unavailable_and_success_reports_the_current_rule(self):
         result = _compute_followup_completion([{"status": "void"}], {})
         self.assertEqual(result["state"], "insufficient_data")
         self.assertIsNone(result["value"])
-        self.assertIn("待临床确认", result["message"])
+        self.assertIn("无法计算完成率。当前口径", result["message"])
         success = _compute_followup_completion([{"status": "completed"}], {})
         self.assertEqual(success["state"], "ok")
-        self.assertIn("待临床确认", success["message"])
+        self.assertIn("达到阈值。当前口径", success["message"])
         with self.assertRaises(ValueError):
             followup_completion({}, {"completion_policy": "assume_reviewed_complete"})
 
@@ -97,5 +98,5 @@ class FollowupMetricConfigurationTests(unittest.IsolatedAsyncioTestCase):
         report = process_csv(overview, None).decode("utf-8-sig")
         self.assertIn("followup_source,followup_records", report)
         self.assertIn("plan_source,rehab_plans", report)
-        self.assertIn("completion:policy", report)
-        self.assertIn("待临床确认", report)
+        self.assertIn("completion:policy,conservative_non_void,当前口径", report)
+        self.assertIn("completion:value,0.5,当前口径", report)

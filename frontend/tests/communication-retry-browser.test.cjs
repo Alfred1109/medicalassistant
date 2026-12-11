@@ -116,6 +116,7 @@ test('a failed message can be retried only in its original patient conversation 
   assert.ok(socketKey);
 
   await composer.fill('甲患者尚未提交的输入');
+  await page.getByText('有未发送草稿', { exact: true }).waitFor();
   await page.getByText('乙患者', { exact: true }).click();
   await page.getByText('与 乙患者 的对话', { exact: true }).waitFor();
   assert.equal(await composer.inputValue(), '');
@@ -123,6 +124,8 @@ test('a failed message can be retried only in its original patient conversation 
   assert.equal(await page.getByRole('button', { name: '重试', exact: true }).count(), 0);
 
   await page.getByText('甲患者', { exact: true }).click();
+  // Both conversations can show polling mode while the route switches.
+  await page.getByText('与 甲患者 的对话', { exact: true }).waitFor();
   await page.getByText('轮询模式', { exact: true }).waitFor();
   assert.equal(await composer.inputValue(), '甲患者尚未提交的输入');
   assert.equal(new URL(page.url()).searchParams.get('conversation'), '00000000000000000000000a');

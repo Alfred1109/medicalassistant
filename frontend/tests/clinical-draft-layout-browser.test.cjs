@@ -67,17 +67,20 @@ test('the three-column editor saves selected fields and intervention order throu
   const types = page.getByRole('region', { name: '干预类型' });
   const order = page.getByRole('region', { name: '方案干预顺序' });
   const config = page.getByRole('region', { name: '干预配置' });
+  const videoInput = config.getByLabel('上传本项视频', { exact: true });
+  const saveDraft = page.getByRole('button', { name: '保存医护草稿', exact: true });
   const boxes = await Promise.all([types.boundingBox(), order.boundingBox(), config.boundingBox()]);
   assert.ok(boxes[0].x < boxes[1].x && boxes[1].x < boxes[2].x);
 
   await config.getByLabel('具体内容').fill('上传前修改的训练说明');
-  await config.locator('input[type="file"]').setInputFiles({ name: 'exercise.mp4', mimeType: 'video/mp4', buffer: Buffer.from('synthetic') });
+  await videoInput.setInputFiles({ name: 'exercise.mp4', mimeType: 'video/mp4', buffer: Buffer.from('synthetic') });
   await uploadStarted;
   await page.getByRole('status').getByText('视频正在上传，请稍候。').waitFor();
   assert.equal(await order.getByRole('button', { name: '2. 饮食记录' }).isDisabled(), true);
   assert.equal(await order.getByRole('button', { name: '下移步行' }).isDisabled(), true);
   assert.equal(await config.getByLabel('具体内容').isDisabled(), true);
-  assert.equal(await page.getByRole('button', { name: '保存医护草稿' }).isDisabled(), true);
+  assert.equal(await saveDraft.count(), 2);
+  for (const button of await saveDraft.all()) assert.equal(await button.isDisabled(), true);
   assert.equal(await page.getByRole('tab', { name: '确认发布' }).isDisabled(), true);
   await page.getByRole('link', { name: '返回患者工作区' }).click();
   const pendingDialog = page.getByRole('dialog', { name: '操作进行中' });
@@ -88,7 +91,7 @@ test('the three-column editor saves selected fields and intervention order throu
   await page.getByText('视频正在上传，请稍候。').waitFor({ state: 'detached' });
   assert.equal(await config.getByLabel('具体内容').inputValue(), '上传前修改的训练说明');
   failNextUpload = true;
-  await config.locator('input[type="file"]').setInputFiles({ name: 'retry.mp4', mimeType: 'video/mp4', buffer: Buffer.from('synthetic') });
+  await videoInput.setInputFiles({ name: 'retry.mp4', mimeType: 'video/mp4', buffer: Buffer.from('synthetic') });
   await page.getByText('视频没有上传。').waitFor();
   assert.equal(await order.getByRole('button', { name: '2. 饮食记录' }).isEnabled(), true);
 
@@ -98,7 +101,7 @@ test('the three-column editor saves selected fields and intervention order throu
   assert.equal(await config.getByLabel('具体内容').inputValue(), '更新后的饮食记录');
   await types.getByRole('button', { name: '添加心理干预' }).click();
   await config.getByLabel('干预名称').fill('睡眠记录');
-  await page.getByRole('button', { name: '保存医护草稿' }).click();
+  await saveDraft.first().click();
   await page.getByText('草稿已保存，患者尚看不到这次修改。').waitFor();
   assert.equal(saved.expected_draft_id, 'draft-a');
   assert.equal(saved.expected_draft_revision, 4);

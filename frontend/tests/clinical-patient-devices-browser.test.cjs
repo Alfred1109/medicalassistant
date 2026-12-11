@@ -60,6 +60,7 @@ class CdpSession {
           const entry = this.pending.get(message.id);
           if (!entry) return;
           this.pending.delete(message.id);
+          clearTimeout(entry.timer);
           if (message.error) entry.reject(new Error(`CDP ${entry.method} 失败: ${message.error.message}`));
           else entry.resolve(message.result);
         } else if (message.method) {
@@ -74,11 +75,17 @@ class CdpSession {
   send(method, params = {}) {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, method });
-      this.ws.send(JSON.stringify({ id, method, params }));
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         if (this.pending.delete(id)) reject(new Error(`CDP ${method} 超时`));
       }, 20000);
+      this.pending.set(id, { resolve, reject, method, timer });
+      try {
+        this.ws.send(JSON.stringify({ id, method, params }));
+      } catch (error) {
+        this.pending.delete(id);
+        clearTimeout(timer);
+        reject(error);
+      }
     });
   }
 
@@ -87,27 +94,25 @@ class CdpSession {
     this.listeners.get(method).push(handler);
   }
 
-  close() { try { this.ws.close(); } catch { /* 已关闭 */ } }
+  close() {
+    for (const { reject, timer } of this.pending.values()) {
+      clearTimeout(timer);
+      reject(new Error('CDP 会话已关闭'));
+    }
+    this.pending.clear();
+    try { this.ws.close(); } catch { /* 已关闭 */ }
+  }
 }
 
-async function startBrowser() {
-  const binary = findBrowserBinary();
-  if (!binary) return null;
+async function startBrowser(binary) {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rehab-devices-browser-'));
-
-  // 先占用一个端口再释放，得到可用端口号（存在理论竞态，验收环境可接受）。
-  const portHolder = http.createServer();
-  const port = await new Promise(resolve => {
-    portHolder.listen(0, '127.0.0.1', () => resolve(portHolder.address().port));
-  });
-  await new Promise(resolve => portHolder.close(resolve));
 
   const proc = spawn(binary, [
     '--headless',
     '--no-sandbox',
     '--disable-gpu',
     '--disable-dev-shm-usage',
-    `--remote-debugging-port=${port}`,
+    '--remote-debugging-port=0',
     `--user-data-dir=${userDataDir}`,
     '--window-size=1440,1000',
     '--no-first-run',
@@ -115,58 +120,71 @@ async function startBrowser() {
     'about:blank',
   ], { stdio: 'ignore' });
 
-  // 等待 DevTools 端口就绪。
-  let ready = false;
-  for (let i = 0; i < 100 && !ready; i += 1) {
+  const closeProcess = async () => {
+    if (proc.exitCode === null && proc.signalCode === null) {
+      await new Promise(resolve => {
+        proc.once('exit', resolve);
+        proc.kill('SIGKILL');
+      });
+    }
+    await fs.promises.rm(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  };
+
+  // Chromium 直接分配端口，避免多个场景先占后放端口时撞车。
+  let port;
+  for (let i = 0; i < 100 && !port; i += 1) {
     await new Promise(resolve => setTimeout(resolve, 100));
     try {
-      const response = await fetch(`http://127.0.0.1:${port}/json/version`);
-      ready = response.ok;
+      port = Number(fs.readFileSync(path.join(userDataDir, 'DevToolsActivePort'), 'utf8').split('\n')[0]);
     } catch { /* 未就绪，继续等待 */ }
   }
-  if (!ready) {
-    proc.kill('SIGKILL');
-    fs.rmSync(userDataDir, { recursive: true, force: true });
+  if (!port) {
+    await closeProcess();
     throw new Error('浏览器 DevTools 端口未在 10 秒内就绪');
   }
 
-  const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  const pageTarget = targets.find(target => target.type === 'page');
-  if (!pageTarget?.webSocketDebuggerUrl) throw new Error('未找到浏览器页面目标');
+  let session;
+  try {
+    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    const pageTarget = targets.find(target => target.type === 'page');
+    if (!pageTarget?.webSocketDebuggerUrl) throw new Error('未找到浏览器页面目标');
 
-  const session = new CdpSession(pageTarget.webSocketDebuggerUrl);
-  await session.connect();
-  await session.send('Page.enable');
-  await session.send('Runtime.enable');
-  await session.send('Network.enable');
+    session = new CdpSession(pageTarget.webSocketDebuggerUrl);
+    await session.connect();
+    await session.send('Page.enable');
+    await session.send('Runtime.enable');
+    await session.send('Network.enable');
 
-  const consoleExceptions = [];
-  const staticResourceFailures = [];
-  session.on('Runtime.exceptionThrown', params => {
-    const details = params.exceptionDetails || {};
-    consoleExceptions.push(details.exception?.description || `${details.text} ${details.url || ''}`.trim());
-  });
-  session.on('Network.responseReceived', params => {
-    const { response } = params;
-    const url = response.url || '';
-    // 合成 API 的错误状态是场景刻意注入的，只统计非 API 资源的失败（404 静态资源等）。
-    if (!url.includes(`${DEPLOY_PREFIX}/api/`) && response.status >= 400) {
-      staticResourceFailures.push(`${response.status} ${url}`);
-    }
-  });
+    const consoleExceptions = [];
+    const staticResourceFailures = [];
+    session.on('Runtime.exceptionThrown', params => {
+      const details = params.exceptionDetails || {};
+      consoleExceptions.push(details.exception?.description || `${details.text} ${details.url || ''}`.trim());
+    });
+    session.on('Network.responseReceived', params => {
+      const { response } = params;
+      const url = response.url || '';
+      // 合成 API 的错误状态是场景刻意注入的，只统计非 API 资源的失败（404 静态资源等）。
+      if (!url.includes(`${DEPLOY_PREFIX}/api/`) && response.status >= 400) {
+        staticResourceFailures.push(`${response.status} ${url}`);
+      }
+    });
 
-  return {
-    proc,
-    session,
-    consoleExceptions,
-    staticResourceFailures,
-    async close() {
-      session.close();
-      proc.kill('SIGKILL');
-      await new Promise(resolve => { proc.once('exit', resolve); setTimeout(resolve, 3000); });
-      fs.rmSync(userDataDir, { recursive: true, force: true });
-    },
-  };
+    return {
+      proc,
+      session,
+      consoleExceptions,
+      staticResourceFailures,
+      async close() {
+        session.close();
+        await closeProcess();
+      },
+    };
+  } catch (error) {
+    session?.close();
+    await closeProcess();
+    throw error;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -558,21 +576,12 @@ function createSyntheticApp() {
 // 验收场景
 // ---------------------------------------------------------------------------
 
-test('医护患者设备管理页真实浏览器验收（Chromium + 实际前端 + 合成 API）', async t => {
-  const browserBinary = findBrowserBinary();
-  if (!fs.existsSync(path.join(DIST_DIR, 'index.html'))) {
-    return t.skip('缺少前端构建产物 dist/，请先运行 npm run build 再执行浏览器验收');
-  }
-  if (!browserBinary) {
-    return t.skip('未安装 Chromium/Chrome，跳过浏览器渲染层');
-  }
-
+async function withDeviceFixture(browserBinary, run) {
   const app = createSyntheticApp();
-  const port = await app.port;
-  const base = `http://127.0.0.1:${port}`;
-  const browser = await startBrowser();
+  let browser;
   try {
-    assert.ok(browser, '浏览器应成功启动');
+    const base = `http://127.0.0.1:${await app.port}`;
+    browser = await startBrowser(browserBinary);
     const { state } = app;
 
     const seedSession = async role => {
@@ -580,11 +589,9 @@ test('医护患者设备管理页真实浏览器验收（Chromium + 实际前端
       await evaluate(browser, `localStorage.clear(); localStorage.setItem('token', 'synthetic-acceptance-token');`);
       state.role = role;
     };
-    const openPatientDevicesFromMenu = async (prefix, sectionTitle) => {
+    const openPatientDevicesFromMenu = async prefix => {
       await navigate(browser, `${base}${DEPLOY_PREFIX}/app/${prefix}`);
-      await waitForText(browser, '患者管理');
-      await clickElement(browser, '.MuiListItemButton-root', { exact: sectionTitle });
-      await clickElement(browser, '.MuiListItemButton-root', { exact: '患者管理' });
+      await clickElement(browser, 'nav[aria-label="角色导航"] a', { exact: '患者' });
       await waitForText(browser, '患者一');
       await clickElement(browser, 'button[aria-label="打开患者工作区"]');
       await waitForExpr(browser, `window.location.pathname.endsWith('/app/${prefix}/clinical') && new URLSearchParams(window.location.search).get('patientId') === 'p1'`, '患者工作区');
@@ -601,295 +608,317 @@ test('医护患者设备管理页真实浏览器验收（Chromium + 实际前端
         '设备页保留选中的患者');
     };
 
-    // ---------------------------------------------------------------------
-    // 场景 1：医护登录 → 菜单进入设备管理页 → 选择器只显示已授权患者 → 列表加载
-    // ---------------------------------------------------------------------
-    await t.test('场景1：医生经菜单进入设备管理页并加载已授权患者设备', async () => {
+    const openDoctorDevices = async () => {
       await seedSession('doctor');
-      await openPatientDevicesFromMenu('doctor', '医生工作站');
+      await navigate(browser, `${base}${DEPLOY_PREFIX}/app/doctor/devices?patientId=p1`);
       await waitForText(browser, '合成血压计');
-      const text = await bodyText(browser);
-      assert.ok(text.includes('类型: 血压计'), '设备列表应展示设备类型');
-      assert.ok(!text.includes('未授权患者'), '不应出现未授权患者');
-
-      assert.ok(await evaluate(browser, `!!document.querySelector('a[href$="/clinical?patientId=p1"]')`),
-        '设备页保留返回同一患者工作区的链接');
-    });
-
-    // ---------------------------------------------------------------------
-    // 场景 2：绑定设备——表单校验、成功刷新、403/409/503 失败可见且不破坏页面
-    // ---------------------------------------------------------------------
-    await t.test('场景2：绑定设备的校验、成功与失败路径', async () => {
-      // 成功路径
-      await clickElement(browser, 'button', { contains: '添加设备' });
-      await waitForText(browser, '绑定新设备');
-      assert.equal(await buttonDisabled(browser, '确认绑定'), true,
-        '设备类型与名称为空时「确认绑定」应禁用');
-
-      await chooseSelectOption(browser, '.MuiDialog-root .MuiSelect-select', '血压计');
-      await fillField(browser, '设备名称', '合成血糖仪');
-      await fillField(browser, '设备型号（选填）', 'GM-300');
-      assert.equal(await buttonDisabled(browser, '确认绑定'), false, '必填项齐全后「确认绑定」应可用');
-      await clickElement(browser, 'button', { contains: '确认绑定' });
-
-      await waitForSnackbar(browser, '绑定成功');
-      await waitForText(browser, '合成血糖仪');
-      const bindCalls = state.calls.filter(call => call.path === '/api/devices/bind' && call.method === 'POST');
-      assert.deepEqual(bindCalls.at(-1).body, {
-        device_type: '血压计', name: '合成血糖仪', patient_id: 'p1', model: 'GM-300',
-      }, '绑定请求应携带患者 ID 与设备字段');
-      // 对话框退场动画结束后才卸载，等待而非立刻断言。
-      await waitForExpr(browser,
-        `![...document.querySelectorAll('h6')].some(el => el.textContent.includes('绑定新设备'))`,
-        '成功后绑定对话框关闭');
-
-      // 失败路径：403 / 409 / 503，错误可见且页面不崩、列表不脏
-      const failureCases = [
-        { status: 403, body: { detail: '没有该患者的设备操作权限' } },
-        { status: 409, body: { detail: '设备名称已被该患者绑定' } },
-        { status: 503, body: { error: 'PATIENT_IDENTITY_AMBIGUOUS', detail: '患者身份歧义' } },
-      ];
-      for (const failure of failureCases) {
-        state.bindFailure = failure;
-        await clickElement(browser, 'button', { contains: '添加设备' });
-        await waitForText(browser, '绑定新设备');
-        await chooseSelectOption(browser, '.MuiDialog-root .MuiSelect-select', '手环');
-        await fillField(browser, '设备名称', '不应登记的设备');
-        await clickElement(browser, 'button', { contains: '确认绑定' });
-
-        const expectedMessage = failure.status === 503
-          ? '绑定失败: 患者档案标识存在歧义，请联系管理员核查历史数据。'
-          : `绑定失败: ${failure.body.detail}`;
-        await waitForSnackbar(browser, expectedMessage);
-        assert.ok(await bodyText(browser).then(text => text.includes('已绑定设备')),
-          '失败后页面应保持可用');
-        assert.ok(!(await bodyText(browser)).includes('不应登记的设备'),
-          '失败提交不应进入设备列表');
-        // 关闭对话框，进入下一个失败用例
-        await clickElement(browser, 'button', { exact: '取消' });
-      }
-      state.bindFailure = null;
-    });
-
-    // ---------------------------------------------------------------------
-    // 场景 3：解绑——确认交互、取消、成功后列表更新
-    // ---------------------------------------------------------------------
-    await t.test('场景3：解绑设备的确认交互与列表更新', async () => {
-      // 注意：主标签页「设备管理」也是 button 元素且包含「管理」子串，必须精确匹配。
-      await clickElement(browser, 'button', { exact: '管理' });
-      await waitForText(browser, '基本信息');
-      await clickElement(browser, 'button', { contains: '解除绑定' });
-      await waitForText(browser, '确认解除绑定？');
-
-      // 先取消：设备仍在列表
-      await clickElement(browser, 'button', { exact: '取消' });
-      await waitForExpr(browser, `!document.body.innerText.includes('确认解除绑定？')`, '确认对话框关闭');
-      assert.ok((await bodyText(browser)).includes('合成血压计'), '取消解绑后设备仍在列表');
-
-      // 确认解绑：列表更新（场景 2 绑定的「合成血糖仪」应保留）
-      await clickElement(browser, 'button', { contains: '解除绑定' });
-      await waitForText(browser, '确认解除绑定？');
-      await clickElement(browser, 'button', { contains: '确认解绑' });
-      await waitForSnackbar(browser, '已解绑');
-      await waitForText(browser, '合成血糖仪');
-      // 只检查设备列表条目：解绑 snackbar 文本本身包含设备名，不能以整页文本判断。
-      await waitForExpr(browser,
-        `![...document.querySelectorAll('.MuiListItem-root')].some(li => li.textContent.includes('合成血压计'))`,
-        '解绑后设备应从列表消失');
-      assert.ok(state.calls.some(call => call.method === 'DELETE' && /\/api\/devices\/dev-1\/unbind$/.test(call.path)),
-        '应调用真实解绑端点');
-    });
-
-    // ---------------------------------------------------------------------
-    // 场景 4：手工读数录入——成功与失败路径
-    // ---------------------------------------------------------------------
-    await t.test('场景4：手工读数录入的成功与失败路径', async () => {
-      // 使用场景 2 绑定、场景 3 解绑后仍保留的「合成血糖仪」
-      await clickElement(browser, 'button', { exact: '管理' });
-      await waitForText(browser, '基本信息');
-      await clickElement(browser, '.MuiTab-root', { contains: '数据同步' });
-      await waitForText(browser, '登记读数');
-
-      assert.equal(await buttonDisabled(browser, '登记读数'), true, '类型/数值为空时「登记读数」应禁用');
-      await fillField(browser, '类型', '血压');
-      await fillField(browser, '数值', '120/80');
-      await fillField(browser, '单位', 'mmHg');
-      await clickElement(browser, 'button', { contains: '登记读数' });
-      await waitForSnackbar(browser, '已保存手工登记的读数');
-      const readingCalls = state.calls.filter(call => call.path.endsWith('/readings') && call.method === 'POST');
-      assert.equal(readingCalls.length, 1, '应恰好提交一次读数');
-      assert.deepEqual(
-        { data_type: readingCalls[0].body.data_type, value: readingCalls[0].body.value, unit: readingCalls[0].body.unit },
-        { data_type: '血压', value: '120/80', unit: 'mmHg' },
-        '读数载荷应与表单一致');
-
-      // 失败路径：合成 API 返回 503，页面给出明确错误
-      state.readingFailure = { status: 503, body: { error: 'PATIENT_IDENTITY_AMBIGUOUS', detail: '读数身份歧义' } };
-      await fillField(browser, '数值', '130/85');
-      await clickElement(browser, 'button', { contains: '登记读数' });
-      await waitForSnackbar(browser, '患者档案标识存在歧义，请联系管理员核查历史数据。');
-      assert.ok((await bodyText(browser)).includes('登记读数'), '失败后对话框应保持可用');
-      state.readingFailure = null;
-      await clickElement(browser, 'button', { contains: '关闭' });
-    });
-
-    // ---------------------------------------------------------------------
-    // 场景 5：503 PATIENT_IDENTITY_AMBIGUOUS 的设备列表加载提示与恢复
-    // ---------------------------------------------------------------------
-    await t.test('场景5：503 PATIENT_IDENTITY_AMBIGUOUS 提示与重试恢复', async () => {
-      state.deviceListFailure = { status: 503, body: { error: 'PATIENT_IDENTITY_AMBIGUOUS', message: 'ambiguous' } };
-      await navigate(browser, `${base}${DEPLOY_PREFIX}/app/doctor/devices`);
-      // 切换患者触发 DeviceBinding 重新挂载并加载失败。
-      // 只认 Alert 提示（场景 4 的失败 snackbar 也含同样文案，不能以整页文本判断）。
-      await chooseSelectOption(browser, 'input[role="combobox"]', '患者二');
-      await waitForExpr(browser,
-        `[...document.querySelectorAll('.MuiAlert-message')].some(el => el.textContent.includes('患者档案标识存在歧义'))`,
-        '设备列表加载失败的明确提示');
-
-      // 重试按钮恢复：清除失败后点击「重试」
-      state.deviceListFailure = null;
-      await clickElement(browser, 'button', { contains: '重试' });
-      await waitForText(browser, '合成手环');
-      await waitForExpr(browser,
-        `![...document.querySelectorAll('.MuiAlert-message')].some(el => el.textContent.includes('患者档案标识存在歧义'))`,
-        '恢复后错误提示消失');
-    });
-
-    // ---------------------------------------------------------------------
-    // 场景 1 补充：健康管理师同一页面入口
-    // ---------------------------------------------------------------------
-    await t.test('场景1b：健康管理师经菜单进入同一设备管理页', async () => {
-      await seedSession('health_manager');
-      await openPatientDevicesFromMenu('health-manager', '健康管理师');
-      // 前面场景解绑了初始设备，此时患者一列表中是场景 2 绑定的合成血糖仪。
-      await waitForText(browser, '合成血糖仪');
-    });
-
-    await t.test('分组入口可以打开不在首批目录中的已授权患者设备', async () => {
-      state.limitPatientDirectory = true;
-      try {
-        await navigate(browser, `${base}${DEPLOY_PREFIX}/app/health-manager/patients`);
-        await waitForText(browser, '患者一');
-        assert.ok(!(await bodyText(browser)).includes('患者二'));
-        await fillField(browser, '搜索患者', '患者二');
-        await waitForText(browser, '患者二');
-        assert.ok(state.calls.some(call => call.path === '/api/health-managers/patients' && call.query.q === '患者二' && call.query.skip === '0'));
-        await clickElement(browser, 'button[aria-label="打开患者工作区"]');
-        await waitForText(browser, '当前患者：患者二');
-        await clickElement(browser, 'summary', { exact: '评估、进度与设备' });
-        await clickElement(browser, 'a', { exact: '患者设备' });
-        await waitForText(browser, '合成手环');
-        await clickElement(browser, 'button', { exact: '设备数据' });
-        await clickElement(browser, 'button', { exact: '查看波形' });
-        await waitForExpr(browser, `document.querySelector('svg[aria-label^="ECG"] path')?.getAttribute('d')?.includes(',12.0')`, '波形保留采样间的短峰');
-        await clickElement(browser, 'button[aria-label="关闭详情"]');
-        await clickElement(browser, 'button', { exact: '按采集编号查找' });
-        await fillField(browser, '小程序回执上的采集编号', 'watch-receipt');
-        await clickElement(browser, 'button', { exact: '查找记录' });
-        await clickElement(browser, 'button', { exact: '查看记录' });
-        await waitForText(browser, '74 bpm');
-        await clickElement(browser, 'button[aria-label="关闭详情"]');
-        await waitForExpr(browser, "!document.querySelector('[role=dialog]')", '详情关闭');
-        await clickElement(browser, 'button', { exact: '手表历史' });
-        await waitForText(browser, '日常数据');
-        await clickElement(browser, 'button', { exact: '查看记录' });
-        await waitForText(browser, '步数 · 100');
-        await clickElement(browser, '[role="dialog"] button', { exact: '下一页' });
-        await waitForText(browser, '步数 · 110');
-        await clickElement(browser, 'button[aria-label="关闭详情"]');
-        await clickElement(browser, 'a', { exact: '返回患者工作区' });
-        await clickElement(browser, 'a', { exact: '返回患者目录' });
-        await waitForExpr(browser, `document.querySelector('input[placeholder="姓名、患者编号或诊断"]').value === "患者二"`, '返回目录保留关键词');
-      } finally { state.limitPatientDirectory = false; }
-    });
-
-    // ---------------------------------------------------------------------
-    // 场景 6：患者角色入口回归——患者自己的设备绑定页仍可用
-    // ---------------------------------------------------------------------
-    await t.test('场景6：患者角色设备绑定页回归', async () => {
-      await seedSession('patient');
-      await navigate(browser, `${base}${DEPLOY_PREFIX}/app/patient/devices`);
-      await waitForText(browser, '设备绑定与管理');
-      await waitForText(browser, '患者自有手环');
-
-      // 患者绑定走自选语义：请求不携带 patient_id
-      await clickElement(browser, 'button', { contains: '添加设备' });
-      await waitForText(browser, '绑定新设备');
-      await chooseSelectOption(browser, '.MuiSelect-select', '血压计');
-      await fillField(browser, '设备名称', '患者自选血压计');
-      await clickElement(browser, 'button', { contains: '确认绑定' });
-      await waitForSnackbar(browser, '绑定成功');
-      await waitForText(browser, '患者自选血压计');
-      const bindCalls = state.calls.filter(call => call.path === '/api/devices/bind' && call.method === 'POST');
-      assert.equal(bindCalls.at(-1).body.patient_id, undefined,
-        '患者自选绑定不应携带 patient_id');
-      assert.ok(state.calls.some(call => call.path === '/api/devices/' && call.method === 'GET' && !call.query.patient_id),
-        '患者列表应走无 patient_id 的自选端点语义');
-    });
-
-    await t.test('320px 窄屏的菜单、设备和问卷任务操作均可达', async () => {
-      await browser.session.send('Emulation.setDeviceMetricsOverride', {
-        width: 320, height: 900, deviceScaleFactor: 1, mobile: false,
-      });
-      try {
-        await seedSession('doctor');
-        await navigate(browser, `${base}${DEPLOY_PREFIX}/app/doctor`);
-        const menuClosed = `document.querySelector('button[aria-label="打开菜单"]').getAttribute('aria-expanded') === 'false'`;
-        const drawerInPlace = `Math.abs(document.querySelector('.MuiDrawer-paper').getBoundingClientRect().left) < 0.5`;
-        await clickElement(browser, 'button[aria-label="打开菜单"]');
-        await waitForExpr(browser, drawerInPlace, '导航菜单展开');
-        await clickElement(browser, 'button[aria-label="关闭菜单"]');
-        await waitForExpr(browser, menuClosed, '菜单关闭');
-        await clickElement(browser, 'button[aria-label="打开菜单"]');
-        await clickElement(browser, 'input[aria-label="搜索菜单"]');
-        await browser.session.send('Input.insertText', { text: '患者工作区' });
-        await clickElement(browser, '.MuiListItemButton-root', { exact: '患者工作区' });
-        await waitForExpr(browser, `location.pathname.endsWith('/app/doctor/clinical')`, '患者工作区');
-        await waitForExpr(browser, menuClosed, '跳转后菜单关闭');
-        assert.equal(await evaluate(browser, 'document.documentElement.scrollWidth - document.documentElement.clientWidth'), 0);
-
-        await seedSession('admin');
-        await navigate(browser, `${base}${DEPLOY_PREFIX}/app/admin/devices`);
-        await waitForText(browser, '设备管理');
-        const deviceSearch = 'input[placeholder="搜索设备名称、类型或型号..."]';
-        await waitForExpr(browser, `Boolean(document.querySelector('${deviceSearch}'))`, '设备搜索框');
-        assert.equal(await evaluate(browser, 'document.documentElement.scrollWidth - document.documentElement.clientWidth'), 0);
-
-        await navigate(browser, `${base}${DEPLOY_PREFIX}/app/admin/form-fill`);
-        await waitForText(browser, 'form-task-20');
-        const nextPage = 'button[aria-label="下一页"]';
-        await waitForExpr(browser, `(() => {
-          const next = document.querySelector('${nextPage}');
-          return next && !next.disabled
-            && next.getBoundingClientRect().right <= document.documentElement.clientWidth;
-        })()`, '问卷任务翻页按钮在屏幕内可用');
-        await clickElement(browser, nextPage);
-        await waitForText(browser, 'form-task-21');
-
-        await seedSession('patient');
-        await evaluate(browser, `localStorage.setItem('rehabman.interface-language', 'en-US')`);
-        await navigate(browser, `${base}${DEPLOY_PREFIX}/app/patient/devices`);
-        await waitForExpr(browser, `(() => {
-          const scroller = document.querySelector('[role="tablist"][aria-label="Device sections"]')?.parentElement;
-          return scroller && getComputedStyle(scroller).overflowX !== 'hidden';
-        })()`, '英文版设备标签可滚动');
-        await clickElement(browser, '[role="tab"]', { exact: 'Device data' });
-        await waitForText(browser, 'Device health data');
-      } finally {
-        await browser.session.send('Emulation.clearDeviceMetricsOverride');
-      }
-    });
-
-    await t.test('场景7：无未捕获异常与静态资源 404', async () => {
-      assert.deepEqual(browser.consoleExceptions, [], '控制台不应有未捕获异常');
-      assert.deepEqual([...new Set(browser.staticResourceFailures)], [], '不应有失败的静态资源请求');
-    });
-
-    // 诊断信息：合成 API 未匹配路径（不应包含设备相关端点）。
-    const unknownDeviceCalls = app.state.unknownApiPaths.filter(call => call.includes('/devices'));
-    assert.deepEqual(unknownDeviceCalls, [], '设备相关请求不应落入合成 API 的未匹配兜底');
+    };
+    await run({ browser, state, base, seedSession, openPatientDevicesFromMenu, openDoctorDevices });
+    assert.deepEqual(browser.consoleExceptions, [], '控制台不应有未捕获异常');
+    assert.deepEqual([...new Set(browser.staticResourceFailures)], [], '不应有失败的静态资源请求');
+    assert.deepEqual(state.unknownApiPaths.filter(call => call.includes('/devices')), [],
+      '设备相关请求不应落入合成 API 的未匹配兜底');
   } finally {
-    if (browser) await browser.close();
-    await app.close();
+    try { if (browser) await browser.close(); }
+    finally { await app.close(); }
   }
+}
+
+const scenarioWorkers = process.env.REHAB_SERIAL_BROWSER_SCENARIOS === '1' ? 1 : 3;
+test('医护患者设备管理页真实浏览器验收（Chromium + 实际前端 + 合成 API）', { concurrency: scenarioWorkers }, async t => {
+  const browserBinary = findBrowserBinary();
+  if (!fs.existsSync(path.join(DIST_DIR, 'index.html'))) {
+    return t.skip('缺少前端构建产物 dist/，请先运行 npm run build 再执行浏览器验收');
+  }
+  if (!browserBinary) {
+    return t.skip('未安装 Chromium/Chrome，跳过浏览器渲染层');
+  }
+
+  const scenarios = [];
+  const scenario = (name, run) => scenarios.push(t.test(name, () => withDeviceFixture(browserBinary, run)));
+
+  // ---------------------------------------------------------------------
+  // 场景 1：医护登录 → 菜单进入设备管理页 → 选择器只显示已授权患者 → 列表加载
+  // ---------------------------------------------------------------------
+  scenario('场景1：医生经菜单进入设备管理页并加载已授权患者设备', async ({ browser, seedSession, openPatientDevicesFromMenu }) => {
+    await seedSession('doctor');
+    await openPatientDevicesFromMenu('doctor');
+    await waitForText(browser, '合成血压计');
+    const text = await bodyText(browser);
+    assert.ok(text.includes('类型: 血压计'), '设备列表应展示设备类型');
+    assert.ok(!text.includes('未授权患者'), '不应出现未授权患者');
+
+    assert.ok(await evaluate(browser, `!!document.querySelector('a[href$="/clinical?patientId=p1"]')`),
+      '设备页保留返回同一患者工作区的链接');
+  });
+
+  // ---------------------------------------------------------------------
+  // 场景 2：绑定设备——表单校验、成功刷新、403/409/503 失败可见且不破坏页面
+  // ---------------------------------------------------------------------
+  scenario('场景2：绑定设备的校验、成功与失败路径', async ({ browser, state, openDoctorDevices }) => {
+    await openDoctorDevices();
+    // 成功路径
+    await clickElement(browser, 'button', { contains: '添加设备' });
+    await waitForText(browser, '绑定新设备');
+    assert.equal(await buttonDisabled(browser, '确认绑定'), true,
+      '设备类型与名称为空时「确认绑定」应禁用');
+
+    await chooseSelectOption(browser, '.MuiDialog-root .MuiSelect-select', '血压计');
+    await fillField(browser, '设备名称', '合成血糖仪');
+    await fillField(browser, '设备型号（选填）', 'GM-300');
+    assert.equal(await buttonDisabled(browser, '确认绑定'), false, '必填项齐全后「确认绑定」应可用');
+    await clickElement(browser, 'button', { contains: '确认绑定' });
+
+    await waitForSnackbar(browser, '绑定成功');
+    await waitForText(browser, '合成血糖仪');
+    const bindCalls = state.calls.filter(call => call.path === '/api/devices/bind' && call.method === 'POST');
+    assert.deepEqual(bindCalls.at(-1).body, {
+      device_type: '血压计', name: '合成血糖仪', patient_id: 'p1', model: 'GM-300',
+    }, '绑定请求应携带患者 ID 与设备字段');
+    // 对话框退场动画结束后才卸载，等待而非立刻断言。
+    await waitForExpr(browser,
+      `![...document.querySelectorAll('h6')].some(el => el.textContent.includes('绑定新设备'))`,
+      '成功后绑定对话框关闭');
+
+    // 失败路径：403 / 409 / 503，错误可见且页面不崩、列表不脏
+    const failureCases = [
+      { status: 403, body: { detail: '没有该患者的设备操作权限' } },
+      { status: 409, body: { detail: '设备名称已被该患者绑定' } },
+      { status: 503, body: { error: 'PATIENT_IDENTITY_AMBIGUOUS', detail: '患者身份歧义' } },
+    ];
+    for (const failure of failureCases) {
+      state.bindFailure = failure;
+      await clickElement(browser, 'button', { contains: '添加设备' });
+      await waitForText(browser, '绑定新设备');
+      await chooseSelectOption(browser, '.MuiDialog-root .MuiSelect-select', '手环');
+      await fillField(browser, '设备名称', '不应登记的设备');
+      await clickElement(browser, 'button', { contains: '确认绑定' });
+
+      const expectedMessage = failure.status === 503
+        ? '绑定失败: 患者档案标识存在歧义，请联系管理员核查历史数据。'
+        : `绑定失败: ${failure.body.detail}`;
+      await waitForSnackbar(browser, expectedMessage);
+      assert.ok(await bodyText(browser).then(text => text.includes('已绑定设备')),
+        '失败后页面应保持可用');
+      assert.ok(!(await bodyText(browser)).includes('不应登记的设备'),
+        '失败提交不应进入设备列表');
+      // 关闭对话框，进入下一个失败用例
+      await clickElement(browser, 'button', { exact: '取消' });
+    }
+    state.bindFailure = null;
+  });
+
+  // ---------------------------------------------------------------------
+  // 场景 3：解绑——确认交互、取消、成功后列表更新
+  // ---------------------------------------------------------------------
+  scenario('场景3：解绑设备的确认交互与列表更新', async ({ browser, state, openDoctorDevices }) => {
+    state.devices.push({ ...state.devices[0], id: 'dev-control', name: '另一台血压计' });
+    await openDoctorDevices();
+    // 注意：主标签页「设备管理」也是 button 元素且包含「管理」子串，必须精确匹配。
+    await clickElement(browser, 'button', { exact: '管理' });
+    await waitForText(browser, '基本信息');
+    await clickElement(browser, 'button', { contains: '解除绑定' });
+    await waitForText(browser, '确认解除绑定？');
+
+    // 先取消：设备仍在列表
+    await clickElement(browser, 'button', { exact: '取消' });
+    await waitForExpr(browser, `!document.body.innerText.includes('确认解除绑定？')`, '确认对话框关闭');
+    assert.ok((await bodyText(browser)).includes('合成血压计'), '取消解绑后设备仍在列表');
+
+    // 确认解绑：列表更新（同一患者的另一台设备应保留）
+    await clickElement(browser, 'button', { contains: '解除绑定' });
+    await waitForText(browser, '确认解除绑定？');
+    await clickElement(browser, 'button', { contains: '确认解绑' });
+    await waitForSnackbar(browser, '已解绑');
+    await waitForText(browser, '另一台血压计');
+    // 只检查设备列表条目：解绑 snackbar 文本本身包含设备名，不能以整页文本判断。
+    await waitForExpr(browser,
+      `![...document.querySelectorAll('.MuiListItem-root')].some(li => li.textContent.includes('合成血压计'))`,
+      '解绑后设备应从列表消失');
+    assert.ok(state.calls.some(call => call.method === 'DELETE' && /\/api\/devices\/dev-1\/unbind$/.test(call.path)),
+      '应调用真实解绑端点');
+  });
+
+  // ---------------------------------------------------------------------
+  // 场景 4：手工读数录入——成功与失败路径
+  // ---------------------------------------------------------------------
+  scenario('场景4：手工读数录入的成功与失败路径', async ({ browser, state, openDoctorDevices }) => {
+    await openDoctorDevices();
+    await clickElement(browser, 'button', { exact: '管理' });
+    await waitForText(browser, '基本信息');
+    await clickElement(browser, '.MuiTab-root', { contains: '数据同步' });
+    await waitForText(browser, '登记读数');
+
+    assert.equal(await buttonDisabled(browser, '登记读数'), true, '类型/数值为空时「登记读数」应禁用');
+    await fillField(browser, '类型', '血压');
+    await fillField(browser, '数值', '120/80');
+    await fillField(browser, '单位', 'mmHg');
+    await clickElement(browser, 'button', { contains: '登记读数' });
+    await waitForSnackbar(browser, '已保存手工登记的读数');
+    const readingCalls = state.calls.filter(call => call.path.endsWith('/readings') && call.method === 'POST');
+    assert.equal(readingCalls.length, 1, '应恰好提交一次读数');
+    assert.deepEqual(
+      { data_type: readingCalls[0].body.data_type, value: readingCalls[0].body.value, unit: readingCalls[0].body.unit },
+      { data_type: '血压', value: '120/80', unit: 'mmHg' },
+      '读数载荷应与表单一致');
+
+    // 失败路径：合成 API 返回 503，页面给出明确错误
+    state.readingFailure = { status: 503, body: { error: 'PATIENT_IDENTITY_AMBIGUOUS', detail: '读数身份歧义' } };
+    await fillField(browser, '数值', '130/85');
+    await clickElement(browser, 'button', { contains: '登记读数' });
+    await waitForSnackbar(browser, '患者档案标识存在歧义，请联系管理员核查历史数据。');
+    assert.ok((await bodyText(browser)).includes('登记读数'), '失败后对话框应保持可用');
+    state.readingFailure = null;
+    await clickElement(browser, 'button', { contains: '关闭' });
+  });
+
+  // ---------------------------------------------------------------------
+  // 场景 5：503 PATIENT_IDENTITY_AMBIGUOUS 的设备列表加载提示与恢复
+  // ---------------------------------------------------------------------
+  scenario('场景5：503 PATIENT_IDENTITY_AMBIGUOUS 提示与重试恢复', async ({ browser, state, base, seedSession }) => {
+    await seedSession('doctor');
+    state.deviceListFailure = { status: 503, body: { error: 'PATIENT_IDENTITY_AMBIGUOUS', message: 'ambiguous' } };
+    await navigate(browser, `${base}${DEPLOY_PREFIX}/app/doctor/devices`);
+    // 切换患者触发 DeviceBinding 重新挂载并加载失败。
+    // 只认 Alert 提示（场景 4 的失败 snackbar 也含同样文案，不能以整页文本判断）。
+    await chooseSelectOption(browser, 'input[role="combobox"]', '患者二');
+    await waitForExpr(browser,
+      `[...document.querySelectorAll('.MuiAlert-message')].some(el => el.textContent.includes('患者档案标识存在歧义'))`,
+      '设备列表加载失败的明确提示');
+
+    // 重试按钮恢复：清除失败后点击「重试」
+    state.deviceListFailure = null;
+    await clickElement(browser, 'button', { contains: '重试' });
+    await waitForText(browser, '合成手环');
+    await waitForExpr(browser,
+      `![...document.querySelectorAll('.MuiAlert-message')].some(el => el.textContent.includes('患者档案标识存在歧义'))`,
+      '恢复后错误提示消失');
+  });
+
+  // ---------------------------------------------------------------------
+  // 场景 1 补充：健康管理师同一页面入口
+  // ---------------------------------------------------------------------
+  scenario('场景1b：健康管理师经菜单进入同一设备管理页', async ({ browser, seedSession, openPatientDevicesFromMenu }) => {
+    await seedSession('health_manager');
+    await openPatientDevicesFromMenu('health-manager');
+    await waitForText(browser, '合成血压计');
+  });
+
+  scenario('分组入口可以打开不在首批目录中的已授权患者设备', async ({ browser, state, base, seedSession }) => {
+    await seedSession('health_manager');
+    state.limitPatientDirectory = true;
+    try {
+      await navigate(browser, `${base}${DEPLOY_PREFIX}/app/health-manager/patients`);
+      await waitForText(browser, '患者一');
+      assert.ok(!(await bodyText(browser)).includes('患者二'));
+      await fillField(browser, '搜索患者', '患者二');
+      await waitForText(browser, '患者二');
+      assert.ok(state.calls.some(call => call.path === '/api/health-managers/patients' && call.query.q === '患者二' && call.query.skip === '0'));
+      await clickElement(browser, 'button[aria-label="打开患者工作区"]');
+      await waitForText(browser, '当前患者：患者二');
+      await clickElement(browser, 'summary', { exact: '评估、进度与设备' });
+      await clickElement(browser, 'a', { exact: '患者设备' });
+      await waitForText(browser, '合成手环');
+      await clickElement(browser, 'button', { exact: '设备数据' });
+      await clickElement(browser, 'button', { exact: '查看波形' });
+      await waitForExpr(browser, `document.querySelector('svg[aria-label^="ECG"] path')?.getAttribute('d')?.includes(',12.0')`, '波形保留采样间的短峰');
+      await clickElement(browser, 'button[aria-label="关闭详情"]');
+      await clickElement(browser, 'button', { exact: '按采集编号查找' });
+      await fillField(browser, '小程序回执上的采集编号', 'watch-receipt');
+      await clickElement(browser, 'button', { exact: '查找记录' });
+      await clickElement(browser, 'button', { exact: '查看记录' });
+      await waitForText(browser, '74 bpm');
+      await clickElement(browser, 'button[aria-label="关闭详情"]');
+      await waitForExpr(browser, "!document.querySelector('[role=dialog]')", '详情关闭');
+      await clickElement(browser, 'button', { exact: '手表历史' });
+      await waitForText(browser, '日常数据');
+      await clickElement(browser, 'button', { exact: '查看记录' });
+      await waitForText(browser, '步数 · 100');
+      await clickElement(browser, '[role="dialog"] button', { exact: '下一页' });
+      await waitForText(browser, '步数 · 110');
+      await clickElement(browser, 'button[aria-label="关闭详情"]');
+      await clickElement(browser, 'a', { exact: '返回患者工作区' });
+      await clickElement(browser, 'a', { exact: '返回患者目录' });
+      await waitForExpr(browser, `document.querySelector('input[placeholder="姓名、患者编号或诊断"]').value === "患者二"`, '返回目录保留关键词');
+    } finally { state.limitPatientDirectory = false; }
+  });
+
+  // ---------------------------------------------------------------------
+  // 场景 6：患者角色入口回归——患者自己的设备绑定页仍可用
+  // ---------------------------------------------------------------------
+  scenario('场景6：患者角色设备绑定页回归', async ({ browser, state, base, seedSession }) => {
+    await seedSession('patient');
+    await navigate(browser, `${base}${DEPLOY_PREFIX}/app/patient/devices`);
+    await waitForText(browser, '设备绑定与管理');
+    await waitForText(browser, '患者自有手环');
+
+    // 患者绑定走自选语义：请求不携带 patient_id
+    await clickElement(browser, 'button', { contains: '添加设备' });
+    await waitForText(browser, '绑定新设备');
+    await chooseSelectOption(browser, '.MuiSelect-select', '血压计');
+    await fillField(browser, '设备名称', '患者自选血压计');
+    await clickElement(browser, 'button', { contains: '确认绑定' });
+    await waitForSnackbar(browser, '绑定成功');
+    await waitForText(browser, '患者自选血压计');
+    const bindCalls = state.calls.filter(call => call.path === '/api/devices/bind' && call.method === 'POST');
+    assert.equal(bindCalls.at(-1).body.patient_id, undefined,
+      '患者自选绑定不应携带 patient_id');
+    assert.ok(state.calls.some(call => call.path === '/api/devices/' && call.method === 'GET' && !call.query.patient_id),
+      '患者列表应走无 patient_id 的自选端点语义');
+  });
+
+  scenario('320px 窄屏的菜单、设备和问卷任务操作均可达', async ({ browser, base, seedSession }) => {
+    await browser.session.send('Emulation.setDeviceMetricsOverride', {
+      width: 320, height: 900, deviceScaleFactor: 1, mobile: false,
+    });
+    try {
+      await seedSession('doctor');
+      await navigate(browser, `${base}${DEPLOY_PREFIX}/app/doctor`);
+      const menuClosed = `document.querySelector('button[aria-label="打开菜单"]').getAttribute('aria-expanded') === 'false'`;
+      const drawerInPlace = `Math.abs(document.querySelector('.MuiDrawer-paper').getBoundingClientRect().left) < 0.5`;
+      await clickElement(browser, 'button[aria-label="打开菜单"]');
+      await waitForExpr(browser, drawerInPlace, '导航菜单展开');
+      await clickElement(browser, 'button[aria-label="关闭菜单"]');
+      await waitForExpr(browser, menuClosed, '菜单关闭');
+      await clickElement(browser, 'button[aria-label="打开菜单"]');
+      await clickElement(browser, 'input[aria-label="搜索菜单"]');
+      await browser.session.send('Input.insertText', { text: '患者工作区' });
+      await clickElement(browser, '.MuiListItemButton-root', { exact: '患者工作区' });
+      await waitForExpr(browser, `location.pathname.endsWith('/app/doctor/clinical')`, '患者工作区');
+      await waitForExpr(browser, menuClosed, '跳转后菜单关闭');
+      assert.equal(await evaluate(browser, 'document.documentElement.scrollWidth - document.documentElement.clientWidth'), 0);
+
+      await seedSession('admin');
+      await navigate(browser, `${base}${DEPLOY_PREFIX}/app/admin/devices`);
+      await waitForText(browser, '设备管理');
+      const deviceSearch = 'input[placeholder="搜索设备名称、类型或型号..."]';
+      await waitForExpr(browser, `Boolean(document.querySelector('${deviceSearch}'))`, '设备搜索框');
+      assert.equal(await evaluate(browser, 'document.documentElement.scrollWidth - document.documentElement.clientWidth'), 0);
+
+      await navigate(browser, `${base}${DEPLOY_PREFIX}/app/admin/form-fill`);
+      await waitForText(browser, 'form-task-20');
+      const nextPage = 'button[aria-label="下一页"]';
+      await waitForExpr(browser, `(() => {
+        const next = document.querySelector('${nextPage}');
+        return next && !next.disabled
+          && next.getBoundingClientRect().right <= document.documentElement.clientWidth;
+      })()`, '问卷任务翻页按钮在屏幕内可用');
+      await clickElement(browser, nextPage);
+      await waitForText(browser, 'form-task-21');
+
+      await seedSession('patient');
+      await evaluate(browser, `localStorage.setItem('rehabman.interface-language', 'en-US')`);
+      await navigate(browser, `${base}${DEPLOY_PREFIX}/app/patient/devices`);
+      await waitForExpr(browser, `(() => {
+        const scroller = document.querySelector('[role="tablist"][aria-label="Device sections"]')?.parentElement;
+        return scroller && getComputedStyle(scroller).overflowX !== 'hidden';
+      })()`, '英文版设备标签可滚动');
+      await clickElement(browser, '[role="tab"]', { exact: 'Device data' });
+      await waitForText(browser, 'Device health data');
+    } finally {
+      await browser.session.send('Emulation.clearDeviceMetricsOverride');
+    }
+  });
+
+  await Promise.all(scenarios);
 });

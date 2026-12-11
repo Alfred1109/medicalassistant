@@ -7,7 +7,7 @@ try { ({ chromium } = require(process.env.REHAB_PLAYWRIGHT_MODULE || 'playwright
 const origin = 'https://rehab.test';
 const dist = process.env.REHAB_WEB_DIST || path.resolve(__dirname, '../dist');
 const roles = {
-  admin: { home: 'admin', heading: '健康方案 · 节点配置', name: '示例管理员' },
+  admin: { home: 'admin', heading: '管理工作台', name: '示例管理员' },
   doctor: { home: 'doctor', heading: '患者工作', name: '示例医生',
     tabs: [['工作台','doctor'],['患者','doctor/patients'],['AI 助手','agents'],['知识中心','doctor/knowledge'],['我的','profile']] },
   health_manager: { home: 'health-manager', heading: '患者工作', name: '示例健管师',
@@ -16,15 +16,17 @@ const roles = {
     tabs: [['首页','patient/main-dashboard'],['待办','patient/todos'],['方案','rehab-plans'],['消息','patient/communications'],['我的','profile']] },
 };
 
+const roleWorkers = process.env.REHAB_SERIAL_BROWSER_SCENARIOS === '1' ? 1 : 4;
 test('shared Web entry opens the correct workspace and responsive navigation for each role', {
-  skip: !chromium || !existsSync(path.join(dist, 'index.html')), timeout: 90000,
+  skip: !chromium || !existsSync(path.join(dist, 'index.html')), concurrency: roleWorkers, timeout: 45000,
 }, async t => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome', headless: true });
   t.after(() => browser.close());
   const screenshots = process.env.REHAB_HOME_EVIDENCE;
   if (screenshots) mkdirSync(screenshots, { recursive: true });
-  for (const [role, { home, heading, name, tabs }] of Object.entries(roles)) {
+  await Promise.all(Object.entries(roles).map(([role, { home, heading, name, tabs }]) => t.test(role, async roleTest => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+    roleTest.after(() => page.close());
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', async route => {
@@ -53,7 +55,7 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     });
     await page.goto(origin + '/medical/app');
     await page.waitForURL('**/medical/app/' + home);
-    await page.getByRole('main').getByRole('heading', { name: heading, exact: true }).waitFor();
+    await page.getByRole('main').getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 8000 });
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 960 });
       const nav = page.getByRole('navigation', { name: '角色导航', exact: true });
@@ -87,6 +89,5 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       await page.getByRole('heading', { name: heading, exact: true }).waitFor();
     }
     assert.deepEqual(errors, []);
-    await page.close();
-  }
+  })));
 });

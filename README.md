@@ -46,4 +46,17 @@
 
 ## 开发与部署
 
+### 并行测试
+
+前端先执行 `npm run build` 生成浏览器测试产物，并准备 Playwright 和 Chrome。后端在项目虚拟环境安装测试调度依赖。然后从仓库根目录运行：
+
+```bash
+backend/.venv/bin/python -m pip install -r backend/requirements-test.txt
+python3 scripts/test.py
+```
+
+入口同时运行前端、后端、F300 小程序和运行脚本测试，分别保存日志到 `output/tests/`，任一套件失败时退出码非零。可用 `python3 scripts/test.py frontend backend --workers 4` 只跑指定套件，或用 `--serial` 对照排查。Playwright 在包外安装时，用 `REHAB_PLAYWRIGHT_MODULE` 指定模块路径；浏览器依赖或构建产物缺失时，相关用例可能跳过，请核对日志。
+
+后端默认按测试文件分配给 pytest-xdist worker。同一文件内保持进程隔离边界；如果已通过 `REHAB_TEST_*` 启用真实服务夹具，则后端改用单进程执行，避免共用实例的测试互相影响。真实数据库验收沿用各用例文档的隔离环境。
+
 请查看 `docs/develop.md` 文件获取详细的开发指南和部署说明。
