@@ -27,6 +27,7 @@ Page({
     this.initializeAuthMode();
   },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     if (this.data.loggedIn && this.data.identityConfirmed && !api.getSession()) this.expireOneIdSession();
   },
   onUnload() {

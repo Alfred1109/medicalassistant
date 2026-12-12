@@ -13,6 +13,7 @@ test('staff explicitly assigns a patient self-fill task using reviewed selectors
     return options.method === 'POST' ? { id: 'task' } : { items: [], total: 0 };
   } };
   const context = { URL, wx: {}, Page(value) { page = value; }, require(name) {
+      if (name === '../../../utils/decision') return require('../miniprogram/utils/decision');
     if (name === '../../../services/api') return api;
     if (name === '../../../services/formWebview') return require('../miniprogram/services/formWebview');
     if (name === '../../../utils/formTasks') return require('../miniprogram/utils/formTasks');
@@ -44,6 +45,7 @@ test('admin can manage staff fill tasks and cannot switch into patient self-fill
     return options.method === 'POST' ? { id: 'staff-task' } : { items: [], total: 0 };
   } };
   const context = { URL, Promise, wx: {}, Page(value) { page = value; }, require(name) {
+      if (name === '../../../utils/decision') return require('../miniprogram/utils/decision');
     if (name === '../../../services/api') return api;
     if (name === '../../../services/formWebview') return require('../miniprogram/services/formWebview');
     if (name === '../../../utils/formTasks') return require('../miniprogram/utils/formTasks');
@@ -83,6 +85,7 @@ test('staff questionnaire selection uses server patient search and scoped task s
     return { items: [], total: 0 };
   } };
   const context = { URL, wx: {}, Page(value) { page = value; }, require(name) {
+      if (name === '../../../utils/decision') return require('../miniprogram/utils/decision');
     if (name === '../../../services/api') return api;
     if (name === '../../../services/formWebview') return require('../miniprogram/services/formWebview');
     if (name === '../../../utils/formTasks') return require('../miniprogram/utils/formTasks');
@@ -120,6 +123,7 @@ test('both questionnaire WebViews renew only the original link and stop after su
     wx: { navigateBack() { calls.push('back'); } },
     Page(definition) { page = { ...definition, data: { ...definition.data }, setData(update) { Object.assign(this.data, update); } }; },
     require(name) {
+      if (name === '../../../utils/decision') return require('../miniprogram/utils/decision');
       if (name === '../config') return { apiBaseUrl: baseUrl };
       if (name === './api') return {
         getSession: () => session,

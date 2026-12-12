@@ -67,4 +67,4 @@
     <view wx:if="{{loading && loaded}}" class="footnote">正在刷新…</view>
   </block>
 </view>
-<role-nav current="health" />
+<role-nav current="health" theme-class="{{themeClass}}" />

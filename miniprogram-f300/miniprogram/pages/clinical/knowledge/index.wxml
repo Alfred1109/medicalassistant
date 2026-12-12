@@ -1,4 +1,4 @@
-<view class="page">
+<view class="page {{themeClass}}">
   <view class="header">
     <view class="eyebrow">e智同行</view>
     <view class="title">知识中心</view>
@@ -23,4 +23,4 @@
     <view wx:if="{{error}}" class="notice error" role="alert">{{error}}</view>
   </block>
 </view>
-<role-nav current="knowledge" />
+<role-nav current="knowledge" theme-class="{{themeClass}}" />

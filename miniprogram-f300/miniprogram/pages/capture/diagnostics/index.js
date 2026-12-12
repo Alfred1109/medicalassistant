@@ -21,6 +21,7 @@ Page({
     this.setData({ permitted, message: permitted ? '' : unauthorised });
   },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     if (!this.isAuthorised()) this.resetConnection(unauthorised, false);
   },
   onHide() { this.resetConnection('', this.isAuthorised()); },

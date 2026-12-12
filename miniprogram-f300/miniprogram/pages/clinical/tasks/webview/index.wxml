@@ -1,5 +1,5 @@
 <web-view wx:if="{{url}}" src="{{url}}" binderror="onWebviewError" />
-<view wx:elif="{{error || taskStatus}}" class="error-card">
+<view wx:elif="{{error || taskStatus}}" class="error-card {{themeClass}}">
   <view class="title">{{taskStatus || '无法打开问卷'}}</view>
   <view wx:if="{{error}}" class="message" aria-live="polite">{{error}}</view>
   <view wx:else class="message success" aria-live="polite">返回任务列表查看答卷核验状态。</view>

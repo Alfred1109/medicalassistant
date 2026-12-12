@@ -56,6 +56,7 @@ function createFormWebview(roles, bridgePath) {
       return !this._disposed && !!this._sessionStamp && this._sessionStamp === stamp(sessionForPage());
     },
     onShow() {
+      if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
       if (this._sessionStamp && !this.isCurrentSession()) {
         this.setData({ url: '', retrying: false, canRetry: false, error: '登录状态已变化，请从问卷列表重新打开。' });
       }

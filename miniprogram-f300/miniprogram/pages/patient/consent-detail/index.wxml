@@ -24,4 +24,4 @@
     <view class="footnote">此页面显示和记录系统当前保存的同意状态，不代表已完成法律审查或电子签名认证。</view>
   </block>
 </view>
-<role-nav current="todos" />
+<role-nav current="todos" theme-class="{{themeClass}}" />

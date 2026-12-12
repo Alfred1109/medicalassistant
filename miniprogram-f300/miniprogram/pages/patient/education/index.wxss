@@ -1,33 +1,33 @@
 @import "../patient-theme.wxss";
 
-.page { min-height: 100vh; padding: 30rpx 26rpx 64rpx; background: var(--patient-canvas); box-sizing: border-box; }
+.page { min-height: 100vh; padding: 30rpx 26rpx 64rpx; background: var(--canvas); box-sizing: border-box; }
 .heading { padding: 14rpx 8rpx 22rpx; }
-.title { color: var(--patient-ink); font-size: 44rpx; font-weight: 700; }
-.section-title { margin: 22rpx 8rpx 10rpx; color: var(--patient-ink); font-size: 34rpx; font-weight: 700; }
-.subtitle { margin-top: 12rpx; color: var(--patient-muted); font-size: 28rpx; line-height: 1.5; }
-.card, .state { margin: 18rpx 0; padding: 30rpx; border-radius: 24rpx; background: #fff; box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
-.plan-title { color: var(--patient-ink); font-size: 33rpx; font-weight: 700; }
-.guidance { margin-top: 18rpx; color: var(--patient-ink); font-size: 29rpx; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
-.guidance-item { margin-top: 24rpx; padding-top: 22rpx; border-top: 1rpx solid var(--patient-line); }
-.item-title { color: var(--patient-ink); font-size: 31rpx; font-weight: 650; }
-.requirement { margin-top: 12rpx; color: var(--patient-muted); font-size: 28rpx; line-height: 1.55; }
+.title { color: var(--ink); font-size: 44rpx; font-weight: 700; }
+.section-title { margin: 22rpx 8rpx 10rpx; color: var(--ink); font-size: 34rpx; font-weight: 700; }
+.subtitle { margin-top: 12rpx; color: var(--muted); font-size: 28rpx; line-height: 1.5; }
+.card, .state { margin: 18rpx 0; padding: 30rpx; border-radius: 24rpx; background: var(--surface); box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
+.plan-title { color: var(--ink); font-size: 33rpx; font-weight: 700; }
+.guidance { margin-top: 18rpx; color: var(--ink); font-size: 29rpx; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.guidance-item { margin-top: 24rpx; padding-top: 22rpx; border-top: 1rpx solid var(--line); }
+.item-title { color: var(--ink); font-size: 31rpx; font-weight: 650; }
+.requirement { margin-top: 12rpx; color: var(--muted); font-size: 28rpx; line-height: 1.55; }
 .video { width: 100%; margin-top: 18rpx; border-radius: 16rpx; }
 .course-image { width: 100%; margin-top: 18rpx; border-radius: 16rpx; }
-.feedback { width: 100%; box-sizing: border-box; min-height: 164rpx; height: 164rpx; margin-top: 16rpx; padding: 18rpx; border: 1rpx solid var(--patient-line); border-radius: 16rpx; background: var(--patient-canvas); font-size: 30rpx; }
-.state { color: var(--patient-muted); font-size: 29rpx; line-height: 1.6; }
-.error { color: var(--patient-danger); }
-.retry { margin: 20rpx 0 0; background: var(--patient-accent-soft); color: var(--patient-accent-ink); font-size: 28rpx; }
+.feedback { width: 100%; box-sizing: border-box; min-height: 164rpx; height: 164rpx; margin-top: 16rpx; padding: 18rpx; border: 1rpx solid var(--line); border-radius: 16rpx; background: var(--canvas); font-size: 30rpx; }
+.state { color: var(--muted); font-size: 29rpx; line-height: 1.6; }
+.error { color: var(--danger); }
+.retry { margin: 20rpx 0 0; background: var(--accent-soft); color: var(--accent); font-size: 28rpx; }
 .course-media .retry, .item-title, .plan-title { overflow-wrap: anywhere; }
 .load-more { padding: 20rpx; text-align: center; }
-.load-more button { color: var(--patient-accent-ink); background: var(--patient-accent-soft); font-size: 28rpx; }
-.error-text { color: var(--patient-danger); font-size: 26rpx; }
+.load-more button { color: var(--accent); background: var(--accent-soft); font-size: 28rpx; }
+.error-text { color: var(--danger); font-size: 26rpx; }
 
-button.lesson-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; width: 100%; min-height: 98rpx; margin: 0; padding: 16rpx 0; border-radius: 0; background: transparent; text-align: left; font-size: 31rpx; font-weight: 600; color: var(--patient-ink); }
+button.lesson-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; width: 100%; min-height: 98rpx; margin: 0; padding: 16rpx 0; border-radius: 0; background: transparent; text-align: left; font-size: 31rpx; font-weight: 600; color: var(--ink); }
 .lesson-row::after { border: 0; }
 .lesson-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.lesson-state { flex: none; color: var(--patient-muted); font-size: 27rpx; }
-.lesson-state.done { color: var(--patient-sage); font-weight: 700; }
+.lesson-state { flex: none; color: var(--muted); font-size: 27rpx; }
+.lesson-state.done { color: var(--sage); font-weight: 700; }
 .course-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; flex-wrap: wrap; }
-.progress-pill, .read-pill { display: inline-block; padding: 6rpx 16rpx; border-radius: 999rpx; background: var(--patient-sage-soft); color: var(--patient-sage); font-size: 25rpx; font-weight: 600; }
+.progress-pill, .read-pill { display: inline-block; padding: 6rpx 16rpx; border-radius: 999rpx; background: var(--sage-soft); color: var(--sage); font-size: 25rpx; font-weight: 600; }
 .read-pill { margin-top: 12rpx; }
-.primary-action { margin: 20rpx 0 0; color: #fff; background: var(--patient-accent); font-size: 30rpx; }
+.primary-action { margin: 20rpx 0 0; color: var(--on-accent); background: var(--accent); font-size: 30rpx; }

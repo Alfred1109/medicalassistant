@@ -1,23 +1,23 @@
 @import "../patient-theme.wxss";
 
-.page { min-height: 100vh; padding: 28rpx 24rpx 64rpx; background: var(--patient-canvas); box-sizing: border-box; }
-.card, .state { margin: 18rpx 0; padding: 30rpx; border-radius: 24rpx; background: #fff; box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
+.page { min-height: 100vh; padding: 28rpx 24rpx 64rpx; background: var(--canvas); box-sizing: border-box; }
+.card, .state { margin: 18rpx 0; padding: 30rpx; border-radius: 24rpx; background: var(--surface); box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
 .header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14rpx; }
-.title { flex: 1; min-width: 0; overflow-wrap: anywhere; word-break: break-word; color: var(--patient-ink); font-size: 38rpx; font-weight: 700; line-height: 1.35; }
-.status { flex: none; padding: 8rpx 18rpx; border-radius: 999rpx; background: var(--patient-accent-soft); color: var(--patient-accent-ink); font-size: 26rpx; font-weight: 600; }
-.section-title { margin-bottom: 18rpx; color: var(--patient-ink); font-size: 33rpx; font-weight: 700; }
-.body { color: var(--patient-ink); font-size: 30rpx; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
-.meta { margin-top: 16rpx; color: var(--patient-muted); font-size: 26rpx; }
-.notice { color: var(--patient-muted); font-size: 27rpx; line-height: 1.6; }
-.label { margin-top: 22rpx; color: var(--patient-ink); font-size: 28rpx; font-weight: 600; }
+.title { flex: 1; min-width: 0; overflow-wrap: anywhere; word-break: break-word; color: var(--ink); font-size: 38rpx; font-weight: 700; line-height: 1.35; }
+.status { flex: none; padding: 8rpx 18rpx; border-radius: 999rpx; background: var(--accent-soft); color: var(--accent); font-size: 26rpx; font-weight: 600; }
+.section-title { margin-bottom: 18rpx; color: var(--ink); font-size: 33rpx; font-weight: 700; }
+.body { color: var(--ink); font-size: 30rpx; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.meta { margin-top: 16rpx; color: var(--muted); font-size: 26rpx; }
+.notice { color: var(--muted); font-size: 27rpx; line-height: 1.6; }
+.label { margin-top: 22rpx; color: var(--ink); font-size: 28rpx; font-weight: 600; }
 .label-row { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; flex-wrap: wrap; margin-top: 22rpx; }
 .label-row .label { margin-top: 0; }
-button.quick-fill-name { flex: none; width: auto; min-height: 68rpx; margin: 0; padding: 8rpx 20rpx; border-radius: 999rpx; color: var(--patient-accent-ink); background: var(--patient-accent-soft); font-size: 25rpx; font-weight: 600; line-height: 1.35; }
-.input { margin-top: 12rpx; padding: 22rpx; border-radius: 16rpx; background: var(--patient-canvas); border: 1rpx solid var(--patient-line); color: var(--patient-ink); font-size: 30rpx; }
+button.quick-fill-name { flex: none; width: auto; min-height: 68rpx; margin: 0; padding: 8rpx 20rpx; border-radius: 999rpx; color: var(--accent); background: var(--accent-soft); font-size: 25rpx; font-weight: 600; line-height: 1.35; }
+.input { margin-top: 12rpx; padding: 22rpx; border-radius: 16rpx; background: var(--canvas); border: 1rpx solid var(--line); color: var(--ink); font-size: 30rpx; }
 .accept, .decline, .secondary, .retry { margin-top: 20rpx; font-size: 30rpx; }
-.accept { color: #fff; background: var(--patient-accent); }
-.decline { color: var(--patient-danger); background: var(--patient-danger-soft); }
-.secondary, .retry { color: var(--patient-accent-ink); background: var(--patient-accent-soft); }
-.state { color: var(--patient-muted); font-size: 29rpx; line-height: 1.6; }
-.error, .inline-error { color: var(--patient-danger); }
-.footnote { padding: 20rpx 10rpx; color: var(--patient-muted); font-size: 26rpx; line-height: 1.5; }
+.accept { color: var(--on-accent); background: var(--accent); }
+.decline { color: var(--danger); background: var(--danger-soft); }
+.secondary, .retry { color: var(--accent); background: var(--accent-soft); }
+.state { color: var(--muted); font-size: 29rpx; line-height: 1.6; }
+.error, .inline-error { color: var(--danger); }
+.footnote { padding: 20rpx 10rpx; color: var(--muted); font-size: 26rpx; line-height: 1.5; }

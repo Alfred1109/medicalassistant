@@ -14,7 +14,10 @@ function isDoctor() {
 
 Page({
   data: { authorized: false, error: '' },
-  onShow() { this.setData({ authorized: isDoctor(), error: '' }); },
+  onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
+    this.setData({ authorized: isDoctor(), error: '' });
+  },
   openQuestionnaires() {
     if (!isDoctor()) return this.setData({ authorized: false });
     wx.navigateTo({

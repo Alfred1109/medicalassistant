@@ -35,6 +35,7 @@
     "navigationBarTextStyle": "black",
     "backgroundColor": "#fcf9f4"
   },
+  "darkmode": true,
   "style": "v2",
   "sitemapLocation": "sitemap.json"
 }

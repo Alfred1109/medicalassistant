@@ -1,3 +1,4 @@
+const { showDecision } = require('../../../utils/decision');
 const { request, getSession } = require('../../../services/api');
 const { returnToRoleHome } = require('../../../services/navigation');
 
@@ -52,11 +53,11 @@ Page({
     const name = String(this.data.signedName || '').trim();
     if (!name) return wx.showToast({ title: '请填写签署姓名', icon: 'none' });
     const title = this.data.document && this.data.document.title || '知情同意文件';
-    wx.showModal({ title: '确认同意', content: `请确认你已阅读《${title}》全文，并同意提交。系统将记录签署姓名和同意状态。`, confirmText: '确认同意', success: (result) => { if (result.confirm) this.submitDecision(true, name); } });
+    showDecision(wx, this.data.theme, { title: '确认同意', content: `请确认你已阅读《${title}》全文，并同意提交。系统将记录签署姓名和同意状态。`, confirmText: '确认同意', success: (result) => { if (result.confirm) this.submitDecision(true, name); } });
   },
   confirmDecline() {
     const title = this.data.document && this.data.document.title || '知情同意文件';
-    wx.showModal({ title: '确认拒绝', content: `请确认你要拒绝《${title}》。系统将记录拒绝状态。`, confirmText: '确认拒绝', confirmColor: '#b34343', success: (result) => { if (result.confirm) this.submitDecision(false, ''); } });
+    showDecision(wx, this.data.theme, { title: '确认拒绝', content: `请确认你要拒绝《${title}》。系统将记录拒绝状态。`, destructive: true, confirmText: '确认拒绝', success: (result) => { if (result.confirm) this.submitDecision(false, ''); } });
   },
   async submitDecision(accepted, signedName) {
     const session = getSession() || {};

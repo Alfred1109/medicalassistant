@@ -14,4 +14,4 @@
   </view>
   <view wx:if="{{loading && loaded}}" class="footnote">正在刷新…</view>
 </view>
-<role-nav current="todos" />
+<role-nav current="todos" theme-class="{{themeClass}}" />

@@ -74,6 +74,7 @@ Page({
   },
 
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     if (this.syncIdentity() && this.data.view === 'overview') this.refreshCurrentView();
   },
 

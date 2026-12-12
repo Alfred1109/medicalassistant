@@ -1,32 +1,27 @@
+@import "../../shared/design.wxss";
 .role-nav-spacer { height: calc(120rpx + max(var(--device-bottom, 0px), env(safe-area-inset-bottom, 0px))); }
 .role-nav {
-  --selected: #c85a6a;
-  --selected-soft: #fcebef;
   position: fixed;
   inset: auto 0 0;
   z-index: 10;
   display: flex;
   align-items: center;
-  background: #fffdfb;
-  border-top: 1rpx solid #efe3df;
+  background: var(--surface);
+  border-top: 1rpx solid var(--line);
   padding: 6rpx 10rpx calc(6rpx + max(var(--device-bottom, 0px), env(safe-area-inset-bottom, 0px)));
 }
-.patient-nav { --selected: #c85a6a; --selected-soft: #fcebef; background: #fffdfb; }
-.patient-nav.theme-candy { --selected: #d84b82; --selected-soft: #ffe8f1; background: #fffbfe; border-top-color: #f2e2ec; }
-.doctor-nav { --selected: #2a5e8a; --selected-soft: #e8f1f8; }
 button.role-nav-item {
   display: flex; flex: 1 1 0; flex-direction: column; justify-content: center; align-items: center;
   min-width: 0; min-height: 108rpx; margin: 0 4rpx; padding: 6rpx 4rpx; border-radius: 18rpx;
-  border: 0; background: transparent; color: #575361; font-size: 25rpx; line-height: 1.3;
+  border: 0; background: transparent; color: var(--muted); font-size: 25rpx; line-height: 1.3;
 }
 button.role-nav-item::after { border: 0; }
-button.role-nav-item.active { color: var(--selected); background: var(--selected-soft); font-weight: 700; }
+button.role-nav-item.active { color: var(--accent); background: var(--accent-soft); font-weight: 700; }
 .symbol { position: relative; width: 48rpx; height: 46rpx; margin-bottom: 4rpx; }
 .unread-indicator {
   position: absolute; top: -6rpx; left: 26rpx; min-width: 26rpx; padding: 0 7rpx;
-  border-radius: 999rpx; background: #c85a6a; color: #fff; font-size: 21rpx; font-weight: 700; line-height: 28rpx; text-align: center;
+  border-radius: 999rpx; background: var(--accent); color: var(--on-accent); font-size: 21rpx; font-weight: 700; line-height: 28rpx; text-align: center;
 }
-.patient-nav.theme-candy .unread-indicator { background: #d84b82; }
 .shape, .shape::before, .shape::after { position: absolute; box-sizing: border-box; }
 .shape { inset: 6rpx; }
 .shape-plans, .shape-followups, .shape-todos { border: 3rpx solid currentColor; border-radius: 5rpx; }

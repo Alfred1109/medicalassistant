@@ -2,6 +2,7 @@ const { getSession, request } = require('../../services/api');
 const { getRoleNavigation, switchTopLevel } = require('../../services/navigation');
 Component({
   properties: {
+    themeClass: { type: String, value: "theme-peach" },
     current: { type: String, value: '' },
     unreadRevision: { type: Number, value: 0, observer() { if (this._attached) this.refreshUnread(getSession()); } },
   },
@@ -29,9 +30,7 @@ Component({
       const sessionChanged = this._session !== s;
       this._session = s;
       if (sessionChanged) this._counts = [0, 0];
-      const appTheme = typeof getApp === 'function' ? getApp()?.theme : null;
-      const themeClass = appTheme ? appTheme.getThemeClass(appTheme.getTheme()) : 'theme-peach';
-      this.setData({ items, bottomInset, themeClass, patient: role === 'patient', doctor: role === 'doctor', ...(sessionChanged && { unreadLabel: '' }) });
+      this.setData({ items, bottomInset, patient: role === 'patient', doctor: role === 'doctor', ...(sessionChanged && { unreadLabel: '' }) });
       if (items.some(item => item.showsUnread)) this.refreshUnread(s);
     },
     async refreshUnread(session) {

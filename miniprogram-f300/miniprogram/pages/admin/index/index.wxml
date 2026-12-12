@@ -1,4 +1,4 @@
-<view class="page {{view !== 'applications' ? 'staff-home' : ''}}">
+<view class="page {{view !== 'applications' ? 'staff-home' : ''}} {{themeClass}}">
   <view wx:if="{{actorId && (view === 'overview' || view === 'business')}}" class="staff-banner">
     <view class="business-search">
       <input class="search" aria-label="查找业务" placeholder="搜索设备、问卷、审批等业务" value="{{businessQuery}}" maxlength="100" bindinput="onBusinessQuery" />
@@ -170,4 +170,4 @@
   </block>
 
 </view>
-<role-nav wx:if="{{!reviewApplication}}" current="admin" />
+<role-nav wx:if="{{!reviewApplication}}" current="admin" theme-class="{{themeClass}}" />

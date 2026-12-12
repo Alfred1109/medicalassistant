@@ -1,13 +1,13 @@
 .error-card {
   margin: 28rpx 24rpx;
   padding: 28rpx;
-  background: var(--surface, #fff);
-  border: 1rpx solid var(--line, #dbe5ef);
+  background: var(--surface);
+  border: 1rpx solid var(--line);
   border-radius: 20rpx;
-  color: var(--ink, #14283f);
+  color: var(--ink);
 }
 .title { font-size: 32rpx; line-height: 1.35; font-weight: 700; }
-.message { color: #754b07; background: #fff2d9; padding: 16rpx; margin-top: 18rpx; border-radius: 12rpx; overflow-wrap: anywhere; }
-.message.success { color: #1c663d; background: #edf8ef; }
+.message { color: var(--butter); background: var(--butter-soft); padding: 16rpx; margin-top: 18rpx; border-radius: 12rpx; overflow-wrap: anywhere; }
+.message.success { color: var(--sage); background: var(--sage-soft); }
 .actions { display: flex; flex-direction: column; gap: 12rpx; margin-top: 20rpx; }
 .actions button { width: 100%; min-height: 86rpx; margin: 0; font-size: 27rpx; }

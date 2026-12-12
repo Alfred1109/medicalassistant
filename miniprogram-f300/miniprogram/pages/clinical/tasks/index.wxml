@@ -1,4 +1,4 @@
-<view class="page {{createOpen ? 'form-open' : ''}}">
+<view class="page {{createOpen ? 'form-open' : ''}} {{themeClass}}">
   <view class="header"><view class="title">问卷任务</view><button class="primary small" disabled="{{!actorId || saving || candidateLoading}}" bindtap="openCreate">新建</button></view>
   <view wx:if="{{actorId && !isAdmin}}" class="task-modes"><button class="{{taskMode === 'staff' ? 'primary' : 'secondary'}} small" data-mode="staff" bindtap="selectMode">医护代填</button><button class="{{taskMode === 'patient' ? 'primary' : 'secondary'}} small" data-mode="patient" bindtap="selectMode">患者自填</button></view>
   <view wx:if="{{actorId}}" class="card task-toolbar">
@@ -85,5 +85,5 @@
     </block>
     <view class="actions"><button class="secondary" disabled="{{saving}}" bindtap="closeCreate">取消</button><button class="primary" loading="{{saving}}" disabled="{{saving || patientIndex < 0 || referenceIndex < 0 || formIndex < 0 || candidateLoading}}" bindtap="createTask">创建任务</button></view>
   </view></view>
-  <role-nav wx:if="{{!createOpen && !patientFilterOpen}}" current="{{isAdmin ? 'admin' : section}}" />
+  <role-nav wx:if="{{!createOpen && !patientFilterOpen}}" current="{{isAdmin ? 'admin' : section}}" theme-class="{{themeClass}}" />
 </view>

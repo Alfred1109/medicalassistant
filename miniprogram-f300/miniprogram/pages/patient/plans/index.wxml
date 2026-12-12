@@ -26,4 +26,4 @@
   <view wx:if="{{hasMore}}" class="load-more"><view wx:if="{{moreError}}" class="error-text">{{moreError}}</view><button loading="{{loadingMore}}" disabled="{{loadingMore}}" bindtap="loadMore">加载更多</button></view>
   <view wx:if="{{loading && loaded}}" class="footnote">正在刷新…</view>
 </view>
-<role-nav current="plans" />
+<role-nav current="plans" theme-class="{{themeClass}}" />

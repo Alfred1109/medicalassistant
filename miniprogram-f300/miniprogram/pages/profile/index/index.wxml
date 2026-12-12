@@ -36,25 +36,23 @@
         <text class="arrow">›</text>
       </view>
     </view>
-    <view wx:if="{{role === 'patient'}}" class="card theme-card">
-      <view class="section-title">界面配色</view>
+    <view class="card theme-card">
+      <view class="section-title">个人外观</view>
+      <view class="hint" aria-live="polite">{{themeError || (themeBusy ? '正在同步外观…' : (themeSaved ? '外观已保存。' : '选择后自动保存，与当前账号的网页端同步。'))}}</view>
+      <button wx:if="{{themeError}}" class="secondary" bindtap="reloadTheme">重新读取</button>
+      <view class="theme-label">界面配色</view>
       <view class="theme-options">
-        <button class="theme-option {{theme === 'peach' ? 'active' : ''}}" data-theme="peach" bindtap="selectTheme">
-          <view class="theme-swatches" aria-hidden="true">
-            <text class="theme-dot dot-peach"></text>
-            <text class="theme-dot dot-butter"></text>
-            <text class="theme-dot dot-sage"></text>
-          </view>
-          <text class="theme-name">蜜桃奶酪鼠尾草</text>
+        <button wx:for="{{palettes}}" wx:key="id" data-key="palette" data-value="{{item.id}}" bindtap="selectTheme"
+          disabled="{{themeBusy || !!themeError}}" class="theme-option {{paletteChoice === item.id ? 'active' : ''}}"
+          aria-label="{{item.label}}{{paletteChoice === item.id ? '，已选中' : ''}}">
+          <text wx:if="{{item.id !== 'inherit'}}" class="theme-dot theme-{{item.id}} {{displayDark ? 'mode-dark' : ''}}"></text>{{item.label}}{{paletteChoice === item.id ? ' ✓' : ''}}
         </button>
-        <button class="theme-option {{theme === 'candy' ? 'active' : ''}}" data-theme="candy" bindtap="selectTheme">
-          <view class="theme-swatches" aria-hidden="true">
-            <text class="theme-dot dot-candy-pink"></text>
-            <text class="theme-dot dot-candy-blue"></text>
-            <text class="theme-dot dot-candy-lemon"></text>
-          </view>
-          <text class="theme-name">梦幻糖果色</text>
-        </button>
+      </view>
+      <view class="theme-label">显示模式</view>
+      <view class="theme-options">
+        <button wx:for="{{modes}}" wx:key="id" data-key="theme" data-value="{{item.id}}" bindtap="selectTheme"
+          disabled="{{themeBusy || !!themeError}}" class="theme-option {{modeChoice === item.id ? 'active' : ''}}"
+          aria-label="{{item.label}}{{modeChoice === item.id ? '，已选中' : ''}}">{{item.label}}{{modeChoice === item.id ? ' ✓' : ''}}</button>
       </view>
     </view>
     <view class="account-actions card">
@@ -70,4 +68,4 @@
     <text>{{environment}}</text><text wx:if="{{version}}"> · {{version}}</text><text> · 构建 {{buildId}}（点击复制）</text>
   </view>
 </view>
-<role-nav current="profile" />
+<role-nav current="profile" theme-class="{{themeClass}}" />

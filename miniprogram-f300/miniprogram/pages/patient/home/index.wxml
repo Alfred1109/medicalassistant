@@ -116,4 +116,4 @@
 
   </view>
 </view>
-<role-nav current="{{taskView ? 'todos' : 'home'}}" />
+<role-nav current="{{taskView ? 'todos' : 'home'}}" theme-class="{{themeClass}}" />

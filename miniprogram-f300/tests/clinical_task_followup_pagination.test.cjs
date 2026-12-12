@@ -20,6 +20,7 @@ function harness(handler) {
     URL, Promise, Number, String, Array, Math, encodeURIComponent,
     wx: {}, Page(definition) { page = definition; },
     require(name) {
+      if (name === '../../../utils/decision') return require('../miniprogram/utils/decision');
       if (name === '../../../services/api') return api;
       if (name === '../../../services/formWebview') return require('../miniprogram/services/formWebview');
       if (name === '../../../utils/formTasks') return require('../miniprogram/utils/formTasks');

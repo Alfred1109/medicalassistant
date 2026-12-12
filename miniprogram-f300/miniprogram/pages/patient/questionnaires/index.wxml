@@ -30,4 +30,4 @@
   <button wx:if="{{error || (taskDetail && items.length && !items[0].canLaunch)}}" class="secondary load-more" bindtap="goHome">返回首页</button>
   <button wx:if="{{hasMore}}" class="secondary load-more" bindtap="loadMore" loading="{{loading}}" disabled="{{loading}}">加载更多</button>
 </view>
-<role-nav current="followups" />
+<role-nav current="followups" theme-class="{{themeClass}}" />

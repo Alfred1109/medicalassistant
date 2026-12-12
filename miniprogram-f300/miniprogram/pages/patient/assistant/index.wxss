@@ -1,20 +1,20 @@
 @import "../patient-theme.wxss";
 
 .page { padding: 32rpx; display: flex; flex-direction: column; gap: 24rpx; font-size: 30rpx; line-height: 1.6; }
-.bubble, textarea { padding: 26rpx; border-radius: 22rpx; background: white; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 30rpx; line-height: 1.6; box-shadow: 0 4rpx 16rpx rgba(130, 82, 92, 0.05); }
-.own { background: var(--patient-accent-soft); }
-.label { font-size: 27rpx; font-weight: 600; color: var(--patient-muted); margin-bottom: 10rpx; }
-textarea { box-sizing: border-box; width: 100%; height: 196rpx; border: 1rpx solid var(--patient-line); }
-.error { color: var(--patient-danger); font-size: 28rpx; }
+.bubble, textarea { padding: 26rpx; border-radius: 22rpx; background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 30rpx; line-height: 1.6; box-shadow: 0 4rpx 16rpx rgba(130, 82, 92, 0.05); }
+.own { background: var(--accent-soft); }
+.label { font-size: 27rpx; font-weight: 600; color: var(--muted); margin-bottom: 10rpx; }
+textarea { box-sizing: border-box; width: 100%; height: 196rpx; border: 1rpx solid var(--line); }
+.error { color: var(--danger); font-size: 28rpx; }
 .shortcuts { display: flex; flex-wrap: wrap; gap: 14rpx; }
-.link { margin: 0; flex: 1; min-height: 88rpx; font-size: 29rpx; background: white; color: var(--patient-accent-ink); box-shadow: 0 4rpx 14rpx rgba(130, 82, 92, 0.05); }
+.link { margin: 0; flex: 1; min-height: 88rpx; font-size: 29rpx; background: var(--surface); color: var(--accent); box-shadow: 0 4rpx 14rpx rgba(130, 82, 92, 0.05); }
 .page button.care-quote {
   display: inline-flex; align-items: center; margin: 16rpx 0 0; padding: 10rpx 22rpx; min-height: 76rpx; width: auto;
-  border-radius: 999rpx; line-height: 1.35; font-size: 27rpx; font-weight: 600; background: var(--patient-canvas); color: var(--patient-accent-ink);
+  border-radius: 999rpx; line-height: 1.35; font-size: 27rpx; font-weight: 600; background: var(--canvas); color: var(--accent);
 }
-.empty-card { padding: 32rpx 28rpx; border-radius: 24rpx; background: #fff; box-shadow: 0 4rpx 16rpx rgba(130, 82, 92, 0.05); }
-.empty-title { color: var(--patient-ink); font-size: 34rpx; font-weight: 700; }
-.empty-hint { margin-top: 10rpx; color: var(--patient-muted); font-size: 28rpx; line-height: 1.6; }
-button.detach-btn { background: var(--patient-butter-soft); color: var(--patient-butter); font-size: 27rpx; border-radius: 18rpx; }
+.empty-card { padding: 32rpx 28rpx; border-radius: 24rpx; background: var(--surface); box-shadow: 0 4rpx 16rpx rgba(130, 82, 92, 0.05); }
+.empty-title { color: var(--ink); font-size: 34rpx; font-weight: 700; }
+.empty-hint { margin-top: 10rpx; color: var(--muted); font-size: 28rpx; line-height: 1.6; }
+button.detach-btn { background: var(--butter-soft); color: var(--butter); font-size: 27rpx; border-radius: 18rpx; }
 .privacy-note { font-size: 25rpx; line-height: 1.5; margin-bottom: 0; }
 button.send-btn { min-height: 98rpx; border-radius: 20rpx; font-size: 32rpx; font-weight: 700; }

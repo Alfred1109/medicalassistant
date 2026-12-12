@@ -1,3 +1,4 @@
+const { showDecision } = require('../../../utils/decision');
 const { apiBaseUrl } = require('../../../config');
 const { veepooBle, veepooFeature } = require('../../../libs/veepoo/index');
 const { callbackTimestamp } = require('../../../utils/readings');
@@ -179,7 +180,7 @@ Page({
       wx.reLaunch({ url: home || '/pages/index/index' });
     };
     if ((this.data.pendingReading || this.data.pendingRaw) && typeof wx.enableAlertBeforeUnload !== 'function' && !this._leaveConfirmed) {
-      wx.showModal({
+      showDecision(wx, this.data.theme, {
         title: '结果尚未保存',
         content: '这次测量尚未保存。离开后仍可在本次打开期间回来保存。',
         confirmText: '离开',
@@ -804,11 +805,10 @@ Page({
   },
   confirmDiscardCapture() {
     if (this.data.busy || (!this.data.pendingReading && !this.data.pendingRaw)) return;
-    wx.showModal({
+    showDecision(wx, this.data.theme, {
       title: '清除待上传数据？',
       content: '这次采集还未上传。清除后需要重新测量或读取。',
-      confirmText: '清除',
-      confirmColor: '#a12232',
+      destructive: true, confirmText: '清除',
       success: (result) => { if (result.confirm) this.discardCapture(); },
     });
   },

@@ -1,3 +1,4 @@
+const { showDecision } = require('../../../utils/decision');
 const { request, getSession } = require('../../../services/api');
 const { patientSelfSnapshotDigest } = require('../../../utils/reviewEvidence');
 const { openCapture } = require('../../../services/navigation');
@@ -118,6 +119,7 @@ Page({
     if (this.data.selectedPatientId || this.data.chooseForSchedule || this.data.chooseForCapture) this.backToPatients();
   },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     if (!this.identityFrom(getSession()) || this.identityFrom(getSession()).key !== this._identityKey) { this.syncIdentity(); return; }
     if (this.data.selectedPatientId && !this.data.healthRecord && !this.data.detailLoading && !this.data.busy) this.loadPatientDetail(true);
     else if (['workbench', 'followups'].includes(this.data.viewMode) && !this.data.overviewLoading && !this.data.busy) this.loadFollowupOverview(true);
@@ -244,7 +246,7 @@ Page({
       return;
     }
     if (this.data.chooseForSchedule) {
-      const confirmed = await new Promise((resolve) => wx.showModal({
+      const confirmed = await new Promise((resolve) => showDecision(wx, this.data.theme, {
         title: '确认随访对象', content: `将为${patient ? patient.name : '该患者'}安排随访。`,
         confirmText: '继续安排', cancelText: '重新选择', success: (result) => resolve(!!result.confirm), fail: () => resolve(false),
       }));

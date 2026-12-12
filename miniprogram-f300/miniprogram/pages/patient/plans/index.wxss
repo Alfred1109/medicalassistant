@@ -1,15 +1,15 @@
 @import "../patient-theme.wxss";
 
-.page { padding: 28rpx 0 42rpx; box-sizing: border-box; }
+.page { min-height: 100vh; padding: 28rpx 0 42rpx; box-sizing: border-box; }
 .plan-name { font-weight: 700; font-size: 32rpx; }
-.plan-entry + .plan-entry { border-top: 1rpx solid var(--patient-line); }
+.plan-entry + .plan-entry { border-top: 1rpx solid var(--line); }
 .plan-actions { display: flex; justify-content: flex-end; padding: 0 24rpx 16rpx; }
-button.history-link { margin: 0; padding: 0 24rpx; min-height: 80rpx; line-height: 1.4; font-size: 28rpx; color: var(--patient-accent-ink); background: var(--patient-accent-soft); border-radius: 16rpx; }
-.description { margin-top: 10rpx; color: var(--patient-ink); font-size: 29rpx; line-height: 1.55; }
-.meta { margin-top: 10rpx; color: var(--patient-muted); font-size: 27rpx; }
-.state { padding: 28rpx; color: var(--patient-muted); font-size: 29rpx; line-height: 1.6; }
-.error, .error-text { color: var(--patient-danger); }
-.retry, .load-more button { color: var(--patient-accent-ink); background: var(--patient-accent-soft); font-size: 28rpx; }
-.footnote { padding: 20rpx; color: var(--patient-muted); text-align: center; font-size: 27rpx; }
+button.history-link { margin: 0; padding: 0 24rpx; min-height: 80rpx; line-height: 1.4; font-size: 28rpx; color: var(--accent); background: var(--accent-soft); border-radius: 16rpx; }
+.description { margin-top: 10rpx; color: var(--ink); font-size: 29rpx; line-height: 1.55; }
+.meta { margin-top: 10rpx; color: var(--muted); font-size: 27rpx; }
+.state { padding: 28rpx; color: var(--muted); font-size: 29rpx; line-height: 1.6; }
+.error, .error-text { color: var(--danger); }
+.retry, .load-more button { color: var(--accent); background: var(--accent-soft); font-size: 28rpx; }
+.footnote { padding: 20rpx; color: var(--muted); text-align: center; font-size: 27rpx; }
 .load-more { padding: 20rpx 22rpx; text-align: center; }
 .error-text { font-size: 27rpx; }

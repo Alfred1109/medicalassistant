@@ -27,6 +27,7 @@ function harness(handler) {
     wx, Page(definition) { page = definition; }, Date, Promise, Number, String, Array, Math,
     encodeURIComponent, JSON,
     require(name) {
+      if (name === '../../../utils/decision') return require('../miniprogram/utils/decision');
       if (name === '../../../services/api') return api;
       if (name === '../../../services/navigation') return { openCapture: (patientId, intent) => calls.push({ capturePatientId: patientId, intent }) };
       if (name === '../../../utils/reviewEvidence') return require('../miniprogram/utils/reviewEvidence');

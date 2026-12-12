@@ -21,4 +21,4 @@
   <textarea value="{{draft}}" bindinput="input" maxlength="1200" disabled="{{!loaded || busy}}" placeholder="输入您想问的康复问题…" />
   <button class="send-btn" type="primary" loading="{{busy}}" disabled="{{busy || !loaded || !draft}}" bindtap="send">发送提问</button>
 </view>
-<role-nav current="assistant" />
+<role-nav current="assistant" theme-class="{{themeClass}}" />

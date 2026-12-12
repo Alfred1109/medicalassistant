@@ -1,4 +1,4 @@
-<view class="page entry-page">
+<view class="page entry-page {{themeClass}}">
   <view wx:if="{{!loggedIn && !oidcWebviewUrl && !oidcReadyUser}}" class="card login-card">
     <view class="login-heading">
       <view class="title">智能康复助手</view>

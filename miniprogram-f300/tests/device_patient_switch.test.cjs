@@ -51,6 +51,7 @@ async function run() {
     wx, Page(definition) { page = definition; }, Date, Promise, Number, String, Array, Math,
     setTimeout() { return 1; }, clearTimeout() {},
     require(name) {
+      if (name === '../../../utils/decision') return require('../miniprogram/utils/decision');
       if (name === '../../../config') return { apiBaseUrl: 'https://test.invalid/api' };
       if (name === '../../../services/api') return api;
       if (name === '../../../services/captureDraft') return require('../miniprogram/services/captureDraft');

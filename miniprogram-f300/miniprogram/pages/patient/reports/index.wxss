@@ -1,23 +1,23 @@
 @import "../patient-theme.wxss";
 
 .report-page { padding: 24rpx; }
-.report-card { margin-bottom: 18rpx; padding: 28rpx; border-radius: 24rpx; background: #fff; overflow-wrap: anywhere; box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
-.report-title { color: var(--patient-ink); font-weight: 700; font-size: 33rpx; }
+.report-card { margin-bottom: 18rpx; padding: 28rpx; border-radius: 24rpx; background: var(--surface); overflow-wrap: anywhere; box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
+.report-title { color: var(--ink); font-weight: 700; font-size: 33rpx; }
 .report-meta, .report-note, .report-error, .report-receipt { margin: 12rpx 0; font-size: 28rpx; line-height: 1.6; }
-.report-meta { color: var(--patient-muted); }
-.report-note { color: var(--patient-ink); white-space: pre-wrap; }
-.report-error { color: var(--patient-danger); }
-.report-receipt { color: var(--patient-sage); font-weight: 600; }
+.report-meta { color: var(--muted); }
+.report-note { color: var(--ink); white-space: pre-wrap; }
+.report-error { color: var(--danger); }
+.report-receipt { color: var(--sage); font-weight: 600; }
 .report-date, .report-heading, .report-actions { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; }
-.report-date { margin: 18rpx 0; padding: 22rpx; border: 1rpx solid var(--patient-line); border-radius: 16rpx; font-size: 30rpx; background: var(--patient-canvas); }
+.report-date { margin: 18rpx 0; padding: 22rpx; border: 1rpx solid var(--line); border-radius: 16rpx; font-size: 30rpx; background: var(--canvas); }
 .report-actions button { flex: 1; margin: 0; font-size: 28rpx; min-height: 88rpx; }
 .report-submit { margin-top: 20rpx; font-size: 31rpx; }
 .report-heading { margin-bottom: 14rpx; font-weight: 700; }
 .report-heading button { margin: 0; }
 .report-status { flex: none; padding: 6rpx 16rpx; border-radius: 999rpx; font-size: 26rpx; font-weight: 600; }
-.report-status.pending { color: var(--patient-butter); background: var(--patient-butter-soft); }
-.report-status.passed { color: var(--patient-sage); background: var(--patient-sage-soft); }
-.report-status.returned { color: var(--patient-danger); background: var(--patient-danger-soft); }
-.report-section-title { font-size: 34rpx; font-weight: 700; color: var(--patient-ink); }
+.report-status.pending { color: var(--butter); background: var(--butter-soft); }
+.report-status.passed { color: var(--sage); background: var(--sage-soft); }
+.report-status.returned { color: var(--danger); background: var(--danger-soft); }
+.report-section-title { font-size: 34rpx; font-weight: 700; color: var(--ink); }
 button.refresh-btn { flex: none; width: auto; min-height: 76rpx; padding: 0 26rpx; font-size: 28rpx; }
-.report-details { margin-top: 14rpx; padding: 18rpx 20rpx; border-radius: 16rpx; background: var(--patient-canvas); }
+.report-details { margin-top: 14rpx; padding: 18rpx 20rpx; border-radius: 16rpx; background: var(--canvas); }

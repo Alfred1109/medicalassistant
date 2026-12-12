@@ -105,6 +105,7 @@ async function createPage(actor, query, responseForRequest) {
     setTimeout() { return 1; },
     clearTimeout() {},
     require(name) {
+      if (name === '../../../utils/decision') return require('../miniprogram/utils/decision');
       if (name === '../../../utils/ecgWaveform') return require('../miniprogram/utils/ecgWaveform');
       const paths = {
         '../../../config': { apiBaseUrl: 'https://test.invalid/api' },

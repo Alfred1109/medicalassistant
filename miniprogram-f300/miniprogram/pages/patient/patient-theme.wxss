@@ -1,51 +1,9 @@
-page {
-  --patient-ink: #24212b;
-  --patient-muted: #575361;
-  --patient-canvas: #fcf9f4;
-  --patient-line: #efe3df;
-  --patient-accent: #c85a6a;
-  --patient-accent-ink: #9e3b4a;
-  --patient-accent-soft: #fcebef;
-  --patient-sage: #226845;
-  --patient-sage-soft: #e7f3eb;
-  --patient-butter: #876010;
-  --patient-butter-soft: #fdf5dc;
-  --patient-mist: #2a5e8a;
-  --patient-mist-soft: #e8f1f8;
-  --patient-danger: #a6343e;
-  --patient-danger-soft: #fce8ea;
-  background: var(--patient-canvas);
-  color: var(--patient-ink);
-  font-size: 30rpx;
-  line-height: 1.6;
-}
-
-.page.theme-candy {
-  --patient-ink: #231e2e;
-  --patient-muted: #574f66;
-  --patient-canvas: #fdf8ff;
-  --patient-line: #f2e2ec;
-  --patient-accent: #d84b82;
-  --patient-accent-ink: #9e2b5b;
-  --patient-accent-soft: #ffe8f1;
-  --patient-sage: #156e4b;
-  --patient-sage-soft: #e2f8ee;
-  --patient-butter: #8b5e00;
-  --patient-butter-soft: #fff6d6;
-  --patient-mist: #186094;
-  --patient-mist-soft: #e3f4ff;
-  --patient-danger: #a6343e;
-  --patient-danger-soft: #fce8ea;
-  background: var(--patient-canvas);
-  color: var(--patient-ink);
-}
-
-button.primary, button[type="primary"] { color: #fff; background: var(--patient-accent); }
-button.secondary { color: var(--patient-accent-ink); background: var(--patient-accent-soft); }
+button.primary, button[type="primary"] { color: var(--on-accent); background: var(--accent); }
+button.secondary { color: var(--accent); background: var(--accent-soft); }
 
 .patient-group-label {
   margin: 32rpx 28rpx 12rpx;
-  color: var(--patient-muted);
+  color: var(--muted);
   font-size: 28rpx;
   font-weight: 600;
 }
@@ -54,7 +12,7 @@ button.secondary { color: var(--patient-accent-ink); background: var(--patient-a
   margin: 0 22rpx;
   overflow: hidden;
   border-radius: 24rpx;
-  background: #fff;
+  background: var(--surface);
   box-shadow: 0 6rpx 22rpx rgba(130, 82, 92, 0.05);
 }
 
@@ -67,25 +25,25 @@ button.patient-link {
   margin: 0;
   padding: 22rpx 26rpx;
   border-radius: 0;
-  color: var(--patient-ink);
-  background: #fff;
+  color: var(--ink);
+  background: var(--surface);
   text-align: left;
   font-size: 32rpx;
   font-weight: 600;
   line-height: 1.45;
 }
 
-button.patient-link + button.patient-link { border-top: 1rpx solid var(--patient-line); }
+button.patient-link + button.patient-link { border-top: 1rpx solid var(--line); }
 .patient-link-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.patient-link-detail { display: block; margin-top: 6rpx; color: var(--patient-muted); font-size: 26rpx; font-weight: 400; line-height: 1.5; }
+.patient-link-detail { display: block; margin-top: 6rpx; color: var(--muted); font-size: 26rpx; font-weight: 400; line-height: 1.5; }
 .patient-link-arrow {
   flex: none;
   width: 16rpx;
   height: 16rpx;
   margin-right: 6rpx;
   transform: rotate(-45deg);
-  border-right: 4rpx solid #8d7f84;
-  border-bottom: 4rpx solid #8d7f84;
+  border-right: 4rpx solid var(--muted);
+  border-bottom: 4rpx solid var(--muted);
 }
 .patient-link-mark {
   display: grid;
@@ -94,11 +52,11 @@ button.patient-link + button.patient-link { border-top: 1rpx solid var(--patient
   width: 68rpx;
   height: 68rpx;
   border-radius: 18rpx;
-  color: var(--patient-accent-ink);
-  background: var(--patient-accent-soft);
+  color: var(--accent);
+  background: var(--accent-soft);
   font-size: 30rpx;
   font-weight: 700;
 }
 
-.patient-pressed { background: #faf1ef !important; }
-.theme-candy .patient-pressed { background: #fdf0f6 !important; }
+.patient-pressed { background: var(--canvas) !important; }
+.theme-candy .patient-pressed { background: var(--accent-soft) !important; }

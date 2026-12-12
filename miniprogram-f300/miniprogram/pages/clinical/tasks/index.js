@@ -1,3 +1,4 @@
+const { showDecision } = require('../../../utils/decision');
 const { request, getSession } = require('../../../services/api');
 const { apiBaseUrl } = require('../../../config');
 const { apiOrigin, trustedFormWebviewUrl } = require('../../../services/formWebview');
@@ -50,6 +51,7 @@ Page({
     this.syncIdentity();
   },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     if (!this.syncIdentity()) return;
     if (this._returnedTaskId && !this.data.saving && this.data.taskMode === 'staff') {
       const taskId = this._returnedTaskId;
@@ -419,13 +421,13 @@ Page({
   cancelTask(event) {
     const taskId = String(event.currentTarget.dataset.id || ''), identityKey = this._identityKey;
     if (!taskId || this.data.saving) return;
-    wx.showModal({ title: '取消问卷任务', content: '确认取消？源端会话会同步作废，已核实提交的任务不能取消。',
-      confirmText: '确认取消', cancelText: '返回', success: (result) => { if (result.confirm && this.isCurrent(identityKey)) this.performCancel(taskId); } });
+    showDecision(wx, this.data.theme, { title: '取消问卷任务', content: '确认取消？源端会话会同步作废，已核实提交的任务不能取消。',
+      destructive: true, confirmText: '确认取消', cancelText: '返回', success: (result) => { if (result.confirm && this.isCurrent(identityKey)) this.performCancel(taskId); } });
   },
   revokePatientTask(event) {
     const taskId = String(event.currentTarget.dataset.id || ''), identityKey = this._identityKey;
     if (!taskId || this.data.saving || !this.isCurrent(identityKey)) return;
-    wx.showModal({ title: '取消患者问卷', content: '确认取消分配？患者将不能继续填写。', success: async result => {
+    showDecision(wx, this.data.theme, { title: '取消患者问卷', destructive: true, confirmText: '取消分配', content: '确认取消分配？患者将不能继续填写。', success: async result => {
       if (!result.confirm || !this.isCurrent(identityKey)) return;
       this.setData({ saving: true, error: '' });
       try {

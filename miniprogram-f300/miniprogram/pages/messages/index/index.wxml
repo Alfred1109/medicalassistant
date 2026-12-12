@@ -1,4 +1,4 @@
-<view class="page {{session.role === 'patient' ? 'patient-layout ' + themeClass : 'staff-layout'}} {{session && messageView === 'conversations' && mobileListCollapsed ? 'thread-layout' : ''}}">
+<view class="page {{session.role === 'patient' ? 'patient-layout' : 'staff-layout'}} {{session && messageView === 'conversations' && mobileListCollapsed ? 'thread-layout' : ''}} {{themeClass}}">
   <view wx:if="{{error}}" class="notice error">{{error}}</view>
   <view wx:if="{{notice}}" class="notice">{{notice}}</view>
 
@@ -175,5 +175,5 @@
       <view wx:if="{{textAttachment.truncated}}" class="muted">已显示文件开头的 32 KB。完整内容可在网页端查看。</view>
     </view>
   </view>
-  <role-nav current="messages" unread-revision="{{unreadRevision}}" />
+  <role-nav current="messages" unread-revision="{{unreadRevision}}" theme-class="{{themeClass}}" />
 </view>

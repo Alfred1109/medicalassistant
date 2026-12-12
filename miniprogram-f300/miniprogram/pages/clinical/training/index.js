@@ -56,6 +56,7 @@ Page({
     this.loadPlans();
   },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     if (!this._identity || this.identity() !== this._identity) this.clearForIdentityChange();
   },
   onUnload() { this.abortVideoDownloads(); this._generation += 1; },

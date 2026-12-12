@@ -24,6 +24,7 @@ Page({
     this._generation = 0;
   },
   onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     const session = getSession();
     if (session === this._session) return;
     this._generation += 1;

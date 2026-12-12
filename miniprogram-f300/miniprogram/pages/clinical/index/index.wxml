@@ -1,4 +1,4 @@
-<view class="page {{viewMode === 'workbench' && !selectedPatientId ? 'staff-home' : ''}}">
+<view class="page {{viewMode === 'workbench' && !selectedPatientId ? 'staff-home' : ''}} {{themeClass}}">
   <view wx:if="{{viewMode === 'workbench' && !selectedPatientId}}" class="staff-banner">
     <view wx:if="{{sessionRole === 'doctor'}}" class="staff-brand">e智同行</view>
     <view class="staff-title">{{sessionRole === 'doctor' && actorName ? actorName + '，你好' : (roleLabel === '健康管理师' ? '健管工作台' : '医生工作台')}}</view>
@@ -329,5 +329,5 @@
     </view>
   </view>
   <role-nav wx:if="{{viewMode !== 'alert' && !createOpen && !completionTarget && !reviewTarget && !reevaluateTarget && !appointmentTarget}}"
-    current="{{viewMode === 'workbench' ? 'home' : (viewMode === 'followups' ? 'followups' : 'patients')}}" />
+    current="{{viewMode === 'workbench' ? 'home' : (viewMode === 'followups' ? 'followups' : 'patients')}}" theme-class="{{themeClass}}" />
 </view>

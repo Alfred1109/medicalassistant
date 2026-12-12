@@ -9,7 +9,10 @@ function isDoctor() {
 
 Page({
   data: { authorized: false, error: '' },
-  onShow() { this.setData({ authorized: isDoctor(), error: '' }); },
+  onShow() {
+    if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
+    this.setData({ authorized: isDoctor(), error: '' });
+  },
   copyAssistantLink() {
     if (!isDoctor()) return this.setData({ authorized: false });
     const url = webAppUrl(apiBaseUrl, '/app/agents');

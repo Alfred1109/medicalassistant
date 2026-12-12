@@ -1,3 +1,4 @@
+const { showDecision } = require('../../../utils/decision');
 const { request, getSession } = require('../../../services/api');
 const sessionKey = (session) => `${String(session && session.user && (session.user.id || session.user.actor_id) || '')}|${String(session && session.sessionId || '')}`;
 const sameSession = (expected) => {
@@ -141,9 +142,9 @@ Page({
     if (!id || !this.data.records.some((item) => String(item.id) === id)) return this.setData({ error: '记录已变化，请刷新后重试。' });
     if (this.data.saving || this.data.deletingRecordId || this.data.deleteConfirming) return;
     this.setData({ deleteConfirming: true, error: '', success: '' });
-    wx.showModal({
+    showDecision(wx, this.data.theme, {
       title: '删除日常记录', content: '删除后无法恢复，确定删除这条记录吗？',
-      confirmText: '删除', confirmColor: '#b34343',
+      destructive: true, confirmText: '删除',
       success: (result) => {
         if (!sameSession(session)) return;
         this.setData({ deleteConfirming: false });

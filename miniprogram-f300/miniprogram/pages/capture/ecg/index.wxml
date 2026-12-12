@@ -1,4 +1,4 @@
-<view class="archive {{patient ? 'patient-layout ' + themeClass : 'staff-layout'}}">
+<view class="archive {{patient ? 'patient-layout' : 'staff-layout'}} {{themeClass}}">
   <view wx:if="{{detailOpen}}" class="top-row">
     <button class="secondary back" bindtap="showList">全部心电记录</button>
   </view>

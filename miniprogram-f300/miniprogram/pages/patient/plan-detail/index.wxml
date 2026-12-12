@@ -157,4 +157,4 @@
     </view>
   </block>
 </view>
-<role-nav current="plans" />
+<role-nav current="plans" theme-class="{{themeClass}}" />
