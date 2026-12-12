@@ -297,3 +297,31 @@ A：逐步向导，首次建方案较顺，但发布后复查、跨阶段补录�
 - **视觉记录**：3fce301 加现有工作树，合成数据，Chrome 159、Node 24，Web 320/390/1280/1440px。对照 output/checkup-20261212-1614 下的 web/patient-390.png、tasks/no-video390.png 与 output/playwright/iteration-1212 同名结果。微信开发者工具 2.01.2510290、基础库 3.16.2，390×753，隔离副本替换 API 并由页面生命周期触发同一组动作。小程序对照采用 3fce301 对应页面，不代替迭代前未提交的代码快照。证据在 output/playwright/iteration-1212 的 baseline、clinical、patient-final 下。发现训练按钮在窄屏初始位置靠近底栏，缩短意见框、并排操作后复验；患者训练安排入口收回待办列表。沿用既有令牌和按钮语义，无新增颜色方案。
 - **边界**：以上为本地验证。待非实现者按截图及路径独立复核；模拟器不替代 iPhone 微信、F300 采集、断连重连、上传及服务端回读的真机验收。未部署、未作临床结论。
 - **本轮结果**：8 个小程序负例从失败转为通过；Web 248、小程序 140、隔离后端与问卷互通 1,826、运行脚本 20，共 2,234 项通过，无跳过。ESLint、构建、路由清单、导航与共享契约生成一致性检查通过。仍有构建大分块提示和后端弃用警告。可在本地 output/playwright/iteration-1212/整改验收.md 按问题查阅截图与日志。
+
+### 登录后 Web 外观统一 · G2（2026-12-12）
+
+以下为首轮 Web 记录。小程序与独立 H5 的接入见下一节。
+
+- **任务与边界**：管理员从 /medical/app/admin/settings 设置平台默认值；四类账号从 /medical/app/settings → 界面设置或 /medical/app/profile 编辑个人选择。两处共用[外观面板](../frontend/src/interface/AppearancePanel.tsx)，用范围标题、单选和确认摘要区分修改对象。初始按角色推荐，配色不再与明暗混用。登录前沿用设备上的访客双配色与语言，不从共享设备推断账号偏好，不改变 OneID 认证流程或小程序。
+- **状态归属**：[平台默认](../backend/app/directory/appearance.py)独立存放在 system_settings 的 appearance 记录，管理员经 PUT /admin/settings/appearance 带版本写入，不触发运维设置清理。其他用户下次加载生效。[个人设置](../backend/app/directory/router.py)通过 GET /settings/me 读取平台值、角色推荐和账号覆盖。新客户端 PUT /settings/me 只发送修改项、inherit 和 ui_revision，逐项恢复继承，不清除通知和旧高级功能字段。保留旧版写入兼容。冲突返回 409；[界面根组件](../frontend/src/interface/InterfaceRoot.tsx)核对版本和回执，失败时不宣告成功，换账号取消旧请求。
+- **颜色和可读性**：沿用[工作台令牌](../frontend/src/theme.ts)，保留患者柔和配色与工作人员专业紫，主操作不承担临床风险语义。按蜜桃、糖果、专业顺序，浅色主色 #9E3B4A、#9E2B5B、#563391 对白色基底的相对亮度对比度为 6.61、7.12、9.22；深色提高主色亮度，#FFB0B5、#FF9FCD、#BAA6E4 对 #1F2937 为 8.48、7.75、6.75。仅为令牌组合计算，不代表所有叠加态。用名称与单选标识选中状态，系统减弱动态优先。
+- **浏览器验证**：8433c57 与本地改动，Chrome 159、Node 24，320/390/1280 × 844，合成四角色，测试入口与截图见[外观回归](../frontend/tests/appearance-browser.test.cjs)。前端执行 npm run lint、npm run build -- --outDir "$REHAB_WEB_DIST" 和 npm test，设置 REHAB_PLAYWRIGHT_MODULE、REHAB_WEB_DIST、REHAB_REVIEW_SHOTS。证据在本地 output/playwright/appearance-1212：before/{admin,patient}390.png 与 after/appearance-{admin1280,admin320,patient390,dark390,english320}.png。人工比图与宽度断言发现窄屏英文标签截断，改为同时完整显示两个标签、箭头滚动，复验中英文。覆盖 Esc 取消确认、未保存退出、重读、错误回执与系统深色切换。未更新像素基线。
+- **接口验证**：后端用 REHAB_TEST_APPEARANCE_URI 指向临时回环 MongoDB，pytest 运行 [外观用例](../backend/tests/test_appearance.py)、目录记录、系统管理路由与通知契约，57 项通过，含并发与权限检查。另以合成身份接入实际设置路由和临时数据库，两个独立浏览器会话验证同账号同步、重置与不同账号隔离（integrated.log）。不是生产账号或多台实机验证。G2 待非实现者按上述路径和证据独立复核，未部署。
+
+### Web、H5、微信小程序统一设计体系 · G2（2026-12-12）
+
+目标是让同一账号换端后认得主操作、状态和返回路径，不要求三端布局相同。沿用患者友好、工作人员偏重快速核对的方向，不改变临床判定、授权和提交顺序。基线 8433c57 加本地工作树，以下是本轮范围。
+
+1. **配色和继承**：[共享配色](../shared/design.mjs)经[生成脚本](../scripts/sync_shared.mjs)输出 Web、微信 JS/WXSS、独立 H5 所用 Python 常量。蜜桃、糖果、专业分别提供浅深两组；账号覆盖优先于平台默认，角色推荐由服务端解析。跟随系统只取本机明暗。平台和个人不互相覆写。
+2. **控件**：[Web 主题](../frontend/src/theme.ts)统一按钮、表格、输入、提示、标签及焦点。桌面保留悬停，H5 导航与触控优先，微信页面及底栏同步切换。浅色专业紫悬停色误用于深色按钮时，与 #211532 文字对比度仅 1.53:1；替换为 #D3C1F9 后为 10.48:1。品牌不代替风险标识，图表系列不表示风险等级。
+3. **反馈和恢复**：[Web 确认](../frontend/src/hooks/useDecision.tsx)和[微信原生确认](../miniprogram-f300/miniprogram/utils/decision.js)区分返回与执行，微信弹窗跟随设备明暗。网页显式保存，小程序「我的 → 个人外观」点选后保存；只对当前账号提交修改项与版本，冲突或回执不符需重读。独立 H5 登录确认支持重试，已确认后禁止重复点击。
+4. **业务入口**：患者、评估、方案、执行、随访、质控和 AI 沿用共同导航、主题和反馈语义；方案操作、病历、报告、问卷任务和 AI 等页面替换了阻塞式浏览器确认。小程序的[独立外观接口与边界](miniprogram.md)不扩展业务权限；自有登录确认、医护和患者问卷跳转页同样接入。外部站点正文不受宿主样式控制。
+5. **验证**：根目录执行 `node scripts/sync_shared.mjs`、`node --test miniprogram-f300/tests/*.test.cjs shared/tests/*.test.mjs`（154 通过）、`node --experimental-strip-types scripts/page-inventory.mjs --check` 及导航一致性测试。前端按上一节命令构建、lint 和测试（249 通过；有构建分块体积提示）。后端在隔离 MongoDB 副本集通过外观、目录、OIDC、管理、通知、患者自填六组 pytest（128 项，存在弃用等警告）。未改视觉基线。
+
+**本地证据**：以下相对 output/playwright/design-1212，均使用合成账号或模拟请求，无真实患者数据。
+
+- Chrome 159：[角色入口回归](../frontend/tests/role-home-navigation-browser.test.cjs)设置 REHAB_DESIGN_SHOTS 指向 matrix。四角色 × 三配色 × 两明暗 × 桌面 1440×960 / 触屏 390×844 共 48 组，检查减弱动态下的选中态、代表按钮悬停对比和移动按钮高度等。改前 ../appearance-1212/audit/doctor-dark-professional-hover.png、admin-light-candy.png；改后 matrix/doctor-dark-professional-1440.png、admin-light-candy-1440.png、doctor-dark-professional-390.png。
+- `node output/playwright/design-1212/smoke.cjs`（从仓库根执行）：103 个非分区路由含重定向，深色糖果、业务请求模拟 503，两视口共 206 次，routes.json 未发现页面异常、缺主区或整页横向溢出。不是所有内容态的完整任务测试。`node h5.cjs` 在 320×690 触屏验证后端生成的登录确认、503 后重试成功与过期提示，见 after/h5-dark-retry.png、h5-light.png 和 h5-expired.png。
+- 微信开发者工具隔离工程，390×753 模拟器内容截图，自动化脚本 shots.cjs、mini-smoke.cjs、mini-recheck.cjs。28 个注册页逐页核对路由与主题类（首轮个人页切换超时，重跑核对成功），见 wx-all、wx-final.log、wx-recheck2.log。调用页面事件检查配色、明暗和返回；对照 before/{home,staff,profile}.png 与 after/{home,staff,profile,dark-profile,dark-staff}.png。发现深色底栏仍白、单行提示裁剪和搜索按钮挤占患者目录，改为显式传入主题、调整原生输入高度和搜索键宽度。复验见 before/{daily,search}.png 与 wx-all/pages-patient-daily-records-index.png、pages-clinical-index-index.png。
+
+**验收边界**：已检查代表图与交互，未逐图人工验收全部组合。G2 待非实现者复核；发布前还需真实账号跨设备切换、微信真机与外部 OneID / 问卷回跳、完整业务数据下的关键旅程复验。本轮未发布。
