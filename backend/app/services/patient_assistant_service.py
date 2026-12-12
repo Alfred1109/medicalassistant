@@ -1,6 +1,5 @@
 """Patient-owned conversations about using the rehabilitation workspace."""
 
-import asyncio
 from collections import Counter
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -10,7 +9,7 @@ from uuid import uuid4
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
-from app.core.config import settings
+from app.core.agent_runtime import PATIENT_REPLY
 from app.core.exceptions import AppBaseException
 from app.core.llm_transport import complete_text
 from app.core.patient_access import resolve_self_patient_entity
@@ -32,7 +31,6 @@ INTERVENTION_TYPES = {
     "education",
     "physiotherapy",
 }
-PROVIDER_TIMEOUT_SECONDS = 30
 LEASE_SECONDS = 75
 
 SYSTEM_PROMPT = """你是康复平台使用助手。用问题的语言简明介绍如何使用平台查看已发布方案、填写记录、提交反馈和联系医护。
@@ -168,9 +166,7 @@ class PatientAssistant:
             history = candidate
         messages = [system, *history, question]
         try:
-            result = await asyncio.wait_for(complete_text(
-                messages=messages, model=settings.LLM_API_MODEL, temperature=0.2, max_tokens=500,
-            ), timeout=PROVIDER_TIMEOUT_SECONDS)
+            result = await PATIENT_REPLY.invoke(complete_text, messages)
             reply = result.choices[0].message.content
             if not isinstance(reply, str) or not reply.strip() or len(reply) > 6000:
                 raise ValueError("Invalid reply")

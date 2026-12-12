@@ -4,6 +4,9 @@
 服务，以及关闭时的对称停止。连接本身的建立与断开仍由 main 负责，这样
 启动失败的传播路径不变。
 """
+import asyncio
+from contextlib import suppress
+from app.episodes.runtime import monitor
 from app.api.websockets import setup_websockets
 from app.core.config import settings
 from app.core.logging import app_logger as logger
@@ -16,6 +19,8 @@ from app.operations.runtime import backup_schedule
 from app.services.followup_reminder_service import disposition_runtime, reminder_runtime
 from app.services.report_scheduler_runtime import report_schedule_runtime
 
+
+_episode_task = None
 
 async def start_background_services(app) -> None:
     """数据库已连接后拉起 WebSocket、索引声明和后台循环。"""
@@ -36,10 +41,19 @@ async def start_background_services(app) -> None:
     await report_schedule_runtime.start(mongodb_state.db)
     await change_sync_runtime.start(
         mongodb_state.db, enabled=settings.FORM_CHANGE_SYNC_ENABLED, interval=settings.FORM_CHANGE_SYNC_POLL_SECONDS)
+    global _episode_task
+    if _episode_task is None or _episode_task.done():
+        _episode_task = asyncio.create_task(monitor(mongodb_state.db))
 
 
 async def stop_background_services() -> None:
     """按启动的逆序停掉后台循环。数据库连接由调用方关闭。"""
+    global _episode_task
+    if _episode_task:
+        _episode_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await _episode_task
+        _episode_task = None
     await change_sync_runtime.stop()
     await report_schedule_runtime.stop()
     await reminder_runtime.stop()

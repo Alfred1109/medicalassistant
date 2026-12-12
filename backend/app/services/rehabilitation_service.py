@@ -442,10 +442,9 @@ class RehabilitationService:
         )
         try:
             from app.core.llm_transport import complete_text
-            completion = await complete_text(
-                model=settings.LLM_API_MODEL,
+            from app.core.agent_runtime import TRAINING_SUGGESTIONS
+            completion = await TRAINING_SUGGESTIONS.invoke(complete_text,
                 messages=[{"role": "user", "content": prompt}],
-                temperature=0.2,
             )
             text = completion.choices[0].message.content or ""
         except LLMConfigurationError:

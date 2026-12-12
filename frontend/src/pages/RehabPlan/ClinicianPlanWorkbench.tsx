@@ -1,3 +1,5 @@
+import EpisodeInbox from "./EpisodeInbox";
+import Episode from "./Episode";
 import { patientWorkspaceReturn } from '../../utils/clinicalNavigation';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
@@ -954,6 +956,14 @@ function PlanEditor({ plan, patientName, onClose, onChanged, progress = false, i
           <Typography variant="h5" component="h2">{plan.name}</Typography></Box>
         <Button disabled={pending} onClick={onClose}>{uiLabel('返回方案列表')}</Button>
       </Stack>
+      <Stack direction={{xs:'column',sm:'row'}} alignItems={{xs:'flex-start',sm:'center'}} gap={0.5}>
+        <Episode planId={plan._id} patientId={plan.patient_id} doctor={isDoctor} disabled={pending || dirty || loading}
+          onSaved={() => setReload(value => value + 1)} />
+        {snapshot?.tracking && <Typography variant="body2" sx={{overflowWrap:'anywhere'}}>
+          {snapshot.tracking.goal} · {snapshot.tracking.due} 复核
+          {!!snapshot.tracking.pending && ` · 上次跟踪有${snapshot.tracking.pending}项待核对`}
+        </Typography>}
+      </Stack>
       {!progress && !snapshot?.published?.completion && <Tabs value={stage} onChange={(_, next) => setStage(next)} variant="scrollable" scrollButtons="auto" aria-label={uiLabel('方案办理步骤')}>
         <Tab disabled={pending} value="basis" label={uiLabel('核对依据')} />
         <Tab disabled={pending} value="edit" label={uiLabel('编辑草稿')} />
@@ -1400,6 +1410,7 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
       </Button>}
     </Stack>
     {!searchParams.has('planId') && <Typography color="text.secondary">{progress ? uiLabel("选择患者和方案，查看训练反馈、视频核验与周期验收。") : uiLabel("选择患者，填写并确认方案内容后发布。患者只能查看已发布内容，草稿调整不会直接改变患者看到的安排。")}</Typography>}
+    {!progress && !patientId && <EpisodeInbox key={actor.id} />}
     {scoped.loading && <CircularProgress size={24} aria-label={uiLabel("正在加载患者")} />}
     {!!scoped.error && <Alert severity="error" action={<Stack direction="row">
       <Button onClick={scoped.reload}>{uiLabel("重试")}</Button>

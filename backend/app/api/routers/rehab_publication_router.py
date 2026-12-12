@@ -1,5 +1,10 @@
 """Explicit clinical publication and strictly projected patient reads."""
 from fastapi import APIRouter, Depends, Query, Response
+from app.episodes.domain import Assignment, ReviewBrief, CourseConclusion, TakeTask
+from app.episodes.service import Episodes
+from app.episodes import coordination
+from app.episodes.assistant import brief, review_brief
+from app.episodes.queue import pending, take_task
 from app.core.auth import get_current_active_user
 from app.db.mongodb import get_database
 from app.schemas.rehab_publication import (
@@ -111,3 +116,55 @@ async def signature_declaration(actor=Depends(get_current_active_user), svc=Depe
 async def contraindication_rules(actor=Depends(get_current_active_user), svc=Depends(service)):
     """生效中的禁忌规则元数据（医护只读；内置示例规则待临床确认）。"""
     return {"rules": await svc.contraindication_rules(actor)}
+
+
+@router.get("/plans/{plan_id}/episode")
+async def episode(plan_id: str, skip: int = Query(0, ge=0), actor=Depends(get_current_active_user),
+                  db=Depends(get_database)):
+    return await Episodes(db).read(plan_id, actor, skip)
+
+
+@router.put("/plans/{plan_id}/episode")
+async def assign_episode(plan_id: str, payload: Assignment, actor=Depends(get_current_active_user),
+                         db=Depends(get_database)):
+    return await Episodes(db).save(plan_id, actor, payload)
+
+
+@router.post("/plans/{plan_id}/episode/brief")
+async def prepare_visit(plan_id: str, actor=Depends(get_current_active_user), db=Depends(get_database)):
+    return await brief(Episodes(db), plan_id, actor)
+
+
+@router.post("/plans/{plan_id}/episode/brief/review")
+async def record_preparation(plan_id: str, payload: ReviewBrief, actor=Depends(get_current_active_user),
+                             db=Depends(get_database)):
+    return await review_brief(Episodes(db), plan_id, actor, payload)
+
+
+@router.get("/episode-inbox")
+async def episode_inbox(after: str | None = Query(None, pattern="^[0-9a-f]{24}$"),
+                        actor=Depends(get_current_active_user), db=Depends(get_database)):
+    return await pending(Episodes(db), actor, after)
+
+
+@router.post("/plans/{plan_id}/episode/conclude")
+async def conclude_course(plan_id: str, payload: CourseConclusion, actor=Depends(get_current_active_user),
+                          db=Depends(get_database)):
+    return await Episodes(db).conclude(plan_id, actor, payload)
+
+
+@router.post("/plans/{plan_id}/episode/task")
+async def claim_task(plan_id: str, payload: TakeTask, actor=Depends(get_current_active_user),
+                     db=Depends(get_database)):
+    return await take_task(Episodes(db), plan_id, actor, payload)
+
+
+@router.post("/plans/{plan_id}/episode/agent")
+async def coordinate_care(plan_id: str, actor=Depends(get_current_active_user), db=Depends(get_database)):
+    return await coordination.coordinate(Episodes(db), plan_id, actor)
+
+
+@router.post("/plans/{plan_id}/episode/agent/decision")
+async def decide_care(plan_id: str, payload: coordination.Decision, actor=Depends(get_current_active_user),
+                      db=Depends(get_database)):
+    return await coordination.decide(Episodes(db), plan_id, actor, payload)

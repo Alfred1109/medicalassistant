@@ -55,12 +55,13 @@ test('training page loads clinician-scoped plans, cycles and feedback videos', a
   const feedback = { id: 'feedback-1', execution_status: 'completed', intervention_type: 'exercise', performed_at: '2026-01-15T00:00:00Z', attachments: [{ id: 'media-1', name: '训练.mp4', content_type: 'video/mp4' }], supplements: [{ note: '补充正面视角', submitted_at: '2026-01-16T00:00:00Z', attachments: [{ id: 'media-2', name: '补充.mp4', content_type: 'video/mp4' }] }], clinical_review: { status: 'pending', revision: 1 } };
   const { page, calls, downloads } = harness(request => {
     if (request.url.includes('/rehabilitation/plans?')) return [{ id: 'plan-1', name: '膝关节训练', status: 'active' }];
-    if (request.url.endsWith('/training-cycles')) return { items: [cycle], total: 1 };
+    if (request.url.endsWith('/training-cycles')) return { items: [cycle], total: 1, tracking: {goal:'测试疗程',pending:2} };
     if (request.url.includes('/patient-feedback?')) return { items: [feedback], total: 1 };
     throw new Error(`Unexpected API call: ${request.url}`);
   });
   await page.loadPlans();
   assert.equal(page.data.selectedPlanId, 'plan-1');
+  assert.equal(page.data.tracking.pending, 2);
   assert.equal(page.data.cycles[0].canAccept, false);
   assert.equal(page.data.feedback[0].reviewLabel, '待核验');
   assert.equal(downloads.length, 0, 'private videos are loaded only after the clinician requests them');

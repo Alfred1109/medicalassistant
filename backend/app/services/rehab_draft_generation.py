@@ -1,12 +1,12 @@
 """Source verification and model boundary for the clinical exercise draft."""
-import asyncio
 import hashlib
 import json
 
 from bson import ObjectId, json_util
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.core.config import settings
+from app.episodes.scope import constrain
+from app.core.agent_runtime import EXERCISE_CANDIDATES
 from app.core.exceptions import AppBaseException
 from app.core.followup_semantics import followup_version_filter
 from app.core.llm import LLMConfigurationError
@@ -15,7 +15,6 @@ from app.models.health_record import FollowUpRecord
 from app.schemas.rehab_publication import PublicationItem, ReviewedDraftRule
 from app.services.followup_service import FollowupService
 
-MODEL_TIMEOUT_SECONDS = 25
 REVIEWED_RULES = "rehab_reviewed_draft_rules"
 DRAFT_CATEGORIES = ("diet", "exercise", "medication", "psychology")
 
@@ -37,7 +36,7 @@ def basis_error():
 
 
 async def reviewed_basis(db, patient_id, session, *, expected=None, followup_id=None, preview=False,
-                         with_rule_evidence=False, fence=True):
+                         with_rule_evidence=False, fence=True, plan=None):
     """Pin an approved current conclusion and verify external evidence using its approval rules."""
     rows = db[FollowUpRecord.collection_name]
     query = {"patient_id": str(patient_id), "deleted": {"$ne": True}, "status": "completed",
@@ -46,6 +45,8 @@ async def reviewed_basis(db, patient_id, session, *, expected=None, followup_id=
         followup_id = expected["followup_id"]
     if followup_id:
         query["_id"] = ObjectId(followup_id)
+    if plan is not None:
+        await constrain(db, plan, query, session)
     record = await rows.find_one(query, sort=[("review.reviewed_at", -1), ("_id", -1)], session=session)
     entry = ((record or {}).get("review") or {}).get("history") or []
     approved = entry[-1] if entry else {}
@@ -187,9 +188,7 @@ async def suggest_exercises(summary, evidence_source):
                                               "clinician_summary": summary}, ensure_ascii=False)},
     ]
     try:
-        completion = await asyncio.wait_for(complete_text(
-            messages=messages, model=settings.LLM_API_MODEL, temperature=0.2, max_tokens=900,
-        ), timeout=MODEL_TIMEOUT_SECONDS)
+        completion = await EXERCISE_CANDIDATES.invoke(complete_text, messages)
         suggested = SuggestedExercises.model_validate_json(completion.choices[0].message.content)
         names = [entry.name for entry in suggested.exercises]
         if any(any(char.isnumeric() for char in name) for name in names) or len(set(names)) != len(names):

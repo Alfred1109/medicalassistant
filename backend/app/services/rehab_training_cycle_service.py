@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 
+from app.episodes.scope import tracking_summary
 from app.core.exceptions import AppBaseException
 from app.schemas.rehab_training_cycle import TrainingCycleCreate, TrainingCycleUpdate, TrainingCycleAcceptance
 from app.services.rehab_publication_service import RehabPublicationService, run_rehab_transaction
@@ -127,7 +128,10 @@ class RehabTrainingCycleService:
         items = []
         for cycle in cycles:
             items.append(self._projection(cycle, await self._count_cycle_feedback(str(plan["_id"]), cycle)))
-        return {"items": items, "total": len(items)}
+        page = {"items": items, "total": len(items)}
+        if plan.get("episode_id") and actor.role in {"doctor", "health_manager"}:
+            page["tracking"] = await tracking_summary(self.db, plan)
+        return page
 
     async def create(self, plan_id, actor, payload: TrainingCycleCreate):
         if actor.role not in {"doctor", "health_manager"}:

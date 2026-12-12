@@ -107,6 +107,21 @@ class QualityMongoTests(unittest.IsolatedAsyncioTestCase):
     async def get(self, path="overview", **params):
         return await self.http.get("/api/quality-monitoring/" + path, params=params)
 
+    async def test_all_published_types_and_episode_scope(self):
+        episode_id = str(ObjectId())
+        version = ObjectId()
+        plan = await self.plan(episode_id=episode_id, published_version_id=str(version))
+        await self.db.episode_plans.insert_one({"_id": plan["_id"], "episode_id": episode_id,
+                                                 "patient_id": self.patient})
+        items = [{"item_id": str(ObjectId()), "name": kind, "intervention_type": kind}
+                 for kind in ("monitoring", "education", "physiotherapy", "questionnaire")]
+        items[-1]["questionnaire_task_id"] = str(ObjectId())
+        await self.publication_version(plan, _id=version, items_snapshot=items)
+        row = (await self.get("plans")).json()["items"][0]
+        self.assertEqual((row["publication_state"], row["episode_state"]), ("published", "linked"))
+        await self.db.episode_plans.update_one({"_id": plan["_id"]}, {"$set": {"patient_id": self.outside}})
+        self.assertEqual((await self.get("plans")).json()["items"][0]["episode_state"], "invalid_reference")
+
     async def test_medical_scope_equals_legacy_assigned_ids(self):
         """legacy 域：scope 接入 assigned_scope_query 后与原 assigned_ids 路径等价。"""
         legacy = await LegacyPatientRepository(self.db).assigned_ids(

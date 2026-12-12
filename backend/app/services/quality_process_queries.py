@@ -1,4 +1,6 @@
 """Pure Mongo query construction for process facts; no clinical scoring rules."""
+from typing import get_args
+from app.schemas.rehab_publication import InterventionType
 from app.core.patient_access import patient_domain_mode
 from app.core.followup_semantics import FOLLOWUP_STATUSES
 from app.patients.repository import PATIENTS
@@ -58,7 +60,11 @@ def _required_publication_structure():
         {"$gt": [{"$size": items}, 0]}, {"$lte": [{"$size": items}, 200]},
         {"$allElementsTrue": [{"$map": {"input": items, "as": "item", "in": {"$and": [
             {"$eq": [{"$type": "$$item"}, "object"]}, _nonempty_string("$$item.name"),
-            {"$in": ["$$item.intervention_type", ["diet", "exercise", "medication", "psychology"]]},
+            {"$in": ["$$item.intervention_type", list(get_args(InterventionType))]},
+            {"$or": [{"$ne": ["$$item.intervention_type", "questionnaire"]},
+                     {"$regexMatch": {"input": {"$cond": [
+                         {"$eq": [{"$type": "$$item.questionnaire_task_id"}, "string"]},
+                         "$$item.questionnaire_task_id", ""]}, "regex": "^[0-9a-f]{24}$"}}]},
             {"$regexMatch": {"input": {"$cond": [{"$eq": [{"$type": "$$item.item_id"}, "string"]}, "$$item.item_id", ""]}, "regex": "^[0-9a-f]{24}$"}},
         ]}}}]},
     ]}
@@ -224,8 +230,20 @@ def monitoring_pipeline(kind, patient_ids, *, start_date=None, end_date=None, sk
             ], "default": "invalid"}}}
         if kind == "rehab_plan":
             projection["publication_state"] = "$_qc_publication"
+            projection["episode_state"] = {"$switch": {"branches": [
+                {"case": {"$in": [{"$type": "$episode_id"}, ["missing", "null"]]}, "then": "unlinked"},
+                {"case": {"$and": [
+                    {"$eq": ["$_qc_patient_reference", "valid"]},
+                    {"$eq": [{"$type": "$episode_id"}, "string"]},
+                    {"$eq": ["$episode_id", {"$first": "$_episode.episode_id"}]},
+                    {"$eq": ["$patient_id", {"$first": "$_episode.patient_id"}]},
+                ]}, "then": "linked"}], "default": "invalid_reference"}}
+
         metrics["items"] = selected + [{"$sort": {field: -1, "_id": -1}}, {"$skip": skip}, {"$limit": limit}] + (
-            _publication_stages(versions_collection) if kind == "rehab_plan" else []) + [{"$project": projection}]
+            _publication_stages(versions_collection) + [
+                {"$lookup": {"from": "episode_plans", "localField": "_id", "foreignField": "_id",
+                             "as": "_episode", "pipeline": [{"$project": {"episode_id": 1, "patient_id": 1}}]}}
+            ] if kind == "rehab_plan" else []) + [{"$project": projection}]
     metrics.update(scope=[{"$count": "count"}],
                    patient_references=[{"$group": {"_id": "$_qc_patient_reference", "count": {"$sum": 1}}}],
                    dates=[{"$group": {"_id": {"$type": "$" + field}, "count": {"$sum": 1}}}])

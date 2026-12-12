@@ -68,6 +68,15 @@ async def list_references(db, actor, *, status, skip, limit):
     return {"items": [_public(row) for row in rows], "total": await collection.count_documents(query)}
 
 
+async def followup_references(db, actor, kind, session):
+    """Same reviewer scope as the registry UI, approved titles only."""
+    _require_role(actor, "doctor")
+    query = {**_collection_scope(actor), "status": "approved", "kind": kind}
+    rows = await db[COLLECTION].find(query, {"title": 1, "version_reference": 1},
+                                     session=session).sort([("updated_at", -1), ("_id", -1)]).to_list(3)
+    return [{"title": row["title"], "version": row["version_reference"]} for row in rows]
+
+
 async def _get_reference(db, actor, content_id):
     query = _collection_scope(actor)
     if not ObjectId.is_valid(content_id):

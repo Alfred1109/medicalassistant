@@ -68,6 +68,7 @@ class QualityProcessItem(BaseModel):
     date_quality: Literal["valid", "missing", "invalid"]
     patient_reference_state: Literal["valid", "missing", "invalid", "not_found", "ambiguous"]
     issue_eligible: bool
+    episode_state: Literal["unlinked", "linked", "invalid_reference"] | None = None
     publication_state: Literal["published", "unpublished", "withdrawn", "stopped", "invalid_reference"] | None = None
 
 

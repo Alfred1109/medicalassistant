@@ -1076,6 +1076,39 @@ class SinglePatientClosedLoopSourceTests(fill_base.OidcFillInterop):
         self.assertEqual(approved.status_code, 200, approved.text)
 
         publication_path = f"/api/rehabilitation/publications/plans/{plan_id}"
+        episode_path = publication_path + "/episode"
+        episode = await self.http.get(episode_path, headers=headers)
+        self.assertEqual(episode.status_code, 200, episode.text)
+        self.assertIsNone(episode.json()["assignment"])
+        self.assertEqual((await patient_http.get(episode_path, headers=patient_headers)).status_code, 403)
+        refs = [{"id": row["id"], "version": row["version"]} for row in episode.json()["visits"]
+                if row["id"] in (node_id, final_visit["id"])]
+        self.assertEqual(len(refs), 2)
+        assigned = await self.http.put(episode_path, headers=headers, json={
+            "request_id": uuid4().hex, "revision": 0, "monitoring": "active",
+            "goal": {"target": "演练目标", "measure": "按复评记录核对", "due": "2026-12-01"},
+            "evidence": refs})
+        self.assertEqual(assigned.status_code, 200, assigned.text)
+        chart_path = f"/api/clinical/patients/{episode.json()['context']['patient_id']}/chart"
+        chart = await self.http.put(chart_path, headers=headers, json={
+            "request_id": uuid4().hex, "revision": 0, "source": "consultation", "visit_date": "2026-01-01",
+            "complaint": "隔离演练专用病历正文", "allergies": "unknown"})
+        self.assertEqual(chart.status_code, 200, chart.text)
+        self.assertEqual((await patient_http.get(chart_path, headers=patient_headers)).status_code, 403)
+        self.assertEqual((await self.http.get(chart_path, headers=headers)).json()["record"]["revision"], 1)
+        sources = (await self.http.get(chart_path, headers=headers)).json()["references"]
+        self.assertEqual(sources["records"][0]["title"], "演示患者 A 入组病历")
+        self.assertEqual(sources["intake"]["proposal"]["concerns"], "记录训练感受")
+        with patch("app.episodes.assistant.complete_text", side_effect=RuntimeError("offline")):
+            checklist = await self.http.post(episode_path + "/brief", headers=headers)
+        self.assertEqual(checklist.status_code, 200, checklist.text)
+        self.assertTrue(checklist.json()["facts"]["pending_review"])
+        self.assertEqual(checklist.json()["facts"]["chart_revision"], 1)
+        self.assertNotIn("隔离演练专用病历正文", checklist.text)
+        self.assertEqual(set(checklist.json()["facts"]["evidence"]), {node_id, final_visit["id"]})
+        recorded_review = await self.http.post(episode_path + "/brief/review", headers=headers,
+            json={"digest": checklist.json()["digest"], "note": "本次只核对清单，不替代临床核验"})
+        self.assertEqual(recorded_review.status_code, 200, recorded_review.text)
         candidates = await self.http.get(publication_path + "/completion-reassessments", headers=headers)
         self.assertEqual(candidates.status_code, 200, candidates.text)
         self.assertEqual([item["id"] for item in candidates.json()["items"]], [final_visit["id"]])
@@ -1111,6 +1144,21 @@ class SinglePatientClosedLoopSourceTests(fill_base.OidcFillInterop):
         self.assertEqual(closed.json()["status"], "completed")
         repeated = await self.http.post(publication_path + "/complete", json=completion_request, headers=headers)
         self.assertEqual(repeated.json(), closed.json())
+        final_state = await self.http.get(episode_path, headers=headers)
+        self.assertEqual(final_state.status_code, 200, final_state.text)
+        course = final_state.json()["course"]
+        self.assertTrue(course["ready"])
+        self.assertEqual(course["members"][0]["reassessment"]["id"], final_visit["id"])
+        decision = {"request_id": uuid4().hex, "episode_id": assigned.json()["episode_id"],
+                    "digest": course["digest"], "outcome": "unknown", "conclusion": "合成演练结局"}
+        self.assertEqual((await self.http.post(episode_path + "/conclude", headers=headers, json={
+            **decision, "digest": "0" * 64})).status_code, 409)
+        finished = await self.http.post(episode_path + "/conclude", headers=headers, json=decision)
+        self.assertEqual(finished.status_code, 200, finished.text)
+        self.assertEqual((await self.http.post(episode_path + "/conclude", headers=headers,
+                                               json=decision)).json(), finished.json())
+        self.assertEqual((await self.http.get(episode_path, headers=headers)).json()["course"]["closure"],
+                         finished.json())
         history = await patient_http.get(f"/api/rehabilitation/publications/my-plans/{plan_id}", headers=patient_headers)
         self.assertEqual(history.status_code, 200, history.text)
         self.assertEqual(history.json()["version_id"], version_id)

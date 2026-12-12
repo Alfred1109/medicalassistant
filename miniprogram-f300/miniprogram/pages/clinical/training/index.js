@@ -35,7 +35,7 @@ function feedbackRow(row) {
 Page({
   data: {
     patientId: '', patientName: '', section: 'patients', plans: [], selectedPlanId: '', selectedPlanName: '', selectedPlanIndex: 0,
-    cycles: [], feedback: [], feedbackSkip: 0, feedbackHasMore: false, feedbackTotal: null,
+    tracking: null, cycles: [], feedback: [], feedbackSkip: 0, feedbackHasMore: false, feedbackTotal: null,
     reviewFilters, reviewFilter: 'all', focusFeedbackId: '', nextFeedbackId: '',
     loading: false, saving: false, error: '', message: '', cycleTitle: '', cycleStart: '', cycleEnd: '',
     cycleNotes: {}, editingCycle: null,
@@ -74,7 +74,7 @@ Page({
     this._generation += 1;
     this._identity = '';
     this._requestedPlanId = '';
-    this.setData({ patientId: '', patientName: '', plans: [], cycles: [], feedback: [], selectedPlanId: '', selectedPlanName: '', selectedPlanIndex: 0, feedbackSkip: 0, feedbackHasMore: false,
+    this.setData({ patientId: '', patientName: '', plans: [], tracking: null, cycles: [], feedback: [], selectedPlanId: '', selectedPlanName: '', selectedPlanIndex: 0, feedbackSkip: 0, feedbackHasMore: false,
       feedbackTotal: null, focusFeedbackId: '', nextFeedbackId: '', cycleNotes: {}, editingCycle: null, cycleTitle: '', cycleStart: '', cycleEnd: '', loading: false, saving: false, message: '', error: '登录身份已变化，请返回并重新进入。' });
   },
   current(generation) {
@@ -98,7 +98,7 @@ Page({
       const visiblePlans = plans.filter(plan => plan && plan.status !== 'draft' && idOf(plan)).map(plan => ({ ...plan,
         displayName: `${plan.name || plan.content?.name || '康复方案'}${plan.status && plan.status !== 'active' ? '（历史）' : ''}`,
       }));
-      this.setData({ plans: visiblePlans, selectedPlanId: '', selectedPlanName: '', selectedPlanIndex: 0, cycles: [], feedback: [] });
+      this.setData({ plans: visiblePlans, selectedPlanId: '', selectedPlanName: '', selectedPlanIndex: 0, tracking: null, cycles: [], feedback: [] });
       const requestedPlan = this._requestedPlanId
         ? visiblePlans.find(plan => idOf(plan) === this._requestedPlanId)
         : visiblePlans[0];
@@ -117,7 +117,7 @@ Page({
     const focusFeedbackId = planId === this._requestedPlanId ? this.data.focusFeedbackId : '';
     this.abortVideoDownloads();
     const generation = ++this._generation;
-    this.setData({ selectedPlanId: planId, focusFeedbackId, selectedPlanName: plan.name || plan.content?.name || '康复方案', selectedPlanIndex: this.data.plans.findIndex(row => idOf(row) === planId), cycles: [],
+    this.setData({ selectedPlanId: planId, focusFeedbackId, selectedPlanName: plan.name || plan.content?.name || '康复方案', selectedPlanIndex: this.data.plans.findIndex(row => idOf(row) === planId), tracking: null, cycles: [],
       feedback: [], feedbackSkip: 0, feedbackHasMore: false, feedbackTotal: null, nextFeedbackId: '',
       loading: true, error: '', message: '', cycleNotes: {}, editingCycle: null, cycleTitle: '', cycleStart: '', cycleEnd: '' });
     try {
@@ -132,7 +132,7 @@ Page({
         canAccept: cycle.status === 'open' && cycle.end_date < today && !(cycle.pending_reviews_count > 0),
         canEdit: cycle.status === 'open' && cycle.start_date > today && cycle.feedback_count === 0,
       }));
-      this.setData({ cycles: cycleRows, ...this.feedbackPageData(feedback.items.map(feedbackRow), feedback.items.length, feedback.total), error: '' });
+      this.setData({ tracking: cycles.tracking || null, cycles: cycleRows, ...this.feedbackPageData(feedback.items.map(feedbackRow), feedback.items.length, feedback.total), error: '' });
       if (continuation) this.focusNextFeedback(continuation);
     } catch (error) {
       if (this.current(generation)) this.setData({ error: error.message || '训练记录加载失败，请重试。' });

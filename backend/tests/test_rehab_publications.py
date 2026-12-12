@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from bson import ObjectId, json_util
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -115,6 +115,67 @@ class PublicationMongoTests(unittest.IsolatedAsyncioTestCase):
     async def published(self):
         draft = await self.draft()
         return await self.svc.publish(self.plan, self.doctor, self.publish_request(draft))
+
+    async def test_midnight_alone_does_not_reopen_reviewed_work(self):
+        from datetime import date
+        from app.episodes.assistant import brief, review_brief
+        from app.episodes.domain import ReviewBrief
+        from app.episodes.queue import pending
+        from app.episodes.runtime import reconcile
+        from app.episodes.service import Episodes
+
+        service = Episodes(self.db)
+        course = str(ObjectId())
+        row = {"_id": self.plan_id, "patient_id": str(self.patient_id), "episode_id": course,
+               "revision": 1, "confirmed_by": self.doctor.id, "monitoring": "active",
+               "goal": {"due": "2026-12-13"}, "evidence": [], "outcome": "tracking"}
+        await self.db.rehab_plans.update_one({"_id": self.plan_id}, {"$set": {"episode_id": course}})
+        await self.db.episode_plans.insert_one(row)
+        with patch("app.episodes.context.today") as today, patch(
+                "app.episodes.assistant.complete_text", side_effect=RuntimeError("offline")):
+            today.return_value = date(2026, 12, 11)
+            await reconcile(self.db, row)
+            first = await brief(service, self.plan, self.doctor)
+            await review_brief(service, self.plan, self.doctor, ReviewBrief(digest=first["digest"], note="已核对"))
+            today.return_value = date(2026, 12, 12)
+            await reconcile(self.db, row)
+            second = await brief(service, self.plan, self.doctor)
+            self.assertNotEqual(first["digest"], second["digest"])
+            self.assertTrue(second["reviewed"])
+            self.assertEqual((await pending(service, self.doctor, None))["items"], [])
+            self.assertEqual(await self.db.episode_events.count_documents({}), 1)
+            today.return_value = date(2026, 12, 13)
+            await reconcile(self.db, row)
+            self.assertEqual(len((await pending(service, self.doctor, None))["items"]), 1)
+            self.assertEqual(await self.db.episode_events.count_documents({}), 2)
+
+    async def test_provider_and_publication_require_same_scope(self):
+        from app.api.routers.doctor_router import load_provider_health_record, load_provider_monitoring
+
+        await self.db.users.update_one({"_id": self.patient_id},
+            {"$set": {"source_project_id": 1, "source_center_id": 10}})
+        async def denied(code):
+            for operation in (self.draft, *[
+                    lambda fn=fn: fn(self.db, str(self.patient_id), str(self.doctor_id), "doctor")
+                    for fn in (load_provider_health_record, load_provider_monitoring)]):
+                with self.assertRaises(AppBaseException) as caught:
+                    await operation()
+                self.assertEqual(caught.exception.error_code, code)
+                self.assertEqual(caught.exception.status_code, 403)
+
+        await self.db.users.update_one({"_id": self.doctor_id},
+            {"$set": {"source_project_id": 2, "source_center_id": 20}})
+        await denied("DIFFERENT_PROJECT")
+        await self.db.users.update_one({"_id": self.doctor_id}, {"$set": {"source_project_id": 1}})
+        await denied("CENTER_GRANT_REQUIRED")
+        grant = {"patient_id": str(self.patient_id), "source_center_id": 10, "target_center_id": 20,
+                 "status": "active", "expires_at": datetime.utcnow() + timedelta(hours=1)}
+        await self.db.center_grants.insert_one(dict(grant))
+        await self.draft()
+        await self.db.center_grants.insert_one(dict(grant))
+        await denied("CENTER_GRANT_REQUIRED")
+        await self.db.center_grants.update_many({}, {"$set": {"status": "revoked"}})
+        await denied("CENTER_GRANT_REQUIRED")
 
     async def test_typed_medication_times_are_reconciled_and_bound_to_signature_without_changing_legacy_hash(self):
         previous = await self.published()
@@ -667,3 +728,280 @@ class PublicationMongoTests(unittest.IsolatedAsyncioTestCase):
             await self.svc.patient_list(self.patient)
         self.assertEqual(caught.exception.status_code, 403)
         self.assertEqual(caught.exception.error_code, "REHAB_PATIENT_FORBIDDEN")
+
+    async def test_parallel_episode_scope_http_and_stale_review(self):
+        from app.episodes.runtime import reconcile
+        await self.published()
+        visit = await self.approved_followup()
+        parent = ObjectId()
+        await self.db.followup_records.insert_one({"_id": parent, "patient_id": str(self.patient_id),
+            "next_visit_id": str(visit), "re_evaluate_operation": "test"})
+        await self.db.followup_records.update_one({"_id": visit}, {"$set": {"previous_visit_id": str(parent)}})
+        first = await self.db.rehab_plans.find_one({"_id": self.plan_id})
+        second = str(ObjectId())
+        version = await self.db.rehab_plan_versions.find_one({"_id": ObjectId(first["published_version_id"])})
+        version.update(_id=ObjectId(), plan_id=second)
+        await self.db.rehab_plan_versions.insert_one(version)
+        await self.db.rehab_plans.insert_one({**first, "_id": ObjectId(second),
+                                              "published_version_id": str(version["_id"])})
+        for plan_id in (self.plan, second):
+            self.assertFalse((await self.svc.completion_reassessments(plan_id, self.doctor))["items"])
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_current_active_user] = lambda: self.doctor
+        app.dependency_overrides[get_database] = lambda: self.db
+
+        @app.exception_handler(AppBaseException)
+        async def handle(_, exc):
+            return JSONResponse(status_code=exc.status_code, content={"error": exc.error_code})
+
+        path = f"/rehabilitation/publications/plans/{self.plan}/episode"
+        payload = {"revision": 0, "request_id": uuid4().hex, "monitoring": "active",
+                   "goal": {"target": "测试活动能力", "measure": "经审核评价", "due": "2020-01-01"},
+                   "evidence": [{"id": str(visit), "version": 3}]}
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            self.assertTrue((await client.get(path)).json()["requires_binding"])
+            results = await asyncio.gather(*(client.put(path, json=payload) for _ in range(2)))
+            self.assertEqual([r.status_code for r in results], [200, 200], [r.text for r in results])
+            self.assertEqual(results[0].json(), results[1].json())
+            self.assertEqual(await self.db.rehab_episodes.count_documents({}), 1)
+            self.assertEqual((await client.put(path, json={**payload, "request_id": uuid4().hex})).status_code, 409)
+            state = (await client.get(path)).json()
+            self.assertEqual(state["facts"]["signals"], ["due"])
+            self.assertEqual((await self.svc.generation_basis(self.plan, self.doctor))["basis"]["followup_id"], str(visit))
+            self.assertEqual(len((await self.svc.completion_reassessments(self.plan, self.doctor))["items"]), 1)
+            self.assertFalse((await self.svc.completion_reassessments(second, self.doctor))["items"])
+            with self.assertRaises(AppBaseException):
+                await self.svc.generation_basis(second, self.doctor)
+            link = await self.db.episode_plans.find_one({"_id": self.plan_id})
+            await asyncio.gather(reconcile(self.db, link), reconcile(self.db, link))
+            self.assertEqual(await self.db.episode_events.count_documents({}), 1)
+            inbox = "/rehabilitation/publications/episode-inbox"
+            self.assertEqual([r["plan_id"] for r in (await client.get(inbox)).json()["items"]], [self.plan])
+            checklist = (await client.post(path + "/brief")).json()
+            receipt = {"digest": checklist["digest"], "note": "随访时复核"}
+            for _ in range(2):
+                self.assertEqual((await client.post(path + "/brief/review", json=receipt)).status_code, 200)
+            self.assertEqual(await self.db.episode_reviews.count_documents({}), 1)
+            self.assertEqual((await client.get(inbox)).json()["items"], [])
+            self.assertTrue((await client.get(path)).json()["reviews"][0]["current"])
+            self.assertEqual((await self.svc.draft(self.plan, self.doctor))["tracking"]["pending"], 0)
+            await self.db.followup_records.update_one({"_id": visit}, {"$inc": {"mutation_version": 1}})
+            self.assertEqual((await client.post(path + "/brief/review", json=receipt)).status_code, 409)
+            self.assertFalse((await self.svc.completion_reassessments(self.plan, self.doctor))["items"])
+            with patch("app.episodes.assistant.complete_text", side_effect=RuntimeError) as provider:
+                brief = (await client.post(path + "/brief")).json()
+                self.assertEqual(brief["source"], "fallback")
+                self.assertNotIn(str(self.patient_id), str(provider.call_args))
+                self.assertTrue(brief["facts"]["stale"])
+            await reconcile(self.db, link)
+            self.assertEqual(await self.db.episode_events.count_documents({}), 2)
+            app.dependency_overrides[get_current_active_user] = lambda: self.patient
+            self.assertEqual((await client.get(path)).status_code, 403)
+            self.assertEqual((await client.post(path + "/brief")).status_code, 403)
+            await self.db.users.update_one({"_id": self.patient_id}, {"$set": {"practitioners": []}})
+            await reconcile(self.db, link)
+            self.assertEqual((await self.db.episode_plans.find_one({"_id": self.plan_id}))["monitoring"], "paused")
+
+    async def test_episode_worker_restarts_without_duplicate_events(self):
+        from app.episodes.domain import Assignment
+        from app.episodes.service import Episodes
+        from app.episodes.runtime import monitor
+        service = Episodes(self.db)
+        await service.save(self.plan, self.doctor, Assignment(
+            request_id=uuid4().hex, revision=0, monitoring="active", evidence=[],
+            goal={"target": "阶段目标", "measure": "已约定指标", "due": "2020-01-01"}))
+
+        async def tick():
+            slept = asyncio.Event()
+
+            async def after_scan(delay):
+                self.assertEqual(delay, 300)
+                slept.set()
+                await asyncio.Event().wait()
+            with patch("app.episodes.runtime.sleep", after_scan):
+                worker = asyncio.create_task(monitor(self.db))
+                try:
+                    await asyncio.wait_for(slept.wait(), timeout=5)
+                finally:
+                    worker.cancel()
+                    with self.assertRaises(asyncio.CancelledError):
+                        await worker
+        await tick()
+        await tick()
+        self.assertEqual(await self.db.episode_events.count_documents({}), 1)
+        self.assertEqual((await self.svc.draft(self.plan, self.doctor))["tracking"]["pending"], 3)
+        await self.published()
+        await tick()
+        self.assertEqual(await self.db.episode_events.count_documents({}), 2)
+        self.assertEqual((await self.svc.draft(self.plan, self.doctor))["tracking"]["pending"], 2)
+
+    async def test_encounters_doctor_facts_and_prescription_gate(self):
+        from app.clinical.chart import ChartEntry, FactReview, chart
+        pid = str(self.patient_id)
+        async def visit(revision, new=False):
+            payload = ChartEntry(revision=revision, request_id=uuid4().hex, new_encounter=new,
+                visit_date="2026-01-02" if new or revision > 1 else "2026-01-01", source="document",
+                complaint="Clinician diet", allergies="reported", allergy_detail="Clinician exercise")
+            return await chart(self.db, self.doctor, pid, payload)
+        await visit(0)
+        await visit(1, True)
+        await visit(2)
+        timeline = (await chart(self.db, self.doctor, pid))["timeline"]
+        self.assertEqual([item["revisions"] for item in timeline], [[3, 2], [1]])
+        before = await self.draft()
+        self.assertFalse(before["draft"]["contraindication_findings"]["blocks"])
+        facts = FactReview(revision=3, fact_version=0, request_id=uuid4().hex, confirmed=True,
+                           diagnoses=["合成诊断"], allergens=["合成过敏原"], prohibited=["Clinician diet"], reason="合成核对")
+        with self.assertRaises(HTTPException):
+            await chart(self.db, SimpleNamespace(id=self.doctor.id, role="health_manager"), pid, facts)
+        for _ in range(2):
+            self.assertEqual(await chart(self.db, self.doctor, pid, facts), {"version": 1})
+        with self.assertRaises(HTTPException) as stale:
+            await chart(self.db, self.doctor, pid, facts.model_copy(update={"prohibited": []}))
+        self.assertEqual(stale.exception.status_code, 409)
+        with self.assertRaises(AppBaseException) as changed:
+            await self.svc.publish(self.plan, self.doctor, self.publish_request(before))
+        self.assertEqual(changed.exception.error_code, "REHAB_FACTS_CHANGED")
+        await visit(3, True)
+        state = await chart(self.db, self.doctor, pid)
+        self.assertEqual(state["confirmed_facts"]["version"], 1)
+        self.assertEqual([r["revision"] for r in state["fact_history"]], [3])
+        rule = {"rule_id": "combined", "level": "warn", "when_patient": {
+            "allergies_include_any": ["合成过敏原"], "diagnoses_include_any": ["合成诊断"]}}
+        with patch("app.services.rehab_publication_service.load_contraindication_rules",
+                   new=AsyncMock(return_value=[rule])):
+            findings = await self.svc._contraindication_findings({}, [{"name": "测试"}], pid, None)
+            self.assertEqual([r["rule_id"] for r in findings["warnings"]], ["combined"])
+        updated = await self.draft(expected_draft_revision=before["draft"]["revision"], expected_draft_id=before["draft"]["id"])
+        self.assertEqual(updated["draft"]["contraindication_findings"]["blocks"][0]["item_name"], "Clinician diet")
+        with self.assertRaises(AppBaseException) as blocked:
+            await self.svc.publish(self.plan, self.doctor, self.publish_request(updated))
+        self.assertEqual(blocked.exception.error_code, "REHAB_CONTRAINDICATION_BLOCK")
+
+    async def test_coordination_scoped_review_and_exclusive_task(self):
+        from app.episodes import coordination
+        from app.episodes.domain import Assignment, TakeTask
+        from app.episodes.service import Episodes
+        from app.episodes.queue import pending, take_task
+        from app.episodes.runtime import reconcile
+        from app.clinical.chart import chart, ChartEntry
+
+        service = Episodes(self.db)
+        await service.save(self.plan, self.doctor, Assignment(request_id=uuid4().hex, revision=0,
+            monitoring="active", evidence=[], goal={"target": "合成目标", "measure": "复评", "due": "2020-01-01"}))
+        link = await self.db.episode_plans.find_one({"_id": self.plan_id})
+        await reconcile(self.db, link)
+        task = (await pending(service, self.doctor, None))["items"][0]
+        payload = TakeTask(action="claim", revision=task["revision"], digest=task["digest"])
+        results = await asyncio.gather(*(take_task(service, self.plan, self.doctor, payload) for _ in range(2)),
+                                       return_exceptions=True)
+        self.assertEqual(sum(isinstance(x, dict) for x in results), 1)
+        self.assertTrue((await pending(service, self.doctor, None))["items"][0]["owner"]["mine"])
+        await take_task(service, self.plan, self.doctor, payload.model_copy(update={"revision":1, "action":"release"}))
+        model = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+            content='{"order":["quality","followup","execution","plan","assessment","chart"]}'))])
+        with patch("app.episodes.coordination.complete_text", new=AsyncMock(return_value=model)) as call:
+            result = await coordination.coordinate(service, self.plan, self.doctor)
+        self.assertEqual(result["source"], "model")
+        self.assertEqual(len(result["items"]), 6)
+        self.assertNotIn(str(self.patient_id), str(call.await_args))
+        self.assertNotIn("合成目标", str(call.await_args))
+        decision = coordination.Decision(run=result["run"], decision="dismiss", note="待复核")
+        await chart(self.db, self.doctor, str(self.patient_id), ChartEntry(revision=0, request_id=uuid4().hex,
+            visit_date="2026-01-01", source="document", complaint="私密病历", allergies="unknown"))
+        with self.assertRaises(AppBaseException) as stale:
+            await coordination.decide(service, self.plan, self.doctor, decision)
+        self.assertEqual(stale.exception.error_code, "CARE_CHANGED")
+        with patch("app.episodes.coordination.complete_text", side_effect=RuntimeError):
+            fallback = await coordination.coordinate(service, self.plan, self.doctor)
+        self.assertEqual(fallback["source"], "rules")
+        self.assertNotIn("私密病历", repr(fallback))
+        for _ in range(2):
+            await coordination.decide(service, self.plan, self.doctor, decision.model_copy(update={"run":fallback["run"]}))
+        self.assertEqual(await self.db.care_agent_runs.count_documents({"choice.decision":"dismiss"}), 1)
+        self.assertEqual(await self.db.episode_reviews.count_documents({}), 0)
+
+    async def test_patient_chart_versions_and_access(self):
+        from app.clinical.router import router as clinical
+        app = FastAPI()
+        app.include_router(clinical)
+        app.dependency_overrides[get_current_active_user] = lambda: self.doctor
+        app.dependency_overrides[get_database] = lambda: self.db
+        path = f"/clinical/patients/{self.patient_id}/chart"
+        data = dict(revision=0, request_id=uuid4().hex, complaint="合成主诉", allergies="unknown",
+                    source="interview", visit_date="2026-01-01")
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            self.assertEqual((await client.get(path)).json()["record"], None)
+            for invalid in ({"allergies": "reported"}, {"visit_date": "2999-01-01"},
+                            {"complaint": "  "}, {"author": "bad"}):
+                self.assertEqual((await client.put(path, json={**data, **invalid})).status_code, 422)
+            replies = await asyncio.gather(*(client.put(path, json=data) for _ in range(2)))
+            self.assertEqual([r.status_code for r in replies], [200, 200])
+            self.assertEqual((await client.put(path, json={**data, "complaint": "changed"})).status_code, 409)
+            results = await asyncio.gather(*(client.put(path, json={**data, "revision": 1,
+                "request_id": uuid4().hex, "complaint": name}) for name in ("甲", "乙")))
+            self.assertEqual(sorted(r.status_code for r in results), [200, 409])
+            self.assertEqual(await self.db.clinical_chart_versions.count_documents({}), 2)
+            first = await client.get(path + "?revision=1")
+            self.assertEqual(first.headers["cache-control"], "no-store")
+            self.assertEqual(first.json()["record"]["content"]["complaint"], "合成主诉")
+            self.assertEqual(first.json()["revision"], 2)
+            manager_id = ObjectId()
+            await self.db.users.insert_one({"_id": manager_id, "role": "health_manager", "is_active": True})
+            manager = SimpleNamespace(id=str(manager_id), role="health_manager")
+            app.dependency_overrides[get_current_active_user] = lambda: manager
+            self.assertEqual((await client.get(path)).status_code, 403)
+            await self.db.users.update_one({"_id": self.patient_id}, {"$set": {"health_managers": [str(manager_id)]}})
+            updated = {**data, "revision": 2, "request_id": uuid4().hex}
+            self.assertEqual((await client.put(path, json={**updated,"source":"consultation"})).status_code, 403)
+            self.assertEqual((await client.put(path, json=updated)).status_code, 200)
+            app.dependency_overrides[get_current_active_user] = lambda: self.doctor
+            self.assertEqual((await client.get(path.replace(str(self.patient_id), str(self.other_id)))).status_code, 403)
+            await self.db.users.update_one({"_id": self.patient_id}, {"$set": {"source_project_id": 33}})
+            await self.db.users.update_one({"_id": self.doctor_id}, {"$set": {"source_project_id": 22}})
+            self.assertEqual((await client.get(path)).status_code, 403)
+            self.assertEqual((await client.put(path, json=data)).status_code, 403)
+            app.dependency_overrides[get_current_active_user] = lambda: self.patient
+            self.assertEqual((await client.get(path)).status_code, 403)
+
+    async def test_inbox_pages_only_live_authorized_patients_and_invalidates_chart_review(self):
+        from app.episodes.assistant import brief, review_brief
+        from app.episodes.domain import Assignment, ReviewBrief
+        from app.episodes.service import Episodes
+        from app.episodes.queue import pending
+        from app.episodes.runtime import reconcile
+        from app.clinical.chart import chart, ChartEntry
+        service = Episodes(self.db)
+        await service.save(self.plan, self.doctor, Assignment(request_id=uuid4().hex, revision=0, evidence=[], monitoring="active",
+            goal={"target": "功能目标", "measure": "复评", "due": "2020-01-01"}))
+        link = await self.db.episode_plans.find_one({"_id": self.plan_id})
+        await reconcile(self.db, link)
+        with patch("app.episodes.assistant.complete_text", side_effect=RuntimeError):
+            result = await brief(service, self.plan, self.doctor)
+        await chart(self.db, self.doctor, str(self.patient_id), ChartEntry(request_id=uuid4().hex,
+            revision=0, complaint="合成病历", allergies="unknown", visit_date="2026-01-01", source="document"))
+        with self.assertRaises(AppBaseException) as caught:
+            await review_brief(service, self.plan, self.doctor, ReviewBrief(digest=result["digest"], note="旧清单"))
+        self.assertEqual(caught.exception.error_code, "EPISODE_CHANGED")
+        await self.db.users.update_one({"_id": self.doctor_id}, {"$set": {"source_project_id": 1}})
+        snapshot = await self.db.episode_plans.find_one({"_id": self.plan_id})
+        original = await self.db.rehab_plans.find_one({"_id": self.plan_id})
+        patients = [ObjectId() for _ in range(22)]
+        for index, pid in enumerate(patients):
+            await self.db.users.insert_one({"_id": pid, "role": "patient", "is_active": True,
+                "name": f"患者{index}", "practitioners": [str(self.doctor_id)], "source_project_id": 1 if index < 20 else 2})
+            identity = {"_id": ObjectId(), "patient_id": str(pid), "episode_id": str(ObjectId())}
+            await self.db.rehab_plans.insert_one({**original, **identity})
+            await self.db.episode_plans.insert_one({**snapshot, **identity})
+        first = await pending(service, self.doctor, None)
+        self.assertEqual(len(first["items"]), 20)
+        second = await pending(service, self.doctor, first["after"])
+        self.assertIsNone(second["after"])
+        self.assertEqual({row["patient_id"] for row in first["items"] + second["items"]},
+                         {str(pid) for pid in [self.patient_id, *patients[:20]]})
+        await self.db.users.update_one({"_id": self.patient_id}, {"$set": {"is_active": False}})
+        with self.assertRaises(HTTPException) as revoked:
+            await chart(self.db, self.doctor, str(self.patient_id))
+        self.assertEqual(revoked.exception.status_code, 404)
+        self.assertNotIn(self.plan, [r["plan_id"] for r in (await pending(service, self.doctor, None))["items"]])

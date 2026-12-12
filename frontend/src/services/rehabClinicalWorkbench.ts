@@ -60,6 +60,7 @@ export interface ClinicalDraft {
   comprehensive_generation?: ComprehensiveGeneration | null;
 }
 export interface DraftState {
+  tracking?: {goal: string; due: string; pending: number; checked_at?: string};
   plan_id: string; draft: ClinicalDraft | null; published_version_id: string | null;
   published_source_review_required?: boolean;
   completion_reassessment_id?: string | null;

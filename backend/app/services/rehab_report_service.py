@@ -4,6 +4,7 @@ from hashlib import sha256
 from math import isfinite
 from zoneinfo import ZoneInfo
 
+from app.episodes.scope import evidence_filter
 from app.core.patient_access import resolve_self_patient_entity
 from app.core.patient_identity import identity_candidates
 from app.services.device_health_data import SOURCE_AUTOMATED_SIMULATED
@@ -115,6 +116,12 @@ class RehabReportService:
         patient_scope = {"patient_id": {"$in": identity_candidates([plan["patient_id"]])}}
         reviewed = {**patient_scope, "deleted": {"$ne": True}, "status": "completed",
                     "review.decision": "approved", "review.reviewed_at": period}
+        # Legacy reports describe the patient period; retain that contract without
+        # claiming that those visits are eligible for plan completion.
+        references = None
+        if plan.get("episode_id"):
+            references = await evidence_filter(self.db, plan, session)
+            reviewed["$or"] = references or [{"_id": {"$exists": False}}]
         followup_count = await self.db.followup_records.count_documents(reviewed, session=session)
         questionnaire_count = await self.db.integration_fill_tasks.count_documents(
             {**patient_scope, "status": "confirmed", "confirmed_at": period,
@@ -145,7 +152,8 @@ class RehabReportService:
         cycle_count = await self.db.rehab_training_cycles.count_documents(
             {"plan_id": plan_id, "start_date": {"$gte": start}, "end_date": {"$lte": end},
              "status": "accepted"}, session=session)
-        return {"patient_name": str(patient.get("name") or "患者"), "plan_name": content["name"],
+        return {**({"episode_id": plan["episode_id"], "followup_scope": "plan"} if references is not None else {}),
+                "patient_name": str(patient.get("name") or "患者"), "plan_name": content["name"],
                 "goal": content["goal"], "publication_id": str(version["_id"]),
                 "followup_count": followup_count, "questionnaire_count": questionnaire_count,
                 "measurements": measurements, "feedback_count": feedback_count,

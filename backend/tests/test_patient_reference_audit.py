@@ -101,6 +101,17 @@ def run_audit(collections, **kwargs):
 
 
 class PatientReferenceAuditTest(unittest.TestCase):
+    def test_chart_and_episode_patient_keys(self):
+        report = run_audit({"users": FakeCollection(users_docs()),
+            "clinical_charts": FakeCollection([{"_id": OID3}]),
+            "clinical_chart_versions": FakeCollection([{"patient_id": NO_REF, "content": "私密病历"}]),
+            "episode_plans": FakeCollection([{"patient_id": OID3}])})
+        collections = report["collections"]
+        self.assertEqual(collections["clinical_charts"]["string_form"], 1)
+        self.assertEqual(collections["clinical_chart_versions"]["dangling"], 1)
+        self.assertEqual(collections["episode_plans"]["dangling"], 0)
+        self.assertNotIn("私密病历", str(report))
+
     def test_dual_form_references_share_identity_key(self):
         db = FakeDatabase({
             "users": FakeCollection(users_docs()),

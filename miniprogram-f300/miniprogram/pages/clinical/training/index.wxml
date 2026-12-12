@@ -6,6 +6,8 @@
   <view wx:if="{{plans.length}}" class="card">
     <view class="section-title">康复方案</view>
     <picker range="{{plans}}" range-key="displayName" value="{{selectedPlanIndex}}" disabled="{{saving}}" bindchange="onPlanChange"><view class="picker">{{selectedPlanName || '选择方案'}}　›</view></picker>
+    <view wx:if="{{tracking}}" class="muted">疗程目标：{{tracking.goal}} · {{tracking.due}} 复核</view>
+    <view wx:if="{{tracking.pending}}" class="notice">上次跟踪有 {{tracking.pending}} 项待核对，请在网页方案工作台查看。</view>
     <view wx:if="{{loading}}" class="muted">正在读取训练记录…</view>
   </view>
 

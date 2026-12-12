@@ -11,8 +11,10 @@ from bson import ObjectId, json_util
 from pymongo.errors import DuplicateKeyError
 from pydantic import ValidationError
 
+from app.episodes.scope import constrain, tracking_summary
 from app.core.exceptions import AppBaseException
 from app.core.fences import AccountFenceStore, PatientFenceStore, dual_bump, legacy_document_fence
+from app.core.clinical_scope import clinical_scope
 from app.core.patient_access import (PatientAccessError, is_domain_state_unavailable,
                                      patient_assignment_field, patient_domain_context)
 from app.core.patient_identity import resolve_unique_account
@@ -190,6 +192,10 @@ class RehabPublicationService:
             assigned = patient.get(patient_assignment_field(actor.role))
             if not isinstance(assigned, list) or str(account["_id"]) not in {str(value) for value in assigned}:
                 raise error("REHAB_PATIENT_NOT_ASSIGNED", "当前未分配管理该患者", 403)
+            scope = await clinical_scope(self.db, context.entity_id(patient), patient, account,
+                                         actor.role, session=session)
+            if not scope["clinical_access"]:
+                raise error(scope["reason_code"], scope["message"], 403)
         elif actor.role != "admin" or write:
             raise error("REHAB_CLINICIAN_REQUIRED", "需要医护确认权限", 403)
         if fence:
@@ -314,7 +320,7 @@ class RehabPublicationService:
             published_generation = version.get("comprehensive_generation")
             if version.get("generation_basis"):
                 try:
-                    await reviewed_basis(self.db, plan["patient_id"], session, expected=version["generation_basis"],
+                    await reviewed_basis(self.db, plan["patient_id"], session, plan=plan, expected=version["generation_basis"],
                                          fence=False)
                 except AppBaseException as exc:
                     if exc.error_code != "REHAB_GENERATION_BASIS_CHANGED":
@@ -336,15 +342,32 @@ class RehabPublicationService:
             if actor.role == "patient":
                 raise error("REHAB_CLINICIAN_REQUIRED", "患者不能读取医护草稿", 403)
             await self._authorize(plan, actor, session)
-            return await self._draft_response(plan, session)
+            response = await self._draft_response(plan, session)
+            if plan.get("episode_id") and actor.role in {"doctor", "health_manager"}:
+                response["tracking"] = await tracking_summary(self.db, plan, session)
+            return response
         return await run_rehab_transaction(self.db, read)
 
-    async def _contraindication_findings(self, patient, items):
+    async def _contraindication_findings(self, patient, items, patient_id, session):
         """对处方项执行禁忌规则引擎（规则口径可被 rehab_clinical_rules 覆盖）。"""
         context = build_patient_context(patient)
         rules = await load_contraindication_rules(self.db)
+        head = await self.db.clinical_charts.find_one({"_id": str(patient_id)}, session=session)
+        confirmed = (head or {}).get("confirmed_facts") or {}
+        context["allergies"].extend(confirmed.get("allergens", []))
+        context["diagnoses"].extend(confirmed.get("diagnoses", []))
+        context["diagnosis_text"] = " ".join(context["diagnoses"]).lower()
+        rules = list(rules)
+        if confirmed.get("prohibited"):
+            rules.append({"rule_id": "doctor-confirmed-restriction", "level": "block",
+                          "when_item": {"text_includes_any": confirmed["prohibited"]},
+                          "message": "「{item_name}」命中医生确认的禁用关键词，请核对病历",
+                          "source": "clinical_fact_versions", "status": "confirmed"})
         treatments = [item for item in items if item.get("intervention_type") != "questionnaire"]
-        return evaluate_contraindications(context, treatments, rules)
+        findings = split_findings(evaluate_contraindications(context, treatments, rules))
+        if confirmed:
+            findings["fact_version"] = confirmed["version"]
+        return findings
 
     async def _questionnaire_links(self, plan, items, session):
         task_ids = {item["questionnaire_task_id"] for item in items
@@ -358,7 +381,7 @@ class RehabPublicationService:
         async def read(session):
             plan = await self._plan(plan_id, session)
             await self._authorize(plan, actor, session, write=True)
-            return await reviewed_basis(self.db, plan["patient_id"], session, preview=True)
+            return await reviewed_basis(self.db, plan["patient_id"], session, plan=plan, preview=True)
 
         return await run_rehab_transaction(self.db, read)
 
@@ -388,7 +411,7 @@ class RehabPublicationService:
                     raise error("REHAB_DRAFT_REPLACEMENT_REQUIRED", "请明确确认替换当前干预项", 422)
             if plan.get("status") in {"cancelled", "canceled", "archived"}:
                 raise error("REHAB_PUBLICATION_STOPPED", "已取消或归档的方案不能生成草稿")
-            basis = await reviewed_basis(self.db, plan["patient_id"], session,
+            basis = await reviewed_basis(self.db, plan["patient_id"], session, plan=plan,
                                          expected=payload.basis.model_dump(exclude_none=True),
                                          with_rule_evidence=comprehensive)
             if comprehensive:
@@ -492,7 +515,7 @@ class RehabPublicationService:
             if basis is not None:
                 if plan.get("status") in {"cancelled", "canceled", "archived"}:
                     raise error("REHAB_PUBLICATION_STOPPED", "已取消或归档的方案不能生成草稿")
-                verified = await reviewed_basis(self.db, plan["patient_id"], session, expected=basis,
+                verified = await reviewed_basis(self.db, plan["patient_id"], session, plan=plan, expected=basis,
                                                 with_rule_evidence=comprehensive_generation is not None)
                 if comprehensive_generation is not None:
                     _, evidence = verified
@@ -533,7 +556,7 @@ class RehabPublicationService:
             # 禁忌规则预检（T72）：草稿阶段只做提示预览，block 不阻断草稿保存，
             # 阻断在发布事务内执行（见 publish）。findings 随草稿版本落库，
             # 医护每次读取草稿都能看到当前口径下的命中结果。
-            findings = split_findings(await self._contraindication_findings(patient, draft_items))
+            findings = await self._contraindication_findings(patient, draft_items, plan["patient_id"], session)
             findings["checked_at"] = stamp
             generation = ({"generation_basis": basis, "comprehensive_generation": comprehensive_generation}
                           if basis is not None else inherited_generation)
@@ -704,7 +727,7 @@ class RehabPublicationService:
             if basis is not None:
                 if payload.declaration_acknowledged is not True:
                     raise error("REHAB_GENERATION_SIGNATURE_REQUIRED", "请明确确认签署声明", 422)
-                result = await reviewed_basis(self.db, plan["patient_id"], session, expected=basis,
+                result = await reviewed_basis(self.db, plan["patient_id"], session, plan=plan, expected=basis,
                                               with_rule_evidence=comprehensive is not None)
                 if comprehensive is not None:
                     self._generation_rule_doctor(actor)
@@ -729,7 +752,9 @@ class RehabPublicationService:
                 raise error("REHAB_QUESTIONNAIRE_TASK_UNAVAILABLE", "训练问卷任务已失效，请更换后发布", 409)
             # 禁忌规则阻断（T72）：发布事务内按当前生效规则口径对快照项复检；
             # block 命中即阻断发布（第一版不做覆盖，覆盖流程建议见任务报告）。
-            findings = split_findings(await self._contraindication_findings(patient, snapshot_items))
+            findings = await self._contraindication_findings(patient, snapshot_items, plan["patient_id"], session)
+            if findings.get("fact_version") != (version.get("contraindication_findings") or {}).get("fact_version"):
+                raise error("REHAB_FACTS_CHANGED", "医生确认的临床事实已变化，请重新核对并保存草稿")
             if findings["blocks"]:
                 raise error("REHAB_CONTRAINDICATION_BLOCK", "存在禁忌阻断项，发布被拒绝：" +
                     findings_summary(findings["blocks"]), 422,
@@ -827,6 +852,7 @@ class RehabPublicationService:
                 "status": "completed", "review.decision": "approved",
                 "review.reviewed_at": {"$gte": version["published_at"]},
                 "previous_visit_id": {"$type": "string"}}
+            await constrain(self.db, plan, query, session)
             records = await self.db[FollowUpRecord.collection_name].find(query, session=session).sort(
                 [("review.reviewed_at", -1), ("_id", -1)]).limit(100).to_list(length=100)
             return {"items": [{"id": str(row["_id"]), "version": row.get("mutation_version", 0),
@@ -861,7 +887,7 @@ class RehabPublicationService:
             if not record or not await self._is_reassessment(record, session):
                 raise error("REHAB_COMPLETION_REASSESSMENT_REQUIRED", "请选择此方案发布后已审阅通过的同患者复评")
             try:
-                evidence = await reviewed_basis(self.db, plan["patient_id"], session,
+                evidence = await reviewed_basis(self.db, plan["patient_id"], session, plan=plan,
                                                 followup_id=payload.reassessment_id)
             except AppBaseException as exc:
                 if exc.error_code != "REHAB_GENERATION_BASIS_CHANGED":

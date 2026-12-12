@@ -90,6 +90,13 @@ PATIENT_REFERENCES = (
     ("followup_records", "patient_id"),
     ("follow_ups", "patient_id"),
     ("health_records", "patient_id"),
+    ("clinical_charts", "_id"),
+    ("clinical_chart_versions", "patient_id"),
+    ("clinical_fact_versions", "patient_id"),
+    ("clinical_patient_intakes", "_id"),
+    ("rehab_episodes", "patient_id"),
+    ("episode_plans", "patient_id"),
+    ("episode_history", "patient_id"),
     ("health_data", "patient_id"),
     ("medical_timelines", "patient_id"),
     ("rehab_plans", "patient_id"),
@@ -215,7 +222,7 @@ async def audit_reference_collection(db, collection_name, field, index,
         stats["legacy_missing"] = 0
     if track_string_ids:
         stats["string_id_documents"] = 0
-    cursor = db[collection_name].find({}, None)
+    cursor = db[collection_name].find({}, {field: 1})
     async for doc in iter_batches(cursor, batch_size):
         stats["total_documents"] += 1
         if track_string_ids and isinstance(doc.get("_id"), str):

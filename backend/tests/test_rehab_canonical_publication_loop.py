@@ -231,6 +231,58 @@ class CanonicalPublicationLoopTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.svc.patient_list(patient_actor))["total"], 0)
         self.assertEqual((await self.feedback.list(plan["_id"], doctor_actor)).total, 1)
 
+    async def test_accountless_episode_multi_plan_and_cross_patient_rejection(self):
+        from app.episodes.domain import Assignment
+        from app.episodes.service import Episodes
+        from app.episodes.assistant import brief
+        from app.episodes.runtime import reconcile
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        await self.seed_and_migrate()
+        owner = actor(DOCTOR, "doctor")
+        patient = await self.create_accountless_patient()
+        first, second = [(await self.create_plan(patient["patient_id"], name))["_id"] for name in ("A", "B")]
+        outsider = (await self.create_plan(str(self.legacy_patient_id)))["_id"]
+        svc = Episodes(self.db)
+        body = dict(revision=0, goal={"target":"目标", "measure":"评估指标", "due":"2020-01-01"},
+                    evidence=[], monitoring="active")
+        def request(**changes):
+            return Assignment.model_validate({**body, "request_id": uuid4().hex, **changes})
+        created = await svc.save(first, owner, request())
+        body["episode_id"] = created["episode_id"]
+        await svc.save(second, owner, request())
+        with self.assertRaises(AppBaseException):
+            await svc.save(outsider, owner, request())
+        from app.clinical.chart import chart, ChartEntry
+        entry = ChartEntry(request_id=uuid4().hex, revision=0, complaint="不发送的病历原文",
+                           allergies="unknown", visit_date="2026-01-01", source="consultation")
+        await chart(self.db, owner, patient["patient_id"], entry)
+        result = await svc.read(second, owner)
+        self.assertEqual(len(result["related"]), 2)
+        self.assertEqual(result["context"]["patient_id"], patient["patient_id"])
+        model = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+            content='{"order":["due","publication","missing"]}'))])
+        with patch("app.episodes.assistant.complete_text", return_value=model):
+            await self.db.clinical_content_registry.insert_many([{"status": status, "kind": "form",
+                "reviewer": {"id": reviewer}, "title": "测试表", "version_reference": "V1"}
+                for status, reviewer in (("approved", str(owner.id)), ("draft", str(owner.id)), ("approved", "other"))])
+            model.choices[0].message.content = '{"order":["due","publication","missing"],"lookup":"form"}'
+            response = await brief(svc, first, owner)
+            self.assertEqual(response["source"], "model")
+            self.assertEqual(response["items"][0]["code"], "due")
+            self.assertEqual(response["references"], [{"title": "测试表", "version": "V1"}])
+            self.assertEqual(response["facts"]["chart_revision"], 1)
+            self.assertNotIn("不发送的病历原文", str(response))
+            model.choices[0].message.content = '{"order":["publish"]}'
+            self.assertEqual((await brief(svc, first, owner))["source"], "fallback")
+        old = await self.db.episode_plans.find_one({"_id": ObjectId(first)})
+        await svc.save(first, owner, request(revision=1, monitoring="paused"))
+        await reconcile(self.db, old)
+        self.assertEqual(await self.db.episode_events.count_documents({}), 0)
+        await svc.save(first, owner, request(revision=2))
+        await reconcile(self.db, await self.db.episode_plans.find_one({"_id": ObjectId(first)}))
+        self.assertEqual((await self.svc.draft(first, owner))["tracking"]["pending"], 3)
+
     async def test_accountless_patient_feedback_requires_verified_link(self):
         doctor_actor = actor(DOCTOR, "doctor")
         linked_actor = actor(str(self.legacy_patient_id), "patient")

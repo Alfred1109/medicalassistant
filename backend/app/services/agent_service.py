@@ -10,6 +10,7 @@ import requests
 from app.core.config import settings
 from app.core.exceptions import ExternalServiceException
 from app.core.llm import LLMConfigurationError, require_llm_api_key
+from app.core.agent_runtime import AGENT_QUERY, PLAN_ANALYSIS
 from app.core.llm_transport import complete_text
 from app.schemas.agent import AgentCreate, AgentUpdate, AgentQuery
 
@@ -120,13 +121,7 @@ class AgentService:
             ]
             
             # 调用API
-            completion = await complete_text(
-                model=settings.LLM_API_MODEL,
-                messages=messages,
-                temperature=0.7,
-                max_tokens=1500,
-                top_p=0.95,
-            )
+            completion = await AGENT_QUERY.invoke(complete_text, messages, top_p=0.95)
             
             # 获取响应内容
             ai_response = completion.choices[0].message.content
@@ -436,12 +431,7 @@ class AgentService:
             ]
             
             # 调用API
-            completion = await complete_text(
-                model=settings.LLM_API_MODEL,  # 使用配置的模型
-                messages=messages,
-                temperature=0.7,  # 控制创造性与精确性的平衡
-                max_tokens=2000,  # 限制响应长度
-            )
+            completion = await PLAN_ANALYSIS.invoke(complete_text, messages)
             
             # 获取响应内容
             response_content = completion.choices[0].message.content
