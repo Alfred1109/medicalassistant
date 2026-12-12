@@ -1,5 +1,17 @@
 # Clinical rehabilitation drafts and patient publications
 
+## Episode and publication boundaries
+
+Read the [clinical API](docs/structure.md) and [episode scope rule](app/episodes/scope.py) together. Doctors confirm an episode per plan, with a target, measure, review date and explicit follow-up revisions. When a competing active publication or another linked plan exists, an unlinked plan must not borrow the patient's latest assessment. Re-evaluate changed evidence before generation, signing or final reassessment.
+
+Changing an assignment does not rewrite a published snapshot. A clinical chart revision invalidates an old preparation digest; it does not issue new instructions. Assignment history, review notes and registry references stay on the staff side. Clinical publication remains a separate authorized command.
+
+A separate doctor confirmation records diagnoses, allergens and prohibited terms against a chart revision. The draft check merges the first two with existing patient context and blocks matching non-questionnaire prescription items for prohibited terms. Signing checks the confirmation version again. A changed version requires another draft save; it never silently edits an active publication.
+
+A plan completion is not an episode outcome. The doctor signs the episode only after every member is terminal and at least one final reassessment is present. Rechecking the member digest and reviewed evidence, storing the outcome and stopping monitoring share one transaction. Claiming a follow-up task or recording an assistant decision does not sign anything.
+
+## Version ownership
+
 This workflow reuses `rehab_plan_versions` and `rehab_prescription_items`.
 Versions tagged `workflow=patient_publication` are edited only through the new
 publication draft API. A draft version and its prescription items are the single
@@ -32,7 +44,7 @@ reusing a key for different content is rejected.
 MongoDB replica-set transactions are required; there is no sequential-write
 fallback. Explicit writes install unique `(plan_id,version_no)` and
 `(version_id,item_id)` indexes. Existing duplicate/malformed versions must be
-reviewed rather than repaired silently. The only additional collection,
+reviewed rather than repaired silently. The publication command collection,
 `rehab_publication_operations`, stores command idempotency/audit references, not
 another prescription content source.
 

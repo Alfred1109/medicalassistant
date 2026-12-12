@@ -1,5 +1,7 @@
 # OIDC 授权码与 PKCE 隔离实验
 
+**仅限协议实验。** 当前业务使用[后端 OIDC 客户端](../../docs/oidc-client.md)和患者域授权；本目录的 HTTP、内存会话及端口不能用作业务部署配置。正式链路的隔离实测见[本机 HTTPS 演练](../../docs/local-https-rehearsal.md)。
+
 本目录是协议技术验证，不会给两个应用的正式 factory 注册 OIDC 路由，也未接通 Rehabman 的 FastAPI 认证依赖。提供方加载真实问卷应用、真实 `User` 模型和 `/auth/login`，仅使用每轮新建的 SM4 SQLite 合成库、新密钥及合成普通用户；依赖保存在私有 `.deps`，没有改动原有虚拟环境。
 
 固定本地 issuer 为 `http://127.0.0.1:15512`，实验 RP 为 `http://127.0.0.1:15513`，唯一回调为 `/auth/oidc/callback`。Authlib 处理授权码、S256 PKCE、state、nonce、RS256 ID Token 和 JWKS。两端实验会话均在进程内服务端保存，Cookie 只有随机会话 ID；没有把源令牌存入 localStorage 或浏览器 Cookie。访问日志删除查询串，避免记录授权码等材料。

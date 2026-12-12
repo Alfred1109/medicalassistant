@@ -8,3 +8,10 @@ The upstream README limits the SDK to Veepoo smart wearable products and says de
 compatibility must be confirmed with Veepoo. This prototype was tested with an F300
 firmware reported as `00.37.03.00-5272`; that does not establish compatibility with
 other models or clinical accuracy.
+
+## Integration boundary in Rehabman
+
+The SDK is used by the [native mini program](README.md) for device communication.
+The [rehabilitation workflow](../docs/structure.md) keeps measurements separate
+from patient-reported execution, clinician verification and episode outcomes.
+This integration note does not change the upstream license or compatibility claims.

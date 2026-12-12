@@ -37,6 +37,9 @@ MONGODB_AUDIT_URI="mongodb://localhost:27017" \
 | followup_records | patient_id | 第二代随访集合 |
 | follow_ups | patient_id | 第一代遗留集合（FU01 D-4 决策归档只读、冻结写入）；第一代造数形状文档缺 patient_id 属历史既定（`scripts/migrate_legacy_collections.py` 映射表「不映射项：patient_id」），单独计 `legacy_missing`，详见下方「legacy_followups 对照段」 |
 | health_records / health_data / medical_timelines | patient_id | |
+| clinical_charts / clinical_patient_intakes | _id | 当前病历指针与患者自报按实体 ID 存储 |
+| clinical_chart_versions | patient_id | 历史版本；组合键不是账号 ID |
+| rehab_episodes / episode_plans / episode_history | patient_id | 疗程、方案关联及修订历史 |
 | rehab_plans / rehab_plan_versions / rehab_prescription_items / rehab_execution_events | patient_id | |
 | patient_feedback_media | patient_id | |
 | devices | patient_id | 历史非患者绑定为 null |
@@ -48,6 +51,8 @@ MONGODB_AUDIT_URI="mongodb://localhost:27017" \
 以上集合名与字段名均已在代码中核实，非凭空清单。另盘 `users` 患者子集：
 总数、`is_active` 分布、同 identity key 多文档组、医护归属字段
 （`practitioners` / `health_managers`）的形态与悬空。
+
+业务集合只投影引用字段及默认主键，不读取病历正文来判断归属。工具仍以历史患者账号为对照；canonical 无账号实体可能被报为悬空，应核对 [临床实体与链接](../backend/app/patients/README.md)。此工具不能证明疗程与方案、发布指针或历史版本一致，另按[恢复清单](backup-restore-plan.md)核对。
 
 ## 判定口径
 
@@ -86,10 +91,12 @@ MONGODB_AUDIT_URI="mongodb://localhost:27017" \
 直接对照第一代遗留集合与第二代业务集合的悬空/歧义规模：
 
 ```json
-"legacy_followups": {
-  "note": "……第一代缺 patient_id 属历史既定……",
-  "first_generation":  { "collection": "follow_ups",        "...同 collections 段字段": 0, "legacy_missing": 0 },
-  "second_generation": { "collection": "followup_records",  "...同 collections 段字段": 0 }
+{
+  "legacy_followups": {
+    "note": "……第一代缺 patient_id 属历史既定……",
+    "first_generation":  { "collection": "follow_ups",        "...同 collections 段字段": 0, "legacy_missing": 0 },
+    "second_generation": { "collection": "followup_records",  "...同 collections 段字段": 0 }
+  }
 }
 ```
 

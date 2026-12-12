@@ -6,9 +6,9 @@ failed. Every entry references an existing same-patient follow-up or rehabilitat
 plan. Evidence references identify the human review/action records; they are not
 automatically verified attachments.
 
-The patient identity domain remains legacy and account-backed. An existing
-canonical patient-domain marker causes a fail-closed error; the workflow cannot
-infer a new source patient/account association.
+[Patient scope](app/core/patient_access.py) is domain-aware. Legacy reads use the patient account; canonical reads resolve the active clinical entity and its assignment. Actor and handler identities are still accounts. Unknown domain state is not a reason to fall back to users.
+
+[Episode linkage](README-quality-process-monitoring.md) is a process observation, not an issue transition. A stale reference or inbox signal does not create, approve or close an issue. Review evidence at the source before acting.
 
 ## Workflow and authorization
 
@@ -33,7 +33,7 @@ All ordinary reads are limited to active, currently authorized patient records,
 including the administrator list. Deactivating a patient or removing a clinical
 assignment hides the issue from that ordinary scope without deleting history.
 This is not a specialized retained-history audit search interface.
-List scope also verifies unique account identity before converting identifiers
+Legacy list scope also verifies unique account identity before converting identifiers
 to patient references. An ObjectId and a string user key with the same visible
 value cannot be merged into one authorization scope: the list fails closed and
 asks for identity review. Detail, assignee selection and mutations likewise
@@ -58,8 +58,7 @@ The receipt's `_id` provides database-enforced idempotency independently of a
 read-before-insert check.
 
 Writes re-read current actor, patient and assignment state inside the transaction.
-Real internal `_access_fence` updates on the participating account documents
-serialize against concurrent deactivation and assignment changes. Creation also
+Legacy writes use `_access_fence` on participating documents. Canonical writes use distinct account and patient fences to serialize against concurrent deactivation and assignment changes. Creation also
 locks its actual same-patient source through the source domain service, preventing
 an issue from being committed against a concurrently deleted/reassigned source.
 Source metadata is not copied into the issue.

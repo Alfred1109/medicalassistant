@@ -1,5 +1,7 @@
 # WP1 API01/API02 设计草案：113.44 对外契约、错误码、分页与 IntegrationClient/Grant 正式化
 
+> **历史记录 · 2026-12-12 对照**：此处是外部集成设计，不能作为新增内部接口的路由表。外部答卷按[集成恢复说明](form-integration-recovery.md)核实；病历、疗程和待办按[临床接口](../backend/docs/structure.md)调用。 下文保留原时点的证据。
+
 状态：设计草案（未实现）。对应开发计划 `docs/development-plan-2026-11-07.md:132-141` 的 API01（版本化 OpenAPI 契约、错误码、分页和权限语义）与 API02（独立 IntegrationClient/Grant、范围校验、到期/吊销/轮换/限流）。
 依据：113.44 试点实现 `app/routes/integration.py`、`app/models/integration.py`，消费端 `Rehabman/backend/app/integrations/forms/`，试点记录 `docs/first-integration-pilot.md`。
 本文只做设计，不修改任何代码。文中不含任何真实密钥或凭证值。

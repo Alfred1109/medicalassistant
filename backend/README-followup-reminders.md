@@ -34,9 +34,9 @@ effort; the durable inbox is authoritative.
 Legacy patients resolve only to the same unique, active `users(role=patient)`
 document. A name, source patient reference, or an unrelated account never grants
 access. Clinicians require explicit top-level `provider_id`, an active doctor or
-health-manager account, and the corresponding current patient assignment. A
-canonical patient-domain marker stops dispatch with
-`REMINDER_PATIENT_DOMAIN_UNSUPPORTED`; there is no users fallback after cutover.
+health-manager account, and the corresponding current patient assignment. In canonical mode recipient resolution uses verified `patient_account_links` and separate account and patient fences. No verified account means no inferred patient recipient.
+
+The [episode inbox](app/episodes/queue.py) is a separate clinical worklist based on monitoring snapshots. It does not use the 24-hour notification rule, notify patients, or create delivery records. Acknowledging a brief does not complete a follow-up.
 
 Each event is identified by policy, node, exact UTC plan time, patient and
 recipient slot; the provider slot also contains its explicit account identity.
@@ -46,8 +46,7 @@ history; restoring them before the plan time allows the next scan to generate
 exactly one notification. Retrying after the plan time cannot send it.
 
 The delivery ledger and notifications commit in one majority/snapshot Mongo
-transaction. A real `$inc` of internal `_reminder_fence` on the source node and
-the relevant accounts serializes dispatch against concurrent cancellation,
+transaction. The source node uses `_reminder_fence`. A real increment on the node and the applicable domain-specific fences serializes dispatch against concurrent cancellation,
 rescheduling, deactivation and assignment changes; a conflict retries and
 revalidates the source. A no-op update was tested and does **not** provide this
 guarantee. Neither `mutation_version`, `updated_at`, business fields nor clinical

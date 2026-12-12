@@ -1,5 +1,7 @@
 # WP0 / AUTH01 两端缺口分析（设计前置文档）
 
+> **历史记录 · 2026-12-12 对照**：统一身份的当前入口是[OIDC 客户端](oidc-client.md)。登录主体、康复操作者和患者实体分开解析；基础身份授权不能替代项目、中心或方案授权。 下文保留原时点的证据。
+
 - 日期：2026-11-07（Asia/Singapore）
 - 性质：只读代码核查产出，未修改任何现有代码，未执行 git 操作。
 - 范围：Rehabman（medicalassistant，FastAPI + MongoDB）与 113.44（康复问卷管理系统，Flask + flask_login + SQLAlchemy）两个本地仓库的当前工作区状态。

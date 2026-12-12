@@ -1,138 +1,36 @@
-# 智能康复助手系统
+# Rehabman 文档地图
 
-## 项目介绍
+**当前视图：2026-12-12 本地工作树。** 从[系统架构](structure.md)开始理解患者、疗程、处方、AI 与质控的关系。接口以[后端契约](../backend/docs/structure.md)和实际路由为准；生产状态查对应环境的验收记录，不从设计稿或本地测试推断。
 
-Medical Rehabilitation Assistant是一个医疗康复辅助系统，旨在帮助医生、健康管理师和患者进行康复过程管理。系统支持用户管理、康复计划制定、健康记录追踪、设备数据分析和智能代理辅助等功能。
+## 按任务查找
 
-## 文档目录
+| 我要做什么 | 读哪些文档 |
+| --- | --- |
+| 启动与开发 | [仓库入口](../README.md) · [开发指南](develop.md) · [后端环境](../backend/README.md) · [后端导航](../backend/docs/README.md) · [分层测试](../backend/docs/develop.md) |
+| 新增就诊、查阅修订、确认临床事实 | [Web 工作台](../frontend/README.md) · [病历接口](../backend/docs/structure.md) · [前端类型边界](../frontend/src/types/README.md) · [时间线与历史](medical-timeline-projection.md) |
+| 分辨账号、实体与外部身份 | [患者模块](../backend/app/patients/README.md) · [身份职责契约](identity-integration-contract.md) · [OIDC 配置](oidc-client.md) · [隔离账号](isolated-demo-accounts.md) |
+| 跨患者待办、六阶段协作与疗程结案 | [完成率](followup-completion-policy.md) · [填报恢复](form-integration-recovery.md) · [疗程与发布](../backend/README-rehab-publication.md) · [执行反馈](../backend/README-rehab-patient-feedback.md) |
+| 理解智能协作、提醒与质量 | [模型配置与回退](llm-configuration.md) · [站内提醒](../backend/README-followup-reminders.md) · [过程监测](../backend/README-quality-process-monitoring.md) · [人工质量问题](../backend/README-quality-issues.md) |
+| 使用微信与设备 | [小程序架构](miniprogram.md) · [F300 操作与限制](../miniprogram-f300/README.md) · [第三方组件声明](../miniprogram-f300/THIRD_PARTY.md) |
+| 开展独立研究 | [联邦训练与同态聚合](federated-training.md) · [待确认业务口径](pending-decision-checklist.md) |
 
-当前开发依据为 [肾脏康复平台开发计划（2026-11-07）](./development-plan-2026-11-07.md)，覆盖113.44表单嵌入、康复与质控、多中心和隐私计算。BASE01—BASE03基线已开始、尚未完整验收，其他任务按交付物和验收证据记录状态。
+## 部署、恢复与迁移
 
-本文档目录包含项目开发和架构相关的核心文档：
+1. 准备[副本集](../deploy/mongodb/README.md)、[反向代理](../deploy/nginx/README.md)，逐项核对[部署运维检查单](deploy-ops-checklist.md)。
+2. 迁移前完成[患者引用盘点](patient-reference-audit.md)、[异常处置](patient-data-remediation-plan.md)和[备份恢复](backup-restore-plan.md)。[标签唯一性](tag-uniqueness-plan.md)单独核实。
+3. [患者域切换方案](patient-domain-cutover-plan.md)描述目标与回拨，不是执行许可。核实实际部署的域状态、CLI 限制及[外部验证](external-validation-checklist.md)。
 
-- [项目架构说明](./structure.md)：详细描述系统架构和功能模块
-- [本轮开发计划](./development-plan-2026-11-07.md)：范围、工作包、依赖、待确认决策与验收标准
-- [目标验收复核（2026-12-01）](./goal-acceptance-2026-12-01.md)：工作包现状、运行环境验收、隔离恢复与迁移演练
-- [研究节点的联邦训练与同态聚合](./federated-training.md)：各角色运行方式、留出集评估、信任边界和恢复
-- [待填决策清单](./pending-decision-checklist.md)：D05、D07、D08 及依赖项的填写表，未填写项不进入实现
-- [统一身份接入契约草案](./identity-integration-contract.md)：注册审核、跨平台身份与授权、嵌入会话及撤权边界
-- [医护填报首轮隔离联调](./first-integration-pilot.md)：当前线上能力、合成测试边界及正式接入前提
-- [隔离演示账号初始化](./isolated-demo-accounts.md)：不在普通启动时创建默认账号，演示数据需显式初始化到新的本地隔离库
-- [开发基线核查记录](./baseline-2026-11-07.md)：已验证内容、领域断点和待修复事项
-- [设备 SDK 接入评估](./device-sdk-assessment-2026-11-07.md)：原生蓝牙SDK、当前模拟数据边界与实机验收前提
-- [康复方案链路核查](./rehabilitation-contract-review-2026-11-07.md)：实际路由、方案与运动执行链路的断点和整体改造顺序
-- [历史开发计划](./develop.md)：既有阶段规划，保留供追溯
-- [历史里程碑](./milestone.md)：历史声明，不能作为本轮完成度或功能验收证据
+## 进度和证据
 
-## 项目架构
+- [架构收敛记录](architecture-convergence.md)：实施先后、测试环境、截图路径和待验事项。
+- [开发计划及历次修订](development-plan-2026-11-07.md)、[里程碑](milestone.md)、[目标验收复核](goal-acceptance-2026-12-01.md)、[性能与可靠性](optimization_plan.md)：按日期区分原始目标、工程实现和实测。
+- [OIDC 协议实验](../experiments/oidc-pilot/README.md)、[首次医护联调](first-integration-pilot.md)、[本机 HTTPS 演练](local-https-rehearsal.md)：三个不同的验证环境，不能作为当前生产凭据或操作脚本。
 
-以下架构、功能和重构总结为既有说明，尚未逐项通过本轮运行验收；当前事实与改造任务见本轮开发计划。
+## 历史分析与设计依据
 
-本项目采用分层架构设计：
+下列材料保留形成决策时的事实、代码位置与限制。涉及路由、配置和上线操作时先看上方现行文档。
 
-- **API层**：处理HTTP请求和响应
-- **服务层**：实现业务逻辑
-- **数据访问层**：与数据库交互
-- **模型层**：定义数据结构
-- **前端界面层**：用户交互界面
-- **智能代理层**：AI辅助功能
-
-## 重构工作总结
-
-项目重构主要关注以下几个方面：
-
-### 1. 统一异常处理
-
-- 创建了统一的异常类体系（`app/core/exceptions.py`）
-- 定义了多种业务异常类型
-- 在FastAPI应用中注册了全局异常处理器
-
-### 2. 通用工具函数
-
-- 创建了工具函数模块（`app/core/utils.py`）
-- 提供文档转换、对象处理等通用函数
-- 统一了命名风格转换（蛇形/驼峰）
-
-### 3. 缓存机制
-
-- 实现了内存缓存系统（`app/core/cache.py`）
-- 提供缓存装饰器，支持同步和异步函数
-- 支持缓存失效和模式匹配删除
-
-### 4. 统一响应格式
-
-- 创建了标准响应模型（`app/schemas/common.py`）
-- 支持成功和错误响应的统一格式
-- 实现了分页响应模型
-
-### 5. 配置管理
-
-- 增强了配置系统（`app/core/config.py`）
-- 添加环境变量支持
-- 提供辅助函数判断环境类型
-
-### 6. 日志系统
-
-- 优化了日志配置（`app/core/logging.py`）
-- 支持不同日志级别和格式
-- 实现了轮转日志文件
-
-### 7. 数据库连接
-
-- 增强了数据库连接管理（`app/db/mongodb.py`）
-- 添加连接池配置
-- 提供连接健康检查
-
-### 8. CRUD服务优化
-
-- 重构了CRUD服务类（`app/db/crud_services.py`）
-- 优化了继承结构，减少代码冗余
-- 统一了异常处理
-
-## 前端功能增强
-
-前端部分主要完成了以下增强：
-
-1. **统一UI风格**：采用Material UI 5实现了现代化界面
-2. **响应式设计**：支持不同设备屏幕大小
-3. **状态管理优化**：使用Redux Toolkit实现全局状态管理
-4. **路由系统**：基于角色的路由访问控制
-5. **数据可视化**：实现了健康数据的图表展示
-
-## 核心功能模块
-
-系统包含以下核心功能模块：
-
-1. **用户管理**：医生、健管师、患者账户管理
-2. **健康档案**：患者健康信息记录与管理
-3. **康复计划**：智能康复计划生成与管理
-4. **随访管理**：患者随访计划与执行记录
-5. **数据监测**：健康数据异常监测与预警
-6. **智能问答**：基于AI的专业医疗咨询
-7. **设备管理**：康复设备接入与数据采集
-
-## 技术栈
-
-- **后端框架**：FastAPI
-- **数据库**：MongoDB
-- **前端框架**：React 18
-- **UI库**：Material UI 5
-- **状态管理**：Redux Toolkit
-- **认证**：JWT
-- **缓存**：Redis
-- **AI集成**：OpenAI和Anthropic API
-- **服务器**：Uvicorn
-
-## 开发环境设置
-
-项目根目录提供 `./start.sh` 与 `./stop.sh`；`./start.sh --check` 检查依赖、MongoDB和端口，`./start.sh --status` 查看项目进程。脚本使用 `backend/.venv` 或 `backend/venv`，可用 `MEDICALASSISTANT_PYTHON` 指定项目Python；MongoDB独立配置和管理，启动器不会安装依赖或启停数据库。若环境中的 `DEBUG` 不是布尔值，可在启动命令前显式设置 `DEBUG=false`，无需修改全局环境。当前前端构建与统一身份仍待修复验收，启动成功不代表业务可用。
-
-
-## 下一步工作
-
-1. **测试覆盖率提升**：编写单元测试和集成测试
-2. **API文档生成**：使用OpenAPI规范生成API文档
-3. **性能优化**：数据库查询优化、批量操作优化
-4. **安全增强**：添加更多安全检查和防护措施
-5. **小程序开发**：推进小程序版本实现
-6. **设备接入能力**：完善设备接入标准和管理
+- 基线与收敛：[初始基线](baseline-2026-11-07.md) · [业务冗余](business-redundancy-review-2026-11-15.md) · [技术冗余](redundancy-review-2026-11-15.md) · [报表调度处置](t53-dead-code-disposal-report-scheduler.md)
+- 身份与集成：[身份缺口](wp0-auth01-gap-analysis-2026-11-07.md) · [对外 API 草案](wp1-api-contract-draft-2026-11-07.md) · [嵌入凭证](embed-credential-contract-gap.md)
+- 临床与设备：[领域归属](wp0-domain-convergence-analysis-2026-11-07.md) · [随访设计](wp3-fu01-domain-design-draft-2026-11-07.md) · [方案链路核查](rehabilitation-contract-review-2026-11-07.md) · [原生设备评估](device-sdk-assessment-2026-11-07.md)
+- 通信：[消息结构](wp5-ws01-message-structure-inventory-2026-11-07.md) · [多进程广播](wp5-ws04-multiworker-design-draft-2026-11-07.md)

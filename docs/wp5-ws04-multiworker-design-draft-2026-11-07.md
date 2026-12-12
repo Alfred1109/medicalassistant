@@ -1,5 +1,7 @@
 # WP5-WS04 多 worker WebSocket 广播：设计决策稿
 
+> **历史记录 · 2026-12-12 对照**：WebSocket 广播、站内提醒投递和疗程轮询使用不同机制。应用内跟踪按事实摘要去重，不依赖 WebSocket 在线或消费回执。见[部署检查](deploy-ops-checklist.md)。 下文保留原时点的证据。
+
 - 日期：2026-11-07
 - 范围：只做代码/配置/文档调研与设计写作，不修改任何代码；本仓库（medicalassistant / Rehabman）后端为主，前端仅涉及影响面引用。
 - 依据：`docs/development-plan-2026-11-07.md:196`（WS04 完成标准："跨worker消息、过期/撤权、broker故障和慢消费者可验证"）；`docs/wp5-ws01-message-structure-inventory-2026-11-07.md:164`（D11 决策点：Redis pub/sub vs Mongo change streams，本文为其决议输入）；`backend/app/api/websockets.py:132-135`（WS01 轮留下的 WS04 待办注释）。

@@ -1,6 +1,6 @@
 # 患者档案第二波段（canonical 模式启用）切换方案草案
 
-> **状态：草案（DRAFT）。** 本文档只描述计划，切换本身未经任何验收。
+> **状态：生产切换方案，非生产执行记录。** 下文波次是原始设计；[患者域分派](../backend/app/patients/README.md)和显式回拨载体已有本地实现，独立患者的病历、疗程与发布已有隔离测试。CLI 的写入开关仍禁用。
 > 不得据此宣称患者档案迁移、切换或上线已完成。所有行号引用基于撰写时
 > 的工作区状态（2026-11-14），后续代码变更须先复核引用再执行。
 
@@ -23,7 +23,7 @@
 | 门槛 | 内容 | 依据 |
 |---|---|---|
 | G1 盘点干净 | 在**真实库**跑一次只读盘点 `backend/scripts/patient_reference_audit.py`（用法见 `docs/patient-reference-audit.md`），`ambiguous` 逐组人工核实并有书面处置结论；`dangling`/双形态有处置决策（治理或书面豁免）。盘点结果归档为切换证据。 | `docs/patient-reference-audit.md:52-90` |
-| G2 迁移演练通过 | `backend/scripts/manage_clinical_patients.py` 在隔离实例完成 inspect→apply→复查演练；manifest 比对一致；迁移保留原 `users._id` 作为患者主键（`backend/app/patients/migration.py:68-81`），`patient_account_links` 以 `legacy_same_document` 来源逐账号建立（`migration.py:120-121`）。生产 apply 尚未执行，CLI cutover 当前禁用（`backend/app/patients/README.md:41-43`）。 | `backend/app/patients/README.md:31-79` |
+| G2 迁移演练通过 | `backend/scripts/manage_clinical_patients.py` 执行只读 inspect；在隔离实例以迁移测试覆盖应用和复查，CLI 禁止写入期间不得用它执行 apply；manifest 比对一致；迁移保留原 `users._id` 作为患者主键（`backend/app/patients/migration.py:68-81`），`patient_account_links` 以 `legacy_same_document` 来源逐账号建立（`migration.py:120-121`）。生产 apply 尚未执行，CLI cutover 当前禁用（`backend/app/patients/README.md:41-43`）。 | `backend/app/patients/README.md:31-79` |
 | G3 内核分派全绿 | `app/core/patient_access.py` 双模式（legacy/canonical）+ fail-closed（未知状态/读取失败一律 503 `PATIENT_DOMAIN_STATE_UNAVAILABLE`，`patient_access.py:40-47`）测试全部通过；canonical self 解析经 `repo.resolve_self`（仅 verified 链接，`backend/app/patients/repository.py:114`）在隔离库验证。 | `backend/app/patients/README.md:81-109` |
 | G4 备份可恢复 | 完整数据库备份 + **独立恢复演练**成功。业务 JSON 导出不是备份（仍含患者信息、字段有限，`docs/architecture-convergence.md:32`）；迁移工具的快照目录（0700/0600）也不替代备份（`backend/app/patients/README.md:71-74`）。 | `docs/architecture-convergence.md:22,32` |
 | G5 维护窗口写者排除 | 迁移/切换窗口内，应用写者、后台调度、外部直连工具均被部署流程排除；工具本身无法证明不存在未知外部 Mongo 写者（`backend/app/patients/README.md:64-69`），必须以部署流程兜底。 | `backend/app/patients/README.md:46-69` |
@@ -316,12 +316,7 @@ canonical 三集合原样保留却不再被任何内核入口消费，fail-close
 2. **禁止删除状态文档**：删除即触发上述静默降级——回退看似成功，
    实际不留任何失败信号，只能靠监控与对账事后发现。状态文档纳入
    备份与恢复演练（G4）与变更管理范围。
-3. **实现前置条件（切换门槛）**：当前 `domain_mode` 对一切已存在但
-   `mode != canonical` 的状态文档 fail-closed 503（显式写入
-   `mode: "legacy"` 也会被拒绝），即代码尚无「显式 legacy」合法状态。
-   在生产启用 canonical 前，必须先落地显式回拨载体（专用开关，或让
-   `domain_mode` 接受受控的显式 legacy 状态）；载体落地前 canonical
-   不具备安全的显式回拨路径，本节第 1 条不可执行，canonical 不得启用。
+3. **核对实现和增量**：[domain_mode](../backend/app/patients/repository.py)接受匹配 `SCHEMA_VERSION` 的显式 legacy 或 canonical。显式 legacy 下 canonical 专用写入口仍拒绝，不能把状态回拨当数据回迁。先核对两域新增患者、历史链接、病历与疗程引用；若旧域无法表示新增对象或权限，维持维护状态并处理差异，不得恢复旧写入。
 
 > **静默降级风险摘要：** 删除状态文档回拨后，医护范围、对象访问、
 > 本人解析全部回到 users 旧语义；canonical 窗口内的写入残留按 §5.2 R9
@@ -348,8 +343,6 @@ canonical 三集合原样保留却不再被任何内核入口消费，fail-close
 
 ## 6. 草案声明
 
-**本方案是草案，仅用于评审与排期讨论。** 切换本身未经任何验收：
-canonical 模式未在生产启用、迁移未在生产执行、cutover CLI 仍禁用
-（`backend/app/patients/README.md:41-43`）。任何人不得依据本文档宣称
+**本方案不是生产切换回执。** 双域已有隔离测试；部署库以现场核验为准，[迁移工具](../backend/scripts/manage_clinical_patients.py)仍禁用写入。不得依据本文档宣称
 患者档案切换完成、迁移完成或业务验收通过。每波执行前须按 §1.2 门槛
 逐项留证，执行结果以实际测试与隔离环境验收记录为准。

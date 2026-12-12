@@ -1,169 +1,29 @@
-# Medical Rehabilitation Assistant Backend
+# Rehabman 后端
 
-A FastAPI backend for a dynamic agent-powered medical rehabilitation assistant system.
+FastAPI + Pydantic + Motor / MongoDB。业务在同一应用内部按领域协作；不是 Model–Controller–Presenter 框架，也不以通用智能体作为临床写入口。
 
-## Features
+[整体架构](../docs/structure.md) · [模块导航](docs/README.md) · [接口与重试](docs/structure.md) · [测试与联调](docs/develop.md)
 
-- User management (patients, practitioners, admins)
-- Dynamic agent system for personalized rehabilitation assistance
-- Rehabilitation plan and exercise management
-- Authentication with JWT
+## 准备本地环境
 
-## Architecture
+从仓库根执行。已有项目虚拟环境时复用，不必重建。
 
-This backend follows the MCP (Model-Controller-Presenter) pattern:
-- **Models**: Data schemas for users, agents, rehab plans, and exercises
-- **Controllers**: API endpoints defined in router files
-- **Presenters**: Service layer that processes business logic
-
-## Setup
-
-1. Create a virtual environment:
 ```bash
-python -m venv venv
-source venv/bin/activate  # On Windows, use: venv\Scripts\activate
+python3 -m venv backend/.venv
+backend/.venv/bin/python -m pip install -r backend/requirements.txt -r backend/requirements-test.txt
 ```
 
-2. Install dependencies:
-```bash
-pip install -r requirements.txt
-```
+按[副本集说明](../deploy/mongodb/README.md)配置 `MONGODB_URL`、`DATABASE_NAME`，在受控服务端环境设置独立 `SECRET_KEY`。统一身份、外部问卷、模型和研究节点按需单独配置。不要写入仓库、浏览器或示例命令。准备好[前端](../frontend/README.md)后使用根目录启停脚本。事务失败不退回顺序写入；单机能 ping 不等于满足持久化要求。
 
-3. Configure environment variables in a `.env` file:
-```
-MONGODB_URL=mongodb://localhost:27017
-DATABASE_NAME=rehab_assistant
-SECRET_KEY=your_secret_key
-OPENAI_API_KEY=your_openai_api_key
-ANTHROPIC_API_KEY=your_anthropic_api_key
-```
+## 调用边界
 
-4. Run the server:
-```bash
-uvicorn app.main:app --reload
-```
+- [应用入口](app/main.py)、[生命周期](app/bootstrap.py)：路由、数据库和后台任务。每个运行进程都可能扫描跟踪记录，不能假设全局单进程。
+- [患者访问](app/core/patient_access.py)：先解析域，再按角色核实患者与操作者。会话支持 legacy 或 [OIDC](../docs/oidc-client.md)，不能混用账号 ID 和患者 ID。
+- [临床工作区](app/clinical/)负责病历、自报、报告和资料审核；[疗程](app/episodes/)持有目标、证据引用、跟踪和核对。原始事实不迁入模型上下文库。
+- [服务层](app/services/)负责随访、草稿、发布、训练周期、报告和质控。新增业务先查现有规则归属，HTTP 路由只适配输入与返回。
+- [模型步骤](app/core/agent_runtime.py)共用调用策略，凭据和错误语义见[模型配置](../docs/llm-configuration.md)。候选不是已发布安排。
+- [事务](app/db/transactions.py)和[授权并发保护](app/core/fences.py)与用例一起保障重复请求、并发撤权和中途失败时的一致性。
 
-## API Documentation
+## 数据和部署
 
-Once running, access the auto-generated API documentation at:
-- Swagger UI: http://localhost:8000/docs
-- ReDoc: http://localhost:8000/redoc
-
-## Dynamic Agent System
-
-The system features a flexible agent architecture that allows:
-
-1. Creating custom agents with specific capabilities
-2. Adding tools and actions to agents dynamically
-3. Processing queries through agents for personalized rehabilitation assistance
-4. Integrating with various LLM providers (OpenAI, Anthropic)
-
-### Agent Configuration Example
-
-```json
-{
-  "name": "Rehabilitation Assistant",
-  "description": "An agent specialized in rehabilitation exercises and plans",
-  "model": "gpt-4-turbo",
-  "system_prompt": "You are a medical rehabilitation assistant. Help patients with their rehabilitation journey by providing exercise recommendations, answering questions about their rehabilitation plan, and offering encouragement. Always prioritize patient safety and refer to healthcare professionals for medical advice.",
-  "tools": [
-    {
-      "name": "search_exercises",
-      "description": "Search for exercises based on body part and condition",
-      "parameters": {
-        "body_part": {"type": "string", "description": "The body part to target"},
-        "condition": {"type": "string", "description": "The medical condition"}
-      },
-      "required_parameters": ["body_part"]
-    }
-  ]
-}
-```
-
-### Agent Query Example
-
-```json
-{
-  "query": "What exercises would you recommend for knee rehabilitation?",
-  "parameters": {
-    "patient_id": "patient_123",
-    "condition": "knee",
-    "goal": "mobility"
-  }
-}
-```
-
-## Key Backend Components
-
-### Authentication
-
-JWT-based authentication with:
-- Token generation and validation
-- Password hashing with bcrypt
-- Role-based access control
-
-### Database Integration
-
-MongoDB integration using Motor for async operations:
-- Document-based data model
-- Non-blocking I/O
-- Scalable data storage
-
-### API Endpoints
-
-The API is organized into domain-specific routers:
-- `/api/users/` - User management
-- `/api/rehabilitation/` - Rehab plans and exercises
-- `/api/agent/` - Agent management and queries
-
-## Development
-
-### Project Structure
-
-```
-app/
-├── api/            # API endpoints (routers)
-├── core/           # Core functionality, config, dependencies
-├── db/             # Database connections and utils
-├── models/         # Database models
-├── schemas/        # Pydantic schemas for requests/responses
-├── services/       # Business logic layer
-└── utils/          # Utility functions
-```
-
-### Adding New Features
-
-1. Define schemas in the appropriate schema file
-2. Add service methods in the relevant service class
-3. Create API endpoints in the corresponding router
-4. Update dependencies if necessary
-
-### Testing
-
-Run tests with:
-```bash
-pytest
-```
-
-## Deployment
-
-For production deployment:
-
-1. Set up a proper MongoDB instance (Atlas or self-hosted)
-2. Use a production ASGI server like Uvicorn with Gunicorn
-3. Set environment variables for production settings
-4. Deploy behind a reverse proxy like Nginx
-
-Example production deployment command:
-```bash
-gunicorn app.main:app --workers 4 --worker-class uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000
-```
-
-## 测试数据说明
-
-模拟数据生成脚本(`mock_data_scripts/`)已于 2026-11-09 移除:这些脚本会向业务库写入随机/伪造的患者、医护、设备与康复数据,与本项目"无随机数据冒充真实采集、无模拟数据冒充业务成功"的去模拟化原则冲突,且根目录同类脚本 `create_sample_data.py` 一并删除。
-
-当前获取测试数据的途径:
-- 自动化测试使用隔离 MongoDB(副本集与独立实例),合成数据即用即弃,见 `docs/baseline-2026-11-07.md`;
-- 隔离演示账号的用法见 `docs/isolated-demo-accounts.md`;
-- 随访等领域的遗留集合处置(归档只读)见 `backend/scripts/migrate_legacy_collections.py`(默认 dry-run,不执行真实迁移)。
+普通启动不写随机患者。使用[隔离演示账号](../docs/isolated-demo-accounts.md)或测试专用临时库。旧集合按[迁移脚本](scripts/migrate_legacy_collections.py)盘点，不用演示数据填补生产缺失。上线按[运维检查单](../docs/deploy-ops-checklist.md)验证副本集、媒体、密钥、来源授权与恢复，不按示例固定 worker 数。

@@ -1,7 +1,8 @@
 # Clinical patients and optional login accounts
 
-This module is a foundation, not an already enabled business-domain migration.
-Existing routes and user services have not been changed by this module.
+[System architecture](../../../docs/structure.md) · [Cutover procedure](../../../docs/patient-domain-cutover-plan.md)
+
+Patient authorization now dispatches by persisted domain state. Both modes are exercised locally; this does not establish the mode of a deployed database. The canonical repository described below is not a fallback for legacy requests.
 
 `clinical_patients` contains clinical entities. New source patients require no
 local user, email, password, identity binding or self-service permission. Their
@@ -178,7 +179,7 @@ The authorization kernel `app/core/patient_access.py` reads the durable
   every kernel entry point (`load_patient_doc`, `ensure_patient_access`,
   `ensure_self_patient_access`, `assigned_patient_query`) keeps its existing
   legacy semantics, including the 503 ambiguity latch. Legacy-mode behavior is
-  unchanged; business consumers still drive legacy queries directly.
+  unchanged; use the domain-aware helpers for shared business reads.
 - An explicit `{mode: "legacy", schema_version: <SCHEMA_VERSION>}` state
   document — the audited rollback carrier required by the cutover SOP — is the
   second legal legacy form. It dispatches to exactly the same legacy behavior
@@ -216,11 +217,9 @@ explicitly (see `tests/patient_identity_fake.legacy_domain_state`); a real Mongo
 database always resolves the state collection, and ordinary fakes that omit it
 stay legacy by definition.
 
-## Integration still required
+## Clinical integration and remaining cutover work
 
-Switch clinical patient loading, physician lists, follow-up scope, clinical
-records, devices, rehabilitation plans and statistics to one repository and
-authorization policy together. Patient-account self access must resolve an
+The clinical chart and episode workflows resolve the patient through the shared domain context. The chart head is keyed by entity ID; historical versions, episode assignments and reviewed follow-ups must resolve to that same entity. An accountless patient may receive clinician care but cannot use self-service without a verified account. Check both domain modes and the assignment lists before releasing. Patient-account self access must resolve an
 explicitly verified association through `resolve_self`; besides the migrated
 same-document links, only the reviewed `explicit_binding` workflow above may
 create links — no other manual origin exists, and none may infer a relation

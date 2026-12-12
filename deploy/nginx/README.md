@@ -2,6 +2,12 @@
 
 本项目以 `/medical` 为路径前缀,与同机的 newcrf(Flask,根路径 `/`)共存于 nginx :80。
 
+## 新架构的路径核对
+
+[Web 路由](../../frontend/README.md)与 API 仍共用公开前缀。`/medical/app/doctor/health-records/{patientId}?entry=chart` 是页面，刷新应返回前端入口；`/medical/api/clinical/patients/{patient_id}/chart` 是 JSON 接口，GET 与 PUT 不能落到 SPA。`/medical/api/rehabilitation/publications/episode-inbox` 和方案下的 `episode/brief` 走原 API 代理，不增加模型代理或对外数据库端口。
+
+保留查询串、同源 Cookie、Origin、CSRF 头和响应的 no-store。排查清单准备超时时分别检查代理、客户端和[模型调用](../../docs/llm-configuration.md)，不能用重放写请求排除代理故障。
+
 ## 访问地址
 
 | 路径 | 目标 | 说明 |

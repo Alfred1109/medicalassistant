@@ -4,6 +4,15 @@
 > （备份→恢复→对账→负向用例，见文末「演练记录」）。所有数字（RPO/RTO/保留期）
 > 仍为建议值，须经业务确认后才有约束力。
 
+## 本轮扩展：患者与疗程一致性恢复
+
+旧演练不覆盖新增集合。恢复到隔离环境时先隔离后台扫描、真实身份源、消息与外部任务，避免验证自身产生写入。按[集合归属](structure.md)在同一恢复点核对：
+
+1. 保留 `patient_domain_state` 的原始存在性与版本；校验 `users`、`clinical_patients`、`patient_account_links` 和授权栅栏。无账号患者不能凭空绑定，旧会话不能代替重新核验。
+2. `clinical_charts` 当前指针必须能找到同一患者的 `clinical_chart_versions`；抽查历史只读和重复提交。分别核对 `health_records` 与 `clinical_patient_intakes`，不可用自报重建医护摘要。
+3. `rehab_episodes`、`episode_plans`、`episode_history` 与方案关联一致。联查处方版本、项目、随访变更号、反馈、周期、附件和 `rehab_publication_operations`。证据改版可以导致失效，不可改写历史版本使对账通过。
+4. 核对 `episode_events`、`episode_briefs`、`episode_reviews` 的关联和摘要，隔离恢复跟踪后检查同一事实无重复事件、已撤权不投递。记录缺失、悬空、权限差异和恢复耗时，不输出正文或令牌。
+
 ## 0. 一句话结论
 
 业务 JSON 导出（`backend/app/operations/data_export.py`，含

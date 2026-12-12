@@ -101,14 +101,10 @@
   `docs/development-plan-2026-11-07.md` §14 多处「填报保持默认关闭」记录）。
 - **验证**：部署后核对填报入口处于关闭状态（人工核对，未实机验证）。
 
-### 7. 患者域：canonical 未启用是当前默认态
+### 7. 患者域与临床路径
 
-- **要点**：canonical 模式未启用、迁移未生产执行、cutover CLI 禁用
-  （`backend/app/patients/README.md:41-43`）。全新部署的
-  `patient_domain_state` 缺省语义为 legacy 默认域
-  （`backend/app/patients/repository.py:38-62`）。切换按
-  `docs/patient-domain-cutover-plan.md` 波次执行，见下文「版本升级与迁移」。
-- **出处**：`docs/patient-domain-cutover-plan.md` §6 草案声明。
+- 新库无状态文档时默认 legacy。已有库核对状态单例、模式与 schema 版本。身份切换不是数据迁移。[迁移 CLI](../backend/scripts/manage_clinical_patients.py)仍拒绝 `--apply`，隔离测试不等于 CLI 放开。
+- Web、API 和跟踪任务应使用相容版本。检查病历、清单与待办接口经代理可达，OIDC 写请求保留同源及 CSRF 校验。使用获准测试对象验证医生、管理师、患者、跨项目和撤权。
 
 ---
 
@@ -157,6 +153,8 @@
 
 ### 3. 应用内调度：多 worker 安全性现状
 
+- **疗程跟踪**：[启动逻辑](../backend/app/bootstrap.py)每个进程可启动一个任务。[扫描](../backend/app/episodes/runtime.py)对 active 关联按事实摘要去重，扫描结束后等待 300 秒，不是集群单例。检查日志、索引、受控样例的变化事件和待办；相同摘要会跳过更新，`checked_at` 不是服务心跳。撤权暂停、结束取消；异常下轮重试。维护窗口要停止所有写进程，不能只关闭入口流量。
+
 - **BackupSchedule（业务 JSON 导出）**：已按 T37（D1 修复）实现
   `find_one_and_update` 原子领取——到点条件放进 filter，只有领取成功的
   进程才执行导出，多 worker 不再重复落敏感文件（
@@ -194,13 +192,11 @@
 
 ### 2. 患者域切换门槛（G1–G5，任一不满足不启动波次）
 
-- 出处：`docs/patient-domain-cutover-plan.md` §1.2。**canonical 未启用、
-  切换未经任何验收，本文档为草案。**
+- 出处：[切换方案](patient-domain-cutover-plan.md) 第 1.2 节。以下是目标环境验收项，不能用本地功能测试填充。
   - **G1 盘点干净**：真实库只读盘点 `backend/scripts/patient_reference_audit.py`，
     `ambiguous` 逐组人工核实并有书面处置结论（用法
     `docs/patient-reference-audit.md`）。
-  - **G2 迁移演练**：`backend/scripts/manage_clinical_patients.py` 在隔离
-    实例完成 inspect→apply→复查，manifest 比对一致（生产 apply 未执行）。
+  - **G2 迁移演练**：CLI 只做 inspect，在隔离副本通过迁移测试验证应用、复查与 manifest 比对；不要绕过 CLI 写入限制。
   - **G3 内核分派全绿**：`patient_access.py` 双模式 + fail-closed 测试全过。
   - **G4 备份可恢复**：完整备份 + **独立恢复演练**成功（业务 JSON 导出与
     迁移快照目录均不替代备份）。
@@ -211,13 +207,9 @@
   回拨」（见下文硬性约束）。波次 1 启用前还有业务决策项（停用患者的统一 404
   口径）。
 
-### 3. 显式回拨载体未落地前 canonical 不得启用
+### 3. 显式回拨与增量保护
 
-- **要点**：当前 `domain_mode` 对一切已存在但 `mode != canonical` 的状态
-  文档 fail-closed 503（显式写 `mode: "legacy"` 也被拒绝），尚无「显式
-  legacy」合法状态。生产启用 canonical 前必须先落地显式回拨载体（专用
-  开关或受控显式 legacy 状态），否则 §5.1 的回拨 SOP 第 1 条不可执行
-  （`docs/patient-domain-cutover-plan.md` §5.1 第 3 条）。
+[状态读取](../backend/app/patients/repository.py)已支持匹配 schema 的显式 legacy；未知模式、版本不匹配或读取异常拒绝访问。禁止删除状态文档模拟回拨。先冻结写入，核对新增无账号患者、病历指针、疗程关联与清单核对记录，再决定增量保留或恢复方式。旧应用若不理解证据过滤，不能直接覆盖新版本继续签署。
 
 ### 4. 标签唯一索引：盘点归零→维护窗口手工建，不进启动路径
 
@@ -312,7 +304,7 @@
 | # | 约束/限制 | 依据 |
 |---|---|---|
 | 1 | **不得删除 `patient_domain_state` 文档**。删除会静默降级回 legacy：无 503、无告警，canonical 数据仍在但不再被消费，fail-closed 保障整体失效；回拨必须以显式域开关状态变更执行并留痕（变更单+复核人）。 | `docs/patient-domain-cutover-plan.md` §5.1；`backend/app/patients/repository.py:38-62` |
-| 2 | **显式回拨载体落地前 canonical 不得启用**（显式 `mode:"legacy"` 当前也被 fail-closed 拒绝，无安全回拨路径）。 | 同上 §5.1 第 3 条 |
+| 2 | 回拨必须使用受控且匹配 schema 的显式状态，核对增量和访问范围，不删单例。 | 同上第 5.1 节 |
 | 3 | **不得在未知数据上直接建唯一索引**（标签唯一索引须先盘点归零、维护窗口手工建，不进启动路径；§14 最初登记的缺口）。 | `docs/tag-uniqueness-plan.md`；`docs/development-plan-2026-11-07.md` §14 |
 | 4 | **填报保持默认关闭**，启用前提未闭合前不得开启。 | `docs/embed-credential-contract-gap.md`；development plan §14 多处 |
 | 5 | **业务 JSON 导出不是备份**（`restorable: false`，仍含患者信息、字段有限）；迁移工具快照目录也不替代备份。 | `docs/backup-restore-plan.md` §0；cutover plan G4 |

@@ -7,10 +7,9 @@ explicitly timezone-aware `performed_at`. The report is a patient's statement;
 it does not update the plan's exercise counters, adherence, clinical assessment,
 or diagnosis. Historical progress is not copied into this stream.
 
-Only the currently authenticated patient can submit. The current legacy patient
-account and plan ownership are rechecked in the transaction. A canonical patient
-domain refuses this account-by-patient-ID rule until its explicit identity
-resolver is integrated. Clinicians cannot impersonate patients through this API.
+Only the authenticated patient can submit. The transaction rechecks plan ownership and self access: the same active patient account in legacy mode, a verified patient-account link in canonical mode. Clinicians cannot impersonate the patient. An accountless patient is not a login identity.
+
+[Episode context](app/episodes/context.py) counts reports for this plan and patient, not all of the patient's activity. Two consecutive 14-day windows end before today (Asia/Shanghai). Counts, verified events and pending verification are separate facts. A [brief review](docs/structure.md) neither verifies feedback nor accepts a cycle.
 
 New submissions require the parent's current publication pointer, a published
 `patient_publication` version belonging to that plan and patient, and an item

@@ -1,305 +1,76 @@
-# 项目架构说明
+# 后端架构与临床接口
 
-本文保留历史架构分析与建议。下文通用 `Repository` / `BaseService` 和依赖容器代码是设计示例，不代表当前运行结构；原未接入的通用服务、仓储、路由装饰器和旧资源权限实现已清理。当前数据库连接与事务由 `app/db/mongodb.py`、`app/db/transactions.py` 负责，业务使用实际服务及授权依赖。当前开发依据见 [本轮计划](../../docs/development-plan-2026-11-07.md)。
+全局边界见[系统架构](../../docs/structure.md)。下面的 URL 是应用路径；经 Nginx 部署时按[反代说明](../../deploy/nginx/README.md)加公开前缀。请求使用当前认证身份，不能把客户端提交的操作者、角色或归属当授权。
 
-## 当前架构概述
+## 请求如何到达业务规则
 
-本项目采用分层架构设计，主要分为以下几层：
+| 入口 | 用例与规则 | 状态持有者 |
+| --- | --- | --- |
+| [临床路由](../app/clinical/router.py) | [患者、项目与中心检查](../app/clinical/workspace.py) → [病历摘要](../app/clinical/chart.py) | 患者当前指针和不可变版本 |
+| [方案路由](../app/api/routers/rehab_publication_router.py) | [疗程用例](../app/episodes/service.py) → [证据范围](../app/episodes/scope.py)、[目标与信号](../app/episodes/domain.py) | 方案当前关联、疗程及历史 |
+| 准备及核对 | [事实快照](../app/episodes/context.py) → [随访助手](../app/episodes/assistant.py) → [审核资料](../app/clinical/content_registry.py) | 清单快照与核对记录 |
+| 后台与待办 | [跟踪任务](../app/episodes/runtime.py)写摘要，[队列查询](../app/episodes/queue.py)按当前权限读取 | 关联上的跟踪状态和变化事件，不另建任务副本 |
+| 发布及结案 | [发布服务](../app/services/rehab_publication_service.py)、[反馈服务](../app/services/rehab_feedback_service.py)、[周期服务](../app/services/rehab_training_cycle_service.py) | 正式版本、执行事件、训练周期 |
 
-### 1. API层 (`app/api/`)
-- 负责处理HTTP请求和响应
-- 定义API路由和端点
-- 处理请求参数验证
-- 调用服务层执行业务逻辑
+## 病历摘要
 
-### 2. 服务层 (`app/services/`)
-- 实现核心业务逻辑
-- 协调数据访问和业务规则
-- 处理服务间协作
-- 封装与外部系统的交互
+`GET /api/clinical/patients/{patient_id}/chart` 返回 `patient_id`、当前 `revision`、所读 `record` 与 `references`。首次读取为 0 和空记录；指定 `?revision=1` 时，所读版本看 `record.revision`，不是顶层当前版本。历史读取不夹带今天的自报。当前参考仅包含授权可见的最近三份原始文本及入组关注、目标和审阅状态。
 
-### 3. 数据访问层 (`app/db/`)
-- 提供数据库交互抽象
-- 实现通用CRUD操作
-- 处理数据转换和格式化
-- 管理数据库连接和事务
+`PUT` 同一路径提交完整摘要，非局部补丁。以下为合成首录示例；每次新操作分配新的 32 位小写十六进制请求号。
 
-### 4. 模型层 (`app/models/`)
-- 定义数据模型和实体关系
-- 提供数据验证和业务规则
-- 实现与数据库的映射
-- 封装实体行为和状态
-
-### 5. 模式层 (`app/schemas/`)
-- 定义API请求和响应模式
-- 提供数据验证和转换
-- 实现API文档生成支持
-- 处理模型与API之间的映射
-
-### 6. 核心层 (`app/core/`)
-- 提供通用功能和工具
-- 定义配置和常量
-- 实现中间件和扩展
-- 处理认证和授权
-
-## 当前架构问题
-
-在审查现有架构后，发现以下结构性问题：
-
-### 1. 层间责任边界模糊
-- 数据格式化逻辑在路由层和服务层都有出现
-- 数据验证职责在多层中重复
-- 业务逻辑在路由处理函数中泄漏
-
-### 2. 模块间高耦合
-- 服务层直接依赖模型层的特定实现
-- 路由层与多个服务层组件强耦合
-- 数据访问层与模型层实现细节紧密绑定
-
-### 3. 横切关注点分散
-- 异常处理策略不一致
-- 日志记录分散在各个组件中
-- 缓存策略缺乏统一实现
-
-### 4. 扩展性局限
-- 数据库访问层与MongoDB强绑定
-- 服务组件难以替换或模拟
-- 新功能添加需要修改多个组件
-
-## 改进架构建议
-
-为解决上述问题，建议采取以下架构改进措施：
-
-### 1. 实现清晰的层间接口
-
-#### 数据访问层改进
-- 创建抽象数据仓库接口，隔离MongoDB具体实现
-- 实现通用查询构建器，统一查询逻辑
-- 提供标准化的实体映射机制
-
-```python
-# 示例：抽象数据仓库接口
-from abc import ABC, abstractmethod
-from typing import Generic, TypeVar, List, Optional, Dict, Any
-
-T = TypeVar('T')
-
-class Repository(Generic[T], ABC):
-    @abstractmethod
-    async def create(self, entity: T) -> T:
-        pass
-        
-    @abstractmethod
-    async def get(self, id: str) -> Optional[T]:
-        pass
-    
-    @abstractmethod
-    async def find(self, filter_params: Dict[str, Any], sort: Dict[str, int] = None, 
-                  skip: int = 0, limit: int = 100) -> List[T]:
-        pass
-    
-    # 其他抽象方法...
+```json
+{
+  "revision": 0,
+  "request_id": "11112222333344445555666677778888",
+  "visit_date": "2026-01-01",
+  "source": "document",
+  "complaint": "合成案例：活动后疲劳三周",
+  "allergies": "unknown"
+}
 ```
 
-#### 服务层改进
-- 引入服务接口定义，实现依赖倒置
-- 创建通用服务基类，提供标准CRUD功能
-- 将服务组件设计为可独立测试单元
+- `source` 为 `interview`（患者或家属陈述）、`document`（转录）或 `consultation`（仅接诊医生）。主诉必填，就诊日期不得晚于上海时区当天。
+- `illness`、`history`、`family`、`medication`、`findings`、`diagnosis`、`function` 为可选文本。每项及主诉、过敏详情上限 2000 字符。`unknown` 不等于 `denied`；仅 `reported` 必须且允许非空 `allergy_detail`。
+- 成功返回患者 ID 和新版本。原请求原样重试返回原回执，不保证它仍是最新版。保存后重读；版本冲突保留未提交输入，核对后再修订，不自动用新版本号重发旧内容。详情见[录入页](../../frontend/src/pages/Doctor/ChartEntry.tsx)。
 
-```python
-# 示例：服务层接口与实现
-from abc import ABC, abstractmethod
-from typing import List, Optional, Dict, Any, Generic, TypeVar
+- `new_encounter: true` 新开就诊，否则修订当前就诊；版本号仍按患者递增。GET 的 `timeline` 按就诊日期和分组倒序，旧记录归入第一组，不凭日期猜测就诊。历史正文不附带当前确认事实。
+- 仅负责医生可 PUT `/api/clinical/patients/{patient_id}/chart/facts`：提交当前 `revision`、`fact_version`（初次 0）、`request_id`、`confirmed: true`、`reason` 及三个完整数组 `diagnoses`、`allergens`、`prohibited`。同一请求重放返回原版号，任一基版落后返回 409。当前读取含 `confirmed_facts` 和 `fact_history`。更正不覆盖旧记录，空数组不表示否认病史。
+- 发布前重新检查事实版本及规则。版本不符返回 `REHAB_FACTS_CHANGED`，命中阻断返回 `REHAB_CONTRAINDICATION_BLOCK`。新病历不会清除既有确认；跟踪中的方案提示复核病历与发布依据的变化。
 
-T = TypeVar('T')
-ID = TypeVar('ID')
+## 疗程接口
 
-class Service(Generic[T, ID], ABC):
-    @abstractmethod
-    async def create(self, data: Dict[str, Any]) -> T:
-        pass
-    
-    @abstractmethod
-    async def get_by_id(self, id: ID) -> Optional[T]:
-        pass
-    
-    # 其他抽象方法...
+以下相对路径统一加 `/api/rehabilitation/publications`。负责医生和健康管理师可读、准备和核对；确认或更新疗程仅限负责医生。
 
-class BaseService(Service[T, ID]):
-    """通用服务基类实现"""
-    def __init__(self, repository):
-        self.repository = repository
-        
-    async def create(self, data: Dict[str, Any]) -> T:
-        # 通用实现
-        pass
+| 方法与路径 | 输入、返回和限制 |
+| --- | --- |
+| GET `/plans/{plan_id}/episode` | `skip` 从 0 开始，最多 50 个随访候选，`more` 指示后续。`requires_binding` 提示需显式关联；无关联不能生成清单 |
+| PUT `/plans/{plan_id}/episode` | 提交基版、请求号、目标、证据与跟踪状态。提供 `episode_id` 复用同患者疗程；省略或置空会新建，修订时切勿误丢该字段 |
+| POST `/plans/{plan_id}/episode/brief` | 不接受客户端拼装事实；返回 `facts`、`digest`、`items`、`source`、`reviewed`，有权限且触发检索时另有 `references` |
+| POST `/plans/{plan_id}/episode/brief/review` | 提交原清单的 64 位小写十六进制 `digest` 和非空 `note`。同人同摘要重复提交同备注幂等，换备注或依据变化需重新处理 |
+| POST `/plans/{plan_id}/episode/task` | 待办的 digest、revision 和 action（claim / release）。领取 30 分钟；依据更新、过期或释放后可重新领取，不授予患者权限 |
+| POST `/plans/{plan_id}/episode/conclude` | 医生提交 episode_id、course.digest 作为 digest、request_id、outcome（achieved / not_achieved / unknown）与 conclusion；重验成员和末次复评后同事务封存。取消不算复评 |
+| POST `/plans/{plan_id}/episode/agent` | 服务端生成六项核对和 run，返回来源及可选参考资料。模型不写临床状态 |
+| POST `/plans/{plan_id}/episode/agent/decision` | 本人提交 run、decision（use / dismiss）、note。原决定幂等，依据变化或改写拒绝；读取疗程时附本人最近五次决定 |
+| GET `/episode-inbox` | 每批最多 20 条。下一批原样传回 `after`；为空表示没有下一批。使用返回的患者和方案 ID 打开工作台 |
+
+首次关联请求示例（空依据允许跟踪，不代表可作结局评价）：
+
+```json
+{
+  "revision": 0,
+  "request_id": "episode-create-0001",
+  "goal": {"target": "跟踪日常活动变化", "measure": "按已确认复评记录比较", "due": "2027-01-10"},
+  "monitoring": "active",
+  "evidence": [],
+  "outcome": "tracking"
+}
 ```
 
-### 2. 重构依赖管理
+`monitoring` 可为 `active / paused / cancelled`。`evidence` 最多 100 个不重复的随访 `{id, version}`。`tracking` 不填结论；`achieved / not_achieved / unknown` 要求结论和依据。跟踪开关、目标评价和发布状态相互独立。
 
-- 实现依赖注入容器，统一管理组件依赖
-- 利用工厂模式创建服务和仓库实例
-- 通过依赖配置实现组件动态替换
+## 失败与重试
 
-```python
-# 示例：依赖注入容器
-class DependencyContainer:
-    def __init__(self):
-        self._services = {}
-        self._repositories = {}
-        self._factories = {}
-    
-    def register_service(self, service_name, service_factory):
-        self._services[service_name] = service_factory
-        
-    def get_service(self, service_name):
-        if service_name not in self._services:
-            raise ValueError(f"Service {service_name} not registered")
-        return self._services[service_name]()
-```
-
-### 3. 统一横切关注点
-
-- 创建异常处理中心，统一异常转换和处理
-- 实现集中式日志管理，提供上下文日志记录
-- 开发统一的缓存抽象层，支持多种缓存策略
-
-```python
-# 示例：统一异常处理器
-class ExceptionHandler:
-    def __init__(self, logger):
-        self.logger = logger
-        
-    def handle(self, exception, context=None):
-        """处理异常并转换为适当的API响应"""
-        if isinstance(exception, ResourceNotFoundException):
-            self.logger.warning(f"Resource not found: {exception.message}")
-            return self._create_error_response(404, exception)
-        # 处理其他类型的异常...
-```
-
-### 4. 引入领域驱动设计元素
-
-- 定义清晰的领域边界和上下文
-- 引入聚合根和值对象概念，增强模型表达能力
-- 实现领域事件机制，支持服务间松耦合通信
-
-```python
-# 示例：聚合根实现
-class Patient:
-    """患者聚合根"""
-    def __init__(self, id, name, medical_profile, practitioners=None):
-        self.id = id
-        self.name = name
-        self.medical_profile = medical_profile
-        self.practitioners = practitioners or []
-        self._events = []
-        
-    def assign_practitioner(self, practitioner_id):
-        if practitioner_id not in self.practitioners:
-            self.practitioners.append(practitioner_id)
-            self._events.append(PractitionerAssignedEvent(self.id, practitioner_id))
-            
-    def get_domain_events(self):
-        return self._events
-```
-
-## 改进实施路线图
-
-### 第一阶段：基础结构优化
-1. 重构数据访问层，引入仓库模式
-2. 统一异常处理机制
-3. 实现服务层抽象接口
-
-### 第二阶段：依赖管理重构
-1. 实现简单的依赖注入容器
-2. 重构服务组件，支持依赖注入
-3. 优化路由层与服务层的集成
-
-### 第三阶段：领域模型增强
-1. 定义核心领域模型和聚合
-2. 实现基本的领域事件机制
-3. 重构现有服务以支持领域模型
-
-### 第四阶段：横切关注点优化
-1. 实现统一的缓存抽象层
-2. 增强日志记录和监控能力
-3. 引入分布式追踪支持
-
-## 系统组件图
-
-```
-+----------------------+
-|     API层 (路由)      |
-+----------+-----------+
-           |
-           v
-+----------+-----------+
-|     服务层 (业务逻辑)   |
-+----------+-----------+
-           |
-           v
-+----------+-----------+
-|   仓库层 (数据访问)     |
-+----------+-----------+
-           |
-           v
-+----------+-----------+
-|   数据库 (MongoDB)    |
-+----------------------+
-```
-
-## 核心领域模型
-
-项目的核心领域模型包括：
-
-1. **用户域**
-   - 患者
-   - 医生
-   - 健康管理师
-   - 系统管理员
-
-2. **健康记录域**
-   - 健康档案
-   - 随访记录
-   - 健康数据
-
-3. **康复域**
-   - 康复计划
-   - 锻炼活动
-   - 进度记录
-
-4. **设备域**
-   - 设备信息
-   - 设备数据
-   - 数据分析
-
-5. **通信域**
-   - 消息
-   - 会话
-   - 通知
-
-## 技术实现注意事项
-
-1. **异步IO最佳实践**
-   - 确保所有数据库操作都是异步的
-   - 避免在异步代码中使用阻塞调用
-   - 适当使用任务池管理长时间运行的操作
-
-2. **MongoDB使用优化**
-   - 建立适当的索引
-   - 使用投影查询减少数据传输
-   - 利用聚合管道优化复杂查询
-   - 实现数据分页和游标管理
-
-3. **API设计原则**
-   - 遵循RESTful设计原则
-   - 实现统一的错误处理
-   - 支持合适的内容协商
-   - 提供完整的API文档
-
-4. **安全考虑**
-   - 实现细粒度的访问控制
-   - 安全存储和验证凭据
-   - 防止常见的Web安全漏洞
-   - 审计关键操作
+- 401/403/404：停止展示不可访问的资料，核对会话、归属和对象。不要借用其他患者或管理员接口。
+- 409：区分版本冲突、依据变化、重复请求内容不一致、训练未验收等业务原因；不能通过自动加一版本解决。
+- 422：修订字段、枚举或条件必填项。503、超时或连接中断：先确认患者域和副本集可用；提交结果未知时按原操作重试，禁止生成不同请求号反复写入。
+- 模型失败与数据源失败不同。清单可以按规则退回；患者、权限或版本校验不可跳过。详见[模型配置](../../docs/llm-configuration.md)。

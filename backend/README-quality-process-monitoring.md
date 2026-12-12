@@ -15,7 +15,7 @@ The authenticated medical/admin actor is also re-read through the shared
 identity kernel and must map to exactly one active account with the same role.
 Same-value ObjectId/string actor ambiguity, deactivation, disappearance or role
 change fails before any source count, detail or CSV is returned.
-Medical scope uses the shared read-only `core/patient_identity.py` grouping
+In legacy mode, medical scope uses the shared read-only `core/patient_identity.py` grouping
 kernel and is checked in one batch against both ObjectId and canonical
 string account keys. Ambiguous identities stop the whole query with
 `QUALITY_PATIENT_SCOPE_UNVERIFIED`; no partial counts or CSV are returned.
@@ -25,8 +25,11 @@ Explicitly selecting an inactive or unassigned patient is rejected. An
 explicitly selected admin patient receives the same
 unique active-identity check, while admin all-source monitoring retains its
 clearly labeled orphan/ambiguity counts.
-A canonical patient-domain marker stops these legacy-domain reads; it never
-falls back to user IDs after a patient-domain cutover.
+In canonical mode the patient join uses active clinical entities, not a required login account. The actor is still checked against users. Unavailable domain state fails closed.
+
+### Episode linkage
+
+The plan projection exposes `episode_state`: `unlinked` for a missing/null identifier, `linked` when a valid patient and both identifiers match the assignment for that plan, otherwise `invalid_reference`. This is independent of publication state, evidence freshness and clinical outcome. Intervention validation follows [InterventionType](app/schemas/rehab_publication.py); questionnaire entries have additional checks. See the [query](app/services/quality_process_queries.py) and [system boundaries](../docs/structure.md).
 
 Follow-up data is accessed through `FollowupService`; plan and publication facts
 through `RehabPublicationService`. No legacy analytics or orphan training

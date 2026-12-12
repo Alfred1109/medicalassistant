@@ -1,5 +1,9 @@
 # 医疗时间线的实时事实与历史视图
 
+## 时间线不是病历版本历史
+
+`health_records` 的原始文本仍是时间线来源之一。医护修订摘要保存在 `clinical_charts` 和 `clinical_chart_versions`，不随通用时间线向患者开放。历史摘要从[病历接口](../backend/docs/structure.md)按版本查阅；随访准备与跟踪事件也不是新增的体征或评估记录。
+
 `GET /health-records/timeline/{patient_id}` 保留原患者授权、日期与类型过滤和分页，
 默认 `view=current`。健康档案、随访、健康数据、康复评估、ICF 评估按事实集合
 实时投影，Mongo `$unionWith` 合并后统一过滤、稳定排序和分页，不先全量读入进程。
