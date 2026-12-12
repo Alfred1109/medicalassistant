@@ -273,7 +273,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
     setConfirmUnbind(false);
   };
 
-  const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
+  const handleTabChange = (_event: React.SyntheticEvent, newValue: number) => {
     setDialogTabValue(newValue);
   };
 
@@ -360,7 +360,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
   const displayLastSync = dialogStatus?.last_sync_time || null;
 
   // 处理主标签页切换
-  const handleMainTabChange = (event: React.SyntheticEvent, newValue: number) => {
+  const handleMainTabChange = (_event: React.SyntheticEvent, newValue: number) => {
     setMainTabValue(newValue);
   };
 

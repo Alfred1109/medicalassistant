@@ -60,7 +60,7 @@ const DataVisualization: React.FC = () => {
   };
 
   // 处理标签切换
-  const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
+  const handleTabChange = (_event: React.SyntheticEvent, newValue: number) => {
     setTabValue(newValue);
   };
 

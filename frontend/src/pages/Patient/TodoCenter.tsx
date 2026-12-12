@@ -1,4 +1,3 @@
-import React from 'react';
 import { Alert, Box, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
 import AssignmentTurnedInOutlinedIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
 import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';

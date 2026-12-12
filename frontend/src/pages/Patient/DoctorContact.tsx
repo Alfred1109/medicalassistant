@@ -1,4 +1,3 @@
-import React from 'react';
 import { Container, Stack, Typography } from '@mui/material';
 import PatientDoctorHandoff from '../../components/Communication/PatientDoctorHandoff';
 import { useInterface } from '../../interface/InterfaceProvider';

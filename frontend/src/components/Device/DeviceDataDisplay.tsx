@@ -126,7 +126,7 @@ const DeviceDataDisplay: React.FC<DeviceDataDisplayProps> = ({
 
   // 处理数据类型切换
   const handleTypeChange = (
-    event: React.MouseEvent<HTMLElement>,
+    _event: React.MouseEvent<HTMLElement>,
     newType: string | null,
   ) => {
     if (newType !== null) {
@@ -136,7 +136,7 @@ const DeviceDataDisplay: React.FC<DeviceDataDisplayProps> = ({
 
   // 处理时间范围切换
   const handleTimeRangeChange = (
-    event: React.MouseEvent<HTMLElement>,
+    _event: React.MouseEvent<HTMLElement>,
     newTimeRange: string | null,
   ) => {
     if (newTimeRange !== null) {

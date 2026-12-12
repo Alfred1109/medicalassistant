@@ -1,5 +1,5 @@
 import { useInterface } from '../../interface/InterfaceProvider';
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Alert, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent,
   DialogTitle, FormControlLabel, MenuItem, Paper, Table, TableBody, TableCell, TableContainer,

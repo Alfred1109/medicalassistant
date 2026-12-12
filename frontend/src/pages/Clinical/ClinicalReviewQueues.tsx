@@ -205,7 +205,7 @@ function AlertDetails({alert, basePath, close, refresh, onSaved, source}: {
     </DialogContent>
     <DialogActions sx={{flexWrap:'wrap'}}>
       <Button disabled={saving} onClick={close}>{text('关闭', 'Close')}</Button>
-      <Button disabled={saving} component={Link} to={basePath + '/monitoring/' + encodeURIComponent(alert.patient_id)}>
+      <Button disabled={saving} component={Link} state={source(alert.patient_id)} to={basePath + '/monitoring/' + encodeURIComponent(alert.patient_id)}>
         {text('打开患者监测', 'Open patient monitoring')}
       </Button>
       <AlertFollowUpLink source={source} alert={alert} basePath={basePath} disabled={saving || conflict} />

@@ -1,5 +1,4 @@
 import { useInterface } from '../../interface/InterfaceProvider';
-import React from 'react';
 import { Alert, Box, Button, CircularProgress, Typography } from '@mui/material';
 
 export interface CatalogPageStateProps {

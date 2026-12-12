@@ -1,5 +1,5 @@
 import { useDecision } from '../../hooks/useDecision';
-import React, { useCallback, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Alert, Button, Divider, Paper, Stack, Typography } from '@mui/material';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { clearLegacyCredentials, loginPageUrl } from '../../services/authSession';

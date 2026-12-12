@@ -1,4 +1,4 @@
-import { CHART_COLORS as COLORS } from '../common/charts/ChartTypes';
+import { CHART_COLORS as COLORS, getColorForKey } from '../common/charts/ChartTypes';
 import { useInterface } from '../../interface/InterfaceProvider';
 import React from 'react';
 import { Box, Typography, CircularProgress } from '@mui/material';
@@ -75,10 +75,6 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
     return value?.toString() || '';
   };
   
-  const getColorForKey = (key: string, index: number) => {
-    return colors[key] || COLORS[index % COLORS.length];
-  };
-  
   // 渲染加载状态
   if (loading) {
     return (
@@ -139,7 +135,7 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
                   key={key}
                   type="monotone" 
                   dataKey={key} 
-                  stroke={getColorForKey(key, index)}
+                  stroke={getColorForKey(key, index, colors)}
                   activeDot={{ r: 8 }}
                 />
               ))}
@@ -160,7 +156,7 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
                 <Bar 
                   key={key} 
                   dataKey={key} 
-                  fill={getColorForKey(key, index)} 
+                  fill={getColorForKey(key, index, colors)}
                 />
               ))}
             </BarChart>
@@ -181,8 +177,8 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
                   key={key}
                   type="monotone" 
                   dataKey={key} 
-                  stroke={getColorForKey(key, index)}
-                  fill={getColorForKey(key, index)} fillOpacity={0.5}
+                  stroke={getColorForKey(key, index, colors)}
+                  fill={getColorForKey(key, index, colors)} fillOpacity={0.5}
                 />
               ))}
             </AreaChart>
@@ -231,7 +227,7 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
                   key={key} 
                   name={key} 
                   data={data} 
-                  fill={getColorForKey(key, index)} 
+                  fill={getColorForKey(key, index, colors)}
                 />
               ))}
             </ScatterChart>

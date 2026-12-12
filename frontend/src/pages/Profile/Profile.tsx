@@ -1,7 +1,7 @@
 import AppearancePanel, { useAppearanceGuard } from '../../interface/AppearancePanel';
 import AccountCenter from './AccountCenter';
 import { useInterface } from '../../interface/InterfaceProvider';
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import {
   Alert, Avatar, Box, Button, Container, Dialog, DialogActions, DialogContent,

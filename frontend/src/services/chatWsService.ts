@@ -197,7 +197,6 @@ export class ChatWsClient {
   private attempt = 0;
   private reconnectTimer: number | null = null;
   private status: ChatWsStatus = 'idle';
-  private statusInfo: ChatWsStatusInfo = {};
   private pending = new Map<string, PendingEntry>();
 
   constructor(handlers: ChatWsHandlers) {
@@ -399,7 +398,6 @@ export class ChatWsClient {
 
   private setStatus(status: ChatWsStatus, info: ChatWsStatusInfo = {}): void {
     this.status = status;
-    this.statusInfo = info;
     this.handlers.onStatusChange?.(status, info);
   }
 }

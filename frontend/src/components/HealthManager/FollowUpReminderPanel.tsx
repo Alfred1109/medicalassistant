@@ -1,5 +1,5 @@
 import { useInterface } from '../../interface/InterfaceProvider';
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Divider, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, Typography } from '@mui/material';
 import { followupReminders } from '../../services/followupReminders';
 import type { FollowUpReminderPage, FollowUpReminderStatus } from '../../types/followupReminders';

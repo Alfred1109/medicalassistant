@@ -140,7 +140,7 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
     }).catch(() => setSyncSummary('人员同步记录在管理端的「同步记录」里。'));
   }, [userRole]);
 
-  const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
+  const handleTabChange = (_event: React.SyntheticEvent, newValue: number) => {
     if (tabValue !== newValue) guard.requestChange(() => { guard.setDirty(false); setTabValue(newValue); });
   };
 

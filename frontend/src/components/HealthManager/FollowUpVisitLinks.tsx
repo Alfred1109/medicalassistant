@@ -1,5 +1,4 @@
 import { useInterface } from '../../interface/InterfaceProvider';
-import React from 'react';
 import { Box, Button, Stack, Typography } from '@mui/material';
 import type { FollowUpRecord } from '../../types/followup';
 

@@ -141,7 +141,7 @@ const HealthRecords: React.FC = () => {
   }
   query.set("entry", "chart");
 
-  const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
+  const handleTabChange = (_event: React.SyntheticEvent, newValue: number) => {
     setTabValue(newValue);
   };
 

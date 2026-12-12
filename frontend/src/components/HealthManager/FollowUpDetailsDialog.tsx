@@ -1,5 +1,5 @@
 import { useInterface } from '../../interface/InterfaceProvider';
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
 import { apiService } from '../../services/api';
 import type { FollowUpRecord, FollowUpSummaryPayload } from '../../types/followup';

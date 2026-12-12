@@ -133,7 +133,7 @@ const AuditLogList: React.FC = () => {
   };
   
   // 页面变化处理
-  const handleChangePage = (event: unknown, newPage: number) => {
+  const handleChangePage = (_event: unknown, newPage: number) => {
     setPage(newPage);
   };
   

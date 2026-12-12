@@ -312,7 +312,7 @@ const RehabPlanDetail: React.FC = () => {
         <DialogTitle>
           {uiLabel("添加训练到计划")}{' '}</DialogTitle>
         <DialogContent dividers>
-          <ExerciseRecommendation planId={id} onClose={handleRecommendationsClose} />
+          <ExerciseRecommendation planId={id} />
         </DialogContent>
         <DialogActions>
           <Button onClick={handleRecommendationsClose}>{uiLabel("完成")}</Button>

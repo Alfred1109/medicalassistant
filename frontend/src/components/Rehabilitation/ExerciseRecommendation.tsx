@@ -30,7 +30,6 @@ import AgentChat from '../Agent/AgentChat';
 interface ExerciseRecommendationProps {
   patientId?: string;
   planId?: string;  // Optional - if provided, allows adding to rehab plan
-  onClose?: () => void;
   /** 选中的运动被确认添加时回调(不带 planId 时也会触发) */
   onAddExercises?: (exercises: Exercise[]) => void;
 }
@@ -38,7 +37,7 @@ interface ExerciseRecommendationProps {
 // 兼容后端返回的多种 ID 字段
 const getExerciseId = (exercise: Exercise) => exercise.id || exercise._id || '';
 
-const ExerciseRecommendation: React.FC<ExerciseRecommendationProps> = ({ patientId = '', planId, onClose, onAddExercises }) => {
+const ExerciseRecommendation: React.FC<ExerciseRecommendationProps> = ({ patientId = '', planId, onAddExercises }) => {
   const dispatch = useDispatch<AppDispatch>();
   const { recommendations = [], loading = false, error = null } = useSelector((state: RootState) => state.rehab);
   const { agents = [] } = useSelector((state: RootState) => state.agents || { agents: [] });

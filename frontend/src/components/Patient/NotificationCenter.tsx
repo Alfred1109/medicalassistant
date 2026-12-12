@@ -191,7 +191,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
   };
   
   // 处理切换标签
-  const handleTabChange = (event: React.SyntheticEvent, newValue: string) => {
+  const handleTabChange = (_event: React.SyntheticEvent, newValue: string) => {
     setCurrentTab(newValue);
   };
   

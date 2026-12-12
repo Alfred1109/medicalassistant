@@ -3,7 +3,7 @@ import { useInterface } from '../../interface/InterfaceProvider';
 import { healthObservations, healthDataValueText, healthDataTimestamp, isTrendObservation, type HealthDataFact, type HealthObservation } from '../../utils/healthDataFacts';
 import HealthDataQualityNotice from '../common/HealthDataQualityNotice';
 import { formatAppDate } from '../../utils/dateTime';
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import type { FC } from 'react';
 import type { MouseEvent } from 'react';
 import {
@@ -134,7 +134,7 @@ const HealthDataVisualization: FC<HealthDataVisualizationProps> = ({
   
   // 处理视图模式变更
   const handleViewModeChange = (
-    event: MouseEvent<HTMLElement>,
+    _event: MouseEvent<HTMLElement>,
     newMode: 'line' | 'table',
   ) => {
     if (newMode !== null) {

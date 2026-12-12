@@ -139,7 +139,7 @@ const PermissionAuditLog: React.FC = () => {
   };
   
   // 处理分页变化
-  const handleChangePage = (event: unknown, newPage: number) => {
+  const handleChangePage = (_event: unknown, newPage: number) => {
     setPage(newPage);
   };
   
