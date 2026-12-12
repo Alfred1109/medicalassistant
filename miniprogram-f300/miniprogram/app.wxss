@@ -3,8 +3,7 @@
 page {
   background: var(--canvas);
   color: var(--ink);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-size: 30rpx;
+  font-size: var(--type-body);
   line-height: 1.6;
 }
 
@@ -13,7 +12,7 @@ button {
   min-height: 96rpx;
   margin: 20rpx 0 0;
   border-radius: 20rpx;
-  font-size: 32rpx;
+  font-size: var(--type-action);
   font-weight: 600;
   line-height: 1.4;
   padding: 22rpx 28rpx;
@@ -34,7 +33,29 @@ button.primary { color: var(--on-accent); background: var(--accent); }
 button.secondary { color: var(--accent); background: var(--accent-soft); }
 button[disabled] { color: var(--disabled) !important; background: var(--disabled-bg) !important; }
 
-.theme-peach, .theme-candy, .theme-professional { color: var(--ink); background-color: var(--canvas); }
+.theme-peach, .theme-candy, .theme-professional { font-size:var(--type-body); overflow-wrap:anywhere; color: var(--ink); background-color: var(--canvas); }
 button.button-hover { filter: brightness(.93); }
 button.primary.button-hover { background: var(--hover); }
 input:focus, textarea:focus { border-color: var(--accent); }
+
+/* Allow the label to wrap when a larger reading size is selected. */
+button { white-space:normal; overflow-wrap:anywhere; }
+input, textarea { font-size:var(--type-body); }
+
+/* Soft page margin, never a data layer. Keep art outside the text column. */
+.page.theme-peach, .page.theme-candy, .page.theme-professional,
+.inventory.theme-professional, .inventory.theme-peach, .inventory.theme-candy,
+.history.theme-professional, .history.theme-peach, .history.theme-candy {
+  background-color: var(--canvas);
+  background-image: var(--contours), linear-gradient(180deg, var(--wash), transparent);
+  background-size: 54% auto, 100% 340rpx;
+  background-position: top right, top left;
+  background-repeat: no-repeat;
+}
+.scene-heading { display:flex; align-items:center; gap:12rpx; }
+.scene-copy { min-width:0; flex:1; }
+.role-scene { display:block; width:39%; height:148rpx; flex:none; pointer-events:none; }
+.mode-dark .role-scene { opacity:.85; }
+@media (max-width: 340px) {
+  .role-scene { width:32%; height:108rpx; }
+}

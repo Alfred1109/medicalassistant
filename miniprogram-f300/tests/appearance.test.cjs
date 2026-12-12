@@ -91,3 +91,24 @@ test('late account results and queued writes cannot cross session changes', asyn
   await theme.select(page,'theme','light');
   assert.equal(writes.length,0);
 });
+
+test('reading inherits independently, follows the device and never alters color settings', async t => {
+  const { page, row, writes, change } = fixture(t, 'patient');
+  global.wx.getAppBaseInfo = () => ({fontSizeSetting:20});
+  await theme.syncPageTheme(page);
+  assert.match(page.data.themeClass,/reading-device-20/);
+  row.platform.ui.reading = 'comfortable';
+  await theme.syncPageTheme(page);
+  assert.equal(page.data.readingChoice,'inherit');
+  assert.match(page.data.themeClass,/reading-comfortable/);
+  await theme.select(page,'reading','large');
+  assert.deepEqual(writes[0],{ui_revision:3,ui:{reading:'large'},inherit:[]});
+  change({theme:'light'});
+  assert.match(page.data.themeClass,/reading-large/);
+  await theme.select(page,'reading','unknown');
+  assert.equal(writes.length,1);
+  await theme.select(page,'reading','inherit');
+  assert.match(page.data.themeClass,/reading-comfortable/);
+  await theme.select(page,'reading','standard');
+  assert.match(page.data.themeClass,/reading-standard/);
+});

@@ -16,12 +16,12 @@
   padding: 0 18rpx;
   border: 1rpx solid var(--line);
   border-radius: 14rpx;
-  font-size: 27rpx;
+  font-size: var(--type-secondary);
   background: var(--canvas);
 }
 .search-button { flex: 0 0 auto; min-height: 76rpx; line-height: 1.4; }
 .filter-row { margin-top: 12rpx; flex-wrap: wrap; }
-.inventory button { margin: 0; font-size: 25rpx; }
+.inventory button { margin: 0; font-size: var(--type-status); }
 .inventory button.filter {
   min-height: 66rpx;
   padding: 8rpx 16rpx;
@@ -30,27 +30,27 @@
   background: var(--canvas);
   color: var(--muted);
 }
-.inventory button.filter.active { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+.inventory button.filter.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .inventory button.filter.clear { background: var(--surface); color: var(--accent); }
-.notice { padding: 22rpx; color: var(--muted); font-size: 26rpx; line-height: 1.55; }
+.notice { padding: 22rpx; color: var(--muted); font-size: var(--type-secondary); line-height: 1.55; }
 .notice .retry { margin-top: 14rpx; }
 .results { padding: 0 22rpx; }
 .device-row { padding: 24rpx 0; }
 .device-row + .device-row { border-top: 1rpx solid var(--line); }
 .device-heading, .field { justify-content: space-between; }
-.device-title { min-width: 0; overflow-wrap: anywhere; font-size: 30rpx; font-weight: 700; }
-.device-model { margin-top: 4rpx; color: var(--muted); font-size: 25rpx; }
-.tag { flex: 0 0 auto; padding: 4rpx 12rpx; border-radius: 10rpx; font-size: 22rpx; background: var(--line); color: var(--muted); }
+.device-title { min-width: 0; overflow-wrap: anywhere; font-size: var(--type-body); font-weight: 700; }
+.device-model { margin-top: 4rpx; color: var(--muted); font-size: var(--type-secondary); }
+.tag { flex: 0 0 auto; padding: 4rpx 12rpx; border-radius: 10rpx; font-size: var(--type-status); background: var(--line); color: var(--muted); }
 .tag.bound { background: var(--sage-soft); color: var(--sage); }
 .fields { margin-top: 16rpx; }
-.field { min-height: 42rpx; align-items: baseline; font-size: 25rpx; line-height: 1.4; }
+.field { min-height: 42rpx; align-items: baseline; font-size: var(--type-secondary); line-height: 1.4; }
 .label { flex: 0 0 auto; color: var(--muted); }
 .value { min-width: 0; text-align: right; overflow-wrap: anywhere; }
 .inventory .more { width: 100%; }
 
 .inventory button.diagnostics-link { width: 100%; margin-bottom: 16rpx; }
 .device-actions { display:flex; align-items:center; justify-content:space-between; gap:14rpx; margin-bottom:14rpx; }
-.inventory-title { color:var(--ink); font-size:35rpx; font-weight:700; }
-.inventory .device-actions button.diagnostics-link, .inventory button.search-button, .inventory button.filter { width:auto; flex:none; margin:0; min-height:88rpx; padding:0 18rpx; line-height:88rpx; font-size:26rpx; }
+.inventory-title { color:var(--ink); font-size:var(--type-page); font-weight:700; }
+.inventory .device-actions button.diagnostics-link, .inventory button.search-button, .inventory button.filter { width:auto; flex:none; margin:0; min-height:88rpx; padding:0 18rpx; line-height:1.45; font-size:var(--type-status); display: flex; align-items: center; justify-content: center; }
 .inventory button.filter { flex:1 0 auto; border-radius:14rpx; }
 .inventory button.filter.active { border-bottom:4rpx solid var(--accent); }

@@ -1,37 +1,37 @@
 .page { padding: 24rpx 24rpx 120rpx; color: var(--ink); background: var(--canvas); min-height: 100vh; box-sizing: border-box; }
 .header,.task-head { display: flex; justify-content: space-between; align-items: center; gap: 14rpx; }
 .header { padding: 18rpx 8rpx 28rpx; }
-.title { font-size: 36rpx; font-weight: 700; letter-spacing: 1rpx; }
-.muted { color: var(--muted); font-size: 23rpx; line-height: 1.65; overflow-wrap: anywhere; margin-top: 4rpx; }
+.title { font-size: var(--type-page); font-weight: 700; letter-spacing: 1rpx; }
+.muted { color: var(--muted); font-size: var(--type-caption); line-height: 1.65; overflow-wrap: anywhere; margin-top: 4rpx; }
 .card { background: var(--surface); border: 1rpx solid var(--line); border-radius: 20rpx; padding: 24rpx; margin-bottom: 20rpx; box-shadow: 0 6rpx 22rpx rgba(22,52,82,.055); }
-.task-title { min-width: 0; overflow-wrap: anywhere; word-break: break-word; color: var(--ink); font-size: 28rpx; font-weight: 650; flex: 1; line-height: 1.45; }
-.status { flex-shrink: 0; border-radius: 999rpx; padding: 6rpx 14rpx; background: var(--accent-soft); color: var(--accent); font-size: 22rpx; line-height: 1.5; }
+.task-title { min-width: 0; overflow-wrap: anywhere; word-break: break-word; color: var(--ink); font-size: var(--type-body); font-weight: 600; flex: 1; line-height: 1.45; }
+.status { flex-shrink: 0; border-radius: 999rpx; padding: 6rpx 14rpx; background: var(--accent-soft); color: var(--accent); font-size: var(--type-status); line-height: 1.5; }
 .task-modes { display: flex; gap: 12rpx; padding: 8rpx; margin: 0 0 18rpx; border-radius: 18rpx; background: var(--line); }
 .task-modes button { flex: 1; }
 .actions { display: flex; gap: 12rpx; flex-wrap: wrap; margin-top: 14rpx; }
-button { min-height: 88rpx; font-size: 24rpx; margin: 0; border-radius: 14rpx; }
+button { min-height: 88rpx; font-size: var(--type-status); margin: 0; border-radius: 14rpx; }
 button::after { border: 0; }
 button.primary { background: var(--accent); color: var(--on-accent); }
 button.primary[disabled] { background: var(--line); color: var(--on-accent); }
 button.secondary { background: var(--accent-soft); color: var(--accent); }
 button.danger { background: var(--danger-soft); color: var(--danger); }
-button.small { min-height: 72rpx; font-size: 22rpx; line-height: 1.6; padding: 8rpx 18rpx; }
+button.small { min-height: 72rpx; font-size: var(--type-status); line-height: 1.6; padding: 8rpx 18rpx; }
 button:active { opacity: .78; }
 button.more { width: 100%; margin: 12rpx 0; }
-.notice { border: 1rpx solid var(--line); border-radius: 14rpx; background: var(--butter-soft); color: var(--butter); padding: 16rpx; margin: 12rpx 0; font-size: 23rpx; line-height: 1.55; }
+.notice { border: 1rpx solid var(--line); border-radius: 14rpx; background: var(--butter-soft); color: var(--butter); padding: 16rpx; margin: 12rpx 0; font-size: var(--type-caption); line-height: 1.55; }
 .notice.error { border-color: var(--line); background: var(--danger-soft); color: var(--danger); }
 .notice.success { border-color: var(--line); background: var(--sage-soft); color: var(--sage); }
-.empty { color: var(--muted); text-align: center; padding: 36rpx 18rpx; font-size: 25rpx; line-height: 1.6; }
+.empty { color: var(--muted); text-align: center; padding: 36rpx 18rpx; font-size: var(--type-secondary); line-height: 1.6; }
 .modal-mask { position: fixed; inset: 0; z-index: 10; display: flex; align-items: stretch; justify-content: center; padding: 0; background: var(--canvas); }
 .modal { width: 100%; height: 100%; overflow-y: auto; border-radius: 0; background: var(--surface); padding: 32rpx 24rpx calc(32rpx + env(safe-area-inset-bottom)); box-sizing: border-box; }
-.picker { box-sizing: border-box; width: 100%; min-height: 88rpx; padding: 20rpx 16rpx; border: 1rpx solid var(--line); border-radius: 12rpx; margin: 14rpx 0; color: var(--ink); background: var(--surface); font-size: 24rpx; overflow-wrap: anywhere; display: flex; align-items: center; }
+.picker { box-sizing: border-box; width: 100%; min-height: 88rpx; padding: 20rpx 16rpx; border: 1rpx solid var(--line); border-radius: 12rpx; margin: 14rpx 0; color: var(--ink); background: var(--surface); font-size: var(--type-secondary); overflow-wrap: anywhere; display: flex; align-items: center; }
 .picker:active { background: var(--canvas); }
 .task-toolbar { padding: 18rpx 20rpx; }
 .task-filter-fields { display: flex; gap: 12rpx; }
 .task-filter-fields > button, .task-filter-fields > picker { flex: 1; min-width: 0; }
-.task-filter-field { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; min-height: 88rpx; box-sizing: border-box; padding: 10rpx 14rpx; border-radius: 12rpx; color: var(--ink); background: var(--canvas); line-height: 1.45; overflow-wrap: anywhere; font-size: 24rpx; }
-.task-count { margin-top: 14rpx; color: var(--muted); font-size: 22rpx; }
+.task-filter-field { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; min-height: 88rpx; box-sizing: border-box; padding: 10rpx 14rpx; border-radius: 12rpx; color: var(--ink); background: var(--canvas); line-height: 1.45; overflow-wrap: anywhere; font-size: var(--type-secondary); }
+.task-count { margin-top: 14rpx; color: var(--muted); font-size: var(--type-caption); }
 .patient-filter-search { display: flex; gap: 12rpx; align-items: center; margin-bottom: 12rpx; }
-.patient-filter-search input { min-width: 0; flex: 1; height: 80rpx; border-radius: 12rpx; padding: 0 14rpx; background: var(--canvas); font-size: 24rpx; }
+.patient-filter-search input { min-width: 0; flex: 1; height: 80rpx; border-radius: 12rpx; padding: 0 14rpx; background: var(--canvas); font-size: var(--type-secondary); }
 .patient-filter-row { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; width: 100%; min-height: 90rpx; padding: 14rpx; border-bottom: 1rpx solid var(--line); border-radius: 0; color: var(--ink); background: var(--surface); text-align: left; line-height: 1.5; }
-.task-receipt { margin-top: 14rpx; padding: 14rpx 16rpx; border-radius: 12rpx; color: var(--muted); background: var(--canvas); font-size: 23rpx; line-height: 1.6; overflow-wrap: anywhere; }
+.task-receipt { margin-top: 14rpx; padding: 14rpx 16rpx; border-radius: 12rpx; color: var(--muted); background: var(--canvas); font-size: var(--type-caption); line-height: 1.6; overflow-wrap: anywhere; }

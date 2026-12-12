@@ -4,7 +4,7 @@ button.secondary { color: var(--accent); background: var(--accent-soft); }
 .patient-group-label {
   margin: 32rpx 28rpx 12rpx;
   color: var(--muted);
-  font-size: 28rpx;
+  font-size: var(--type-body);
   font-weight: 600;
 }
 
@@ -28,14 +28,14 @@ button.patient-link {
   color: var(--ink);
   background: var(--surface);
   text-align: left;
-  font-size: 32rpx;
+  font-size: var(--type-action);
   font-weight: 600;
   line-height: 1.45;
 }
 
 button.patient-link + button.patient-link { border-top: 1rpx solid var(--line); }
 .patient-link-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.patient-link-detail { display: block; margin-top: 6rpx; color: var(--muted); font-size: 26rpx; font-weight: 400; line-height: 1.5; }
+.patient-link-detail { display: block; margin-top: 6rpx; color: var(--muted); font-size: var(--type-secondary); font-weight: 400; line-height: 1.5; }
 .patient-link-arrow {
   flex: none;
   width: 16rpx;
@@ -54,7 +54,7 @@ button.patient-link + button.patient-link { border-top: 1rpx solid var(--line); 
   border-radius: 18rpx;
   color: var(--accent);
   background: var(--accent-soft);
-  font-size: 30rpx;
+  font-size: var(--type-body);
   font-weight: 700;
 }
 

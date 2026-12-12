@@ -1,13 +1,13 @@
 .history { min-height: 100vh; box-sizing: border-box; padding: 28rpx 24rpx; background: var(--canvas); color: var(--ink); }
-.heading { font-size: 40rpx; font-weight: 700; }
+.heading { font-size: var(--type-page); font-weight: 700; }
 .range { display: flex; gap: 12rpx; margin: 24rpx 0; }
-.range button { flex: 1; min-height: 86rpx; margin: 0; color: var(--muted); background: var(--surface); font-size: 29rpx; }
+.range button { flex: 1; min-height: 86rpx; margin: 0; color: var(--muted); background: var(--surface); font-size: var(--type-action); }
 .range button.selected { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 .list, .state { border-radius: 24rpx; background: var(--surface); box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
 .reading { display: flex; gap: 16rpx; justify-content: space-between; padding: 26rpx; }
 .reading + .reading { border-top: 1rpx solid var(--line); }
-.time, .change { font-size: 27rpx; color: var(--muted); }
+.time, .change { font-size: var(--type-secondary); color: var(--muted); }
 .change { margin-top: 8rpx; }
-.value { font-size: 32rpx; font-weight: 700; overflow-wrap: anywhere; text-align: right; }
-.state { margin-top: 16rpx; padding: 28rpx; color: var(--muted); font-size: 29rpx; }
+.value { font-size: var(--type-object); font-weight: 700; overflow-wrap: anywhere; text-align: right; }
+.state { margin-top: 16rpx; padding: 28rpx; color: var(--muted); font-size: var(--type-body); }
 .state button, .more { margin: 18rpx 0 0; color: var(--accent); background: var(--accent-soft); }

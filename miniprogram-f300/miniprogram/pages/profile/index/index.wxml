@@ -54,6 +54,13 @@
           disabled="{{themeBusy || !!themeError}}" class="theme-option {{modeChoice === item.id ? 'active' : ''}}"
           aria-label="{{item.label}}{{modeChoice === item.id ? '，已选中' : ''}}">{{item.label}}{{modeChoice === item.id ? ' ✓' : ''}}</button>
       </view>
+      <view class="theme-label">阅读模式</view>
+      <view class="theme-options">
+        <button wx:for="{{readings}}" wx:key="id" data-key="reading" data-value="{{item.id}}" bindtap="selectTheme"
+          disabled="{{themeBusy || !!themeError}}" class="theme-option {{readingChoice === item.id ? 'active' : ''}}"
+          aria-label="{{item.label}}{{readingChoice === item.id ? '，已选中' : ''}}">{{item.label}}{{readingChoice === item.id ? ' ✓' : ''}}</button>
+      </view>
+      <view class="hint">跟随系统字号使用微信提供的文字大小。配色和明暗不影响阅读模式。</view>
     </view>
     <view class="account-actions card">
       <button class="logout" bindtap="logout">退出登录</button>

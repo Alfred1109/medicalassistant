@@ -1,8 +1,11 @@
 <view class="page entry-page {{themeClass}}">
   <view wx:if="{{!loggedIn && !oidcWebviewUrl && !oidcReadyUser}}" class="card login-card">
-    <view class="login-heading">
-      <view class="title">智能康复助手</view>
-      <view class="subtitle">登录 Rehabman</view>
+    <view class="login-heading scene-heading">
+      <view class="scene-copy">
+        <view class="title">智能康复助手</view>
+        <view class="subtitle">登录 Rehabman</view>
+      </view>
+      <image class="role-scene" aria-hidden="true" mode="aspectFit" src="/shared/patient.svg" />
     </view>
     <view wx:if="{{message}}" class="notice warning">{{message}}</view>
     <view wx:elif="{{resumeNotice}}" class="notice">会话已到期，请用同一账号登录并继续原任务。</view>

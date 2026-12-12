@@ -1,8 +1,11 @@
 <view class="page {{viewMode === 'workbench' && !selectedPatientId ? 'staff-home' : ''}} {{themeClass}}">
-  <view wx:if="{{viewMode === 'workbench' && !selectedPatientId}}" class="staff-banner">
-    <view wx:if="{{sessionRole === 'doctor'}}" class="staff-brand">e智同行</view>
-    <view class="staff-title">{{sessionRole === 'doctor' && actorName ? actorName + '，你好' : (roleLabel === '健康管理师' ? '健管工作台' : '医生工作台')}}</view>
-    <view class="staff-subtitle">{{sessionRole === 'health_manager' ? '跟进随访、联系患者并核对预警' : '核对预警、训练反馈与随访记录'}}</view>
+  <view wx:if="{{viewMode === 'workbench' && !selectedPatientId}}" class="staff-banner scene-heading">
+    <view class="scene-copy">
+      <view wx:if="{{sessionRole === 'doctor'}}" class="staff-brand">e智同行</view>
+      <view class="staff-title">{{sessionRole === 'doctor' && actorName ? actorName + '，你好' : (roleLabel === '健康管理师' ? '健管工作台' : '医生工作台')}}</view>
+      <view class="staff-subtitle">{{sessionRole === 'health_manager' ? '跟进随访、联系患者并核对预警' : '核对预警、训练反馈与随访记录'}}</view>
+    </view>
+    <image class="role-scene" aria-hidden="true" mode="aspectFit" src="/shared/{{sessionRole === 'doctor' ? 'doctor' : 'health_manager'}}.svg" />
   </view>
   <view wx:elif="{{!selectedPatientId}}" class="hero">
     <view class="title">{{viewMode === 'alert' ? '健康预警' : (viewMode === 'followups' ? '随访记录' : (chooseForCapture ? '为患者采集设备数据' : '患者目录'))}}</view>

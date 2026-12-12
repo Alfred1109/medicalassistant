@@ -10,6 +10,8 @@ Page({
   data: {
     palettes: [{ id: 'inherit', label: '跟随平台' }, { id: 'peach', label: '蜜桃奶酪鼠尾草' },
       { id: 'candy', label: '梦幻糖果色' }, { id: 'professional', label: '专业工作台' }],
+    readings: [{ id: 'inherit', label: '跟随平台' }, { id: 'system', label: '跟随系统字号' },
+      { id: 'standard', label: '标准阅读' }, { id: 'comfortable', label: '舒适阅读' }, { id: 'large', label: '大字阅读' }],
     modes: [{ id: 'inherit', label: '跟随平台' }, { id: 'light', label: '浅色' },
       { id: 'dark', label: '深色' }, { id: 'auto', label: '跟随系统' }],
     ...emptyDevices, user: null, role: '', roleLabel: '', theme: 'peach', themeClass: 'theme-peach', buildId, environment: '未知', version: '' },

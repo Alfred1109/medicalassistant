@@ -3,7 +3,17 @@ const api = require('../services/api');
 const endpoint = '/settings/me/appearance';
 const colors = Object.keys(palettes);
 const modes = ['light', 'dark', 'auto'];
-const keys = { palette: colors, theme: modes };
+const keys = { palette: colors, theme: modes, reading: ['system', 'standard', 'comfortable', 'large'] };
+
+// Explicit modes have fixed design scales. Device mode reads the current WeChat text setting on each show.
+function readingClass(reading) {
+  if (reading !== 'system') return ' reading-' + reading;
+  try {
+    const size = wx.getAppBaseInfo?.().fontSizeSetting ?? wx.getSystemInfoSync?.().fontSizeSetting;
+    if (Number.isFinite(size) && Math.round(size) > 16) return ' reading-device-' + Math.min(32, Math.round(size));
+  } catch (_) { /* A missing device preference must not block display or login. */ }
+  return '';
+}
 let owner;
 let saved;
 let writing;
@@ -16,7 +26,7 @@ function decode(row) {
   const ui = row?.ui;
   if (!Number.isSafeInteger(row?.ui_revision) || row.ui_revision < 0 || !ui || typeof ui !== 'object' ||
       Array.isArray(ui) || !base || !['professional', 'peach'].includes(platform.role_palette)) throw Error();
-  const defaults = { palette: base.palette === 'role' ? platform.role_palette : base.palette, theme: base.theme };
+  const defaults = { palette: base.palette === 'role' ? platform.role_palette : base.palette, theme: base.theme, reading: base.reading === undefined ? 'system' : base.reading };
   for (const key of Object.keys(keys)) {
     if (!keys[key].includes(defaults[key]) || (key in ui && !keys[key].includes(ui[key]))) throw Error();
   }
@@ -39,10 +49,11 @@ function appearance(session) {
   if (!saved && palette === 'peach') {
     try { if (wx.getStorageSync('rehab_patient_theme') === 'candy') palette = 'candy'; } catch (_) { /* optional */ }
   }
-  const actual = { palette, theme: 'light', ...saved?.defaults, ...saved?.ui };
+  const actual = { palette, theme: 'light', reading: 'system', ...saved?.defaults, ...saved?.ui };
   const dark = actual.theme === 'dark' || (actual.theme === 'auto' && systemTheme === 'dark');
   return {
-    theme: actual.palette, themeClass: 'theme-' + actual.palette + (dark ? ' mode-dark' : ''),
+    theme: actual.palette, themeClass: 'theme-' + actual.palette + (dark ? ' mode-dark' : '') + readingClass(actual.reading),
+    readingChoice: saved?.ui.reading || 'inherit',
     paletteChoice: saved?.ui.palette || 'inherit', modeChoice: saved?.ui.theme || 'inherit',
     displayDark: dark, accentColor: palettes[actual.palette][dark ? 'dark' : 'light'].accent,
     canvasColor: palettes[actual.palette][dark ? 'dark' : 'light'].canvas,

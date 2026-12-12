@@ -4,51 +4,50 @@
   min-height: 100vh;
   padding: 16rpx 0 42rpx;
   box-sizing: border-box;
-  background: linear-gradient(180deg, var(--accent-soft) 0, var(--canvas) 360rpx, var(--canvas) 100%);
 }
-.hero { display: flex; align-items: flex-start; gap: 20rpx; padding: 26rpx 32rpx 22rpx; }
+.hero { display: flex; align-items: center; gap: 20rpx; padding: 26rpx 32rpx 22rpx; }
 .hero-copy { flex: 1; min-width: 0; }
-.title { color: var(--ink); font-size: 46rpx; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
-.hero-subtitle { margin-top: 10rpx; color: var(--muted); font-size: 29rpx; line-height: 1.5; }
-.home-heading { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin: 36rpx 32rpx 16rpx; color: var(--ink); font-size: 35rpx; font-weight: 700; }
-button.heading-link { flex: none; min-height: 76rpx; margin: 0; padding: 0 8rpx 0 14rpx; color: var(--accent); background: transparent; font-size: 28rpx; font-weight: 500; line-height: 76rpx; }
+.title { color: var(--ink); font-size: var(--type-page); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.hero-subtitle { margin-top: 10rpx; color: var(--muted); font-size: var(--type-body); line-height: 1.5; }
+.home-heading { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin: 36rpx 32rpx 16rpx; color: var(--ink); font-size: var(--type-section); font-weight: 700; }
+button.heading-link { flex: none; min-height: 76rpx; margin: 0; padding: 0 8rpx 0 14rpx; color: var(--accent); background: transparent; font-size: var(--type-status); font-weight: 400; line-height: 1.45; display: flex; align-items: center; justify-content: center; }
 button.heading-link::after, button.service-card::after { border: 0; }
 .patient-list { border-radius: 26rpx; box-shadow: 0 6rpx 22rpx rgba(130, 82, 92, .055); }
 .data-section { padding: 0; }
 .mini-state, .empty-state, .todo-row { padding: 26rpx 28rpx; }
-.mini-state, .empty-state { color: var(--muted); font-size: 29rpx; line-height: 1.55; }
+.mini-state, .empty-state { color: var(--muted); font-size: var(--type-body); line-height: 1.55; }
 .todo-row + .todo-row {
   border-top: 1rpx solid var(--line);
 }
-.row-title { min-width: 0; color: var(--ink); font-size: 32rpx; font-weight: 650; overflow-wrap: anywhere; }
-.data-meta { margin-top: 8rpx; color: var(--muted); font-size: 27rpx; line-height: 1.55; overflow-wrap: anywhere; }
-.source-warning { padding: 20rpx 26rpx; color: var(--butter); background: var(--butter-soft); font-size: 28rpx; line-height: 1.55; }
-.retry { min-height: 82rpx; color: var(--accent); background: var(--accent-soft); font-size: 28rpx; }
-.state { margin: 20rpx 22rpx; padding: 26rpx 28rpx; border-radius: 22rpx; background: var(--surface); font-size: 30rpx; line-height: 1.6; }
+.row-title { min-width: 0; color: var(--ink); font-size: var(--type-object); font-weight: 600; overflow-wrap: anywhere; }
+.data-meta { margin-top: 8rpx; color: var(--muted); font-size: var(--type-secondary); line-height: 1.55; overflow-wrap: anywhere; }
+.source-warning { padding: 20rpx 26rpx; color: var(--butter); background: var(--butter-soft); font-size: var(--type-body); line-height: 1.55; }
+.retry { min-height: 82rpx; color: var(--accent); background: var(--accent-soft); font-size: var(--type-status); }
+.state { margin: 20rpx 22rpx; padding: 26rpx 28rpx; border-radius: 22rpx; background: var(--surface); font-size: var(--type-body); line-height: 1.6; }
 .error { color: var(--danger); }
 .next-task-content { padding: 30rpx 28rpx 28rpx; }
 .next-label-row { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
-.next-label { color: var(--accent); font-size: 27rpx; font-weight: 700; }
-.todo-count-pill { padding: 6rpx 16rpx; border-radius: 999rpx; color: var(--accent); background: var(--accent-soft); font-size: 24rpx; font-weight: 600; }
-.next-title { margin-top: 10rpx; color: var(--ink); font-size: 36rpx; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
-button.next-action { width: 100%; max-width: 100%; min-height: 98rpx; margin: 24rpx 0 0; padding: 18rpx 28rpx; border-radius: 20rpx; color: var(--on-accent); background: var(--accent); font-size: 32rpx; font-weight: 650; line-height: 1.4; }
-.plan-state { flex: none; max-width: 100%; border-radius: 999rpx; padding: 8rpx 18rpx; color: var(--sage); background: var(--sage-soft); font-size: 26rpx; font-weight: 600; line-height: 1.4; }
+.next-label { color: var(--accent); font-size: var(--type-secondary); font-weight: 700; }
+.todo-count-pill { padding: 6rpx 16rpx; border-radius: 999rpx; color: var(--accent); background: var(--accent-soft); font-size: var(--type-status); font-weight: 600; }
+.next-title { margin-top: 10rpx; color: var(--ink); font-size: var(--type-section); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+button.next-action { width: 100%; max-width: 100%; min-height: 98rpx; margin: 24rpx 0 0; padding: 18rpx 28rpx; border-radius: 20rpx; color: var(--on-accent); background: var(--accent); font-size: var(--type-action); font-weight: 600; line-height: 1.4; }
+.plan-state { flex: none; max-width: 100%; border-radius: 999rpx; padding: 8rpx 18rpx; color: var(--sage); background: var(--sage-soft); font-size: var(--type-secondary); font-weight: 600; line-height: 1.4; }
 .plan-section { border: 1rpx solid var(--line); border-radius: 26rpx; }
 .plan-overview { padding: 28rpx; }
 .plan-heading, .plan-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 14rpx; }
-.plan-name { min-width: 0; flex: 1 1 250rpx; color: var(--ink); font-size: 34rpx; font-weight: 700; overflow-wrap: anywhere; }
+.plan-name { text-wrap: balance; min-width: 0; flex: 1 1 250rpx; color: var(--ink); font-size: var(--type-object); font-weight: 700; overflow-wrap: anywhere; }
 .plan-actions { margin-top: 24rpx; }
-button.plan-action { flex: 1 1 200rpx; min-height: 94rpx; margin: 0; padding: 18rpx 24rpx; border-radius: 18rpx; font-size: 30rpx; font-weight: 600; line-height: 1.4; }
+button.plan-action { flex: 1 1 7em; min-height: 94rpx; margin: 0; padding: 18rpx 24rpx; border-radius: 18rpx; font-size: var(--type-action); font-weight: 600; line-height: 1.4; }
 .plan-overview + .plan-overview { border-top: 1rpx solid var(--line); }
 
-.service-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14rpx; margin: 0 22rpx; }
+.service-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5em), 1fr)); gap: 14rpx; margin: 0 22rpx; }
 button.service-card { min-width: 0; min-height: 196rpx; margin: 0; padding: 24rpx 18rpx; border-radius: 26rpx; color: var(--ink); background: var(--surface); box-shadow: 0 6rpx 22rpx rgba(130, 82, 92, .055); text-align: left; line-height: 1.4; }
-.service-symbol { display: flex; align-items: center; justify-content: center; width: 64rpx; height: 64rpx; border-radius: 18rpx; color: var(--sage); background: var(--sage-soft); font-size: 28rpx; font-weight: 700; }
+.service-symbol { display: flex; align-items: center; justify-content: center; width: 64rpx; height: 64rpx; border-radius: 18rpx; color: var(--sage); background: var(--sage-soft); font-size: var(--type-body); font-weight: 700; }
 .service-symbol.education { color: var(--butter); background: var(--butter-soft); }
 .service-symbol.messages { color: var(--mist); background: var(--mist-soft); }
-.service-name { margin-top: 16rpx; font-size: 30rpx; font-weight: 700; }
-.service-description { margin-top: 6rpx; color: var(--muted); font-size: 25rpx; line-height: 1.45; overflow-wrap: anywhere; }
+.service-name { margin-top: 16rpx; font-size: var(--type-body); font-weight: 700; }
+.service-description { margin-top: 6rpx; color: var(--muted); font-size: var(--type-secondary); line-height: 1.45; overflow-wrap: anywhere; }
 
-.clear-tasks { display:flex; align-items:center; gap:18rpx; color:var(--muted); font-size:26rpx; margin:12rpx 32rpx; }
-.clear-tasks button { flex-shrink:0; margin-left:auto; width:auto; min-height:88rpx; line-height:88rpx; }
-.plan-ask { color:var(--accent); font-size:28rpx; min-height:88rpx; line-height:88rpx; text-align:center; }
+.clear-tasks { display:flex; align-items:center; gap:18rpx; color:var(--muted); font-size:var(--type-secondary); margin:12rpx 32rpx; }
+.clear-tasks button { flex-shrink:0; margin-left:auto; width:auto; min-height:88rpx; line-height:1.45; display: flex; align-items: center; justify-content: center; }
+.plan-ask { color:var(--accent); font-size:var(--type-body); min-height:88rpx; line-height:1.45; text-align:center; display: flex; align-items: center; justify-content: center; }
