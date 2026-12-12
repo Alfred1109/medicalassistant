@@ -159,3 +159,141 @@ node --test miniprogram-f300/tests/*.test.cjs shared/tests/*.test.*
 - [真实数据库与发布规则](../backend/tests/test_rehab_publications.py)、[跨系统隔离用例](../backend/tests/test_single_patient_closed_loop.py)与浏览器证据分开。恢复需同时核对临床事实、就诊版本、疗程成员、结局快照和协作留痕。**待独立评审**：非实现作者按以上入口及前后截图复核；没有实接生产模型、生产身份源或执行部署。
 
 本轮最终回归：临时 MongoDB 7 副本集与单机（回环随机端口，副本集 directConnection，容器 nofile=64000，启用源端互操作与闭环测试）运行 pytest -n 4 --dist loadfile，1819 通过、无跳过。首轮临时容器曾因文件句柄不足退出，调整仅作用于临时容器，结束后已清理。Web 构建成功，234 通过，含两种登录下取消及确认全部退出、返回登录页、原生凭据清理。小程序与共享模块 132 通过，均无跳过。模型排序使用受控响应，并验证不可用时的回退；不代表实际模型效果。
+
+### 2026-12-12 · 产品信息架构第一批（G3，基线 3fce301）
+
+**艺术指导**：为连续查房、交接班和移动随访设计。以交班记录和病历索引为参照：紧凑的标题与检索区，左侧按事项阅读，右侧放常用去向；在患者内按医疗活动顺序索引。用对齐、字重、分隔线和留白区分任务，不用欢迎海报、大数字仪表盘或暗示疗效的装饰色。继承现有主题字体、背景、表面、分隔线和文字对比；主色用于去向和当前选择，预警与错误另有图标和文本；无新增动效或声音。小屏单列，主要动作先于低频工具。
+
+**竞争方向**：A 患者分组总览，在同一人内连读上下文，但按工作类型集中处理要反复展开患者，跨队列归并也可能误把同名患者当作一人。B 按任务分流，保持各数据源的口径、权限、时间和分页，进入患者后才转换到个人视角。采用 B 作为工作台，A 的连续上下文用于患者工作区。不把清单数量算成人数；失败不显示为零。医护入口统一，医生保留知识与 AI，健管师保留随访与消息；患者、管理端沿用各自导航与授权。
+
+验收目标：390px 首屏能看到待处理工作的正文，320px 不横滚；角色导航键盘可达，任务类别可通过 URL 恢复；换人不带出上一人资料，打开方案保留患者和方案标识。保留原菜单、旧深链、预警处置与历史、训练核验、随访审阅及领取/释放。独立视觉评审待非实现作者执行。
+
+**落地与复验**：医护导航为工作台、患者、任务、康复、我的。工作台取消重复在管人数，按角色排列常用业务。新增 /medical/app/doctor/tasks、/medical/app/health-manager/tasks，复用后端四类队列，按分类请求。患者工作区优先显示病历、评估、方案、训练、随访，档案、监测、设备及沟通也可直接到达。范围是医护 Web 第一批，尚非完整患者时间轴或 AI 侧栏重构。
+
+Chrome 159.0.8154.58，合成医生、健管师、管理员、患者，构建版接口夹具与患者工作区组件装配。前端执行 npm run build、node --experimental-strip-types tests/navigation-routes.test.mjs；根目录配置 REHAB_WEB_DIST、REHAB_PLAYWRIGHT_MODULE，REHAB_HOME_EVIDENCE 指向 output/playwright/ia/before 或 after，执行 node --test --test-concurrency=3 frontend/tests/*.test.cjs。234 项通过，无跳过。项目未发现 ESLint 配置；显式指定 TypeScript 解析器及 React Hooks 规则检查，0 错误，患者工作区原有请求清理与依赖数组两处警告。
+
+- doctor-390.png、health_manager-390.png 和对应 1440 图：390×844 原来第一条训练被底栏挡住，改后患者、方案、时间及核验均在首屏；1440×960 检查双列。患者与管理员首页保留原入口。patient-context-390.png、patient-context-1440.png 采用组件装配，合成入组接口不可用的提示在前后均存在，不代表线上失败。
+- after 下 doctor-tasks-320.png、doctor-tasks-390.png、doctor-tasks-1440.png 及对应 health_manager 截图：首版窄屏分类为三加一，改为两列对齐，复验无横向溢出。覆盖加载失败后键盘重试，领取后焦点恢复、释放、切换四类任务、刷新和后退、同患者方案链接。保留原截图，不以新图覆盖改前基线。待独立评审，未发布。
+
+### 患者全景工作区 · 第二批 G3（承接第一批本地工作树）
+
+艺术指导：把交班时的一页患者记录作为阅读对象。先核对人、来源和当前动作，再对照事实与疗程；数字按日期对齐，用原主题正文、分隔线与主色，不用疗效色阶或没有可比依据的趋势曲线。保持键盘、静态反馈和原有业务入口。
+
+方向 A：历次就诊、训练、随访合并成一条滚动流，便于复盘，但不同记录缺少实际日期，混排会暗示错误先后，也会掩盖禁用项。方向 B：就诊时间轴和已审功能观察在主阅读区，指定方案的目标和协作在侧栏；窄屏单列，优先显示确认事实和方案。采用 B。多方案必须明确选择，切换患者不继承方案；不以患者级观察证明某方案疗效。
+
+#### 第二批验证记录 · 2026-12-12
+
+基线 3fce301 加第一批本地改动。Chrome 159.0.8154.58 运行 Web 构建版，医生入口 `/medical/app/doctor/clinical?patientId=…`；合成双方案、多次就诊、病历更新后待复核、另一位空档案患者。沿用现有主题与中文字体，主色表示操作，警示同时使用图标和文本。按日期对照数值，不用颜色评价变化。
+
+- 在 frontend 运行 `npm run build` 和 `node --experimental-strip-types tests/navigation-routes.test.mjs`，根目录设置 REHAB_WEB_DIST、REHAB_PLAYWRIGHT_MODULE、REHAB_HOME_EVIDENCE 后执行 `node --test --test-concurrency=3 frontend/tests/*.test.cjs`。235 项通过，无跳过。受影响的五个页面按 React Hooks 规则检查无警告。后端隔离 MongoDB 7 副本集，临床工作区、ICF、方案发布及两组闭环测试共 80 项通过。
+- 本机截图目录 `output/playwright/panorama/`：before 与 after 的 overview1440、overview390 对照未选择方案状态；after 的 selected、episode 分别覆盖 1440×960、390×844、320×844。桌面将入组资料放在协作入口下，窄屏核对长方案名换行、底栏与滚动区域，无横向溢出。assistant320、empty390 分别记录分析结果及换人后空状态。截图为人工对照，未设像素差基线。
+- [浏览器回归](../frontend/tests/patient-panorama-browser.test.cjs)：多方案未选不读取疗程，错误归属不展示上份目标，键盘重试恢复；分析完成后曾丢失焦点，修复后结果获焦并可 Esc 退出。回看病历版本后返回保留方案；病历失败不影响疗程，换人清除旧资料与方案。浏览器使用接口夹具，不代表真实模型或线上联调。待非实现作者复核上述路径和截图，未发布。
+
+### 康复方案办理 · 第三批 G3
+
+艺术指导：面向在诊间反复核对依据、执行与随访的医生和健康管理师，沿用患者全景的交班记录语言。患者与方案置顶，任务名称并列，当前阅读位置与真实发布状态分开。用正文、分隔线和主题选中态建立层级，不用流程百分比、自动勾选或推断疗效。
+
+A：逐步向导，首次建方案较顺，但发布后复查、跨阶段补录和周期验收会被迫倒退；B：同一方案下可往返的六个任务页，独立进度入口保留，窄屏两行展示。选择 B。验收关注：从患者进入评估和随访后返回原方案，切换患者不沿用返回目标；复评受阻可以核验周期再回来，方案完成与疗程结局分别签认。
+
+#### 第三批验证记录 · 2026-12-12
+
+- 以 3fce301 加前两批本地修改为起点，Web 医护入口 `/medical/app/rehab-plans?patientId=…&planId=…`。沿用主题正文、主色下划线和选中表面表示所在环节；发布、结案未提交、验收状态各有文字，不以选中环节表示进度。窄屏三列两行，桌面六列，焦点轮廓和状态不依赖动效。阶段写入地址，未提交结论只在当前编辑器内按发布版本保留，不写浏览器持久存储。
+- [构建版回归](../frontend/tests/rehab-completion-browser.test.cjs)：Chrome 159，合成医生与健康管理师，固定浏览器时间，模拟授权、已发布方案、多次病历、复评和周期接口。健管师可查随访，没有医生签认操作；医生可从 ICF、随访返回原方案，按 Enter 进入随访后刷新保留环节。结案收到周期未验收冲突后，回查并提交验收、核对保留的结论、取消离开、重新勾选再提交，重试请求号和依据版本不变。方案完成后另行签认疗程结局。测试不替代真实后端、真实模型或临床验收。
+- 根目录 `output/playwright/journey/`：before 和 after 下同名 after1280、after390 分别为 1280×900、390×900 改前与改后截图。原窄屏训练反馈截断，改后六个任务可直接选择。另存 320×844 的 basis320、followup320、visits320 和 ICF 页前后对照 icf320；桌面 manager1280、cycle1280、completion1280、concluded1280 分别核对角色、周期验收、方案结案入口及疗程结局。沿用人工截图差异检查与关键控件边界断言，未建立像素基线。
+- 前端运行 `npm run build`、`node --experimental-strip-types tests/navigation-routes.test.mjs`；在根目录指定 REHAB_WEB_DIST、REHAB_PLAYWRIGHT_MODULE 及 REHAB_EPISODE_SHOTS 后执行 `node --test --test-concurrency=3 frontend/tests/*.test.cjs`。待非实现作者依据上述入口与前后截图独立评审，未发布。
+- 构建和导航检查通过（Vite 仍提示大分块），235 项通过、0 跳过，四个受影响页面的 React Hooks 专项检查无警告。320px 复查发现 ICF 报告标签截断，改为等分可换行，已在同视口复验并断言右边界。
+
+### 第四、五批 G3 · 医护协作与患者执行（2026-12-12）
+
+艺术指导：医护侧延续交班记录，先读当前环节的依据，再按原服务排序查阅全程，不把模型排序描绘成医疗判断。患者侧采用个人日程的语气，把待办与正式发布分开，明确当前可做什么、哪些内容尚未取到。沿用各角色已有主题，文本与焦点表示来源和选择，不新增动效或健康评级。
+
+四：A 常驻对话侧栏，便于自由询问，但容易误认可以自动开具方案，且与原有疗程表单争夺窄屏空间。B 原疗程入口旁提供按环节发起的明确分析动作，共用同一份分析、证据和决策回执。选 B；切页不调用模型，保留全程核对和人工意见。
+五：A 将多方案与任务汇成时间线，但任务未必绑定方案，排序易造成虚假归属。B 保留任务与方案两条阅读路径，可从患者首页直接区分在用方案、历史方案和来源缺失。选 B；不将医护侧草稿、协作结果或未签认信息暴露给患者。验证同患者多方案、任务部分失败、复查与已完成只读。
+
+#### 第四、五批验收记录
+
+本地基线 3fce301 加前三批改动。Chrome 159.0.8154.58，构建版、合成账号和接口夹具。前端执行 `npm run build`、`node --experimental-strip-types tests/navigation-routes.test.mjs`；根目录设置 REHAB_PLAYWRIGHT_MODULE、REHAB_WEB_DIST 和 REHAB_EPISODE_SHOTS 后运行 `node --test --test-concurrency=3 frontend/tests/*.test.cjs`。截图在本机 `output/playwright/continuity/{before,after}/`。延续第三批人工对照及控件边界断言，未重录像素基线。
+
+- [方案环节与协作](../frontend/tests/rehab-completion-browser.test.cjs)：`/medical/app/rehab-plans` 同患者同方案。agent390、after1280、basis320 改前与改后对照；context390、context320、conflict390 复核当前环节、规则回退和留痕冲突。分析仅在主动触发后请求，随访优先展示随访依据，其他关注项仍可查看。冲突不伪造回执，保留原意见供核对，明确清除后才重新填写。切换到训练核验不等于采纳意见。医生正式签认、健管师只读结案的边界不变。
+- [患者首页与执行](../frontend/tests/patient-home-workflow-browser.test.cjs)：`/medical/app/patient/main-dashboard`，patient320、patient390、patient1280 高均为 844。改前按发布时间取首条，出现“进行中”却列出历史已结束方案。改后展示当前两份方案、各自目标和入口，部分问卷读取失败不阻碍训练补交。首版全部方案按钮落在 320px 底栏附近，移至标题行后复验。待办中心共用失败提示、支持单独重试；常用功能尊重减弱动态。
+- 本批无后端接口变更。模型响应与冲突为可控样例，不代表生产模型效果或真实临床验收。按全局 G3 要求待非实现作者独立复核交互和截图，未推送或部署。
+- 构建通过（Vite 仍提示大分块），235 项 Web 回归全部通过、无跳过；导航校验、六个受影响页面和组件的 React Hooks 专项检查通过。额外核对重复阶段的分析结果不可采纳、首屏五条均为历史方案时指向全部方案，以及待办来源恢复后的提示清除。
+
+### 四角色统一体验复验 · G2（2026-12-12）
+
+按既有工作台与患者日程的语言核对跨页往返，不改角色权限、临床签认或主题。按角色验收：医护从方案查阅病历和末次复评后能返回同患者同方案；患者筛选随访时不能把前一页的局部结果当作全部记录，详情须可返回原页；管理员从患者记录进入服务包后仍有原患者入口，但不出现医护签认。另行核对空、失败、窄屏和键盘。
+
+基线为 3fce301 加五批本地修改，Chrome 159.0.8154.58 的 Web 构建版，合成账号与同源接口夹具，减弱动态。依据[四角色回归](../frontend/tests/role-continuity-browser.test.cjs)和[医生结案回归](../frontend/tests/rehab-completion-browser.test.cjs)，以受影响的入口为范围，不用页面通过数代表全部菜单、真实身份源或线上验收。
+
+- 患者：`/medical/app/patient/follow-ups` 使用 42 条合成记录。改前已取消出现在待随访，先分页再筛选使后页记录不可见；详情使用带部署前缀的地址导致无列表返回入口。改后按现有服务端多值 status 参数筛选再分页，保留历史状态别名，切换状态重置页码。详情回原页，焦点回到原记录；不匹配的记录不展示，允许重试。
+- 医生、健康管理师：`/medical/app/rehab-plans` 打开病历，返回同患者、方案和环节；测试取消离开后主诉不丢失、确认放弃后返回。末次复评详情沿用服务端授权，返回方案只在患者一致时显示。
+- 管理员：`/medical/app/admin/clinical` 进入机构服务包，即便无可管理机构也保留患者记录入口；不展示医护病历录入。不改变机构授权或服务包审批。
+- 布局：移动端主区域的响应式 padding 覆盖了为固定导航预留的底间距。390px 滚动到底时下一页点击被消息入口截获。分开横向和纵向间距，按断点预留底栏与安全区，核对按钮下界小于导航上界，并真实点击进入第二页。
+- 证据目录 `output/playwright/role-audit/`，before、after 的 patient-pending、patient-detail、doctor-chart、health_manager-chart、admin-record、admin-packages 截图分别为 1280、390、320 × 844；intermediate/bottom.png 与 after/bottom.png 为 390px 遮挡复现和复验。人工核看截图，控件边界和键盘回归自动断言，不刷新像素基线。前端执行 `npm run build`、`node --experimental-strip-types tests/navigation-routes.test.mjs`；根目录设置 REHAB_WEB_DIST、REHAB_PLAYWRIGHT_MODULE、REHAB_HOME_EVIDENCE、REHAB_EPISODE_SHOTS 后执行 `node --test --test-concurrency=3 frontend/tests/*.test.cjs`。独立体验评审由非实现作者按上述入口补验；未部署。
+- 结果：构建通过（保留 Vite 大分块提示），Web 240 项全部通过，无跳过；导航校验、受影响七个组件的 Hooks 专项检查与 git diff --check 通过。
+
+### 全站入口盘点与旧页面衔接 · G2（2026-12-12）
+
+沿用医护交班记录与患者个人日程，不新建导航体系。先盘点路由守卫、菜单、隐藏入口及小程序注册项，再验证高风险路径。患者统计须按本人档案而非登录号加载，不把单项失败显示为零；医护监测不按日期猜选方案；小程序区分进行中与已完成。保留已发布方案回顾、医护跨页核验和独立重试。验收视口 320、390、1280，测试数据均为合成。
+
+- **入口与架构**：[入口清单](page-inventory.md)按路由树、菜单声明、旧地址映射和小程序注册表生成。根目录运行 `node --experimental-strip-types scripts/page-inventory.mjs --check`，改动入口时去掉 `--check` 重新生成并审查差异。107 个节点不等于 107 个独立业务页面，也不是逐页验收数。
+- **患者旅程**：我的康复数据 → 方案详情 → 原页原方案。账号用于验证反馈提交人，档案 ID 用于随访，方案 ID 用于反馈归属。方案总数和随访为全量，自报仅汇总当前页方案，反馈、随访各自跨页读取，缺失或范围不符时单独重试。小程序首页预览最近五份中的至多两份进行中方案，提示未列出的进行中数量；同会话晚到响应不得覆盖刷新结果。
+- **医护旅程**：患者工作区 → 数据监测 → 康复进度，四个标签窄屏改两列；保留明确选中的方案，切人清除，多份不猜选，失效链接提示重选。选择器取接口首批（默认最多 100 份），其余从全部方案工作台查阅。监测事实与患者自报分开呈现，缺失训练项目数量不推断为零。
+- **运营与内容**：数据可视化拆分概览、临床记录和筛选图表。已知零值显示 0，不可用不显示零或环比；切换条件即移除旧图表，加载、失败或无可导出行时禁用导出。定时报表核验计划失败后重试与结果区独立；知识中心复查课程、搜索和资料入口，设备复用患者切换回归。不据此推断已完成所有后台操作或硬件实测。
+- **视觉和交互**：基于 3fce301 后本地工作树，Chrome 159、构建产物、模拟接口、合成数据。沿用角色色、正文和状态提示；320/390/1280 × 844，减弱动态，检查页面宽度、键盘选方案与重试、刷新和返回焦点。截图在 `output/playwright/site-audit/{before,after}/`，patient-stats、doctor-monitor、health_manager-monitor、admin-analytics、admin-reports 加宽度后缀；另有 after/patient-recovered、admin-unavailable 和 doctor-knowledge390。改前出现第四标签隐藏、随访失败清空方案、读取失败显示零且允许导出；改后复查，继续修正窄屏返回断行和统计图入场动画错位。人工比较截图，未替换像素基线。
+- **验证结果**：前端 `npm run build` 通过（Vite 大分块提示仍在）。根目录设置 REHAB_WEB_DIST、REHAB_PLAYWRIGHT_MODULE、REHAB_SCOPE_SHOTS 后运行 `node --test --test-concurrency=3 frontend/tests/*.test.cjs`：246 通过；追加 320px 滚动后操作按钮上下边缘命中检查，单独重跑 site-scope-browser 5 通过，截图 after/*-action320.png。小程序目录 `node --test tests/*.test.cjs` 130 通过，根目录 `node --test shared/tests/*.test.mjs` 4 通过，均无跳过。导航、清单、五个组件的 Hooks 专项检查及 git diff --check 通过。
+- **待验**：非实现作者复看上述入口和截图；微信开发者工具及真机补验多方案、仅完成、跨页提示和刷新，未用网页替代原生验收。本轮未执行真实后端联调、GitHub 同步或部署。
+
+### 审核交接与表单恢复 · G2（2026-12-12）
+
+沿用现有工作台待处理区和角色色，不另建审批中心。管理员从退回材料进入修订、分派；医生核对来源后给出意见；管理员查结果并按需归档。接入申请、材料登记及问卷建任务复用关闭保护，保证键盘退出可撤回、取消不写入，保留现有版本核验和权限边界。目标：窄屏动作可达，刷新还原列表范围，不能把未知状态算作已办或零件。
+
+- **职责与信息架构**：复用登记册列表接口的退回筛选与总数，读取失败单独提示，不显示“没有待处理事项”。工作台只提供入口，不替医生审签，也不把归档当发布。接入审核状态、医学内容状态和页码可刷新恢复；不把意见、账号或核实材料放进 URL。
+- **表单交互**：[共享退出保护](../frontend/src/hooks/useFormExit.tsx)覆盖接入审核、医学内容登记和问卷建任务。关闭、Esc、应用内返回可继续填写，刷新和离站使用浏览器原生提醒；不持久化草稿。账号切换隔离通过依据，接入结果按申请、角色、决定与绑定对象核对；材料保留历史与最近退回意见；问卷展示完整来源和用途、可独立重试候选与随访。任务回执必须匹配患者、项目、中心、受试者、问卷和可选随访，否则不跳转，需先核对列表。回执异常不代表服务器未写入。
+- **范围**：[页面清单](page-inventory.md)增加表单弹窗候选，静态粗筛 39 个文件，3 个直接使用共享保护。其余含筛选与查看型弹窗，另有自带草稿、撤销和冲突规则的编辑器，不宜批量替换。下一批优先检查本地账号创建、患者来源关联和问卷绑定的对象切换与提交保护。
+- **运行证据**：3fce301 后本地工作树，Chrome 159，模拟 API、合成账号与材料，320/390/1280 × 844。截图 `output/playwright/review-flow/{before,after}/` 下 admin、access、create、review、fill 加宽度；after 另含 returned 和 confirm。工作台改前为空队列、改后为退回一件，非同一数据的像素对照。窄屏原选择框截断账号和来源，复验完整核对区、长标题换行及键盘恢复；保持原角色色、主次按钮和错误反馈。管理员新建 → 指派 → 医生退回 → 管理员从待办打开、修订再指派 → 医生复审 → 管理员归档，核对 7 版及历史。模拟不同账号的审批回执、其他患者的问卷回执、同事已处理及恢复路径。
+- **回归排查**：视口切换后观测到图表已缩至 240px 而图例仍为 300px，随后图例缩至 230px；测量前等待图例与绘图区同步、角色布局完成绘制，原文档宽度和弹窗宽度断言保留。未替换基线。
+- **结果与边界**：前端 `npm run build` 通过（仍有 Vite 大分块提示）；根目录设置 REHAB_WEB_DIST、REHAB_PLAYWRIGHT_MODULE、REHAB_REVIEW_SHOTS、REHAB_HOME_EVIDENCE、REHAB_EPISODE_SHOTS、REHAB_SCOPE_SHOTS 后执行 `node --test --test-concurrency=3 frontend/tests/*.test.cjs`，246 项通过、无跳过；关闭截图另跑两组视口回归 10 项通过（不重复计数）。Hooks 专项检查、导航及入口清单校验、git diff --check 通过。待独立评审者按以上截图和路径复核；未使用真实账号联调、未同步 GitHub、未部署。
+
+### 管理对象核对与授权操作 · G2（2026-12-12）
+
+沿用管理工作台操作区和现有确认框。区分本地账号、患者登录绑定、问卷平台档案、正式问卷、机构启停和项目人员角色；核对当前对象、变更后果、依据和回执，不让证据随对象切换。保留历史、原有角色权限与旧客户端兼容，关闭能继续填写，窄屏可核对完整编号。合成数据验收 320、390、1280 × 844。
+
+- **交互与边界**：在原路由使用同一退出提示，区分返回修改、放弃、提交中和回执不符。按操作者隔离表单；切换项目、中心、受试者、患者、问卷或用途不把核实依据带到下一对象。项目角色与负责关系从直接写入改为逐人核对。仅临床档案不可当成成员账号改角色；确认撤销患者关联时列出受影响的全部项目引用。登录绑定按患者停用且无查询接口；机构启停不授予人员权限。
+- **服务端**：创建账号校验入口对应角色，医生人事状态与登录状态分别读取。账号启停按 ID 和预期角色更新，角色变更在原事务内复核原角色。来源患者、机构档案、问卷环境或内容摘要不同则拒绝旧核对；旧客户端兼容范围见[接口说明](../backend/docs/structure.md#管理对象与写入核对)。未改 OneID 登录协议、权限模型、数据库结构。
+- **视觉与可访问性**：沿用主题排印、界面间距、正文/次要文本和状态色，警示配影响说明，不用颜色推断状态。桌面保留列对齐；窄屏人员行依次呈现对象、角色、负责关系，完整 ID 可换行，医生默认卡片仍可切列表。改前 320px 患者关联弹窗编号被裁、健管师表头逐字断行、在职但停用的医生误显示停用按钮；改后逐一复验，未更新像素基线。约束为文档和对话框内容横向溢出不超过 1px，历史表格允许区内滚动；键盘 Esc、继续/放弃、跨页返回和等待回执时关闭均经浏览器交互检查。
+- **可复验路径**：基于 3fce301 工作区，Node 24.20.0、Chrome 159.0.8154.58、减弱动态、合成账号及长中文项目名、24 位编号、项目多引用、冲突及不匹配回执。构建前后用 [Playwright 路径](../frontend/tests/admin-scope-browser.test.cjs) 的对应版本，打开部署前缀下的 `/app/admin/{patients,doctors,health-managers,organizations,account-bindings,patient-links}`。本地证据 `output/playwright/admin-scope/{before,after}/`，文件名为状态和视口宽度，例如 `link320.png`、`manager-list320.png`、`doctor-status320.png`、`add-context390.png`、`people1280.png`。改前宽度失败另存截图，改后保留原宽度断言；人工看图与布局断言不等于自动像素比对。
+- **后端回归**：Python 3.12.8，MongoDB 7.0.16 隔离本地实例及单节点副本集。临时副本集一次中途退出导致连接拒绝，重建后完整重跑 `pytest -q tests/test_{external_patient_links,external_form_bindings,project_people_import,system_admin_router_contract,directory_records,directory_records_replica_set,integration_forms_contract,patient_account_binding,patient_account_binding_api,canonical_accountless_loop,communication_revocation_replica}.py`，152 通过、无跳过，仍有依赖及弃用告警。临时容器已移除。
+- **前端回归与待验**：前端 `npm run build` 通过（Vite 大分块提示仍在）；按前一阶段相同的 Playwright 环境变量，根目录 `node --test --test-concurrency=3 frontend/tests/*.test.cjs` 247 项通过、无跳过。变更组件 Hooks 规则、导航、入口清单和 `git diff --check` 均通过。浏览器使用接口夹具，后端另测；未接真实 OneID、问卷平台或线上账号。G2 待非实现者复核上述路径、交互和截图，未发布。
+
+### 患者全景与康复环节连续操作 · G2（2026-12-12）
+
+医生、健康管理师在原入口间切换时，应能核对当前患者和方案，直接继续评估、方案、执行与随访，回到原办理环节；不将浏览位置当作临床关联。沿用全景导航、方案阶段页签和现有退出保护。对比改前路径，检查多方案、不匹配、切人、切角色、草稿中断与窄屏长标题。
+
+- **交互与边界**：[导航规则](../frontend/src/utils/clinicalNavigation.ts)重建本角色本患者的本地地址；在全景核对非作废方案，在 [ICF 与随访流程栏](../frontend/src/components/common/PatientJourneyBar.tsx)重新核对方案与患者。保留原页签、报告定位及同一方案办理阶段；改选后丢弃旧定位。核对失败只提供患者级路径及重试，不展示错配方案。直接打开复制的 ICF 或随访地址没有参考方案。参考方案不作为评估、随访筛选或写入依据；来源预警仍限定原患者。
+- **恢复与核对**：ICF 未提交时切页签、跨页或换人需确认；保存回执错配保留输入。随访列表、详情及审阅拒绝错配患者。指定患者未核实时不能新建；新建中改人，“继续填写”保留原对象及内容，“放弃填写”后重置日期、类型与说明。正常预警随访验证创建及来源回执。仅前端改动，不改变后端授权、写入或幂等契约。
+- **浏览器证据**：3fce301 后工作树，Node 24.20.0、Chrome 159.0.8154.58，合成病例、双方案、24 位编号、长中文名、模拟 API。运行 [患者全景](../frontend/tests/patient-panorama-browser.test.cjs)、[方案结案](../frontend/tests/rehab-completion-browser.test.cjs)、[预警处置](../frontend/tests/clinical-alert-disposition-browser.test.cjs)。医生从 /app/doctor/clinical 经 icf → rehab-plans → rehab-progress → follow-ups 回全景，另测随访阶段绕回全景再打开、A → B → A、错误重试及刷新；健康管理师从结案进入 /app/health-manager/follow-ups 后键盘返回原阶段，未提供医生结案操作。
+- **设计与复验**：沿用现有表面、文字、按钮和警告语义；患者名称优先于参考方案，范围差异用文字标明。截图保存在本地 output/playwright/clinical-journey/ 下，改前后对照用 before/episode 与 after/episode 的 icf320、visits320、basis320，以及 before/home 与 after/home 的 new-visit320（后者仅对照新建弹窗，非全程初始基线）。320 × 844 原弹窗患者名截断，复验可见完整示例名和编号；进度标题原与按钮挤占空间，改为单独一行区域后按词组换行。after/home 的 selected、assessment、execution、visits、new-visit 覆盖 320/390 × 844 与 1280 或 1440 × 960。复验 Enter、Escape、减弱动态、放弃及继续填写、页面宽度断言；人工对照非像素回归。
+- **工程验收**：前端 npm run build 通过（仍有 Vite 大分块提示）。沿用前述 Playwright 变量，REHAB_HOME_EVIDENCE 与 REHAB_EPISODE_SHOTS 指向 after 下对应目录。根目录 node --test --test-concurrency=3 frontend/tests/*.test.cjs 共 247 项通过、无跳过；追加直接打开复制地址与减弱动态后单跑全景通过。导航契约、入口清单检查、变更组件 Hooks 规则、git diff --check 通过。未接真实账号、未部署；G2 待非实现者按上述路径和截图独立复核。
+
+### 临床任务与决策入口 · G2（2026-12-12）
+
+目标：医生、健康管理师从原工作台或任务分类找到具体患者、原因与下一步；按需核对方案依据，处理后能分辨协作意见、清单交接和真实业务回执。保持四类来源、授权、原排序与专用办理表单，不推断跨队列优先级，不另存一套任务。采用现有分组列表与操作按钮，减少往返，不重构首页框架。验收覆盖键盘、窄屏、多人领取、回执异常和返回重读。
+
+- **分工**：[工作台](../frontend/src/pages/Clinical/ClinicianHome.tsx)追加最多两份疗程清单预览，不合计异质任务，不以列表顺序标记临床风险。预警同时展示患者编号和级别，随访依责任与状态提供审阅或查阅，训练定位指定反馈。任务中心仍只读选中分类。[返回路径](../frontend/src/utils/clinicalTasks.ts)按账号、角色、患者及适用的方案校验，重建本站入口并重读队列，不以历史状态判断是否已完成。
+- **协作与结果**：在[待办](../frontend/src/pages/RehabPlan/EpisodeInbox.tsx)中复用原疗程助手。先核对当前患者、方案，再按需分析，能从六阶段建议进入方案对应步骤。清单准备与意见留痕独立；清单收到核对回执后重读记录，当前依据与意见吻合才显示已核实，关闭后刷新。任务弹窗不修改疗程目标、不代签结案。训练、随访、预警分别校验对象、结果与版本。未提交核验意见沿用方案的退出保护，反馈版本变化不带入旧意见。
+- **复验环境**：3fce301 后工作树，Node 24.20.0、Chrome 159.0.8154.58、模拟 API、合成医护和病例。前端 npm run build；根目录设置 REHAB_PLAYWRIGHT_MODULE、REHAB_WEB_DIST，REHAB_HOME_EVIDENCE 和 REHAB_TASK_SHOTS 指向本地 output/playwright/clinical-tasks/after，按此前约定启用其他回归截图；运行 node --test --test-concurrency=3 frontend/tests/*.test.cjs。改前后[角色入口](../frontend/tests/role-home-navigation-browser.test.cjs)对照在同级 before 与 after，doctor、health_manager 的首页和 tasks，含独立失败重试、领取释放、同事抢先领取与键盘回焦。
+- **浏览器路径**：[任务联测](../frontend/tests/clinical-task-loop-browser.test.cjs)从 /medical/app/doctor 进入 tasks → 协作核对 → rehab-plans 的 progress → 返回 → 清单核对 → training → rehab-progress 退回补充 → followups → follow-ups 审阅通过。另测预警处置与返回工作台。错患者不请求分析，错回执不报成功；模拟规则回退与人工确认，不连接真实模型。沿用分区标题、主题和状态文字；320px 初版患者名与任务混排末字孤行，改为按患者与任务分组换行，复核日期单独展示。查看 after/work{320,390,1440}、advice320、reviewed390，窄屏高 844、桌面高 960，减弱动态、Enter/Escape、未提交时继续编辑、页面与弹窗无横向溢出。人工比图与布局断言，未做像素基线更新。
+- **回归定位**：初跑出现两个时序失败。管理员关联确认退出动画中弹窗与正文同时含相同提示，改为先断言弹窗退出再查唯一提示；全景从 1440 切至 390 时实测前两帧文档宽 464、第三帧恢复 390，检查前等待字体和三次帧回调。保留原宽度阈值及唯一性断言，未修改两处业务行为。
+- **结论**：前端构建通过（仍有 Vite 大分块提示），全量 248 通过、无跳过；含领取冲突的角色入口另跑 5 项通过。Hooks 规则、导航契约、入口清单与 git diff --check 通过。仅本地 Web 实现，未更改后端业务规则，未接真实账号或部署。G2 待非实现者按上述截图与路径独立复核。
+
+### 各端体检整改 · G2（2026-12-12）
+
+- **目标**：医护能在快切患者、慢网和不完整响应下识别当前对象与真实办理结果；患者能区分“需要我处理”和“已经安排”。保留跨患者队列、补交入口、历史方案、清单和独立签认，不以新首页或第二套业务状态替代现有流程。
+- **临床上下文**：[小程序审阅](../miniprogram-f300/miniprogram/pages/clinical/index/index.js)按登录会话、患者选择和审阅代次隔离，校验随访编号与患者，弹窗展示患者和随访信息，提交再次核对上下文。从队列进入时以点击行的患者为准。切换、返回再进入同一患者也不能复用旧详情或证据。该措施防止误操作，不取代服务端授权与版本检查。
+- **写入结果**：[共享契约](../shared/contracts.mjs)经 [同步脚本](../scripts/sync_shared.mjs)生成 Web 与小程序实现。随访审阅核对患者、随访、版本、决定、状态、审阅者；反馈核对方案、反馈、状态、修订号；周期对照方案、操作对象、修订号和日期标题或验收意见。错误回执不确认完成，重新读取后决定是否继续，不自动重发。小程序同内容的周期重试沿用请求号；相同版本的意见可在重新核对时恢复。
+- **训练与安排**：Web 读取原始及补充训练视频，可播放数据就绪后才启用通过，失败可重新加载；小程序下载失败或播放报错后须重试。退回补充保留原因输入。加载并不是已观看。患者两端分列待办、正式方案、未来 7 天随访，随访沿用按患者自助权限过滤的近期接口，不以方案在用推断今日训练到期。部分失败、读取中和空列表分开显示。
+- **工程验证入口**：前端 npm run lint、npm run build、npm test；[任务核验](../frontend/tests/clinical-task-loop-browser.test.cjs)、[患者旅程](../frontend/tests/patient-home-workflow-browser.test.cjs)、[周期回执与结案](../frontend/tests/rehab-completion-browser.test.cjs)覆盖键盘重试、错误回执、真实视频解码及返回。小程序 node --test tests/*.test.cjs 覆盖两种医护角色的 A→B→A、乱序待办、跨方案响应、周期请求号与异常重读。后端沿用临时 MongoDB 单实例和副本集，开启隔离问卷源端、OneID、填报、答卷变更与单患者闭环测试，未操作业务数据库。
+- **视觉记录**：3fce301 加现有工作树，合成数据，Chrome 159、Node 24，Web 320/390/1280/1440px。对照 output/checkup-20261212-1614 下的 web/patient-390.png、tasks/no-video390.png 与 output/playwright/iteration-1212 同名结果。微信开发者工具 2.01.2510290、基础库 3.16.2，390×753，隔离副本替换 API 并由页面生命周期触发同一组动作。小程序对照采用 3fce301 对应页面，不代替迭代前未提交的代码快照。证据在 output/playwright/iteration-1212 的 baseline、clinical、patient-final 下。发现训练按钮在窄屏初始位置靠近底栏，缩短意见框、并排操作后复验；患者训练安排入口收回待办列表。沿用既有令牌和按钮语义，无新增颜色方案。
+- **边界**：以上为本地验证。待非实现者按截图及路径独立复核；模拟器不替代 iPhone 微信、F300 采集、断连重连、上传及服务端回读的真机验收。未部署、未作临床结论。
+- **本轮结果**：8 个小程序负例从失败转为通过；Web 248、小程序 140、隔离后端与问卷互通 1,826、运行脚本 20，共 2,234 项通过，无跳过。ESLint、构建、路由清单、导航与共享契约生成一致性检查通过。仍有构建大分块提示和后端弃用警告。可在本地 output/playwright/iteration-1212/整改验收.md 按问题查阅截图与日志。

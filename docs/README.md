@@ -7,9 +7,10 @@
 | 我要做什么 | 读哪些文档 |
 | --- | --- |
 | 启动与开发 | [仓库入口](../README.md) · [开发指南](develop.md) · [后端环境](../backend/README.md) · [后端导航](../backend/docs/README.md) · [分层测试](../backend/docs/develop.md) |
+| 核对角色、菜单、旧地址和小程序入口 | [页面入口清单](page-inventory.md) · [架构收敛与验收](architecture-convergence.md) |
 | 新增就诊、查阅修订、确认临床事实 | [Web 工作台](../frontend/README.md) · [病历接口](../backend/docs/structure.md) · [前端类型边界](../frontend/src/types/README.md) · [时间线与历史](medical-timeline-projection.md) |
 | 分辨账号、实体与外部身份 | [患者模块](../backend/app/patients/README.md) · [身份职责契约](identity-integration-contract.md) · [OIDC 配置](oidc-client.md) · [隔离账号](isolated-demo-accounts.md) |
-| 跨患者待办、六阶段协作与疗程结案 | [完成率](followup-completion-policy.md) · [填报恢复](form-integration-recovery.md) · [疗程与发布](../backend/README-rehab-publication.md) · [执行反馈](../backend/README-rehab-patient-feedback.md) |
+| 跨患者待办、六阶段协作与疗程结案 | [临床任务的返回与确认](../frontend/README.md#临床任务的返回与确认) · [完成率](followup-completion-policy.md) · [填报恢复](form-integration-recovery.md) · [疗程与发布](../backend/README-rehab-publication.md) · [执行反馈](../backend/README-rehab-patient-feedback.md) |
 | 理解智能协作、提醒与质量 | [模型配置与回退](llm-configuration.md) · [站内提醒](../backend/README-followup-reminders.md) · [过程监测](../backend/README-quality-process-monitoring.md) · [人工质量问题](../backend/README-quality-issues.md) |
 | 使用微信与设备 | [小程序架构](miniprogram.md) · [F300 操作与限制](../miniprogram-f300/README.md) · [第三方组件声明](../miniprogram-f300/THIRD_PARTY.md) |
 | 开展独立研究 | [联邦训练与同态聚合](federated-training.md) · [待确认业务口径](pending-decision-checklist.md) |
