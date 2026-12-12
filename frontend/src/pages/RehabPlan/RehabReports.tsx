@@ -1,3 +1,4 @@
+import { useDecision } from '../../hooks/useDecision';
 import { useEffect, useState } from 'react';
 import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
@@ -32,10 +33,10 @@ function inputDay(value: string | undefined, fallback: string) {
 function ReportContent({ row }: { row: RehabReport }) {
   const facts = row.snapshot;
   const metrics = [
-    { label: '审阅通过随访', value: `${facts.followup_count}`, unit: '次', bg: '#E8F1F8', fg: '#2A5E8A' },
-    { label: '已核验问卷', value: `${facts.questionnaire_count}`, unit: '份', bg: '#FDF5DC', fg: '#876010' },
-    { label: '核验训练反馈', value: `${facts.verified_feedback_count} / ${facts.feedback_count}`, unit: '条', bg: '#E7F3EB', fg: '#226845' },
-    { label: '已验收周期', value: `${facts.accepted_cycle_count}`, unit: '个', bg: '#FCEBEF', fg: '#9E3B4A' },
+    { label: '审阅通过随访', value: `${facts.followup_count}`, unit: '次', bg: 'var(--rehab-mist-soft)', fg: 'var(--rehab-mist)' },
+    { label: '已核验问卷', value: `${facts.questionnaire_count}`, unit: '份', bg: 'var(--rehab-butter-soft)', fg: 'var(--rehab-butter)' },
+    { label: '核验训练反馈', value: `${facts.verified_feedback_count} / ${facts.feedback_count}`, unit: '条', bg: 'var(--rehab-sage-soft)', fg: 'var(--rehab-sage)' },
+    { label: '已验收周期', value: `${facts.accepted_cycle_count}`, unit: '个', bg: 'var(--rehab-accent-soft)', fg: 'var(--rehab-accent)' },
   ];
   return <Stack spacing={2}>
     <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, bgcolor: 'background.default' }}>
@@ -92,6 +93,7 @@ function ReportContent({ row }: { row: RehabReport }) {
 function ReportDialog({ context, reportId, onClose, onChanged }: {
   context: Context; reportId?: string; onClose: () => void; onChanged?: () => void;
 }) {
+  const { ask, prompt } = useDecision(JSON.stringify([context.patientId, context.planId, reportId]));
   const { patientId, planId: initialPlan, startDate, endDate, role } = context;
   const today = beijingDay.format(new Date());
   const [start, setStart] = useState(inputDay(startDate, today.slice(0, 8) + '01'));
@@ -188,14 +190,15 @@ function ReportDialog({ context, reportId, onClose, onChanged }: {
     });
   };
 
-  const close = () => {
+  const close = async () => {
     if (busy) return;
     if (editable && row && (conclusion !== row.conclusion || nextSteps !== row.next_steps) &&
-        !window.confirm('结论或下一步安排尚未保存。确定关闭？')) return;
+        !await ask('discard', '结论或下一步安排尚未保存。确定关闭？')) return;
     onClose();
   };
 
   return <Dialog open onClose={close} fullWidth maxWidth="sm" aria-labelledby="rehab-report-title">
+    {prompt}
     <DialogTitle id="rehab-report-title">{row ? '康复报告' : '生成康复报告'}</DialogTitle>
     <DialogContent dividers><Stack spacing={2}>
       {loading && <CircularProgress size={22} aria-label="正在读取报告资料" />}

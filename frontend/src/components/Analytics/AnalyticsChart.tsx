@@ -1,3 +1,4 @@
+import { CHART_COLORS as COLORS } from '../common/charts/ChartTypes';
 import { useInterface } from '../../interface/InterfaceProvider';
 import React from 'react';
 import { Box, Typography, CircularProgress } from '@mui/material';
@@ -10,7 +11,7 @@ import {
 import { ChartType } from '../../types/dataAnalysis';
 
 // 默认颜色
-const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8', '#82ca9d', '#ffc658'];
+
 
 // recharts 的 Formatter 签名: (value, name, item, index, payload) => ReactNode
 // 这里只使用前两个参数，name 的类型与 recharts 的 NameType (string | number) 保持一致
@@ -181,7 +182,7 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
                   type="monotone" 
                   dataKey={key} 
                   stroke={getColorForKey(key, index)}
-                  fill={getColorForKey(key, index) + '80'} // 添加透明度
+                  fill={getColorForKey(key, index)} fillOpacity={0.5}
                 />
               ))}
             </AreaChart>
@@ -198,7 +199,7 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
                 cy="50%"
                 labelLine={true}
                 outerRadius={height / 3}
-                fill="#8884d8"
+                fill="var(--rehab-chart-alt)"
                 dataKey={valueKey}
                 nameKey={nameKey}
                 label={({ name, value }) => `${name}: ${value}`}

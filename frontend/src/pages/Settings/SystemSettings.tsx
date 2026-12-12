@@ -36,7 +36,6 @@ import {
 } from '@mui/material';
 import {
   Save as SaveIcon,
-  Refresh as RefreshIcon,
   Security as SecurityIcon,
   Notifications as NotificationsIcon,
   Palette as PaletteIcon,
@@ -49,7 +48,8 @@ import {
 // 导入通知设置组件
 import NotificationSettings from '../../components/common/NotificationSettings';
 import httpClient from '../../services/httpClient';
-import { defaultInterfacePreferences, useInterface, type InterfacePreferences } from '../../interface/InterfaceProvider';
+import AppearancePanel, { useAppearanceGuard } from '../../interface/AppearancePanel';
+import { useInterface } from '../../interface/InterfaceProvider';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -69,7 +69,7 @@ function TabPanel(props: TabPanelProps) {
       {...other}
     >
       {value === index && (
-        <Box sx={{ p: 3 }}>
+        <Box sx={{ p: { xs: 1.5, sm: 3 } }}>
           {children}
         </Box>
       )}
@@ -84,8 +84,8 @@ function a11yProps(index: number) {
   };
 }
 
-const SystemSettings: React.FC = () => {
-  const [tabValue, setTabValue] = useState(0);
+const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry = false }) => {
+  const [tabValue, setTabValue] = useState(platformEntry ? 1 : 0);
   const [loading, setLoading] = useState(false);
   const [notification, setNotification] = useState({
     open: false,
@@ -94,12 +94,11 @@ const SystemSettings: React.FC = () => {
   });
 
   // 获取用户角色
+  const account = useSelector((state: RootState) => state.auth.user?.id);
   const userRole = useSelector((state: RootState) => state.auth.user?.role);
 
-  const { preferences, ready, saving, save, text, label: uiLabel } = useInterface();
-  const [uiSettings, setUiSettings] = useState(preferences);
-  useEffect(() => setUiSettings(preferences), [preferences]);
-
+  const { text, label: uiLabel } = useInterface();
+  const guard = useAppearanceGuard();
   // 安全设置状态
   const [securitySettings, setSecuritySettings] = useState({
     twoFactorAuth: false,
@@ -142,15 +141,7 @@ const SystemSettings: React.FC = () => {
   }, [userRole]);
 
   const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
-    setTabValue(newValue);
-  };
-
-  // 处理界面设置变更
-  const handleUiSettingChange = <Field extends keyof InterfacePreferences>(setting: Field, value: InterfacePreferences[Field]) => {
-    setUiSettings(prev => ({
-      ...prev,
-      [setting]: value
-    }));
+    if (tabValue !== newValue) guard.requestChange(() => { guard.setDirty(false); setTabValue(newValue); });
   };
 
   // 处理安全设置变更
@@ -199,38 +190,6 @@ const SystemSettings: React.FC = () => {
     }
   };
 
-  // 重置设置到默认值（仅重置本页内存状态）
-  const handleResetSettings = (category: string) => {
-    switch (category) {
-      case 'ui':
-        setUiSettings(defaultInterfacePreferences);
-        break;
-      case 'security':
-        setSecuritySettings({
-          twoFactorAuth: false,
-          sessionTimeout: '480',
-          autoLogout: true,
-          loginNotifications: true,
-          deviceTrust: false
-        });
-        break;
-      case 'system':
-        setSystemSettings({
-          maintenanceMode: false,
-          dataRetentionDays: '365',
-          backupFrequency: 'daily',
-          logLevel: 'info'
-        });
-        break;
-    }
-    
-    setNotification({
-      open: true,
-      message: text('已恢复表单默认值。保存后生效。', 'Defaults restored in the form. Save to apply.'),
-      severity: 'info'
-    });
-  };
-
   // 清理缓存数据
   const handleClearData = async () => {
     setLoading(true);
@@ -274,6 +233,12 @@ const SystemSettings: React.FC = () => {
             aria-label={uiLabel("系统设置选项卡")}
             variant="scrollable"
             scrollButtons="auto"
+            allowScrollButtonsMobile
+            sx={{
+              '& .MuiTabs-scrollButtons': { width: { xs: 32, sm: 40 } },
+              '& .MuiTab-root': { width: { xs: '50%', sm: 'auto' }, minWidth: { xs: 80, sm: 90 },
+                px: { xs: 0.5, sm: 2 }, fontSize: { xs: 13, sm: 14 }, lineHeight: 1.35 },
+            }}
           >
             <Tab icon={<NotificationsIcon />} label={uiLabel("通知设置")} {...a11yProps(0)} />
             <Tab icon={<PaletteIcon />} label={uiLabel("界面设置")} {...a11yProps(1)} />
@@ -292,91 +257,10 @@ const SystemSettings: React.FC = () => {
 
         {/* 界面设置 */}
         <TabPanel value={tabValue} index={1}>
-          <Box>
-            <Typography variant="h6" gutterBottom>
-              {uiLabel("界面外观设置")}{' '}</Typography>
-            <Grid container spacing={3}>
-              <Grid item xs={12} md={6}>
-                <FormControl fullWidth margin="normal">
-                  <InputLabel>{uiLabel("主题模式")}</InputLabel>
-                  <Select
-                    value={uiSettings.theme}
-                    label={uiLabel("主题模式")}
-                    onChange={(e) => handleUiSettingChange('theme', e.target.value as InterfacePreferences['theme'])}
-                  >
-                    <MenuItem value="light">{uiLabel("浅色主题")}</MenuItem>
-                    <MenuItem value="dark">{uiLabel("深色主题")}</MenuItem>
-                    <MenuItem value="auto">{uiLabel("跟随系统")}</MenuItem>
-                  </Select>
-                </FormControl>
-              </Grid>
-              
-              <Grid item xs={12} md={6}>
-                <FormControl fullWidth margin="normal">
-                  <InputLabel>{uiLabel("语言")}</InputLabel>
-                  <Select
-                    value={uiSettings.language}
-                    label={uiLabel("语言")}
-                    onChange={(e) => handleUiSettingChange('language', e.target.value as InterfacePreferences['language'])}
-                  >
-                    <MenuItem value="zh-CN">{uiLabel("简体中文")}</MenuItem>
-                    <MenuItem value="en-US">English</MenuItem>
-                  </Select>
-                </FormControl>
-              </Grid>
-            </Grid>
-
-            <Divider sx={{ my: 3 }} />
-
-            <Typography variant="h6" gutterBottom>
-              {uiLabel("界面行为设置")}{' '}</Typography>
-            <FormGroup>
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={uiSettings.compactMode}
-                    onChange={(e) => handleUiSettingChange('compactMode', e.target.checked)}
-                  />
-                }
-                label={uiLabel("紧凑模式（减少界面间距，显示更多内容）")}
-              />
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={uiSettings.enableAnimations}
-                    onChange={(e) => handleUiSettingChange('enableAnimations', e.target.checked)}
-                  />
-                }
-                label={uiLabel("启用动画效果")}
-              />
-            </FormGroup>
-
-            <Alert severity="info" sx={{ mt: 3, mb: 2 }}>
-              {uiLabel("界面偏好会按当前账号保存。")}{' '}</Alert>
-            <Box sx={{ display: 'flex', gap: 2 }}>
-              <Button
-                variant="contained"
-                startIcon={<SaveIcon />}
-                disabled={!ready || saving}
-                onClick={async () => {
-                  try {
-                    await save(uiSettings);
-                    setNotification({ open: true, message: text('界面设置已保存', 'Interface preferences saved'), severity: 'success' });
-                  } catch {
-                    setNotification({ open: true, message: text('界面设置没有保存', 'Interface preferences could not be saved'), severity: 'error' });
-                  }
-                }}
-              >
-                {uiLabel("保存界面设置")}{' '}</Button>
-              <Button
-                variant="outlined"
-                startIcon={<RefreshIcon />}
-                onClick={() => handleResetSettings('ui')}
-              >
-                {uiLabel("重置为默认")}{' '}</Button>
-            </Box>
-          </Box>
+          <AppearancePanel key={JSON.stringify([account, userRole, platformEntry])}
+            admin={userRole === 'admin'} platformEntry={platformEntry} guard={guard} />
         </TabPanel>
+        {guard.prompt}
 
         {/* 安全设置 */}
         <TabPanel value={tabValue} index={2}>

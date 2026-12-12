@@ -1,3 +1,4 @@
+import { useDecision } from '../../hooks/useDecision';
 import { matchesTrainingCycle, matchesTrainingReview } from '../../shared/contracts';
 import EpisodeInbox from "./EpisodeInbox";
 import Episode from "./Episode";
@@ -727,6 +728,7 @@ function FeedbackList({ planId, feedbackId, publication, refreshCycles, onReview
 function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = false, isDoctor }: {
   actor: Actor; plan: ClinicalPlan; patientName:string; onClose: () => void; onChanged: () => void; progress?: boolean; isDoctor: boolean;
 }) {
+  const { ask, prompt } = useDecision(plan._id);
   const { label: uiLabel, text } = useInterface();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
@@ -941,10 +943,10 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
     setSelectedItem(index + 1);
     changed();
   };
-  const applyPresetTemplate = (key: string) => {
+  const applyPresetTemplate = async (key: string) => {
     const preset = REHAB_PRESET_TEMPLATES.find(entry => entry.key === key);
     if (!preset) return;
-    if ((items.length > 0 || form.name.trim()) && !window.confirm(uiLabel('导入标准模板将覆盖当前草稿名称、目标与干预列表，是否继续？'))) {
+    if ((items.length > 0 || form.name.trim()) && !await ask('replace', uiLabel('导入标准模板将覆盖当前草稿名称、目标与干预列表，是否继续？'))) {
       return;
     }
     setForm(current => ({ ...current, ...preset.content }));
@@ -1033,6 +1035,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
     else pendingLocalExit?.();
   };
   return <Paper component="section" variant="outlined" sx={{ p: {xs: 1.5, md: 3} }}>
+    {prompt}
     <Stack spacing={2}>
       <Box sx={{ bgcolor: 'background.paper', py: 1 }}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
@@ -1206,7 +1209,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
           <Box><Button variant="contained" onClick={() => setStage('edit')}>{uiLabel('继续编辑草稿')}</Button></Box>
           </>}
           {stage === 'edit' && <>
-          <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2, bgcolor: dirty ? 'warning.50' : 'background.default', borderColor: dirty ? 'warning.light' : 'divider' }}>
+          <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2, bgcolor: dirty ? 'warning.light' : 'background.default', borderColor: dirty ? 'warning.light' : 'divider' }}>
             <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} justifyContent="space-between" gap={1.5} flexWrap="wrap">
               <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
                 <Chip size="small" color={dirty ? 'warning' : 'success'} label={dirty ? uiLabel('有未保存修改') : uiLabel('草稿已保存')} />

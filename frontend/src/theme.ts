@@ -1,4 +1,5 @@
-import { createTheme } from '@mui/material/styles';
+import { palettes } from './shared/design';
+import { alpha, createTheme } from '@mui/material/styles';
 import { zhCN } from '@mui/material/locale';
 
 // 声明模块扩展MUI的主题类型
@@ -57,35 +58,20 @@ declare module '@mui/material/styles' {
 }
 
 export type PatientPalette = 'peach' | 'candy';
+export type WorkspacePalette = PatientPalette | 'professional';
 
 // 主题配色方案
 // 创建医疗主题配色
-export function createMedicalTheme({ dark = false, compactMode = false, animate = true, language = 'zh-CN', workspace = false, patientPalette = null as PatientPalette | null } = {}) {
-  const isPatientLight = !dark && (patientPalette === 'peach' || patientPalette === 'candy');
-  const isCandy = patientPalette === 'candy';
-  const primaryPalette = isPatientLight
-    ? (isCandy
-      ? { main: '#D84B82', light: '#FFE8F1', dark: '#9E2B5B', contrastText: '#FFFFFF' }
-      : { main: '#C85A6A', light: '#FCEBEF', dark: '#9E3B4A', contrastText: '#FFFFFF' })
-    : {
-        main: workspace ? (dark ? '#BAA6E4' : '#563391') : '#2563EB',
-        light: workspace ? '#BAA6E4' : '#60A5FA',
-        dark: workspace ? '#492879' : '#1E40AF',
-        contrastText: workspace && dark ? '#211532' : '#FFFFFF',
-      };
-  const secondaryPalette = isPatientLight
-    ? (isCandy
-      ? { main: '#156E4B', light: '#E2F8EE', dark: '#0E4E35', contrastText: '#FFFFFF' }
-      : { main: '#226845', light: '#E7F3EB', dark: '#164E32', contrastText: '#FFFFFF' })
-    : {
-        main: '#10B981', // 治愈绿色
-        light: '#34D399',
-        dark: '#059669',
-        contrastText: '#FFFFFF',
-      };
-  const canvasBg = dark ? '#111827' : isPatientLight ? (isCandy ? '#FDF8FF' : '#FCF9F4') : '#F7F6F4';
-  const primaryText = dark ? '#F3F4F6' : isPatientLight ? (isCandy ? '#231E2E' : '#24212B') : '#111827';
-  const secondaryText = dark ? '#C4CBD6' : isPatientLight ? (isCandy ? '#574F66' : '#575361') : '#6B7280';
+export function createMedicalTheme({ dark = false, compactMode = false, animate = true, language = 'zh-CN', workspace = false, patientPalette = null as WorkspacePalette | null } = {}) {
+  const isSoftLight = !dark && (patientPalette === 'peach' || patientPalette === 'candy');
+  const family = palettes[patientPalette || 'professional'];
+  const tokens = family[dark ? 'dark' : 'light'];
+  const primaryPalette = {
+    main: tokens.accent, light: tokens['accent-soft'], dark: tokens.hover, contrastText: tokens['on-accent'],
+  };
+  const secondaryPalette = {
+    main: tokens.sage, light: tokens['sage-soft'], dark: dark ? '#75C49E' : '#104E34', contrastText: tokens['on-accent'],
+  };
 
   return createTheme({
     spacing: compactMode ? 6 : 8,
@@ -94,28 +80,20 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       primary: primaryPalette,
       secondary: secondaryPalette,
       error: {
-        main: '#EF4444',
-        light: '#F87171',
-        dark: '#B91C1C',
-        contrastText: '#FFFFFF',
+        main: tokens.danger, light: tokens['danger-soft'], dark: dark ? tokens.danger : '#912534',
+        contrastText: tokens['on-accent'],
       },
       warning: {
-        main: '#F59E0B',
-        light: '#FBBF24',
-        dark: '#D97706',
-        contrastText: '#FFFFFF',
+        main: tokens.butter, light: tokens['butter-soft'], dark: dark ? tokens.butter : '#694200',
+        contrastText: tokens['on-accent'],
       },
       info: {
-        main: '#3B82F6',
-        light: '#60A5FA',
-        dark: '#2563EB',
-        contrastText: '#FFFFFF',
+        main: tokens.mist, light: tokens['mist-soft'], dark: dark ? tokens.mist : '#194873',
+        contrastText: tokens['on-accent'],
       },
       success: {
-        main: '#10B981',
-        light: '#34D399',
-        dark: '#059669',
-        contrastText: '#FFFFFF',
+        main: tokens.sage, light: tokens['sage-soft'], dark: dark ? tokens.sage : '#104E34',
+        contrastText: tokens['on-accent'],
       },
       neutral: {
         main: '#6B7280',
@@ -130,13 +108,13 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
         contrastText: '#FFFFFF',
       },
       background: {
-        default: canvasBg,
-        paper: dark ? '#1F2937' : '#FFFFFF',
+        default: tokens.canvas,
+        paper: tokens.surface,
       },
       text: {
-        primary: primaryText,
-        secondary: secondaryText,
-        disabled: dark ? '#8A96A8' : '#9CA3AF',
+        primary: tokens.ink,
+        secondary: tokens.muted,
+        disabled: tokens.disabled,
       },
     },
     typography: {
@@ -180,37 +158,50 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
         fontWeight: 500,
       },
       body1: {
-        fontSize: isPatientLight ? '1.0625rem' : '1rem',
+        fontSize: isSoftLight ? '1.0625rem' : '1rem',
         lineHeight: 1.55,
       },
       body2: {
-        fontSize: isPatientLight ? '0.9375rem' : '0.875rem',
+        fontSize: isSoftLight ? '0.9375rem' : '0.875rem',
         lineHeight: 1.55,
       },
       button: {
         fontWeight: 600,
-        fontSize: isPatientLight ? '0.95rem' : '0.875rem',
+        fontSize: isSoftLight ? '0.95rem' : '0.875rem',
         textTransform: 'none',
       },
     },
     shape: {
-      borderRadius: isPatientLight ? 14 : 10,
+      borderRadius: isSoftLight ? 14 : 10,
     },
     status: {
-      danger: '#FF1943',
+      danger: tokens.danger,
     },
     customShadows: {
       card: '0px 2px 8px rgba(0, 0, 0, 0.08)',
       dialog: '0px 8px 24px rgba(0, 0, 0, 0.12)',
-      buttonHover: '0px 4px 8px rgba(37, 99, 235, 0.3)',
+      buttonHover: `0px 4px 8px ${alpha(primaryPalette.main, 0.3)}`,
     },
     components: {
+      MuiAlert: {
+        styleOverrides: {
+          standardError: { color: tokens.danger, backgroundColor: tokens['danger-soft'] },
+          standardWarning: { color: tokens.butter, backgroundColor: tokens['butter-soft'] },
+          standardSuccess: { color: tokens.sage, backgroundColor: tokens['sage-soft'] },
+          standardInfo: { color: tokens.mist, backgroundColor: tokens['mist-soft'] },
+        },
+      },
+      MuiButtonBase: {
+        styleOverrides: { root: { '&.Mui-focusVisible': { outline: '2px solid currentColor', outlineOffset: 2 } } },
+      },
       MuiButton: {
         styleOverrides: {
           root: {
             textTransform: 'none',
-            borderRadius: isPatientLight ? 12 : 8,
-            minHeight: isPatientLight ? 44 : undefined,
+            borderRadius: isSoftLight ? 12 : 8,
+            minHeight: !workspace || isSoftLight ? 44 : undefined,
+            '@media (pointer: coarse)': { minHeight: 44 },
+            '&:active': { boxShadow: 'none', filter: 'brightness(0.93)' },
             boxShadow: 'none',
             fontWeight: 600,
             ':hover': {
@@ -224,12 +215,12 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
           },
           containedPrimary: {
             ':hover': {
-              boxShadow: '0px 4px 8px rgba(37, 99, 235, 0.3)',
+              boxShadow: `0px 4px 8px ${alpha(primaryPalette.main, 0.3)}`,
             },
           },
           containedSecondary: {
             ':hover': {
-              boxShadow: '0px 4px 8px rgba(16, 185, 129, 0.3)',
+              boxShadow: '0px 4px 8px ' + alpha(secondaryPalette.main, 0.3),
             },
           },
         },
@@ -240,8 +231,8 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
             borderRadius: 12,
             boxShadow: '0px 2px 8px rgba(0, 0, 0, 0.08)',
             border: '1px solid rgba(0, 0, 0, 0.05)',
-            transition: 'transform 0.3s, box-shadow 0.3s',
-            ':hover': {
+            transition: animate ? 'transform 0.15s, box-shadow 0.15s' : 'none',
+            '&[href]:hover, &[role=button]:hover': {
               boxShadow: '0px 4px 12px rgba(0, 0, 0, 0.12)',
               transform: 'translateY(-2px)',
             },
@@ -299,34 +290,46 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
               backgroundColor: dark ? '#384659' : '#F3F4F6',
             },
             '&.MuiChip-colorPrimary': {
-              backgroundColor: '#DBEAFE',
-              color: '#1E40AF',
+              backgroundColor: tokens['accent-soft'],
+              color: tokens.accent,
             },
             '&.MuiChip-colorSecondary': {
-              backgroundColor: '#D1FAE5',
-              color: '#065F46',
+              backgroundColor: tokens['sage-soft'],
+              color: tokens.sage,
             },
             '&.MuiChip-colorInfo': {
-              backgroundColor: '#DBEAFE',
-              color: '#1E40AF',
+              backgroundColor: tokens['mist-soft'],
+              color: tokens.mist,
             },
             '&.MuiChip-colorSuccess': {
-              backgroundColor: '#D1FAE5',
-              color: '#065F46',
+              backgroundColor: tokens['sage-soft'],
+              color: tokens.sage,
             },
             '&.MuiChip-colorWarning': {
-              backgroundColor: '#FEF3C7',
-              color: '#92400E',
+              backgroundColor: tokens['butter-soft'],
+              color: tokens.butter,
             },
             '&.MuiChip-colorError': {
-              backgroundColor: '#FEE2E2',
-              color: '#B91C1C',
+              backgroundColor: tokens['danger-soft'],
+              color: tokens.danger,
             },
           },
         },
       },
       MuiCssBaseline: {
         styleOverrides: {
+          ':root': {
+            ...Object.fromEntries(Object.entries(tokens).map(([key, value]) => ['--rehab-' + key, value])),
+            '--rehab-nav-surface': family.dark.surface,
+            '--rehab-nav-text': family.dark.ink,
+            '--rehab-nav-line': family.dark.line,
+            '--rehab-nav-bg': family.dark['accent-soft'],
+            '--rehab-nav-ink': family.dark.accent,
+            colorScheme: dark ? 'dark' : 'light',
+          },
+          'a:focus-visible': { outline: '2px solid currentColor', outlineOffset: 2 },
+          '.recharts-cartesian-axis-tick-value': { fill: tokens.muted },
+          '.recharts-default-tooltip': { backgroundColor: tokens.surface + ' !important', color: tokens.ink, borderColor: tokens.line + ' !important' },
           body: {
             margin: 0,
             padding: 0,
@@ -361,10 +364,10 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
             '& .MuiOutlinedInput-root': {
               borderRadius: 8,
               '&:hover .MuiOutlinedInput-notchedOutline': {
-                borderColor: '#2563EB',
+                borderColor: primaryPalette.main,
               },
               '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
-                borderColor: '#2563EB',
+                borderColor: primaryPalette.main,
                 borderWidth: '1.5px',
               },
             },

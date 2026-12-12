@@ -1,3 +1,4 @@
+import { useDecision } from '../../hooks/useDecision';
 import React, { useCallback, useState } from 'react';
 import { Alert, Button, Divider, Paper, Stack, Typography } from '@mui/material';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -10,6 +11,7 @@ type Account = { bindings:{ active:boolean; verified:string; role:string }[]; pa
 const endpoint = '/users/me/account';
 
 export default function AccountCenter({ oneid, patient }: { oneid:boolean; patient:boolean }) {
+  const { ask, prompt } = useDecision();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -22,7 +24,7 @@ export default function AccountCenter({ oneid, patient }: { oneid:boolean; patie
   async function end(id:string) {
     const all = id === 'all';
     const cascade = data?.sessions.some(s => s.parent === id);
-    if (!window.confirm(all ? '退出全部康复端会话，包括当前设备？OneID 网站登录不受影响。'
+    if (!await ask('revoke', all ? '退出全部康复端会话，包括当前设备？OneID 网站登录不受影响。'
       : cascade ? '退出该浏览器及其关联的小程序会话？' : '退出这次登录？')) return;
     setBusy(true); setMessage('');
     try {
@@ -38,6 +40,7 @@ export default function AccountCenter({ oneid, patient }: { oneid:boolean; patie
     finally { setBusy(false); }
   }
   return <Paper variant="outlined" sx={{mt:3,p:2,overflowWrap:'anywhere'}}>
+    {prompt}
     <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap">
       <Typography component="h2" variant="h6">账号与登录设备</Typography>
       <Button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '收起账号中心' : '管理登录'}</Button>

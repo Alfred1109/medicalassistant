@@ -33,13 +33,19 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     let inboxFails = true;
     let claimed = false, claimRevision = 0, colleague = false;
     page.on('pageerror', error => errors.push(error.message));
-    await page.route('**/*', async route => {
+    let display;
+    const respond = async route => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
       const pathname = url.pathname.replace(/^\/medical/, '');
       if (pathname.startsWith('/assets/')) return route.fulfill({ path: path.join(dist, pathname) });
       if (!pathname.startsWith('/api/')) return route.fulfill({ path: path.join(dist, 'index.html') });
       let json = [];
+      if (display && pathname === '/api/settings/me') json = {
+        ui_revision: 1, ui: display,
+        platform: { revision: 0, role_palette: role === 'patient' ? 'peach' : 'professional',
+          ui: { palette: 'role', theme: 'light', language: 'zh-CN', compactMode: false, enableAnimations: true } },
+      };
       if (pathname.endsWith('/auth/config')) json = { mode: 'oidc', login_url: origin + '/medical/api/auth/oidc/start' };
       if (pathname.endsWith('/auth/session')) json = { authenticated: true, identity_state: 'bound', clinical_access: true,
         user: { id: 'layout-' + role, role, name, is_active: true } };
@@ -74,7 +80,8 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       if (pathname.endsWith('/patient-assistant/conversation')) json = { messages: [], next_before: null };
       if (pathname.endsWith('/communications/contacts')) json = [{ id: 'doctor', role: 'doctor', name: '示例医生' }];
       return route.fulfill({ json });
-    });
+    };
+    await page.route('**/*', respond);
     await page.goto(origin + '/medical/app');
     await page.waitForURL('**/medical/app/' + home);
     await page.getByRole('main').getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 8000 });
@@ -154,6 +161,62 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       await nav.getByRole('link', { name: tabs[0][0], exact: true }).click();
       await page.getByRole('heading', { name: heading, exact: true }).waitFor();
     }
+    const mobile = await browser.newPage({ isMobile: true, hasTouch: true, viewport: {width: 390, height: 844} });
+    roleTest.after(() => mobile.close());
+    mobile.on('pageerror', error => errors.push(error.message));
+    await mobile.route('**/*', respond);
+    await page.setViewportSize({width: 1440, height: 960});
+    await Promise.all([page, mobile].map(p => p.emulateMedia({reducedMotion:'reduce'})));
+    for (const theme of ['light', 'dark']) {
+      for (const palette of ['professional', 'peach', 'candy']) {
+        display = { theme, palette };
+        await Promise.all([page, mobile].map(async p => {
+          const label = [role, theme, palette, p.viewportSize().width].join('-');
+          await p.goto(origin + '/medical/app/' + home);
+          await p.waitForSelector('html[data-theme="' + theme + '"][data-palette="' + palette + '"]');
+          await p.getByRole('main').getByRole('heading', {name:heading,exact:true}).waitFor();
+          await p.evaluate(() => document.fonts.ready);
+          const control = p.locator('main .MuiButton-containedPrimary').first();
+          if (tabs && p === page) await control.hover();
+          if (tabs && p === mobile) {
+            await p.locator('nav [aria-current=page]').tap();
+            assert.ok((await control.boundingBox()).height >= 44, label + ' touch height');
+          }
+          const state = await p.evaluate(() => {
+            const css = selector => {
+              const el = document.querySelector(selector);
+              if (!el) return null;
+              const style = getComputedStyle(el);
+              return [style.color, style.backgroundColor];
+            };
+            return {
+              overflow: document.documentElement.scrollWidth - innerWidth,
+              primary: css('main .MuiButton-containedPrimary'),
+              selected: css('.MuiDrawer-paper .Mui-selected'),
+              accent: getComputedStyle(document.documentElement).getPropertyValue('--rehab-nav-ink').trim(),
+            };
+          });
+          assert.equal(state.overflow, 0, label);
+          if (tabs) assert.ok(contrast(...state.primary) >= 4.5, label + ': ' + state.primary);
+          else if (p === page) {
+            assert.ok(state.accent.startsWith('#'));
+            assert.equal(state.selected[0], 'rgb(' + state.accent.slice(1).match(/../g).map(n=>parseInt(n,16)).join(', ') + ')');
+            assert.ok(contrast(...state.selected) >= 4.5);
+          }
+          if (process.env.REHAB_DESIGN_SHOTS) await p.screenshot({
+            path: path.join(process.env.REHAB_DESIGN_SHOTS, label + '.png'), animations:'disabled',
+          });
+        }));
+      }
+    }
     assert.deepEqual(errors, []);
   })));
 });
+
+function contrast(foreground, background) {
+  const luminance = rgb => rgb.match(/\d+/g).slice(0,3).map(n=>Number(n)/255)
+    .map(c=>c<=0.04045 ? c/12.92 : ((c+0.055)/1.055)**2.4)
+    .reduce((sum, c, i)=>sum+c*[0.2126,0.7152,0.0722][i],0);
+  const [a,b] = [foreground,background].map(luminance);
+  return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+}

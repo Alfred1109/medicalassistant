@@ -123,11 +123,11 @@ test('role journeys preserve only the intended patient, plan and follow-up scope
       await capture('chart');
       const field = page.getByRole('textbox',{name:/主诉/});
       await field.fill('合成病历修改');
-      page.once('dialog', d => d.dismiss());
       await button('返回康复方案').click();
+      await page.getByRole('dialog').getByRole('button',{name:'返回', exact:true}).click();
       assert.equal(await field.inputValue(),'合成病历修改');
-      page.once('dialog', d => d.accept());
       await button('返回康复方案').click();
+      await page.getByRole('dialog').getByRole('button',{name:'放弃修改', exact:true}).click();
       await page.waitForURL('**/rehab-plans?patientId='+patient+'&planId='+plan+'&stage=basis');
       await page.getByRole('link',{name:'核对患者病历'}).waitFor();
     }

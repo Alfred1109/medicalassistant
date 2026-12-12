@@ -54,7 +54,7 @@ export default function HomePage() {
           overflowX: 'clip',
           background: isDark
             ? `radial-gradient(ellipse 80% 55% at 12% 0%, ${alpha(theme.palette.primary.main, 0.2)}, transparent 60%), radial-gradient(ellipse 60% 50% at 92% 18%, ${alpha(theme.palette.secondary.main, 0.14)}, transparent 55%), ${theme.palette.background.default}`
-            : `radial-gradient(ellipse 80% 55% at 12% 0%, ${alpha(theme.palette.primary.main, 0.14)}, transparent 60%), radial-gradient(ellipse 55% 45% at 92% 15%, ${alpha(theme.palette.secondary.main, 0.1)}, transparent 55%), #f4f7fb`,
+            : `radial-gradient(ellipse 80% 55% at 12% 0%, ${alpha(theme.palette.primary.main, 0.14)}, transparent 60%), radial-gradient(ellipse 55% 45% at 92% 15%, ${alpha(theme.palette.secondary.main, 0.1)}, transparent 55%), ${theme.palette.background.default}`,
           color: 'text.primary',
         };
       }}

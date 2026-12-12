@@ -7,6 +7,7 @@ const { buildSync } = require('esbuild');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 const { Provider } = require('react-redux');
+const { createMemoryRouter, RouterProvider } = require('react-router-dom');
 const { configureStore } = require('@reduxjs/toolkit');
 
 const filename = path.resolve(__dirname, '.profile-identity.compiled.cjs');
@@ -25,7 +26,12 @@ const Profile = loaded.exports.default;
 
 function render(user, mode = 'oidc') {
   const store = configureStore({ reducer: () => ({ auth: { user, mode } }) });
-  return renderToStaticMarkup(React.createElement(Provider, { store }, React.createElement(Profile)));
+  const router = createMemoryRouter([{ path: "/", element: React.createElement(Profile) }]);
+  try {
+    return renderToStaticMarkup(React.createElement(Provider, { store }, React.createElement(RouterProvider, { router })));
+  } finally {
+    router.dispose();
+  }
 }
 function user(role) {
   return { id: role, name: '真实账号-' + role, email: role + '@example.invalid', role,

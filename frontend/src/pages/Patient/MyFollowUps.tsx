@@ -111,7 +111,7 @@ function FollowUpHistory({ accountId }: { accountId: string }) {
                   </Button>
                 )}
               </Stack>
-              <Box sx={{ mt: 1.25, px: 1.5, py: 1, borderRadius: 1.5, bgcolor: '#FDF5DC', color: '#876010', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+              <Box sx={{ mt: 1.25, px: 1.5, py: 1, borderRadius: 1.5, bgcolor: 'var(--rehab-butter-soft)', color: 'var(--rehab-butter)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
                 <Typography variant="body2" fontWeight={700}>{text('计划时间', 'Scheduled')}</Typography>
                 <Typography variant="body2" fontWeight={700}>
                   {formatAppDate(record.scheduled_date, 'minute', { empty: text('待定', 'Not scheduled'), invalid: text('待定', 'Not scheduled'), assumeUtc: true })}

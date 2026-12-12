@@ -141,9 +141,9 @@ function PatientHome() {
       <Typography component="h2" variant="h6" sx={{ mb: 1.5, mt: 1 }}>{text('常用功能', 'Quick actions')}</Typography>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' }, gap: 1.5 }}>
         {[
-          { id: 'patient.daily-records' as const, mark: '记', title: text('日常记录', 'Daily log'), desc: text('疼痛、心情与睡眠', 'Pain, mood & sleep'), bg: '#E7F3EB', fg: '#226845' },
-          { id: 'patient.education' as const, mark: '课', title: text('健康课堂', 'Education'), desc: text('医护分配的课程', 'Assigned lessons'), bg: '#FDF5DC', fg: '#876010' },
-          { id: 'patient.assistant' as const, mark: '问', title: text('康复助手', 'Assistant'), desc: text('提问与康复咨询', 'Ask rehab questions'), bg: '#E8F1F8', fg: '#2A5E8A' },
+          { id: 'patient.daily-records' as const, mark: '记', title: text('日常记录', 'Daily log'), desc: text('疼痛、心情与睡眠', 'Pain, mood & sleep'), bg: 'var(--rehab-sage-soft)', fg: 'var(--rehab-sage)' },
+          { id: 'patient.education' as const, mark: '课', title: text('健康课堂', 'Education'), desc: text('医护分配的课程', 'Assigned lessons'), bg: 'var(--rehab-butter-soft)', fg: 'var(--rehab-butter)' },
+          { id: 'patient.assistant' as const, mark: '问', title: text('康复助手', 'Assistant'), desc: text('提问与康复咨询', 'Ask rehab questions'), bg: 'var(--rehab-mist-soft)', fg: 'var(--rehab-mist)' },
         ].map(item => (
           <Paper key={item.id} component={Link} to={menuPathFor(item.id)} state={homeReturn}
             sx={{ p: 2, display: 'flex', flexDirection: { xs: 'row', sm: 'column' }, alignItems: { xs: 'center', sm: 'flex-start' }, gap: 1.25, textDecoration: 'none', color: 'text.primary', '@media (prefers-reduced-motion: no-preference)': { transition: 'transform 0.15s', '&:hover': { transform: 'translateY(-2px)' } } }}>

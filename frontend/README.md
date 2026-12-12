@@ -46,6 +46,13 @@ ICF 和随访按患者读取和写入，不以当前浏览的方案过滤或创�
 
 [通用 API](src/services/api.ts)、[医护方案](src/services/rehabClinicalWorkbench.ts)与[正式发布投影](src/services/rehabPublications.ts)各自处理所属契约，页面也可调用统一客户端。新类型遵守[类型边界](src/types/README.md)。
 
+## 工作台外观
+
+- 桌面和 H5 共用[工作台主题](src/theme.ts)，与[微信小程序](../docs/miniprogram.md)及独立 H5 跳转页共用[语义配色](../shared/design.mjs)。修改色彩请在仓库根执行 `node scripts/sync_shared.mjs`，再用 `node --test shared/tests/*.test.mjs` 检查生成文件与对比度。品牌色标识操作，风险与完成状态使用独立颜色、文字或图标。
+- 管理员从 `/app/admin/settings` 进入「界面设置 → 平台默认」。可按角色推荐（患者蜜桃奶酪鼠尾草、工作人员专业工作台），也可为所有角色指定蜜桃奶酪鼠尾草、梦幻糖果色或专业工作台。保存前核对影响范围；其他账号下次加载工作台时读取新默认值。
+- 从 `/app/settings` 的「界面设置」或 `/app/profile` 修改个人外观。管理员也能在平台入口切换至「我的外观」。配色、显示模式（浅色、深色、跟随系统）、语言、紧凑模式和动画分别继承。选择「全部跟随平台」后仍需保存个人外观，通知设置不受影响。
+- [外观面板](src/interface/AppearancePanel.tsx)共用[账号设置](src/interface/InterfaceRoot.tsx)。个人选择随账号同步，设备减弱动态优先。登录前 Web 与同源 OneID 页面使用设备上的访客配色与语言，不会自动写入账号。遇到版本冲突或保存结果不确定，重新读取后核对再改。
+
 ## 安装与验证
 
 在 frontend 目录使用 `npm ci`。仓库根启动脚本负责前后端联合运行；单独开发可在后端可用时用 `npm run dev`。构建和测试：

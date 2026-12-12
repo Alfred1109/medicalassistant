@@ -216,8 +216,8 @@ test('doctor and health-manager records render facts and reject stale patient re
         await submit.click();
         assert.equal(versions.length,0);
         await page.getByRole('textbox',{name:/过敏原/}).fill('合成样例 · 花粉，流泪');
-        page.once('dialog', d => d.dismiss());
         await page.getByText('返回健康档案').click();
+        await page.getByRole('dialog').getByRole('button',{name:'返回', exact:true}).click();
         await submit.click();
         await page.getByText(/未能确认是否已保存/).waitFor();
         assert.equal(await complaint.inputValue(),note);
@@ -239,8 +239,8 @@ test('doctor and health-manager records render facts and reject stale patient re
         await page.getByText(/病历或访问权限已变化/).waitFor();
         assert.equal(await complaint.inputValue(),"保留冲突内容");
         await shot("conflict");
-        page.once("dialog", d => d.accept());
         await page.getByText("放弃本次修改并刷新").click();
+        await page.getByRole('dialog').getByRole('button',{name:'放弃修改', exact:true}).click();
         await page.getByText("修订病历").waitFor();
         assert.equal(await complaint.inputValue(),"第二版合成主诉");
         assert.deepEqual(exceptions, []);

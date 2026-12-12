@@ -240,7 +240,7 @@ const Statistics: React.FC = () => {
                   <XAxis dataKey="name" />
                   <YAxis allowDecimals={false} />
                   <Tooltip />
-                  <Bar dataKey="count" name={text('次数', 'Count')} fill="#1565c0" />
+                  <Bar dataKey="count" name={text('次数', 'Count')} fill="var(--rehab-chart)" />
                 </BarChart>
               </ResponsiveContainer>
             </Box>

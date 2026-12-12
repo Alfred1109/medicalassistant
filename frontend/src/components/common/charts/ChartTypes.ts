@@ -33,20 +33,8 @@ export interface ChartConfig {
 }
 
 // 图表颜色
-export const CHART_COLORS = [
-  '#0088FE', // 主蓝色
-  '#00C49F', // 绿色
-  '#FFBB28', // 黄色
-  '#FF8042', // 橙色
-  '#8884d8', // 紫色
-  '#82ca9d', // 浅绿色
-  '#ffc658', // 浅黄色
-  '#8dd1e1', // 浅蓝色
-  '#a4de6c', // 浅绿色
-  '#d0ed57', // 黄绿色
-  '#83a6ed', // 淡蓝色
-  '#8884d8', // 淡紫色
-];
+export const CHART_COLORS = ['chart', 'chart-alt', 'chart-third', 'accent', 'danger', 'butter', 'muted', 'ink']
+  .map(role => 'var(--rehab-' + role + ')');
 
 // 图表工具函数
 export const getColorForKey = (key: string, index: number, colors?: Record<string, string>): string => {

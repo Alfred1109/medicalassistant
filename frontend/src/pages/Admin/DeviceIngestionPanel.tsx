@@ -312,7 +312,7 @@ const DeviceIngestionPanel: React.FC<{
                   </ToggleButtonGroup>
                 )}
               </Box>
-              <Sparkline points={chartPoints} color="#1976d2" />
+              <Sparkline points={chartPoints} color="var(--rehab-chart)" />
             </Paper>
 
             {/* 会话管理 */}

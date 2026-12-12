@@ -592,7 +592,7 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                         height={250}
                         xKey="date"
                         yKeys={['systolic', 'diastolic']}
-                        colors={{ systolic: '#e53935', diastolic: '#1e88e5' }}
+                        colors={{ systolic: 'var(--rehab-chart-third)', diastolic: 'var(--rehab-chart)' }}
                         title="血压趋势 (mmHg)"
                       />
                     </Grid>

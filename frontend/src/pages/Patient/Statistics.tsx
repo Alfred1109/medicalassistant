@@ -129,7 +129,7 @@ const PatientStatistics: React.FC<{ account: string }> = ({ account }) => {
                 <XAxis dataKey="name" interval={0} tick={{ fontSize: 12 }} />
                 <YAxis width={40} allowDecimals={false} />
                 <Tooltip />
-                <Bar isAnimationActive={false} dataKey="count" name={text('次数', 'Count')} fill="#1565c0" />
+                <Bar isAnimationActive={false} dataKey="count" name={text('次数', 'Count')} fill="var(--rehab-chart)" />
               </BarChart>
             </ResponsiveContainer>
           </Box>

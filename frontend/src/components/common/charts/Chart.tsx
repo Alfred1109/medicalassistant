@@ -108,7 +108,7 @@ const Chart: React.FC<ChartProps> = ({
           flexDirection: 'column',
           alignItems: 'center', 
           justifyContent: 'center',
-          border: '1px dashed #f44336',
+          border: '1px dashed var(--rehab-danger)',
           borderRadius: 1,
           p: 2
         }}

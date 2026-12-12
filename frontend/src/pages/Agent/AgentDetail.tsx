@@ -1,3 +1,4 @@
+import { useDecision } from '../../hooks/useDecision';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useEffect } from 'react';
@@ -55,10 +56,11 @@ const AgentDetail = () => {
     }
   }, [dispatch, id, navigate]);
   
+  const { ask, prompt } = useDecision(id);
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
 
-  const handleDelete = () => {
-    if (id && window.confirm('确定要删除这个助手吗？')) {
+  const handleDelete = async () => {
+    if (id && await ask('remove', '确定要删除这个助手吗？')) {
       setDeleteError(null);
       dispatch(deleteAgent(id))
         .unwrap()
@@ -123,6 +125,7 @@ const AgentDetail = () => {
   
   return (
     <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
+      {prompt}
       <Box display="flex" alignItems="center" mb={4}>
         <Button
           startIcon={<ArrowBackIcon />}

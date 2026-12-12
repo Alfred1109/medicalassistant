@@ -751,8 +751,8 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                                 p: 2,
                                 maxWidth: { xs: '92%', sm: '70%' },
                                 overflowWrap: 'anywhere',
-                                bgcolor: isOwn ? 'primary.light' : 'grey.100',
-                                color: isOwn ? 'white' : 'inherit',
+                                bgcolor: isOwn ? 'primary.light' : 'background.default',
+                                color: 'text.primary',
                                 opacity: message.deleted ? 0.6 : 1,
                               }}
                             >
@@ -786,9 +786,8 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                               p: 2,
                               maxWidth: { xs: '92%', sm: '70%' },
                               overflowWrap: 'anywhere',
-                              bgcolor: pending.status === 'failed' ? 'error.main' : 'primary.light',
-                              color: 'white',
-                              opacity: pending.status === 'failed' ? 0.9 : 0.75,
+                              bgcolor: pending.status === 'failed' ? 'error.light' : 'primary.light',
+                              color: pending.status === 'failed' ? 'error.main' : 'text.primary',
                             }}
                           >
                             <Typography variant="body1">{pending.content}</Typography>

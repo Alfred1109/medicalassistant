@@ -195,8 +195,8 @@ test('doctor chooses an approved reassessment, sees the cycle gate and completes
   await page.getByText('核对临床事实').click();
   await page.getByLabel('确认诊断').fill('合成诊断');
   await page.getByLabel('核对依据或更正原因').fill('已核对原始报告');
-  page.once('dialog',d=>d.accept());
   await page.getByText('确认用于规则检查').click();
+  await page.getByRole('dialog').getByRole('button',{name:'确认替换', exact:true}).click();
   await page.getByText(/依据病历第 2 版 · 事实第 1 版/).waitFor();
   await page.getByText('查看历次确认与更正').click();
   await page.getByText('核对病历第 2 版').waitFor();
@@ -353,8 +353,8 @@ test('doctor chooses an approved reassessment, sees the cycle gate and completes
   await page.getByRole('combobox',{name:'疗程最终评价'}).click();
   await page.getByRole('option',{name:'无法评价'}).click();
   await page.getByLabel('疗程结局与后续安排').fill('已核对末次复评，后续定期随访');
-  page.once('dialog', d=>d.accept());
   await page.getByText('签认疗程结局').click();
+  await page.getByRole('dialog').getByRole('button',{name:'确认签认', exact:true}).click();
   await page.getByText(/疗程已结案/).waitFor();
   await capture('concluded1280');
   assert.deepEqual(errors, []);

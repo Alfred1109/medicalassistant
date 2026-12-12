@@ -357,7 +357,7 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'admin.visualization': <DataVisualization />,
   'admin.audit-logs': <AuditLogsPage />,
   'admin.permission-audit': <PermissionAuditLog />,
-  'admin.settings': <SystemSettings />,
+  'admin.settings': <SystemSettings platformEntry />,
 };
 
 function renderConfiguredRoutes(nodes: AppRouteNode[]): React.ReactNode {

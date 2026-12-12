@@ -223,7 +223,7 @@ const FormField: React.FC<FormFieldProps> = (props) => {
       return (
         <Box mt={2} mb={1}>
           <Typography id={`${name}-label`} gutterBottom>
-            {label} {required && <span style={{ color: '#f44336' }}>*</span>}
+            {label} {required && <span style={{ color: 'var(--rehab-danger)' }}>*</span>}
           </Typography>
           <Slider
             name={name}

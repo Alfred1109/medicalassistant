@@ -451,22 +451,18 @@ const Layout: React.FC = () => {
   // 新增：角色个性化配置
   const roleConfig = {
     admin: {
-      color: theme.palette.error.main,
       icon: <AdminIcon />,
       label: '系统管理员'
     },
     doctor: {
-      color: theme.palette.primary.main,
       icon: <DoctorIcon />,
       label: '医生'
     },
     patient: {
-      color: theme.palette.success.main,
       icon: <PatientIcon />,
       label: '患者'
     },
     health_manager: {
-      color: theme.palette.warning.main,
       icon: <HealthManagerIcon />,
       label: '健康管理师'
     }
@@ -665,7 +661,7 @@ const Layout: React.FC = () => {
               display: temporaryMenu ? 'inline-flex' : 'none',
               mr: 2,
               ...(currentRoleConfig && {
-                color: currentRoleConfig.color
+                color: theme.palette.primary.main
               })
             }}
           >
@@ -693,10 +689,10 @@ const Layout: React.FC = () => {
               size="small"
               sx={{ 
                 mr: 2, 
-                bgcolor: alpha(currentRoleConfig.color, 0.1),
-                color: currentRoleConfig.color,
-                borderColor: alpha(currentRoleConfig.color, 0.3),
-                '& .MuiChip-icon': { color: currentRoleConfig.color },
+                bgcolor: alpha(theme.palette.primary.main, 0.1),
+                color: theme.palette.primary.main,
+                borderColor: alpha(theme.palette.primary.main, 0.3),
+                '& .MuiChip-icon': { color: theme.palette.primary.main },
                 display: { xs: 'none', sm: 'flex' }
               }}
               variant="outlined"
@@ -720,7 +716,7 @@ const Layout: React.FC = () => {
                 sx={{ 
                   ml: 1,
                   border: currentRoleConfig ? 
-                    `1px solid ${alpha(currentRoleConfig.color, 0.5)}` : 
+                    `1px solid ${alpha(theme.palette.primary.main, 0.5)}` :
                     `1px solid ${theme.palette.divider}`,
                   p: 0.5
                 }}
@@ -731,9 +727,8 @@ const Layout: React.FC = () => {
                   sx={{ 
                     width: 32, 
                     height: 32, 
-                    bgcolor: currentRoleConfig ? 
-                      alpha(currentRoleConfig.color, 0.8) : 
-                      alpha(theme.palette.primary.main, 0.8)
+                    bgcolor: 'primary.main',
+                    color: 'primary.contrastText'
                   }}
                 >
                   {user?.name?.charAt(0).toUpperCase() || <PersonIcon />}
@@ -775,7 +770,7 @@ const Layout: React.FC = () => {
               <Typography 
                 variant="body2" 
                 sx={{ 
-                  color: currentRoleConfig?.color || 'text.secondary',
+                  color: currentRoleConfig ? 'primary.main' : 'text.secondary',
                   display: 'flex',
                   alignItems: 'center',
                   gap: 0.5
@@ -831,17 +826,17 @@ const Layout: React.FC = () => {
             display: 'flex',
             flexDirection: 'column',
             ...(currentRoleConfig && {
-              borderRight: `3px solid ${alpha(currentRoleConfig.color, 0.2)}`
+              borderRight: `3px solid ${alpha(theme.palette.primary.main, 0.2)}`
             }),
             ...(adminDesktop && {
-              bgcolor: '#1b2432', color: '#e4ebf5', borderRight: 0,
+              bgcolor: 'var(--rehab-nav-surface)', color: 'var(--rehab-nav-text)', borderRight: 0,
               '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 34 },
               '& .MuiListItemButton-root': { minHeight: 38 },
-              '& .MuiListItemButton-root:hover, & .MuiListItemButton-root.Mui-focusVisible': { bgcolor: '#344256' },
-              '& .MuiListItemButton-root.Mui-selected': { bgcolor: '#39304d', color: '#f2eaff', boxShadow: 'inset 3px 0 #b49bdb' },
-              '& .MuiDivider-root': { borderColor: '#3d495a' },
-              '& .MuiOutlinedInput-root': { bgcolor: '#f6f8ff', color: '#202c40' },
-              '& .MuiInputAdornment-root': { color: '#45536b' },
+              '& .MuiListItemButton-root:hover, & .MuiListItemButton-root.Mui-focusVisible': { bgcolor: 'var(--rehab-nav-line)' },
+              '& .MuiListItemButton-root.Mui-selected': { bgcolor: 'var(--rehab-nav-bg)', color: 'var(--rehab-nav-ink)', boxShadow: 'inset 3px 0 var(--rehab-nav-ink)' },
+              '& .MuiDivider-root': { borderColor: 'var(--rehab-nav-line)' },
+              '& .MuiOutlinedInput-root': { bgcolor: 'background.paper', color: 'text.primary' },
+              '& .MuiInputAdornment-root': { color: 'text.secondary' },
               ...(isAdminMini && {
                 '& .MuiListItemButton-root': { justifyContent: 'center', px: 1.5 },
                 '& .MuiListItemIcon-root': { minWidth: 0, justifyContent: 'center' },

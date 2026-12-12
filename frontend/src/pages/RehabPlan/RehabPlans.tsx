@@ -501,7 +501,7 @@ const RehabPlans: React.FC = () => {
       {selectedPlans.length > 0 && (
         <Paper sx={{ p: 2, mb: 3, bgcolor: theme.palette.primary.light }}>
           <Box display="flex" justifyContent="space-between" alignItems="center">
-            <Typography variant="subtitle1" color="primary.contrastText">
+            <Typography variant="subtitle1" color="primary.main">
               {uiLabel("已选择")}{' '}{selectedPlans.length} {uiLabel("个计划")}
             </Typography>
             <Box>
@@ -510,14 +510,14 @@ const RehabPlans: React.FC = () => {
                 color="error"
                 onClick={handleBulkDeleteClick}
                 startIcon={<DeleteIcon />}
-                sx={{ color: theme.palette.error.main, bgcolor: 'white', mr: 1 }}
+                sx={{ color: theme.palette.error.main, bgcolor: 'background.paper', mr: 1 }}
               >
                 {uiLabel("批量删除")}
               </Button>
               <Button
                 size="small"
                 onClick={() => setSelectedPlans([])}
-                sx={{ color: theme.palette.primary.contrastText }}
+                sx={{ color: theme.palette.primary.main }}
               >
                 {uiLabel("取消选择")}
               </Button>

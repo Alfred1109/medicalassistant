@@ -1,3 +1,4 @@
+import { useDecision } from '../../hooks/useDecision';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Divider, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useBlocker } from 'react-router-dom';
@@ -69,19 +70,20 @@ function Editor({ chart, url, doctor, historical, switchTo, onSaved, onChange, r
   const confirmed = chart.confirmed_facts;
   const [terms, setTerms] = useState({diagnoses:confirmed?.diagnoses.join('\n') || '',
     allergens:confirmed?.allergens.join('\n') || '', prohibited:confirmed?.prohibited.join('\n') || '', reason:''});
+  const { ask, prompt } = useDecision(url);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const attempt = useRef<OperationAttempt | null>(null);
-  const discard = useCallback(() => !busy && (!(dirty || reviewing) || window.confirm('尚有未保存的病历内容，确定放弃修改？')), [dirty, busy, reviewing]);
+  const discard = useCallback(async () => !busy && (!(dirty || reviewing) || ask('discard', '尚有未保存的病历内容，确定放弃修改？')), [dirty, busy, reviewing, ask]);
   const blocker = useBlocker(dirty || busy || reviewing);
   useEffect(() => {
     if (blocker.state === 'blocked') {
-      if (discard()) blocker.proceed(); else blocker.reset();
+      void discard().then(ok => { if (ok) blocker.proceed(); else blocker.reset(); });
     }
   }, [blocker, discard]);
-  useDraftExitGuard(dirty || busy || reviewing, action => { if (discard()) action(); });
+  useDraftExitGuard(dirty || busy || reviewing, action => { void discard().then(ok => { if (ok) action(); }); });
   useEffect(() => {
     if (!dirty && !busy && !reviewing) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
@@ -95,7 +97,7 @@ function Editor({ chart, url, doctor, historical, switchTo, onSaved, onChange, r
   }
   async function verify() {
     if (!terms.reason.trim() || !doctor || historical || busy || dirty) return;
-    if (!window.confirm('以此清单替换此前的医生确认事实？空白项将不再参与本来源的规则检查。原始病历和既有处方不变。')) return;
+    if (!await ask('replace', '以此清单替换此前的医生确认事实？空白项将不再参与本来源的规则检查。原始病历和既有处方不变。')) return;
     const list = (value:string) => Array.from(new Set(value.split('\n').map(x => x.trim()).filter(Boolean)));
     const body = {revision, fact_version:confirmed?.version || 0, confirmed:true,
       diagnoses:list(terms.diagnoses), allergens:list(terms.allergens), prohibited:list(terms.prohibited),
@@ -154,6 +156,7 @@ function Editor({ chart, url, doctor, historical, switchTo, onSaved, onChange, r
   }
   const pair = { display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,minmax(0,1fr))' } };
   return <Paper component="form" onSubmit={save} autoComplete="off" variant="outlined" sx={{p:{xs:2,sm:3}}}>
+    {prompt}
     <Stack spacing={2.5}>
       {!!chart.timeline?.length && <Box component="details">
         <summary style={{cursor:'pointer'}}>就诊时间轴 · {chart.timeline.length} 次记录</summary>
@@ -192,13 +195,13 @@ function Editor({ chart, url, doctor, historical, switchTo, onSaved, onChange, r
             value={terms[key]} multiline minRows={2} disabled={busy} onChange={e => setTerms({...terms,[key]:e.target.value})}/>)}
           {error && <Alert severity="error">{error}</Alert>}
           <Box><Button disabled={busy || !terms.reason.trim()} variant="contained" onClick={verify}>确认用于规则检查</Button>
-            <Button disabled={busy} onClick={() => discard() && reload()}>取消并刷新</Button></Box>
+            <Button disabled={busy} onClick={async () => await discard() && reload()}>取消并刷新</Button></Box>
         </>}
         <Divider/>
       </Stack>}
       {record && !historical && !reviewing && <Box>
-        <Button disabled={busy} onClick={() => {
-          if (!discard()) return;
+        <Button disabled={busy} onClick={async () => {
+          if (!await discard()) return;
           setForm(newVisit ? record.content : {...blank,visit_date:today()});
           setNewVisit(!newVisit); setDirty(false); setError(''); onChange();
         }}>{newVisit ? '取消新增就诊' : '新增一次就诊'}</Button>
@@ -244,7 +247,7 @@ function Editor({ chart, url, doctor, historical, switchTo, onSaved, onChange, r
       {field('function','功能受限、康复经过与诉求')}
       <Typography variant="body2" color="text.secondary">仅供授权医护查阅。此处为病历摘要，不会自动更新禁忌规则、处方或患者自报。</Typography>
       {!reviewing && (error || conflict) && <Alert severity="error">{error || '版本冲突，请重新核对。'}
-        {conflict && <Button onClick={() => discard() && reload()}>放弃本次修改并刷新</Button>}
+        {conflict && <Button onClick={async () => await discard() && reload()}>放弃本次修改并刷新</Button>}
       </Alert>}
       {!historical && !reviewing && <Box><Button type="submit" variant="contained" disabled={!dirty || busy || conflict}>
         {busy ? '保存中…' : newVisit ? '保存本次就诊' : record ? '保存为新版本' : '保存病历'}</Button></Box>}

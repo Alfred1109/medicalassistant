@@ -1,3 +1,4 @@
+import { CHART_COLORS } from '../common/charts/ChartTypes';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { healthObservations, healthDataValueText, healthDataTimestamp, isTrendObservation, type HealthDataFact, type HealthObservation } from '../../utils/healthDataFacts';
 import HealthDataQualityNotice from '../common/HealthDataQualityNotice';
@@ -80,10 +81,7 @@ const timeRangeOptions = [
 ];
 
 // 颜色配置
-const CHART_COLORS = [
-  '#2196F3', '#FF9800', '#4CAF50', '#F44336',
-  '#9C27B0', '#3F51B5', '#00BCD4', '#FFEB3B'
-];
+
 
 // 数据单位映射
 const DATA_UNITS: {[key: string]: string} = {
@@ -324,11 +322,11 @@ const HealthDataVisualization: FC<HealthDataVisualizationProps> = ({
       <Box sx={{ maxHeight: height * 0.8, overflow: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'center' }}>
           <thead>
-            <tr style={{ backgroundColor: '#f5f5f5' }}>
-              <th style={{ padding: '8px', border: '1px solid #ddd' }}>{uiLabel("日期")}</th>
-              <th style={{ padding: '8px', border: '1px solid #ddd' }}>{uiLabel("质量标记")}</th>
+            <tr style={{ backgroundColor: 'var(--rehab-canvas)' }}>
+              <th style={{ padding: '8px', border: '1px solid var(--rehab-line)' }}>{uiLabel("日期")}</th>
+              <th style={{ padding: '8px', border: '1px solid var(--rehab-line)' }}>{uiLabel("质量标记")}</th>
               {selectedDataTypes.map(type => (
-                <th key={type} style={{ padding: '8px', border: '1px solid #ddd' }}>
+                <th key={type} style={{ padding: '8px', border: '1px solid var(--rehab-line)' }}>
                   {getDataTypeLabel(type)} ({availableDataTypes.find(t => t.type === type)?.unit || ''})
                 </th>
               ))}
@@ -336,11 +334,11 @@ const HealthDataVisualization: FC<HealthDataVisualizationProps> = ({
           </thead>
           <tbody>
             {processedData.map((item, index) => (
-              <tr key={index} style={{ backgroundColor: index % 2 === 0 ? 'white' : '#f9f9f9' }}>
-                <td style={{ padding: '8px', border: '1px solid #ddd' }}>{item.formattedDate}</td>
-                <td style={{ padding: '8px', border: '1px solid #ddd' }}>{item.qualityFlags.join('、') || '未附质量标记'}</td>
+              <tr key={index} style={{ backgroundColor: index % 2 === 0 ? 'var(--rehab-surface)' : 'var(--rehab-canvas)' }}>
+                <td style={{ padding: '8px', border: '1px solid var(--rehab-line)' }}>{item.formattedDate}</td>
+                <td style={{ padding: '8px', border: '1px solid var(--rehab-line)' }}>{item.qualityFlags.join('、') || '未附质量标记'}</td>
                 {selectedDataTypes.map(type => (
-                  <td key={`${index}-${type}`} style={{ padding: '8px', border: '1px solid #ddd' }}>
+                  <td key={`${index}-${type}`} style={{ padding: '8px', border: '1px solid var(--rehab-line)' }}>
                     {item.type === type ? item.value ?? `${healthDataValueText(item.rawValue)}（非有效数值）` : '-'}
                   </td>
                 ))}

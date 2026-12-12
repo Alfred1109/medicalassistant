@@ -608,7 +608,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
           </Grid>
           
           <Grid item xs={12}>
-            <Paper sx={{ p: 2, bgcolor: 'success.light', color: 'success.contrastText' }}>
+            <Paper sx={{ p: 2, bgcolor: 'success.light', color: 'success.main' }}>
               <Typography variant="subtitle2" gutterBottom>
                 {uiLabel("正常范围")}{' '}</Typography>
               <Grid container spacing={2}>
@@ -641,7 +641,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
           </Grid>
           
           <Grid item xs={12}>
-            <Paper sx={{ p: 2, bgcolor: 'warning.light', color: 'warning.contrastText' }}>
+            <Paper sx={{ p: 2, bgcolor: 'warning.light', color: 'warning.main' }}>
               <Typography variant="subtitle2" gutterBottom>
                 {uiLabel("警告范围")}{' '}</Typography>
               <Grid container spacing={2}>
@@ -674,7 +674,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
           </Grid>
           
           <Grid item xs={12}>
-            <Paper sx={{ p: 2, bgcolor: 'error.light', color: 'error.contrastText' }}>
+            <Paper sx={{ p: 2, bgcolor: 'error.light', color: 'error.main' }}>
               <Typography variant="subtitle2" gutterBottom>
                 {uiLabel("严重范围")}{' '}</Typography>
               <Grid container spacing={2}>

@@ -219,7 +219,7 @@ const ExerciseDetail: React.FC = () => {
                   display: 'flex', 
                   alignItems: 'center', 
                   justifyContent: 'center',
-                  bgcolor: 'grey.200'
+                  bgcolor: 'action.hover'
                 }}
               >
                 <FitnessCenterIcon fontSize="large" color="disabled" />

@@ -38,7 +38,7 @@ const EcgWaveform: React.FC<{ samples: unknown[] }> = ({ samples }) => {
   }).join(' ');
   return <Box>
     <Box sx={{ overflowX: 'auto' }}><svg width="100%" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="ECG 原始样本波形，横轴为样本序号">
-      <path d={path} fill="none" stroke="#1976d2" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+      <path d={path} fill="none" stroke="var(--rehab-chart)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
     </svg></Box>
     <Typography variant="caption" color="text.secondary">原始采样值；横轴仅表示样本顺序，不代表时间，未应用设备校准。绘图显示 {points.length} 点，记录共 {samples.length} 个数值样本。</Typography>
   </Box>;

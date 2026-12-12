@@ -1,3 +1,4 @@
+import { useDecision } from '../../hooks/useDecision';
 /**
  * 集成填报任务列表页（医护侧，EMB02 雏形）。
  *
@@ -77,6 +78,7 @@ function TaskList() {
   const { text } = useInterface();
   const statusLabel = (status: string) => text(STATUS_LABELS[status] ?? status, STATUS_LABELS_EN[status] ?? status);
   const user = useSelector((state: RootState) => state.auth.user);
+  const { ask, prompt } = useDecision();
   const [tasks, setTasks] = useState<FillTask[]>([]);
   const [total, setTotal] = useState(0);
   const requestedPage = Number(searchParams.get('page'));
@@ -158,7 +160,7 @@ function TaskList() {
   };
 
   const handleCancel = async (task: FillTask) => {
-    if (!window.confirm(text('确认取消该填报任务？远端会话将一并作废。', 'Cancel this task? Its remote session will also be invalidated.'))) return;
+    if (!await ask('cancelTask', text('确认取消该填报任务？远端会话将一并作废。', 'Cancel this task? Its remote session will also be invalidated.'))) return;
     setBusyTaskId(task.id);
     setError(null);
     try {
@@ -201,6 +203,7 @@ function TaskList() {
 
   return (
     <Box sx={{ p: { xs: 1.5, sm: 3 }, minWidth: 0 }}>
+    {prompt}
       <AdminQuestionnaireFlow />
       <Box display="flex" justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} mb={2} gap={1} flexDirection={{ xs: 'column', sm: 'row' }}>
         <Typography variant="h5">{text('问卷填报任务', 'Form filling tasks')}</Typography>

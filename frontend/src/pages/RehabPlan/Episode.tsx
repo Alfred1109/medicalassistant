@@ -1,3 +1,4 @@
+import { useDecision } from '../../hooks/useDecision';
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Box, Divider, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel,
   MenuItem, Stack, TextField, Typography } from '@mui/material';
@@ -47,6 +48,7 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
   planId: string; patientId: string; doctor: boolean; disabled: boolean; onSaved: () => void;
 }) {
   const titleId = useId();
+  const { ask, prompt } = useDecision(patientId + planId);
   const [reviewResult, setReviewResult] = useState<'current' | 'unconfirmed'>();
   const url = episodePath(planId);
   const [open, setOpen] = useState(false);
@@ -89,8 +91,8 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
     }
   }, [busy]);
   const editable = !task && doctor && !data?.closed && !busy && !decision.trim();
-  const change = (patch: Partial<Assignment>) => {
-    if (note.trim() && !window.confirm('修改疗程会清空未保存的随访准备记录，继续吗？')) return;
+  const change = async (patch: Partial<Assignment>) => {
+    if (note.trim() && !await ask('discard', '修改疗程会清空未保存的随访准备记录，继续吗？')) return;
     setNote(''); setAdvice(undefined); setReceipt(''); setForm({...form, ...patch}); setDirty(true); setBrief(undefined); setSaved(false);
   };
   async function analyze() {
@@ -129,9 +131,9 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
     }
     return next;
   }
-  const discard = () => (!dirty && !note.trim() && !decision.trim() && !summary.trim() && !outcome) || window.confirm('放弃未保存的疗程修改、协作意见或随访准备记录？');
-  const close = () => {
-    if (busy || !discard()) return;
+  const discard = async () => (!dirty && !note.trim() && !decision.trim() && !summary.trim() && !outcome) || ask('discard', '放弃未保存的疗程修改、协作意见或随访准备记录？');
+  const close = async () => {
+    if (busy || !await discard()) return;
     setOpen(false); setData(undefined); setDirty(false);
     if (reviewResult) task?.onReviewed(reviewResult === 'current');
   };
@@ -158,6 +160,7 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
   const canSave = dirty && form.goal.target.trim() && form.goal.measure.trim() && form.goal.due &&
     (form.outcome === 'tracking' || (form.evidence.length && form.conclusion?.trim()));
   return <>
+    {prompt}
     <Button disabled={disabled} onClick={() => start(false)} variant={contextLabel ? 'outlined' : 'text'}>{task?.label ?? (contextLabel ? '打开协作助手与疗程' : '疗程目标与随访准备')}</Button>
     {stage && <Button disabled={disabled} variant="outlined" onClick={() => start(true)}>
       AI 协作 · 分析{stageReview[stage].label}
@@ -176,7 +179,7 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
           </Alert>}
           {saved && <Alert severity="success">已保存疗程与依据。正式处方未改变。</Alert>}
           {error && <Alert ref={analysisError} tabIndex={-1} severity="error">{error}
-            <Button disabled={busy} onClick={() => discard() && run(async () => { await read(); })}>刷新疗程</Button></Alert>}
+            <Button disabled={busy} onClick={async () => await discard() && run(async () => { await read(); })}>刷新疗程</Button></Alert>}
           {data && <>
             {task && data.assignment && <Typography variant="body2">
               本阶段目标：{data.assignment.goal.target}<br />复核日：{data.assignment.goal.due}
@@ -202,8 +205,8 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
               </Alert>}
               {advice && <>
                 <Typography component="div" tabIndex={-1} ref={analysisResult} variant="body2">{advice.source === 'model' ? 'AI 辅助排序 · 规则核对' : '规则核对 · 未使用模型排序'}</Typography>
-                <CoordinationReview advice={advice} stage={stage} onStage={!busy && onStage ? next => {
-                  if (!discard()) return;
+                <CoordinationReview advice={advice} stage={stage} onStage={!busy && onStage ? async next => {
+                  if (!await discard()) return;
                   setOpen(false); setData(undefined); setDirty(false); onStage(next);
                 } : undefined} />
                 <Typography variant="body2">以下意见针对本次全程核对，不会更改方案或代替签认。</Typography>
@@ -243,7 +246,7 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
                   <TextField label="疗程结局与后续安排" multiline value={summary} inputProps={{maxLength:200}} disabled={busy}
                     onChange={e => setSummary(e.target.value)}/>
                   <Button disabled={busy || !outcome || !summary.trim() || !!decision.trim()} onClick={() => run(async () => {
-                    if (!window.confirm('确认签认整个疗程？签认后不能再加入新方案。')) return;
+                    if (!await ask('sign', '确认签认整个疗程？签认后不能再加入新方案。')) return;
                     const body = {episode_id:data.assignment!.episode_id,digest:data.course!.digest,outcome,conclusion:summary.trim()};
                     attempt.current = nextOperationAttempt(attempt.current,'conclude',body);
                     await api.post(url + '/conclude',{...body,request_id:attempt.current.id});
@@ -262,7 +265,7 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
               </Typography>}
               {data.facts.stale && <Alert severity="warning">原随访依据已变化，需移除旧版并重新核对。</Alert>}
               {!data.closed && data.assignment && <Button variant="outlined" disabled={busy || dirty} onClick={() => run(async () => {
-                if (!discard()) return;
+                if (!await discard()) return;
                 setNote(''); setBrief(undefined); setSaved(false);
                 const result = await api.post<Brief>(url + '/brief', {}, {timeout:20000});
                 const checklist = result.data;

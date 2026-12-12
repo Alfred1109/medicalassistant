@@ -59,8 +59,8 @@ test('profile offers password changes only to native password holders', {
       if (process.env.REHAB_BROWSER_ARTIFACT_DIR) await page.screenshot({ fullPage: true, animations: 'disabled',
         path: path.join(process.env.REHAB_BROWSER_ARTIFACT_DIR, 'profile-' + mode + '-' + width + '.png') });
     }
-    page.once('dialog',d=>d.accept());
     await page.getByText('退出此设备').click();
+    await page.getByRole('dialog').getByRole('button',{name:'确认退出', exact:true}).click();
     await page.getByText('退出此设备').waitFor({state:'hidden'});
     assert.equal(remote,false);
     if (mode === 'legacy') {
@@ -69,11 +69,11 @@ test('profile offers password changes only to native password holders', {
       await page.keyboard.press('Escape');
       await page.getByRole('dialog').waitFor({ state: 'hidden' });
     }
-    page.once('dialog',d=>d.dismiss());
     await page.getByText('退出全部设备').click();
+    await page.getByRole('dialog').getByRole('button',{name:'返回', exact:true}).click();
     assert.equal(signedOut,false);
-    page.once('dialog',d=>d.accept());
     await page.getByText('退出全部设备').click();
+    await page.getByRole('dialog').getByRole('button',{name:'确认退出', exact:true}).click();
     await page.waitForURL('**/auth/login', {timeout:6000});
     assert.equal(signedOut,true);
     assert.equal(await page.evaluate(()=>localStorage.getItem('token')),null);
