@@ -167,6 +167,7 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     await mobile.route('**/*', respond);
     await page.setViewportSize({width: 1440, height: 960});
     await Promise.all([page, mobile].map(p => p.emulateMedia({reducedMotion:'reduce'})));
+    const typeBaseline = new Map();
     for (const theme of ['light', 'dark']) {
       for (const palette of ['professional', 'peach', 'candy']) {
         display = { theme, palette };
@@ -176,6 +177,14 @@ test('shared Web entry opens the correct workspace and responsive navigation for
           await p.waitForSelector('html[data-theme="' + theme + '"][data-palette="' + palette + '"]');
           await p.getByRole('main').getByRole('heading', {name:heading,exact:true}).waitFor();
           await p.evaluate(() => document.fonts.ready);
+          const scene = p.locator('[data-workspace-lead="' + role + '"] img');
+          const loaded = await scene.evaluate(async img => {
+            await img.decode();
+            const title = img.parentElement.querySelector('h1').getBoundingClientRect();
+            const art = img.getBoundingClientRect();
+            return img.alt === '' && img.naturalWidth > 0 && art.width > 0 && title.right <= art.left + 1;
+          });
+          assert.ok(loaded,label+' decorative scene fits beside title');
           const control = p.locator('main .MuiButton-containedPrimary').first();
           if (tabs && p === page) await control.hover();
           if (tabs && p === mobile) {
@@ -190,6 +199,12 @@ test('shared Web entry opens the correct workspace and responsive navigation for
               return [style.color, style.backgroundColor];
             };
             return {
+              typography: ['main h1','main h2','main .MuiTypography-body2','main .MuiButton-containedPrimary'].map(selector => {
+                const el = document.querySelector(selector);
+                if (!el) return null;
+                const {fontSize,fontWeight,lineHeight} = getComputedStyle(el);
+                return [fontSize,fontWeight,lineHeight];
+              }),
               overflow: document.documentElement.scrollWidth - innerWidth,
               primary: css('main .MuiButton-containedPrimary'),
               selected: css('.MuiDrawer-paper .Mui-selected'),
@@ -197,6 +212,9 @@ test('shared Web entry opens the correct workspace and responsive navigation for
             };
           });
           assert.equal(state.overflow, 0, label);
+          assert.deepEqual(state.typography[0].slice(0,2), [p===mobile?'22px':'26px','700'],label);
+          if (typeBaseline.has(p)) assert.deepEqual(state.typography,typeBaseline.get(p),label+' must not resize text');
+          else typeBaseline.set(p,state.typography);
           if (tabs) assert.ok(contrast(...state.primary) >= 4.5, label + ': ' + state.primary);
           else if (p === page) {
             assert.ok(state.accent.startsWith('#'));
@@ -209,6 +227,17 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         }));
       }
     }
+    await mobile.evaluate(()=>document.documentElement.style.fontSize='200%');
+    await mobile.waitForFunction(()=>getComputedStyle(document.querySelector('main h1')).fontSize==='44px');
+    await mobile.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const zoom = await mobile.evaluate(()=>({
+      overflow:document.documentElement.scrollWidth-innerWidth,
+      header:document.querySelector('header.MuiAppBar-root').getBoundingClientRect().bottom,
+      title:document.querySelector('main h1').getBoundingClientRect().top,
+    }));
+    assert.equal(zoom.overflow,0,role);
+    assert.ok(zoom.title >= zoom.header, role+' title under header');
+    await mobile.evaluate(()=>document.documentElement.style.removeProperty('font-size'));
     if (role === 'patient') {
       await checkPlanEntry(mobile, home);
     } else {

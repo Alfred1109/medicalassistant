@@ -52,13 +52,13 @@ const HealthThresholdPage = () => {
           color="text.primary"
         >
           <TuneIcon sx={{ mr: 0.5 }} fontSize="inherit" />
-          {text('健康数据阈值管理', 'Health thresholds')}
+          {text('阈值', 'Thresholds')}
           {patientId && ` - ${scoped.data?.name || (scoped.loading ? text('加载中…', 'Loading...') : patientId)}`}
         </Typography>
       </Breadcrumbs>
 
       <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 3 } }}>
-        <Typography variant="h5" gutterBottom>
+        <Typography component="h1" variant="h5" gutterBottom>
           {text('健康数据阈值管理', 'Health thresholds')}
           {patientId && ` - ${text('患者专属阈值', 'Patient-specific')}`}
         </Typography>

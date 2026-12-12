@@ -177,7 +177,7 @@ function AnswerChanges() {
 
   return <><Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>
     <Stack spacing={1}>
-      <Typography variant="h6">{text('答卷变更同步', 'Response change sync')}</Typography>
+      <Typography component="h1" variant="h6">{text('答卷变更同步', 'Response change sync')}</Typography>
       {status && <Typography variant="body2" color="text.secondary">
         {status.initialized
           ? text('已建立来源检查点', 'Source checkpoint configured')

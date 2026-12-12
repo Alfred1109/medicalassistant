@@ -81,6 +81,10 @@ export default function AppearancePanel({ admin = false, platformEntry = false, 
     return [colors.accent, colors['accent-soft'], colors['sage-soft']];
   };
   const modes = { light: text('浅色','Light'), dark: text('深色','Dark'), auto: text('跟随系统','System') };
+  const readings: Record<InterfacePreferences['reading'], string> = {
+    system: text('跟随系统字号','System text size'), standard: text('标准阅读','Standard'),
+    comfortable: text('舒适阅读','Comfortable'), large: text('大字阅读','Large'),
+  };
   const languages = { 'zh-CN': '简体中文', 'en-US': 'English' };
   const proposed = { ...appearance.platform, ...values };
   const flag: Record<string, string> = { true: text('开启','On'), false: text('关闭','Off') };
@@ -90,7 +94,7 @@ export default function AppearancePanel({ admin = false, platformEntry = false, 
         const selected = value === 'inherit' ? undefined : value === 'true' ? true : value === 'false' ? false : value;
         update({ ...values, [key]: selected });
       }}>
-      {!platform && <MenuItem value="inherit">{text('跟随平台','Inherit')} · {options[String(defaults[key])]}</MenuItem>}
+      {!platform && <MenuItem value="inherit">{text('跟随平台','Inherit')} · <Box component="span" sx={{display:'inline-block', maxWidth:'100%'}}>{options[String(defaults[key])]}</Box></MenuItem>}
       {Object.entries(options).map(([value, name]) => <MenuItem key={value} value={value}>{name}</MenuItem>)}
     </TextField>;
 
@@ -105,7 +109,7 @@ export default function AppearancePanel({ admin = false, platformEntry = false, 
     <Box>
       <Typography variant="h6" component="h2">{platform ? text('平台默认外观','Default workspace appearance') : text('个人外观','Personal appearance')}</Typography>
       <Typography variant="body2" color="text.secondary">
-        {platform ? text('配色与显示模式适用于 Web、H5 和微信小程序，其他设置适用于 Web 和 H5。个人选择优先。','Color and display mode apply to Web, mobile Web and WeChat. Other settings are Web only. Personal choices take priority.')
+        {platform ? text('配色、显示模式和阅读模式适用于 Web、H5 和微信小程序，其他设置适用于 Web 和 H5。个人选择优先。','Color, display and reading modes apply to Web, mobile Web and WeChat. Other settings are Web only. Personal choices take priority.')
           : text('只影响当前账号，跨设备同步。未单独选择的项目跟随平台。','Synced across devices for this account. Unchanged items follow the platform.')}
       </Typography>
     </Box>
@@ -137,12 +141,13 @@ export default function AppearancePanel({ admin = false, platformEntry = false, 
     </Box>
     <Box sx={{ display: 'grid', gap: 2.5, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 310px), 1fr))' }}>
       {option('theme', text('显示模式','Display mode'), modes)}
+      {option('reading', text('阅读模式','Reading mode'), readings)}
       {option('language', text('语言','Language'), languages)}
       {option('compactMode', text('紧凑模式','Compact spacing'), flag)}
       {option('enableAnimations', text('动画效果','Animations'), flag)}
     </Box>
     <Typography variant="body2" color="text.secondary">
-      {text('跟随系统会自动切换深浅色。设备开启减弱动态时，优先减少动画。','System mode follows light and dark settings. Reduced motion takes priority.')}
+      {text('阅读模式不随配色改变。跟随系统字号使用浏览器默认文字大小。设备开启减弱动态时，优先减少动画。','Text size is independent of color. System text size uses the browser default. Reduced motion takes priority.')}
     </Typography>
     {result === 'saved' && <Alert severity="success">{platform
       ? text('平台默认已保存。其他账号下次加载工作台时生效。','Defaults saved. Other accounts will see changes on reload.')
@@ -166,7 +171,7 @@ export default function AppearancePanel({ admin = false, platformEntry = false, 
       <DialogTitle>{text('更改平台默认外观？','Change platform defaults?')}</DialogTitle>
       <DialogContent>
         <Typography>{text('所有使用平台默认值的账号都会受到影响，个人选择不变。','Affects all accounts using defaults. Personal choices are unchanged.')}</Typography>
-        <Typography sx={{ mt: 2 }}>{[paletteNames[proposed.palette], modes[proposed.theme], languages[proposed.language],
+        <Typography sx={{ mt: 2 }}>{[paletteNames[proposed.palette], modes[proposed.theme], readings[proposed.reading], languages[proposed.language],
           text('紧凑','Compact') + ' ' + flag[String(proposed.compactMode)],
           text('动画','Animations') + ' ' + flag[String(proposed.enableAnimations)]].join(' · ')}</Typography>
       </DialogContent>

@@ -411,7 +411,7 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
         {text('患者数据监测', 'Patient Data Monitoring')}
       </Typography>
       {!requestedPatient && actor && <Paper variant="outlined" sx={{p:{xs:1.5,sm:2.5}, mb:2}}>
-        <ClinicalReviewQueue key={monitoringQueue.page} kind="alerts" basePath={recordsBase} queue={monitoringQueue}
+        <ClinicalReviewQueue heading="h2" key={monitoringQueue.page} kind="alerts" basePath={recordsBase} queue={monitoringQueue}
           source={taskSource(actor, false, 'monitoring', {page:monitoringQueue.page})} />
       </Paper>}
       {back && <Button component={Link} to={back.to} state={back.state}>
@@ -511,7 +511,8 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                             {vital.label}
                           </Typography>
                         </Box>
-                        <Box display="flex" alignItems="baseline">
+                        <Box display="flex" alignItems="baseline" sx={{ fontVariantNumeric:'tabular-nums',
+                          '& > :first-child': {fontSize:'var(--rehab-metric)'}, '& > :last-child':{flexShrink:0} }}>
                           <Typography variant="h4" component="span">
                             {vital.value}
                           </Typography>
@@ -578,7 +579,8 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                           <Typography variant="subtitle1" gutterBottom>最近完整血压记录</Typography>
                           {latestBP ? (
                             <>
-                              <Box display="flex" alignItems="baseline">
+                              <Box display="flex" alignItems="baseline" sx={{ fontVariantNumeric:'tabular-nums',
+                          '& > :first-child': {fontSize:'var(--rehab-metric)'}, '& > :last-child':{flexShrink:0} }}>
                                 <Typography variant="h4" component="span">
                                   {latestBP.value}
                                 </Typography>
@@ -652,7 +654,7 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                               <TableRow key={row.id} hover>
                                 <TableCell>
                                   <Box display="flex" alignItems="center">
-                                    {row.value} {row.unit}
+                                    <Box component="span" sx={{display:"inline-block", maxWidth:"100%",fontVariantNumeric:"tabular-nums"}}>{row.value} {row.unit}</Box>
                                   </Box>
                                 </TableCell>
                                 <TableCell>

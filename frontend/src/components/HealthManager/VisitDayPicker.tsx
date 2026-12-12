@@ -11,13 +11,13 @@ export default function VisitDayPicker({ day, onDay }: { day?: string; onDay: (d
   const first = startOfWeek(anchor, { weekStartsOn:1 });
   const today = formatAppDate(new Date(), 'day');
   const move = (days: number) => onDay(formatAppDate(addDays(anchor, days), 'day'));
-  const weekday = new Intl.DateTimeFormat(preferences.language, {weekday:'short'});
+  const weekday = new Intl.DateTimeFormat(preferences.language, {weekday:preferences.language === 'zh-CN' ? 'narrow' : 'short'});
   const full = new Intl.DateTimeFormat(preferences.language, {dateStyle:'full'});
   return <Box component="nav" aria-label={text('随访日历','Follow-up calendar')}
     sx={{ maxWidth:720, mb:1.5, '& button': { minWidth:0, minHeight:44 } }}>
     <Stack direction="row" alignItems="center" justifyContent="space-between" gap={0.5}>
       <Button onClick={() => move(-7)}>{text('上周','Prev week')}</Button>
-      <Typography fontWeight={650} align="center" variant="body2">
+      <Typography fontWeight={600} align="center" variant="body2">
         {day || formatAppDate(first,'day').slice(0,7)}
       </Typography>
       <Button onClick={() => move(7)}>{text('下周','Next week')}</Button>
@@ -28,10 +28,10 @@ export default function VisitDayPicker({ day, onDay }: { day?: string; onDay: (d
         const key = formatAppDate(value,'day');
         return <Button key={i} aria-label={full.format(value)} aria-pressed={key === day}
           aria-current={key === today ? 'date' : undefined} onClick={() => onDay(key)}
-          sx={{py:0.75, px:0, flexDirection:'column', bgcolor:'background.paper', color:'text.primary',
+          sx={{py:0.75, px:0, flexDirection:'column', fontVariantNumeric:'tabular-nums', bgcolor:'background.paper', color:'text.primary',
             borderBottom:2, borderColor:key === today ? 'primary.main' : 'transparent',
             '&[aria-pressed=true]':{color:'primary.contrastText', bgcolor:'primary.main'} }}>
-          <Typography component="span" variant="caption">{weekday.format(value)}</Typography>
+          <Typography component="span" variant="caption">{weekday.format(value).slice(0,2)}</Typography>
           <Typography component="span" variant="body2" fontWeight={700}>{value.getDate()}</Typography>
         </Button>;
       })}

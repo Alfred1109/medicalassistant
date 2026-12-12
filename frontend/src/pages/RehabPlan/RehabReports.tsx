@@ -53,7 +53,7 @@ function ReportContent({ row }: { row: RehabReport }) {
       {metrics.map(item => (
         <Paper key={item.label} variant="outlined" sx={{ p: 1.5, borderRadius: 2, bgcolor: item.bg, borderColor: 'transparent' }}>
           <Typography variant="caption" sx={{ color: item.fg, fontWeight: 700, display: 'block' }}>{item.label}</Typography>
-          <Typography variant="h6" fontWeight={800} sx={{ color: item.fg, mt: 0.5, fontVariantNumeric: 'tabular-nums' }}>
+          <Typography variant="h6" fontWeight={700} sx={{ color: item.fg, mt: 0.5, fontVariantNumeric: 'tabular-nums' }}>
             {item.value} <Typography component="span" variant="caption" sx={{ color: item.fg, fontWeight: 600 }}>{item.unit}</Typography>
           </Typography>
         </Paper>
@@ -75,7 +75,7 @@ function ReportContent({ row }: { row: RehabReport }) {
             <Box key={`${value.label}-${index}`} sx={{ p: 1.5, borderRadius: 1.5, border: 1, borderColor: 'divider', bgcolor: 'background.default' }}>
               <Stack direction="row" justifyContent="space-between" alignItems="baseline" gap={1}>
                 <Typography variant="body2" fontWeight={700}>{value.label}</Typography>
-                <Typography variant="subtitle1" fontWeight={800} color="primary.main" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                <Typography variant="subtitle1" fontWeight={700} color="primary.main" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                   {value.value} {value.unit}
                 </Typography>
               </Stack>

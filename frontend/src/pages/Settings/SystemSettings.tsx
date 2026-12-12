@@ -237,7 +237,7 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
             sx={{
               '& .MuiTabs-scrollButtons': { width: { xs: 32, sm: 40 } },
               '& .MuiTab-root': { width: { xs: '50%', sm: 'auto' }, minWidth: { xs: 80, sm: 90 },
-                px: { xs: 0.5, sm: 2 }, fontSize: { xs: 13, sm: 14 }, lineHeight: 1.35 },
+                px: { xs: 0.5, sm: 2 }, fontSize: { xs:'var(--rehab-caption)', sm:'0.875rem' }, overflowWrap:'anywhere', lineHeight: 1.35 },
             }}
           >
             <Tab icon={<NotificationsIcon />} label={uiLabel("通知设置")} {...a11yProps(0)} />

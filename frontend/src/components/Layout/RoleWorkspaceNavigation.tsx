@@ -49,9 +49,9 @@ export default function RoleWorkspaceNavigation({ role, mobile }: { role: keyof 
     ? new URLSearchParams(search).get('patientId') : null;
   const rehabSearch = patient ? '?' + new URLSearchParams({patientId:patient}) : '';
   return (
-    <Box component="nav" aria-label={text('角色导航', 'Role navigation')} sx={mobile ? {
+    <Box component="nav" data-role-dock={mobile || undefined} aria-label={text('角色导航', 'Role navigation')} sx={mobile ? {
       position: 'fixed', bottom: 0, insetInline: 0, zIndex: theme => theme.zIndex.appBar,
-      display: 'flex', bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider',
+      display: 'flex', flexWrap:'wrap', bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider',
       pb: 'env(safe-area-inset-bottom)',
     } : { display: 'flex', gap: 0.5, ml: 3 }}>
       {roleTabs[role].map(({ id, cn, en, icon: Icon }) => (
@@ -59,9 +59,10 @@ export default function RoleWorkspaceNavigation({ role, mobile }: { role: keyof 
           to={menuPathFor(id) + (id === 'rehab-plans' ? rehabSearch : '')} end={id.endsWith('.index')}
           sx={{
             flexDirection: mobile ? 'column' : 'row', gap: mobile ? 0.25 : 0.75,
-            flex: mobile ? 1 : undefined, minHeight: mobile ? 58 : 40, minWidth: 0,
+            flex: mobile ? '1 0 auto' : undefined, maxWidth:'100%', minHeight: mobile ? 58 : 40, minWidth: 0,
             px: mobile ? 0.25 : 1.25, borderRadius: mobile ? 0 : 1.5,
-            color: 'text.secondary', fontSize: mobile ? 12 : 14, lineHeight: 1.25,
+            color: 'text.secondary', fontSize: mobile ? 'var(--rehab-nav-size)' : '0.875rem', lineHeight: 1.3,
+            textAlign: 'center', overflowWrap:'anywhere', textWrap:'balance', py: 0.5,
             '&[aria-current="page"]': { color: 'primary.main', fontWeight: 700, bgcolor: mobile ? undefined : 'action.selected' },
             '&:focus-visible': { outline: '2px solid', outlineOffset: -2 },
           }}>

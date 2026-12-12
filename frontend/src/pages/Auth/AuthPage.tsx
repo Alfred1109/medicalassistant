@@ -100,7 +100,7 @@ export default function AuthPage() {
                   <MonitorHeartOutlined aria-hidden="true" />
                 </Box>
                 <Box>
-                  <Typography component="p" fontWeight={750} sx={{ lineHeight: 1.25 }}>RehabAssist</Typography>
+                  <Typography component="p" fontWeight={700} sx={{ lineHeight: 1.25 }}>RehabAssist</Typography>
                   <Typography component="p" variant="body2" color="text.secondary">
                     {text('康复平台', 'Rehabilitation Platform')}
                   </Typography>

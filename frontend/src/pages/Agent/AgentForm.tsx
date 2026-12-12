@@ -340,7 +340,7 @@ const AgentForm = () => {
               </Grid>
               
               <Grid item xs={12}>
-                <Box sx={{ display: 'flex', alignItems: 'flex-start' }}>
+                <Box sx={{ display: 'flex', flexDirection:{xs:'column',sm:'row'}, gap:1, alignItems: 'flex-start' }}>
                   <TextField
                     fullWidth
                     id="parameters"
@@ -362,7 +362,7 @@ const AgentForm = () => {
                       onClick={handleGenerateParameters}
                       disabled={loading || generatingParameters}
                       startIcon={generatingParameters ? <CircularProgress size={20} /> : <AutoFixHighIcon />}
-                      sx={{ ml: 1, minWidth: '120px', height: '56px' }}
+                      sx={{ flexShrink:0, minWidth:'120px', minHeight:48 }}
                     >
                       {generatingParameters ? '生成中...' : 'AI生成参数'}
                     </Button>

@@ -115,15 +115,15 @@ export default function InterfaceRoot({ children }: { children: ReactNode }) {
     }
   }, [account, identity, ready, appearance]);
 
-  const { language, theme: mode, compactMode, enableAnimations } = preferences;
+  const { language, theme: mode, reading, compactMode, enableAnimations } = preferences;
   const systemDark = useMediaQuery('(prefers-color-scheme: dark)');
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const dark = mode === 'dark' || (mode === 'auto' && systemDark);
   const animate = enableAnimations && !reducedMotion;
   const theme = useMemo(() => createMedicalTheme({
-    dark, compactMode, animate, language, workspace,
+    dark, compactMode, animate, language, workspace, reading, patient: userRole === 'patient',
     patientPalette: workspace ? preferences.palette : patientPalette,
-  }), [dark, compactMode, animate, language, workspace, preferences.palette, patientPalette]);
+  }), [dark, compactMode, animate, language, workspace, preferences.palette, patientPalette, reading, userRole]);
   const value = useMemo<InterfaceContextValue>(() => ({
     preferences, patientPalette, setPatientPalette, ready, saving, loadFailed, appearance, reload,
     save: (changes, inherit) => persist('account', changes, inherit),
@@ -133,12 +133,13 @@ export default function InterfaceRoot({ children }: { children: ReactNode }) {
   }), [preferences, patientPalette, setPatientPalette, ready, saving, loadFailed, appearance, reload, persist, language]);
 
   useEffect(() => {
+    document.documentElement.dataset.reading = reading;
     document.documentElement.dataset.palette = preferences.palette;
     document.documentElement.lang = language;
     document.title = language === 'en-US' ? 'RehabAssist' : '医疗康复智能助手';
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     document.documentElement.dataset.motion = animate ? 'enabled' : 'disabled';
-  }, [language, dark, animate, preferences.palette]);
+  }, [language, dark, animate, preferences.palette, reading]);
 
   return <InterfaceContext.Provider value={value}>
     <ThemeProvider theme={theme}>

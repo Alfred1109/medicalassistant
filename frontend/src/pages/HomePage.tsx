@@ -1,3 +1,4 @@
+import campus from '../shared/admin.svg';
 import { Box, Button, Chip, Container, Paper, Stack, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import {
@@ -160,7 +161,7 @@ export default function HomePage() {
                 component="h1"
                 sx={{
                   fontSize: { xs: '1.95rem', sm: '2.65rem' },
-                  fontWeight: 750,
+                  fontWeight: 700,
                   lineHeight: 1.18,
                   letterSpacing: '-0.025em',
                   color: 'text.primary',
@@ -189,7 +190,7 @@ export default function HomePage() {
                       borderRadius: '12px',
                       minHeight: 50,
                       px: 3,
-                      fontWeight: 650,
+                      fontWeight: 600,
                       fontSize: 15,
                       width: { xs: '100%', sm: 'auto' },
                       boxShadow: '0 8px 20px rgba(37, 99, 235, 0.22)',
@@ -208,7 +209,7 @@ export default function HomePage() {
                       borderRadius: '12px',
                       minHeight: 50,
                       px: 3,
-                      fontWeight: 650,
+                      fontWeight: 600,
                       fontSize: 15,
                       width: { xs: '100%', sm: 'auto' },
                     }}
@@ -226,7 +227,7 @@ export default function HomePage() {
                       borderRadius: '12px',
                       minHeight: 50,
                       px: 3,
-                      fontWeight: 650,
+                      fontWeight: 600,
                       fontSize: 15,
                       width: { xs: '100%', sm: 'auto' },
                     }}
@@ -247,7 +248,7 @@ export default function HomePage() {
                         borderRadius: '12px',
                         minHeight: 50,
                         px: 3,
-                        fontWeight: 650,
+                        fontWeight: 600,
                         fontSize: 15,
                         width: { xs: '100%', sm: 'auto' },
                         boxShadow: '0 8px 20px rgba(37, 99, 235, 0.22)',
@@ -313,6 +314,8 @@ export default function HomePage() {
               justifyContent: 'center',
             })}
           >
+            <Box component="img" src={campus} alt="" aria-hidden="true" width={400} height={168}
+              sx={{ width:'100%', maxWidth:330, height:'auto', alignSelf:'center', mb:1.5 }} />
             <Stack spacing={2}>
               {features.map(({ icon, title, detail }) => (
                 <Box

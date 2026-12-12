@@ -206,7 +206,7 @@ function TaskList() {
     {prompt}
       <AdminQuestionnaireFlow />
       <Box display="flex" justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} mb={2} gap={1} flexDirection={{ xs: 'column', sm: 'row' }}>
-        <Typography variant="h5">{text('问卷填报任务', 'Form filling tasks')}</Typography>
+        <Typography component="h1" variant="h5">{text('问卷填报任务', 'Form filling tasks')}</Typography>
         <Box display="flex" gap={1} flexWrap="wrap">
           <Button variant="outlined" onClick={() => void load(queryRef.current)} disabled={loading || busyTaskId !== null}>{text('刷新', 'Refresh')}</Button>
           <Button variant="contained" onClick={() => setCreating(true)}>{text('新建任务', 'New task')}</Button>
@@ -272,7 +272,7 @@ function TaskList() {
                       <Typography variant="body2" color="text.secondary">{text('患者', 'Patient')}</Typography>
                       <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{task.patientId}</Typography>
                       <Typography variant="body2" color="text.secondary">{text('远端引用', 'Remote refs')}</Typography>
-                      <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: 12, overflowWrap: 'anywhere' }}>
+                      <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: 'var(--rehab-caption)', overflowWrap: 'anywhere' }}>
                         {task.remoteRefs.project_id} / {task.remoteRefs.center_id} / {task.remoteRefs.subject_id} / {task.remoteRefs.questionnaire_id}
                       </Typography>
                       <Typography variant="body2" color="text.secondary">{text('创建时间', 'Created')}</Typography>
@@ -314,14 +314,14 @@ function TaskList() {
               )}
               {tasks.map((task) => (
                 <TableRow key={task.id} hover>
-                  <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }}>
+                  <TableCell sx={{ fontFamily: 'monospace', fontSize: 'var(--rehab-caption)' }}>
                     {task.id}
                   </TableCell>
-                  <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }}>
+                  <TableCell sx={{ fontFamily: 'monospace', fontSize: 'var(--rehab-caption)' }}>
                     {task.patientId}
                   </TableCell>
                   <TableCell>{task.visitCode ?? '—'}</TableCell>
-                  <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }}>
+                  <TableCell sx={{ fontFamily: 'monospace', fontSize: 'var(--rehab-caption)' }}>
                     {task.remoteRefs.project_id} / {task.remoteRefs.center_id} /{' '}
                     {task.remoteRefs.subject_id} / {task.remoteRefs.questionnaire_id}
                   </TableCell>

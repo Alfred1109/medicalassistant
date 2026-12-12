@@ -87,7 +87,7 @@ function Registry({ admin }: { admin: boolean }) {
     {list.data?.items.map(entry => <Paper variant="outlined" key={entry.id} sx={{ p: 1.5 }}>
       <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="center">
         <Stack spacing={0.5} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-          <Typography fontWeight={650}>{entry.metadata.title}</Typography>
+          <Typography fontWeight={600}>{entry.metadata.title}</Typography>
           <Typography variant="body2" color="text.secondary">
             {text(KINDS[entry.metadata.kind][0], KINDS[entry.metadata.kind][1])} · {entry.metadata.version_reference}
             {entry.reviewer && ' · ' + entry.reviewer.name}
@@ -223,7 +223,7 @@ function EntryDialog({ entryId, admin, close, onSaved }: { entryId: string; admi
         </Stack>
       </>}
       {!!entry?.history?.length && <Stack spacing={0.5}>
-        <Typography fontWeight={650}>{text('历史记录', 'History')}</Typography>
+        <Typography fontWeight={600}>{text('历史记录', 'History')}</Typography>
         {entry.history.map(event => <Stack spacing={0.5} key={event.revision} sx={{ overflowWrap: 'anywhere' }}>
           <Typography variant="body2">
             {formatAppDate(event.at, 'minute', { assumeUtc: true })} · {text(ACTIONS[event.action][0], ACTIONS[event.action][1])}

@@ -1,3 +1,4 @@
+import contours from '../../shared/contours.svg';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
@@ -144,7 +145,7 @@ function BrandLockup({ component = 'div' }: { component?: React.ElementType }) {
       }}>
         <MonitorHeartIcon aria-hidden sx={{ fontSize: 20 }} />
       </Box>
-      <Typography noWrap sx={{ fontWeight: 700, fontSize: 15, letterSpacing: '-0.2px', color: 'text.primary' }}>
+      <Typography noWrap sx={{ fontWeight: 700, fontSize:'0.9375rem', letterSpacing: '-0.2px', color: 'text.primary' }}>
         RehabAssist · {text('康复平台', 'Rehab')}
       </Typography>
     </Box>
@@ -224,8 +225,8 @@ const MenuItemComponent: React.FC<{
             color={item.chip.color} 
             size="small" 
             sx={{ 
-              height: 20, 
-              fontSize: '0.625rem',
+              minHeight: 20,
+              fontSize: 'var(--rehab-caption)',
               ml: 0.5
             }}
           />
@@ -286,7 +287,7 @@ const SubmenuItemComponent: React.FC<{
               label={label(item.chip.text)}
               color={item.chip.color} 
               size="small" 
-              sx={{ ml: 1, height: 20, fontSize: '0.625rem' }}
+              sx={{ ml: 1, minHeight: 20, fontSize: 'var(--rehab-caption)' }}
             />
           )}
           {isOpen ? <ExpandLess /> : <ExpandMore />}
@@ -335,6 +336,23 @@ const Layout: React.FC = () => {
   }, []);
   const isAdminMini = adminDesktop && adminCollapsed;
   const workspaceRole = hasWorkspaceTabs(userRole) ? userRole : null;
+  // Fixed bars can grow as soon as text settings or language change.
+  const shell = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    const host = shell.current;
+    if (!host) return;
+    const header = host.querySelector('header.MuiAppBar-root');
+    const dock = host.querySelector('[data-role-dock]');
+    const measure = () => {
+      host.style.setProperty('--top-bar', (header?.clientHeight ?? 64) + 'px');
+      host.style.setProperty('--bottom-bar', (dock?.clientHeight ?? 0) + 'px');
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (header) observer.observe(header);
+    if (dock) observer.observe(dock);
+    return () => observer.disconnect();
+  }, [isMobile, workspaceRole]);
   const currentTab = workspaceRole && workspaceTabTitle(workspaceRole, location.pathname);
   const temporaryMenu = isMobile || Boolean(workspaceRole);
   const drawerWidth = adminDesktop ? (adminCollapsed ? 72 : 232) : DRAWER_WIDTH;
@@ -635,7 +653,7 @@ const Layout: React.FC = () => {
   );
   
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default' }}>
+    <Box ref={shell} sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default' }}>
       <AppBar 
         position="fixed" 
         elevation={0}
@@ -650,7 +668,7 @@ const Layout: React.FC = () => {
           }),
         }}
       >
-        <Toolbar>
+        <Toolbar sx={{ flexWrap:"wrap", rowGap:0.5, py:0.5, containerType:"inline-size", "& .MuiIconButton-root svg":{fontSize:24} }}>
           <IconButton
             color="inherit"
             aria-label={text('打开菜单', 'Open menu')}
@@ -672,7 +690,7 @@ const Layout: React.FC = () => {
             <BrandLockup />
           </Box>
           
-          {isMobile && currentTab && <Typography noWrap fontWeight={650} sx={{ display: { sm: 'none' } }}>
+          {isMobile && currentTab && <Typography fontWeight={600} sx={{ display: { sm: 'none' } }}>
             {text(currentTab.cn, currentTab.en)}
           </Typography>}
           {workspaceRole && !isMobile && <RoleWorkspaceNavigation role={workspaceRole} mobile={false} />}
@@ -714,7 +732,7 @@ const Layout: React.FC = () => {
                 onClick={handleMenuOpen}
                 size="small"
                 sx={{ 
-                  ml: 1,
+                  ml: {xs:0,sm:1},
                   border: currentRoleConfig ? 
                     `1px solid ${alpha(theme.palette.primary.main, 0.5)}` :
                     `1px solid ${theme.palette.divider}`,
@@ -725,8 +743,8 @@ const Layout: React.FC = () => {
               >
                 <Avatar 
                   sx={{ 
-                    width: 32, 
-                    height: 32, 
+                    width: 32,
+                    height: 32, fontSize:18,
                     bgcolor: 'primary.main',
                     color: 'primary.contrastText'
                   }}
@@ -861,9 +879,14 @@ const Layout: React.FC = () => {
         sx={{
           flexGrow: 1,
           px: { xs: 2, md: 3 },
-          pt: { xs: 9, md: 10 },
+          backgroundImage: `url("${contours}"), linear-gradient(to bottom, ${alpha(theme.palette.primary.main, .05)}, transparent)`,
+          backgroundPosition:'right var(--top-bar, 64px), top left',
+          backgroundSize:'min(55%, 620px) auto, 100% 22rem',
+          backgroundRepeat:'no-repeat',
+          '@media print, (forced-colors: active)': { backgroundImage:'none' },
+          pt:'calc(var(--top-bar, 64px) + 16px)',
           // Keep the last control above the fixed workspace tabs at every mobile width.
-          pb: { xs: workspaceRole ? 'calc(76px + env(safe-area-inset-bottom))' : 2, md: 3 },
+          pb: 'calc(var(--bottom-bar, 0px) + 24px)',
           width: temporaryMenu ? '100%' : `calc(100% - ${drawerWidth}px)`,
           minWidth: 0,
           maxWidth: '100%',

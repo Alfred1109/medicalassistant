@@ -1,4 +1,5 @@
 export const englishLabels: Readonly<Record<string, string>> = {
+  '当前阈值': 'Current thresholds',
   '健康': 'Health',
   '机构与人员': 'Organizations and people',
   '健康方案': 'Health plans',

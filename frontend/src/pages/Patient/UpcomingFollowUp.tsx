@@ -22,7 +22,7 @@ export default function UpcomingFollowUp({ returnTo }: { returnTo: string }) {
   const { data, error, loading, reload } = useAsyncResource(nextVisit);
   const { text } = useInterface();
   return <Box component="section" aria-labelledby="patient-upcoming">
-    <Stack direction="row" alignItems="center" justifyContent="space-between">
+    <Stack direction="row" flexWrap="wrap" useFlexGap alignItems="center" justifyContent="space-between">
       <Typography id="patient-upcoming" component="h2" variant="h6">{text('未来 7 天随访', 'Next 7 days')}</Typography>
       <Button component={Link} to="/app/patient/follow-ups" size="small">{text('全部随访', 'All visits')}</Button>
     </Stack>

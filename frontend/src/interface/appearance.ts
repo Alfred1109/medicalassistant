@@ -13,6 +13,9 @@ function decode(value: unknown): Partial<InterfacePreferences> {
   if (value.language === 'zh-CN' || value.language === 'en-US') data.language = value.language;
   if (value.language === 'zh-TW') data.language = 'zh-CN'; // Same fallback as the previous Web client.
   if (value.theme === 'light' || value.theme === 'dark' || value.theme === 'auto') data.theme = value.theme;
+  if (value.reading === 'system' || value.reading === 'standard' || value.reading === 'comfortable' || value.reading === 'large') {
+    data.reading = value.reading;
+  }
   if (typeof value.compactMode === 'boolean') data.compactMode = value.compactMode;
   if (typeof value.enableAnimations === 'boolean') data.enableAnimations = value.enableAnimations;
   if (value.palette === 'professional' || value.palette === 'peach' || value.palette === 'candy') data.palette = value.palette;
@@ -32,7 +35,7 @@ export function readPlatform(value: unknown) {
   const raw = decode(ui);
   const platform: PlatformPreferences = { ...defaultInterfacePreferences, ...raw };
   if (value.ui.palette === 'role') platform.palette = 'role';
-  if (fields.some(key => ui[key] !== platform[key])) {
+  if (fields.some(key => !(key === 'reading' && !(key in ui)) && ui[key] !== platform[key])) {
     throw new Error('Incomplete platform settings');
   }
   const defaults = { ...platform, palette: platform.palette === 'role' ? role : platform.palette };

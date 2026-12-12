@@ -26,10 +26,10 @@ const NotFound: React.FC = () => {
         }}
       >
         <Typography 
-          variant="h1" 
+          variant="h1" component="p" aria-hidden="true"
           color="primary" 
           sx={{ 
-            fontSize: { xs: '6rem', md: '10rem' },
+            fontSize: 'min(25vw, 10rem)',
             fontWeight: 'bold',
             mb: 2
           }}
@@ -38,7 +38,7 @@ const NotFound: React.FC = () => {
         </Typography>
         
         <Typography 
-          variant="h4" 
+          variant="h4" component="h1"
           gutterBottom
           sx={{ mb: 3 }}
         >

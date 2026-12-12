@@ -282,7 +282,7 @@ const PermissionAuditLog: React.FC = () => {
         <CardContent>
           <Grid container spacing={2} alignItems="center">
             <Grid item xs={12} md={6}>
-              <Typography variant="h6" component="h2">
+              <Typography variant="h6" component="h1">
                 <VerifiedUserIcon sx={{ mr: 1, verticalAlign: 'middle' }} />
                 {uiLabel("权限操作审计日志")}
               </Typography>

@@ -1,3 +1,4 @@
+import WorkspaceLead from '../../components/common/WorkspaceLead';
 import WorkBrief from '../../components/Agent/WorkBrief';
 import { useCallback } from 'react';
 import { Alert, Box, Button, CardActionArea, CircularProgress, Paper, Stack, Typography } from '@mui/material';
@@ -102,37 +103,39 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
 
   return (
     <Stack spacing={{ xs: 2, md: 3 }} sx={{ width: '100%', maxWidth: 1180, mx: 'auto' }}>
-      <Stack
-        component="header"
-        direction="row"
-        alignItems="center"
-        justifyContent="space-between"
-        flexWrap="wrap"
-        gap={1}
-      >
-        <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-          <Typography variant="body2" color="text.secondary">
-            {text(
-              isManager ? '健康管理工作台' : '医生工作台',
-              isManager ? 'Care management dashboard' : 'Doctor dashboard',
-            )}{' '}
-            · {name}
-          </Typography>
-          <Typography variant="h5" component="h1" fontWeight={750} mt={0.5}>
-            {tasks
-              ? text('任务中心', 'Task center')
-              : text(
-                  isManager ? '随访与服务跟进' : '临床工作概览',
-                  isManager ? 'Care coordination' : 'Clinical overview',
-                )}
-          </Typography>
-        </Box>
-        {!tasks && (
-          <Button component={Link} to={isManager ? dayPath : taskPath} variant="contained" sx={{minHeight:44}} endIcon={<ArrowForwardIcon />}>
-            {isManager ? text('今日随访', 'Today’s visits') : text('疗程待办', 'Episode tasks')}
-          </Button>
-        )}
-      </Stack>
+      <WorkspaceLead role={isManager ? 'health_manager' : 'doctor'}>
+        <Stack
+          direction="row"
+          alignItems="center"
+          justifyContent={{xs:"flex-start",md:"space-between"}}
+          flexWrap="wrap"
+          gap={1}
+        >
+          <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+            <Typography variant="body2" color="text.secondary">
+              {text(
+                isManager ? '健康管理工作台' : '医生工作台',
+                isManager ? 'Care management dashboard' : 'Doctor dashboard',
+              )}{' '}
+              <Box component="span" sx={{display:'inline-block', maxWidth:'100%'}}>· {name}</Box>
+            </Typography>
+            <Typography variant="h5" component="h1" fontWeight={700} mt={0.5}>
+              {tasks
+                ? text('任务中心', 'Task center')
+                : text(
+                    isManager ? '随访与服务跟进' : '临床工作概览',
+                    isManager ? 'Care coordination' : 'Clinical overview',
+                  )}
+            </Typography>
+          </Box>
+          {!tasks && (
+            <Button component={Link} to={isManager ? dayPath : taskPath} variant="contained" sx={{minHeight:44}} endIcon={<ArrowForwardIcon />}>
+              {isManager ? text('今日随访', 'Today’s visits') : text('疗程待办', 'Episode tasks')}
+            </Button>
+          )}
+        </Stack>
+      </WorkspaceLead>
+
       {tasks ? (
         <Stack
           component="nav"
@@ -151,7 +154,7 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
               aria-current={category[0] === key ? 'page' : undefined}
               sx={{
                 minHeight: 42,
-                fontWeight: 650,
+                fontWeight: 600,
                 color: 'text.secondary',
                 '&[aria-current]': { bgcolor: 'action.selected', color: 'primary.main' },
               }}
@@ -163,9 +166,8 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
       ) : (
         <Stack component="nav" aria-label={isManager ? text('随访日程', 'Visit schedule') : text('临床核对', 'Clinical review')}
           direction="row" flexWrap="wrap" useFlexGap gap={1} sx={{
-            display: { xs:'grid', sm:'flex' },
-            gridTemplateColumns: isManager ? 'repeat(2, minmax(0, 1fr))' : 'repeat(3, minmax(0, 1fr))',
-            '& a': { minHeight: 44, minWidth:0, px: { xs:0.5, sm:1.5 }, textAlign:'center', overflowWrap:'anywhere', bgcolor:'background.paper' },
+            display: 'flex',
+            '& a': { flex: {xs:isManager ? '1 1 max(7rem, 45%)' : '1 1 5.5rem', sm:'0 1 auto'}, minHeight: 44, minWidth:0, px: { xs:0.5, sm:1.5 }, textAlign:'center', overflowWrap:'anywhere', bgcolor:'background.paper' },
           }}>
           {(isManager ? [
             [text('待安排', 'Unscheduled'), followupsPath + '?status=pending_schedule'],
@@ -230,7 +232,7 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
               visibleFollowups.map(({ id, caption, resource }) => (
                 <Box key={id} component="section" aria-label={caption}>
                   <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
-                    <Typography variant="subtitle1" component="h3" fontWeight={650}>
+                    <Typography variant="subtitle1" component="h3" fontWeight={600}>
                       {caption}
                       {!resource.loading && !resource.error ? ` · ${resource.total}` : ''}
                     </Typography>
@@ -294,7 +296,7 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
             {isManager && trainingPanel}
             {!tasks && <Box component="section" aria-label={categories[0][1]}>
               <Stack direction="row" alignItems="center" justifyContent="space-between">
-                <Typography variant="subtitle1" component="h3" fontWeight={650}>{categories[0][1]}</Typography>
+                <Typography variant="subtitle1" component="h3" fontWeight={600}>{categories[0][1]}</Typography>
                 <Button size="small" component={Link} to={taskPath + '?queue=episode'}>{text('全部疗程待办','All episode tasks')}</Button>
               </Stack>
               <EpisodeInbox embedded preview actor={actor} />
@@ -383,7 +385,7 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
                     <Typography variant="body2" color="text.secondary" textAlign="center">
                       {stat.label}
                     </Typography>
-                    <Typography fontSize={23} fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                    <Typography fontSize="var(--rehab-metric)" fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
                       {stat.loading ? '…' : (stat.value ?? '—')}
                     </Typography>
                   </Stack>
@@ -499,7 +501,7 @@ function ClinicalTools({ basePath, isManager }: { basePath: string; isManager: b
             >
               <Icon fontSize="small" />
             </Box>
-            <Typography variant="body2" fontWeight={650} title={detail} sx={{ overflowWrap: 'anywhere' }}>
+            <Typography variant="body2" fontWeight={600} title={detail} sx={{ overflowWrap: 'anywhere' }}>
               {label}
             </Typography>
           </CardActionArea>

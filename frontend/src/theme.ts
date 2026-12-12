@@ -1,3 +1,4 @@
+import { typography as type } from './shared/typography';
 import { palettes } from './shared/design';
 import { alpha, createTheme } from '@mui/material/styles';
 import { zhCN } from '@mui/material/locale';
@@ -62,7 +63,16 @@ export type WorkspacePalette = PatientPalette | 'professional';
 
 // 主题配色方案
 // 创建医疗主题配色
-export function createMedicalTheme({ dark = false, compactMode = false, animate = true, language = 'zh-CN', workspace = false, patientPalette = null as WorkspacePalette | null } = {}) {
+export function createMedicalTheme({ dark = false, compactMode = false, animate = true, language = 'zh-CN', workspace = false, patient = false, reading = 'system' as keyof typeof type.scales, patientPalette = null as WorkspacePalette | null } = {}) {
+  const { sizes, desktop, family: font, weights, leading } = type;
+  const rem = (px: number) => px / 16 + 'rem';
+  const responsive = (key: keyof typeof desktop) => ({
+    fontSize: rem(sizes[key]), '@media (min-width:900px)': { fontSize: rem(desktop[key]) },
+  });
+  const pageTitle = { ...responsive('page'), fontWeight: weights.strong, lineHeight: leading.heading };
+  const paragraph = patient
+    ? { ...responsive('reading'), lineHeight: leading.reading }
+    : { fontSize: rem(sizes.body), lineHeight: leading.body };
   const isSoftLight = !dark && (patientPalette === 'peach' || patientPalette === 'candy');
   const family = palettes[patientPalette || 'professional'];
   const tokens = family[dark ? 'dark' : 'light'];
@@ -118,58 +128,20 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       },
     },
     typography: {
-      fontFamily: '"Inter", "Roboto", "Helvetica", "Arial", sans-serif',
-      h1: {
-        fontSize: '2.5rem',
-        fontWeight: 700,
-        lineHeight: 1.2,
-      },
-      h2: {
-        fontSize: '2rem',
-        fontWeight: 700,
-        lineHeight: 1.2,
-      },
-      h3: {
-        fontSize: '1.75rem',
-        fontWeight: 600,
-        lineHeight: 1.2,
-      },
-      h4: {
-        fontSize: '1.5rem',
-        fontWeight: 600,
-        lineHeight: 1.2,
-      },
-      h5: {
-        fontSize: '1.25rem',
-        fontWeight: 600,
-        lineHeight: 1.2,
-      },
-      h6: {
-        fontSize: '1rem',
-        fontWeight: 600,
-        lineHeight: 1.2,
-      },
-      subtitle1: {
-        fontSize: '1rem',
-        fontWeight: 500,
-      },
-      subtitle2: {
-        fontSize: '0.875rem',
-        fontWeight: 500,
-      },
-      body1: {
-        fontSize: isSoftLight ? '1.0625rem' : '1rem',
-        lineHeight: 1.55,
-      },
-      body2: {
-        fontSize: isSoftLight ? '0.9375rem' : '0.875rem',
-        lineHeight: 1.55,
-      },
-      button: {
-        fontWeight: 600,
-        fontSize: isSoftLight ? '0.95rem' : '0.875rem',
-        textTransform: 'none',
-      },
+      fontFamily: font,
+      allVariants: { letterSpacing:'normal' },
+      h1: { fontSize:'2.5rem', fontWeight:weights.strong, lineHeight:1.2 },
+      h2: { fontSize:'2rem', fontWeight:weights.strong, lineHeight:1.2 },
+      h3: { fontSize:'1.75rem', fontWeight:weights.strong, lineHeight:leading.heading },
+      h4: pageTitle,
+      h5: { ...responsive('section'), fontWeight:weights.medium, lineHeight:leading.heading },
+      h6: { ...responsive('section'), fontWeight:weights.medium, lineHeight:leading.heading },
+      subtitle1: { fontSize:rem(sizes.object), fontWeight:weights.medium, lineHeight:1.5 },
+      subtitle2: { fontSize:rem(sizes.body), fontWeight:weights.medium, lineHeight:1.5 },
+      body1: paragraph,
+      body2: { fontSize:rem(patient ? sizes.body : sizes.secondary), lineHeight:leading.body },
+      caption: { fontSize:rem(patient ? sizes.secondary : sizes.caption), lineHeight:1.5 },
+      button: { ...responsive('action'), fontWeight:weights.medium, lineHeight:leading.action, textTransform:'none' },
     },
     shape: {
       borderRadius: isSoftLight ? 14 : 10,
@@ -183,8 +155,33 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       buttonHover: `0px 4px 8px ${alpha(primaryPalette.main, 0.3)}`,
     },
     components: {
+      MuiSelect: { styleOverrides: { select: {
+        '&.MuiSelect-select': { whiteSpace:'normal', overflowWrap:'anywhere', height:'auto' },
+      } } },
+      MuiInputLabel: {
+        styleOverrides: { outlined: {
+          '&.MuiInputLabel-shrink': { transform:'translate(14px, -0.65rem) scale(0.875)', maxWidth:'calc(114% - 32px)' },
+        } },
+      },
+      MuiInputBase: { styleOverrides: { root: { fontSize:rem(sizes.body), lineHeight:1.5 } } },
+      MuiFormHelperText: { styleOverrides: { root: { fontSize:rem(sizes.caption), lineHeight:1.5 } } },
+      MuiTabs: {
+        styleOverrides: {
+          root: ({ ownerState }) => ownerState.variant === 'fullWidth' ? {
+            '& .MuiTabs-flexContainer': { flexWrap:'wrap' },
+            '& .MuiTab-root': { flexBasis:'auto', flexShrink:0, minWidth:0, maxWidth:'100%', px:1, overflowWrap:'anywhere' },
+            '& .MuiTabs-indicator': { display:'none' },
+            '& .Mui-selected': { boxShadow:'inset 0 -2px currentColor', bgcolor:'action.selected' },
+          } : {},
+        },
+      },
+      MuiTab: { styleOverrides: { root: { fontSize:rem(sizes.status), fontWeight:weights.medium, lineHeight:1.45 } } },
       MuiAlert: {
         styleOverrides: {
+          root: { flexWrap:'wrap', alignItems:'center' },
+          message: { flex:'1 1 8rem', overflowWrap:'anywhere' },
+          action: { flex:'0 0 auto', maxWidth:'100%', flexWrap:'wrap', py:0 },
+
           standardError: { color: tokens.danger, backgroundColor: tokens['danger-soft'] },
           standardWarning: { color: tokens.butter, backgroundColor: tokens['butter-soft'] },
           standardSuccess: { color: tokens.sage, backgroundColor: tokens['sage-soft'] },
@@ -196,7 +193,9 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       },
       MuiButton: {
         styleOverrides: {
+          sizeSmall: { fontSize:rem(sizes.status), lineHeight:leading.action },
           root: {
+            overflowWrap:'anywhere',
             textTransform: 'none',
             borderRadius: isSoftLight ? 12 : 8,
             minHeight: !workspace || isSoftLight ? 44 : undefined,
@@ -270,6 +269,7 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       MuiTableCell: {
         styleOverrides: {
           root: {
+            fontSize: rem(sizes.table), lineHeight:1.5, fontVariantNumeric:'tabular-nums',
             padding: compactMode ? '8px 12px' : '12px 16px',
             borderBottom: '1px solid rgba(0, 0, 0, 0.05)',
           },
@@ -283,6 +283,8 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       MuiChip: {
         styleOverrides: {
           root: {
+            fontSize:rem(sizes.status), lineHeight:leading.action, height:'auto', minHeight:'1.75em',
+            '& .MuiChip-label': { whiteSpace:'normal', overflowWrap:'anywhere', py:'0.15em' },
             borderRadius: 8,
           },
           filled: {
@@ -319,6 +321,14 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       MuiCssBaseline: {
         styleOverrides: {
           ':root': {
+            '--rehab-font': font,
+            '--rehab-nav-size': rem(sizes.nav),
+            '--rehab-caption': rem(sizes.caption),
+            '--rehab-object': rem(sizes.object),
+            '--rehab-metric': rem(sizes.metric),
+            fontSize: reading === 'system' ? '100%' : 'max(' + type.scales[reading] * 100 + '%, ' + type.scales[reading] * 16 + 'px)',
+            scrollPaddingBlock: '5rem',
+            '@media (min-width:900px)': { '--rehab-metric': rem(desktop.metric) },
             ...Object.fromEntries(Object.entries(tokens).map(([key, value]) => ['--rehab-' + key, value])),
             '--rehab-nav-surface': family.dark.surface,
             '--rehab-nav-text': family.dark.ink,
@@ -327,6 +337,24 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
             '--rehab-nav-ink': family.dark.accent,
             colorScheme: dark ? 'dark' : 'light',
           },
+          ...(workspace && {
+            // Floating labels assume a fixed control height. Give them a separate line at high zoom.
+            'main': { containerName: 'workspace', containerType: 'inline-size' },
+            '@container workspace (max-width: 18rem)': {
+              '.MuiTextField-root > .MuiInputLabel-outlined': {
+                position: 'static', transform: 'none', whiteSpace:'normal', maxWidth:'100%',
+                fontSize:rem(sizes.secondary), lineHeight:1.5, marginBottom:'0.3em',
+              },
+              '.MuiTextField-root > .MuiInputLabel-outlined + .MuiOutlinedInput-root legend': { display:'none' },
+              '.MuiFormControl-root': { maxWidth:'100%' },
+            },
+            'main h1.MuiTypography-root': { ...pageTitle, overflowWrap:'anywhere', textWrap:'balance' },
+            'main h2.MuiTypography-root': { ...responsive('section'), fontWeight:weights.strong, lineHeight:leading.heading },
+            'main h3.MuiTypography-root': { fontSize:rem(sizes.object), fontWeight:weights.medium, lineHeight:1.5 },
+            'main .MuiTypography-root': { overflowWrap:'anywhere' },
+            'main time, main output, .MuiTablePagination-root': { fontVariantNumeric:'tabular-nums' },
+          }),
+          '.MuiOutlinedInput-root .MuiOutlinedInput-notchedOutline legend': { fontSize:'0.875rem' },
           'a:focus-visible': { outline: '2px solid currentColor', outlineOffset: 2 },
           '.recharts-cartesian-axis-tick-value': { fill: tokens.muted },
           '.recharts-default-tooltip': { backgroundColor: tokens.surface + ' !important', color: tokens.ink, borderColor: tokens.line + ' !important' },

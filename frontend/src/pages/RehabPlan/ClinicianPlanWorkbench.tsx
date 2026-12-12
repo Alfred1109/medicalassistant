@@ -1584,7 +1584,7 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
     {(!searchParams.has('planId') || !patientId) && <PatientSelect role={actor.role} actorId={actor.id} label={uiLabel("选择已授权患者")}
           value={patient || undefined} onChange={changePatient} sx={{maxWidth:450}} />}
     {!patientId && <PatientDirectoryStart role={actor.role} actorId={actor.id} onChoose={changePatient}
-      action={progress ? text('查看进度', 'View progress') : text('打开方案', 'Open plans')} />}
+      action={progress ? text('查看进度', 'View progress') : text('查看方案列表', 'View plans')} />}
     {patient && <PatientWorkspace key={`${actor.id}:${patient.id}`} actor={actor} patient={patient} progress={progress}
       initialPlanId={searchParams.get('planId') || undefined} startCreating={!progress && searchParams.get('create') === '1'} />}
   </Stack></Container>;

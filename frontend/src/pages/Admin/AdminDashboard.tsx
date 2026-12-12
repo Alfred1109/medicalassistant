@@ -1,3 +1,4 @@
+import WorkspaceLead from '../../components/common/WorkspaceLead';
 import WorkBrief from '../../components/Agent/WorkBrief';
 import { listReferences } from '../../services/contentRegister';
 import { useCallback, useState } from 'react';
@@ -95,23 +96,25 @@ function AdminHomeForAccount() {
   }
 
   return <Stack spacing={{ xs: 2, md: 2.5 }} sx={{ maxWidth: 1440, mx: 'auto' }}>
-    <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
-      <Box>
-        <Typography component="h1" variant="h5" fontWeight={750}>{text('管理工作台', 'Administration workspace')}</Typography>
-        <Typography variant="body2" color="text.secondary" role="status" mt={0.5}>
-          {checking ? text('正在核对业务状态…', 'Checking operations…') :
-            unavailable === tasks.length ? text('待办状态暂不可用，请重试。', 'Queue status unavailable. Please retry.') :
-            text(`${pending.length} 类业务待处理 · ${unavailable ? unavailable + ' 类待核实' : '已核对 ' + tasks.length + ' 类'}`,
-              `${pending.length} workstreams need attention · ${unavailable ? unavailable + ' unavailable' : tasks.length + ' checked'}`)}
-        </Typography>
-      </Box>
-      <Button variant="outlined" startIcon={<Refresh />} disabled={refreshing} onClick={() => {
-        tasks.forEach(({ resource }) => resource.reload());
-        overview.reload();
-      }}>
-        {text('刷新状态', 'Refresh status')}
-      </Button>
-    </Stack>
+    <WorkspaceLead role="admin">
+      <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
+        <Box>
+          <Typography component="h1" variant="h5" fontWeight={700}>{text('管理工作台', 'Administration workspace')}</Typography>
+          <Typography variant="body2" color="text.secondary" role="status" mt={0.5}>
+            {checking ? text('正在核对业务状态…', 'Checking operations…') :
+              unavailable === tasks.length ? text('待办状态暂不可用，请重试。', 'Queue status unavailable. Please retry.') :
+              text(`${pending.length} 类业务待处理 · ${unavailable ? unavailable + ' 类待核实' : '已核对 ' + tasks.length + ' 类'}`,
+                `${pending.length} workstreams need attention · ${unavailable ? unavailable + ' unavailable' : tasks.length + ' checked'}`)}
+          </Typography>
+        </Box>
+        <Button variant="outlined" startIcon={<Refresh />} disabled={refreshing} onClick={() => {
+          tasks.forEach(({ resource }) => resource.reload());
+          overview.reload();
+        }}>
+          {text('刷新状态', 'Refresh status')}
+        </Button>
+      </Stack>
+    </WorkspaceLead>
 
     <Box sx={{
       display: 'grid', alignItems: 'start', gap: { xs: 2, md: 2 },
@@ -139,7 +142,7 @@ function AdminHomeForAccount() {
                 borderLeft: 3, borderColor: 'warning.main', bgcolor: 'action.hover',
                 '&:hover': { bgcolor: 'action.hover' },
               }}>
-                <Typography variant="body2" fontWeight={650}>{taskLabel}</Typography>
+                <Typography variant="body2" fontWeight={600}>{taskLabel}</Typography>
                 <Stack direction="row" spacing={1} alignItems="center">
                   {typeof value === 'number' && <Chip color="warning" size="small" label={numbers.format(value)} />}
                   <ArrowForward fontSize="small" color="primary" />
@@ -232,7 +235,7 @@ function AdminHomeForAccount() {
             minHeight: 72, '& + &': { borderLeft: 1, borderColor: 'divider' }, '&:hover': { bgcolor:'action.hover' },
           }}>
             <Typography variant="caption" color="text.secondary">{metric.label}</Typography>
-            <Typography variant="h5" color="primary" fontWeight={750} sx={{ overflowWrap:"anywhere", fontVariantNumeric: 'tabular-nums' }}>
+            <Typography variant="h5" color="primary" fontWeight={700} sx={{ overflowWrap:"anywhere", fontVariantNumeric: 'tabular-nums' }}>
               {overview.loading ? '…' : typeof metric.value === 'number' && Number.isSafeInteger(metric.value) && metric.value >= 0 ? numbers.format(metric.value) : '—'}
             </Typography>
           </CardActionArea>)}

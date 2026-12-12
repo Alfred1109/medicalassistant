@@ -91,7 +91,7 @@ function FunctionHistory({ patientId, href, state }: { patientId: string; href: 
       )}
       {result.data?.slice(0, all ? undefined : 3).map((row) => (
         <Box key={row.code + ':' + row.source} sx={{ mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
-          <Typography fontWeight={650}>
+          <Typography fontWeight={600}>
             {row.name} {row.code !== row.name && row.code} · {sources[row.source] || row.source}
           </Typography>
           <Box
@@ -109,7 +109,7 @@ function FunctionHistory({ patientId, href, state }: { patientId: string; href: 
                   {i ? text('最近', 'Latest') : text('前次', 'Previous')} ·{' '}
                   {point ? date(point.at) : text('无记录', 'No record')}
                 </Typography>
-                <Typography fontWeight={650}>
+                <Typography fontWeight={600}>
                   {!point ? '—' : (point.value ?? text('同一时间记录不一致', 'Conflicting entries'))}
                 </Typography>
               </Box>

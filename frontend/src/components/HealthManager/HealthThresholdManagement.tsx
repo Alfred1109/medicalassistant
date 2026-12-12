@@ -715,7 +715,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
   return (
     <Box>
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-        <Typography variant="h6">{uiLabel("健康数据阈值管理")}</Typography>
+        <Typography component="h2" variant="h6">{uiLabel("当前阈值")}</Typography>
         <Button
           variant="contained"
           color="primary"

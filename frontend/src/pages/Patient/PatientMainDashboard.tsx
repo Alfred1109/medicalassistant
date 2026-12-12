@@ -1,3 +1,4 @@
+import WorkspaceLead from '../../components/common/WorkspaceLead';
 import React from 'react';
 import UpcomingFollowUp from './UpcomingFollowUp';
 import TaskAvailability, { loadPatientTasks } from './TaskAvailability';
@@ -82,7 +83,7 @@ function PatientHome() {
     !plan.completion && Array.isArray(plan.items) && plan.items.some(item => item?.intervention_type === 'exercise');
   const todosPanel = (
     <Paper component="section" aria-labelledby="patient-todos-title" sx={{ p: { xs: 2, sm: 2.5 }, mb: 2, ...(taskAction && focusStyle) }}>
-      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+      <Stack direction="row" flexWrap="wrap" useFlexGap justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
         <Typography id="patient-todos-title" component="h2" variant="h6">{text('待办', 'Tasks')}</Typography>
         <Button component={Link} to="/app/patient/todos" state={homeReturn} size="small">
           {text('全部待办', 'All tasks')}
@@ -104,7 +105,7 @@ function PatientHome() {
   );
   const plansPanel = (
     <Paper component="section" aria-labelledby="patient-plan-title" sx={{ p: { xs: 2, sm: 2.5 }, mb: 2, ...(highlightPlan && focusStyle) }}>
-      <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} mb={1}>
+      <Stack direction="row" flexWrap="wrap" useFlexGap justifyContent="space-between" alignItems="center" gap={1} mb={1}>
         <Typography id="patient-plan-title" component="h2" variant="h6">{text('当前方案', 'Current plan')}</Typography>
         <Button component={Link} to="/app/rehab-plans" state={homeReturn} size="small">
           {text('查看全部方案','All plans')}
@@ -113,10 +114,10 @@ function PatientHome() {
       {loading ? <PanelLoading label={text('正在读取方案状态…', 'Loading plan status…')} /> :
         rehabPlansError ? <PanelError message={text('方案状态暂不可用', 'Plan status unavailable')} retryLabel={text('重试', 'Retry')} onRetry={retryPlans} /> :
         <Stack spacing={1} alignItems="flex-start">
-          <Typography component="h3" variant="subtitle1" fontWeight={700}>{stage}</Typography>
+          <Typography component="h3" variant="subtitle1" color="text.secondary">{stage}</Typography>
           {visiblePlans.map(plan => <Box key={plan.id} sx={{ width:'100%', overflowWrap:'anywhere',
             '& + &': { borderTop: 1, borderColor:'divider', pt:1.5 } }}>
-            <Typography fontWeight={600}>{plan.content.name || text('未命名方案','Untitled plan')}</Typography>
+            <Typography fontWeight={600} sx={{textWrap:"balance"}}>{plan.content.name || text('未命名方案','Untitled plan')}</Typography>
             {!plan.completion && plan.content.goal && <Typography variant="body2" color="text.secondary">
               {text('目标：','Goal: ')}{plan.content.goal}
             </Typography>}
@@ -148,17 +149,19 @@ function PatientHome() {
   );
   return (
     <Box sx={{ maxWidth: 720, mx: 'auto' }}>
-      <Typography component="h1" aria-label={text('患者首页', 'Patient home')} variant="h5" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>
-        {text(`${actor?.name || '患者'}，你好`, `Hello, ${actor?.name || 'patient'}`)}
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 2 }}>
-        {todoLoading ? text('正在读取健康任务…', 'Loading your health tasks…') :
-          todoError || todoSourceErrors.length ? text('部分健康任务暂时无法读取', 'Some health tasks are unavailable') :
-          todoItems.length ? text(`你有 ${todoItems.length} 项健康任务待处理`, `You have ${todoItems.length} health tasks`) :
-            text('查看康复方案和近期随访', 'Review your plans and upcoming visits')}
-      </Typography>
+      <WorkspaceLead role="patient">
+        <Typography component="h1" aria-label={text('患者首页', 'Patient home')} variant="h5" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>
+          {text(`${actor?.name || '患者'}，你好`, `Hello, ${actor?.name || 'patient'}`)}
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          {todoLoading ? text('正在读取健康任务…', 'Loading your health tasks…') :
+            todoError || todoSourceErrors.length ? text('部分健康任务暂时无法读取', 'Some health tasks are unavailable') :
+            todoItems.length ? text(`你有 ${todoItems.length} 项健康任务待处理`, `You have ${todoItems.length} health tasks`) :
+              text('查看康复方案和近期随访', 'Review your plans and upcoming visits')}
+        </Typography>
+      </WorkspaceLead>
 
-      {highlightPlan ? plansPanel : todosPanel}
+      <Box mt={2}>{highlightPlan ? plansPanel : todosPanel}</Box>
       {highlightPlan ? todosPanel : plansPanel}
 
       <Paper sx={{ p: { xs: 2, sm: 2.5 }, mb: 2 }}>

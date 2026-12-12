@@ -61,7 +61,7 @@ async function loadQueue(kind: Queue, page: number, signal: AbortSignal, status:
   if (!Array.isArray(data) || data.some(row => !row?.patient_id || !row.id || (row.status && row.status !== status)))
     throw Error('Invalid alert queue');
   const rows = data.slice(0, PAGE_SIZE).map((alert): WorkItem => ({
-    id: alert.id, patientId: alert.patient_id, title: alertTitle(alert) + ' · ' + alertReading(alert),
+    id: alert.id, patientId: alert.patient_id, title: alertTitle(alert),
     description: formatAppDate(alert.recorded_at, 'minute', {assumeUtc:true}), alert,
   }));
   return {rows, more:data.length > PAGE_SIZE, total:null};
@@ -89,8 +89,9 @@ export function TaskTitle({ patient, title }: { patient?: string; title: string 
   </Typography>;
 }
 
-export default function ClinicalReviewQueue({kind, basePath, queue, source}: {
+export default function ClinicalReviewQueue({kind, basePath, queue, source, heading = 'h3'}: {
   source: Source;
+  heading?: 'h2' | 'h3';
   kind:Queue; basePath:string; queue:ReturnType<typeof useClinicalReviewQueue>;
 }) {
   const {text} = useInterface();
@@ -102,8 +103,8 @@ export default function ClinicalReviewQueue({kind, basePath, queue, source}: {
   if (kind === 'training' && result && !result.rows.length && !result.total) return null;
   const caption = kind === 'training' ? text('待核验训练', 'Training awaiting review') : text('待处置监测预警', 'Active monitoring alerts');
   return <Box component="section" aria-label={caption}>
-    <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
-      <Typography variant="subtitle1" component="h3" fontWeight={650}>{caption}{result?.total != null ? ' · ' + result.total : ''}</Typography>
+    <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1} flexWrap="wrap">
+      <Typography variant="subtitle1" component={heading} fontWeight={600}>{caption}{result?.total != null ? ' · ' + result.total : ''}</Typography>
       {kind === 'alerts' && <Button size="small" onClick={() => setHistory(true)}>{text('处置历史', 'Disposition history')}</Button>}
     </Stack>
     {receipt && <Alert severity="success" onClose={() => setReceipt('')}>{receipt}</Alert>}
@@ -112,8 +113,12 @@ export default function ClinicalReviewQueue({kind, basePath, queue, source}: {
     {!result && !failed && <CircularProgress size={20} aria-label={caption} />}
     {failed && <Alert severity="warning" action={<Button size="small" onClick={reload}>{text('重试','Retry')}</Button>}>{text('列表读取失败。','Could not load this list.')}</Alert>}
     {result?.rows.map(row => <Stack key={row.id} direction="row" alignItems="center" justifyContent="space-between" gap={1}
-      sx={{ py:1, borderTop:'1px solid', borderColor:'divider' }}>
-      <Box sx={{minWidth:0,overflowWrap:'anywhere'}}><TaskTitle patient={row.patientName} title={row.title} />
+      sx={{ flexWrap:'wrap', '& > .MuiBox-root':{flex:'1 1 9rem'}, '& > button':{minHeight:44}, py:1, borderTop:'1px solid', borderColor:'divider' }}>
+      <Box sx={{minWidth:0,overflowWrap:'anywhere'}}>{row.alert ? <Typography variant="body2" fontWeight={600}>
+        {row.title} · <Box component="span" sx={{display:'inline-block', maxWidth:'100%', fontVariantNumeric:'tabular-nums'}}>
+          {alertReading(row.alert)}
+        </Box>
+      </Typography> : <TaskTitle patient={row.patientName} title={row.title} />}
         {row.alert && <Typography variant="body2">
           {row.alert.alert_level === 'critical' ? text('严重','Critical') : row.alert.alert_level === 'warning' ? text('警告','Warning') : row.alert.alert_level}
           {' · '}{text('患者编号','Patient ID')} {row.patientId}
@@ -138,7 +143,7 @@ export default function ClinicalReviewQueue({kind, basePath, queue, source}: {
 function AlertFacts({alert}: {alert: MonitoringAlert}) {
   const {text} = useInterface();
   return <Stack spacing={1}>
-    <Typography>{text('测量值', 'Reading')} · {alertReading(alert)}</Typography>
+    <Typography>{text('测量值', 'Reading')} · <Box component="span" sx={{display:'inline-block', fontVariantNumeric:'tabular-nums'}}>{alertReading(alert)}</Box></Typography>
     <Typography>{text('记录时间', 'Recorded at')} · {formatAppDate(alert.recorded_at, 'minute', {assumeUtc:true})}</Typography>
     <Typography>{text('预警级别', 'Alert level')} · {alert.alert_level === 'critical' ? text('严重', 'Critical') : alert.alert_level === 'warning' ? text('警告', 'Warning') : alert.alert_level}</Typography>
     <Typography variant="body2" color="text.secondary">{text('患者编号', 'Patient ID')} · {alert.patient_id}</Typography>
@@ -243,7 +248,7 @@ function AlertHistoryRows({status, basePath}: {status: Disposition; basePath: st
     </Alert>}
     {data?.rows.length === 0 && <Typography color="text.secondary">{text('此状态下暂无预警。', 'No alerts in this status.')}</Typography>}
     {data?.rows.map(({alert}) => alert && <Stack key={alert.id} spacing={1} sx={{pb:2, borderBottom:'1px solid', borderColor:'divider'}}>
-      <Typography component="h3" fontWeight={650}>{alertTitle(alert)}</Typography>
+      <Typography component="h3" fontWeight={600}>{alertTitle(alert)}</Typography>
       <AlertFacts alert={alert} />
       {alert.resolved_at && <Typography variant="body2">{text('处置时间', 'Processed at')} · {formatAppDate(alert.resolved_at, 'minute', {assumeUtc:true})}</Typography>}
       {alert.resolved_by && <Typography variant="body2">{text('处置人编号', 'Handled by')} · {alert.resolved_by}</Typography>}

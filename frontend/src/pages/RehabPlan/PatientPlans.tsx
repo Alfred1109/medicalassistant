@@ -241,7 +241,7 @@ function SupplementForm({ planId, feedbackId, onSaved }: { planId: string; feedb
 function PlanSummary({ plan, onFeedbackSaved, onUnavailable }: { plan: PublishedRehabPlan; onFeedbackSaved: () => void; onUnavailable: () => void }) {
   const { label: uiLabel } = useInterface();
   return <Stack spacing={2}>
-    <Typography variant="h5">{plan.content.name || uiLabel("康复方案")}</Typography>
+    <Typography component="h1" variant="h5">{plan.content.name || uiLabel("康复方案")}</Typography>
     {plan.completion && <Alert severity="success">
       {uiLabel('本阶段康复已完成')} · {dateText(plan.completion.completed_at)}
       <Typography sx={{ whiteSpace: 'pre-wrap' }}>{plan.completion.note}</Typography>
@@ -424,7 +424,7 @@ function PatientPlanListForActor({ progress, accountId }: { progress: boolean; a
   }, [items, loading, location.state]);
 
   return <Container maxWidth="md"><Stack spacing={2}>
-    <Typography variant="h4">{progress ? uiLabel("康复进度报告") : uiLabel("我的康复方案")}</Typography>
+    <Typography component="h1" variant="h4">{progress ? uiLabel("康复进度报告") : uiLabel("我的康复方案")}</Typography>
     <Typography color="text.secondary">{progress ? uiLabel("按方案查看本人执行反馈、训练周期和医护验收记录。") : uiLabel("这里只展示医护确认发布的方案。方案调整后，发布的新版本会显示在这里。")}</Typography>
     {loading && <CircularProgress size={24} aria-label={uiLabel("正在加载方案")} />}
     {error && <Alert severity="error" action={<Button onClick={() => setReload(value => value + 1)}>{uiLabel("重试")}</Button>}>{error}</Alert>}

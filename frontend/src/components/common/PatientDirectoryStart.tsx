@@ -56,12 +56,12 @@ function Directory({ role, actorId, action, onChoose }: Props) {
             sx={{ display: 'flex', gap: 1, width: '100%', textAlign: 'left', px: {xs:1.5, sm:2}, py: 1.5,
               '& + &': { borderTop: 1, borderColor: 'divider' }, '&:hover': { bgcolor:'action.hover' } }}>
             <Box component="span" sx={{ flex: 1, minWidth: 0, overflowWrap:'anywhere' }}>
-              <Typography component="span" fontWeight={650}>{patient.name || text('未命名患者', 'Unnamed patient')}</Typography>
+              <Typography component="span" fontWeight={600}>{patient.name || text('未命名患者', 'Unnamed patient')}</Typography>
               <Typography component="span" display="block" variant="body2" color="text.secondary">
                 {full ? text('编号 ', 'ID ') + patient.id : text('编号尾号 ', 'ID ending in ') + suffix}
               </Typography>
             </Box>
-            <Typography component="span" variant="body2" color="primary" fontWeight={650}
+            <Typography component="span" variant="body2" color="primary" fontWeight={600}
               sx={{ maxWidth:'38%', textAlign:'right', overflowWrap:'anywhere' }}>{action}</Typography>
             <ChevronRight color="primary" fontSize="small" />
           </ButtonBase>

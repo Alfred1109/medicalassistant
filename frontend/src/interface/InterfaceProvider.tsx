@@ -1,3 +1,4 @@
+import type { typography } from '../shared/typography';
 import { createContext, useContext } from 'react';
 import type { PatientPalette, WorkspacePalette } from '../theme';
 
@@ -6,6 +7,7 @@ export type InterfacePreferences = {
   palette: WorkspacePalette;
   language: Language;
   theme: 'light' | 'dark' | 'auto';
+  reading: keyof typeof typography.scales;
   compactMode: boolean;
   enableAnimations: boolean;
 };
@@ -14,6 +16,7 @@ export const defaultInterfacePreferences: InterfacePreferences = {
   palette: 'professional',
   language: 'zh-CN',
   theme: 'light',
+  reading: 'system',
   compactMode: false,
   enableAnimations: true,
 };

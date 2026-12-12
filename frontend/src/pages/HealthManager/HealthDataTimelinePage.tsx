@@ -323,7 +323,7 @@ function TimelineForPatient({ patientId, actorId }: { patientId: string; actorId
   if (!patientId) {
     return (
       <Box>
-        <Typography variant="h5" gutterBottom>
+        <Typography component="h1" variant="h5" gutterBottom>
           {text('健康数据时间线', 'Health Data Timeline')}
         </Typography>
         {patientSelect}
@@ -335,7 +335,7 @@ function TimelineForPatient({ patientId, actorId }: { patientId: string; actorId
 
   return (
     <Box>
-      <Typography variant="h5" gutterBottom>
+      <Typography component="h1" variant="h5" gutterBottom>
         {text('健康数据时间线', 'Health Data Timeline')}
         {alerts.length > 0 && (
           <Badge
