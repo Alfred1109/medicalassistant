@@ -211,7 +211,7 @@ const DeviceConnectionTest: React.FC<DeviceConnectionTestProps> = ({
     if (autoStart && deviceId) {
       runTests();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [deviceId, deviceType, autoStart]);
 
   // 修复动作：调用真实的 POST /devices/{id}/repair，并展示后端返回的修复结果

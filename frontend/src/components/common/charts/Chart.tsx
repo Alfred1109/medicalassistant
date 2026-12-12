@@ -18,7 +18,7 @@ import {
   Legend,
   Cell
 } from 'recharts';
-import { ChartType, ChartConfig, CHART_COLORS, getColorForKey, formatChartValue, DataPoint } from './ChartTypes';
+import { ChartConfig, getColorForKey, formatChartValue, DataPoint } from './ChartTypes';
 
 // 统一图表组件接口
 interface ChartProps extends ChartConfig {
@@ -213,7 +213,7 @@ const Chart: React.FC<ChartProps> = ({
           </AreaChart>
         );
         
-      case 'pie':
+      case 'pie': {
         // 为饼图特殊处理数据
         const pieData = actualYKeys.map((key, index) => ({
           name: key,
@@ -241,6 +241,7 @@ const Chart: React.FC<ChartProps> = ({
             {showLegend && <Legend />}
           </PieChart>
         );
+      }
         
       default:
         return (

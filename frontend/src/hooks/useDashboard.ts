@@ -1,7 +1,6 @@
 import { formatAppDate } from '../utils/dateTime';
 import { useState, useEffect } from 'react';
 import dashboardService, { 
-  DashboardData, 
   HealthMetric, 
   TodoItem, 
   PublishedRehabPlans,

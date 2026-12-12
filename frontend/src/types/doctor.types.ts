@@ -8,6 +8,7 @@ export interface Doctor {
   email: string;
   phone: string;
   status: string;
+  is_active?: boolean;
   patients?: number;
   joinDate?: string;
   organization_id?: string;

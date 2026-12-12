@@ -121,7 +121,6 @@ import RehabAssessment from './pages/Assessment/RehabAssessment';
 import RehabProgress from './pages/Assessment/RehabProgress';
 
 // 训练推荐相关页面
-import ExerciseRecommendations from './pages/Recommendations/ExerciseRecommendations';
 
 // 系统设置页面
 import SystemSettings from './pages/Settings/SystemSettings';
@@ -280,6 +279,7 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'app.not-found': <NotFound />,
   doctor: <DoctorDashboard />,
   'doctor.index': <ClinicianHome />,
+  'doctor.tasks': <ClinicianHome tasks />,
   'doctor.knowledge': <ClinicalKnowledgeCenter />,
   'doctor.patients': <PatientManagement />,
   'doctor.health-records': <HealthRecords />,
@@ -298,6 +298,7 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'doctor.form-fill.detail': <FormFillEmbedPage />,
   'health-manager': <HealthManagerDashboard />,
   'health-manager.index': <ClinicianHome />,
+  'health-manager.tasks': <ClinicianHome tasks />,
   'health-manager.patients': <PatientManagement />,
   'health-manager.health-records': <HealthRecords />,
   'health-manager.health-data-timeline': <HealthDataTimelinePage />,

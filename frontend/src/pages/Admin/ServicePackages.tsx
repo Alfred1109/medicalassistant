@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { entitlementLabels, servicePackageError, servicePackages, servicePackageStatus,
   type AdminServicePackageGrant, type Entitlement, type ServiceOrganization, type ServicePackageDefinition } from '../../services/servicePackages';
@@ -211,7 +211,13 @@ function ServicePackageWorkspace() {
     setQuery(next, { replace: true });
   };
   return <Stack spacing={2}>
-    <Typography component="h1" variant="h5">机构服务包管理</Typography>
+    <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap">
+      <Typography component="h1" variant="h5">机构服务包管理</Typography>
+      {requestedPatient && requestedPatient.length <= 128 &&
+        <Button component={Link} to={'/app/admin/clinical?' + new URLSearchParams({patientId:requestedPatient})}>
+          返回患者记录
+        </Button>}
+    </Stack>
     {organizations.loading && <Typography role="status">正在读取已授权机构…</Typography>}
     {!!organizations.error && <Alert severity="error" action={<Button onClick={organizations.reload}>重试</Button>}>
       {servicePackageError(organizations.error, '无法读取已授权机构。')}

@@ -6,13 +6,11 @@ import {
   Container,
   Paper,
   Typography,
-  useTheme,
 } from '@mui/material';
 import { Home as HomeIcon } from '@mui/icons-material';
 import { useInterface } from '../interface/InterfaceProvider';
 
 const NotFound: React.FC = () => {
-  const theme = useTheme();
   const { text } = useInterface();
 
   return (

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   Box,
   Typography,
@@ -14,21 +14,14 @@ import {
   Tabs,
   Tab,
   Button,
-  Tooltip,
   Alert,
   SelectChangeEvent,
 } from '@mui/material';
 import DownloadIcon from '@mui/icons-material/Download';
-import { 
-  ChartDataType, 
-  TimeRange, 
-  TrendData, 
-  DistributionData, 
-  ComparisonData, 
-  StatsOverview 
-} from '../../types/dataAnalysis';
+import type { ChartDataType, TimeRange } from '../../types/dataAnalysis';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
 import AnalyticsChart from '../../components/Analytics/AnalyticsChart';
-import { analyticsService, ClinicalOperations } from '../../services/analyticsService';
+import { analyticsService } from '../../services/analyticsService';
 import { useInterface } from '../../interface/InterfaceProvider';
 
 const DataVisualization: React.FC = () => {
@@ -37,17 +30,25 @@ const DataVisualization: React.FC = () => {
   const [timeRange, setTimeRange] = useState<TimeRange>('month');
   const [dataType, setDataType] = useState<ChartDataType>('patient');
   const [tabValue, setTabValue] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [statsData, setStatsData] = useState<StatsOverview | null>(null);
-  const [trendData, setTrendData] = useState<TrendData[]>([]);
-  const [distributionData, setDistributionData] = useState<DistributionData[]>([]);
-  const [comparisonData, setComparisonData] = useState<ComparisonData[]>([]);
-  const [exportLoading] = useState(false);
-  const [regionData, setRegionData] = useState<DistributionData[]>([]);
-  const [clinical, setClinical] = useState<ClinicalOperations | null>(null);
-  const [clinicalLoading, setClinicalLoading] = useState(false);
-  const [clinicalError, setClinicalError] = useState<string | null>(null);
+  const overview = useAsyncResource(analyticsService.getStatsOverview);
+  const statsData = overview.data;
+  const patientsAvailable = statsData?.patientCount != null && statsData.dataAvailable?.patientCount !== false;
+  const weekChange = patientsAvailable && statsData?.dataAvailable?.weekPatientChange !== false
+    ? statsData?.weekPatientChange : null;
+  const { data: clinical, error: clinicalError, loading: clinicalLoading, reload: loadClinical } =
+    useAsyncResource(analyticsService.getClinicalOperations);
+  const loadCharts = useCallback(async (signal: AbortSignal) => {
+    const [trendData, distributionData, comparisonData, regionData] = await Promise.all([
+      analyticsService.getTrendData(dataType, timeRange, signal),
+      analyticsService.getDistributionData(dataType, timeRange, signal),
+      analyticsService.getComparisonData(dataType, timeRange, 'lastPeriod', signal),
+      analyticsService.getDistributionData('region' as ChartDataType, timeRange, signal),
+    ]);
+    return { trendData, distributionData, comparisonData, regionData };
+  }, [dataType, timeRange]);
+  const charts = useAsyncResource(loadCharts, dataType !== 'patient' || patientsAvailable);
+  const { trendData = [], distributionData = [], comparisonData = [], regionData = [] } = charts.data ?? {};
+  const loading = charts.loading;
   // 处理类型变更
   const handleDataTypeChange = (event: SelectChangeEvent<string>) => {
     setDataType(event.target.value as ChartDataType);
@@ -62,56 +63,6 @@ const DataVisualization: React.FC = () => {
   const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
     setTabValue(newValue);
   };
-
-  // 加载数据
-  const loadData = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      // 并行加载多个数据源
-      const [stats, trend, distribution, comparison] = await Promise.all([
-        analyticsService.getStatsOverview(),
-        analyticsService.getTrendData(dataType, timeRange),
-        analyticsService.getDistributionData(dataType, timeRange),
-        analyticsService.getComparisonData(dataType, timeRange, 'lastPeriod')
-      ]);
-
-      setStatsData(stats);
-      setTrendData(trend);
-      setDistributionData(distribution);
-      setComparisonData(comparison);
-      const region = await analyticsService.getDistributionData('region' as ChartDataType, timeRange);
-      setRegionData(region);
-    } catch (err: any) {
-      // 错误不再静默吞掉（原实现会回退模拟数据），改为明确的错误态
-      console.error('加载数据失败:', err);
-      setError(err?.response?.data?.detail || err?.message || text('加载数据失败，请稍后重试', 'Could not load analytics. Please retry.'));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const loadClinical = async () => {
-    setClinicalLoading(true);
-    setClinicalError(null);
-    try {
-      setClinical(await analyticsService.getClinicalOperations());
-    } catch (err: any) {
-      setClinical(null);
-      setClinicalError(err?.response?.data?.detail || err?.message || text('临床记录统计加载失败', 'Clinical records could not be loaded'));
-    } finally {
-      setClinicalLoading(false);
-    }
-  };
-
-  // 当数据类型或时间范围变化时重新加载数据
-  useEffect(() => {
-    loadData();
-  }, [dataType, timeRange, text]);
-
-  useEffect(() => {
-    loadClinical();
-  }, [text]);
 
   const followUpLabel = (key: string) => ({
     awaiting: text('待填写', 'Awaiting'),
@@ -139,9 +90,9 @@ const DataVisualization: React.FC = () => {
         </Typography>
         <Box display="flex" gap={1} alignItems="center" flexWrap="wrap">
           <FormControl variant="outlined" size="small" sx={{ minWidth: { xs: 0, sm: 120 }, flex: { xs: '1 1 140px', sm: '0 0 auto' } }}>
-            <InputLabel>{text('数据类型', 'Data type')}</InputLabel>
+            <InputLabel id="analytics-type">{text('数据类型', 'Data type')}</InputLabel>
             <Select
-              value={dataType}
+              labelId="analytics-type" value={dataType}
               onChange={handleDataTypeChange}
               label={text('数据类型', 'Data type')}
             >
@@ -153,9 +104,9 @@ const DataVisualization: React.FC = () => {
           </FormControl>
           
           <FormControl variant="outlined" size="small" sx={{ minWidth: { xs: 0, sm: 120 }, flex: { xs: '1 1 140px', sm: '0 0 auto' } }}>
-            <InputLabel>{text('时间范围', 'Time range')}</InputLabel>
+            <InputLabel id="analytics-range">{text('时间范围', 'Time range')}</InputLabel>
             <Select
-              value={timeRange}
+              labelId="analytics-range" value={timeRange}
               onChange={handleTimeRangeChange}
               label={text('时间范围', 'Time range')}
             >
@@ -171,7 +122,7 @@ const DataVisualization: React.FC = () => {
             variant="outlined"
             size="small"
             startIcon={<DownloadIcon />}
-            disabled={exportLoading}
+            disabled={!charts.data || !(trendData.length || distributionData.length || comparisonData.length)}
             onClick={() => {
               const rows = [
                 ...trendData.map(row => `${text('趋势', 'Trend')},${row.date},${row.value}`),
@@ -194,26 +145,19 @@ const DataVisualization: React.FC = () => {
 
       {/* 数据说明（后端 analytics 域已诚实化：全部真实聚合，无随机模拟值） */}
       <Alert severity="info" sx={{ mb: 3 }}>
-        {text('上方统计建档数量：患者按性别、医生按科室、方案按记录状态。下方临床记录使用已保存的随访、自报、方案发布状态和设备上传。系统不计算康复有效率和满意度。', 'The charts above count created records: patients by sex, doctors by department, and plans by stored status. The clinical section uses saved follow-ups, self-reports, plan publication, and device uploads. Effectiveness and satisfaction are not calculated.')}
+        {text('筛选与导出仅适用于下方分析图表。概览显示建档总数：患者按性别、医生按科室、方案按记录状态。下方临床记录使用已保存的随访、自报、方案发布状态和设备上传。系统不计算康复有效率和满意度。', 'Filters and export apply only to the analysis charts below. The overview counts created records: patients by sex, doctors by department, and plans by stored status. The clinical section uses saved follow-ups, self-reports, plan publication, and device uploads. Effectiveness and satisfaction are not calculated.')}
       </Alert>
 
-      {/* 请求失败错误态（分析端点不可达/无权限时展示） */}
-      {error && (
-        <Alert
-          severity="error"
-          sx={{ mb: 3 }}
-          action={
-            <Button color="inherit" size="small" onClick={loadData}>
-              {text('重试', 'Retry')}
-            </Button>
-          }
-        >
-          {error}
-        </Alert>
-      )}
-
+      {overview.loading && <Typography role="status">{text('正在读取概览…', 'Loading overview…')}</Typography>}
+      {!!overview.error && <Alert severity="error" sx={{ mb: 3 }} action={<Button onClick={overview.reload}>{text('重试概览', 'Retry overview')}</Button>}>
+        {text('概览暂不可用', 'Overview unavailable')}
+      </Alert>}
+      {!!charts.error && <Alert severity="error" sx={{ mb: 3 }} action={<Button onClick={charts.reload}>{text('重试图表', 'Retry charts')}</Button>}>
+        {text('当前筛选的图表暂不可用', 'Charts unavailable for the current filters')}
+      </Alert>}
+      {loading && <Typography role="status">{text('正在读取图表…', 'Loading charts…')}</Typography>}
       {/* 数据概览卡片 */}
-      <Grid container spacing={3} mb={4}>
+      {statsData && <Grid container spacing={3} mb={4}>
         <Grid item xs={12} sm={6} md={3}>
           <Card>
             <CardContent>
@@ -221,15 +165,11 @@ const DataVisualization: React.FC = () => {
                 {text('总患者数', 'Total patients')}
               </Typography>
               <Typography variant="h4" component="div">
-                {statsData?.patientCount || 0}
+                {patientsAvailable ? statsData.patientCount : text('暂不可用', 'Unavailable')}
               </Typography>
-              <Typography 
-                variant="body2" 
-                color={(statsData?.weekPatientChange || 0) > 0 ? "success.main" : "error.main"}
-              >
-                {(statsData?.weekPatientChange || 0) > 0 ? "+" : ""}
-                {text(`${statsData?.weekPatientChange || 0}% 较上周`, `${statsData?.weekPatientChange || 0}% from last week`)}
-              </Typography>
+              {weekChange != null && <Typography variant="body2" color="text.secondary">
+                {weekChange > 0 ? '+' : ''}{text(`${weekChange}% 较上周`, `${weekChange}% from last week`)}
+              </Typography>}
             </CardContent>
           </Card>
         </Grid>
@@ -241,7 +181,7 @@ const DataVisualization: React.FC = () => {
                 {text('总医生数', 'Total doctors')}
               </Typography>
               <Typography variant="h4" component="div">
-                {statsData?.doctorCount || 0}
+                {statsData.doctorCount ?? '—'}
               </Typography>
               <Typography variant="body2" color="text.secondary">
                 {text('包含专科医生和康复师', 'Includes specialists and rehabilitation therapists')}
@@ -257,10 +197,10 @@ const DataVisualization: React.FC = () => {
                 {text('设备总数', 'Total devices')}
               </Typography>
               <Typography variant="h4" component="div">
-                {statsData?.totalDevices || 0}
+                {statsData.totalDevices ?? '—'}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                {text(`活跃率: ${statsData?.activeDeviceRate || 0}%`, `Active: ${statsData?.activeDeviceRate || 0}%`)}
+                {text(`活跃率: ${statsData.activeDeviceRate ?? '—'}%`, `Active: ${statsData.activeDeviceRate ?? '—'}%`)}
               </Typography>
             </CardContent>
           </Card>
@@ -294,15 +234,16 @@ const DataVisualization: React.FC = () => {
             </Card>
           </Grid>
         )}
-      </Grid>
+      </Grid>}
 
       <Typography variant="h6" sx={{ mb: 2 }}>{text('临床记录', 'Clinical records')}</Typography>
-      {clinicalError && (
+      {!!clinicalError && (
         <Alert severity="error" sx={{ mb: 3 }} action={<Button color="inherit" size="small" onClick={loadClinical}>{text('重试', 'Retry')}</Button>}>
-          {clinicalError}
+          {text('临床记录统计暂不可用', 'Clinical statistics unavailable')}
         </Alert>
       )}
-      <Grid container spacing={3} mb={4}>
+      {clinicalLoading && <Typography role="status">{text('正在读取临床记录…', 'Loading clinical records…')}</Typography>}
+      {clinical && <Grid container spacing={3} mb={4}>
         <Grid item xs={12} md={6}>
           <Paper sx={{ p: 3 }}>
             <Typography variant="h6" gutterBottom>{text('随访状态', 'Follow-up status')}</Typography>
@@ -365,8 +306,9 @@ const DataVisualization: React.FC = () => {
               xKey="week" yKeys={[text('次数', 'Count')]} />
           </Paper>
         </Grid>
-      </Grid>
+      </Grid>}
 
+      {charts.data && <>
       {/* 图表视图选项卡 */}
       <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}>
         <Tabs value={tabValue} onChange={handleTabChange} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile aria-label={text('分析视图', 'Analytics views')}>
@@ -486,6 +428,7 @@ const DataVisualization: React.FC = () => {
           
         </Grid>
       )}
+      </>}
     </Box>
   );
 };

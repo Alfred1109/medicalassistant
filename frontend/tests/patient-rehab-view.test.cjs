@@ -50,3 +50,11 @@ test('patient adapters use restricted publication and feedback endpoints with sa
   assert.equal(calls[2][1],'/rehabilitation/plans/'+plan.id+'/patient-feedback');
   assert.deepEqual(calls[2][2],calls[3][2]);assert.equal(calls[4][2].signal,controller.signal);
 });
+
+test('a later questionnaire must reference a valid patient task even after a valid first item', () => {
+  const questionnaire = { item_id:'300000000000000000000002', intervention_type:'questionnaire', name:'随访问卷' };
+  const withTask = id => ({ ...plan, items:[...plan.items, { ...questionnaire, questionnaire_task_id:id }] });
+  assert.equal(view.validPatientPlan(withTask('d'.repeat(24))), true);
+  assert.equal(view.validPatientPlan(withTask('wrong')), false);
+  assert.equal(view.validPatientPlan(withTask(undefined)), false);
+});

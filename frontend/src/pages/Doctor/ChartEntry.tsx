@@ -14,7 +14,7 @@ type Content = typeof blank;
 type Confirmed = { version:number; revision:number; diagnoses:string[]; allergens:string[]; prohibited:string[];
   reason:string; author_name:string };
 type Visit = { encounter:number; date:string; complaint:string; revisions:number[]; author:string };
-type Chart = {
+export type Chart = {
   timeline?: Visit[];
   confirmed_facts?: Confirmed;
   fact_history?: (Confirmed & {at:string})[];
@@ -27,10 +27,10 @@ type Chart = {
 };
 const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
 
-export default function ChartEntry({ patientId, name, doctor, back }: {
+export default function ChartEntry({ patientId, name, doctor, back, version, switchTo, returnPlan, returnWorkspace }: {
+  version?: number; switchTo:(version?:number)=>void; returnPlan?: () => void; returnWorkspace?: () => void;
   patientId: string; name: string; doctor: boolean; back: () => void;
 }) {
-  const [version, setVersion] = useState<number>();
   const [saved, setSaved] = useState(0);
   const url = '/clinical/patients/' + encodeURIComponent(patientId) + '/chart';
   const load = useCallback(async (signal: AbortSignal) => {
@@ -42,14 +42,17 @@ export default function ChartEntry({ patientId, name, doctor, back }: {
   return <Stack spacing={2} sx={{ maxWidth: 960, mx: 'auto', py: 2, overflowWrap: 'anywhere' }}>
     <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
       <Typography variant="h5" component="h1">患者病历档案</Typography>
-      <Button onClick={back}>返回健康档案</Button>
+      <Box sx={{display:'flex', flexWrap:'wrap'}}>
+        {returnPlan && <Button onClick={returnPlan}>返回康复方案</Button>}
+        {returnWorkspace && <Button onClick={returnWorkspace}>返回患者工作区</Button>}
+        <Button onClick={back}>返回健康档案</Button></Box>
     </Stack>
-    <Typography><strong>{name || '姓名未记录'}</strong>　患者编号 {patientId}</Typography>
+    <Typography><strong>{name || '姓名未记录'}</strong>&emsp;患者编号 {patientId}</Typography>
     {saved > 0 && <Alert severity="success">已保存第 {saved} 版，可在此回查。未修改处方或患者自报。</Alert>}
     {loading && <Typography role="status">正在读取病历…</Typography>}
     {!!error && <Alert severity="error" action={<Button onClick={reload}>重试</Button>}>病历未加载，请核对患者及访问权限。</Alert>}
     {data && <Editor key={patientId + ':' + (version || data.revision)} chart={data} url={url} doctor={doctor} historical={!!version} reload={reload}
-      switchTo={v => { setSaved(0); setVersion(v); }} onChange={() => setSaved(0)}
+      switchTo={v => { setSaved(0); switchTo(v); }} onChange={() => setSaved(0)}
       onSaved={revision => { setSaved(revision); reload(); window.scrollTo(0, 0); }} />}
   </Stack>;
 }
@@ -71,13 +74,13 @@ function Editor({ chart, url, doctor, historical, switchTo, onSaved, onChange, r
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const attempt = useRef<OperationAttempt | null>(null);
-  const discard = () => !busy && (!(dirty || reviewing) || window.confirm('尚有未保存的病历内容，确定放弃修改？'));
+  const discard = useCallback(() => !busy && (!(dirty || reviewing) || window.confirm('尚有未保存的病历内容，确定放弃修改？')), [dirty, busy, reviewing]);
   const blocker = useBlocker(dirty || busy || reviewing);
   useEffect(() => {
     if (blocker.state === 'blocked') {
       if (discard()) blocker.proceed(); else blocker.reset();
     }
-  }, [blocker]);
+  }, [blocker, discard]);
   useDraftExitGuard(dirty || busy || reviewing, action => { if (discard()) action(); });
   useEffect(() => {
     if (!dirty && !busy && !reviewing) return;
@@ -157,7 +160,7 @@ function Editor({ chart, url, doctor, historical, switchTo, onSaved, onChange, r
         {chart.timeline.map(v => <Box key={v.encounter} sx={{mt:2}}>
           <Typography>{v.date} · {v.author} · {v.complaint}</Typography>
           {v.revisions.map((n,i) => <Button key={n} disabled={busy || n === record?.revision}
-            onClick={() => discard() && switchTo(n === revision ? undefined : n)}>
+            onClick={() => switchTo(n === revision ? undefined : n)}>
             第 {n} 版{i === 0 && ' · 本次最新'}</Button>)}
         </Box>)}
       </Box>}
@@ -174,7 +177,7 @@ function Editor({ chart, url, doctor, historical, switchTo, onSaved, onChange, r
               <Typography variant="body2">事实第 {item.version} 版 · {item.author_name} · {new Date(item.at).toLocaleString()}</Typography>
               <Typography variant="body2">诊断：{item.diagnoses.join('、') || '未列出'} · 过敏原：{item.allergens.join('、') || '未列出'}
                 <br/>禁用关键词：{item.prohibited.join('、') || '未列出'} · {item.reason}</Typography>
-              <Button disabled={busy || item.revision === revision} onClick={() => discard() && switchTo(item.revision)}>核对病历第 {item.revision} 版</Button>
+              <Button disabled={busy || item.revision === revision} onClick={() => switchTo(item.revision)}>核对病历第 {item.revision} 版</Button>
             </Box>)}
           </Box>}
           {confirmed.revision !== revision && <Alert severity="warning">病历已有更新。原确认事实仍有效，请医生复核。</Alert>}
@@ -206,8 +209,8 @@ function Editor({ chart, url, doctor, historical, switchTo, onSaved, onChange, r
           （{record.role === 'doctor' ? '医生' : '健康管理师'}） · {new Date(record.at).toLocaleString('zh-CN')}</Typography>}
       </Stack>
       {record && revision > 1 && <Box>
-        {record.revision > 1 && <Button disabled={busy} onClick={() => discard() && switchTo(record.revision - 1)}>上一版</Button>}
-        {historical && <Button onClick={() => switchTo(record.revision + 1 === revision ? undefined : record.revision + 1)}>下一版</Button>}
+        {record.revision > 1 && <Button disabled={busy} onClick={() => switchTo(record.revision - 1)}>上一版</Button>}
+        {historical && record.revision < revision && <Button onClick={() => switchTo(record.revision + 1 === revision ? undefined : record.revision + 1)}>下一版</Button>}
         {historical && <Button onClick={() => switchTo()}>回到最新版</Button>}
       </Box>}
       {references && (references.records.length > 0 || intake) && <Box component="details">
@@ -217,7 +220,7 @@ function Editor({ chart, url, doctor, historical, switchTo, onSaved, onChange, r
         {intake && <Box sx={{mt:1}}>
           <Typography variant="subtitle2">患者自报 · {intake.status === 'approved' ? '已审阅' :
             intake.status === 'returned' ? '已退回' : '待审阅'}</Typography>
-          <Typography variant="body2">关注：{intake.proposal.concerns}　目标：{intake.proposal.goal}</Typography>
+          <Typography variant="body2">关注：{intake.proposal.concerns}&emsp;目标：{intake.proposal.goal}</Typography>
         </Box>}
         {references.records.length > 0 && <Typography sx={{mt:1}} variant="subtitle2">原始病历（最近三份可见文本）</Typography>}
         {references.records.map((r,i) => <Box key={i} sx={{mt:1}}>

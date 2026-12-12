@@ -1,4 +1,5 @@
 import { useScopedPatientOption, type PatientOption } from '../../hooks/usePatientOptions';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
 import PatientSelect from '../../components/common/PatientSelect';
 import { patientWorkspaceReturn } from '../../utils/clinicalNavigation';
 import { healthDataVitalDisplay, healthDataLabDisplay, healthDataType, healthDataQualityFlags, healthDataNumber, healthObservations, isTrendObservation, healthDataTimestamp, type HealthDataFact, type HealthObservation } from '../../utils/healthDataFacts';
@@ -12,7 +13,8 @@ import {
   Grid,
   Card,
   CardContent,
-  Divider,
+  TextField,
+  MenuItem,
   Tabs,
   Tab,
   Button,
@@ -97,7 +99,7 @@ interface RehabPlanSummary {
   frequency: string;
   startDate: string;
   endDate: string;
-  exerciseCount: number;
+  exerciseCount: number | null;
 }
 
 // 生命体征类型定义（与后端 vital_type 约定一致，见 schemas/health_record.py:594）
@@ -124,7 +126,7 @@ function TabPanel(props: TabPanelProps) {
       {...other}
     >
       {value === index && (
-        <Box sx={{ p: 3 }}>
+        <Box sx={{ px: { xs: 0, sm: 3 }, py: 2 }}>
           {children}
         </Box>
       )}
@@ -163,7 +165,14 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedPatient = searchParams.get('patientId') ?? routePatientId ?? '';
   // 状态管理
-  const [tabValue, setTabValue] = React.useState(0);
+  const views = ['vitals', 'blood', 'medications', 'rehab'];
+  const tabValue = Math.max(0, views.indexOf(searchParams.get('view') || ''));
+  const requestedPlan = searchParams.get('planId');
+  const updateQuery = (key: string, value: string) => {
+    const next = new URLSearchParams(searchParams);
+    next.set(key, value);
+    setSearchParams(next, { replace: true, state: location.state });
+  };
   const [selectedPatient, setSelectedPatient] = React.useState<string>('');
   const selectedPatientRef = React.useRef('');
   const requestGeneration = React.useRef(0);
@@ -187,9 +196,37 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
   const [latestBP, setLatestBP] = React.useState<{ value: string; time: string; qualityFlags: string[] } | null>(null);
   const [glucoseData, setGlucoseData] = React.useState<GlucoseRow[]>([]);
   const [medications, setMedications] = React.useState<MedicationRow[]>([]);
-  const [rehabPlan, setRehabPlan] = React.useState<RehabPlanSummary | null>(null);
+  const loadPlans = React.useCallback(async (signal: AbortSignal) => {
+    const { data } = await apiService.rehabilitation.getPlans(requestedPatient, signal);
+    if (!Array.isArray(data)) throw new Error('方案列表格式异常');
+    const ids = new Set<string>();
+    return data.map((plan): RehabPlanSummary => {
+      const id = String(plan?._id ?? plan?.id ?? '');
+      if (!id || plan.patient_id !== requestedPatient || ids.has(id)) throw new Error('方案范围异常');
+      ids.add(id);
+      return {
+        id,
+        name: String(plan?.name ?? '未命名康复计划'),
+        status: String(plan?.status ?? 'unknown'),
+        goal: plan?.goal ? String(plan.goal) : '',
+        frequency: plan?.frequency ? String(plan.frequency) : '',
+        startDate: plan?.start_date ? formatTime(plan.start_date).split(' ')[0] : '-',
+        endDate: plan?.end_date ? formatTime(plan.end_date).split(' ')[0] : '-',
+        exerciseCount: Array.isArray(plan?.exercises) ? plan.exercises.length : null,
+      };
+    });
+  }, [requestedPatient]);
+  const plans = useAsyncResource(loadPlans, !!requestedPatient && tabValue === 3);
+  const rehabPlan = requestedPlan !== null ? plans.data?.find(plan => plan.id === requestedPlan)
+    : plans.data?.length === 1 ? plans.data[0] : undefined;
+  const planQuery = new URLSearchParams({ patientId: requestedPatient });
+  if (rehabPlan) planQuery.set('planId', rehabPlan.id);
+  const statusText = (status: string) => ({
+    active: text('进行中', 'Active'), completed: text('已完成', 'Completed'), draft: text('草稿', 'Draft'),
+    cancelled: text('已取消', 'Cancelled'), canceled: text('已取消', 'Cancelled'),
+  } as Record<string, string>)[status] || status;
   // 加载选中患者的监测数据
-  const loadPatientData = async () => {
+  const loadPatientData = React.useCallback(async () => {
     const patientId = selectedPatient;
     if (!patientId || patientId !== selectedPatientRef.current) return;
     const request = ++requestGeneration.current;
@@ -198,13 +235,11 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
     setLoadedPatientId('');
 
     try {
-      const [vitalRes, labRes, plansRes, recordRes] = await Promise.all([
+      const [vitalRes, labRes, recordRes] = await Promise.all([
         // 生命体征（含血压、血糖体征），真实接口 GET /health-records/health-data
         apiService.getHealthData(patientId, { data_type: 'vital_sign', limit: 200 }),
         // 化验结果（血糖也可能记录在此），真实接口 GET /health-records/health-data?data_type=lab_result
         apiService.getHealthData(patientId, { data_type: 'lab_result', limit: 50 }),
-        // 康复计划，真实接口 GET /rehabilitation/plans?patient_id=
-        apiService.rehabilitation.getPlans(patientId),
         // 医生侧健康档案（用药记录来源），失败不阻塞其余数据
         assignedPatientsApi(role).getPatientHealthRecord(patientId).catch(() => null),
       ]);
@@ -318,28 +353,6 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
           }))
         : []);
 
-      // 康复计划：取开始时间最近的一份
-      const plans: any[] = Array.isArray(plansRes.data) ? plansRes.data : [];
-      if (plans.length > 0) {
-        const sortedPlans = [...plans].sort((a, b) =>
-          new Date(a?.start_date ?? 0).getTime() - new Date(b?.start_date ?? 0).getTime()
-        );
-        const plan = sortedPlans[sortedPlans.length - 1];
-        const planId = String(plan?._id ?? plan?.id ?? '');
-        setRehabPlan({
-          id: planId,
-          name: String(plan?.name ?? '未命名康复计划'),
-          status: String(plan?.status ?? 'unknown'),
-          goal: plan?.goal ? String(plan.goal) : '',
-          frequency: plan?.frequency ? String(plan.frequency) : '',
-          startDate: plan?.start_date ? formatTime(plan.start_date).split(' ')[0] : '-',
-          endDate: plan?.end_date ? formatTime(plan.end_date).split(' ')[0] : '-',
-          exerciseCount: Array.isArray(plan?.exercises) ? plan.exercises.length : 0,
-        });
-
-      } else {
-        setRehabPlan(null);
-      }
       setLoadedPatientId(patientId);
     } catch (err: any) {
       if (request !== requestGeneration.current || patientId !== selectedPatientRef.current) return;
@@ -348,13 +361,13 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
     } finally {
       if (request === requestGeneration.current) setLoading(false);
     }
-  };
+  }, [selectedPatient, role]);
 
   React.useEffect(() => () => { requestGeneration.current += 1; }, []);
 
   React.useEffect(() => {
     if (requestedPatient && selectedPatient === requestedPatient) void loadPatientData();
-  }, [requestedPatient, selectedPatient]);
+  }, [requestedPatient, selectedPatient, loadPatientData]);
 
   const changePatient = (patient: PatientOption | null) => {
     const id = patient?.id || '';
@@ -362,6 +375,7 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
     selectedPatientRef.current = id;
     setSelectedPatient(id);
     const next = new URLSearchParams(searchParams);
+    next.delete('planId');
     if (id) next.set('patientId', id);
     else if (routePatientId) next.set('patientId', '');
     else next.delete('patientId');
@@ -370,7 +384,7 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
 
   // 处理选项卡变更
   const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
-    setTabValue(newValue);
+    updateQuery('view', views[newValue]);
   };
 
   // 化验结论标签（后端 interpretation 字段，无则不展示，不自行判定）
@@ -390,9 +404,9 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
       <Typography variant="h5" component="h1" gutterBottom>
         {text('患者数据监测', 'Patient Data Monitoring')}
       </Typography>
-      {requestedPatient && selectedPatient === requestedPatient && <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
+      {requestedPatient && selectedPatient === requestedPatient && <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 2, overflowWrap: "anywhere" }}>
         <Typography color="text.secondary">{text('当前患者：', 'Current patient: ')}{patientName}</Typography>
-        <Button size="small" component={Link} to={patientWorkspaceReturn(role ?? '', selectedPatient, location.state?.returnTo)} state={{ patientDirectory: location.state?.patientDirectory }}>
+        <Button size="small" sx={{ flexShrink: 0 }} component={Link} to={patientWorkspaceReturn(role ?? '', selectedPatient, location.state?.returnTo)} state={{ patientDirectory: location.state?.patientDirectory }}>
           {text('返回患者工作区', 'Return to patient workspace')}
         </Button>
       </Stack>}
@@ -408,7 +422,7 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
               variant="contained"
               color="primary"
               startIcon={<RefreshIcon />}
-              onClick={loadPatientData}
+              onClick={() => { void loadPatientData(); plans.reload(); }}
               disabled={!selectedPatient || loading}
               sx={{ mr: 1 }}
             >
@@ -428,9 +442,9 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
         </Grid>
       </Paper>
 
-      {!selectedPatient ? (
+      {!requestedPatient ? (
         <Alert severity="info" sx={{ mt: 2 }}>{text('请选择一位患者以查看其健康数据监测信息', 'Select a patient to view health data.')}</Alert>
-      ) : loading || (loadedPatientId !== selectedPatient && !error) ? (
+      ) : requestedPatient !== selectedPatient || loading || (loadedPatientId !== selectedPatient && !error) ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
           <CircularProgress />
         </Box>
@@ -443,23 +457,29 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
               value={tabValue}
               onChange={handleTabChange}
               aria-label={text('健康数据标签', 'Health data tabs')}
-              variant="scrollable"
-              scrollButtons="auto"
+              sx={{
+                '& .MuiTabs-flexContainer, & .MuiTabs-list': {
+                  display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' },
+                },
+                '& .MuiTab-root': { minWidth: 0, maxWidth: 'none', px: 0.5, textTransform: 'none' },
+                '& .MuiTabs-indicator': { display: 'none' },
+                '& .Mui-selected': { bgcolor: 'action.selected', boxShadow: 'inset 0 -2px currentColor' },
+              }}
             >
-              <Tab icon={<FavoriteIcon />} iconPosition="start" label={text('生命体征', 'Vital signs')} />
-              <Tab icon={<OpacityIcon />} iconPosition="start" label={text('血压/血糖', 'Blood pressure / glucose')} />
-              <Tab icon={<LocalHospitalIcon />} iconPosition="start" label={text('用药情况', 'Medications')} />
-              <Tab icon={<MonitorWeightIcon />} iconPosition="start" label={text('康复进度', 'Rehabilitation progress')} />
+              <Tab id="data-monitoring-tab-0" aria-controls="data-monitoring-tabpanel-0" icon={<FavoriteIcon />} iconPosition="start" label={text('生命体征', 'Vital signs')} />
+              <Tab id="data-monitoring-tab-1" aria-controls="data-monitoring-tabpanel-1" icon={<OpacityIcon />} iconPosition="start" label={text('血压/血糖', 'Blood pressure / glucose')} />
+              <Tab id="data-monitoring-tab-2" aria-controls="data-monitoring-tabpanel-2" icon={<LocalHospitalIcon />} iconPosition="start" label={text('用药情况', 'Medications')} />
+              <Tab id="data-monitoring-tab-3" aria-controls="data-monitoring-tabpanel-3" icon={<MonitorWeightIcon />} iconPosition="start" label={text('康复进度', 'Rehabilitation progress')} />
             </Tabs>
           </Box>
 
-          <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 1 }}>
-            数据来源：患者健康档案中已录入的生命体征与化验记录（GET /health-records/health-data）。
-            数据非实时同步，可点击"刷新数据"获取最新记录。
-          </Typography>
-
-          <HealthDataQualityNotice observations={healthObservationsData}
-            label={type => VITAL_TYPES.find(item => item.type === type)?.label || type} />
+          {tabValue < 2 && <>
+            <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 1 }}>
+              {text('数据来自健康档案中的体征和化验记录，非实时同步。可刷新获取最新记录。', 'Vitals and lab results come from the health record. Refresh to see updates.')}
+            </Typography>
+            <HealthDataQualityNotice observations={healthObservationsData}
+              label={type => VITAL_TYPES.find(item => item.type === type)?.label || type} />
+          </>}
           {/* 生命体征选项卡 */}
           <TabPanel value={tabValue} index={0}>
             <Grid container spacing={3}>
@@ -723,85 +743,45 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
 
           {/* 康复进度选项卡 */}
           <TabPanel value={tabValue} index={3}>
-            {rehabPlan ? (
-              <Grid container spacing={3}>
-                <Grid item xs={12}>
-                  <Paper sx={{ p: 3, mb: 3 }}>
-                    <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-                      <Typography variant="h6">康复计划进度</Typography>
-                      <Button
-                        variant="outlined"
-                        size="small"
-                        component={Link}
-                        to={`/app/rehab-plans?patientId=${encodeURIComponent(selectedPatient)}&planId=${encodeURIComponent(rehabPlan.id)}`}
-                      >
-                        查看完整计划
-                      </Button>
-                    </Box>
-
-                    <Grid container spacing={3}>
-                      <Grid item xs={12} md={6}>
-                        <Box>
-                          <Typography variant="subtitle2" color="text.secondary" gutterBottom>
-                            {rehabPlan.name}
-                          </Typography>
-                          <Box display="flex" gap={1} mb={2}>
-                            <Chip
-                              size="small"
-                              label={
-                                rehabPlan.status === 'active' ? '进行中'
-                                  : rehabPlan.status === 'completed' ? '已完成'
-                                  : rehabPlan.status === 'cancelled' ? '已取消'
-                                  : rehabPlan.status
-                              }
-                              color={rehabPlan.status === 'active' ? 'primary' : 'default'}
-                            />
-                            {rehabPlan.frequency && (
-                              <Chip size="small" variant="outlined" label={`频率: ${rehabPlan.frequency}`} />
-                            )}
-                          </Box>
-                          {rehabPlan.goal && (
-                            <Typography variant="body2" gutterBottom>
-                              康复目标: {rehabPlan.goal}
-                            </Typography>
-                          )}
-                          <Typography variant="body2" gutterBottom>
-                            开始日期: {rehabPlan.startDate}{rehabPlan.endDate !== '-' ? ` 至 ${rehabPlan.endDate}` : ''}
-                          </Typography>
-                          <Typography variant="body2" gutterBottom>
-                            训练项目数: {rehabPlan.exerciseCount}
-                          </Typography>
-                          <Typography variant="body2">
-                            下次复诊没有单独的预约记录，已排期随访在随访管理中查看。
-                          </Typography>
-                        </Box>
-                      </Grid>
-
-                      <Grid item xs={12} md={6}>
-                        <Alert severity="info" action={<Button component={Link} to={`/app/rehab-plans?patientId=${encodeURIComponent(selectedPatient)}&planId=${encodeURIComponent(rehabPlan.id)}`}>查看患者自述</Button>}>
-                          可在已发布方案中查看患者自述。完成率按已完成自报除以全部自报，不换算分钟。
-                        </Alert>
-                      </Grid>
-                    </Grid>
-                  </Paper>
-                </Grid>
-
-                <Grid item xs={12}>
-                  <Alert severity="info" action={<Button component={Link} to={`/app/rehab-plans?patientId=${encodeURIComponent(selectedPatient)}&planId=${encodeURIComponent(rehabPlan.id)}`}>打开新版方案工作台</Button>}>
-                    本页保留计划和健康事实。训练状态来自患者自述，不再从旧计划进度数组推算完成率、训练次数或疼痛趋势。
-                  </Alert>
-                </Grid>
-              </Grid>
-            ) : (
-              <Alert severity="info">
-                未找到当前患者的康复计划（GET /rehabilitation/plans?patient_id= 无记录），请先为该患者创建康复计划。
-              </Alert>
-            )}
+            <Stack spacing={2} sx={{ overflowWrap: 'anywhere' }}>
+              {plans.loading ? <CircularProgress size={24} /> : plans.error ? (
+                <Alert severity="error" action={<Button onClick={plans.reload}>{text('重试', 'Retry')}</Button>}>
+                  {text('无法确认患者方案', 'Could not verify patient plans')}
+                </Alert>
+              ) : !plans.data?.length ? (
+                <Alert severity="info">{text('该患者暂无康复方案。', 'No rehabilitation plans for this patient.')}</Alert>
+              ) : <>
+                {!rehabPlan && <Typography role="status">{requestedPlan !== null
+                  ? text('原方案不在当前列表，请重新选择。', 'The previous plan is not listed. Select another plan.')
+                  : text('有多份方案，请选择要查看的方案。', 'Select one of the available plans.')}</Typography>}
+                {(plans.data.length > 1 || !rehabPlan) && <TextField select fullWidth label={text('选择康复方案', 'Select plan')}
+                  value={rehabPlan?.id ?? ''} onChange={event => updateQuery('planId', event.target.value)}>
+                  {plans.data.map(plan => <MenuItem key={plan.id} value={plan.id} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+                    {plan.name} · {statusText(plan.status)} · {plan.startDate}
+                  </MenuItem>)}
+                </TextField>}
+                {rehabPlan && <>
+                  <Typography variant="h6">{rehabPlan.name} · {statusText(rehabPlan.status)}</Typography>
+                  {rehabPlan.goal && <Typography>{text('康复目标：', 'Goal: ')}{rehabPlan.goal}</Typography>}
+                  <Typography color="text.secondary">{text('开始：', 'Start: ')}{rehabPlan.startDate}{rehabPlan.endDate !== '-' && ' — ' + rehabPlan.endDate}
+                    {' · '}{text('训练项目：', 'Exercises: ')}{rehabPlan.exerciseCount ?? '—'}
+                    {rehabPlan.frequency && ' · ' + rehabPlan.frequency}</Typography>
+                  <Typography variant="body2">{text('训练反馈来自患者自报，不等同于医护核验。', 'Training feedback is self-reported, not clinician verified.')}</Typography>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+                    <Button variant="contained" component={Link} to={'/app/rehab-progress?' + planQuery}>{text('查看训练反馈与周期', 'Feedback and cycles')}</Button>
+                    <Button component={Link} to={'/app/rehab-plans?' + planQuery}>{text('打开方案', 'Open plan')}</Button>
+                  </Stack>
+                </>}
+              </>}
+              <Button sx={{ alignSelf: 'flex-start' }} component={Link} to={'/app/rehab-plans?patientId=' + encodeURIComponent(requestedPatient)}>
+                {text('查看全部方案', 'All plans')}
+              </Button>
+            </Stack>
           </TabPanel>
         </Box>
       )}
     </Box>
   );
-};
+}
 
 export default DataMonitoring;

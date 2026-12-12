@@ -1,14 +1,14 @@
 import PatientSelect from '../../components/common/PatientSelect';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Chip, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
-import { alpha } from '@mui/material/styles';
+import PatientPanorama, {type Plan} from './PatientPanorama';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import httpClient from '../../services/httpClient';
 import { patientDomainErrorCopy } from '../../services/patientErrors';
 import type { RootState } from '../../store';
 import type { PatientOption } from '../../hooks/usePatientOptions';
-import { CLINICAL_RECORD_TABS, type PatientDirectoryContext } from '../../utils/clinicalNavigation';
+import { careDestinations, careRouteState, scopedPlanContext, CLINICAL_RECORD_TABS, type PatientDirectoryContext } from '../../utils/clinicalNavigation';
 import { useInterface } from '../../interface/InterfaceProvider';
 import EducationCoursePanel from './EducationCoursePanel';
 import PatientIntakePanel from './PatientIntakePanel';
@@ -19,7 +19,7 @@ interface Portrait {
   recorded_at: string;
   patient: { id: string; name: string; source_project_id?: number | null };
   followups: Array<{ id: string; status: string; scheduled_time: string; actual_time: string; void: boolean; display_state: string }>;
-  plans: Array<{ id: string; status: string; void: boolean; published: boolean; published_time: string }>;
+  plans: Plan[];
   timeline: Array<{ kind: string; id: string; state: string }>;
   missing_followup_time: number;
   overdue_followups: number;
@@ -61,9 +61,10 @@ const planStatus: Record<string, string> = {
   draft: '草稿', active: '进行中', completed: '已完成', archived: '已归档', cancelled: '已取消', canceled: '已取消',
 };
 
-function currentCareStep(portrait: Portrait) {
+function currentCareStep(portrait: Portrait, selection?:string) {
   const followups = portrait.followups.filter(row => !row.void);
-  const plans = portrait.plans.filter(row => !row.void);
+  const available = portrait.plans.filter(row => !row.void);
+  const plans = selection === undefined ? available : available.filter(p => p.id===selection);
   const review = followups.find(row => row.status === 'in_review');
   const attention = followups.find(row => row.display_state === 'overdue' || row.status === 'missed' || row.status === 'lost');
   const scheduled = followups.find(row => ['scheduled', 'rescheduled', 'awaiting_fill', 'pending_schedule', 'pending'].includes(row.status));
@@ -75,6 +76,7 @@ function currentCareStep(portrait: Portrait) {
   if (active) return { kind: 'active' as const, id: active.id };
   if (scheduled) return { kind: 'scheduled' as const, id: scheduled.id };
   if (draft) return { kind: 'draft' as const, id: draft.id };
+  if (!plans.length && available.length) return {kind:'choose' as const};
   if (completed) return { kind: 'completed' as const, id: completed.id };
   return { kind: 'records' as const };
 }
@@ -145,9 +147,10 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
   const handlePatientChange = (id: string) => {
     const next = new URLSearchParams(searchParams);
     next.delete('reportId');
+    next.delete('planId');
     if (id) next.set('patientId', id);
     else next.delete('patientId');
-    setSearchParams(next, { replace: true, state: location.state });
+    setSearchParams(next, { replace: true, state: null });
   };
 
   const handleTabChange = (_event: React.SyntheticEvent, nextTab: string) => {
@@ -158,7 +161,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
     setSearchParams(next, { replace: true, state: location.state });
   };
 
-  const load = async (id: string, resource = tab) => {
+  const load = useCallback(async (id: string, resource: string) => {
     if (!id) return;
     const request = (requestGeneration.current[resource] || 0) + 1;
     requestGeneration.current[resource] = request;
@@ -166,8 +169,9 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
     const isCurrent = () => requestGeneration.current[resource] === request && id === patientId;
     try {
       if (resource === 'portrait') {
-        const { data } = await httpClient.get(`/clinical/patients/${id}/portrait`);
+        const { data } = await httpClient.get(`/clinical/patients/${encodeURIComponent(id)}/portrait`);
         if (!isCurrent()) return;
+        if (data?.patient?.id !== id || !Array.isArray(data.plans) || !Array.isArray(data.followups)) throw Error('患者资料不匹配');
         setPortrait(data);
       } else if (resource === 'education') {
         const { data } = await httpClient.get('/clinical/education', { params: { patient_id: id } });
@@ -207,12 +211,13 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
       setResourceStatus(current => ({ ...current, [resource]: { patientId: id, loading: false,
         error: patientDomainErrorCopy(error) ?? '这份患者资料暂时无法打开。' } }));
     }
-  };
+  }, [patientId]);
 
   useEffect(() => {
+    const generation = requestGeneration.current;
     if (patientId) void load(patientId, tab);
-    return () => { requestGeneration.current[tab] = (requestGeneration.current[tab] || 0) + 1; };
-  }, [patientId, tab]);
+    return () => { generation[tab] = (generation[tab] || 0) + 1; };
+  }, [patientId, tab, load]);
 
   useEffect(() => {
     setError('');
@@ -229,33 +234,53 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
   }, [patientId]);
 
   const selected = patientId;
-  const selectedPatientName = (chosen?.id === selected ? chosen?.name : '')
+  const currentPortrait = resourceStatus.portrait?.patientId === selected && !resourceStatus.portrait.loading
+    && !resourceStatus.portrait.error && portrait?.patient.id === selected ? portrait : null;
+  const selectedPatientName = currentPortrait?.patient.name || (chosen?.id === selected ? chosen?.name : '')
     || (returnDirectory?.patientId === selected ? returnDirectory?.patientName : '')
     || (routeState?.workspacePatient?.id === selected ? routeState?.workspacePatient?.name : '')
-    || (resourceStatus.portrait?.patientId === selected && portrait?.patient?.id === selected ? portrait?.patient.name : '') || selected;
+    || selected;
   const workspacePath = actor.role === 'health_manager' ? '/app/health-manager' : '/app/doctor';
   const patientDataReady = Boolean(selected && resourceStatus[tab]?.patientId === selected && !resourceStatus[tab]?.loading && !resourceStatus[tab]?.error);
 
   const isCareStaff = actor.role === 'doctor' || actor.role === 'health_manager';
   const patientQuery = encodeURIComponent(selected);
-  const returnTo = location.pathname + location.search;
+  const available = currentPortrait?.plans.filter(p => !p.void) ?? [];
+  const requested = searchParams.get('planId');
+  // A restored secondary tab has no in-memory portrait. Verify the requested
+  // plan against the current patient before enabling plan-specific navigation.
+  const needsPortrait = isCareStaff && tab !== 'portrait' && !!requested;
+  useEffect(() => {
+    if (!needsPortrait || !patientId) return;
+    const generation = requestGeneration.current;
+    void load(patientId, 'portrait');
+    return () => { generation.portrait = (generation.portrait || 0) + 1; };
+  }, [needsPortrait, patientId, load]);
+  const chosenPlan = requested ? available.find(p => p.id === requested) : available.length === 1 ? available[0] : undefined;
+  const previousPlan = scopedPlanContext(actor, selected, location.state?.planContext);
+  const journey = careRouteState(actor, selected, returnDirectory, location.pathname + location.search,
+    chosenPlan && (previousPlan?.planId === chosenPlan.id ? previousPlan : { planId: chosenPlan.id, stage: 'basis' }));
+  const destinations = careDestinations(actor.role, selected, journey.planContext);
   const actions = [
-    [text('健康档案', 'Health record'), `${workspacePath}/health-records/${patientQuery}`],
-    [text('患者随访', 'Patient follow-ups'), `${workspacePath}/follow-ups?patientId=${patientQuery}`],
-    [text('康复训练方案', 'Rehabilitation plan'), `/app/rehab-plans?patientId=${patientQuery}`],
-    [text('数据监测', 'Monitoring'), `${workspacePath}/monitoring/${patientQuery}`],
-    [text('医患沟通', 'Care messages'), `${workspacePath}/communications/${patientQuery}`],
+    [text('病历录入与查阅', 'Visit notes'), destinations.chart],
+    [text('ICF 评估', 'ICF assessment'), destinations.assessment],
+    [text('康复训练方案', 'Rehabilitation plan'), destinations.plan],
+    [text('训练进度', 'Training progress'), destinations.progress],
+    [text('患者随访', 'Patient follow-ups'), destinations.visits],
   ];
   const secondaryActions = [
-    [text('ICF 评估', 'ICF assessment'), `${workspacePath}/icf?patientId=${patientQuery}`],
-    [text('训练进度', 'Training progress'), `/app/rehab-progress?patientId=${patientQuery}`],
+    [text('健康档案', 'Health record'), `${workspacePath}/health-records/${patientQuery}`],
+    [text('数据监测', 'Monitoring'), `${workspacePath}/monitoring/${patientQuery}${chosenPlan ? `?planId=${encodeURIComponent(chosenPlan.id)}` : ""}`],
     [text('患者设备', 'Patient devices'), `${workspacePath}/devices?patientId=${patientQuery}`],
+    [text('医患沟通', 'Care messages'), `${workspacePath}/communications/${patientQuery}`],
   ];
   const careStep = patientDataReady && tab === 'portrait' && portrait?.patient.id === selected
-    ? currentCareStep(portrait) : null;
+    ? currentCareStep(portrait,isCareStaff ? chosenPlan?.id || '' : undefined) : null;
   const followupAction = (id: string, action: 'review' | 'details') =>
     `${workspacePath}/follow-ups?${new URLSearchParams({ patientId: selected, followUp: id, action })}`;
-  const planAction = (id: string, progress = false) =>
+  const planAction = (id: string, progress = false) => id === chosenPlan?.id
+    ? (progress ? destinations.progress : destinations.plan)
+    :
     `/app/${progress ? 'rehab-progress' : 'rehab-plans'}?${new URLSearchParams({ patientId: selected, planId: id })}`;
   const careStepDetails = careStep && (() => {
     switch (careStep.kind) {
@@ -277,6 +302,9 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
       case 'completed': return { stage: text('有已完成方案记录', 'Completed plan on record'),
         next: text('从方案查看已保存的历史。', 'Open the plan to view its saved history.'),
         label: text('查看已完成方案', 'View completed plan'), href: planAction(careStep.id) };
+      case 'choose': return {stage:text('请选择康复方案','Select a plan'),
+        next:text('选择下方方案，分别核对疗程目标和执行情况。','Select a plan below to review its goals and execution.'),
+        label:text('查看方案列表','All plans'),href:'/app/rehab-plans?patientId='+patientQuery};
       case 'records': return { stage: text('患者档案概览', 'Patient record available'),
         next: text('当前资料未显示进行中的方案或待处理随访。', 'The available records show no in-progress plan or pending follow-up.'),
         label: text('查看健康档案', 'View health record'), href: `${workspacePath}/health-records/${patientQuery}` };
@@ -295,10 +323,11 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
       state={{ patientDirectory: returnDirectory }} size="small" sx={{ mb: 1 }}>
       {text('返回患者目录', 'Back to patient directory')}
     </Button>}
-    <Typography variant="h5" component="h1" sx={{ mb: 2 }}>
+    <Stack direction="row" flexWrap="wrap" gap={1} alignItems="center" sx={{mb:1.5}}>
+    <Typography variant="h5" component="h1">
       {isCareStaff ? text('患者工作区', 'Patient workspace') : text('患者记录', 'Clinical records')}
     </Typography>
-    {(isCareStaff || actor.role === 'admin') && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 2 }}>
+    {(isCareStaff || actor.role === 'admin') && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{flex:'1 1 165px',minWidth:0}}>
       <PatientSelect size="small" label={text('选择患者', 'Select a patient')} role={actor.role} actorId={actor.id}
         value={selected ? { id: selected, name: selectedPatientName } : undefined}
         sx={{ width: { xs: '100%', sm: 340 } }} onChange={patient => {
@@ -308,19 +337,22 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
       {actor.role === 'admin' && <TextField size="small" label="患者编号" value={patientId}
         onChange={event => handlePatientChange(event.target.value)} />}
     </Stack>}
-    {selected && isCareStaff && <Paper variant="outlined" sx={{ mb: 2, p: { xs: 1.5, sm: 2 }, position: { xs: 'static', sm: 'sticky' }, top: 64, zIndex: 1 }}>
-      <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 1 }}>
+    </Stack>
+    {selected && isCareStaff && <Paper variant="outlined" sx={{ mb: 2, p: { xs: 1.5, sm: 2 }, display:'flex', alignItems:'center', flexWrap:'wrap', columnGap:2, rowGap:0.5 }}>
+      <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1, overflowWrap:'anywhere' }}>
         {text('当前患者：', 'Current patient: ')}{selectedPatientName}
       </Typography>
-      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-        {actions.map(([label, to]) => <Button key={to} size="small" variant="outlined" component={Link} to={to}
-          state={{ returnTo, patientDirectory: returnDirectory }}>{label}</Button>)}
+      {chosenPlan && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+        {text('当前方案：', 'Selected plan: ')}{chosenPlan.name}
+      </Typography>}
+      <Stack component="nav" aria-label={text('患者康复流程','Patient care steps')} direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
+        {actions.map(([label, to]) => <Button key={to} sx={{minHeight:40, bgcolor:'action.hover'}} component={Link} to={to}
+          state={journey}>{label}</Button>)}
       </Stack>
-      <Box component="details" sx={{ mt: 1, '& summary': { cursor: 'pointer', color: 'text.secondary', fontSize: '0.875rem' } }}>
-        <summary>{text('评估、进度与设备', 'Assessment, progress and devices')}</summary>
+      <Box>
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-          {secondaryActions.map(([label, to]) => <Button key={to} size="small" component={Link} to={to}
-            state={{ returnTo, patientDirectory: returnDirectory }}>{label}</Button>)}
+          {secondaryActions.map(([label, to]) => <Button key={to} sx={{color:'text.primary',minHeight:36}} size="small" component={Link} to={to}
+            state={journey}>{label}</Button>)}
         </Stack>
       </Box>
     </Paper>}
@@ -342,36 +374,41 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
     </Alert>}
     {selected && <Tabs aria-label={text('患者资料', 'Patient information')} value={tab} onChange={handleTabChange}
       variant="scrollable" scrollButtons="auto" sx={{ mb: 2 }}>
-      <Tab value="portrait" label={text('画像', 'Overview')} /><Tab value="education" label={text('宣教', 'Education')} />
+      <Tab value="portrait" label={isCareStaff ? text('患者画像','Patient overview') : text('画像', 'Overview')} /><Tab value="education" label={text('宣教', 'Education')} />
       <Tab value="reports" label={text('报告', 'Reports')} /><Tab value="voice" label={text('语音', 'Voice')} />
       <Tab value="indicators" label={text('指标', 'Indicators')} /><Tab value="scope" label={text('项目范围', 'Project scope')} />
     </Tabs>}
     {patientDataReady && tab === 'portrait' && portrait && <Stack spacing={2}>
       {careStepDetails && <Paper component="section" aria-label={text('患者康复进度', 'Patient rehabilitation status')}
-        variant="outlined" sx={{ p: { xs: 2, sm: 3 }, borderTop: '3px solid', borderTopColor: `${careTone}.main`,
-          backgroundImage: theme => `linear-gradient(180deg, ${alpha(theme.palette[careTone].main, 0.08)}, transparent 72%)` }}>
-        <Stack spacing={2}>
+        variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, borderLeft: '4px solid', borderLeftColor: `${careTone}.main` }}>
+        <Stack spacing={1.5} direction={{xs:'column',lg:'row'}} alignItems={{lg:'center'}} justifyContent="space-between">
           <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1.5}>
             <Box sx={{ minWidth: 0 }}>
-              <Typography variant="body2" color="text.secondary">{text('当前办理状态', 'Current care status')}</Typography>
+              {!isCareStaff && <Typography variant="body2" color="text.secondary">{text('当前办理状态', 'Current care status')}</Typography>}
               <Typography component="h2" variant="h6" sx={{ mt: 0.25, overflowWrap: 'anywhere' }}>{careStepDetails.stage}</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{careStepDetails.next}</Typography>
             </Box>
             {isCareStaff && <Button component={Link} variant="contained" to={careStepDetails.href}
-              state={{ returnTo, patientDirectory: returnDirectory }} sx={{ alignSelf: { xs: 'stretch', sm: 'center' }, flexShrink: 0 }}>{careStepDetails.label}</Button>}
+              state={journey} sx={{ alignSelf: { xs: 'stretch', sm: 'center' }, flexShrink: 0 }}>{careStepDetails.label}</Button>}
           </Stack>
-          <Box component="dl" aria-label={text('随访概况', 'Follow-up overview')} sx={{ m: 0, display: 'grid', gap: 1,
-            gridTemplateColumns: { xs: 'repeat(auto-fit, minmax(min(100%, 108px), 1fr))', sm: 'repeat(3, minmax(0, 1fr))' } }}>
+          <Box component="dl" aria-label={text('随访概况', 'Follow-up overview')} sx={{ m: 0, display:'flex',flexWrap:'wrap',gap:1.5 }}>
             {careMetrics.map(([label, value]) => (
-              <Box key={label} sx={{ minWidth: 0, p: 1.25, bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 2 }}>
+              <Box key={label} sx={{display:'flex',alignItems:'baseline',gap:0.5}}>
                 <Typography component="dt" variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{label}</Typography>
-                <Typography component="dd" variant="h6" fontWeight={700} sx={{ m: 0, fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>
+                <Typography component="dd" variant="body1" fontWeight={700} sx={{ m: 0, fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>
               </Box>
             ))}
           </Box>
         </Stack>
       </Paper>}
-      <PatientIntakePanel key={selected} patientId={selected} role={actor.role} />
+      {isCareStaff && <PatientPanorama key={selected} patientId={selected} patientName={portrait.patient.name}
+        doctor={actor.role==='doctor'} base={workspacePath} plans={available} selected={chosenPlan?.id || ''}
+        state={journey} onSelect={id=>{
+          const next=new URLSearchParams(searchParams);
+          next.set('planId',id);
+          setSearchParams(next, { replace: true, state: { patientDirectory: returnDirectory } });
+        }}/>}
+      {!isCareStaff && <PatientIntakePanel key={selected} patientId={selected} role={actor.role} />}
       <Paper component="section" variant="outlined" aria-label={text('病例记录', 'Patient case records')} sx={{ p: 2 }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1}>
           <Box sx={{ minWidth: 0 }}>
@@ -407,6 +444,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
             <Stack component="ul" spacing={1} sx={{ m: 0, p: 0, mt: 1, listStyle: 'none' }}>
               {portrait.plans.map(row => <Stack component="li" key={row.id} direction="row" alignItems="center" flexWrap="wrap"
                 useFlexGap gap={1} sx={{ p: 1.25, bgcolor: 'action.hover', borderRadius: 1 }}>
+                {isCareStaff && row.name && <Typography variant="body2" fontWeight={600} sx={{overflowWrap:'anywhere'}}>{row.name}</Typography>}
                 <Typography variant="body2">{planStatus[row.status] || row.status}</Typography>
                 <Chip size="small" variant="outlined" label={row.void ? text('作废', 'Voided')
                   : row.published ? text('已发布', 'Published') : text('未发布', 'Unpublished')} />
@@ -440,7 +478,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
           <Button size="small" onClick={async () => {
             try {
               await httpClient.post(`/clinical/education/assignments/${item.assignment_id}/guidance`, { guidance: guidance[item.assignment_id!] || '' });
-              await load(selected);
+              await load(selected, tab);
             } catch {
               setError('保存宣教指导失败，请重试。');
             }
@@ -453,7 +491,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
           try {
             await httpClient.post(`/clinical/education/assignments/${item.assignment_id}/read`, { feedback });
             setFeedback('');
-            await load(selected);
+            await load(selected, tab);
           } catch {
             setError('标记已读失败，请重试。');
           }
@@ -475,7 +513,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
           form.set('file', file); form.set('report_date', reportDate); form.set('stated_patient_id', selected);
           try {
             await sendFile(`/clinical/patients/${selected}/reports`, form);
-            await load(selected);
+            await load(selected, tab);
           } catch {
             setError('上传报告失败，请核对文件格式或稍后重试。');
           } finally {
@@ -517,9 +555,9 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
           <TextField size="small" placeholder="项目" value={finding[row.id]?.label || ''} onChange={event => setFinding(current => ({ ...current, [row.id]: { ...current[row.id], label: event.target.value, value: current[row.id]?.value || '', unit: current[row.id]?.unit || '' } }))} />
           <TextField size="small" placeholder="结果" value={finding[row.id]?.value || ''} onChange={event => setFinding(current => ({ ...current, [row.id]: { ...current[row.id], label: current[row.id]?.label || '', value: event.target.value, unit: current[row.id]?.unit || '' } }))} />
           <TextField size="small" placeholder="单位" value={finding[row.id]?.unit || ''} onChange={event => setFinding(current => ({ ...current, [row.id]: { ...current[row.id], label: current[row.id]?.label || '', value: current[row.id]?.value || '', unit: event.target.value } }))} />
-          <Button size="small" onClick={async () => { const item = finding[row.id]; try { await httpClient.post(`/clinical/reports/${row.id}/findings`, { ...item, expected_version: row.mutation_version }); await load(selected); } catch { setError("报告可能已变化，请重新加载并核实后再操作。"); } }}>记入人工解读</Button>
-          <Button size="small" onClick={async () => { try { await httpClient.post(`/clinical/reports/${row.id}/review`, { accepted: true, note: reviewNote[row.id] || '', expected_version: row.mutation_version }); await load(selected); } catch { setError('报告可能已变化，请重新加载并核实后再审核。'); } }}>通过审核</Button>
-          <Button size="small" color="warning" onClick={async () => { try { await httpClient.post(`/clinical/reports/${row.id}/review`, { accepted: false, note: reviewNote[row.id] || '', expected_version: row.mutation_version }); await load(selected); } catch { setError('报告可能已变化，请重新加载并核实后再审核。'); } }}>退回</Button>
+          <Button size="small" onClick={async () => { const item = finding[row.id]; try { await httpClient.post(`/clinical/reports/${row.id}/findings`, { ...item, expected_version: row.mutation_version }); await load(selected, tab); } catch { setError("报告可能已变化，请重新加载并核实后再操作。"); } }}>记入人工解读</Button>
+          <Button size="small" onClick={async () => { try { await httpClient.post(`/clinical/reports/${row.id}/review`, { accepted: true, note: reviewNote[row.id] || '', expected_version: row.mutation_version }); await load(selected, tab); } catch { setError('报告可能已变化，请重新加载并核实后再审核。'); } }}>通过审核</Button>
+          <Button size="small" color="warning" onClick={async () => { try { await httpClient.post(`/clinical/reports/${row.id}/review`, { accepted: false, note: reviewNote[row.id] || '', expected_version: row.mutation_version }); await load(selected, tab); } catch { setError('报告可能已变化，请重新加载并核实后再审核。'); } }}>退回</Button>
         </>}
       </Box>)}
     </Stack>}
@@ -555,7 +593,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
             if (heard.trim()) form.set('browser_transcript', heard.trim());
             try {
               await sendFile(`/clinical/patients/${selected}/voice`, form);
-              await load(selected);
+              await load(selected, tab);
             } catch {
               setError('上传语音失败，请重试。');
             }
@@ -586,7 +624,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
         <Button size="small" onClick={async () => {
           try {
             await httpClient.post(`/clinical/voice/${row.id}/transcript`, { text: transcriptDraft[row.id] || '' });
-            await load(selected);
+            await load(selected, tab);
           } catch {
             setError('保存人工转写失败，请重试。');
           }
@@ -622,12 +660,12 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
             return;
           }
           setRule({ label: '', source_label: '', unit: '', low: '', high: '', icf_code: '' });
-          if (selected) await load(selected);
+          if (selected) await load(selected, tab);
         }}>保存这条指标</Button>
         {(indicators?.indicators || []).map(item => <Button key={`retire-${item.id}`} size="small" onClick={async () => {
           try {
             await httpClient.post(`/clinical/indicators/${item.id}/retire`);
-            if (selected) await load(selected);
+            if (selected) await load(selected, tab);
           } catch {
             setError('停用指标失败，请重试。');
           }
@@ -662,7 +700,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
           try {
             await httpClient.post(`/clinical/patients/${selected}/shares`, { target_project_id: projectId, reason: shareReason });
             setShareReason('');
-            await load(selected);
+            await load(selected, tab);
           } catch {
             setError('提交共享申请失败，请核对信息后重试。');
           }
@@ -673,7 +711,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
         {row.can_withdraw && <Button size="small" onClick={async () => {
           try {
             await httpClient.post(`/clinical/shares/${row.id}/withdraw`);
-            await load(selected);
+            await load(selected, tab);
           } catch {
             setError('撤回共享申请失败，请重试。');
           }

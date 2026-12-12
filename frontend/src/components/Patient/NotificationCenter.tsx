@@ -1,5 +1,5 @@
 import { useInterface } from '../../interface/InterfaceProvider';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Box, Paper, Typography, List, ListItem, ListItemAvatar, 
   ListItemText, Avatar, IconButton, Divider, Badge, Tooltip,
@@ -59,14 +59,6 @@ const notificationTypeText: Record<NotificationType, string> = {
   system: '系统',
   health_alert: '健康预警',
   followup: '随访提醒'
-};
-
-// 通知优先级颜色映射
-const priorityColorMap: Record<NotificationPriority, string> = {
-  low: 'default',
-  normal: 'default',
-  high: 'primary',
-  urgent: 'error'
 };
 
 // 格式化时间
@@ -243,13 +235,6 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
     return groups;
   }, [notifications]);
 
-  // 过滤通知
-  const filteredNotifications = useMemo(() => {
-    if (currentTab === 'all') return notifications;
-    if (currentTab === 'unread') return notifications.filter(n => !n.read);
-    return notifications.filter(n => n.notification_type === currentTab);
-  }, [notifications, currentTab]);
-  
   // 过滤并分组通知
   const filteredGroupedNotifications = useMemo(() => {
     const groups: {

@@ -11,7 +11,6 @@ import {
   Chip,
   CircularProgress,
   Alert,
-  TextField,
   MenuItem,
   FormControl,
   InputLabel,
@@ -114,10 +113,6 @@ const ExerciseRecommendation: React.FC<ExerciseRecommendationProps> = ({ patient
 
   const handleOpenChat = () => {
     setChatOpen(true);
-  };
-
-  const handleCloseChat = () => {
-    setChatOpen(false);
   };
 
   // Handle recommendations from chat interface

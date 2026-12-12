@@ -9,7 +9,7 @@ const dist = process.env.REHAB_WEB_DIST || path.resolve(__dirname, '../dist');
 const origin = 'https://rehab-completion.example.test';
 
 test('doctor chooses an approved reassessment, sees the cycle gate and completes the plan', {
-  skip: !chromium || !existsSync(path.join(dist, 'index.html')), timeout: 30000,
+  skip: !chromium || !existsSync(path.join(dist, 'index.html')), timeout: 50000,
 }, async t => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome',
     args: ['--no-sandbox'] });
@@ -26,9 +26,16 @@ test('doctor chooses an approved reassessment, sees the cycle gate and completes
   let assignment = null;
   let reviews = [];
   let complete = false;
+  let invalidCycleReceipt = true;
+  const cycle = {id:'cycle-a', plan_id:plan._id, title:'日常活动训练第一周期', revision:1,
+    start_date:'2026-12-01', end_date:'2026-12-07', status:'open', pending_reviews_count:0};
+  await page.clock.setFixedTime(new Date('2026-12-12T08:00:00+08:00'));
   const submitted = [];
   let record = null, confirmed = null, owner = null, closure = null;
   const visits = [];
+  let manager = true;
+  let analyses = 0;
+  let opinions = 0;
 
   await page.context().addCookies([{ name: '__Host-rehab_csrf', value: 'test-csrf', url: origin, secure: true }]);
   await page.route('**/*', async route => {
@@ -37,7 +44,7 @@ test('doctor chooses an approved reassessment, sees the cycle gate and completes
     let json = [];
     if (url === '/api/auth/config') json = { mode: 'oidc', login_url: origin + '/medical/api/auth/oidc/start' };
     else if (url === '/api/auth/session') json = { authenticated: true, clinical_access: true, identity_state: 'bound',
-      user: { id: 'doctor-a', role: 'doctor', name: '演示医生', is_active: true } };
+      user: manager ? { id:'manager-a', role:'health_manager', name:'演示健管师', is_active:true } : { id: 'doctor-a', role: 'doctor', name: '演示医生', is_active: true } };
     else if (url.startsWith("/api/") && url.endsWith('/health-records/patient-a')) json = {...patient,allergies:[],medicalHistory:[],rehabHistory:[],medications:[],vitalSigns:[]};
     else if (url.endsWith('/chart/facts')) {
       assert.equal(request.postDataJSON().revision,2);
@@ -59,21 +66,40 @@ test('doctor chooses an approved reassessment, sees the cycle gate and completes
       owner = request.postDataJSON().action === 'claim' ? {mine:true,until:start} : null;
       json = {revision:1};
     } else if (url.endsWith('/episode/agent')) {
-      json = {source:'model',run:version,references:[],items:[
+      if (manager) {
+        return route.fulfill({json:{source:'rules',run:version,references:[],
+          items:Array(6).fill({code:'chart',title:'病历',attention:true,evidence:'重复依据',action:'核对'})}});
+      }
+      analyses++;
+      json = {source: analyses === 1 ? 'rules' : 'model',run:analyses.toString(16).padStart(24,'0'),references:[],items:[
         ['执行','自报 12 条 · 已核验 5 条 · 到期未验收 1 个','核验训练反馈和周期，不用自报数量推断疗效'],
         ['随访','未查到患者后续预约','核对复核日和随访安排'],
         ['病历','病历第 2 版 · 确认依据第 2 版','请医生核对本次病历与已确认事实'],
         ['评估','有效随访依据 2 条','核对已审阅的评估版本'],
         ['方案','无当前草稿 · 已有发布版本','核对处方依据及禁忌，正式发布须人工签认'],
         ['质控','尚无疗程结案记录','核对证据版本、末次复评及结案条件'],
-      ].map(([title,evidence,action],i) => ({title,code:String(i),attention:i<2,evidence,action}))};
+      ].map(([title,evidence,action],i) => ({title,code:['execution','followup','chart','assessment','plan','quality'][i],attention:i<2,evidence,action}))};
     } else if (url.endsWith('/episode/agent/decision')) {
+      opinions++;
+      if (opinions === 1) {
+        assert.equal(request.postDataJSON().decision,'dismiss');
+        return route.fulfill({status:409,json:{error:'CARE_CHANGED'}});
+      }
       assert.equal(request.postDataJSON().decision,'use');
+      assert.equal(request.postDataJSON().run,analyses.toString(16).padStart(24,'0'));
       json = {recorded:true,at:'2026-12-01T00:00:00Z'};
     } else if (url.endsWith('/episode/conclude')) {
       closure = {...request.postDataJSON(),at:start};
       json = closure;
     }
+    else if (url.endsWith('/followups/'+reassessment)) json = {id:reassessment,patient_id:patient.id,
+      status:'completed',follow_up_type:'phone',scheduled_date:start,description:'末次复评记录（合成）'};
+    else if (url.endsWith('/followup-workbench')) {
+      assert.equal(new URL(request.url()).searchParams.get('patient_id'), patient.id);
+      json = {items: [], total: 0, skip: 0, limit: 10};
+    }
+    else if (url.endsWith('/icf/categories')) json = { categories: [] };
+    else if (url.endsWith('/icf/patients/patient-a/assessments')) json = { assessments: [] };
     else if (url.endsWith('/doctors/patients')) json = [patient];
     else if (url === '/api/rehabilitation/plans') json = [{ ...plan, status: complete ? 'completed' : 'active' }];
     else if (url === '/api/rehabilitation/plans/plan-a') json = plan;
@@ -88,7 +114,7 @@ test('doctor chooses an approved reassessment, sees the cycle gate and completes
           members:[{name:plan.name,target:assignment.goal.target,plan_id:plan._id,
             reassessment:complete ? {version:3,id:reassessment} : null,completed_at:start}]} : null,
         requires_binding: !assignment, assignment, reviews, courses: assignment ? [{id:version,title:assignment.goal.target,created_at:start}] : [],
-        facts: assignment ? {assessments:2, report_windows:[4,8],reports:12,verified:5,expired_cycles:1} : null,
+        facts: assignment ? {assessments:2, report_windows:[4,8],reports:12,verified:5,expired_cycles:cycle.status === 'accepted' ? 0 : 1} : null,
         visits:[{id:reassessment,version:3,title:'阶段性活动能力与日常生活参与度复评',reviewed_at:start}] };
     } else if (url.endsWith('/episode/brief/review')) {
       const {digest,note} = request.postDataJSON();
@@ -106,17 +132,50 @@ test('doctor chooses an approved reassessment, sees the cycle gate and completes
     } else if (url.endsWith('/plans/plan-a/complete')) {
       submitted.push(request.postDataJSON());
       assert.equal(request.headers()['x-csrf-token'], 'test-csrf');
-      if (submitted.length === 1) return route.fulfill({ status: 409,
+      if (cycle.status !== 'accepted') return route.fulfill({ status: 409,
         json: { error: 'REHAB_COMPLETION_CYCLES_PENDING', message: '请先验收方案中尚未验收的训练周期' } });
       complete = true;
       json = { plan_id: 'plan-a', status: 'completed', completed_at: start, note };
-    } else if (url.endsWith('/training-cycles') || url.endsWith('/patient-feedback')) json = { items: [], total: 0 };
+    } else if (url.endsWith('/plans/plan-a/training-cycles/cycle-a/acceptance')) {
+      const body = request.postDataJSON();
+      assert.equal(body.expected_revision,cycle.revision);
+      assert.equal(body.note,'周期记录已核对');
+      if (invalidCycleReceipt) {
+        invalidCycleReceipt = false;
+        return route.fulfill({json:{cycle:{...cycle,id:'other-cycle',status:'accepted',revision:cycle.revision+1}}});
+      }
+      cycle.revision++;
+      cycle.status = 'accepted';
+      cycle.acceptance = {status:'accepted',note:body.note,accepted_at:'2026-12-12T08:00:00+08:00'};
+      json = {cycle,created:true};
+    } else if (url.endsWith('/plans/plan-a/training-cycles')) json = {items:[cycle],total:1};
+    else if (url.endsWith('/followup-workbench')) json = { items: [], total: 0, skip: 0, limit: 10 };
+    else if (url.endsWith('/patient-feedback')) json = { items: [], total: 0 };
     else if (url.startsWith('/assets/')) return route.fulfill({ path: path.join(dist, url) });
     else if (!url.startsWith('/api/')) return route.fulfill({ path: path.join(dist, 'index.html') });
     return route.fulfill({ json });
   });
 
   const errors = []; page.on("pageerror", e => errors.push(e.message));
+  await page.goto(origin + '/medical/app/rehab-plans?patientId=patient-a&planId=plan-a&stage=completion');
+  const visitsLink = page.getByRole('link',{name:'查看患者随访与复评'});
+  assert.match(await visitsLink.getAttribute('href'), /health-manager\/follow-ups\?patientId=patient-a$/);
+  assert.equal(await page.getByRole('button',{name:'核对末次复评并办理结案'}).count(),0);
+  await capture('manager1280');
+  await visitsLink.click();
+  const journey = page.getByRole('navigation', { name: '患者康复流程' });
+  await journey.getByText('参考方案：' + plan.name).waitFor();
+  assert.match(await journey.getByRole('link', {name:'ICF 评估'}).getAttribute('href'), /health-manager\/icf\?patientId=patient-a$/);
+  await journey.getByRole('link', { name: '返回康复方案' }).press('Enter');
+  await page.waitForURL('**/rehab-plans?patientId=patient-a&planId=plan-a&stage=completion');
+  await visitsLink.waitFor();
+  await page.getByRole('button',{name:'AI 协作 · 分析结案依据'}).click();
+  await page.getByText(/操作失败，请重试或刷新疗程/).waitFor();
+  assert.equal(await page.getByText('重复依据').count(),0);
+  assert.equal(await page.getByLabel('协作意见与理由').count(),0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({state:'hidden'});
+  manager = false;
   await page.goto(origin + '/medical/app/doctor/health-records/patient-a');
   await page.getByRole('link',{name:'病历录入与查阅'}).click();
   await page.getByText('首次录入').waitFor();
@@ -167,6 +226,53 @@ test('doctor chooses an approved reassessment, sees the cycle gate and completes
   await capture('after1280');
   await page.setViewportSize({width:390,height:900});
   await capture('after390');
+  await page.setViewportSize({width:320,height:844});
+  const tab = name => page.getByRole('tab',{name,exact:true});
+  for (const name of ['核对依据','编辑草稿','确认发布','训练反馈','患者随访','复评结案']) {
+    const box = await tab(name).boundingBox();
+    assert.ok(box && box.x >= 0 && box.x + box.width <= 320, name);
+  }
+  await capture('basis320');
+  await page.getByRole('link',{name:'查看患者 ICF 评估'}).click();
+  const reportTab = await page.getByRole('tab',{name:'患者评估报告'}).boundingBox();
+  assert.ok(reportTab && reportTab.x + reportTab.width <= 320);
+  await page.getByText('ICF 评估工作台').waitFor();
+  await capture('icf320');
+  await page.getByRole('link',{name:'返回康复方案'}).click();
+  await page.waitForURL('**patientId=patient-a&planId=plan-a&stage=basis');
+  await page.getByRole('button',{name:'查看执行与核验'}).click();
+  await page.getByRole('button',{name:'准备患者随访'}).press('Enter');
+  await page.reload();
+  await page.getByRole('link',{name:'安排或审阅随访'}).waitFor();
+  await capture('followup320');
+  await page.getByRole('link',{name:'安排或审阅随访'}).click();
+  await page.getByRole('link',{name:'返回康复方案'}).waitFor();
+  await capture('visits320');
+  await page.getByRole('link',{name:'返回康复方案'}).click();
+  await page.waitForURL('**patientId=patient-a&planId=plan-a&stage=followup');
+  await page.getByRole('button',{name:'查看复评与结案条件'}).waitFor();
+  await page.setViewportSize({width:390,height:900});
+  assert.equal(analyses,0);
+  await page.getByRole('button',{name:'AI 协作 · 分析随访安排'}).press('Enter');
+  await page.getByText('规则核对 · 未使用模型排序').waitFor();
+  await page.getByText('当前环节 · 随访安排').waitFor();
+  await capture('context390');
+  await page.setViewportSize({width:320,height:844});
+  await capture('context320');
+  assert.ok(await page.getByRole('dialog').evaluate(el => el.scrollWidth <= el.clientWidth));
+  await page.setViewportSize({width:390,height:900});
+  await page.getByLabel('协作意见与理由').fill('需核对后续随访安排');
+  await page.getByRole('button',{name:'不采纳',exact:true}).click();
+  await page.getByText(/旧结果已停用/).waitFor();
+  assert.equal(await page.getByText('采纳为参考',{exact:true}).count(),0);
+  await capture('conflict390');
+  await page.getByRole('button',{name:'清除原意见并重新分析'}).click();
+  await page.getByText('AI 辅助排序 · 规则核对').waitFor();
+  assert.equal(await page.getByLabel('协作意见与理由').inputValue(),'');
+  await page.getByRole('button',{name:'核验训练',exact:true}).click();
+  await page.waitForURL('**stage=progress');
+  assert.equal(opinions,1);
+  await tab('患者随访').click();
   await episode.focus();
   await page.keyboard.press('Enter');
   await page.getByText(/存在其他方案/).waitFor();
@@ -201,6 +307,8 @@ test('doctor chooses an approved reassessment, sees the cycle gate and completes
   await page.keyboard.press('Escape');
   await reviewedDialog.waitFor({ state: 'hidden' });
   await page.getByRole('tab', { name: '确认发布' }).click();
+  await page.getByRole('button',{name:'转到复评结案'}).click();
+  await capture('completion1280');
   await page.getByRole('button', { name: '核对末次复评并办理结案' }).click();
   const confirm = page.getByRole('button', { name: '签认并完成康复' });
   assert.equal(await confirm.isEnabled(), false);
@@ -210,6 +318,21 @@ test('doctor chooses an approved reassessment, sees the cycle gate and completes
   await page.getByLabel('我已核对末次复评和所需周期验收，确认本阶段康复结束').check();
   await confirm.click();
   await page.getByText('请先验收方案中尚未验收的训练周期').waitFor();
+  await page.getByRole('button',{name:'回到训练周期核验'}).click();
+  await page.getByLabel('周期验收记录').fill('周期记录已核对');
+  await page.getByRole('button',{name:'完成本周期验收'}).click();
+  await page.getByText('无法核实周期回执，请重新读取训练周期。').waitFor();
+  assert.equal(await page.getByLabel('周期验收记录').inputValue(),'周期记录已核对');
+  await page.getByRole('button',{name:'重新读取训练周期'}).press('Enter');
+  await page.getByRole('button',{name:'完成本周期验收'}).click();
+  await page.getByText('已验收',{exact:true}).waitFor();
+  await capture('cycle1280');
+  await tab('复评结案').click();
+  assert.equal(await page.getByLabel('结案结论与后续安排（患者可见）').inputValue(),note);
+  assert.equal(await confirm.isEnabled(), false);
+  await page.getByRole('link',{name:'返回患者工作区'}).click();
+  await page.getByRole('dialog',{name:'有未提交的结案内容'}).getByRole('button',{name:'继续编辑'}).click();
+  await page.getByLabel('我已核对末次复评和所需周期验收，确认本阶段康复结束').check();
   await confirm.click();
   await page.getByText(/本阶段康复已完成/).waitFor();
   assert.equal(submitted.length, 2);
@@ -221,6 +344,11 @@ test('doctor chooses an approved reassessment, sees the cycle gate and completes
   assert.equal(submitted[0].note, note);
   assert.match(await page.getByRole('link', { name: '查看末次复评记录' }).getAttribute('href'), new RegExp(reassessment + '$'));
   assert.equal(await page.getByRole('button', { name: '设置训练周期' }).count(), 0);
+  await page.getByRole('link',{name:'查看末次复评记录'}).click();
+  await page.getByText(/末次复评记录（合成）/).waitFor();
+  await page.getByRole('button',{name:'返回康复方案'}).click();
+  await page.waitForURL('**patientId=patient-a&planId=plan-a&stage=completion');
+  await page.getByText(/本阶段康复已完成/).waitFor();
   await episode.click();
   await page.getByRole('combobox',{name:'疗程最终评价'}).click();
   await page.getByRole('option',{name:'无法评价'}).click();

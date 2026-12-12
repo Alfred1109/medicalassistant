@@ -9,9 +9,9 @@ const dist = process.env.REHAB_WEB_DIST || path.resolve(__dirname, '../dist');
 const roles = {
   admin: { home: 'admin', heading: '管理工作台', name: '示例管理员' },
   doctor: { home: 'doctor', heading: '患者工作', name: '示例医生',
-    tabs: [['工作台','doctor'],['患者','doctor/patients'],['AI 助手','agents'],['知识中心','doctor/knowledge'],['我的','profile']] },
+    tabs: [['工作台','doctor'],['患者','doctor/patients'],['任务','doctor/tasks'],['康复','rehab-plans'],['我的','profile']] },
   health_manager: { home: 'health-manager', heading: '患者工作', name: '示例健管师',
-    tabs: [['工作台','health-manager'],['患者','health-manager/patients'],['随访','health-manager/follow-ups'],['消息','health-manager/communications'],['我的','profile']] },
+    tabs: [['工作台','health-manager'],['患者','health-manager/patients'],['任务','health-manager/tasks'],['康复','rehab-plans'],['我的','profile']] },
   patient: { home: 'patient/main-dashboard', heading: '待办', name: '示例患者',
     tabs: [['首页','patient/main-dashboard'],['待办','patient/todos'],['方案','rehab-plans'],['消息','patient/communications'],['我的','profile']] },
 };
@@ -27,7 +27,11 @@ test('shared Web entry opens the correct workspace and responsive navigation for
   await Promise.all(Object.entries(roles).map(([role, { home, heading, name, tabs }]) => t.test(role, async roleTest => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
     roleTest.after(() => page.close());
+    page.setDefaultTimeout(7000);
+    await page.context().addCookies([{name:'__Host-rehab_csrf',value:'test-csrf',url:origin,secure:true}]);
     const errors = [];
+    let inboxFails = true;
+    let claimed = false, claimRevision = 0, colleague = false;
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());
@@ -43,6 +47,24 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       if (['/api/doctors/statistics', '/api/health-managers/statistics'].includes(pathname)) json = { patientCount: 2 };
       if (pathname.endsWith('/training-review-queue')) json = { items: [{ id: 'review', patient_id: 'patient', patient_name: '示例患者',
         plan_id: 'plan', plan_name: '步行训练', performed_at: '2026-12-01T08:00:00Z' }], total: 1 };
+      if (pathname.endsWith('/episode-inbox')) {
+        if (inboxFails) return route.fulfill({status:503,json:{detail:'unavailable'}});
+        json = {items:[{patient_name:'示例患者',patient_id:'patient-a',plan_id:'plan-a',
+          name:'步行耐力与日常活动能力训练 · 第二阶段',due:'2026-12-01',checked_at:'2026-12-01T08:00:00Z',
+          tasks:['有训练反馈待核验','已到目标复核日期，请准备随访'],digest:'a'.repeat(64),revision:claimRevision,
+          owner:colleague ? {mine:false,name:'演示同事',until:'2026-12-01T08:30:00Z'} : claimed?{mine:true,until:'2026-12-01T08:30:00Z'}:null}],after:null};
+      }
+      if (pathname.endsWith('/plans/plan-a/episode/task')) {
+        assert.equal(route.request().headers()['x-csrf-token'],'test-csrf');
+        assert.equal(route.request().postDataJSON().action,claimed?'release':'claim');
+        assert.equal(route.request().postDataJSON().revision,claimRevision);
+        claimRevision++;
+        if (claimRevision===3) {
+          colleague=true;
+          return route.fulfill({status:409,json:{detail:'TASK_BUSY'}});
+        }
+        claimed=!claimed; json={revision:claimRevision};
+      }
       if (pathname.endsWith('/todo-center')) json = { items: [{ id: 'task', type: 'questionnaire', title: '本周康复自评',
         status: 'pending', href: '/app/patient/questionnaires' }], source_errors: [] };
       if (pathname.endsWith('/patient-context')) json = { patient_id: 'sample-patient' };
@@ -81,10 +103,54 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     }
     if (tabs) {
       const nav = page.getByRole('navigation', { name: '角色导航' });
-      const [label, route] = tabs[role === 'doctor' ? 3 : 1];
+      const clinical = role === 'doctor' || role === 'health_manager';
+      if (clinical) {
+        await page.getByText('示例患者 · 步行训练').waitFor();
+        const row = await page.getByText('示例患者 · 步行训练').boundingBox();
+        assert.ok(row && row.y+row.height < 785, 'training row above bottom navigation');
+        const tools = page.getByRole('region',{name:'常用业务'});
+        for (const title of role==='doctor'?['知识中心','AI 助手']:['医患沟通','随访管理'])
+          await tools.getByRole('link',{name:title,exact:true}).waitFor();
+      }
+      const [label, route] = tabs[clinical ? 2 : 1];
       await nav.getByRole('link', { name: label, exact: true }).click();
       await page.waitForURL('**/medical/app/' + route);
       assert.equal(await nav.locator('[aria-current=page]').textContent(), label);
+      if (clinical) {
+        await page.getByText('待办加载失败，请刷新重试。').waitFor();
+        inboxFails=false;
+        await page.getByRole('button',{name:'刷新待办'}).press('Enter');
+        await page.getByText('领取 30 分钟').waitFor();
+        assert.equal(await page.getByText('打开方案',{exact:true}).getAttribute('href'),'/medical/app/rehab-plans?patientId=patient-a&planId=plan-a');
+        for (const width of [1440,390,320]) {
+          await page.setViewportSize({width,height:width===1440?960:844});
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+          if (screenshots) await page.screenshot({path:path.join(screenshots, role+'-tasks-'+width+'.png'),animations:'disabled'});
+        }
+        await page.getByText('领取 30 分钟').press('Enter');
+        await page.getByText('释放待办').waitFor();
+        assert.equal(await page.evaluate(()=>document.activeElement.textContent), '释放待办');
+        await page.keyboard.press('Enter');
+        await page.getByText('领取 30 分钟').waitFor();
+        await page.getByText('领取 30 分钟').press('Enter');
+        await page.getByText(/领取状态或依据可能已变化/).waitFor();
+        await page.getByText(/领取人：演示同事/).waitFor();
+        assert.equal(await page.getByRole('button',{name:/领取 30 分钟|释放待办/}).count(),0);
+        colleague=false;
+        const categories=page.getByRole('navigation',{name:'任务分类'});
+        await categories.getByText('随访处理').click();
+        await page.getByText('暂无待审阅或逾期随访。').waitFor();
+        await categories.getByText('监测预警').click();
+        await page.getByText('暂无待处置预警。').waitFor();
+        await categories.getByText('疗程跟踪').click();
+        await page.getByText('领取 30 分钟').waitFor();
+        await categories.getByText('训练核验').click();
+        await page.getByText('示例患者 · 步行训练').waitFor();
+        await page.reload();
+        await page.getByText('示例患者 · 步行训练').waitFor();
+        await page.goBack();
+        await page.getByText('领取 30 分钟').waitFor();
+      }
       await nav.getByRole('link', { name: tabs[0][0], exact: true }).click();
       await page.getByRole('heading', { name: heading, exact: true }).waitFor();
     }

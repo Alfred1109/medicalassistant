@@ -1,53 +1,93 @@
 import React from 'react';
 import { Alert, Box, Button, Card, CardContent, Grid, Paper, Stack, Typography } from '@mui/material';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { rehabPublications, PublishedRehabPage, PatientRehabFeedback } from '../../services/rehabPublications';
+import { rehabPublications } from '../../services/rehabPublications';
 import { useInterface } from '../../interface/InterfaceProvider';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { validPatientFeedback, validPatientPlan } from '../../utils/patientRehabScope';
+import { patientClinical } from '../../services/patientClinical';
 import { apiService } from '../../services/api';
 import type { RootState } from '../../store';
 import { summarizeFollowUpCompletion } from '../../constants/followup';
 
-const Statistics: React.FC = () => {
-  const { text } = useInterface();
-  const patientId = useSelector((state: RootState) => state.auth.user?.id) || '';
-  const [planPage, setPlanPage] = React.useState<PublishedRehabPage | null>(null);
-  const [reports, setReports] = React.useState<PatientRehabFeedback[]>([]);
-  const [followupCompletion, setFollowupCompletion] = React.useState<ReturnType<typeof summarizeFollowUpCompletion> | null>(null);
-  const [page, setPage] = React.useState(0);
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState('');
-
-  const loadPlans = React.useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const { data } = await rehabPublications.myPlans(page * 20, 20);
-      if (!Array.isArray(data.items) || !Number.isSafeInteger(data.total) || data.skip !== page * 20
-          || !data.status_counts || !Number.isSafeInteger(data.status_counts.active)
-          || !Number.isSafeInteger(data.status_counts.completed)) throw new Error('康复方案统计格式异常');
-      setPlanPage(data);
-      const feedback = await Promise.all(data.items.map(plan => rehabPublications.feedback(plan.id, 0, 100)));
-      setReports(feedback.flatMap(page => page.data.items));
-      if (patientId) {
-        const followups = await apiService.getFollowUps(patientId, { limit: 100 });
-        const rows = Array.isArray(followups.data) ? followups.data : [];
-        setFollowupCompletion(summarizeFollowUpCompletion(rows.map(row => String(row.status))));
-      }
-    } catch (failure: any) {
-      setPlanPage(null);
-      setReports([]);
-      setFollowupCompletion(null);
-      setError(failure?.response?.data?.detail || text('康复方案暂时无法加载，请重试。', 'Rehabilitation plans could not be loaded. Please retry.'));
-    } finally {
-      setLoading(false);
+async function loadVisits(signal: AbortSignal) {
+  const patientId = await patientClinical.selfId(signal);
+  const statuses = new Map<string, string>();
+  for (;;) {
+    const { data } = await apiService.getFollowUps(patientId, { skip: statuses.size, limit: 100 }, signal);
+    if (!Array.isArray(data)) throw new Error('随访格式异常');
+    for (const row of data) {
+      if (!row.id || statuses.has(row.id) || row.patient_id !== patientId || !row.status) throw new Error('随访范围异常');
+      statuses.set(row.id, row.status);
     }
-  }, [page, patientId]);
+    if (data.length < 100) return summarizeFollowUpCompletion([...statuses.values()]);
+  }
+}
 
-  React.useEffect(() => { void loadPlans(); }, [loadPlans]);
-  const reportCounts = { completed: 0, partial: 0, not_done: 0 };
-  for (const report of reports) reportCounts[report.execution_status] += 1;
+async function feedbackCounts(id: string, account: string, signal: AbortSignal) {
+  const seen = new Set<string>();
+  const counts = { completed: 0, partial: 0, not_done: 0 };
+  for (;;) {
+    const { data } = await rehabPublications.feedback(id, seen.size, 100, signal);
+    if (!Number.isSafeInteger(data.total) || !Array.isArray(data.items) ||
+        seen.size + data.items.length > data.total) throw new Error('反馈格式异常');
+    for (const row of data.items) {
+      if (!validPatientFeedback(row, id, account) || seen.has(row.id)) {
+        throw new Error('反馈范围异常');
+      }
+      seen.add(row.id);
+      counts[row.execution_status]++;
+    }
+    if (seen.size === data.total) return counts;
+    if (!data.items.length) throw new Error('反馈不完整');
+  }
+}
+
+const Statistics: React.FC = () => {
+  const account = useSelector((state: RootState) => state.auth.user?.id);
+  return account ? <PatientStatistics account={account} key={account} /> : null;
+};
+
+const PatientStatistics: React.FC<{ account: string }> = ({ account }) => {
+  const { text } = useInterface();
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
+  const requested = Number(params.get('page'));
+  const page = Number.isSafeInteger(requested) && requested > 0 && requested <= 501 ? requested - 1 : 0;
+  const setPage = (index: number) => setParams({ page: String(index + 1) });
+  const visits = useAsyncResource(loadVisits);
+  const followupCompletion = visits.data;
+  const loadPlans = React.useCallback(async (signal: AbortSignal) => {
+    const { data } = await rehabPublications.myPlans(page * 20, 20, signal);
+    if (!Array.isArray(data.items) || !data.items.every(plan => validPatientPlan(plan))
+        || data.items.length > 20 || data.limit !== 20 || new Set(data.items.map(plan => plan.id)).size !== data.items.length
+        || !Number.isSafeInteger(data.total) || data.total < data.items.length || data.skip !== page * 20
+        || !data.status_counts || !Number.isSafeInteger(data.status_counts.active)
+        || !Number.isSafeInteger(data.status_counts.completed)) throw new Error('康复方案统计格式异常');
+    return data;
+  }, [page]);
+  const { data: planPage, loading, error, reload } = useAsyncResource(loadPlans);
+  React.useEffect(() => {
+    if (planPage && page > 0 && page * 20 >= planPage.total) {
+      setParams({ page: String(Math.max(1, Math.ceil(planPage.total / 20))) }, { replace: true });
+    }
+  }, [planPage, page, setParams]);
+  React.useEffect(() => {
+    const id = location.state?.returnPlan;
+    if (planPage?.items.some(item => item.id === id)) document.getElementById('plan-' + id)?.focus();
+  }, [planPage, location.state]);
+  const loadReports = React.useCallback(async (signal: AbortSignal) => {
+    const counts = await Promise.all((planPage?.items ?? []).map(plan => feedbackCounts(plan.id, account, signal)));
+    return counts.reduce((sum, item) => ({
+      completed: sum.completed + item.completed,
+      partial: sum.partial + item.partial,
+      not_done: sum.not_done + item.not_done,
+    }), { completed: 0, partial: 0, not_done: 0 });
+  }, [planPage, account]);
+  const feedback = useAsyncResource(loadReports, !!planPage);
+  const reportCounts = feedback.data ?? { completed: 0, partial: 0, not_done: 0 };
   const reportTotal = reportCounts.completed + reportCounts.partial + reportCounts.not_done;
   const reportRate = reportTotal ? Math.round((reportCounts.completed / reportTotal) * 1000) / 1000 : null;
   const chartRows = [
@@ -59,9 +99,8 @@ const Statistics: React.FC = () => {
   return <Box>
     <Typography variant="h5" component="h1" gutterBottom>{text('我的康复数据', 'My rehabilitation data')}</Typography>
     <Alert severity="info" sx={{ mb: 3 }}>
-      {text('训练按已发布方案上的自报次数统计：已完成计入分子，部分完成和未完成计入分母。系统不记录训练分钟。随访完成率只计已完成，作废记录不进入分母。', 'Exercise counts use self-reports on published plans: completed reports form the numerator, and partial or missed reports stay in the denominator. Duration in minutes is not recorded. Follow-up completion counts only completed visits and excludes voided records.')}
+      {text('训练按本页已发布方案上的自报次数统计：已完成计入分子，部分完成和未完成计入分母。系统不记录训练分钟。随访完成率只计已完成，作废记录不进入分母。', 'Exercise counts use self-reports on this page of published plans: completed reports form the numerator, and partial or missed reports stay in the denominator. Duration in minutes is not recorded. Follow-up completion counts only completed visits and excludes voided records.')}
     </Alert>
-    {error && <Alert severity="error" sx={{ mb: 3 }} action={<Button onClick={() => void loadPlans()}>{text('重试', 'Retry')}</Button>}>{error}</Alert>}
     <Grid container spacing={3}>
       <Grid item xs={12} md={6}>
         <Card><CardContent>
@@ -73,41 +112,43 @@ const Statistics: React.FC = () => {
       </Grid>
       <Grid item xs={12} md={6}>
         <Card><CardContent>
-          <Typography variant="h6">{text('自报完成率', 'Self-reported completion')}</Typography>
-          <Typography variant="h3" color="primary" sx={{ my: 1 }}>{loading ? '…' : reportRate == null ? '—' : `${Math.round(reportRate * 100)}%`}</Typography>
-          <Typography color="text.secondary">{text(`已完成 ${reportCounts.completed} / 共 ${reportTotal} 次自报。不换算分钟，也不等于医护已核验场次。`, `Completed ${reportCounts.completed} of ${reportTotal} self-reports. Minutes are not recorded, and these counts are not clinician-verified sessions.`)}</Typography>
-          <Typography variant="body2" sx={{ mt: 1 }}>{text('随访完成率', 'Follow-up completion')}{' '}{followupCompletion?.value == null ? '—' : `${Math.round(followupCompletion.value * 100)}%`}{' '}{text(`（${followupCompletion?.completed ?? '—'} / ${followupCompletion?.total ?? '—'}，作废 ${followupCompletion?.excluded ?? '—'}）`, `(${followupCompletion?.completed ?? '—'} / ${followupCompletion?.total ?? '—'}, voided ${followupCompletion?.excluded ?? '—'})`)}</Typography>
+          <Typography variant="h6">{text('本页自报完成率', 'Self-reported completion on this page')}</Typography>
+          <Typography variant="h3" color="primary" sx={{ my: 1 }}>{loading || feedback.loading ? '…' : reportRate == null ? '—' : `${Math.round(reportRate * 100)}%`}</Typography>
+          {feedback.data && <Typography color="text.secondary">{text(`已完成 ${reportCounts.completed} / 共 ${reportTotal} 次自报。不换算分钟，也不等于医护已核验场次。`, `Completed ${reportCounts.completed} of ${reportTotal} self-reports. Minutes are not recorded, and these counts are not clinician-verified sessions.`)}</Typography>}
+          {!!feedback.error && <Alert severity="error" action={<Button onClick={feedback.reload}>{text('重试反馈', 'Retry feedback')}</Button>}>{text('训练反馈暂不可用', 'Training feedback unavailable')}</Alert>}
+          {!!visits.error && <Alert severity="error" action={<Button onClick={visits.reload}>{text('重试随访', 'Retry visits')}</Button>}>{text('随访统计暂不可用', 'Follow-up statistics unavailable')}</Alert>}
+          <Typography variant="body2" sx={{ mt: 1 }}>{text('随访完成率', 'Follow-up completion')}{' '}{visits.loading ? '…' : followupCompletion?.value == null ? '—' : `${Math.round(followupCompletion.value * 100)}%`}{' '}{text(`（${followupCompletion?.completed ?? '—'} / ${followupCompletion?.total ?? '—'}，作废 ${followupCompletion?.excluded ?? '—'}）`, `(${followupCompletion?.completed ?? '—'} / ${followupCompletion?.total ?? '—'}, voided ${followupCompletion?.excluded ?? '—'})`)}</Typography>
         </CardContent></Card>
       </Grid>
-      <Grid item xs={12}>
+      {feedback.data && <Grid item xs={12}>
         <Paper sx={{ p: 3 }}>
-          <Typography variant="h6" gutterBottom>{text('自报次数', 'Self-reports')}</Typography>
+          <Typography variant="h6" gutterBottom>{text('本页自报次数', 'Self-reports on this page')}</Typography>
           <Box sx={{ width: '100%', height: 220 }}>
             <ResponsiveContainer>
               <BarChart data={chartRows}>
-                <XAxis dataKey="name" />
-                <YAxis allowDecimals={false} />
+                <XAxis dataKey="name" interval={0} tick={{ fontSize: 12 }} />
+                <YAxis width={40} allowDecimals={false} />
                 <Tooltip />
-                <Bar dataKey="count" name={text('次数', 'Count')} fill="#1565c0" />
+                <Bar isAnimationActive={false} dataKey="count" name={text('次数', 'Count')} fill="#1565c0" />
               </BarChart>
             </ResponsiveContainer>
           </Box>
         </Paper>
-      </Grid>
+      </Grid>}
       <Grid item xs={12}>
         <Paper sx={{ p: 3 }}>
           <Stack spacing={2}>
             <Typography variant="h6">{text('最近发布的方案', 'Recently published plans')}</Typography>
             {loading ? <Typography color="text.secondary">{text('加载中…', 'Loading…')}</Typography>
-              : error ? <Alert severity="error">{text('方案统计加载失败，无法确认方案数量或状态。', 'Plan statistics could not be loaded, so counts and statuses are unavailable.')}</Alert>
+              : error ? <Alert severity="error" action={<Button onClick={reload}>{text('重试方案', 'Retry plans')}</Button>}>{text('方案统计加载失败，无法确认方案数量或状态。', 'Plan statistics could not be loaded, so counts and statuses are unavailable.')}</Alert>
               : !planPage?.items.length ? <Alert severity="info">{text('暂无医护发布的康复方案。', 'No rehabilitation plans have been published by your care team.')}</Alert>
               : planPage.items.map(plan => <Box key={plan.id}>
                 <Typography variant="subtitle1">{plan.content.name || text('康复方案', 'Rehabilitation plan')}</Typography>
                 <Typography variant="body2" color="text.secondary">{plan.content.goal || text('未填写目标', 'No goal provided')}</Typography>
-                <Button component={Link} to={`/app/rehab-plans/${plan.id}`}>{text('查看方案与我的执行反馈', 'View plan and my feedback')}</Button>
+                <Button id={'plan-' + plan.id} state={{ returnTo: location.pathname + '?page=' + (page + 1), returnPlan: plan.id }} component={Link} to={`/app/rehab-plans/${plan.id}`}>{text('查看方案与我的执行反馈', 'View plan and my feedback')}</Button>
               </Box>)}
-            {planPage && planPage.total > (page + 1) * planPage.limit && <Button disabled={loading} onClick={() => setPage(value => value + 1)} sx={{ alignSelf: 'flex-start' }}>{text('下一页', 'Next')}</Button>}
-            {page > 0 && <Button disabled={loading} onClick={() => setPage(value => value - 1)} sx={{ alignSelf: 'flex-start' }}>{text('上一页', 'Previous')}</Button>}
+            {planPage && planPage.total > (page + 1) * planPage.limit && <Button disabled={loading} onClick={() => setPage(page + 1)} sx={{ alignSelf: 'flex-start' }}>{text('下一页', 'Next')}</Button>}
+            {page > 0 && <Button disabled={loading} onClick={() => setPage(page - 1)} sx={{ alignSelf: 'flex-start' }}>{text('上一页', 'Previous')}</Button>}
           </Stack>
         </Paper>
       </Grid>

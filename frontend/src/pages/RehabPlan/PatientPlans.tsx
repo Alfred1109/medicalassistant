@@ -1,7 +1,7 @@
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, Card, CardContent, CircularProgress, Container, Divider, Link as MuiLink, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardContent, CircularProgress, Container, Divider, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
 import { Link as RouterLink, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { RootState } from '../../store';
@@ -15,10 +15,9 @@ import { doseTimes, MedicationDoseDetails, MedicationDoseForm } from './Medicati
 import PatientTrainingGuide from './PatientTrainingGuide';
 import RehabReports from './RehabReports';
 
-const categories: Record<RehabInterventionType, string> = {
-  diet: '饮食', exercise: '运动', medication: '用药', psychology: '心理', questionnaire: '问卷',
-  monitoring: '体征监测', education: '健康宣教', physiotherapy: '理疗护理',
-};
+import { categories, validPatientFeedback, validPatientPlan } from '../../utils/patientRehabScope';
+export { validPatientFeedback, validPatientPlan } from '../../utils/patientRehabScope';
+
 const coreCategories = new Set<RehabInterventionType>(['diet', 'exercise', 'medication', 'psychology', 'questionnaire']);
 const labels: Record<string, string> = {
   days_per_week: '每周天数', sets: '组数', reps: '每组次数', repetitions: '每组次数',
@@ -58,20 +57,6 @@ function dateText(value?: string | null): string {
   return formatAppDate(value, 'minute', { invalid: value, assumeUtc: true });
 }
 
-export function validPatientPlan(value: unknown, expectedId?: string): value is PublishedRehabPlan {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as PublishedRehabPlan;
-  return typeof plan.id === 'string' && /^[a-f\d]{24}$/i.test(plan.id)
-    && (!expectedId || plan.id.toLowerCase() === expectedId.toLowerCase())
-    && typeof plan.version_id === 'string' && /^[a-f\d]{24}$/i.test(plan.version_id)
-    && Number.isSafeInteger(plan.publication_revision) && plan.publication_revision >= 0
-    && typeof plan.published_at === 'string' && Boolean(plan.content) && typeof plan.content.name === 'string'
-    && Array.isArray(plan.items) && plan.items.every(item => item && typeof item === 'object'
-      && typeof item.item_id === 'string' && /^[a-f\d]{24}$/i.test(item.item_id)
-      && Object.prototype.hasOwnProperty.call(categories, item.intervention_type) && typeof item.name === 'string'
-      && (item.intervention_type !== 'questionnaire' || validQuestionnaireTaskId(item.questionnaire_task_id || '')));
-}
-
 export function feedbackReference(record: PatientRehabFeedback, plan: PublishedRehabPlan): string {
   if (record.version_id === plan.version_id) {
     const item = plan.items.find(entry => entry.item_id === record.prescription_item_id);
@@ -80,20 +65,11 @@ export function feedbackReference(record: PatientRehabFeedback, plan: PublishedR
   return `历史发布版本 ${record.version_id} · 处方 ${record.prescription_item_id}`;
 }
 
-export function validPatientFeedback(value: unknown, planId: string, accountId: string): value is PatientRehabFeedback {
-  if (!value || typeof value !== 'object') return false;
-  const record = value as PatientRehabFeedback & { plan_id?: string; recorded_by?: string };
-  return record.plan_id === planId && record.recorded_by === accountId
-    && typeof record.id === 'string' && /^[a-f\d]{24}$/i.test(record.id)
-    && typeof record.version_id === 'string' && /^[a-f\d]{24}$/i.test(record.version_id)
-    && typeof record.prescription_item_id === 'string' && /^[a-f\d]{24}$/i.test(record.prescription_item_id)
-    && ['completed', 'partial', 'not_done'].includes(record.execution_status)
-    && typeof record.feelings === 'string' && typeof record.performed_at === 'string'
-    && (!record.attachments || (Array.isArray(record.attachments) && record.attachments.every(item =>
-      typeof item?.id === 'string' && /^[a-f\d]{32}$/i.test(item.id) && typeof item.content_type === 'string' && typeof item.name === 'string')));
-}
+type VideoState = (id: string, ready: boolean) => void;
 
-function FeedbackFile({ planId, item }: { planId: string; item: PatientRehabAttachment }) {
+function FeedbackFile({ planId, item, onVideo }: { planId: string; item: PatientRehabAttachment; onVideo?: VideoState }) {
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
   const { label: uiLabel } = useInterface();
   const [url, setUrl] = useState('');
   useEffect(() => {
@@ -103,17 +79,29 @@ function FeedbackFile({ planId, item }: { planId: string; item: PatientRehabAtta
       if (controller.signal.aborted) return;
       object = URL.createObjectURL(data);
       setUrl(object);
-    }).catch(() => { if (!controller.signal.aborted) setUrl(''); });
+    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => { controller.abort(); if (object) URL.revokeObjectURL(object); };
-  }, [planId, item.id]);
-  if (!url) return <Typography variant="body2" color="text.secondary">{item.name} {uiLabel("暂时无法打开")}</Typography>;
-  if (item.content_type.startsWith('video/')) return <video src={url} controls style={{ maxWidth: '100%', maxHeight: 280 }} />;
-  return <img src={url} alt={item.name} style={{ maxWidth: '100%', maxHeight: 240, objectFit: 'contain' }} />;
+  }, [planId, item.id, attempt]);
+  const video = item.content_type.startsWith('video/');
+  const fail = () => {
+    if (video) onVideo?.(item.id, false);
+    setFailed(true);
+  };
+  if (failed) return <Stack alignItems="flex-start" sx={{ overflowWrap: 'anywhere' }}>
+    <Typography role="alert" variant="body2">{item.name} {uiLabel("暂时无法打开")}</Typography>
+    <Button onClick={() => { setUrl(''); setFailed(false); setAttempt(value => value + 1); }}>
+      {uiLabel(video ? '重试加载视频' : '重试加载图片')}
+    </Button>
+  </Stack>;
+  if (!url) return <Typography role="status" variant="body2" color="text.secondary">{uiLabel('正在加载附件…')}</Typography>;
+  if (video) return <video src={url} controls aria-label={item.name} preload="auto"
+    onLoadedData={() => onVideo?.(item.id, true)} onError={fail} style={{ maxWidth: '100%', maxHeight: 280 }} />;
+  return <img src={url} alt={item.name} onError={fail} style={{ maxWidth: '100%', maxHeight: 240, objectFit: 'contain' }} />;
 }
 
-export function FeedbackAttachments({ planId, items }: { planId: string; items?: PatientRehabAttachment[] }) {
+export function FeedbackAttachments({ planId, items, onVideo }: { planId: string; items?: PatientRehabAttachment[]; onVideo?: VideoState }) {
   if (!items?.length) return null;
-  return <Stack spacing={1}>{items.map(item => <FeedbackFile key={item.id} planId={planId} item={item} />)}</Stack>;
+  return <Stack spacing={1}>{items.map(item => <FeedbackFile key={planId + item.id} onVideo={onVideo} planId={planId} item={item} />)}</Stack>;
 }
 
 function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable }: { plan: PublishedRehabPlan; itemId: string; isExercise: boolean; onSaved: () => void; onUnavailable: () => void }) {
@@ -346,7 +334,7 @@ function PatientCycles({ planId }: { planId: string }) {
     }).catch(() => { if (!controller.signal.aborted) setError(uiLabel("暂时无法读取训练周期。")); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [planId]);
+  }, [planId, uiLabel]);
   return <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}><Stack spacing={1}>
     <Typography variant="h6">{uiLabel("训练周期与验收")}</Typography>
     {error && <Alert severity="error">{error}</Alert>}
@@ -401,13 +389,13 @@ function PatientPlanListForActor({ progress, accountId }: { progress: boolean; a
   const requestedPage = Number(searchParams.get('page'));
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 1 && requestedPage <= 501 ? requestedPage - 1 : 0;
   const expandedPlan = progress ? searchParams.get('expanded') || '' : '';
-  const setPage = (nextPage: number) => setSearchParams(previous => {
+  const setPage = useCallback((nextPage: number) => setSearchParams(previous => {
     const next = new URLSearchParams(previous);
     if (nextPage === 0) next.delete('page');
     else next.set('page', String(nextPage + 1));
     next.delete('expanded');
     return next;
-  }, { replace: true });
+  }, { replace: true }), [setSearchParams]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -426,7 +414,7 @@ function PatientPlanListForActor({ progress, accountId }: { progress: boolean; a
     }).catch(error => { if (!controller.signal.aborted) setError(patientDomainErrorCopy(error) ?? uiLabel("无法加载康复方案，请重试。")); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [page, reload]);
+  }, [page, reload, setPage, uiLabel]);
   useEffect(() => {
     const returnPlan = (location.state as { returnPlan?: unknown } | null)?.returnPlan;
     if (loading || typeof returnPlan !== 'string' || !items.some(item => item.id === returnPlan)) return;
@@ -469,7 +457,7 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
   const location = useLocation();
   const state = location.state as { returnTo?: unknown; returnPlan?: unknown } | null;
   const destination = typeof state?.returnTo === 'string' &&
-      /^\/app\/(?:patient\/(?:main-dashboard|todos)|rehab-plans|rehab-progress)(?:\?(?:page=[1-9]\d*(?:&expanded=[a-f\d]{24})?|expanded=[a-f\d]{24}(?:&page=[1-9]\d*)?))?$/i.test(state.returnTo)
+      /^\/app\/(?:patient\/(?:main-dashboard|todos|statistics)|rehab-plans|rehab-progress)(?:\?(?:page=[1-9]\d*(?:&expanded=[a-f\d]{24})?|expanded=[a-f\d]{24}(?:&page=[1-9]\d*)?))?$/i.test(state.returnTo)
     ? state.returnTo : '/app/rehab-plans';
   const lastFocused = useRef('');
   const [plan, setPlan] = useState<PublishedRehabPlan | null>(null);
@@ -531,7 +519,7 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
       if (!controller.signal.aborted) setError(error?.response?.status === 403 ? uiLabel("您无权查看该方案。") : error?.response?.status === 404 ? uiLabel("该方案不存在或已撤回。") : uiLabel("无法加载康复方案，请重试。"));
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [id, reload]);
+  }, [id, reload, uiLabel]);
   useEffect(() => {
     const controller = new AbortController();
     setHistory([]); setHistoryTotal(0); setHistoryError('');
@@ -547,7 +535,7 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
     }).catch(() => { if (!controller.signal.aborted) setHistoryError(uiLabel("暂时无法读取已提交反馈。")); })
       .finally(() => { if (!controller.signal.aborted) setHistoryLoading(false); });
     return () => controller.abort();
-  }, [plan, historyReload, historyPage, accountId]);
+  }, [plan, historyReload, historyPage, accountId, uiLabel]);
   useEffect(() => {
     const anchor = location.hash.slice(1);
     if (!plan || !anchor || lastFocused.current === location.key) return;
@@ -562,7 +550,7 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
   }, [plan, history, outstandingFeedback, location.hash, location.key]);
   return <Container maxWidth="md"><Stack spacing={2}>
     <Stack direction="row" spacing={1}><Button onClick={() => navigate(destination, { state: { returnPlan: state?.returnPlan } })}>
-      {uiLabel(destination.startsWith('/app/patient/main-dashboard') ? "返回首页" : destination === '/app/patient/todos' ? "返回待办" : destination.startsWith('/app/rehab-progress') ? "返回康复进度" : "返回我的方案")}
+      {uiLabel(destination.startsWith('/app/patient/main-dashboard') ? "返回首页" : destination.startsWith('/app/patient/statistics') ? "返回我的康复数据" : destination === '/app/patient/todos' ? "返回待办" : destination.startsWith('/app/rehab-progress') ? "返回康复进度" : "返回我的方案")}
     </Button>{plan && <Button component={RouterLink} to={'/app/patient/assistant?version=' + plan.version_id}>{uiLabel("就此方案提问")}</Button>}<Button disabled={loading} onClick={() => setReload(value => value + 1)}>{uiLabel("刷新方案")}</Button></Stack>
     {loading && <CircularProgress size={24} aria-label={uiLabel("正在加载方案")} />}
     {error && <Alert severity="error" action={<Button onClick={() => setReload(value => value + 1)}>{uiLabel("重试")}</Button>}>{error}</Alert>}

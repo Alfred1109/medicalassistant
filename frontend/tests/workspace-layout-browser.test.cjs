@@ -26,6 +26,7 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
     let json;
     if (url === '/api/auth/config') json = {mode:'oidc',login_url:origin+'/medical/api/auth/oidc/start'};
     else if (url === '/api/auth/session') json={authenticated:true,clinical_access:true,identity_state:'bound',user:{id:'layout-'+role,role,name:'示例',is_active:true}};
+    else if (url.endsWith('/clinical/content-register')) json={items:[],total:0};
     else if (url.endsWith('/access-applications/summary')) json={pending_count:pending};
     else if (url.endsWith('/access-applications')) json={applications:[{id:'example',requested_role:'doctor',status:'pending',note:'模拟申请'}]};
     else if (url.endsWith('/example/candidates')) json={items:[{id:'1234',name:'候选医生'}],more:false};
@@ -99,6 +100,7 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
   assert.equal(await page.getByRole('button',{name:'通过',exact:true}).isEnabled(),true);
 
   await page.getByRole('dialog').getByRole('button', {name:'关闭', exact:true}).click();
+  await page.getByRole('button', {name:'放弃填写'}).click();
   await page.getByRole('button', {name:'打开菜单'}).click();
   const menuSearch = page.getByLabel('搜索菜单', {exact:true});
   await menuSearch.fill('患者管理');

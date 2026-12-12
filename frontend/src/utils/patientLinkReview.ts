@@ -15,6 +15,8 @@ export function buildPatientLinkReview(input: {
   const evidence = input.evidenceReference.trim();
   if (!input.identityVerified || !evidence || evidence.length > 256) throw new Error('请先核实患者对应关系并填写不超过 256 字的证据引用。');
   return { local_patient_id: input.localPatientId, project_id: project.project_id, center_id: center.center_id,
+    expected_reference: { system: reference.source.system, environment: reference.source.environment,
+      patient_id: reference.patient_id, patient_archive_id: reference.patient_archive_id },
     subject_id: subject.subject_id, evidence_reference: evidence, identity_verified: true };
 }
 
@@ -39,8 +41,19 @@ export function buildFormBindingReview(input: { project: CatalogProject | null; 
   const { project, form } = input;
   const version = form?.current_version;
   if (!project || !form || form.project_id !== project.project_id || !version || version.form_id !== form.form_id
-      || version.version_state !== 'current' || !version.definition_sha256) throw new Error('请选择具有正式发布版本的问卷。');
+      || version.version_state !== 'current' || !version.definition_sha256 || !/^[a-f0-9]{64}$/i.test(version.definition_sha256)) throw new Error('请选择具有正式发布版本的问卷。');
   if (!Object.prototype.hasOwnProperty.call(FORM_PURPOSE_LABELS, input.purpose) || !input.confirmed || !input.evidenceReference.trim() || input.evidenceReference.trim().length > 256) throw new Error('请明确问卷用途，并填写不超过 256 字的核实依据引用。');
   return { project_id: project.project_id, form_id: form.form_id, version: version.version,
+    expected_source: { system: project.source.system, environment: project.source.environment },
+    expected_definition_sha256: version.definition_sha256,
     purpose: input.purpose as FormPurpose, evidence_reference: input.evidenceReference.trim(), confirmed: true };
+}
+
+export function matchesReviewedPatient(data: Pick<PatientLink, 'reference' | 'status' | 'id'>, body: AddPatientContext) {
+  const ref = data?.reference;
+  const expected = body.expected_reference;
+  return !!data?.id && data.status === 'verified' && ref?.project_id === body.project_id
+    && ref.center_id === body.center_id && ref.subject_id === body.subject_id
+    && ref.source?.system === expected.system && ref.source.environment === expected.environment
+    && ref.patient_id === expected.patient_id && ref.patient_archive_id === expected.patient_archive_id;
 }

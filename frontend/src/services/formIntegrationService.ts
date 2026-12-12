@@ -17,6 +17,7 @@ export interface FillTaskRemoteRefs {
 }
 
 export interface FillTask {
+  followupVisitId?: string | null;
   id: string;
   patientId: string;
   operator: { userId: string; role: string };
@@ -324,10 +325,18 @@ export const formIntegrationService = {
   },
 
   async createFillTask(payload: CreateFillTaskPayload): Promise<CreateFillTaskResult> {
-    return apiClient.post<CreateFillTaskResult>(
+    const task = await apiClient.post<CreateFillTaskResult>(
       '/integrations/forms/fill-tasks',
       buildCreatePayload(payload),
     );
+    const refs = task?.remoteRefs;
+    if (!/^[a-f\d]{24}$/i.test(task?.id || '') || task.patientId !== payload.patientId ||
+        refs?.project_id !== payload.remoteProjectId || refs.center_id !== payload.remoteCenterId ||
+        refs.subject_id !== payload.remoteSubjectId || refs.questionnaire_id !== payload.remoteQuestionnaireId ||
+        (task.followupVisitId ?? null) !== (payload.followupVisitId ?? null)) {
+      throw new Error('任务回执与当前选择不符，请返回任务列表核对。');
+    }
+    return task;
   },
 
   async getFillTask(taskId: string): Promise<FillTask> {

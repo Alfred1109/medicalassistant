@@ -59,14 +59,12 @@ import {
   Insights as InsightsIcon,
   Description as DescriptionIcon,
   Assessment as AssessmentIcon,
-  InfoOutlined as InfoOutlinedIcon,
   Star as StarIcon,
   History as HistoryIcon,
   Settings as SettingsIcon,
   Accessibility as AccessibilityIcon,
   DirectionsRun as DirectionsRunIcon,
   Favorite as FavoriteIcon,
-  Schedule as ScheduleIcon,
   TrendingUp as TrendingUpIcon,
   Assignment as AssignmentIcon,
   Link as LinkIcon,
@@ -429,17 +427,17 @@ const Layout: React.FC = () => {
     else void signOutCurrentAccount();
   };
   
-  const handleNavigate = (path: string) => {
+  const handleNavigate = useCallback((path: string) => {
     navigate(path);
     setSearchQuery('');
     setSidebarOpen(false);
-  };
+  }, [navigate]);
   
-  const handleSubmenuToggle = (menuId: string) => {
+  const handleSubmenuToggle = useCallback((menuId: string) => {
     const newOpenSubmenu = openSubmenu === menuId ? null : menuId;
     setOpenSubmenu(newOpenSubmenu);
     try { localStorage.setItem('openMenus', JSON.stringify(newOpenSubmenu)); } catch { /* Optional cache. */ }
-  };
+  }, [openSubmenu]);
   
   // 新增：搜索菜单处理
   const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -867,10 +865,11 @@ const Layout: React.FC = () => {
         component="main"
         sx={{
           flexGrow: 1,
-          p: { xs: 2, md: 3 },
+          px: { xs: 2, md: 3 },
           pt: { xs: 9, md: 10 },
+          // Keep the last control above the fixed workspace tabs at every mobile width.
+          pb: { xs: workspaceRole ? 'calc(76px + env(safe-area-inset-bottom))' : 2, md: 3 },
           width: temporaryMenu ? '100%' : `calc(100% - ${drawerWidth}px)`,
-          ...(workspaceRole && isMobile && { pb: 'calc(76px + env(safe-area-inset-bottom))' }),
           minWidth: 0,
           maxWidth: '100%',
           transition: theme.transitions.create(['width', 'margin'], {

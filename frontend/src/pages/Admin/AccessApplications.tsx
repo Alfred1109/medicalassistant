@@ -1,3 +1,7 @@
+import { formDialogSx, useFormExit } from '../../hooks/useFormExit';
+import { useSearchParams } from 'react-router-dom';
+import { useSelector } from 'react-redux';
+import type { RootState } from '../../store';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Autocomplete, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, List, ListItemButton, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { ChevronRight, Refresh } from '@mui/icons-material';
@@ -24,12 +28,14 @@ function Review({ row, close, completed, refresh }: { row: Application; close: (
   const [loading, setLoading] = useState(false);
   const [lookupFailed, setLookupFailed] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [evidence, setEvidence] = useState('');
+  const [evidenceByAccount, setEvidenceByAccount] = useState(() => new Map<string, string>());
+  const evidence = candidate ? evidenceByAccount.get(candidate.id) || '' : '';
   const [reason, setReason] = useState('');
   const [decision, setDecision] = useState<'approve' | 'reject'>('approve');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState('');
   const [resolvedElsewhere, setResolvedElsewhere] = useState(false);
+  const exit = useFormExit(!resolvedElsewhere && Boolean(candidate || evidenceByAccount.size || reason), busy, resolvedElsewhere ? refresh : close);
   const endpoint = '/auth/access-applications/' + encodeURIComponent(row.id);
   useEffect(() => {
     if (row.status !== 'pending') return;
@@ -42,6 +48,7 @@ function Review({ row, close, completed, refresh }: { row: Application; close: (
           params: {q:query, skip:offset, limit:20}, signal:controller.signal,
         });
         if (!controller.signal.aborted) {
+          if (!Array.isArray(data?.items) || data.items.some(item => !item?.id)) throw new Error('Invalid candidates');
           setOptions(previous => offset ? [...previous, ...data.items] : data.items);
           setMore(data.more);
         }
@@ -54,10 +61,15 @@ function Review({ row, close, completed, refresh }: { row: Application; close: (
     if (busy || (approved ? !candidate || !evidence.trim() : !reason.trim())) return;
     setBusy(true); setFailed('');
     try {
-      await httpClient.post(endpoint + '/decision', {
+      const { data } = await httpClient.post<Application>(endpoint + '/decision', {
         approved, local_user_id: approved ? candidate!.id : '', evidence_reference: approved ? evidence.trim() : '',
         reason: approved ? '' : reason.trim(),
       });
+      if (data?.id !== row.id || data.requested_role !== row.requested_role ||
+          data.status !== (approved ? 'approved' : 'rejected') || (approved && data.local_user_id !== candidate?.id)) {
+        throw new Error('Unconfirmed decision');
+      }
+      exit.markSaved();
       completed();
     } catch (error) {
       setBusy(false);
@@ -69,7 +81,8 @@ function Review({ row, close, completed, refresh }: { row: Application; close: (
       }
     }
   };
-  return <Dialog open fullWidth maxWidth="sm" aria-labelledby="application-review-title" onClose={() => { if (!busy) (resolvedElsewhere ? refresh : close)(); }}>
+  return <Dialog open fullWidth maxWidth="sm" aria-labelledby="application-review-title" sx={formDialogSx} onClose={exit.requestClose}>
+    {exit.prompt}
     <DialogTitle id="application-review-title">{text('接入申请详情', 'Access application details')}</DialogTitle>
     <DialogContent dividers>
       <Stack spacing={2.5}>
@@ -90,11 +103,13 @@ function Review({ row, close, completed, refresh }: { row: Application; close: (
               filterOptions={items => items} isOptionEqualToValue={(a, b) => a.id === b.id}
               getOptionLabel={accountLabel}
               onChange={(_, value) => {
+                setFailed('');
                 select(value);
                 if (value) setAccountInput(accountLabel(value));
               }} onInputChange={(_, value, why) => {
                 if (why !== 'input' && why !== 'clear') return;
                 setAccountInput(value);
+                setFailed('');
                 select(null);
                 if (value === query) return;
                 setOffset(0);
@@ -109,8 +124,18 @@ function Review({ row, close, completed, refresh }: { row: Application; close: (
                 label={text('按姓名或编号选择本地人员', 'Find a local account by name or ID')} />} />
             {lookupFailed && <Alert severity="warning" action={<Button disabled={busy} onClick={() => setRetry(x => x + 1)}>{text('重试', 'Retry')}</Button>}>{text('账号目录读取失败', 'Could not load accounts')}</Alert>}
             {more && !lookupFailed && <Button disabled={loading || busy} onClick={() => setOffset(offset + 20)} sx={{ alignSelf: 'flex-start' }}>{text('更多匹配人员', 'More matches')}</Button>}
-            <TextField label={text('通过时的核实依据', 'Verification evidence for approval')} multiline minRows={2} value={evidence} disabled={busy} onChange={e => setEvidence(e.target.value)} />
-          </Stack> : <TextField label={text('拒绝原因', 'Reason for rejection')} multiline minRows={2} value={reason} disabled={busy} onChange={e => setReason(e.target.value)} />}
+            {candidate && <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+              {text('将绑定本地账号：', 'Local account to link: ')}{accountLabel(candidate)}
+            </Typography>}
+            <TextField required label={text('通过时的核实依据', 'Verification evidence for approval')} multiline minRows={2} value={evidence} disabled={busy || !candidate}
+              onChange={event => {
+                if (!candidate) return;
+                const next = new Map(evidenceByAccount);
+                if (event.target.value) next.set(candidate.id, event.target.value);
+                else next.delete(candidate.id);
+                setEvidenceByAccount(next);
+              }} />
+          </Stack> : <TextField required label={text('拒绝原因', 'Reason for rejection')} multiline minRows={2} value={reason} disabled={busy} onChange={e => setReason(e.target.value)} />}
         </>}
         {row.status === 'approved' && row.local_user_id && <Box sx={{ overflowWrap: 'anywhere' }}>
           <Typography color="text.secondary" variant="body2">{text('已绑定本地账号', 'Linked local account')}</Typography>
@@ -126,7 +151,7 @@ function Review({ row, close, completed, refresh }: { row: Application; close: (
     <DialogActions sx={{ flexWrap: 'wrap', gap: 0.5 }}>
       {resolvedElsewhere
         ? <Button onClick={refresh}>{text('返回并刷新列表', 'Return and refresh')}</Button>
-        : <Button disabled={busy} onClick={close}>{text('关闭', 'Close')}</Button>}
+        : <Button disabled={busy} onClick={exit.requestClose}>{text('关闭', 'Close')}</Button>}
       {row.status === 'pending' && !resolvedElsewhere && <Button variant="contained"
         color={decision === 'reject' ? 'error' : 'primary'}
         disabled={busy || (decision === 'approve' ? !candidate || !evidence.trim() : !reason.trim())}
@@ -138,12 +163,19 @@ function Review({ row, close, completed, refresh }: { row: Application; close: (
 }
 
 export default function AccessApplications() {
+  const actor = useSelector((state: RootState) => state.auth.user);
+  return actor?.role === 'admin' ? <ApplicationQueue key={actor.id} /> : null;
+}
+
+function ApplicationQueue() {
   const { text, preferences } = useInterface();
-  const [status, setStatus] = useState<Status>('pending');
+  const [params, setParams] = useSearchParams();
+  const filter = params.get('status');
+  const status: Status = filter === 'approved' || filter === 'rejected' ? filter : 'pending';
   const [selected, select] = useState<Application | null>(null);
   const load = useCallback(async (signal: AbortSignal) => {
     const { data } = await httpClient.get<{applications:Application[]}>('/auth/access-applications', {params:{status},signal});
-    if (!Array.isArray(data?.applications)) throw new Error('Invalid access applications');
+    if (!Array.isArray(data?.applications) || data.applications.some(row => !row.id || row.status !== status)) throw new Error('Invalid access applications');
     return data.applications;
   }, [status]);
   const rows = useAsyncResource(load);
@@ -157,7 +189,7 @@ export default function AccessApplications() {
     {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
     <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
       <Tabs value={status} variant="fullWidth" aria-label={text('申请状态', 'Application status')}
-        onChange={(_, next) => { setStatus(next); setNotice(''); }} sx={{ borderBottom: 1, borderColor: 'divider' }}>
+        onChange={(_, next) => { setParams(next === 'pending' ? {} : { status: next }, { replace: true }); setNotice(''); }} sx={{ borderBottom: 1, borderColor: 'divider' }}>
         {Object.entries(states).map(([value, label]) => <Tab key={value} value={value} label={text(...label)} sx={{ minWidth: 0 }} />)}
       </Tabs>
       <Box aria-live="polite" aria-busy={rows.loading}>

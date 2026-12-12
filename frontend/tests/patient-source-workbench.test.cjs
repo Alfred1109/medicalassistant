@@ -21,7 +21,7 @@ const input = { localPatientId: 'patient-1', project, center, subject, reference
 const form = { form_id: 8, project_id: 1, title: '合成问卷', status: 'active', current_version: { form_id: 8, family_id: 7, version: 2, version_state: 'current', definition_sha256: 'a'.repeat(64) } };
 
 test('patient association only carries exact reviewed identifiers and evidence', () => {
-  assert.deepEqual(domain.buildPatientLinkReview(input), { local_patient_id: 'patient-1', project_id: 1, center_id: 2, subject_id: 3, evidence_reference: '核验记录-1', identity_verified: true });
+  assert.deepEqual(domain.buildPatientLinkReview(input), { local_patient_id: 'patient-1', project_id: 1, center_id: 2, subject_id: 3, evidence_reference: '核验记录-1', identity_verified: true, expected_reference: { ...source, patient_id: 4, patient_archive_id: 5 } });
   for (const change of [{ localPatientId: '' }, { identityVerified: false }, { evidenceReference: ' ' }, { evidenceReference: 'a'.repeat(257) }, { reference: null }]) assert.throws(() => domain.buildPatientLinkReview({ ...input, ...change }));
 });
 
@@ -40,14 +40,14 @@ test('additional project context requires same patient and a new explicit contex
   const next = { ...reference, project_id: 11, center_id: 12, subject_id: 13 };
   const nextInput = { ...input, project: { ...project, project_id: 11 }, center: { ...center, project_id: 11, center_id: 12 }, subject: { ...subject, project_id: 11, center_id: 12, subject_id: 13 }, reference: next };
   assert.equal(domain.canAddPatientContext(link, next), true);
-  assert.deepEqual(domain.buildPatientContextReview(link, nextInput), { project_id: 11, center_id: 12, subject_id: 13, evidence_reference: '核验记录-1', identity_verified: true });
+  assert.deepEqual(domain.buildPatientContextReview(link, nextInput), { project_id: 11, center_id: 12, subject_id: 13, evidence_reference: '核验记录-1', identity_verified: true, expected_reference: { ...source, patient_id: 4, patient_archive_id: 5 } });
   for (const bad of [{ ...link, status: 'revoked' }, { ...link, reference: { ...reference, patient_id: 999 } }]) assert.equal(domain.canAddPatientContext(bad, next), false);
   assert.throws(() => domain.buildPatientContextReview(link, { ...nextInput, localPatientId: 'different-patient' }));
 });
 
 test('form selection requires a current version, explicit purpose and reviewed evidence', () => {
   const proposal = { project, form, purpose: 'followup', evidenceReference: ' SOP-1 ', confirmed: true };
-  assert.deepEqual(domain.buildFormBindingReview(proposal), { project_id: 1, form_id: 8, version: 2, purpose: 'followup', evidence_reference: 'SOP-1', confirmed: true });
+  assert.deepEqual(domain.buildFormBindingReview(proposal), { project_id: 1, form_id: 8, version: 2, purpose: 'followup', evidence_reference: 'SOP-1', confirmed: true, expected_source: source, expected_definition_sha256: 'a'.repeat(64) });
   for (const change of [{ purpose: '' }, { purpose: 'unknown' }, { confirmed: false }, { evidenceReference: '' }, { evidenceReference: 'x'.repeat(257) },
     { form: { ...form, project_id: 9 } }, { form: { ...form, current_version: null } },
     { form: { ...form, current_version: { ...form.current_version, version_state: 'draft' } } },

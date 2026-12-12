@@ -1,3 +1,5 @@
+import { formDialogSx, useFormExit } from "../../hooks/useFormExit";
+import { useAdminId } from "../../components/Admin/useAdminScope";
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useState } from 'react';
@@ -6,8 +8,7 @@ import {
   Box,
   Button,
   Chip,
-  Divider,
-  Grid,
+  Dialog, DialogActions, DialogTitle, DialogContent, Tab, Tabs,
   Paper,
   Stack,
   TextField,
@@ -15,8 +16,6 @@ import {
 } from '@mui/material';
 import {
   AccountBinding,
-  AccountBindingCreatePayload,
-  AccountBindingDisablePayload,
   accountBindingErrorCopy,
   patientAccountBindingService,
 } from '../../services/patientAccountBindings';
@@ -57,151 +56,101 @@ function BindingResultCard({ result, title }: { result: AccountBinding | null; t
   );
 }
 
-const AccountBindings: React.FC = () => {
+export default function AccountBindings() {
+  const actor = useAdminId();
+  return actor ? <BindingWorkspace key={actor} /> : null;
+}
+
+function BindingWorkspace() {
   const { label: uiLabel } = useInterface();
-  // 创建绑定表单
-  const [createPatientId, setCreatePatientId] = useState('');
-  const [createAccountId, setCreateAccountId] = useState('');
-  const [createReviewer, setCreateReviewer] = useState('');
-  const [createEvidence, setCreateEvidence] = useState('');
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState('');
-  const [createResult, setCreateResult] = useState<AccountBinding | null>(null);
-
-  // 停用绑定表单
-  const [disablePatientId, setDisablePatientId] = useState('');
-  const [disableReviewer, setDisableReviewer] = useState('');
-  const [disableEvidence, setDisableEvidence] = useState('');
-  const [disabling, setDisabling] = useState(false);
-  const [disableError, setDisableError] = useState('');
-  const [disableResult, setDisableResult] = useState<AccountBinding | null>(null);
-
-  const submitCreate = async () => {
-    if (!createPatientId.trim() || !createAccountId.trim() || !createReviewer.trim() || !createEvidence.trim()) {
-      setCreateError('患者 ID、账号 ID、审核人与凭证引用均为必填（后端审计要求）。');
-      return;
-    }
-    const payload: AccountBindingCreatePayload = {
-      patient_id: createPatientId.trim(),
-      account_id: createAccountId.trim(),
-      reviewer: createReviewer.trim(),
-      evidence_reference: createEvidence.trim(),
-    };
-    setCreating(true); setCreateError(''); setCreateResult(null);
+  const [disable, setDisable] = useState(false);
+  const [patient, setPatient] = useState('');
+  const [account, setAccount] = useState('');
+  const [reviewer, setReviewer] = useState('');
+  const [evidence, setEvidence] = useState('');
+  const [review, setReview] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<AccountBinding | null>(null);
+  const reset = () => {
+    setPatient(''); setAccount(''); setReviewer(''); setEvidence('');
+    setError(''); setReview(false); setResult(null);
+  };
+  const exit = useFormExit(!!(patient || account || reviewer || evidence), busy, reset);
+  const validAccount = /^[a-f\d]{24}$/i.test(account.trim());
+  const validPatient = !!patient.trim() && patient.trim().length <= 64;
+  const ready = validPatient && (disable || validAccount) && !!reviewer.trim() && !!evidence.trim();
+  const action = disable ? '停用绑定' : '创建绑定';
+  const editTarget = (change: () => void) => {
+    change();
+    setEvidence(''); setError(''); setResult(null);
+  };
+  const submit = async () => {
+    if (busy || !ready || !review) return;
+    const audit = { reviewer: reviewer.trim(), evidence_reference: evidence.trim() };
+    const patientId = patient.trim();
+    setBusy(true); setError('');
     try {
-      const result = await patientAccountBindingService.createBinding(payload);
-      setCreateResult(result);
+      const receipt = disable
+        ? await patientAccountBindingService.disableBinding(patientId, audit)
+        : await patientAccountBindingService.createBinding({ ...audit, patient_id: patientId, account_id: account.trim() });
+      if (receipt?.patient_id !== patientId || !receipt.account_id
+          || (!disable && receipt.account_id.toLowerCase() !== account.trim().toLowerCase())
+          || receipt.status !== (disable ? 'disabled' : 'verified')
+          || receipt.reviewer !== audit.reviewer || receipt.evidence_reference !== audit.evidence_reference) {
+        setError('回执与本次核对不符，结果待确认。请先人工对账，勿重复提交。');
+        return;
+      }
+      reset();
+      setResult(receipt);
     } catch (failure) {
-      setCreateError(accountBindingErrorCopy(failure));
+      setError(accountBindingErrorCopy(failure));
     } finally {
-      setCreating(false);
+      setBusy(false);
     }
   };
-
-  const submitDisable = async () => {
-    if (!disablePatientId.trim() || !disableReviewer.trim() || !disableEvidence.trim()) {
-      setDisableError('患者 ID、审核人与凭证引用均为必填（后端审计要求）。');
-      return;
-    }
-    const payload: AccountBindingDisablePayload = {
-      reviewer: disableReviewer.trim(),
-      evidence_reference: disableEvidence.trim(),
-    };
-    setDisabling(true); setDisableError(''); setDisableResult(null);
-    try {
-      const result = await patientAccountBindingService.disableBinding(disablePatientId.trim(), payload);
-      setDisableResult(result);
-    } catch (failure) {
-      setDisableError(accountBindingErrorCopy(failure));
-    } finally {
-      setDisabling(false);
-    }
-  };
-
-  return (
-    <Box>
-      <Typography variant="h5" component="h1" gutterBottom>{uiLabel("账号绑定管理")}</Typography>
-      <Typography color="text.secondary" sx={{ mb: 2 }}>
-        {uiLabel("为「无账号临床患者」人工核实后绑定登录账号；患者以该账号登录后即可使用自助通路。")}
-      </Typography>
-      <Alert severity="info" sx={{ mb: 2 }}>
-        后端当前仅提供创建与停用两个 admin-only 端点，没有绑定关系查询端点——操作结果由响应回显，请在执行前核对患者与账号 ID。
-        绑定互斥：患者或账号已有任意来源的链接（含已停用）时创建会返回 409，系统不做隐式替换；停用为终态，重新绑定需重新人工核实对账。
-        本页与「患者与问卷来源」不同：那里管理的是问卷平台的外部关联，这里管理的是临床患者与本系统登录账号的显式绑定。
-      </Alert>
-
-      <Grid container spacing={3}>
-        <Grid item xs={12} md={6}>
-          <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, height: '100%' }}>
-            <Typography variant="h6" gutterBottom>{uiLabel("创建绑定")}</Typography>
-            <Stack spacing={2}>
-              <TextField
-                label={uiLabel("患者 ID（clinical patient）")} required value={createPatientId}
-                onChange={(event) => setCreatePatientId(event.target.value)}
-              />
-              <TextField
-                label={uiLabel("登录账号 ID（24 位）")} required value={createAccountId}
-                inputProps={{ maxLength: 24 }}
-                helperText={uiLabel("账号侧 ObjectId，长度固定 24 位")}
-                onChange={(event) => setCreateAccountId(event.target.value)}
-              />
-              <TextField
-                label={uiLabel("审核人（人工核实人）")} required value={createReviewer}
-                inputProps={{ maxLength: 200 }}
-                onChange={(event) => setCreateReviewer(event.target.value)}
-              />
-              <TextField
-                label={uiLabel("凭证引用（对账材料编号等）")} required value={createEvidence}
-                inputProps={{ maxLength: 1024 }}
-                onChange={(event) => setCreateEvidence(event.target.value)}
-              />
-              {createError && <Alert severity="error">{createError}</Alert>}
-              <Box>
-                <Button variant="contained" disabled={creating} onClick={submitCreate}>
-                  {creating ? '提交中…' : uiLabel("创建绑定")}
-                </Button>
-              </Box>
-              <Divider />
-              <BindingResultCard result={createResult} title={uiLabel("创建")} />
-            </Stack>
-          </Paper>
-        </Grid>
-
-        <Grid item xs={12} md={6}>
-          <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, height: '100%' }}>
-            <Typography variant="h6" gutterBottom>{uiLabel("停用绑定")}</Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              {uiLabel("按患者停用其显式账号链接（verified → disabled）；不删除历史，也不可复活。")}
-            </Typography>
-            <Stack spacing={2}>
-              <TextField
-                label={uiLabel("患者 ID")} required value={disablePatientId}
-                onChange={(event) => setDisablePatientId(event.target.value)}
-              />
-              <TextField
-                label={uiLabel("审核人（停用操作人）")} required value={disableReviewer}
-                inputProps={{ maxLength: 200 }}
-                onChange={(event) => setDisableReviewer(event.target.value)}
-              />
-              <TextField
-                label={uiLabel("凭证引用（停用依据）")} required value={disableEvidence}
-                inputProps={{ maxLength: 1024 }}
-                onChange={(event) => setDisableEvidence(event.target.value)}
-              />
-              {disableError && <Alert severity="error">{disableError}</Alert>}
-              <Box>
-                <Button color="error" variant="contained" disabled={disabling} onClick={submitDisable}>
-                  {disabling ? '提交中…' : uiLabel("停用绑定")}
-                </Button>
-              </Box>
-              <Divider />
-              <BindingResultCard result={disableResult} title={uiLabel("停用")} />
-            </Stack>
-          </Paper>
-        </Grid>
-      </Grid>
-    </Box>
-  );
-};
-
-export default AccountBindings;
+  return <Box sx={{ maxWidth: 760, overflowWrap: 'anywhere' }}>
+    <Typography variant="h5" component="h1" gutterBottom>{uiLabel('账号绑定管理')}</Typography>
+    <Typography color="text.secondary">{uiLabel('管理临床患者与登录账号的关系。外部问卷档案请在「患者与问卷来源」中关联。')}</Typography>
+    <Tabs value={Number(disable)} onChange={(_, next) => exit.requestChange(() => { reset(); setDisable(!!next); })}>
+      <Tab label={uiLabel('创建绑定')} /><Tab label={uiLabel('停用绑定')} />
+    </Tabs>
+    <Stack spacing={2} sx={{ mt: 2 }}>
+      <BindingResultCard result={result} title={uiLabel(disable ? '停用' : '创建')} />
+      <Alert severity={disable ? 'warning' : 'info'}>{uiLabel(disable
+        ? '按患者 ID 停用其显式绑定。无法预查账号，停用后保留历史，不能恢复或直接重绑。'
+        : '仅为已核实的无账号临床患者绑定。任一方已有绑定（含已停用）均不能替换。')}</Alert>
+      <TextField required disabled={busy} label={uiLabel('临床患者 ID')} value={patient}
+        error={!!patient && !validPatient} helperText={uiLabel('请使用临床患者编号，最多 64 字，不是受试者代码。')}
+        onChange={e => editTarget(() => setPatient(e.target.value))} />
+      {!disable && <TextField required disabled={busy} label={uiLabel('登录账号 ID')} value={account}
+        error={!!account && !validAccount} helperText={uiLabel('24 位十六进制账号编号，不是邮箱。')}
+        onChange={e => editTarget(() => setAccount(e.target.value))} />}
+      <TextField required disabled={busy} label={uiLabel('审核人')} value={reviewer} inputProps={{ maxLength: 200 }}
+        onChange={e => { setReviewer(e.target.value); setResult(null); }} />
+      <TextField required disabled={busy} label={uiLabel('凭证引用')} value={evidence} inputProps={{ maxLength: 1024 }}
+        helperText={uiLabel('填写核实材料编号。更改患者或账号后需重填。')}
+        onChange={e => { setEvidence(e.target.value); setResult(null); }} />
+      <Box><Button variant="contained" color={disable ? 'error' : 'primary'} disabled={!ready || busy}
+        onClick={() => { setError(''); setReview(true); }}>{uiLabel(action)}</Button></Box>
+    </Stack>
+    <Dialog open={review} fullWidth maxWidth="sm" sx={formDialogSx} onClose={() => !busy && setReview(false)}>
+      <DialogTitle>{uiLabel('核对')}{uiLabel(action)}</DialogTitle>
+      <DialogContent>
+        {error && <Alert severity="error">{error}</Alert>}
+        <Typography>临床患者 ID：{patient.trim()}</Typography>
+        {disable ? <Alert severity="warning">停用此患者的显式账号绑定，不可恢复。</Alert>
+          : <Typography>登录账号 ID：{account.trim()}</Typography>}
+        <Typography>审核人：{reviewer.trim()}</Typography>
+        <Typography>凭证引用：{evidence.trim()}</Typography>
+      </DialogContent>
+      <DialogActions>
+        <Button disabled={busy} onClick={() => setReview(false)}>{uiLabel('返回核对')}</Button>
+        <Button variant="contained" color={disable ? 'error' : 'primary'} disabled={busy} onClick={submit}>
+          {uiLabel(busy ? '提交中…' : disable ? '确认停用' : '确认绑定')}
+        </Button>
+      </DialogActions>
+    </Dialog>
+    {exit.prompt}
+  </Box>;
+}

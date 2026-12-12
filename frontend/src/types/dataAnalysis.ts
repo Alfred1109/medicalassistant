@@ -21,8 +21,8 @@ export type ChartType = 'line' | 'bar' | 'pie' | 'area' | 'scatter' | 'composed'
 
 // 统计数据概览
 export interface StatsOverview {
-  patientCount: number;
-  weekPatientChange: number;
+  patientCount: number | null;
+  weekPatientChange: number | null;
   doctorCount: number;
   totalDevices: number;
   activeDeviceRate: number;
@@ -30,6 +30,8 @@ export interface StatsOverview {
   rehabilitationRate: number;
   patientSatisfaction: number;
   dataAvailable?: {
+    patientCount?: boolean;
+    weekPatientChange?: boolean;
     avgTrainingTime?: boolean;
     rehabilitationRate?: boolean;
     patientSatisfaction?: boolean;

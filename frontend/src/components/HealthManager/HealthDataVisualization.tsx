@@ -17,7 +17,6 @@ import {
   Grid,
   CircularProgress,
   Alert,
-  Button,
   Chip,
   Stack
 } from '@mui/material';
@@ -25,12 +24,11 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import ToggleButton from '@mui/material/ToggleButton';
 import { SelectChangeEvent } from '@mui/material/Select';
 import { 
-  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, 
-  ResponsiveContainer, LineChart, Line, PieChart, Pie, Cell, 
+  XAxis, YAxis, CartesianGrid, Tooltip,
+  ResponsiveContainer, LineChart, Line,
   BarChart, Bar, Legend 
 } from 'recharts';
 import { subDays, startOfDay } from 'date-fns';
-import { Line as ChartJSLine } from 'react-chartjs-2';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -39,8 +37,7 @@ import {
   LineElement,
   Title,
   Tooltip as ChartJSTooltip,
-  Legend as ChartJSLegend,
-  ChartOptions
+  Legend as ChartJSLegend
 } from 'chart.js';
 
 // 注册Chart.js组件
@@ -80,18 +77,6 @@ const timeRangeOptions = [
   { value: 14, label: '最近14天' },
   { value: 30, label: '最近30天' },
   { value: 90, label: '最近3个月' }
-];
-
-// 图表类型选项
-const chartTypeOptions: { value: string; label: string }[] = [
-  { value: 'blood_pressure', label: '血压' },
-  { value: 'blood_glucose', label: '血糖' },
-  { value: 'heart_rate', label: '心率' },
-  { value: 'body_temperature', label: '体温' },
-  { value: 'respiratory_rate', label: '呼吸频率' },
-  { value: 'weight', label: '体重' },
-  { value: 'oxygen_saturation', label: '血氧' },
-  { value: 'step_count', label: '步数' }
 ];
 
 // 颜色配置
@@ -195,10 +180,6 @@ const HealthDataVisualization: FC<HealthDataVisualizationProps> = ({
     return subDays(today, days - 1);
   };
   
-  // 格式化日期
-  const formatDate = (dateString: string, formatStr: string = 'MM-dd') => {
-    return formatAppDate(dateString, formatStr, { invalid: dateString });
-  };
   
   // 处理数据，转换为图表所需格式
   useEffect(() => {

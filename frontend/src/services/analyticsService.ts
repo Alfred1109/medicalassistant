@@ -83,6 +83,7 @@ export const analyticsService = {
       throw new Error(response.data.message || '获取统计数据失败');
     }
 
+    if (!response.data.data || Array.isArray(response.data.data) || typeof response.data.data !== "object") throw new Error("统计概览格式异常");
     return response.data.data as StatsOverview;
   },
 
@@ -91,8 +92,9 @@ export const analyticsService = {
    * @param dataType 数据类型
    * @param timeRange 时间范围
    */
-  async getTrendData(dataType: ChartDataType, timeRange: TimeRange): Promise<TrendData[]> {
+  async getTrendData(dataType: ChartDataType, timeRange: TimeRange, signal?: AbortSignal): Promise<TrendData[]> {
     const response = await api.get(`analytics/trend`, {
+      signal,
       // 后端查询参数为 data_type / time_range
       params: { data_type: dataType, time_range: timeRange }
     });
@@ -101,7 +103,8 @@ export const analyticsService = {
       throw new Error(response.data.message || '获取趋势数据失败');
     }
 
-    const rows: RawTrendRow[] = Array.isArray(response.data.data) ? response.data.data : [];
+    if (!Array.isArray(response.data.data)) throw new Error("图表数据格式异常");
+    const rows: RawTrendRow[] = response.data.data;
     return rows.map(row => ({
       date: formatTrendLabel(String(row.timestamp ?? row.date ?? ''), timeRange),
       value: toNumber(row.value)
@@ -113,8 +116,9 @@ export const analyticsService = {
    * @param dataType 数据类型
    * @param timeRange 时间范围
    */
-  async getDistributionData(dataType: ChartDataType, timeRange: TimeRange): Promise<DistributionData[]> {
+  async getDistributionData(dataType: ChartDataType, timeRange: TimeRange, signal?: AbortSignal): Promise<DistributionData[]> {
     const response = await api.get(`analytics/distribution`, {
+      signal,
       // 后端查询参数为 data_type / time_range
       params: { data_type: dataType, time_range: timeRange }
     });
@@ -123,20 +127,21 @@ export const analyticsService = {
       throw new Error(response.data.message || '获取分布数据失败');
     }
 
-    const rows: RawDistributionRow[] = Array.isArray(response.data.data) ? response.data.data : [];
+    if (!Array.isArray(response.data.data)) throw new Error("图表数据格式异常");
+    const rows: RawDistributionRow[] = response.data.data;
     return rows.map(row => ({
       name: String(row.name ?? row.category ?? ''),
       value: toNumber(row.value)
     }));
   },
 
-  async getClinicalOperations(): Promise<ClinicalOperations> {
-    const response = await api.get('analytics/clinical-operations');
+  async getClinicalOperations(signal?: AbortSignal): Promise<ClinicalOperations> {
+    const response = await api.get('analytics/clinical-operations', { signal });
     if (response.data.status === 'error') {
       throw new Error(response.data.message || '获取临床记录统计失败');
     }
     const data = response.data.data;
-    if (!data || !Array.isArray(data.followUps) || !Array.isArray(data.selfReportsByWeek)
+    if (!data?.notes || !data.followUpCompletion || !Array.isArray(data.followUps) || !Array.isArray(data.selfReportsByWeek)
         || !Array.isArray(data.plans) || !Array.isArray(data.deviceUploadsByWeek)) {
       throw new Error('临床记录统计格式异常');
     }
@@ -152,9 +157,10 @@ export const analyticsService = {
   async getComparisonData(
     dataType: ChartDataType,
     timeRange: TimeRange,
-    compareWith: string
+    compareWith: string, signal?: AbortSignal
   ): Promise<ComparisonData[]> {
     const response = await api.get(`analytics/comparison`, {
+      signal,
       // 后端查询参数为 data_type / time_range / compare_with
       params: { data_type: dataType, time_range: timeRange, compare_with: compareWith }
     });
@@ -163,7 +169,8 @@ export const analyticsService = {
       throw new Error(response.data.message || '获取对比数据失败');
     }
 
-    const rows: RawComparisonRow[] = Array.isArray(response.data.data) ? response.data.data : [];
+    if (!Array.isArray(response.data.data)) throw new Error("图表数据格式异常");
+    const rows: RawComparisonRow[] = response.data.data;
     return rows.map(row => ({
       category: String(row.category ?? ''),
       currentValue: toNumber(row.currentValue),

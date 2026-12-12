@@ -1,3 +1,4 @@
+import { formDialogSx, useFormExit } from '../../hooks/useFormExit';
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useState } from 'react';
 import {
@@ -16,6 +17,8 @@ type Props = { open: boolean; onClose: () => void; onCreated: (id: string) => vo
 
 export default function FillTaskCreateDialog({ open, onClose, onCreated }: Props) {
   const { label: uiLabel } = useInterface();
+  const [reload, setReload] = useState(0);
+  const [retryVisits, setRetryVisits] = useState(0);
   const [page, setPage] = useState<FillCandidatesPage | null>(null);
   const [skip, setSkip] = useState(0);
   const [patientId, setPatientId] = useState('');
@@ -40,7 +43,7 @@ export default function FillTaskCreateDialog({ open, onClose, onCreated }: Props
       if (current) { setPage(null); setError('无法加载可填报的患者和问卷，请重试。'); }
     }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [open, skip]);
+  }, [open, skip, reload]);
 
   useEffect(() => {
     setFollowupId(''); setFollowups(null); setFollowupError('');
@@ -48,12 +51,16 @@ export default function FillTaskCreateDialog({ open, onClose, onCreated }: Props
     let current = true;
     setFollowupLoading(true);
     formIntegrationService.listPatientFollowups(patientId, followupSkip, PAGE_SIZE).then(result => {
-      if (current) setFollowups(result);
+      if (!current) return;
+      if (!Array.isArray(result?.items) || result.items.some(row => row.patient_id !== patientId)) {
+        throw new Error('随访范围异常');
+      }
+      setFollowups(result);
     }).catch(() => {
       if (current) setFollowupError('随访记录加载失败，请重试或先不关联随访。');
     }).finally(() => { if (current) setFollowupLoading(false); });
     return () => { current = false; };
-  }, [open, patientId, followupSkip]);
+  }, [open, patientId, followupSkip, retryVisits]);
 
   const patient: FillCandidatePatient | undefined = page?.patients.find(item => item.patient_id === patientId);
   const reference = referenceIndex === '' ? undefined : patient?.references[Number(referenceIndex)];
@@ -61,8 +68,9 @@ export default function FillTaskCreateDialog({ open, onClose, onCreated }: Props
   const followup = followups?.items.find(item => item.id === followupId);
   const close = () => { if (!saving) { setSkip(0); onClose(); } };
 
+  const exit = useFormExit(!!patientId, saving, close);
   const create = async () => {
-    if (!patient || !reference || !form || saving) return;
+    if (!patient || !reference || !form || loading || saving || (followupId && !followup)) return;
     setSaving(true); setError('');
     try {
       const task = await formIntegrationService.createFillTask({
@@ -72,6 +80,7 @@ export default function FillTaskCreateDialog({ open, onClose, onCreated }: Props
         formPurpose: form.purpose, allowedOrigin: window.location.origin,
         ...(followup ? { followupVisitId: followup.id, ...(followup.visit_code ? { visitCode: followup.visit_code } : {}) } : {}),
       });
+      exit.markSaved();
       setSkip(0); onCreated(task.id);
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : '创建填报任务失败，请检查关联和权限。');
@@ -79,18 +88,19 @@ export default function FillTaskCreateDialog({ open, onClose, onCreated }: Props
   };
 
   return (
-    <Dialog open={open} onClose={close} fullWidth maxWidth="sm">
+    <Dialog open={open} onClose={exit.requestClose} fullWidth maxWidth="sm" sx={formDialogSx}>
+      {exit.prompt}
       <DialogTitle>{uiLabel("新建问卷填报任务")}</DialogTitle>
-      <DialogContent>
+      <DialogContent dividers>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
           {uiLabel("请选择已核实来源的患者和问卷。创建时系统会再次核验当前权限和问卷版本。")}
         </Typography>
-        {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+        {error && <Alert severity="error" action={!page && <Button onClick={() => setReload(n => n + 1)}>{uiLabel("重试")}</Button>} sx={{ mb: 2 }}>{error}</Alert>}
         {loading ? <Box display="flex" justifyContent="center"><CircularProgress size={28} /></Box> : (
           <>
             {page && page.total === 0 && <Alert severity="info">暂无可填报的患者和问卷，请联系管理员核实关联与授权。</Alert>}
             <TextField select fullWidth margin="normal" label={uiLabel("患者")} value={patientId} disabled={saving || !page?.patients.length}
-              onChange={event => { setPatientId(event.target.value); setReferenceIndex(''); setFormId(''); setFollowupSkip(0); }}>
+              onChange={event => { setFollowupId(''); setFollowups(null); setPatientId(event.target.value); setReferenceIndex(''); setFormId(''); setFollowupSkip(0); }}>
               {(page?.patients ?? []).map(item => <MenuItem key={item.patient_id} value={item.patient_id}>{item.name || item.patient_id}</MenuItem>)}
             </TextField>
             {page && page.total > PAGE_SIZE && <Box display="flex" alignItems="center" gap={1}>
@@ -112,7 +122,7 @@ export default function FillTaskCreateDialog({ open, onClose, onCreated }: Props
             </TextField>
             {reference && reference.forms.length === 0 && <Alert severity="info">该来源尚无已审核的问卷用途。</Alert>}
             {patient && <>
-              {followupError && <Alert severity="warning">{followupError}</Alert>}
+              {followupError && <Alert severity="warning" action={<Button disabled={saving} onClick={() => setRetryVisits(n => n + 1)}>{uiLabel("重试")}</Button>}>{followupError}</Alert>}
               <TextField select fullWidth margin="normal" label="关联随访（可选）" value={followupId}
                 disabled={saving || followupLoading || !followups} onChange={event => setFollowupId(event.target.value)}>
                 <MenuItem value="">不关联随访</MenuItem>
@@ -127,9 +137,14 @@ export default function FillTaskCreateDialog({ open, onClose, onCreated }: Props
             </>}
           </>
         )}
+        {patient && reference && form && <Box role="status" sx={{ mt: 1, p: 1.5, bgcolor: 'action.hover', borderRadius: 1, overflowWrap: 'anywhere' }}>
+          <Typography variant="subtitle2">{patient.name || patient.patient_id} · {form.title} · {PURPOSE[form.purpose] ?? form.purpose} · {uiLabel("版本")} {form.version}</Typography>
+          <Typography variant="body2" color="text.secondary">{uiLabel("项目")} {reference.project_id} · {uiLabel("中心")} {reference.center_id} · {uiLabel("受试者")} {reference.subject_id}</Typography>
+          <Typography variant="body2">{followup ? [followup.description, followup.scheduled_date].filter(Boolean).join(' · ') : uiLabel("不关联随访")}</Typography>
+        </Box>}
       </DialogContent>
-      <DialogActions><Button onClick={close} disabled={saving}>{uiLabel("取消")}</Button>
-        <Button variant="contained" onClick={() => void create()} disabled={!form || loading || saving}>{saving ? uiLabel("创建中…") : '创建并打开'}</Button>
+      <DialogActions><Button onClick={exit.requestClose} disabled={saving}>{uiLabel("取消")}</Button>
+        <Button variant="contained" onClick={() => void create()} disabled={!form || loading || saving || Boolean(followupId && !followup)}>{saving ? uiLabel("创建中…") : '创建并打开'}</Button>
       </DialogActions>
     </Dialog>
   );

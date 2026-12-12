@@ -30,7 +30,7 @@ import { PatientHealthRecord } from '../../types/patient.types';
 import { healthDataPayload, healthDataQualityFlags, healthDataType, healthDataValueText } from '../../utils/healthDataFacts';
 import { formatAppDate } from '../../utils/dateTime';
 import { useInterface } from '../../interface/InterfaceProvider';
-import { patientWorkspaceReturn, type PatientDirectoryContext } from '../../utils/clinicalNavigation';
+import { scopedPlanContext, planReturn, patientWorkspaceReturn, type PatientDirectoryContext } from '../../utils/clinicalNavigation';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -80,11 +80,16 @@ const HealthRecords: React.FC = () => {
   const [tabValue, setTabValue] = useState(0);
   const role = useSelector((state: RootState) => state.auth.user?.role);
   const actorId = useSelector((state: RootState) => state.auth.user?.id);
+  const planContext = actorId && role && patientId
+    ? scopedPlanContext({ id: actorId, role }, patientId, location.state?.planContext) : undefined;
+  const resume = patientId && planReturn(patientId, planContext);
+  const planState = { planContext, patientDirectory: workspaceState?.patientDirectory, returnTo: workspaceState?.returnTo };
   const patientsPath = role === 'health_manager' ? '/app/health-manager/patients' : '/app/doctor/patients';
 
   // 使用API钩子获取患者健康记录（医生与健康管理师各走自己的授权端点）
   const loadRecord = useCallback(async (signal: AbortSignal) => {
-    const response = await assignedPatientsApi(role).getPatientHealthRecord(patientId!, signal);
+    if (!actorId || !patientId) throw Error('需要重新核对当前账号和患者');
+    const response = await assignedPatientsApi(role).getPatientHealthRecord(patientId, signal);
     return response.data;
   }, [role, patientId, actorId]);
   const { data: healthRecord, loading, error: loadError, reload } =
@@ -117,9 +122,21 @@ const HealthRecords: React.FC = () => {
   const record = healthRecord || emptyHealthRecord;
   const query = new URLSearchParams(location.search);
   if (healthRecord && query.get("entry") === "chart") {
-    return <ChartEntry key={JSON.stringify([actorId, role, patientId])} patientId={patientId}
+    const version = query.get('revision');
+    if (version !== null && (!/^[1-9]\d{0,9}$/.test(version) || Number(version)>2147483647)) {
+      return <Alert severity="error">病历版本无效。<Button onClick={() => navigate({search:'?entry=chart'}, {state:location.state,replace:true})}>查看当前病历</Button></Alert>;
+    }
+    return <ChartEntry key={JSON.stringify([actorId, role, patientId, version])} patientId={patientId}
+      version={version ? Number(version) : undefined}
+      switchTo={v=>{
+        if(v) query.set('revision',String(v)); else query.delete('revision');
+        navigate({search:query.toString()},{state:location.state,replace:true});
+      }}
+      returnPlan={resume ? () => navigate(resume, {state:planState}) : undefined}
+      returnWorkspace={workspaceState?.returnTo ? () => navigate(patientWorkspaceReturn(role ?? '',patientId,workspaceState.returnTo),
+        { state: planState }) : undefined}
       name={record.name} doctor={role === "doctor"} back={() => {
-        query.delete("entry"); navigate({search: query.toString()}, {state: location.state, replace: true});
+        query.delete("entry"); query.delete("revision"); navigate({search: query.toString()}, {state: location.state, replace: true});
       }} />;
   }
   query.set("entry", "chart");
@@ -139,8 +156,9 @@ const HealthRecords: React.FC = () => {
         </Box>
         {healthRecord && <Button variant="contained" component={Link} to={{search: query.toString()}}
           state={location.state}>病历录入与查阅</Button>}
+        {resume && <Button component={Link} to={resume} state={planState}>{text('返回康复方案', 'Return to plan')}</Button>}
         <Button component={Link} to={patientWorkspaceReturn(role ?? '', patientId, workspaceState?.returnTo)}
-          state={{ patientDirectory: workspaceState?.patientDirectory }}>
+          state={planState}>
           {text('返回患者工作区', 'Return to patient workspace')}
         </Button>
         

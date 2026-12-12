@@ -1,7 +1,7 @@
 import { healthDataQualityFlags, healthDataType } from '../../utils/healthDataFacts';
 import { convertHealthDataToTimelineItems, dataTypeLabelMap, getDisplayValue, type HealthDataTimelineItem } from '../../utils/healthDataTimeline';
 import { formatAppDate } from '../../utils/dateTime';
-import React, { useState, useEffect, FC } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Box,
   Typography,
@@ -482,6 +482,6 @@ function TimelineForPatient({ patientId, actorId }: { patientId: string; actorId
       </Snackbar>
     </Box>
   );
-};
+}
 
 export default HealthDataTimelinePage;

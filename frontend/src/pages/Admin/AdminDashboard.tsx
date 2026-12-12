@@ -1,3 +1,4 @@
+import { listReferences } from '../../services/contentRegister';
 import { useCallback, useState } from 'react';
 import { Alert, Box, Button, Card, CardActionArea, Chip, CircularProgress, Divider, InputAdornment, Paper, Stack, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { ArrowForward, AssignmentTurnedInOutlined, FolderSharedOutlined, Inventory2Outlined, Refresh, Search } from '@mui/icons-material';
@@ -34,6 +35,8 @@ function AdminHomeForAccount() {
     if (!Number.isSafeInteger(data?.pending_count) || data.pending_count < 0) throw new Error('Invalid application summary');
     return data.pending_count as number;
   }, []));
+  const returned = useAsyncResource(useCallback(async (signal: AbortSignal) =>
+    (await listReferences('returned', 0, 1, signal)).total, []));
   const sync = useAsyncResource(useCallback(async (signal: AbortSignal) => {
     const { data } = await httpClient.get(syncPath, { signal });
     if (typeof data?.initialized !== 'boolean') throw new Error('Invalid sync status');
@@ -63,6 +66,8 @@ function AdminHomeForAccount() {
   ];
   const tasks = [
     { label: text('审核接入申请', 'Review access requests'), value: queue.data, to: menuPathFor('admin.access-applications'), resource: queue },
+    { label: text('补充退回的医学材料', 'Revise returned materials'), value: returned.data,
+      to: menuPathFor('content-review') + '?status=returned', resource: returned },
     { label: text('处理同步异常', 'Resolve sync exception'), value: sync.data, to: menuPathFor('admin.integration-runs'), resource: sync },
     { label: text('核对来源答卷', 'Review source reconciliation'), value: reconciliation.data,
       to: menuPathFor('admin.integration-runs') + '#answer-reconciliation', resource: reconciliation },

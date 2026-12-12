@@ -20,6 +20,7 @@ export interface PatientLink {
 export interface PatientLinksResult { items: PatientLink[]; skip: number; limit: number; total: number; }
 export interface LocalLinkPatient { id: string; name?: string; status?: string; }
 export interface CreatePatientLink {
+  expected_reference: CatalogSource & Pick<PatientReference, 'patient_id' | 'patient_archive_id'>;
   local_patient_id: string; project_id: number; center_id: number; subject_id: number;
   evidence_reference: string; identity_verified: true;
 }
@@ -33,12 +34,15 @@ export interface FormBinding {
 export interface FormBindingsResult { items: FormBinding[]; skip: number; limit: number; total: number; }
 export type ImportedRole = 'unassigned' | 'patient' | 'doctor' | 'health_manager';
 export interface ImportedPerson {
+  role_mutable: boolean;
   id: string; name: string; role: ImportedRole; source_kind: 'subject' | 'member';
   source_person_ref: string; source_project_id: number; subject_code?: string | null;
   practitioners: string[]; health_managers: string[];
 }
 export interface ImportedPeopleResult { created: number; existing: number; people: ImportedPerson[]; }
 export interface CreateFormBinding {
+  expected_source: CatalogSource;
+  expected_definition_sha256: string;
   project_id: number; form_id: number; version: number; purpose: FormPurpose;
   evidence_reference: string; confirmed: true;
 }

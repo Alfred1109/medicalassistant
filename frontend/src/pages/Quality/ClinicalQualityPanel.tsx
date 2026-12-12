@@ -292,7 +292,7 @@ export default function ClinicalQualityPanel({ actor }: { actor: { id: string; r
             {source === 'icf_assessments' ? '已审核 ICF' : '未删除随访'}全量日期质量 · 缺失 {counts.missing} · 无效 {counts.invalid}
           </Typography>)}
           {report.metrics.map(metric => <Stack key={metric.metric} direction={{ xs: 'column', md: 'row' }} spacing={1}>
-            <Typography sx={{ flex: 1 }}>{metric.label}　{metric.numerator}/{metric.denominator} · 缺失 {metric.missing} · {statuses[metric.state]}</Typography>
+            <Typography sx={{ flex: 1 }}>{metric.label}&emsp;{metric.numerator}/{metric.denominator} · 缺失 {metric.missing} · {statuses[metric.state]}</Typography>
             {actor.role === 'doctor' && report.status !== 'reconciled' && (['numerator', 'denominator'] as const).map((field, index) =>
               <Text key={field} label={`${metric.label}复算${index ? '分母' : '分子'}`} value={counts[metric.metric]?.[field] || ''} onChange={value => setCounts(current => ({
                 ...current, [metric.metric]: { ...(current[metric.metric] || { numerator: '', denominator: '' }), [field]: value },
@@ -301,7 +301,7 @@ export default function ClinicalQualityPanel({ actor }: { actor: { id: string; r
           {report.centers.length > 1 && report.centers.map(center => <Stack key={center.center_id}>
             <Typography variant="subtitle2">中心 {center.center_id} · {center.patient_count} 名可核验患者</Typography>
             {center.metrics.map(metric => <Typography variant="body2" key={metric.metric}>
-              {metric.label}　{metric.numerator}/{metric.denominator} · 缺失 {metric.missing} · {statuses[metric.state]}
+              {metric.label}&emsp;{metric.numerator}/{metric.denominator} · 缺失 {metric.missing} · {statuses[metric.state]}
             </Typography>)}
           </Stack>)}
           {report.alert_dispatch ? <Alert severity="info">质控预警已处理，新增 {report.alert_dispatch.triggered.length} 条预警，
@@ -316,7 +316,7 @@ export default function ClinicalQualityPanel({ actor }: { actor: { id: string; r
                 })}>提醒责任医护</Button>
               </Stack>}
           {report.comparison_history.map(item => <Typography key={`${item.actor_id}:${item.at}`} variant="body2">
-            {qualityTime(item.at)}　{item.matched ? '复算一致' : '复算有差异'}　{item.reference}
+            {qualityTime(item.at)}&emsp;{item.matched ? '复算一致' : '复算有差异'}&emsp;{item.reference}
           </Typography>)}
           {report.status === 'reconciled' ? <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
             <Button disabled={busy} onClick={() => void action(() => download(report.id, true))}>导出正式 Excel</Button>

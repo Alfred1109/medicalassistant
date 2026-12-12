@@ -56,7 +56,7 @@ export default function QualityMonitoringPanel({ filters, source, patientNames, 
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   // queryKey contains the full immutable query scope.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [queryKey, reload]);
   const visibleOverview = responseKey === queryKey ? overview : null;
   const visibleResult = responseKey === queryKey ? result : null;

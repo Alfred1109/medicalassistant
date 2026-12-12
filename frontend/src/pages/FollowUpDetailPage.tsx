@@ -7,6 +7,7 @@ import type { FollowUpRecord } from '../types/followup';
 import { apiService } from '../services/api';
 import { getFollowUpStatusInfo, getFollowUpTypeLabel } from '../constants/followup';
 import { canReadFollowUp, followUpDetailError, validFollowUpId, formatFollowUpSchedule } from '../utils/notificationTarget';
+import { planReturn, scopedPlanContext } from '../utils/clinicalNavigation';
 import { useInterface } from '../interface/InterfaceProvider';
 
 /** Deliberately projects the patient-facing appointment summary only. */
@@ -39,8 +40,10 @@ function FollowUpDetail({ actor, followUpId }: {
   const navigate = useNavigate();
   const location = useLocation();
   const returnToValue = (location.state as { returnTo?: unknown } | null)?.returnTo;
-  const patientListReturn = typeof returnToValue === 'string'
-    && /^\/app\/patient\/follow-ups(?:\?page=[1-9]\d*)?$/.test(returnToValue)
+  const taskReturn = actor?.role === 'patient' && (returnToValue === '/app/patient/todos' || returnToValue === '/app/patient/main-dashboard')
+    ? returnToValue : null;
+  const patientListReturn = actor?.role === 'patient' && typeof returnToValue === 'string'
+    && /^\/app\/patient\/follow-ups(?:\?(?:status=(?:pending|completed)(?:&page=[1-9]\d*)?|page=[1-9]\d*))?$/.test(returnToValue)
     ? returnToValue : null;
   const [record, setRecord] = useState<FollowUpRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +59,12 @@ function FollowUpDetail({ actor, followUpId }: {
     // A notification reference is never an authorization grant. Always read
     // the live endpoint, which checks current self/medical patient access.
     apiService.getFollowUp(followUpId).then(({ data }) => {
-      if (!cancelled) setRecord(data);
+      if (cancelled) return;
+      if (data?.id?.toLowerCase() !== followUpId.toLowerCase() || !data.patient_id) {
+        setError(text('随访记录不匹配，请重新加载。', 'Unexpected record. Please reload.'));
+        return;
+      }
+      setRecord(data);
     }).catch(loadError => {
       if (!cancelled) setError(followUpDetailError(loadError));
     }).finally(() => { if (!cancelled) setLoading(false); });
@@ -64,6 +72,9 @@ function FollowUpDetail({ actor, followUpId }: {
   }, [actor?.id, actor?.role, followUpId, reload, text]);
   const workspace = actor?.role === 'doctor' ? '/app/doctor/follow-ups' :
     actor?.role === 'health_manager' ? '/app/health-manager/follow-ups' : null;
+  const planContext = actor && workspace && record
+    ? scopedPlanContext(actor, record.patient_id, location.state?.planContext) : undefined;
+  const resume = record && planReturn(record.patient_id, planContext);
   const workspaceUrl = workspace && record
     ? `${workspace}?patientId=${encodeURIComponent(record.patient_id)}&followUp=${encodeURIComponent(record.id)}`
     : workspace;
@@ -73,11 +84,17 @@ function FollowUpDetail({ actor, followUpId }: {
       {loading && <Box role="status"><CircularProgress size={24} aria-label={text('正在加载随访', 'Loading follow-up')} /></Box>}
       {error && <Alert severity="error">{error}</Alert>}
       {record && <FollowUpReadOnlySummary record={record} />}
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-        {patientListReturn && <Button onClick={() => navigate(patientListReturn)}>{text('返回我的随访', 'Back to my follow-ups')}</Button>}
-        <Button onClick={() => navigate('/app/notifications')}>{text('返回通知中心', 'Back to notifications')}</Button>
+      <Stack useFlexGap flexWrap="wrap" direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+        {resume && <Button onClick={() => navigate(resume, {state:{
+          returnTo:location.state?.returnTo, patientDirectory:location.state?.patientDirectory,
+        }})}>{text('返回康复方案','Return to plan')}</Button>}
+        {taskReturn && <Button onClick={() => navigate(taskReturn)}>{taskReturn === '/app/patient/todos' ? text('返回待办中心','Back to tasks') : text('返回患者首页','Back to home')}</Button>}
+        {patientListReturn && <Button onClick={() => navigate(patientListReturn, { state: { followUpId } })}>{text('返回我的随访', 'Back to my follow-ups')}</Button>}
+        <Button onClick={() => navigate('/app/notifications')}>
+          {resume || taskReturn || patientListReturn ? text('通知中心', 'Notifications') : text('返回通知中心', 'Back to notifications')}
+        </Button>
         <Button disabled={loading} onClick={() => setReload(value => value + 1)}>{text('重新加载', 'Reload')}</Button>
-        {workspaceUrl && <Button onClick={() => navigate(workspaceUrl)}>{text('前往随访工作台', 'Open follow-up workspace')}</Button>}
+        {workspaceUrl && <Button onClick={() => navigate(workspaceUrl, { state: planContext ? location.state : null })}>{text('前往随访工作台', 'Open follow-up workspace')}</Button>}
       </Stack>
     </Stack>
   </Paper>;

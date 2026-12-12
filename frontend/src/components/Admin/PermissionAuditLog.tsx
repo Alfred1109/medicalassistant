@@ -27,7 +27,6 @@ import {
   DialogActions,
   CircularProgress,
   Stack,
-  Badge,
   Alert
 } from '@mui/material';
 import type { ChipProps } from '@mui/material';

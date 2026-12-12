@@ -1,7 +1,7 @@
 import { useInterface } from '../../interface/InterfaceProvider';
 import React from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   Box,
   Button,
@@ -34,8 +34,6 @@ import DialogTitle from '@mui/material/DialogTitle';
 import InputAdornment from '@mui/material/InputAdornment';
 import Menu from '@mui/material/Menu';
 import Stack from '@mui/material/Stack';
-import Tab from '@mui/material/Tab';
-import Tabs from '@mui/material/Tabs';
 import Tooltip from '@mui/material/Tooltip';
 
 import AddIcon from '@mui/icons-material/Add';
@@ -45,7 +43,6 @@ import MoreVertIcon from '@mui/icons-material/MoreVert';
 import SearchIcon from '@mui/icons-material/Search';
 import ArchiveIcon from '@mui/icons-material/Archive';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import FilterListIcon from '@mui/icons-material/FilterList';
 import GridViewIcon from '@mui/icons-material/GridView';
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import ScheduleIcon from '@mui/icons-material/Schedule';
@@ -81,7 +78,6 @@ const selectRehabPlans = createSelector(
 const RehabPlans: React.FC = () => {
   const { label: uiLabel } = useInterface();
   const dispatch = useDispatch<AppDispatch>();
-  const navigate = useNavigate();
   const theme = useTheme();
 
   // 从Redux中获取康复计划数据

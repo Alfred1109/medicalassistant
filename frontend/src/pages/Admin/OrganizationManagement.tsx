@@ -1,5 +1,8 @@
+import { formDialogSx, useFormExit } from "../../hooks/useFormExit";
+import { useAsyncResource } from "../../hooks/useAsyncResource";
+import { useAdminId } from "../../components/Admin/useAdminScope";
 import { useInterface } from '../../interface/InterfaceProvider';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   Box,
   Typography,
@@ -8,21 +11,12 @@ import {
   TextField,
   InputAdornment,
   Chip,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   Alert,
-  FormControl,
-  InputLabel,
-  Select,
   MenuItem,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
@@ -41,229 +35,115 @@ interface OrganizationRow {
   status?: string;
 }
 
-const OrganizationManagement: React.FC = () => {
+const types: Record<string, string> = { hospital: '医院', clinic: '诊所', research: '研究机构', other: '其他' };
+const empty = { name: '', type: 'hospital', address: '', person: '', phone: '' };
+
+export default function OrganizationManagement() {
+  const actor = useAdminId();
+  return actor ? <Directory key={actor} /> : null;
+}
+
+function Directory() {
   const { label: uiLabel } = useInterface();
-  const [isLoading, setIsLoading] = useState(true);
-  const [organizations, setOrganizations] = useState<OrganizationRow[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [reloadKey, setReloadKey] = useState(0);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [orgName, setOrgName] = useState('');
-  const [orgType, setOrgType] = useState('hospital');
-  const [orgAddress, setOrgAddress] = useState('');
-  const [contactPerson, setContactPerson] = useState('');
-  const [contactPhone, setContactPhone] = useState('');
-  const [actionError, setActionError] = useState('');
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const fetchOrganizations = async () => {
-      setIsLoading(true);
-      setError(null);
-
-      try {
-        const response = await apiClient.get('/admin/organizations');
-        if (!cancelled) {
-          setOrganizations(Array.isArray(response.data) ? response.data : []);
-        }
-      } catch (err: any) {
-        if (!cancelled) {
-          const errorMessage = err.response
-            ? `获取组织机构数据失败: ${err.response.status} ${err.response.statusText || ''}${err.response.data?.detail ? ` (${err.response.data.detail})` : ''}`
-            : `获取组织机构数据失败: ${err.message || '未知错误'}`;
-          setError(errorMessage);
-        }
-      } finally {
-        if (!cancelled) {
-          setIsLoading(false);
-        }
+  const load = useCallback(async (signal: AbortSignal) => {
+    const { data } = await apiClient.get<OrganizationRow[]>('/admin/organizations', { signal });
+    if (!Array.isArray(data)) throw new Error('机构列表格式无效');
+    return data;
+  }, []);
+  const { data, loading, error, reload } = useAsyncResource(load);
+  const [keyword, setKeyword] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [draft, setDraft] = useState(empty);
+  const [target, setTarget] = useState<OrganizationRow | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+  const [notice, setNotice] = useState('');
+  const close = () => { setDraft(empty); setCreating(false); setTarget(null); setFailure(''); };
+  const dirty = (Object.keys(empty) as (keyof typeof empty)[]).some(k => draft[k] !== empty[k]);
+  const exit = useFormExit(dirty, busy, close);
+  const active = target?.status === 'inactive';
+  const action = active ? '恢复' : '停用';
+  const mayToggle = (row: OrganizationRow) => !!row.id && !!row.name && ['active', 'inactive'].includes(row.status || '');
+  const save = async () => {
+    if (busy || (creating ? !draft.name.trim() : !target || !mayToggle(target))) return;
+    setBusy(true); setFailure('');
+    try {
+      if (target) {
+        const { data: receipt } = await apiClient.put('/admin/organizations/' + target.id + '/active', { active });
+        if (receipt?.id !== target.id || receipt.active !== active) throw new Error('回执与目标不符，请刷新机构列表核实。');
+        setNotice(target.name + ' 已' + action + '。');
+      } else {
+        const { data: receipt } = await apiClient.post('/admin/organizations', {
+          name: draft.name.trim(), type: draft.type,
+          address: draft.address.trim() ? { detail: draft.address.trim() } : {},
+          contact_info: { person: draft.person.trim(), phone: draft.phone.trim() },
+        });
+        if (!receipt?.id || receipt.status !== 'active' || receipt.name !== draft.name.trim()
+            || receipt.type !== draft.type) throw new Error('回执与目标不符，请刷新机构列表核实。');
+        setNotice(receipt.name + ' 已添加，机构 ID：' + receipt.id);
       }
-    };
-
-    fetchOrganizations();
-    return () => {
-      cancelled = true;
-    };
-  }, [reloadKey]);
-
-  // 客户端关键词搜索
-  const filteredOrganizations = useMemo(() => {
-    const keyword = searchTerm.trim().toLowerCase();
-    if (!keyword) {
-      return organizations;
+      close(); reload();
+    } catch (cause) {
+      setFailure(apiErrorMessage(cause, '无法确认结果。请先核对机构列表，再决定是否重试。'));
+    } finally {
+      setBusy(false);
     }
-    return organizations.filter(org =>
-      [org.name, org.type, org.address, org.contact_person]
-        .filter(Boolean)
-        .some(field => String(field).toLowerCase().includes(keyword))
-    );
-  }, [organizations, searchTerm]);
-
-  const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    setSearchTerm(event.target.value);
   };
+  const rows = data?.filter(row => [row.name, row.id, row.address, row.type, types[row.type || ''], row.contact_person, row.contact_phone]
+    .some(field => field?.toLowerCase().includes(keyword.trim().toLowerCase())));
+  const field = (key: keyof typeof empty, label: string) => <TextField fullWidth margin="dense" autoFocus={key === 'name'}
+    required={key === 'name'} disabled={busy} label={uiLabel(label)} value={draft[key]}
+    onChange={e => { setFailure(''); setDraft({ ...draft, [key]: e.target.value }); }} />;
 
-  const renderText = (value: unknown) => {
-    if (value === null || value === undefined || value === '') {
-      return '—';
-    }
-    return String(value);
-  };
-
-  // 加载中
-  if (isLoading && organizations.length === 0) {
-    return (
-      <Box display="flex" justifyContent="center" alignItems="center" height="300px">
-        <CircularProgress />
-        <Typography variant="body1" sx={{ ml: 2 }}>
-          {uiLabel("组织机构数据加载中...")}
-        </Typography>
-      </Box>
-    );
-  }
-
-  // 加载失败：真实错误状态 + 重试
-  if (error && organizations.length === 0) {
-    return (
-      <Box display="flex" flexDirection="column" justifyContent="center" alignItems="center" height="300px">
-        <Typography color="error" variant="body1" gutterBottom>
-          {error}
-        </Typography>
-        <Button variant="outlined" onClick={() => setReloadKey(key => key + 1)}>
-          {uiLabel("重试")}{' '}</Button>
-      </Box>
-    );
-  }
-
-  return (
-    <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-        <Typography variant="h5" component="h2">
-          {uiLabel("组织机构管理")}
-        </Typography>
-        <Box textAlign="right">
-          <Button variant="contained" color="primary" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
-            {uiLabel("添加机构")}{' '}</Button>
-        </Box>
-      </Box>
-
-      <Box mb={3}>
-        {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-        {actionError && <Alert severity="error" sx={{ mb: 2 }}>{actionError}</Alert>}
-        {isLoading && <CircularProgress size={20} sx={{ mb: 1 }} />}
-        <TextField
-          fullWidth
-          placeholder={uiLabel("搜索机构名称或类型...")}
-          variant="outlined"
-          value={searchTerm}
-          onChange={handleSearchChange}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon />
-              </InputAdornment>
-            ),
-          }}
-        />
-      </Box>
-
-      <TableContainer component={Paper}>
-        <Table>
-          <TableHead>
-            <TableRow>
-              <TableCell>{uiLabel("机构名称")}</TableCell>
-              <TableCell>{uiLabel("类型")}</TableCell>
-              <TableCell>{uiLabel("地址")}</TableCell>
-              <TableCell>{uiLabel("联系人")}</TableCell>
-              <TableCell>{uiLabel("联系电话")}</TableCell>
-              <TableCell>{uiLabel("状态")}</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {filteredOrganizations.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={6}>
-                  <Box sx={{ p: 4, textAlign: 'center' }}>
-                    <Typography variant="body1" color="text.secondary">
-                      {uiLabel("暂无组织机构数据")}
-                    </Typography>
-                    <Typography variant="caption" color="text.disabled" display="block" sx={{ mt: 1 }}>
-                      {searchTerm ? '没有符合搜索条件的机构' : '添加机构后会显示在这里'}
-                    </Typography>
-                  </Box>
-                </TableCell>
-              </TableRow>
-            ) : (
-              filteredOrganizations.map((org, index) => (
-                <TableRow key={org.id || `org-${index}`}>
-                  <TableCell>{renderText(org.name)}</TableCell>
-                  <TableCell>{renderText(org.type)}</TableCell>
-                  <TableCell>{renderText(org.address)}</TableCell>
-                  <TableCell>{renderText(org.contact_person)}</TableCell>
-                  <TableCell>{renderText(org.contact_phone)}</TableCell>
-                  <TableCell>
-                    {org.status ? (
-                      <Chip
-                        label={org.status === 'active' ? '正常' : uiLabel("停用")}
-                        color={org.status === 'active' ? 'success' : 'default'}
-                        size="small"
-                      />
-                    ) : (
-                      '—'
-                    )}
-                    <Button size="small" onClick={async () => {
-                      setActionError('');
-                      try {
-                        await apiClient.put(`/admin/organizations/${org.id}/active`, { active: org.status !== 'active' });
-                        setReloadKey(key => key + 1);
-                      } catch (failure: any) {
-                        setActionError(apiErrorMessage(failure, '机构状态更新失败，请重试。'));
-                      }
-                    }}>{org.status === 'active' ? uiLabel("停用") : '恢复'}</Button>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </TableContainer>
-      <Dialog open={createOpen} onClose={() => setCreateOpen(false)}>
-        <DialogTitle>{uiLabel("添加机构")}</DialogTitle>
-        <DialogContent>
-          {actionError && <Alert severity="error" sx={{ mb: 1 }}>{actionError}</Alert>}
-          <TextField autoFocus required fullWidth margin="dense" label={uiLabel("机构名称")} value={orgName} onChange={event => setOrgName(event.target.value)} />
-          <FormControl fullWidth margin="dense">
-            <InputLabel id="organization-type-label">{uiLabel("机构类型")}</InputLabel>
-            <Select labelId="organization-type-label" label={uiLabel("机构类型")} value={orgType} onChange={event => setOrgType(event.target.value)}>
-              <MenuItem value="hospital">{uiLabel("医院")}</MenuItem><MenuItem value="clinic">{uiLabel("诊所")}</MenuItem><MenuItem value="research">{uiLabel("研究机构")}</MenuItem><MenuItem value="other">{uiLabel("其他")}</MenuItem>
-            </Select>
-          </FormControl>
-          <TextField fullWidth margin="dense" label={uiLabel("地址")} value={orgAddress} onChange={event => setOrgAddress(event.target.value)} />
-          <TextField fullWidth margin="dense" label={uiLabel("联系人")} value={contactPerson} onChange={event => setContactPerson(event.target.value)} />
-          <TextField fullWidth margin="dense" label={uiLabel("联系电话")} value={contactPhone} onChange={event => setContactPhone(event.target.value)} />
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setCreateOpen(false)}>{uiLabel("取消")}</Button>
-          <Button variant="contained" disabled={!orgName.trim()} onClick={async () => {
-            setActionError('');
-            try {
-              await apiClient.post('/admin/organizations', {
-                name: orgName.trim(), type: orgType,
-                address: orgAddress.trim() ? { detail: orgAddress.trim() } : {},
-                contact_info: { person: contactPerson.trim(), phone: contactPhone.trim() },
-              });
-              setOrgName(''); setOrgAddress(''); setContactPerson(''); setContactPhone(''); setOrgType('hospital');
-              setCreateOpen(false); setReloadKey(key => key + 1);
-            } catch (failure: any) {
-              setActionError(apiErrorMessage(failure, '机构保存失败，请检查信息后重试。'));
-            }
-          }}>{uiLabel("保存")}</Button>
-        </DialogActions>
-      </Dialog>
+  return <Box sx={{ overflowWrap: 'anywhere' }}>
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 2 }}>
+      <Typography variant="h5" component="h1">{uiLabel('组织机构管理')}</Typography>
+      <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setNotice(''); setCreating(true); }}>{uiLabel('添加机构')}</Button>
     </Box>
-  );
-};
-
-export default OrganizationManagement;
+    <Typography color="text.secondary" sx={{ mb: 2 }}>{uiLabel('维护机构资料和启停状态。项目人员的角色与负责关系请在「患者与问卷来源」中管理。')}</Typography>
+    {notice && <Alert severity="success">{notice}</Alert>}
+    <TextField fullWidth margin="normal" label={uiLabel('搜索机构或联系人')} value={keyword} onChange={e => setKeyword(e.target.value)}
+      InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment> }} />
+    {loading && <CircularProgress size={24} />}
+    {!!error && <Alert severity="error" action={<Button onClick={reload}>{uiLabel('重试')}</Button>}>{uiLabel('机构列表加载失败。')}</Alert>}
+    {rows?.length === 0 && <Typography>{uiLabel(keyword ? '没有符合搜索条件的机构' : '添加机构后会显示在这里')}</Typography>}
+    <Paper variant="outlined">
+      {rows?.map((row, i) => <Box key={row.id || i} sx={{ p: 2, display: 'grid', gap: 1, alignItems: 'center',
+        gridTemplateColumns: { xs: '1fr', md: '2fr 2fr 1fr auto' }, '& + &': { borderTop: 1, borderColor: 'divider' } }}>
+        <Box><Typography variant="subtitle1">{row.name || '—'}</Typography><Typography variant="body2" color="text.secondary">{row.id}</Typography></Box>
+        <Box>{types[row.type || ''] || row.type || '—'}<Typography variant="body2">{row.address || '—'}</Typography></Box>
+        <Box>{row.contact_person || '—'}<Typography variant="body2">{row.contact_phone || '—'}</Typography></Box>
+        <Box>
+          <Chip size="small" color={row.status === 'active' ? 'success' : 'default'}
+            label={row.status === 'active' ? '正常' : row.status === 'inactive' ? '已停用' : '状态未知'} />
+          {mayToggle(row) && <Button onClick={() => { setNotice(''); setTarget(row); }}>{uiLabel(row.status === 'active' ? '停用' : '恢复')}</Button>}
+        </Box>
+      </Box>)}
+    </Paper>
+    <Dialog open={creating || !!target} onClose={exit.requestClose} fullWidth maxWidth="sm" sx={formDialogSx}>
+      <DialogTitle>{uiLabel(creating ? '添加机构' : action + '机构')}</DialogTitle>
+      <DialogContent>
+        {failure && <Alert severity="error">{failure}</Alert>}
+        {creating && <>
+          {field('name', '机构名称')}
+          <TextField fullWidth select margin="dense" label={uiLabel('机构类型')} disabled={busy} value={draft.type}
+            onChange={e => setDraft({ ...draft, type: e.target.value })}>
+            {Object.entries(types).map(([key, value]) => <MenuItem key={key} value={key}>{uiLabel(value)}</MenuItem>)}
+          </TextField>
+          {field('address', '地址')}{field('person', '联系人')}{field('phone', '联系电话')}
+        </>}
+        {target && <>
+          <Typography variant="subtitle1">{target.name}</Typography>
+          <Typography sx={{ mb: 2 }}>机构 ID：{target.id}</Typography>
+          <Alert severity={active ? 'info' : 'warning'}>{active ? '已停用 → 正常' : '正常 → 已停用'}。仅变更机构状态，不修改成员角色。</Alert>
+        </>}
+      </DialogContent>
+      <DialogActions>
+        <Button disabled={busy} onClick={exit.requestClose}>{uiLabel('取消')}</Button>
+        <Button variant="contained" color={target && !active ? 'error' : 'primary'} disabled={busy || (creating && !draft.name.trim())}
+          onClick={save}>{uiLabel(busy ? '保存中…' : creating ? '保存' : '确认' + action)}</Button>
+      </DialogActions>
+    </Dialog>
+    {exit.prompt}
+  </Box>;
+}

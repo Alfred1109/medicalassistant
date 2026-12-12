@@ -6,6 +6,7 @@ const path = require('node:path');
 let chromium;
 try { ({ chromium } = require(process.env.REHAB_PLAYWRIGHT_MODULE || 'playwright')); } catch {}
 const dist = process.env.REHAB_WEB_DIST || path.resolve(__dirname, '../dist');
+const capture = require('./review-evidence.cjs');
 const origin = 'https://applications.example.test';
 
 test('access review keeps account searches across pagination and handles completed decisions', {
@@ -23,7 +24,7 @@ test('access review keeps account searches across pagination and handles complet
     { id: 'b', requested_role: 'patient', status: 'pending', note: '患者接入测试' },
   ];
   const searches = [];
-  let decision;
+  let decision, wrongReceipt = true;
   await page.route('**/*', async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -42,6 +43,10 @@ test('access review keeps account searches across pagination and handles complet
         more: skip === '0' };
     } else if (endpoint.endsWith('/a/decision')) {
       decision = request.postDataJSON();
+      if (wrongReceipt) {
+        wrongReceipt = false;
+        return route.fulfill({json:{...applications[0],status:'approved',local_user_id:'first'}});
+      }
       applications[0].status = 'approved';
       applications[0].local_user_id = decision.local_user_id;
       json = applications[0];
@@ -73,6 +78,19 @@ test('access review keeps account searches across pagination and handles complet
   await dialog.getByRole('tab', { name: '核实并通过' }).click();
   assert.match(await account.inputValue(), /第二批候选/);
   await dialog.getByLabel('通过时的核实依据').fill('已核验的测试记录');
+  await account.click();
+  await page.getByRole('option',{name:/首批候选/}).click();
+  assert.equal(await dialog.getByLabel('通过时的核实依据').inputValue(),'');
+  assert.ok(await dialog.getByRole('button',{name:'通过',exact:true}).isDisabled());
+  await account.click();
+  await page.getByRole('option',{name:/第二批候选/}).click();
+  await capture(page, 'access');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'继续填写'}).press('Enter');
+  assert.equal(await dialog.getByLabel('通过时的核实依据').inputValue(),'已核验的测试记录');
+  await dialog.getByRole('button', { name: '通过', exact: true }).click();
+  await dialog.getByText(/处理结果未确认/).waitFor();
+  assert.equal(await page.getByText('审批结果已保存。').count(),0);
   await dialog.getByRole('button', { name: '通过', exact: true }).click();
   await page.getByText('审批结果已保存。').waitFor();
   assert.equal(decision.local_user_id, 'second');
@@ -86,6 +104,8 @@ test('access review keeps account searches across pagination and handles complet
   await dialog.getByRole('button', { name: '返回并刷新列表' }).click();
   await page.getByText('没有待审核的申请。').waitFor();
   await page.getByRole('tab', { name: '已拒绝' }).click();
+  await page.reload();
+  await page.getByRole('tab', {name:'已拒绝',selected:true}).waitFor();
   await page.getByRole('button', { name: /患者接入测试/ }).click();
   await dialog.getByText('原申请已经由同事审核').waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

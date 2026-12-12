@@ -162,8 +162,8 @@ function AuthorizedResearchTasks({ onForbidden }: { onForbidden: (failure: unkno
           running:'正在收集本轮中心更新', review:'等待独立审核研究结果', published:'可下载本次获准发布的结果',
           rejected:'审核已结束，本次结果未获准发布', cancelled:'本次任务已停止',
         } as Record<string,string>)[current.status]}</Typography>
-        <Typography>第 {current.round} / {current.rounds} 轮　参与中心 {current.centers.join('、')}</Typography>
-        <Typography>特征 {current.features.join('、')}　标签 {current.label}</Typography>
+        <Typography>第 {current.round} / {current.rounds} 轮&emsp;参与中心 {current.centers.join('、')}</Typography>
+        <Typography>特征 {current.features.join('、')}&emsp;标签 {current.label}</Typography>
         {current.status === 'running' && <Typography>本轮已提交 {current.received.join('、') || '0 个中心'}</Typography>}
         {latest && <Typography>{latest.kind.includes('evaluation') ? '留出集' : '训练轮更新前'}正确分类 {latest.correct} / {latest.n}</Typography>}
         {current.receipts.some(r => r.weights) && <Box component="details"><summary>查看待核对的模型权重</summary>

@@ -1,5 +1,4 @@
 import { createTheme } from '@mui/material/styles';
-import { Theme } from '@mui/material/styles';
 import { zhCN } from '@mui/material/locale';
 
 // 声明模块扩展MUI的主题类型

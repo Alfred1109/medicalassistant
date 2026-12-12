@@ -1,8 +1,11 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Box, Divider, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel,
   MenuItem, Stack, TextField, Typography } from '@mui/material';
 import api from '../../services/httpClient';
 import { nextOperationAttempt, OperationAttempt, workbenchError } from '../../utils/rehabClinicalWorkbench';
+
+import { CoordinationReview, stageReview, validateAdvice, type Advice } from './CoordinationReview';
+import type { PlanStage } from '../../utils/clinicalNavigation';
 
 type Ref = { id: string; version: number };
 type Assignment = {
@@ -11,8 +14,6 @@ type Assignment = {
 };
 type Course = {digest:string; ready:boolean; closure?:{outcome:string; conclusion:string; at:string};
   members:{plan_id:string; name:string; target:string; status:string; reassessment?:Ref; completed_at?:string}[]};
-type Advice = {run:string; source:string; references:{title:string;version:string}[];
-  items:{code:string; title:string; attention:boolean; evidence:string; action:string}[]};
 type Snapshot = {
   course?:Course;
   decisions?:{note:string; decision:string; source:string; at:string}[];
@@ -31,10 +32,23 @@ const time = (v?: string) => v ? new Date(v).toLocaleString('zh-CN', {hour12:fal
 const same = (a: Ref, b: Ref) => a.id === b.id && a.version === b.version;
 const outcomes: Record<string,string> = { tracking: '跟踪中', achieved: '已达成', not_achieved: '未达成', unknown: '无法评价' };
 
-export default function Episode({ planId, patientId, doctor, disabled, onSaved }: {
+const episodePath = (planId:string) => '/rehabilitation/publications/plans/' + encodeURIComponent(planId) + '/episode';
+
+export async function readEpisode(planId:string,patientId:string,skip=0,signal?:AbortSignal) {
+  const {data} = await api.get<Snapshot>(episodePath(planId), {params:{skip},signal});
+  if (data.plan_id !== planId || data.context.patient_id !== patientId) throw Error();
+  return data;
+}
+
+export default function Episode({ planId, patientId, doctor, disabled, onSaved, contextLabel, stage, onStage, identity, task }: {
+  task?: { label: string; onReviewed: (current: boolean) => void };
+  stage?: PlanStage; onStage?: (stage: PlanStage) => void; identity?: string;
+  contextLabel?: string;
   planId: string; patientId: string; doctor: boolean; disabled: boolean; onSaved: () => void;
 }) {
-  const url = '/rehabilitation/publications/plans/' + encodeURIComponent(planId) + '/episode';
+  const titleId = useId();
+  const [reviewResult, setReviewResult] = useState<'current' | 'unconfirmed'>();
+  const url = episodePath(planId);
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<Snapshot>();
   const [form, setForm] = useState(empty);
@@ -43,6 +57,7 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [advice,setAdvice] = useState<Advice>();
+  const [expired, setExpired] = useState(false);
   const [decision,setDecision] = useState('');
   const [receipt,setReceipt] = useState('');
   const [outcome,setOutcome] = useState('');
@@ -54,7 +69,14 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved }
   const focusAfterConclusion = useRef(false);
   const closeButton = useRef<HTMLButtonElement>(null);
   const focusAfterReview = useRef(false);
+  const analysisResult = useRef<HTMLDivElement>(null);
+  const analysisError = useRef<HTMLDivElement>(null);
+  const focusAnalysis = useRef(false);
   useLayoutEffect(() => {
+    if (!busy && focusAnalysis.current) {
+      focusAnalysis.current = false;
+      (analysisError.current || analysisResult.current || closeButton.current)?.focus();
+    }
     if (!busy && focusAfterConclusion.current && closureNotice.current) {
       focusAfterConclusion.current = false;
       closureNotice.current.focus();
@@ -66,35 +88,68 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved }
       closeButton.current?.focus({ preventScroll: true });
     }
   }, [busy]);
-  const editable = doctor && !data?.closed && !busy && !decision.trim();
+  const editable = !task && doctor && !data?.closed && !busy && !decision.trim();
   const change = (patch: Partial<Assignment>) => {
     if (note.trim() && !window.confirm('修改疗程会清空未保存的随访准备记录，继续吗？')) return;
     setNote(''); setAdvice(undefined); setReceipt(''); setForm({...form, ...patch}); setDirty(true); setBrief(undefined); setSaved(false);
   };
+  async function analyze() {
+    focusAnalysis.current = true;
+    setAdvice(undefined); setReceipt(''); setExpired(false);
+    const {data:result} = await api.post<Advice>(url + '/agent', {}, {timeout:20000});
+    setAdvice(validateAdvice(result));
+  }
+  function start(withAnalysis: boolean) {
+    setReviewResult(undefined); setOpen(true); setReceipt(''); setBrief(undefined); setNote(''); setSaved(false);
+    setExpired(false); setAdvice(undefined); setDecision('');
+    void run(async () => {
+      await read();
+      if (withAnalysis) await analyze();
+    });
+  }
   async function run(action: () => Promise<void>) {
     setBusy(true); setError('');
     try { await action(); }
     catch (e) {
       const status = (e as {response?: {status?: number}}).response?.status;
       if (status && [401, 403, 404].includes(status)) {
-        setAdvice(undefined); setDecision(''); setData(undefined); setBrief(undefined); setForm(empty); setNote(''); setDirty(false); setSaved(false);
+        setReceipt(''); setExpired(false); setAdvice(undefined); setDecision(''); setData(undefined); setBrief(undefined); setForm(empty); setNote(''); setDirty(false); setSaved(false);
       }
       setError(workbenchError(e, '操作失败，请重试或刷新疗程。'));
     }
     finally { setBusy(false); }
   }
   async function read(more = false) {
-    const {data: next} = await api.get<Snapshot>(url, {params: {skip: more ? data?.visits.length : 0}});
-    if (next.plan_id !== planId || next.context.patient_id !== patientId) throw Error();
+    const next = await readEpisode(planId, patientId, more ? data?.visits.length : 0);
     if (more && data) {
       setData({...data, visits: [...data.visits, ...next.visits], more: next.more});
     } else {
-      setAdvice(undefined); setDecision(''); setSummary(''); setOutcome('');
+      setExpired(false); setAdvice(undefined); setDecision(''); setSummary(''); setOutcome('');
       setNote(''); setData(next); setForm(next.assignment || empty); setDirty(false); setBrief(undefined);
     }
+    return next;
   }
-  const discard = () => (!dirty && !note.trim() && !decision.trim() && !summary.trim() && !outcome) || window.confirm('放弃未保存的疗程修改或随访准备记录？');
-  const close = () => { if (!busy && discard()) { setOpen(false); setData(undefined); setDirty(false); } };
+  const discard = () => (!dirty && !note.trim() && !decision.trim() && !summary.trim() && !outcome) || window.confirm('放弃未保存的疗程修改、协作意见或随访准备记录？');
+  const close = () => {
+    if (busy || !discard()) return;
+    setOpen(false); setData(undefined); setDirty(false);
+    if (reviewResult) task?.onReviewed(reviewResult === 'current');
+  };
+  const reviewBrief = () => run(async () => {
+    if (!brief) return;
+    const { data: result } = await api.post<{ reviewed: boolean }>(url + '/brief/review', { digest: brief.digest, note: note.trim() });
+    if (result?.reviewed !== true) {
+      setError('未能确认清单核对结果，请刷新疗程核对记录，勿重复提交。');
+      return;
+    }
+    if (!task) onSaved();
+    setReceipt(''); setReviewResult('unconfirmed');
+    setBrief(undefined); setNote('');
+    const latest = await read();
+    const confirmed = latest.reviews?.some(row => row.current && row.note === note.trim());
+    setReviewResult(confirmed ? 'current' : 'unconfirmed');
+    focusAfterReview.current = true;
+  });
   const save = () => run(async () => {
     attempt.current = nextOperationAttempt(attempt.current, 'episode', form);
     await api.put(url, {...form, request_id: attempt.current.id});
@@ -103,18 +158,29 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved }
   const canSave = dirty && form.goal.target.trim() && form.goal.measure.trim() && form.goal.due &&
     (form.outcome === 'tracking' || (form.evidence.length && form.conclusion?.trim()));
   return <>
-    <Button disabled={disabled} onClick={() => {
-      setOpen(true); setReceipt(''); setBrief(undefined); setNote(''); setSaved(false); void run(() => read());
-    }}>疗程目标与随访准备</Button>
-    <Dialog open={open} onClose={close} fullWidth maxWidth="sm" aria-labelledby="episode-title">
-      <DialogTitle id="episode-title">疗程目标与随访准备</DialogTitle>
+    <Button disabled={disabled} onClick={() => start(false)} variant={contextLabel ? 'outlined' : 'text'}>{task?.label ?? (contextLabel ? '打开协作助手与疗程' : '疗程目标与随访准备')}</Button>
+    {stage && <Button disabled={disabled} variant="outlined" onClick={() => start(true)}>
+      AI 协作 · 分析{stageReview[stage].label}
+    </Button>}
+    <Dialog open={open} onClose={close} fullWidth maxWidth="sm" aria-labelledby={titleId}>
+      <DialogTitle id={titleId}>疗程目标与随访准备
+        {contextLabel && <Typography component="span" display="block" variant="body2" sx={{overflowWrap:'anywhere'}}>{contextLabel}</Typography>}
+      </DialogTitle>
       <DialogContent dividers sx={{overflowWrap:'anywhere'}}>
         <Stack spacing={2} aria-busy={busy}>
+          {identity && <Typography variant="body2" fontWeight={600}>{identity}</Typography>}
           {busy && <Typography role="status">正在处理…</Typography>}
+          {reviewResult && <Alert severity={reviewResult === 'current' ? 'success' : 'warning'}>
+            {reviewResult === 'current' ? '当前清单已核对。训练核验、随访与结案仍需分别办理。'
+              : '已收到清单回执，未能核实为当前依据。请查看最新记录。'}
+          </Alert>}
           {saved && <Alert severity="success">已保存疗程与依据。正式处方未改变。</Alert>}
-          {error && <Alert severity="error">{error}
-            <Button disabled={busy} onClick={() => discard() && run(() => read())}>刷新疗程</Button></Alert>}
+          {error && <Alert ref={analysisError} tabIndex={-1} severity="error">{error}
+            <Button disabled={busy} onClick={() => discard() && run(async () => { await read(); })}>刷新疗程</Button></Alert>}
           {data && <>
+            {task && data.assignment && <Typography variant="body2">
+              本阶段目标：{data.assignment.goal.target}<br />复核日：{data.assignment.goal.due}
+            </Typography>}
             <Typography variant="body2">患者近期记录 · 最近体征 {time(data.context.latest_vital_at)}<br/>
               下次随访 {time(data.context.next_visit_at)}（不限定本方案）</Typography>
             <Divider />
@@ -127,26 +193,34 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved }
                   {time(d.at)} · {d.source === 'model' ? 'AI 排序' : '规则'} · {d.decision === 'use' ? '采纳为参考' : '不采纳'}：{d.note}
                 </Typography>)}
               </Box>}
-              {receipt && <Alert severity="success">{receipt}</Alert>}
-              <Button disabled={busy || dirty || !!decision.trim()} variant="outlined" onClick={() => run(async () => {
-                setAdvice(undefined); setReceipt('');
-                const {data:result} = await api.post<Advice>(url + '/agent', {}, {timeout:20000});
-                if (!result.run || result.items?.length !== 6) throw Error();
-                setAdvice(result);
-              })}>分析全程依据</Button>
+              {receipt && <Alert ref={analysisResult} tabIndex={-1} severity="success">{receipt}</Alert>}
+              <Button disabled={busy || dirty || !!decision.trim()} variant="outlined" onClick={() => run(analyze)}>分析全程依据</Button>
+              {expired && <Alert ref={analysisResult} tabIndex={-1} severity="warning">
+                依据已变化或该次意见已处理，旧结果已停用。请重新分析后再决定。
+                {decision && <Typography variant="body2">原意见（未确认）：{decision}</Typography>}
+                <Button disabled={busy} onClick={() => { setDecision(''); void run(analyze); }}>清除原意见并重新分析</Button>
+              </Alert>}
               {advice && <>
-                <Typography variant="body2">{advice.source === 'model' ? 'AI 辅助排序 · 规则核对' : '规则核对 · 未使用模型排序'}</Typography>
-                {advice.items.map(item => <Box key={item.code}>
-                  <Typography fontWeight={600}>{item.title}{item.attention && ' · 需关注'}</Typography>
-                  <Typography variant="body2" color="text.secondary">{item.evidence}</Typography>
-                  <Typography variant="body2">{item.action}</Typography>
-                </Box>)}
-                {advice.references.map((ref,i) => <Typography key={i}>已审资料索引：{ref.title} · {ref.version}</Typography>)}
+                <Typography component="div" tabIndex={-1} ref={analysisResult} variant="body2">{advice.source === 'model' ? 'AI 辅助排序 · 规则核对' : '规则核对 · 未使用模型排序'}</Typography>
+                <CoordinationReview advice={advice} stage={stage} onStage={!busy && onStage ? next => {
+                  if (!discard()) return;
+                  setOpen(false); setData(undefined); setDirty(false); onStage(next);
+                } : undefined} />
+                <Typography variant="body2">以下意见针对本次全程核对，不会更改方案或代替签认。</Typography>
                 <TextField label="协作意见与理由" disabled={busy} value={decision} multiline inputProps={{maxLength:300}}
                   onChange={e => setDecision(e.target.value)}/>
                 <Box>{['use','dismiss'].map(choice => <Button key={choice} disabled={busy || !decision.trim()}
                   onClick={() => run(async () => {
-                    const {data:receipt} = await api.post<{at:string}>(url + '/agent/decision',{run:advice.run, decision:choice, note:decision.trim()});
+                    focusAnalysis.current = true;
+                    const response = await api.post<{recorded:boolean; at:string}>(url + '/agent/decision',
+                      {run:advice.run, decision:choice, note:decision.trim()}).catch(failure => {
+                        if (failure.response?.status !== 409) throw failure;
+                        setExpired(true); setAdvice(undefined);
+                        return null;
+                      });
+                    if (!response) return;
+                    const receipt = response.data;
+                    if (receipt.recorded !== true || !receipt.at) throw Error();
                     setData({...data, decisions:[{note:decision.trim(), decision:choice, source:advice.source,
                       at:receipt.at}, ...(data.decisions || [])].slice(0,5)});
                     setAdvice(undefined); setDecision(''); setReceipt('协作意见已留痕，未改变临床状态。');
@@ -154,7 +228,7 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved }
               </>}
             </Stack>
             <Divider />
-            {data.course && <Stack spacing={1}>
+            {!task && data.course && <Stack spacing={1}>
               <Typography component="h3" variant="subtitle1">疗程进度 · {data.course.members.length} 个方案</Typography>
               {data.course.members.map(m => <Typography key={m.plan_id} variant="body2">
                 {m.name} · {m.target} · {m.reassessment ? '已结案，末次复评第 ' + m.reassessment.version + ' 版 · ' + time(m.completed_at)
@@ -187,10 +261,16 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved }
                 自报分别为 {data.facts.report_windows.join('、')} 条。记录量不代表依从性或疗效。
               </Typography>}
               {data.facts.stale && <Alert severity="warning">原随访依据已变化，需移除旧版并重新核对。</Alert>}
-              {!data.closed && <Button variant="outlined" disabled={busy || dirty} onClick={() => run(async () => {
+              {!data.closed && data.assignment && <Button variant="outlined" disabled={busy || dirty} onClick={() => run(async () => {
                 if (!discard()) return;
                 setNote(''); setBrief(undefined); setSaved(false);
-                const result = await api.post<Brief>(url + '/brief', {}, {timeout:20000}); setBrief(result.data);
+                const result = await api.post<Brief>(url + '/brief', {}, {timeout:20000});
+                const checklist = result.data;
+                if (!/^[a-f0-9]{64}$/.test(checklist?.digest) || !['model', 'fallback', 'rules'].includes(checklist.source)
+                    || !Array.isArray(checklist.items) || checklist.items.some(item => !item?.code || !item.text?.trim())) {
+                  throw Error('随访清单不完整，请重新准备。');
+                }
+                setBrief(checklist);
                 if (result.data.facts) {
                   if (result.data.facts.revision !== form.revision) {
                     setBrief(undefined); setError('疗程已变化，请刷新后重试。'); return;
@@ -203,14 +283,11 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved }
                 {brief.items.map(item => <div key={item.code}>{item.text}</div>)}
                 {brief.references?.map((ref, i) => <div key={i}>同类已审资料索引 · {ref.title}（{ref.version}），适用性待核对</div>)}
                 {!brief.items.length && ' · 暂无待办，不代表目标已达成'}</Alert>}
+              {brief?.reviewed && <Typography>已核对本次清单，见下方记录。</Typography>}
               {brief && !brief.reviewed && <Stack spacing={1}>
                 <TextField label="随访准备记录（仅医护）" multiline inputProps={{maxLength:200}}
                   disabled={busy} value={note} onChange={e => setNote(e.target.value)} />
-                <Button disabled={busy || !note.trim() || !!decision.trim()} onClick={() => run(async () => {
-                  await api.post(url + '/brief/review',{digest:brief.digest,note:note.trim()});
-                  onSaved(); await read();
-                  focusAfterReview.current = true;
-                })}>记录清单核对，不代替反馈核验</Button>
+                <Button disabled={busy || !note.trim() || !!decision.trim()} onClick={reviewBrief}>记录清单核对，不代替反馈核验</Button>
               </Stack>}
               {data.reviews?.map(r => <Typography key={r.at} variant="body2">
                 {time(r.at)} · {r.current ? '当前依据' : '历史依据'} · {r.note}
@@ -221,7 +298,7 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved }
               <br/>目标复核日：{data.assignment.goal.due} · 跟踪已停止
               {data.assignment.conclusion && <><br/>阶段评价：{outcomes[data.assignment.outcome]} · {data.assignment.conclusion}</>}
             </Typography>}
-            {!data.closed && (data.assignment || doctor) && <>
+            {!task && !data.closed && (data.assignment || doctor) && <>
               <TextField select label="所属疗程" value={form.episode_id || ''} disabled={!editable}
                 SelectProps={{displayEmpty:true, sx:{"&& .MuiSelect-select.MuiSelect-outlined":{whiteSpace:"normal",overflowWrap:"anywhere",height:"auto"}}}} InputLabelProps={{shrink:true}}
                 onChange={e => change({episode_id:e.target.value || null})}>
@@ -244,7 +321,7 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved }
                   const rest = form.evidence.filter(r => r.id !== v.id);
                   change({evidence:checked ? [...rest,{id:v.id,version:v.version}] : rest});
                 }}/>} label={v.title + ' · ' + time(v.reviewed_at) + ' · 第 ' + v.version + ' 版'}/>)}
-              {data.more && <Button disabled={busy} onClick={() => run(() => read(true))}>更多随访</Button>}
+              {data.more && <Button disabled={busy} onClick={() => run(async () => { await read(true); })}>更多随访</Button>}
               <TextField select disabled={!editable} label="目标评价" value={form.outcome}
                 onChange={e => change({outcome:e.target.value, conclusion:null})}>
                 {Object.entries(outcomes).map(([k,v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}
@@ -259,7 +336,7 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved }
         </Stack>
       </DialogContent>
       <DialogActions><Button ref={closeButton} onClick={close} disabled={busy}>关闭</Button>
-        {doctor && data && !data.closed && <Button variant="contained" disabled={busy || !canSave} onClick={save}>确认保存疗程</Button>}
+        {!task && doctor && data && !data.closed && <Button variant="contained" disabled={busy || !canSave} onClick={save}>确认保存疗程</Button>}
       </DialogActions>
     </Dialog>
   </>;

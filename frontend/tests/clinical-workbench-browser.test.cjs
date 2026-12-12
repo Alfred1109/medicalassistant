@@ -195,6 +195,15 @@ test('admin clinical workbench loads tabs independently and ignores stale patien
     assert.equal(await review.getAttribute('href'), `/medical/app/doctor/follow-ups?patientId=patient-a&followUp=${reviewFollowupId}&action=review`);
     assert.ok(await doctorPage.getByRole('region', { name: '患者康复进度' }).evaluate(
       element => element.scrollWidth <= element.clientWidth), 'the case status fits the mobile layout');
+    const steps = doctorPage.getByRole('navigation',{name:'患者康复流程'});
+    assert.equal(await steps.getByText('病历录入与查阅').getAttribute('href'),'/medical/app/doctor/health-records/patient-a?entry=chart');
+    assert.equal(await steps.getByText('康复训练方案').getAttribute('href'),'/medical/app/rehab-plans?patientId=patient-a');
+    if (process.env.REHAB_HOME_EVIDENCE) {
+      for (const width of [1440, 390]) {
+        await doctorPage.setViewportSize({width, height: width === 390 ? 844 : 960});
+        await doctorPage.screenshot({path:path.join(process.env.REHAB_HOME_EVIDENCE,'patient-context-'+width+'.png'),animations:'disabled'});
+      }
+    }
     await doctorPage.getByRole('tab', { name: '宣教' }).click();
     const finder = doctorPage.getByRole('region', { name: '宣教资料库' });
     const search = finder.getByRole('textbox', { name: '搜索宣教资料' });

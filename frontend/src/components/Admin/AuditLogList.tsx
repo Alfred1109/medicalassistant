@@ -26,8 +26,7 @@ import {
   DialogContent,
   DialogActions,
   CircularProgress,
-  Alert,
-  Stack
+  Alert
 } from '@mui/material';
 import type { ChipProps } from '@mui/material';
 import { LocalizationProvider, DatePicker } from '@mui/x-date-pickers';

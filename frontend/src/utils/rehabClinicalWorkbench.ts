@@ -1,5 +1,5 @@
 import { formatAppDate } from './dateTime';
-import type { ClinicalPlan, ContraindicationFinding, ContraindicationReport, DraftContent, DraftItem } from '../services/rehabClinicalWorkbench';
+import type { ClinicalPlan, ContraindicationReport, DraftContent, DraftItem } from '../services/rehabClinicalWorkbench';
 import { patientDomainErrorCopy } from '../services/patientErrors';
 
 export const interventionLabels = {

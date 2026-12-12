@@ -6,7 +6,6 @@ import {
   Typography, 
   Box, 
   Button, 
-  Grid, 
   Divider
 } from '@mui/material';
 import { useNavigate } from 'react-router-dom';

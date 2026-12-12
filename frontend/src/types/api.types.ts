@@ -1,4 +1,4 @@
-import { AxiosRequestConfig, AxiosResponse, AxiosError } from 'axios';
+import { AxiosRequestConfig } from 'axios';
 
 // API响应的基本接口
 export interface ApiResponse<T = any> {

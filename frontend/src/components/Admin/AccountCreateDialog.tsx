@@ -1,3 +1,5 @@
+import { formDialogSx, useFormExit } from "../../hooks/useFormExit";
+import { useAdminId } from "./useAdminScope";
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState } from 'react';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField } from '@mui/material';
@@ -12,39 +14,65 @@ interface AccountCreateDialogProps {
   onCreated: () => void;
 }
 
-const AccountCreateDialog: React.FC<AccountCreateDialogProps> = ({ open, title, path, role, onClose, onCreated }) => {
+export default function AccountCreateDialog(props: AccountCreateDialogProps) {
+  const actor = useAdminId();
+  return actor && props.open ? <AccountForm key={actor} {...props} /> : null;
+}
+
+function AccountForm({ title, path, role, onClose, onCreated }: AccountCreateDialogProps) {
   const { label: uiLabel } = useInterface();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const exit = useFormExit(!!(name || email || password), busy, onClose);
+  const ready = !!(name.trim() && email.trim() && password.trim());
+  const roleName = { doctor: '医生', patient: '患者', health_manager: '健康管理师' }[role];
 
-  const submit = async () => {
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!ready || busy) return;
+    setBusy(true);
     setError('');
     try {
-      await apiClient.post(path, { name: name.trim(), email: email.trim(), password, role });
-      setName(''); setEmail(''); setPassword('');
-      onCreated();
+      const { data } = await apiClient.post(path, { name: name.trim(), email: email.trim(), password, role });
+      if (!data?.id || data.role !== role || data.email?.toLowerCase() !== email.trim().toLowerCase()
+          || data.name !== name.trim()) {
+        setError('回执与新账号不符，请先核对账号列表，避免重复创建。');
+        return;
+      }
+      exit.markSaved();
       onClose();
-    } catch {
-      setError('没有保存。请确认邮箱尚未使用，并且密码不为空。');
+      onCreated();
+    } catch (failure) {
+      const status = (failure as { response?: { status: number } })?.response?.status;
+      setError(status && [400, 409, 422].includes(status)
+        ? '未能创建，请检查邮箱是否已使用及密码格式。'
+        : '无法确认创建结果，请核对账号列表后再试。');
+    } finally {
+      setBusy(false);
     }
   };
 
-  return <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
-    <DialogTitle>{title}</DialogTitle>
-    <DialogContent>
-      <Alert severity="info" sx={{ mb: 2 }}>{uiLabel("账号会保存到本地。统一登录模式下，还需要在接入申请里关联问卷系统账号后才能登录。")}</Alert>
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-      <TextField fullWidth margin="dense" label={uiLabel("姓名")} value={name} onChange={event => setName(event.target.value)} />
-      <TextField fullWidth margin="dense" label={uiLabel("邮箱")} value={email} onChange={event => setEmail(event.target.value)} />
-      <TextField fullWidth margin="dense" label={uiLabel("初始密码")} type="password" value={password} onChange={event => setPassword(event.target.value)} />
-    </DialogContent>
-    <DialogActions>
-      <Button onClick={onClose}>{uiLabel("取消")}</Button>
-      <Button variant="contained" onClick={submit}>{uiLabel("保存")}</Button>
-    </DialogActions>
-  </Dialog>;
-};
-
-export default AccountCreateDialog;
+  return <>
+    <Dialog open onClose={exit.requestClose} fullWidth maxWidth="sm" sx={formDialogSx}>
+      <DialogTitle>{title} · {uiLabel('本地账号')}</DialogTitle>
+      <DialogContent>
+        <Alert severity="info" sx={{ mb: 1 }}>{uiLabel('角色')}：{uiLabel(roleName)}。
+          {uiLabel('使用 OneID 统一登录时，还需在接入申请中关联问卷系统账号。')}</Alert>
+        {error && <Alert severity="error">{error}</Alert>}
+        <form id="local-account" onSubmit={submit} onChange={() => setError('')}>
+          <TextField autoFocus required disabled={busy} fullWidth margin="dense" label={uiLabel('姓名')} value={name} onChange={event => setName(event.target.value)} />
+          <TextField required disabled={busy} type="email" autoComplete="off" fullWidth margin="dense" label={uiLabel('邮箱')} value={email} onChange={event => setEmail(event.target.value)} />
+          <TextField required disabled={busy} autoComplete="new-password" fullWidth margin="dense" label={uiLabel('初始密码')} type="password" value={password} onChange={event => setPassword(event.target.value)} />
+        </form>
+      </DialogContent>
+      <DialogActions>
+        <Button disabled={busy} onClick={exit.requestClose}>{uiLabel('取消')}</Button>
+        <Button variant="contained" type="submit" form="local-account" disabled={busy || !ready}>{uiLabel(busy ? '创建中…' : '创建本地账号')}</Button>
+      </DialogActions>
+    </Dialog>
+    {exit.prompt}
+  </>;
+}

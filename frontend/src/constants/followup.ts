@@ -19,8 +19,7 @@ export const followUpStatuses = [
 ] as const;
 
 export function getFollowUpStatusInfo(status: string): { label: string; color: ChipProps['color'] } {
-  const historical: Record<string, string> = { done: 'completed', finished: 'completed', cancelled: 'canceled', void: 'canceled', pending: 'pending_schedule' };
-  status = historical[status] ?? status;
+  status = completionAliases[status] ?? status;
   const entry = followUpStatuses.find(item => item.value === status);
   return entry ?? { label: status, color: 'default' };
 }
@@ -32,6 +31,15 @@ export function getFollowUpTypeLabel(type: string): string {
 const completionAliases: Record<string, string> = {
   done: 'completed', finished: 'completed', cancelled: 'canceled', void: 'canceled', pending: 'pending_schedule',
 };
+
+// Query canonical and historical values before pagination, rather than filtering a single page.
+export function patientFollowUpStatuses(tab: 'pending' | 'completed') {
+  const values = [...followUpStatuses.map(item => item.value), ...Object.keys(completionAliases)];
+  return values.filter(value => {
+    const status = completionAliases[value] ?? value;
+    return tab === 'completed' ? status === 'completed' : status !== 'completed' && status !== 'canceled';
+  });
+}
 
 /** 与 followup_semantics.followup_completion 同一口径：作废排除，仅 completed 计入分子。 */
 export function summarizeFollowUpCompletion(statuses: string[]) {

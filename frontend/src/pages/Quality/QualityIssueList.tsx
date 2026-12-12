@@ -37,7 +37,7 @@ export default function QualityIssueList({ patientId, actor, patientNames, onOpe
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   // key contains all applied filters and paging.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [key, refresh, reload, actor.id]);
   const visible = responseKey === key ? response : null;
   return <Stack spacing={2}>

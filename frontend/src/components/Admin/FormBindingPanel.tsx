@@ -5,7 +5,9 @@ import {
   DialogTitle, FormControlLabel, MenuItem, Paper, Table, TableBody, TableCell, TableContainer,
   TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
-import { formCatalog, formCatalogError } from '../../services/formCatalog';
+import { formDialogSx } from '../../hooks/useFormExit';
+import { type PanelGuard, usePanelGuard } from './useAdminScope';
+import { formCatalog, formCatalogError, isStaleReview } from '../../services/formCatalog';
 import { useFormCatalog } from '../../hooks/useFormCatalog';
 import type { CatalogForm, CatalogProject, CreateFormBinding, FormBinding, FormBindingsResult, FormPurpose } from '../../types/formCatalog';
 import { buildFormBindingReview, FORM_PURPOSE_LABELS } from '../../utils/patientLinkReview';
@@ -22,7 +24,7 @@ export function FormBindingConfirmation({ project, form, purpose }: { project: C
   </Box>;
 }
 
-export default function FormBindingPanel({ project }: { project: CatalogProject | null }) {
+export default function FormBindingPanel({ requestChange, onGuard, project }: PanelGuard & { project: CatalogProject | null }) {
   const { label: uiLabel } = useInterface();
   const loader = useCallback((cursor: string | undefined, signal: AbortSignal) => formCatalog.forms(project?.project_id || 0, { cursor }, signal), [project?.project_id]);
   const forms = useFormCatalog<CatalogForm>(`forms:${project?.project_id || 0}`, project ? loader : null);
@@ -46,12 +48,19 @@ export default function FormBindingPanel({ project }: { project: CatalogProject 
   const [revoking, setRevoking] = useState<FormBinding | null>(null);
   const [reason, setReason] = useState('');
 
+  usePanelGuard(onGuard, Boolean(evidence || confirmed || (revoking && reason)), busy);
+  const clearFeedback = () => { setError(null); setNotice(null); };
+  const cancelRevoke = () => requestChange(() => {
+    setRevoking(null); setReason(''); clearFeedback();
+  }, !!reason);
+
   useEffect(() => {
     setVerifiedForm(null); setVersionError(null); setConfirmed(false);
     if (!project || !formId) return;
     const controller = new AbortController(); setVersionLoading(true);
     formCatalog.formVersion(project.project_id, formId, controller.signal).then(({ data }) => {
-      if (data.form.project_id !== project.project_id || data.form.form_id !== formId || data.version.form_id !== formId) throw new Error('Changed form version');
+      if (data.source?.system !== project.source.system || data.source.environment !== project.source.environment
+          || data.form.project_id !== project.project_id || data.form.form_id !== formId || data.version.form_id !== formId) throw new Error('Changed form version');
       if (!controller.signal.aborted) setVerifiedForm({ ...data.form, current_version: data.version });
     }).catch(cause => { if (!controller.signal.aborted) setVersionError(formCatalogError(cause, '问卷正式版本核验失败，请重新选择。')); })
       .finally(() => { if (!controller.signal.aborted) setVersionLoading(false); });
@@ -74,19 +83,34 @@ export default function FormBindingPanel({ project }: { project: CatalogProject 
     catch (cause) { setError(cause instanceof Error ? cause.message : '请检查问卷用途信息。'); }
   };
   const save = async () => {
-    if (!review) return;
+    if (!review || busy) return;
     setBusy(true); setError(null);
     try {
-      await formCatalog.createFormBinding(review); setReview(null); setEvidence(''); setConfirmed(false);
+      const { data } = await formCatalog.createFormBinding(review);
+      if (!data?.id || data.status !== 'active' || data.project_id !== review.project_id
+          || data.form_id !== review.form_id || data.version !== review.version || data.purpose !== review.purpose
+          || data.version_ref?.definition_sha256?.toLowerCase() !== review.expected_definition_sha256.toLowerCase()) {
+        setError('问卷回执不符，请先刷新列表核实。'); return;
+      }
+      setReview(null); setEvidence(''); setConfirmed(false);
       setNotice('问卷用途已保存。'); setPage(0); setRevision(value => value + 1);
-    } catch (cause) { setError(formCatalogError(cause, '问卷用途保存失败，请重新核实版本。')); }
+    } catch (cause) {
+      if (isStaleReview(cause)) {
+        setReview(null); setEvidence(''); setConfirmed(false); setVersionRevision(v => v + 1);
+        setError('来源已变化，已重新请求资料。请重新核实后提交。');
+      } else setError(formCatalogError(cause, '暂时无法确认保存结果，请先核对记录。'));
+    }
     finally { setBusy(false); }
   };
   const revoke = async () => {
-    if (!revoking || !reason.trim()) return;
+    if (busy || !revoking || !reason.trim()) return;
     setBusy(true); setError(null);
     try {
-      await formCatalog.revokeFormBinding(revoking.id, reason.trim()); setRevoking(null); setReason('');
+      const { data } = await formCatalog.revokeFormBinding(revoking.id, reason.trim());
+      if (data?.id !== revoking.id || data.status !== 'revoked') {
+        setError('撤销回执不符，请先刷新列表核实。'); return;
+      }
+      setRevoking(null); setReason('');
       setNotice('问卷用途已撤销，历史记录保留。'); setRevision(value => value + 1);
     } catch (cause) { setError(formCatalogError(cause, '撤销失败，请刷新后重试。')); }
     finally { setBusy(false); }
@@ -98,24 +122,26 @@ export default function FormBindingPanel({ project }: { project: CatalogProject 
     <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, mb: 3 }}>
       <Typography variant="h6" gutterBottom>{uiLabel("选择正式问卷及用途")}</Typography>
       {!project && <Typography color="text.secondary" sx={{ mb: 2 }}>{uiLabel("请先选择来源项目。")}</Typography>}
-      <TextField select fullWidth label={uiLabel("项目问卷")} value={formId || ''} disabled={!project || forms.loading || busy} onChange={event => { setFormId(Number(event.target.value)); setPurpose(''); setEvidence(''); setConfirmed(false); }}>
+      <TextField select fullWidth label={uiLabel("项目问卷")} value={formId || ''} disabled={!project || forms.loading || busy} onChange={event => { const next = Number(event.target.value);
+        requestChange(() => { setFormId(next); setPurpose(''); setEvidence(''); setConfirmed(false); clearFeedback(); }); }}>
         <MenuItem value="" disabled>{uiLabel("请选择问卷")}</MenuItem>
-        {forms.items.map(form => <MenuItem key={form.form_id} value={form.form_id}>{form.title} {uiLabel("· 问卷 #")}{form.form_id}{form.current_version ? ` · 版本 ${form.current_version.version}` : ' · 暂无正式版本'}</MenuItem>)}
+        {forms.items.map(form => <MenuItem sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }} key={form.form_id} value={form.form_id}>{form.title} {uiLabel("· 问卷 #")}{form.form_id}{form.current_version ? ` · 版本 ${form.current_version.version}` : ' · 暂无正式版本'}</MenuItem>)}
       </TextField><CatalogPageState {...forms} />
       {project && !forms.loading && !forms.error && forms.items.length === 0 && <Typography variant="body2" sx={{ mt: 1 }}>{uiLabel("该项目没有获授权的有效问卷。")}</Typography>}
       {versionLoading && <CircularProgress size={20} sx={{ mt: 2 }} />}
       {versionError && <Alert severity="error" sx={{ mt: 2 }} action={<Button onClick={() => setVersionRevision(value => value + 1)}>{uiLabel("重试")}</Button>}>{versionError}</Alert>}
       {verifiedForm && <Alert severity="info" sx={{ mt: 2 }}>{uiLabel("已核实问卷 #")}{verifiedForm.form_id} {uiLabel("的版本")}{' '}{verifiedForm.current_version?.version}。</Alert>}
-      <TextField select fullWidth sx={{ mt: 2 }} label={uiLabel("业务用途")} value={purpose} disabled={busy} onChange={event => { setPurpose(event.target.value as FormPurpose); setConfirmed(false); }}>
+      <TextField select fullWidth sx={{ mt: 2 }} label={uiLabel("业务用途")} value={purpose} disabled={busy} onChange={event => { const next = event.target.value as FormPurpose;
+        requestChange(() => { setPurpose(next); setEvidence(''); setConfirmed(false); clearFeedback(); }); }}>
         <MenuItem value="" disabled>{uiLabel("请明确选择用途")}</MenuItem>
         {(Object.keys(FORM_PURPOSE_LABELS) as FormPurpose[]).map(value => <MenuItem key={value} value={value}>{FORM_PURPOSE_LABELS[value]}</MenuItem>)}
       </TextField>
-      <TextField fullWidth sx={{ mt: 2 }} label={uiLabel("用途核实依据引用")} value={evidence} inputProps={{ maxLength: 256 }} disabled={busy} onChange={event => setEvidence(event.target.value)} helperText={uiLabel("填写正式表单选择依据或审批记录编号，不粘贴患者资料。")} />
+      <TextField fullWidth sx={{ mt: 2 }} label={uiLabel("用途核实依据引用")} value={evidence} inputProps={{ maxLength: 256 }} disabled={busy} onChange={event => { setEvidence(event.target.value); setConfirmed(false); clearFeedback(); }} helperText={uiLabel("填写正式表单选择依据或审批记录编号，不粘贴患者资料。")} />
       <FormControlLabel sx={{ mt: 1 }} control={<Checkbox checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} />} label={uiLabel("我已核实该问卷版本适用于所选用途")} />
       <Box sx={{ mt: 1 }}><Button variant="contained" disabled={busy || !verifiedForm || versionLoading || !purpose || !confirmed || !evidence.trim()} onClick={prepareReview}>{uiLabel("核对问卷用途")}</Button></Box>
     </Paper>
     <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 } }}>
-      <Typography variant="h6" gutterBottom>{uiLabel("已记录的问卷用途")}</Typography>
+      <Typography variant="h6" gutterBottom>{uiLabel("全部项目 · 已记录的问卷用途")}</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{uiLabel("此处保留已核实的用途记录；实际使用前仍需重新核验来源授权和问卷当前版本。")}</Typography>
       {listLoading && <CircularProgress size={22} />}
       {listError && <Alert severity="error" action={<Button onClick={() => setRevision(value => value + 1)}>{uiLabel("重试")}</Button>}>{listError}</Alert>}
@@ -123,19 +149,24 @@ export default function FormBindingPanel({ project }: { project: CatalogProject 
         <TableCell>{binding.title}<br /><Typography variant="caption">{uiLabel("项目")}{' '}{binding.project_id} {uiLabel("/ 问卷")}{' '}{binding.form_id}</Typography></TableCell>
         <TableCell>{uiLabel("版本")}{' '}{binding.version}<br />{FORM_PURPOSE_LABELS[binding.purpose] || binding.purpose}</TableCell>
         <TableCell><Chip size="small" label={binding.status === 'active' ? '已记录' : binding.status === 'revoked' ? '已撤销' : binding.status} color={binding.status === 'active' ? 'success' : 'default'} /></TableCell>
-        <TableCell><Button size="small" color="error" disabled={busy || binding.status !== 'active'} onClick={() => { setRevoking(binding); setReason(''); }}>{uiLabel("撤销")}</Button></TableCell>
+        <TableCell><Button size="small" color="error" disabled={busy || binding.status !== 'active'} onClick={() => { clearFeedback(); setRevoking(binding); setReason(''); }}>{uiLabel("撤销")}</Button></TableCell>
       </TableRow>)}</TableBody></Table></TableContainer>
       {bindings.items.length === 0 && <Typography sx={{ py: 2 }} color="text.secondary">{uiLabel("暂无问卷用途记录。")}</Typography>}
       <Box sx={{ mt: 2, display: 'flex', gap: 1, alignItems: 'center' }}><Button disabled={page === 0 || listLoading} onClick={() => setPage(value => value - 1)}>{uiLabel("上一页")}</Button><Typography variant="body2">第 {page + 1} 页，共 {bindings.total} 条</Typography><Button disabled={(page + 1) * 20 >= bindings.total || listLoading} onClick={() => setPage(value => value + 1)}>{uiLabel("下一页")}</Button></Box></>}
     </Paper>
-    <Dialog open={Boolean(review)} onClose={() => { if (!busy) setReview(null); }} fullWidth maxWidth="sm"><DialogTitle>{uiLabel("确认问卷用途")}</DialogTitle><DialogContent>
+    <Dialog sx={formDialogSx} open={Boolean(review)} onClose={() => { if (!busy) setReview(null); }} fullWidth maxWidth="sm"><DialogTitle>{uiLabel("确认问卷用途")}</DialogTitle><DialogContent>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {review && project && verifiedForm && <FormBindingConfirmation project={project} form={verifiedForm} purpose={review.purpose} />}
       {review && <Typography variant="body2" sx={{ mt: 2, overflowWrap: 'anywhere' }}>{uiLabel("核实依据：")}{review.evidence_reference}</Typography>}
     </DialogContent><DialogActions><Button disabled={busy} onClick={() => setReview(null)}>{uiLabel("返回核对")}</Button><Button variant="contained" disabled={busy} onClick={() => void save()}>{busy ? '保存中…' : '确认用途'}</Button></DialogActions></Dialog>
-    <Dialog open={Boolean(revoking)} onClose={() => { if (!busy) setRevoking(null); }} fullWidth maxWidth="sm"><DialogTitle>{uiLabel("撤销问卷用途")}</DialogTitle><DialogContent>
+    <Dialog sx={formDialogSx} open={Boolean(revoking)} onClose={cancelRevoke} fullWidth maxWidth="sm"><DialogTitle>{uiLabel("撤销问卷用途")}</DialogTitle><DialogContent>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-      <Typography sx={{ mb: 2 }}>{uiLabel("撤销后保留历史记录。请填写原因。")}</Typography><TextField autoFocus fullWidth label={uiLabel("撤销原因")} value={reason} inputProps={{ maxLength: 256 }} onChange={event => setReason(event.target.value)} />
-    </DialogContent><DialogActions><Button disabled={busy} onClick={() => setRevoking(null)}>{uiLabel("取消")}</Button><Button color="error" disabled={busy || !reason.trim()} onClick={() => void revoke()}>{uiLabel("确认撤销")}</Button></DialogActions></Dialog>
+      {revoking && <Box sx={{ mb: 2 }}>
+        <Typography>{revoking.title}</Typography>
+        <Typography>项目 #{revoking.project_id} / 问卷 #{revoking.form_id}</Typography>
+        <Typography>版本 {revoking.version} · {FORM_PURPOSE_LABELS[revoking.purpose] || revoking.purpose}</Typography>
+      </Box>}
+      <Typography sx={{ mb: 2 }}>{uiLabel("撤销后保留历史记录。请填写原因。")}</Typography><TextField autoFocus fullWidth label={uiLabel("撤销原因")} disabled={busy} value={reason} inputProps={{ maxLength: 256 }} onChange={event => setReason(event.target.value)} />
+    </DialogContent><DialogActions><Button disabled={busy} onClick={cancelRevoke}>{uiLabel("取消")}</Button><Button color="error" disabled={busy || !reason.trim()} onClick={() => void revoke()}>{uiLabel("确认撤销")}</Button></DialogActions></Dialog>
   </>;
 }

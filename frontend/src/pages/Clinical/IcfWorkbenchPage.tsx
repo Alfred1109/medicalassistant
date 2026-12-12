@@ -7,14 +7,14 @@ import {
   Stack, Switch, Tab, Tabs, TextField, Typography,
 } from '@mui/material';
 import { useSelector } from 'react-redux';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import type { RootState } from '../../store';
 import { useScopedPatientOption } from '../../hooks/usePatientOptions';
 import PatientSelect from '../../components/common/PatientSelect';
 import {
   ICF_DOMAINS, ICF_DOMAIN_LABELS, ICF_PENDING_CONFIRMATION_NOTE,
-  groupIcfItemsByDomain, icfError, icfMetricStateLabel,
-  icfMetricValueText, icfQualifierLabel, validateIcfCategory, validateIcfItems,
+  icfError, icfMetricStateLabel,
+  icfMetricValueText, icfQualifierLabel, validateIcfItems,
 } from '../../utils/icf';
 import type { IcfCategory, IcfItemInput } from '../../utils/icf';
 import {
@@ -22,13 +22,14 @@ import {
   type IcfReport,
 } from '../../services/icfService';
 import { useInterface } from '../../interface/InterfaceProvider';
-import { patientWorkspaceReturn } from '../../utils/clinicalNavigation';
+import { useDraftExitGuard } from '../../components/Layout/DraftExitGuard';
+import PatientJourneyBar from '../../components/common/PatientJourneyBar';
+import { useFormExit } from '../../hooks/useFormExit';
 
 export default function IcfWorkbenchPage() {
   const { text } = useInterface();
   const actor = useSelector((state: RootState) => state.auth.user);
   const [searchParams, setSearchParams] = useSearchParams();
-  const location = useLocation();
   if (!actor || !['doctor', 'health_manager', 'admin'].includes(actor.role)) {
     return <Alert severity="error">{text('当前账号无权访问 ICF 工作台。', 'Your account cannot access the ICF workbench.')}</Alert>;
   }
@@ -37,7 +38,7 @@ export default function IcfWorkbenchPage() {
     const next = new URLSearchParams(searchParams);
     if (id) next.set('patientId', id);
     else next.delete('patientId');
-    setSearchParams(next, { replace: true, state: location.state });
+    if (id !== patientId) setSearchParams(next, { replace: true, state: null });
   };
   return <IcfWorkspace key={`${actor.id}:${actor.role}:${patientId}`} role={actor.role}
     actorId={actor.id} patientId={patientId} setPatient={setPatient} />;
@@ -48,10 +49,14 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
 }) {
   const { text } = useInterface();
   const patientId = initialPatientId;
-  const location = useLocation();
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const exit = useFormExit(dirty, busy, () => {});
+  useDraftExitGuard(dirty || busy, exit.requestChange);
   const [tab, setTab] = useState(0);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+
 
   const medical = role === 'doctor' || role === 'health_manager';
   const scoped = useScopedPatientOption(role, actorId, initialPatientId);
@@ -68,28 +73,28 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
     }
   }, []);
 
+  const write = async (action: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    try { await run(action); } finally { setBusy(false); }
+  };
+  const tabProps = { patientId: activePatientId, medical, run, write, onMessage: setMessage, onDirty: setDirty };
   return (
     <Container maxWidth="xl">
+      {exit.prompt}
       <Stack spacing={2}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1}>
-          <Typography variant="h4" component="h1">{text('ICF 评估工作台', 'ICF Assessment Workbench')}</Typography>
-          {medical && patientId && <Button component={Link}
-            to={patientWorkspaceReturn(role, patientId, location.state?.returnTo)} state={{ patientDirectory: location.state?.patientDirectory }}>
-            {text('返回患者工作区', 'Return to patient workspace')}
-          </Button>}
-        </Stack>
+        <Typography variant="h4" component="h1">{text('ICF 评估工作台', 'ICF Assessment Workbench')}</Typography>
+        {medical && scopedPatient && <PatientJourneyBar actor={{ id: actorId, role }} patient={scopedPatient} current="assessment" />}
         <Alert severity="info">{ICF_PENDING_CONFIRMATION_NOTE}{text('指标阈值与判定结论亦为可配置默认口径。', ' Indicator thresholds and decisions also use configurable defaults.')}</Alert>
-        {medical && scopedPatient && <Typography color="text.secondary">
-          {text('当前患者：', 'Current patient: ')}{scopedPatient.name}
-        </Typography>}
+
         {
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }}>
-              <PatientSelect label={text('选择患者', 'Select a patient')} size="small" sx={{ minWidth: 240 }}
+              <PatientSelect disabled={busy} label={text('选择患者', 'Select a patient')} size="small" sx={{ minWidth: { xs: 0, md: 240 } }}
                 role={role} actorId={actorId} value={scopedPatient ?? (patientId ? { id: patientId, name: patientId } : undefined)}
                 onChange={patient => setPatient(patient?.id ?? '')} />
               {scoped.loading && <Typography variant="body2" role="status">{text('正在核对患者范围…', 'Checking patient access…')}</Typography>}
-              {!!scoped.error && <Typography color="error" variant="body2">{icfError(scoped.error, text('无法读取所选患者。', 'Could not load the selected patient.'))}</Typography>}
+              {!!scoped.error && <Alert severity="error" action={<Button onClick={scoped.reload}>{text('重试','Retry')}</Button>}>{icfError(scoped.error, text('无法读取所选患者。', 'Could not load the selected patient.'))}</Alert>}
             </Stack>
           </Paper>
         }
@@ -101,16 +106,18 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
         {error && <Alert severity="error">{error}</Alert>}
         {message && <Alert severity="success">{message}</Alert>}
         <Paper variant="outlined">
-          <Tabs value={tab} onChange={(_, next) => setTab(next)} variant="scrollable" scrollButtons="auto">
+          <Tabs value={tab} onChange={(_, next) => exit.requestChange(() => { setTab(next); setError(''); setMessage(''); })} aria-label={text('ICF 工作区', 'ICF workspace')}
+            sx={{ '& .MuiTab-root': { minWidth: 0, flex: { xs: '1 1 0', sm: '0 1 auto' },
+              px: { xs: 0.5, sm: 2 }, overflowWrap: 'anywhere', textWrap: 'balance' } }}>
             <Tab label={text('ICF 评估', 'ICF assessment')} />
             <Tab label={text('指标与预警', 'Indicators and alerts')} />
             <Tab label={text('患者评估报告', 'Assessment reports')} />
           </Tabs>
           <Divider />
-          <Box sx={{ p: 2 }}>
-            {tab === 0 && <AssessmentTab patientId={activePatientId} medical={medical} run={run} onMessage={setMessage} />}
-            {tab === 1 && <MetricsTab patientId={activePatientId} medical={medical} run={run} onMessage={setMessage} />}
-            {tab === 2 && <ReportTab patientId={activePatientId} medical={medical} run={run} onMessage={setMessage} />}
+          <Box component="fieldset" disabled={busy} sx={{ minWidth: 0, border: 0, m: 0, p: 2 }}>
+            {tab === 0 && <AssessmentTab {...tabProps} />}
+            {tab === 1 && <MetricsTab {...tabProps} />}
+            {tab === 2 && <ReportTab {...tabProps} />}
           </Box>
         </Paper>
       </Stack>
@@ -118,12 +125,21 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
   );
 }
 
+type TabProps = {
+  patientId: string; medical: boolean;
+  run: (action: () => Promise<void>) => Promise<void>;
+  write: (action: () => Promise<void>) => Promise<void>;
+  onMessage: (text: string) => void;
+  onDirty: (value: boolean) => void;
+};
+
+function useTabDraft(onDirty: TabProps['onDirty'], dirty: boolean) {
+  React.useLayoutEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
+}
+
 // ---------------- ICF 评估 ----------------
 
-function AssessmentTab({ patientId, medical, run, onMessage }: {
-  patientId: string; medical: boolean;
-  run: (action: () => Promise<void>) => Promise<void>; onMessage: (text: string) => void;
-}) {
+function AssessmentTab({ patientId, medical, run, write, onMessage, onDirty }: TabProps) {
   const { text } = useInterface();
   const [categories, setCategories] = useState<IcfCategory[]>([]);
   const [assessments, setAssessments] = useState<IcfAssessment[]>([]);
@@ -132,6 +148,7 @@ function AssessmentTab({ patientId, medical, run, onMessage }: {
   const [draftSource, setDraftSource] = useState('manual');
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
 
+  useTabDraft(onDirty, draftSource !== 'manual' || Object.values(draft).some(Boolean) || Object.values(reviewNotes).some(Boolean));
   const loadCategories = useCallback(() => run(async () => {
     const { data } = await icfApi.categories();
     setCategories(data.categories);
@@ -140,6 +157,7 @@ function AssessmentTab({ patientId, medical, run, onMessage }: {
   const loadAssessments = useCallback(() => run(async () => {
     if (!patientId) { setAssessments([]); setLoadedPatient(''); return; }
     const { data } = await icfApi.assessments(patientId);
+    if (!Array.isArray(data.assessments) || data.assessments.some(row => row.patient_id !== patientId)) throw Error('评估记录与当前患者不符，请重新加载。');
     setAssessments(data.assessments);
     setLoadedPatient(patientId);
   }), [run, patientId]);
@@ -150,7 +168,7 @@ function AssessmentTab({ patientId, medical, run, onMessage }: {
   const enabledCategories = useMemo(
     () => categories.filter(category => category.enabled), [categories]);
 
-  const submit = () => run(async () => {
+  const submit = () => write(async () => {
     if (!patientId) throw new Error('请先选择患者。');
     const items: IcfItemInput[] = Object.entries(draft)
       .filter(([, value]) => value !== '')
@@ -159,22 +177,24 @@ function AssessmentTab({ patientId, medical, run, onMessage }: {
         qualifier: /^\d+$/.test(value.trim()) ? Number(value.trim()) : value.trim(),
       }));
     const validated = validateIcfItems(items);
-    await icfApi.createAssessment(patientId, {
+    const { data } = await icfApi.createAssessment(patientId, {
       items: validated.map(item => ({ code: item.code, qualifier: item.qualifier, note: item.note })),
       source: draftSource,
     });
+    if (!data?.id || data.patient_id !== patientId) throw Error('保存结果与当前患者不符，请核对评估记录。');
     onMessage('ICF 评估已保存，等待医护审核。');
-    setDraft({});
+    setDraft({}); setDraftSource('manual');
     await loadAssessments();
   });
 
-  const review = (assessment: IcfAssessment, accepted: boolean) => run(async () => {
+  const review = (assessment: IcfAssessment, accepted: boolean) => write(async () => {
     // 审核备注必填（与后端 REVIEW_NOTE_REQUIRED 对齐）。
     const note = (reviewNotes[assessment.id] ?? '').trim();
     if (!note) throw new Error('请填写审核意见后再提交审核。');
-    await icfApi.reviewAssessment(assessment.id, {
+    const { data } = await icfApi.reviewAssessment(assessment.id, {
       accepted, note, expected_version: assessment.mutation_version,
     });
+    if (data?.id !== assessment.id || data.patient_id !== patientId) throw Error('审核结果与当前评估不符，请核对记录。');
     onMessage(accepted ? '评估已审核通过。' : '评估已驳回。');
     setReviewNotes(previous => ({ ...previous, [assessment.id]: '' }));
     await loadAssessments();
@@ -185,11 +205,11 @@ function AssessmentTab({ patientId, medical, run, onMessage }: {
       <Typography variant="body2" color="text.secondary">
           {text('限定值口径：0 无问题 / 1 轻度 / 2 中度 / 3 重度 / 4 完全；也可录入定性描述（1-20 字）。', 'Qualifier scale: 0 none / 1 mild / 2 moderate / 3 severe / 4 complete; a 1–20 character description is also allowed. ')}{ICF_PENDING_CONFIRMATION_NOTE}
       </Typography>
-      {medical && (
+      {medical && patientId && (
         <Paper variant="outlined" sx={{ p: 2 }}>
           <Typography variant="subtitle2">{text('新增评估', 'New assessment')}</Typography>
           <TextField select size="small" label={text('评估来源', 'Assessment source')} value={draftSource}
-            onChange={event => setDraftSource(event.target.value)} sx={{ mt: 1, minWidth: 200 }}>
+            onChange={event => setDraftSource(event.target.value)} sx={{ mt: 1, width: 200, maxWidth: '100%' }}>
             <MenuItem value="manual">{text('手工评估', 'Manual assessment')}</MenuItem>
             <MenuItem value="followup">{text('随访结果', 'Follow-up')}</MenuItem>
             <MenuItem value="plan">{text('康复方案', 'Rehabilitation plan')}</MenuItem>
@@ -256,15 +276,13 @@ function AssessmentTab({ patientId, medical, run, onMessage }: {
 
 // ---------------- 指标与预警 ----------------
 
-function MetricsTab({ patientId, medical, run, onMessage }: {
-  patientId: string; medical: boolean; run: (action: () => Promise<void>) => Promise<void>; onMessage: (text: string) => void;
-}) {
-  const { text } = useInterface();
+function MetricsTab({ patientId, medical, run, write, onMessage, onDirty }: TabProps) {
   const [metrics, setMetrics] = useState<IcfMetricsResult | null>(null);
   const [configs, setConfigs] = useState<IcfMetricConfig[]>([]);
   const [includeDisabled, setIncludeDisabled] = useState(false);
   const [followupRates, setFollowupRates] = useState<Record<string, string>>({});
 
+  useTabDraft(onDirty, Object.keys(followupRates).length > 0);
   const loadConfigs = useCallback(() => run(async () => {
     const { data } = await icfApi.metricConfigs();
     setConfigs(data.metrics);
@@ -275,21 +293,25 @@ function MetricsTab({ patientId, medical, run, onMessage }: {
   const compute = () => run(async () => {
     if (!patientId) throw new Error('请先选择患者。');
     const { data } = await icfApi.metrics(patientId);
+    if (data.patient_id !== patientId) throw Error('指标与当前患者不符，请重新加载。');
     setMetrics(data);
   });
 
-  const toggleConfig = (config: IcfMetricConfig, enabled: boolean) => run(async () => {
+  const toggleConfig = (config: IcfMetricConfig, enabled: boolean) => write(async () => {
     await icfApi.updateMetricConfig(config.metric_key, { enabled });
     await loadConfigs();
   });
 
-  const saveFollowupConfig = (config: IcfMetricConfig) => run(async () => {
+  const saveFollowupConfig = (config: IcfMetricConfig) => write(async () => {
     const text = followupRates[config.id] ?? String(config.params.min_rate ?? 0.8);
     const minRate = Number(text);
     if (!text.trim() || !Number.isFinite(minRate) || minRate < 0 || minRate > 1) throw new Error('完成率阈值须在 0 到 1 之间。');
     await icfApi.updateMetricConfig(config.metric_key, { params: {
       ...config.params, min_rate: minRate, completion_policy: 'conservative_non_void',
     } });
+    setFollowupRates(previous => {
+      const next = { ...previous }; delete next[config.id]; return next;
+    });
     setMetrics(null);
     await loadConfigs();
     onMessage('随访完成率阈值已保存。');
@@ -352,31 +374,31 @@ function MetricsTab({ patientId, medical, run, onMessage }: {
 
 // ---------------- 正式报告 ----------------
 
-function ReportTab({ patientId, medical, run, onMessage }: {
-  patientId: string; medical: boolean;
-  run: (action: () => Promise<void>) => Promise<void>; onMessage: (text: string) => void;
-}) {
+function ReportTab({ patientId, medical, run, write, onMessage, onDirty }: TabProps) {
   const { text } = useInterface();
   const [reports, setReports] = useState<IcfReport[]>([]);
   const [loadedPatient, setLoadedPatient] = useState('');
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
 
+  useTabDraft(onDirty, Object.values(reviewNotes).some(Boolean));
   const loadReports = useCallback(() => run(async () => {
     if (!patientId) { setReports([]); setLoadedPatient(''); return; }
     const { data } = await icfApi.reports(patientId);
+    if (!Array.isArray(data.reports) || data.reports.some(row => row.patient_id !== patientId)) throw Error('评估报告与当前患者不符，请重新加载。');
     setReports(data.reports);
     setLoadedPatient(patientId);
   }), [run, patientId]);
 
   useEffect(() => { void loadReports(); }, [loadReports]);
 
-  const review = (report: IcfReport, accepted: boolean) => run(async () => {
+  const review = (report: IcfReport, accepted: boolean) => write(async () => {
     // 审核备注必填（与后端 REVIEW_NOTE_REQUIRED 对齐）。
     const note = (reviewNotes[report.id] ?? '').trim();
     if (!note) throw new Error('请填写审核意见后再提交审核。');
-    await icfApi.reviewReport(report.id, {
+    const { data } = await icfApi.reviewReport(report.id, {
       accepted, note, expected_version: report.mutation_version,
     });
+    if (data?.id !== report.id || data.patient_id !== patientId) throw Error('审核结果与当前报告不符，请核对记录。');
     onMessage(accepted ? '报告已审核通过，可导出。' : '报告已驳回。');
     setReviewNotes(previous => ({ ...previous, [report.id]: '' }));
     await loadReports();

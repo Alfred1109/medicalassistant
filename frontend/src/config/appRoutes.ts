@@ -167,6 +167,7 @@ export const APP_ROUTES: AppRouteNode[] = [
     children: [
       { id: 'doctor.index', index: true, hidden: true },
       { id: 'doctor.knowledge', path: 'knowledge', hidden: true },
+      { id: 'doctor.tasks', path: 'tasks', menu: { name: '任务中心', icon: 'assignment' } },
       { id: 'doctor.patients', path: 'patients', menu: { name: '患者管理', icon: 'patient' } },
       { id: 'doctor.health-records', path: 'health-records/:patientId?', hidden: true },
       { id: 'doctor.follow-ups', path: 'follow-ups', menu: { name: '随访管理', icon: 'eventNote' } },
@@ -191,6 +192,7 @@ export const APP_ROUTES: AppRouteNode[] = [
     menu: { name: '健康管理师', icon: 'healthManager' },
     children: [
       { id: 'health-manager.index', index: true, hidden: true },
+      { id: 'health-manager.tasks', path: 'tasks', menu: { name: '任务中心', icon: 'assignment' } },
       { id: 'health-manager.patients', path: 'patients', menu: { name: '患者管理', icon: 'patient' } },
       { id: 'health-manager.health-records', path: 'health-records/:patientId?', hidden: true },
       { id: 'health-manager.health-data-timeline', path: 'health-data-timeline/:patientId?', menu: { name: '健康数据时间线', icon: 'timeline' } },
@@ -399,6 +401,7 @@ export const NAV_SECTIONS: NavGroup[] = [
     routeId: 'doctor',
     path: '/app/doctor',
     children: [
+      { routeId: 'doctor.tasks' },
       { routeId: 'doctor.patients' },
       { routeId: 'doctor.follow-ups' },
       { routeId: 'doctor.form-fill' },
@@ -456,6 +459,7 @@ export const NAV_SECTIONS: NavGroup[] = [
     routeId: 'health-manager',
     path: '/app/health-manager',
     children: [
+      { routeId: 'health-manager.tasks' },
       { routeId: 'health-manager.patients' },
       { routeId: 'health-manager.health-data-timeline' },
       { routeId: 'health-manager.thresholds' },

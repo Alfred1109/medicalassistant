@@ -1,3 +1,6 @@
+import { formDialogSx, useFormExit } from '../../hooks/useFormExit';
+import { useSearchParams } from 'react-router-dom';
+import { contentRegisterPath as PATH, contentStatuses as STATUS, listReferences, type ReferenceStatus } from '../../services/contentRegister';
 import { useCallback, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Alert, Autocomplete, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
@@ -8,20 +11,12 @@ import httpClient from '../../services/httpClient';
 import type { RootState } from '../../store';
 import { formatAppDate } from '../../utils/dateTime';
 
-const PATH = '/clinical/content-register';
 const PAGE_SIZE = 20;
 const KINDS = {
   exercise: ['康复动作', 'Rehabilitation exercise'],
   form: ['量表或问卷', 'Questionnaire'],
   education: ['宣教材料', 'Education material'],
   guideline: ['指南或规范', 'Guideline'],
-} as const;
-const STATUS = {
-  draft: ['草稿', 'Draft'],
-  pending: ['待医生审核', 'Awaiting medical review'],
-  returned: ['已退回', 'Returned'],
-  approved: ['审核通过', 'Approved'],
-  archived: ['已归档', 'Archived'],
 } as const;
 const ACTIONS = {
   draft_created: ['新建草稿', 'Draft created'],
@@ -31,7 +26,6 @@ const ACTIONS = {
   returned: ['退回', 'Returned'],
   archived: ['归档', 'Archived'],
 } as const;
-type ReferenceStatus = keyof typeof STATUS;
 type Metadata = {
   kind: keyof typeof KINDS; title: string; source_reference: string; version_reference: string; rights_note: string;
 };
@@ -53,17 +47,22 @@ export default function ContentReviewRegistry() {
 
 function Registry({ admin }: { admin: boolean }) {
   const { text } = useInterface();
-  const [page, setPage] = useState(0);
-  const [status, setStatus] = useState<ReferenceStatus | ''>(admin ? '' : 'pending');
+  const [params, setParams] = useSearchParams();
+  const requested = params.get('status');
+  const status: ReferenceStatus | '' = requested === 'all' ? '' :
+    requested && Object.prototype.hasOwnProperty.call(STATUS, requested) && (admin || requested !== 'draft')
+      ? requested as ReferenceStatus : admin ? '' : 'pending';
+  const requestedPage = Number(params.get('page'));
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && Number.isSafeInteger(requestedPage * PAGE_SIZE)
+    ? requestedPage - 1 : 0;
+  const changeList = (filter: ReferenceStatus | '', index = 0) => {
+    setParams({ status: filter || 'all', ...(index ? { page: String(index + 1) } : {}) }, { replace: true });
+    setReceipt('');
+  };
   const [selected, setSelected] = useState('');
   const [receipt, setReceipt] = useState('');
-  const list = useAsyncResource(useCallback(async signal => {
-    const { data } = await httpClient.get<{items: Entry[]; total: number}>(PATH, {
-      signal, params: { skip: page * PAGE_SIZE, limit: PAGE_SIZE, status: status || undefined },
-    });
-    if (!Array.isArray(data?.items) || !Number.isInteger(data.total)) throw new Error('Invalid content registry');
-    return data;
-  }, [page, status]));
+  const list = useAsyncResource(useCallback((signal: AbortSignal) =>
+    listReferences<Entry>(status, page * PAGE_SIZE, PAGE_SIZE, signal), [page, status]));
   return <Stack spacing={2} sx={{ maxWidth: 1000 }}>
     <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
       <Typography variant="h5" component="h1">{text('医学内容审核登记', 'Clinical content review register')}</Typography>
@@ -72,16 +71,16 @@ function Registry({ admin }: { admin: boolean }) {
     <Typography variant="body2" color="text.secondary">
       {text('登记材料的来源、版本、使用权限和审核意见。审核结果仅在登记册中生效。', 'Record references, versions, usage rights and review decisions. Decisions apply within this register.')}
     </Typography>
-    <Stack direction="row" spacing={1}>
+    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
       <TextField size="small" select label={text('状态', 'Status')} value={status} sx={{ minWidth: 180 }}
-        onChange={event => { setStatus(event.target.value as typeof status); setPage(0); }}>
+        onChange={event => { changeList(event.target.value as ReferenceStatus | ''); }}>
         <MenuItem value="">{text('全部状态', 'All statuses')}</MenuItem>
         {Object.entries(STATUS).filter(([key]) => admin || key !== 'draft').map(([key, [zh, en]]) =>
           <MenuItem key={key} value={key}>{text(zh, en)}</MenuItem>)}
       </TextField>
-      <Button disabled={list.loading} onClick={list.reload}>{text('刷新', 'Refresh')}</Button>
+      <Button disabled={list.loading} onClick={() => { setReceipt(''); list.reload(); }}>{text('刷新', 'Refresh')}</Button>
     </Stack>
-    {receipt && <Alert severity="success" onClose={() => setReceipt('')}>{receipt}</Alert>}
+    {receipt && <Alert sx={{ overflowWrap: "anywhere" }} severity="success" onClose={() => setReceipt('')}>{receipt}</Alert>}
     {list.loading && <Typography role="status">{text('正在读取登记…', 'Loading register…')}</Typography>}
     {Boolean(list.error) && <Alert severity="warning">{text('登记列表暂时不可用。', 'Could not load the register.')}</Alert>}
     {list.data?.items.length === 0 && <Typography color="text.secondary">{text('所选状态暂无登记。', 'No entries for this status.')}</Typography>}
@@ -101,17 +100,16 @@ function Registry({ admin }: { admin: boolean }) {
       </Stack>
     </Paper>)}
     {(page > 0 || ((list.data?.total ?? 0) > (page + 1) * PAGE_SIZE)) && <Stack direction="row" spacing={1}>
-      <Button disabled={!page || list.loading} onClick={() => setPage(page - 1)}>{text('上一页', 'Previous')}</Button>
-      <Button disabled={list.loading || (list.data?.total ?? 0) <= (page + 1) * PAGE_SIZE} onClick={() => setPage(page + 1)}>
+      <Button disabled={!page || list.loading} onClick={() => changeList(status, page - 1)}>{text('上一页', 'Previous')}</Button>
+      <Button disabled={list.loading || (list.data?.total ?? 0) <= (page + 1) * PAGE_SIZE} onClick={() => changeList(status, page + 1)}>
         {text('下一页', 'Next')}
       </Button>
     </Stack>}
     {selected && <EntryDialog key={selected} entryId={selected} admin={admin} close={() => setSelected('')}
       onSaved={entry => {
         setSelected('');
-        setStatus(entry.status);
-        setPage(0);
-        setReceipt(text('已保存登记。', 'Entry saved.'));
+        changeList(entry.status);
+        setReceipt(entry.metadata.title + ' · ' + text(STATUS[entry.status][0], STATUS[entry.status][1]) + ' · ' + text('登记版本 ', 'Revision ') + entry.revision);
         list.reload();
       }} />}
   </Stack>;
@@ -134,9 +132,12 @@ function EntryDialog({ entryId, admin, close, onSaved }: { entryId: string; admi
     return data;
   }, [url, entryId]), !isNew);
   const entry = item.data;
+  const returnNote = entry?.status === 'returned'
+    ? [...(entry.history ?? [])].reverse().find(event => event.action === 'returned')?.note : null;
   const editable = admin && !!entry && ['draft', 'returned'].includes(entry.status);
   const reviewers = useAsyncResource(useCallback(async signal => {
     const { data } = await httpClient.get<Doctor[]>(PATH + '/reviewers', { signal, params: { q: reviewerQuery || undefined } });
+    if (!Array.isArray(data)) throw new Error('Invalid reviewers');
     return data;
   }, [reviewerQuery]), editable && !editing);
   const metadata = editing ? draft : entry?.metadata;
@@ -148,13 +149,17 @@ function EntryDialog({ entryId, admin, close, onSaved }: { entryId: string; admi
     { key: 'rights_note', label: text('使用权限与授权证据', 'Usage rights and evidence'), maxLength: 500 },
   ] as const;
 
+  const changed = editing && (Object.keys(EMPTY) as (keyof Metadata)[]).some(key => draft[key] !== (entry?.metadata ?? EMPTY)[key]);
+  const exit = useFormExit(changed || !!note || !!reviewer, saving, close);
   const save = async (method: 'put' | 'post', suffix: string, data: object, expected: ReferenceStatus) => {
+    if (saving) return;
     setSaving(true);
     setError('');
     try {
       const { data: receipt } = await httpClient[method]<Entry>(url + suffix, data);
-      if (receipt.status !== expected || receipt.revision !== (entry?.revision ?? 0) + 1 ||
+      if (!receipt.id || !receipt.metadata?.title || receipt.status !== expected || receipt.revision !== (entry?.revision ?? 0) + 1 ||
           (entry && receipt.id !== entry.id)) throw new Error('Unconfirmed receipt');
+      exit.markSaved();
       onSaved(receipt);
     } catch (failure) {
       const detail = (failure as { response?: { data?: { detail?: { message?: string } } } }).response?.data?.detail;
@@ -163,20 +168,22 @@ function EntryDialog({ entryId, admin, close, onSaved }: { entryId: string; admi
   };
   const version = { expected_revision: entry?.revision };
   const notePayload = { ...version, note: note.trim() };
-  return <Dialog open onClose={() => { if (!saving) close(); }} fullWidth maxWidth="sm">
+  return <Dialog open onClose={exit.requestClose} fullWidth maxWidth="sm" sx={formDialogSx}>
+    {exit.prompt}
     <DialogTitle>{isNew ? text('新建医学内容登记', 'New clinical content entry') : (metadata?.title || text('登记详情', 'Entry details'))}</DialogTitle>
-    <DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
+    <DialogContent dividers><Stack spacing={2} sx={{ pt: 1 }}>
       {item.loading && <Typography role="status">{text('正在读取登记…', 'Loading entry…')}</Typography>}
       {Boolean(item.error) && <Alert severity="warning" action={<Button onClick={item.reload}>{text('重试', 'Retry')}</Button>}>
         {text('无法读取登记。', 'Could not load the entry.')}
       </Alert>}
       {entry && <Typography fontWeight={600}>{text(STATUS[entry.status][0], STATUS[entry.status][1])} · {text('登记版本', 'Registry revision')} {entry.revision}</Typography>}
+      {returnNote && <Alert severity="info">{text('上次退回意见：', 'Latest return note: ')}{returnNote}</Alert>}
       {editing && <TextField select label={text('材料类型', 'Material type')} value={draft.kind} disabled={saving}
         onChange={event => setDraft({ ...draft, kind: event.target.value as Metadata['kind'] })}>
         {Object.entries(KINDS).map(([key, [zh, en]]) => <MenuItem key={key} value={key}>{text(zh, en)}</MenuItem>)}
       </TextField>}
       {metadata && fields.map(({ key, label, maxLength }) => editing
-        ? <TextField key={key} label={label} value={metadata[key]} required disabled={saving} inputProps={{ maxLength }}
+        ? <TextField multiline={maxLength > 160} minRows={maxLength > 160 ? 2 : undefined} key={key} label={label} value={metadata[key]} required disabled={saving} inputProps={{ maxLength }}
           onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
         : <Typography key={key} variant="body2" sx={{ overflowWrap: 'anywhere' }}>{label} · {metadata[key]}</Typography>)}
       {entry?.reviewer && <Typography variant="body2">{text('审核医生', 'Assigned doctor')} · {entry.reviewer.name}</Typography>}
@@ -184,12 +191,14 @@ function EntryDialog({ entryId, admin, close, onSaved }: { entryId: string; admi
         <Autocomplete options={reviewers.data || []} value={reviewer} loading={reviewers.loading} disabled={saving}
           getOptionLabel={doctor => doctor.name + ' · ' + doctor.id} isOptionEqualToValue={(a, b) => a.id === b.id}
           filterOptions={options => options}
-          onInputChange={(_, value, reason) => { if (reason === 'input' || reason === 'clear') setReviewerQuery(value); }}
+          onInputChange={(_, value, reason) => { if (reason === 'input' || reason === 'clear') { setReviewer(null); setReviewerQuery(value); setError(''); } }}
           onChange={(_, value) => setReviewer(value)}
           renderInput={params => <TextField {...params} label={text('选择启用中的医生', 'Select an active doctor')}
             inputProps={{ ...params.inputProps, maxLength: 128 }}
             error={Boolean(reviewers.error)} helperText={reviewers.error ? text('医生名单读取失败。', 'Could not load doctors.') : text('可按姓名或账号编号搜索。', 'Search by name or account ID.')} />} />
-        <Stack direction="row" spacing={1}>
+        {reviewer && <Typography variant="body2">{text('将提交给：', 'Send to: ')}{reviewer.name} · {reviewer.id}</Typography>}
+        {!!reviewers.error && <Button onClick={reviewers.reload}>{text('重试读取医生', 'Retry loading doctors')}</Button>}
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
           <Button disabled={saving} onClick={() => { if (entry) setDraft(entry.metadata); setEditing(true); }}>{text('编辑草稿', 'Edit draft')}</Button>
           <Button variant="contained" disabled={saving || !reviewer}
             onClick={() => void save('post', '/submit', { ...version, reviewer_id: reviewer?.id }, 'pending')}>
@@ -227,10 +236,10 @@ function EntryDialog({ entryId, admin, close, onSaved }: { entryId: string; admi
           </details>}
         </Stack>)}
       </Stack>}
-      {error && <Alert severity="warning">{error}</Alert>}
     </Stack></DialogContent>
+    {error && <Alert severity="warning">{error}</Alert>}
     <DialogActions>
-      <Button disabled={saving} onClick={close}>{text('关闭', 'Close')}</Button>
+      <Button disabled={saving} onClick={exit.requestClose}>{text('关闭', 'Close')}</Button>
       {editing && <Button variant="contained" disabled={saving || !ready}
         onClick={() => void save(isNew ? 'post' : 'put', '', isNew ? draft : { ...draft, ...version }, 'draft')}>
         {text('保存草稿', 'Save draft')}

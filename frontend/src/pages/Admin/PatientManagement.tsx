@@ -1,3 +1,4 @@
+import AccountStatusButton from "../../components/Admin/AccountStatusButton";
 import React, { useState, useEffect } from 'react';
 import {
   Alert,
@@ -23,7 +24,6 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import AddIcon from '@mui/icons-material/Add';
 import apiClient from '../../services/api';
-import { apiErrorMessage } from '../../services/patientErrors';
 import AccountCreateDialog from '../../components/Admin/AccountCreateDialog';
 import { useInterface } from '../../interface/InterfaceProvider';
 
@@ -54,7 +54,6 @@ const PatientManagement: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
-  const [actionError, setActionError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -100,15 +99,6 @@ const PatientManagement: React.FC = () => {
     setPage(0);
   };
 
-  const handleAccountStatus = async (patient: PatientRow) => {
-    setActionError('');
-    try {
-      await apiClient.put(`/admin/accounts/${patient.id}/active`, { active: patient.status !== '正常' });
-      setReloadKey(key => key + 1);
-    } catch (failure: any) {
-      setActionError(apiErrorMessage(failure, text('账号状态更新失败，请重试。', 'Could not update account status. Please retry.')));
-    }
-  };
 
   const statusLabel = (status?: string) => status === '正常' ? text('正常', 'Active') : status || '—';
 
@@ -136,7 +126,6 @@ const PatientManagement: React.FC = () => {
         {error && <Alert severity="error" sx={{ mb: 2 }} action={
           <Button color="inherit" onClick={() => setReloadKey(key => key + 1)}>{text('重试', 'Retry')}</Button>
         }>{error}</Alert>}
-        {actionError && <Typography color="error" role="alert" sx={{ mb: 2 }}>{actionError}</Typography>}
         <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
           <TextField
             placeholder={text('搜索患者姓名、ID、诊断或医生...', 'Search by name, ID, diagnosis, or doctor…')}
@@ -188,7 +177,7 @@ const PatientManagement: React.FC = () => {
                     <Typography variant="body2" color="text.secondary">{text('治疗方案', 'Treatment plan')}</Typography><Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{renderText(patient.treatment_plan)}</Typography>
                     <Typography variant="body2" color="text.secondary">{text('联系方式', 'Contact')}</Typography><Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{renderText(patient.contact_number)}</Typography>
                   </Box>
-                  <Button size="small" sx={{ mt: 1 }} onClick={() => void handleAccountStatus(patient)}>{patient.status === '正常' ? text('停用账号', 'Deactivate account') : text('恢复账号', 'Restore account')}</Button>
+                  <AccountStatusButton account={patient} role="patient" onUpdated={() => setReloadKey(key => key + 1)} />
                 </CardContent>
               </Card>
             ))}
@@ -228,7 +217,7 @@ const PatientManagement: React.FC = () => {
                       )}
                     </TableCell>
                     <TableCell>
-                      <Button size="small" onClick={() => void handleAccountStatus(patient)}>{patient.status === '正常' ? text('停用', 'Deactivate') : text('恢复', 'Restore')}</Button>
+                      <AccountStatusButton account={patient} role="patient" onUpdated={() => setReloadKey(key => key + 1)} />
                     </TableCell>
                   </TableRow>
                 ))}

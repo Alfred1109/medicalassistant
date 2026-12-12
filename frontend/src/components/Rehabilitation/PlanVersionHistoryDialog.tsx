@@ -3,7 +3,6 @@ import { formatAppDate } from '../../utils/dateTime';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
-  Box,
   Button,
   Chip,
   CircularProgress,
@@ -230,7 +229,7 @@ const PlanVersionHistoryDialog: React.FC<{ planId: string; open: boolean; onClos
   const snapshotDiffs = useMemo(
     () => diffSnapshotFields(base?.snapshot as Record<string, unknown> | undefined,
       detail?.snapshot as Record<string, unknown> | undefined, SNAPSHOT_FIELDS),
-    [base?._id, detail?._id, base?.snapshot, detail?.snapshot], // eslint-disable-line react-hooks/exhaustive-deps
+    [base?._id, detail?._id, base?.snapshot, detail?.snapshot],
   );
 
   return (

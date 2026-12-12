@@ -8,7 +8,6 @@ import {
   Grid,
   Chip,
   FormControl,
-  InputLabel,
   Select,
   MenuItem,
   Divider,

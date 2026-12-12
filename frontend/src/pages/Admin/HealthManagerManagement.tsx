@@ -1,3 +1,4 @@
+import AccountStatusButton from "../../components/Admin/AccountStatusButton";
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
@@ -20,7 +21,6 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import AddIcon from '@mui/icons-material/Add';
 import apiClient from '../../services/api';
-import { apiErrorMessage } from '../../services/patientErrors';
 import AccountCreateDialog from '../../components/Admin/AccountCreateDialog';
 
 // 健康管理师账号来自 users 集合，由管理员接口维护。
@@ -46,7 +46,6 @@ const HealthManagerManagement: React.FC = () => {
   const [filterDepartment, setFilterDepartment] = useState('全部');
   const [reloadKey, setReloadKey] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
-  const [actionError, setActionError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -148,7 +147,7 @@ const HealthManagerManagement: React.FC = () => {
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+      <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} mb={3}>
         <Typography variant="h5" component="h1">
           {uiLabel("健康管理师管理")}
         </Typography>
@@ -158,10 +157,9 @@ const HealthManagerManagement: React.FC = () => {
         </Box>
       </Box>
 
-      {(error || actionError || isLoading) && (
+      {(error || isLoading) && (
         <Box mb={2} display="flex" alignItems="center" gap={1.5} flexWrap="wrap">
           {error && <Typography color="error" role="alert">{error}</Typography>}
-          {actionError && <Typography color="error" role="alert">{actionError}</Typography>}
           {isLoading && <CircularProgress size={20} />}
         </Box>
       )}
@@ -195,7 +193,22 @@ const HealthManagerManagement: React.FC = () => {
         </TextField>
       </Box>
 
-      <TableContainer component={Paper}>
+      {filteredManagers.length > 0 && <Paper variant="outlined" sx={{ display: { xs: 'block', md: 'none' } }}>
+        {filteredManagers.map((manager, index) => (
+          <Box key={manager.id || index} sx={{ p: 2, overflowWrap: 'anywhere', '& + &': { borderTop: 1, borderColor: 'divider' } }}>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
+              <Typography variant="subtitle1">{renderText(manager.name)}</Typography>
+              {manager.status && <Chip size="small" label={manager.status} />}
+            </Box>
+            <Typography variant="body2" color="text.secondary">{manager.id}</Typography>
+            <Typography variant="body2" sx={{ mt: 1 }}>{[manager.department, manager.title, manager.specialty].filter(Boolean).join(' · ')}</Typography>
+            <Typography variant="body2">{[manager.phone, manager.email].filter(Boolean).join(' · ')}</Typography>
+            <Typography variant="body2">{uiLabel('管理患者数')}：{manager.patients ?? uiLabel('暂无')}</Typography>
+            <AccountStatusButton account={manager} role="health_manager" onUpdated={() => setReloadKey(key => key + 1)} />
+          </Box>
+        ))}
+      </Paper>}
+      <TableContainer component={Paper} sx={{ display: { xs: filteredManagers.length ? 'none' : 'block', md: 'block' } }}>
         <Table>
           <TableHead>
             <TableRow>
@@ -244,15 +257,7 @@ const HealthManagerManagement: React.FC = () => {
                     ) : (
                       '—'
                     )}
-                    {manager.id && <Button size="small" onClick={async () => {
-                      setActionError('');
-                      try {
-                        await apiClient.put(`/admin/accounts/${manager.id}/active`, { active: manager.status !== '在职' });
-                        setReloadKey(key => key + 1);
-                      } catch (failure: any) {
-                        setActionError(apiErrorMessage(failure, '账号状态更新失败，请重试。'));
-                      }
-                    }}>{manager.status === '在职' ? uiLabel("停用") : '恢复'}</Button>}
+                    <AccountStatusButton account={manager} role="health_manager" onUpdated={() => setReloadKey(key => key + 1)} />
                   </TableCell>
                 </TableRow>
               ))

@@ -66,6 +66,9 @@ test('clinician retries an unconfirmed alert disposition and finds the receipt i
       followUps.push(record);
       return route.fulfill({ json: record });
     }
+    if (pathname.endsWith('/health-records/patient-2')) {
+      return route.fulfill({ json: { id: 'record-2', name: '合成患者二' } });
+    }
     if (pathname.includes('followup-workbench')) {
       const params = Object.fromEntries(url.searchParams);
       followUpQueries.push(params);
@@ -152,4 +155,6 @@ test('clinician retries an unconfirmed alert disposition and finds the receipt i
   await page.waitForURL(/\/doctor\/follow-ups\?patientId=patient-2$/);
   assert.equal(followUpQueries.at(-1).patient_id, 'patient-2');
   assert.equal(followUpQueries.at(-1).source_alert_id, undefined);
+  await page.getByRole('link',{name:'返回工作台',exact:true}).click();
+  await active.getByText('心率监测 · 143 bpm', {exact:true}).waitFor();
 });

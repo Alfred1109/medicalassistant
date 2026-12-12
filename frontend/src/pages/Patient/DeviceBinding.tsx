@@ -40,7 +40,6 @@ import CloseIcon from '@mui/icons-material/Close';
 import InfoIcon from '@mui/icons-material/Info';
 import DeleteIcon from '@mui/icons-material/Delete';
 import TimelineIcon from '@mui/icons-material/Timeline';
-import { Link } from 'react-router-dom';
 
 import DeviceCaptureArchive from '../../components/Devices/DeviceCaptureArchive';
 

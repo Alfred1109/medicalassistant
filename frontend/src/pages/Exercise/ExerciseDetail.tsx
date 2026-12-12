@@ -16,7 +16,6 @@ import {
   Chip,
   Divider,
   CircularProgress,
-  Card,
   CardMedia,
   Alert,
   Dialog,
@@ -31,7 +30,6 @@ import {
   FitnessCenter as FitnessCenterIcon,
   CheckCircle as CheckCircleIcon,
   Warning as WarningIcon,
-  Info as InfoIcon,
   PlayArrow as PlayArrowIcon,
   Close as CloseIcon,
 } from '@mui/icons-material';

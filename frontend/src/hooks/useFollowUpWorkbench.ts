@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { apiService } from '../services/api';
 import { patientDomainErrorCopy } from '../services/patientErrors';
 import type { FollowUpFilters, FollowUpWorkbenchPage, FollowUpWorkbenchQuery } from '../types/followup';
@@ -16,28 +16,29 @@ export function useFollowUpWorkbench(identity: string, patientId: string, filter
   const key = JSON.stringify([identity, queryKey, validationError]);
   const [refresh, setRefresh] = useState(0);
   const [state, setState] = useState<State>({ key: '', items: [], total: 0, skip: 0, limit: pageSize, loading: false, error: null });
-  const generation = useRef(0);
 
   useEffect(() => {
-    const current = ++generation.current;
     const controller = new AbortController();
     const empty = { key, items: [], total: 0, skip: page * pageSize, limit: pageSize };
     if (!identity || validationError || !query) {
       setState({ ...empty, loading: false, error: validationError });
-      return () => { generation.current++; controller.abort(); };
+      return () => { controller.abort(); };
     }
     setState({ ...empty, loading: true, error: null });
     const requestQuery: FollowUpWorkbenchQuery = JSON.parse(queryKey);
     void apiService.getFollowUpWorkbench(requestQuery, controller.signal).then(({ data }) => {
-      if (controller.signal.aborted || generation.current !== current) return;
+      if (controller.signal.aborted) return;
       if (!data || !Array.isArray(data.items) || !Number.isSafeInteger(data.total) || data.total < 0
           || data.skip !== requestQuery.skip || data.limit !== requestQuery.limit || data.items.length > data.limit
           || data.total < data.items.length) throw new Error('随访列表返回格式异常，请重试');
+      if (requestQuery.patient_id && data.items.some(row => row?.patient_id !== requestQuery.patient_id)) {
+        throw new Error('随访记录与当前患者不符，请重新加载。');
+      }
       const lastPage = Math.max(0, Math.ceil(data.total / pageSize) - 1);
       if (page > lastPage) { setPage(lastPage); return; }
       setState({ ...data, key, loading: false, error: null });
     }).catch(error => {
-      if (controller.signal.aborted || generation.current !== current) return;
+      if (controller.signal.aborted) return;
       const response = error?.response;
       // 患者域错误（如 503 PATIENT_IDENTITY_AMBIGUOUS）优先使用统一提示文案
       const patientCopy = patientDomainErrorCopy(error);
@@ -46,9 +47,9 @@ export function useFollowUpWorkbench(identity: string, patientId: string, filter
         : error instanceof Error && !response ? error.message : null;
       setState({ ...empty, loading: false, error: patientCopy || message || '加载随访记录失败，请重试' });
     });
-    return () => { generation.current++; controller.abort(); };
+    return () => { controller.abort(); };
   // queryKey contains the complete normalized filter and paging contract.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [identity, key, queryKey, refresh, page, pageSize, setPage, validationError]);
 
   const reload = useCallback(() => { setRefresh(value => value + 1); }, []);

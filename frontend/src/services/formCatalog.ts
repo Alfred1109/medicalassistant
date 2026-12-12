@@ -12,22 +12,29 @@ export const formCatalog = {
   projects: (query: PageQuery = {}, signal?: AbortSignal) => api.get<CatalogResult<CatalogProject>>(`${ROOT}/catalog/projects`, { params: query, signal }),
   importedPeople: (projectId: number, signal?: AbortSignal) => api.get<{ people: ImportedPerson[] }>(`${ROOT}/catalog/projects/${projectId}/people`, { signal }),
   importPeople: (projectId: number) => api.post<ImportedPeopleResult>(`${ROOT}/catalog/projects/${projectId}/people/import`),
-  assignImportedRole: (userId: string, role: ImportedRole, evidence_reference: string) => api.post<ImportedPerson>(`${ROOT}/catalog/people/${encodeURIComponent(userId)}/role`, { role, evidence_reference }),
+  assignImportedRole: (userId: string, role: ImportedRole, evidence_reference: string, expected_role: ImportedRole) => api.post<ImportedPerson>(`${ROOT}/catalog/people/${encodeURIComponent(userId)}/role`, { role, evidence_reference, expected_role }),
   setImportedCare: (patientId: string, practitionerId: string, assigned: boolean, evidence_reference: string) => api.post<ImportedPerson>(`${ROOT}/catalog/people/${encodeURIComponent(patientId)}/care`, { practitioner_id: practitionerId, assigned, evidence_reference }),
   centers: (projectId: number, query: PageQuery = {}, signal?: AbortSignal) => api.get<CatalogResult<CatalogCenter>>(`${ROOT}/catalog/projects/${projectId}/centers`, { params: query, signal }),
   subjects: (projectId: number, centerId: number, query: PageQuery = {}, signal?: AbortSignal) => api.get<CatalogResult<CatalogSubject>>(`${ROOT}/catalog/projects/${projectId}/subjects`, { params: { ...query, center_id: centerId, status: 'all' }, signal }),
   forms: (projectId: number, query: PageQuery = {}, signal?: AbortSignal) => api.get<CatalogResult<CatalogForm>>(`${ROOT}/catalog/projects/${projectId}/forms`, { params: { ...query, status: 'active' }, signal }),
-  formVersion: (projectId: number, formId: number, signal?: AbortSignal) => api.get<{ form: CatalogForm; version: NonNullable<CatalogForm['current_version']> }>(`${ROOT}/catalog/projects/${projectId}/forms/${formId}/version`, { signal }),
+  formVersion: (projectId: number, formId: number, signal?: AbortSignal) => api.get<{ source: CatalogProject['source']; form: CatalogForm; version: NonNullable<CatalogForm['current_version']> }>(`${ROOT}/catalog/projects/${projectId}/forms/${formId}/version`, { signal }),
   patientReference: (projectId: number, centerId: number, subjectId: number, signal?: AbortSignal) => api.get<PatientReference>(`${ROOT}/catalog/projects/${projectId}/centers/${centerId}/subjects/${subjectId}/patient-reference`, { signal }),
   localPatients: (skip = 0, limit = 100, signal?: AbortSignal) => api.get<LocalLinkPatient[]>('/admin/patients', { params: { skip, limit }, signal }),
   links: (skip = 0, limit = 20, signal?: AbortSignal) => api.get<PatientLinksResult>(`${ROOT}/patient-links`, { params: { skip, limit }, signal }),
   createLink: (body: CreatePatientLink) => api.post<PatientLink>(`${ROOT}/patient-links`, body),
-  revokeLink: (id: string, reason: string) => api.post<PatientLink>(`${ROOT}/patient-links/${encodeURIComponent(id)}/revoke`, { reason }),
-  addLinkContext: (id: string, body: AddPatientContext) => api.post<PatientLink>(`${ROOT}/patient-links/${encodeURIComponent(id)}/contexts`, body),
+  revokeLink: (id: string, reason: string) => api.post<{ id: string; status: 'revoked'; revoked_at: string }>(`${ROOT}/patient-links/${encodeURIComponent(id)}/revoke`, { reason }),
+  addLinkContext: (id: string, body: AddPatientContext) => api.post<Pick<PatientLink, 'id' | 'reference' | 'status'>>(`${ROOT}/patient-links/${encodeURIComponent(id)}/contexts`, body),
   formBindings: (skip = 0, limit = 20, signal?: AbortSignal) => api.get<FormBindingsResult>(`${ROOT}/form-bindings`, { params: { skip, limit }, signal }),
   createFormBinding: (body: CreateFormBinding) => api.post<FormBinding>(`${ROOT}/form-bindings`, body),
-  revokeFormBinding: (id: string, reason: string) => api.post<FormBinding>(`${ROOT}/form-bindings/${encodeURIComponent(id)}/revoke`, { reason }),
+  revokeFormBinding: (id: string, reason: string) => api.post<{ id: string; status: 'revoked'; revoked_at: string }>(`${ROOT}/form-bindings/${encodeURIComponent(id)}/revoke`, { reason }),
 };
+
+export function isStaleReview(error: unknown): boolean {
+  const detail = (error as { response?: { data?: { detail?: { code?: string; error?: string } } } })?.response?.data?.detail;
+  const code = detail?.code || detail?.error;
+  return !!code && ['SOURCE_REFERENCE_CHANGED', 'FORM_DEFINITION_CHANGED', 'FORM_SOURCE_CHANGED',
+    'FORM_VERSION_NOT_CURRENT', 'FORM_DEFINITION_NOT_PUBLISHED'].includes(code);
+}
 
 export function formCatalogError(error: unknown, fallback: string): string {
   const value = error as { response?: { status?: number; data?: { detail?: unknown; message?: unknown; } }; message?: unknown };

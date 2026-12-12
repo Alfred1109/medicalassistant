@@ -20,7 +20,6 @@ import {
 } from '@mui/material';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
 import { LocalizationProvider, DateTimePicker } from '@mui/x-date-pickers';
-import { format, parseISO } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
 
 // 健康数据类型配置
@@ -51,9 +50,6 @@ const dataTypes: Record<string, DataTypeConfig> = {
   pain: { name: '疼痛', unit: '', hasAdditionalInfo: true, isEnum: true },
   custom: { name: '自定义', unit: '', hasAdditionalInfo: true }
 };
-
-const moodOptions = ['很好', '良好', '一般', '不佳', '糟糕'];
-const painOptions = ['无痛', '轻微', '中度', '严重', '剧烈'];
 
 // 健康数据记录接口
 export interface HealthDataRecord {

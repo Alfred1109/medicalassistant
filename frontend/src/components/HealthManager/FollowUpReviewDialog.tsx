@@ -1,3 +1,4 @@
+import { matchesFollowupReview } from '../../shared/contracts';
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Stack, TextField, Typography } from '@mui/material';
@@ -71,13 +72,14 @@ export function FollowUpReviewEvidence({ record, task }: { record: FollowUpRecor
 }
 
 interface Props {
+  expectedPatientId?: string;
   followUpId: string | null;
   actor: { id: string; role: string } | null;
   onClose: () => void;
   onReviewed: () => void | Promise<void>;
 }
 
-export default function FollowUpReviewDialog({ followUpId, actor, onClose, onReviewed }: Props) {
+export default function FollowUpReviewDialog({ expectedPatientId, followUpId, actor, onClose, onReviewed }: Props) {
   const { label: uiLabel } = useInterface();
   const [record, setRecord] = useState<FollowUpRecord | null>(null);
   const [task, setTask] = useState<ReviewEvidenceTask | FillTask | null>(null);
@@ -98,6 +100,9 @@ export default function FollowUpReviewDialog({ followUpId, actor, onClose, onRev
       try {
         const { data } = await apiService.getFollowUp(followUpId);
         if (cancelled) return;
+        if (data?.id !== followUpId || (expectedPatientId && data.patient_id !== expectedPatientId)) {
+          setError('随访与当前患者或记录不符，请返回列表核对。'); return;
+        }
         setRecord(data);
         const source = followUpEvidenceSource(data);
         if (source === 'ambiguous' || source === 'unknown') setEvidenceError('当前证据来源存在冲突或尚未确定，请核查后再批准。');
@@ -130,7 +135,7 @@ export default function FollowUpReviewDialog({ followUpId, actor, onClose, onRev
     };
     void load();
     return () => { cancelled = true; };
-  }, [actor?.id, followUpId, reload]);
+  }, [actor?.id, expectedPatientId, followUpId, reload]);
 
   const eligible = record && canReviewFollowUp(record, actor);
   const versionReady = record && Number.isInteger(record.mutation_version);
@@ -141,7 +146,12 @@ export default function FollowUpReviewDialog({ followUpId, actor, onClose, onRev
     if (decision === 'returned' && !comment.trim()) { setError('退回前请填写原因，便于重新录入或填报。'); return; }
     setSubmitting(true); setError(null);
     try {
-      await apiService.reviewFollowUp(record.id, buildFollowUpReviewRequest(record, decision, comment));
+      const { data } = await apiService.reviewFollowUp(record.id, buildFollowUpReviewRequest(record, decision, comment));
+      if (!matchesFollowupReview(data, record, decision, actor?.id)) {
+        setStale(true);
+        setError('无法核实审阅回执，请重新加载查看最新结果。');
+        return;
+      }
       await onReviewed();
     } catch (submitError) {
       const status = (submitError as { response?: { status?: number } })?.response?.status;

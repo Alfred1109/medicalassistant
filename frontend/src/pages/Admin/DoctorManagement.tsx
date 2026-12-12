@@ -1,7 +1,9 @@
+import { useMediaQuery, useTheme } from '@mui/material';
+import { formDialogSx } from '../../hooks/useFormExit';
+import AccountStatusButton from "../../components/Admin/AccountStatusButton";
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Alert,
   Box,
   Typography,
   Button,
@@ -46,12 +48,10 @@ import EventIcon from '@mui/icons-material/Event';
 import ArrowForwardIosIcon from '@mui/icons-material/ArrowForwardIos';
 import PeopleIcon from '@mui/icons-material/People';
 import { apiService } from '../../services/api';
-import apiClient from '../../services/api';
 import AccountCreateDialog from '../../components/Admin/AccountCreateDialog';
 import { Doctor } from '../../types/doctor.types';
 
 // 医生管理：列表数据来自真实接口 GET /api/admin/doctors（后端已实现查询）
-// 创建/编辑/删除：后端 POST /admin/doctors 未持久化，且无 PUT/DELETE，故禁用相关入口
 const DoctorManagement: React.FC = () => {
   const { label: uiLabel } = useInterface();
   const [isLoading, setIsLoading] = useState(true);
@@ -61,10 +61,10 @@ const DoctorManagement: React.FC = () => {
   const [filterDepartment, setFilterDepartment] = useState('全部');
   const [filterTitle, setFilterTitle] = useState('全部');
   const [detailDialogOpen, setDetailDialogOpen] = useState(false);
-  const [viewMode, setViewMode] = useState<'list' | 'card'>('list');
-  const [tabValue, setTabValue] = useState(0);
+  const narrow = useMediaQuery(useTheme().breakpoints.down('md'));
+  const [selectedView, setSelectedView] = useState<number | null>(null);
+  const tabValue = selectedView ?? (narrow ? 1 : 0);
   const [error, setError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -157,10 +157,7 @@ const DoctorManagement: React.FC = () => {
     setFilterTitle(event.target.value);
   };
 
-  const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
-    setTabValue(newValue);
-    setViewMode(newValue === 0 ? 'list' : 'card');
-  };
+  const loginLabel = (doctor: Doctor) => uiLabel(doctor.is_active === false ? "账号已停用" : doctor.is_active === true ? "账号正常" : "账号状态待核实");
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -202,7 +199,7 @@ const DoctorManagement: React.FC = () => {
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+      <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} mb={3}>
         <Typography variant="h5" component="h1">
           {uiLabel("医生管理")}{' '}</Typography>
         <Box textAlign="right">
@@ -258,7 +255,7 @@ const DoctorManagement: React.FC = () => {
       </Box>
 
       <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}>
-        <Tabs value={tabValue} onChange={handleTabChange}>
+        <Tabs value={tabValue} onChange={(_, next) => setSelectedView(next)}>
           <Tab label={uiLabel("列表视图")} />
           <Tab label={uiLabel("卡片视图")} />
         </Tabs>
@@ -270,8 +267,8 @@ const DoctorManagement: React.FC = () => {
             {uiLabel("暂无医生数据")}
           </Typography>
         </Paper>
-      ) : viewMode === 'list' ? (
-        <TableContainer component={Paper}>
+      ) : tabValue === 0 ? (
+        <TableContainer component={Paper} sx={{ '& th': { whiteSpace: 'nowrap' } }}>
           <Table>
             <TableHead>
               <TableRow>
@@ -314,10 +311,12 @@ const DoctorManagement: React.FC = () => {
                       color={getStatusColor(doctor.status)}
                       size="small"
                     />
+                    <Typography variant="caption" component="div">{loginLabel(doctor)}</Typography>
                   </TableCell>
                   <TableCell align="center">
                     <IconButton
                       color="primary"
+                    aria-label={uiLabel("查看医生详情") + " · " + doctor.name}
                       onClick={() => handleViewDoctor(doctor)}
                     >
                       <MoreVertIcon />
@@ -332,7 +331,7 @@ const DoctorManagement: React.FC = () => {
         <Grid container spacing={2}>
           {filteredDoctors.map((doctor: Doctor) => (
             <Grid item xs={12} sm={6} md={4} key={doctor.id}>
-              <Paper sx={{ p: 2 }}>
+              <Paper sx={{ p: 2, overflowWrap: 'anywhere' }}>
                 <Box display="flex" alignItems="center" mb={2}>
                   <Avatar
                     sx={{ width: 56, height: 56, mr: 2, bgcolor: 'primary.main' }}
@@ -394,9 +393,11 @@ const DoctorManagement: React.FC = () => {
                     color={getStatusColor(doctor.status)}
                     size="small"
                   />
+                    <Typography variant="caption" component="div">{loginLabel(doctor)}</Typography>
                   <IconButton
                     size="small"
                     color="primary"
+                    aria-label={uiLabel("查看医生详情") + " · " + doctor.name}
                     onClick={() => handleViewDoctor(doctor)}
                   >
                     <ArrowForwardIosIcon fontSize="small" />
@@ -409,7 +410,7 @@ const DoctorManagement: React.FC = () => {
       )}
 
       {/* 医生详情对话框（仅展示真实行数据） */}
-      <Dialog open={detailDialogOpen} onClose={handleCloseDialog} maxWidth="md" fullWidth>
+      <Dialog sx={formDialogSx} open={detailDialogOpen} onClose={handleCloseDialog} maxWidth="md" fullWidth>
         <DialogTitle>
           <Box display="flex" alignItems="center">
             <Avatar
@@ -426,6 +427,7 @@ const DoctorManagement: React.FC = () => {
           </Box>
         </DialogTitle>
         <DialogContent>
+          {selectedDoctor && <Typography>{uiLabel("人事状态")}：{selectedDoctor.status || "—"} · {loginLabel(selectedDoctor)}</Typography>}
           <Grid container spacing={3}>
             <Grid item xs={12} md={6}>
               <Paper sx={{ p: 2 }}>
@@ -525,23 +527,9 @@ const DoctorManagement: React.FC = () => {
             </Grid>
           </Grid>
         </DialogContent>
-        {actionError && <Alert severity="error" sx={{ mx: 3, mb: 1 }}>{actionError}</Alert>}
         <DialogActions>
-          {selectedDoctor?.id && (() => {
-            const doctorActive = !['inactive', 'disabled', '停用', '已停用'].includes(String(selectedDoctor.status || '').toLowerCase());
-            return (
-              <Button color={doctorActive ? 'warning' : 'primary'} onClick={async () => {
-                setActionError(null);
-                try {
-                  await apiClient.put(`/admin/accounts/${selectedDoctor.id}/active`, { active: !doctorActive });
-                  handleCloseDialog();
-                  setReloadKey(key => key + 1);
-                } catch {
-                  setActionError(doctorActive ? '停用账号失败，请重试。' : '恢复账号失败，请重试。');
-                }
-              }}>{uiLabel(doctorActive ? "停用账号" : "恢复账号")}</Button>
-            );
-          })()}
+          {selectedDoctor && <AccountStatusButton account={selectedDoctor} role="doctor"
+            onUpdated={() => { handleCloseDialog(); setReloadKey(key => key + 1); }} />}
           <Button onClick={handleCloseDialog}>{uiLabel("关闭")}</Button>
         </DialogActions>
       </Dialog>

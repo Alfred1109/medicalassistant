@@ -13,11 +13,11 @@ import {
 } from '@mui/material';
 import EventNoteIcon from '@mui/icons-material/EventNote';
 import { useSelector } from 'react-redux';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { RootState } from '../../store';
 import { apiService } from '../../services/api';
 import type { FollowUpRecord } from '../../types/followup';
-import { getFollowUpStatusInfo, getFollowUpTypeLabel } from '../../constants/followup';
+import { getFollowUpStatusInfo, getFollowUpTypeLabel, patientFollowUpStatuses } from '../../constants/followup';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { patientClinical } from '../../services/patientClinical';
 import { apiErrorMessage } from '../../services/patientErrors';
@@ -44,23 +44,37 @@ const PAGE_SIZE = 20;
 function FollowUpHistory({ accountId }: { accountId: string }) {
   const { text } = useInterface();
   const navigate = useNavigate();
+  const location = useLocation();
+  const focusId = location.state?.followUpId;
+  const focusTarget = React.useRef<HTMLButtonElement>(null);
   const [searchParams, setSearchParams] = useSearchParams();
-  const [statusTab, setStatusTab] = React.useState<'all' | 'pending' | 'completed'>('all');
+  const filter = searchParams.get('status');
+  const statusTab = filter === 'pending' || filter === 'completed' ? filter : 'all';
+  const queryFor = (status: string, offset: number) => new URLSearchParams({
+    ...(status !== 'all' && { status }),
+    ...(offset > 0 && { page: String(offset) }),
+  });
   const rawPage = Number(searchParams.get('page'));
-  const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 0;
+  const page = Number.isSafeInteger(rawPage) && Number.isSafeInteger(rawPage * PAGE_SIZE) && rawPage > 0 ? rawPage : 0;
   const load = React.useCallback(async (signal: AbortSignal) => {
     const patientId = await patientClinical.selfId(signal);
-    const { data } = await apiService.getFollowUps(patientId, { skip: page * PAGE_SIZE, limit: PAGE_SIZE + 1 }, signal);
-    if (!Array.isArray(data)) throw new Error('invalid follow-up response');
+    const { data } = await apiService.getFollowUps(patientId, {
+      skip: page * PAGE_SIZE, limit: PAGE_SIZE + 1,
+      ...(statusTab !== 'all' && { status: patientFollowUpStatuses(statusTab) }),
+    }, signal);
+    if (!Array.isArray(data) || data.some(record => record?.patient_id !== patientId)) throw new Error('invalid follow-up response');
     return { records: sortFollowUpsByScheduled(data.slice(0, PAGE_SIZE)), hasNext: data.length > PAGE_SIZE };
-  }, [page]);
+  }, [page, statusTab]);
   const { data, error, loading, reload } = useAsyncResource(load, Boolean(accountId));
-  const records = data?.records ?? [];
-  const visibleRecords = records.filter(record => {
-    if (statusTab === 'completed') return record.status === 'completed';
-    if (statusTab === 'pending') return record.status !== 'completed' && record.status !== 'cancelled';
-    return true;
-  });
+  React.useEffect(() => {
+    if (data && focusTarget.current) {
+      focusTarget.current.focus({preventScroll:true});
+      focusTarget.current.scrollIntoView({block:'center'});
+    }
+  }, [data, focusId]);
+  const visibleRecords = data?.records ?? [];
+  const query = queryFor(statusTab, page).toString();
+  const returnTo = '/app/patient/follow-ups' + (query ? '?' + query : '');
 
   return (
     <Paper sx={{ p: { xs: 2, md: 3 }, maxWidth: 850, mx: 'auto' }}>
@@ -72,7 +86,7 @@ function FollowUpHistory({ accountId }: { accountId: string }) {
         <Typography variant="body2" color="text.secondary">
           {text('查看医护为你安排的随访。如需调整时间或补填信息，请联系负责的医护人员。', 'View follow-ups arranged by your care team. Contact them to change an appointment or complete missing information.')}
         </Typography>
-        <Tabs value={statusTab} onChange={(_e, next: 'all' | 'pending' | 'completed') => setStatusTab(next)} sx={{ borderBottom: 1, borderColor: 'divider' }}>
+        <Tabs variant="fullWidth" aria-label={text('随访状态', 'Follow-up status')} value={statusTab} onChange={(_e, next: 'all' | 'pending' | 'completed') => setSearchParams(queryFor(next, 0))} sx={{ borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { minWidth: 0, px: 0.5 } }}>
           <Tab value="all" label={text('全部', 'All')} />
           <Tab value="pending" label={text('待随访', 'Pending')} />
           <Tab value="completed" label={text('已完成', 'Completed')} />
@@ -92,7 +106,7 @@ function FollowUpHistory({ accountId }: { accountId: string }) {
                 <Chip size="small" color={status.color} label={text(status.label, statusEnglish[status.label] || status.label)} />
                 <Typography sx={{ flexGrow: 1 }}>{text(getFollowUpTypeLabel(record.follow_up_type), typeEnglish[getFollowUpTypeLabel(record.follow_up_type)] || getFollowUpTypeLabel(record.follow_up_type))}</Typography>
                 {canOpenFollowUpDetail(record) && (
-                  <Button size="small" onClick={() => navigate(`/app/follow-ups/${record.id}`, { state: { returnTo: `${window.location.pathname}${window.location.search}` } })}>
+                  <Button ref={record.id === focusId ? focusTarget : undefined} size="small" onClick={() => navigate(`/app/follow-ups/${record.id}`, { state: { returnTo } })}>
                     {text('查看详情', 'View details')}
                   </Button>
                 )}
@@ -112,9 +126,9 @@ function FollowUpHistory({ accountId }: { accountId: string }) {
           );
         })}
         {(page > 0 || data?.hasNext) && <Stack direction="row" spacing={2} alignItems="center" justifyContent="center">
-          <Button disabled={loading || page === 0} onClick={() => setSearchParams(page > 1 ? { page: String(page - 1) } : {})}>{text('上一页', 'Previous')}</Button>
+          <Button disabled={loading || page === 0} onClick={() => setSearchParams(queryFor(statusTab, page - 1))}>{text('上一页', 'Previous')}</Button>
           <Typography variant="body2">{text(`第 ${page + 1} 页`, `Page ${page + 1}`)}</Typography>
-          <Button disabled={loading || !data?.hasNext} onClick={() => setSearchParams({ page: String(page + 1) })}>{text('下一页', 'Next')}</Button>
+          <Button disabled={loading || !data?.hasNext} onClick={() => setSearchParams(queryFor(statusTab, page + 1))}>{text('下一页', 'Next')}</Button>
         </Stack>}
       </Stack>
     </Paper>

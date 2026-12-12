@@ -38,6 +38,7 @@ test('doctor opens authored education content and searches the knowledge center'
   assert.equal(await page.getByRole('heading', { name: '康复训练' }).count(), 0);
   await page.getByRole('button', { name: '查看正文' }).click();
   assert.equal(await page.getByText('请记录近期数据。').isVisible(), true);
+  if (process.env.REHAB_SCOPE_SHOTS) await page.screenshot({ path: path.join(process.env.REHAB_SCOPE_SHOTS, "doctor-knowledge390.png"), animations: "disabled" });
   await page.getByRole('tab', { name: '常用资料' }).click();
   assert.equal(await page.getByRole('link', { name: '查看' }).first().getAttribute('href'), '/medical/app/doctor/form-fill');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

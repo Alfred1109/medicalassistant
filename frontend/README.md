@@ -8,17 +8,41 @@ React、TypeScript、Vite、Material UI、Redux Toolkit 与 Axios。浏览器负
 
 | 页面 | 路径和可见状态 |
 | --- | --- |
-| [患者工作区](src/pages/Clinical/ClinicalWorkbench.tsx) | 选择已授权患者进入档案、随访、训练计划、监测及沟通 |
+| [管理工作台](src/pages/Admin/AdminDashboard.tsx) | `/app/admin/workspace`。待处理区按实际状态显示接入申请、退回材料、同步异常和来源答卷核对；未知状态单独重试。机构服务与临床记录仍分开 |
+| [接入审核](src/pages/Admin/AccessApplications.tsx) | `/app/admin/access-applications`。按状态恢复列表；通过依据只对应当前选中的本地账号，服务端确认申请、角色、决定与绑定目标后显示成功 |
+| [本地账号](src/components/Admin/AccountCreateDialog.tsx) | 医生、患者、健康管理师分别创建对应角色；[启停](src/components/Admin/AccountStatusButton.tsx)核对账号编号与角色。医生在职状态与登录状态分列，停用登录会撤销会话，不删除临床记录。OneID 接入仍走接入审核 |
+| [账号绑定管理](src/pages/Admin/AccountBindings.tsx) | `/app/admin/account-bindings`。临床患者与本地登录账号的显式关系，仅支持创建和按患者停用。不能查询、自动替换或恢复；需人工核实、审核人和凭证 |
+| [患者与问卷来源](src/pages/Admin/PatientLinks.tsx) | `/app/admin/patient-links`。按来源项目导入人员、核对角色和负责人；按项目、中心和受试者关联外部档案；按正式版本指定用途。历史列表跨项目，撤销患者关联影响整条记录，不等于停用账号 |
+| [组织机构管理](src/pages/Admin/OrganizationManagement.tsx) | `/app/admin/organizations`。搜索、添加和启停机构，不能以机构启停替代成员授权 |
+| [医学内容审核](src/pages/Clinical/ContentReviewRegistry.tsx) | `/app/content-review`。管理员可从工作台直达 `?status=returned`；医生默认待审。状态和页码可刷新恢复，历史与当前意见分开，审核通过不等于发布 |
+| [问卷任务](src/pages/Integration/FormFillTasksPage.tsx) | 管理员、医生、健康管理师各自工作台路径下的 `form-fill`。创建前核对患者、来源、用途与可选随访；校验回执后进入任务并保留返回筛选 |
+| [医护工作台](src/pages/Clinical/ClinicianHome.tsx) | `/app/doctor` 或 `/app/health-manager`。患者检索、预警、随访和训练核验；疗程预览按原队列顺序最多展示两份未核对清单，不推算患者总数或风险顺序。知识中心和 AI 助手在医生常用业务中，健康管理师优先显示医患沟通与随访 |
+| [任务中心](src/pages/RehabPlan/EpisodeInbox.tsx) | 工作台路径追加 `/tasks`。可选 `?queue=episode`（默认）、`alerts`、`followups`、`training`，刷新与浏览器返回按 URL 恢复分类；只读当前分类的队列。按患者和方案打开协作助手、准备清单或进入方案；领取不等于完成 |
+| [患者工作区](src/pages/Clinical/ClinicalWorkbench.tsx) | [医护全景](src/pages/Clinical/PatientPanorama.tsx)并列展示确认事实、就诊版本和同来源 ICF 观察。多方案先选择，再查看目标、执行与核验或主动分析。切换患者清除原方案；全局“康复”只携带患者编号 |
 | [健康档案](src/pages/Doctor/HealthRecords.tsx) | `/app/doctor/health-records/:patientId` 或 `/app/health-manager/health-records/:patientId`。档案 ID 不一定等于患者 ID |
-| [病历录入与查阅](src/pages/Doctor/ChartEntry.tsx) | 原路径加 `?entry=chart`。核对患者和来源，首录、新增就诊、按次回看修订。负责医生核对临床事实，可查更正记录。未保存跳转提示，冲突保留输入，历史版本只读 |
-| [方案工作台](src/pages/RehabPlan/ClinicianPlanWorkbench.tsx) | `/app/rehab-plans` 未选人时可展开[跨患者待办](src/pages/RehabPlan/EpisodeInbox.tsx)；`patientId` 与 `planId` 定位同一授权范围内的方案 |
+| [病历录入与查阅](src/pages/Doctor/ChartEntry.tsx) | 原路径加 `?entry=chart`。核对患者和来源，首录、新增就诊、按次回看修订。负责医生核对临床事实，可查更正记录。未保存跳转提示，冲突保留输入；从全景用 `revision` 定位只读历史，返回恢复同患者的方案选择 |
+| [方案工作台](src/pages/RehabPlan/ClinicianPlanWorkbench.tsx) | `/app/rehab-plans` 未选人时可展开[跨患者待办](src/pages/RehabPlan/EpisodeInbox.tsx)；`patientId` 与 `planId` 定位同一授权范围内的方案。可选 `stage`：basis 核对依据、edit 编辑草稿、publish 确认发布、progress 训练反馈、followup 患者随访、completion 复评结案。环节只表示当前页面，不代表已办状态 |
 | [疗程与随访](src/pages/RehabPlan/Episode.tsx) | 医生维护目标和依据，负责医护可准备和核对清单。跨患者待办可领取和释放。全程协作显示六阶段依据及排序来源；采纳仅留痕。方案结束后医生另行签认疗程结局 |
+| [环节协作](src/pages/RehabPlan/CoordinationReview.tsx) | 方案工作台主动分析后，优先列出当前环节的核对项，其他项保持服务端顺序。依据和动作来自规则，明确标注是否由模型辅助排序；意见针对整次核对，依据冲突后停用旧结果 |
+| [患者首页](src/pages/Patient/PatientMainDashboard.tsx) | `/app/patient/main-dashboard` 的待办、已发布方案和未来 7 天随访独立读取。待办数量只统计问卷、同意书和训练补交；最近随访可直达详情并返回原入口。首页最多列出两份在用方案，可去全部方案查看其余记录。没有在用方案时可回看最近发布的已完成版本。与[待办中心](src/pages/Patient/TodoCenter.tsx)共用来源提示和重试 |
+| [我的随访](src/pages/Patient/MyFollowUps.tsx) | `/app/patient/follow-ups` 的 `status=pending` 或 `status=completed` 与零基页码 `page` 可刷新恢复。按状态先筛选后分页，从[随访详情](src/pages/FollowUpDetailPage.tsx)返回定位原记录；从方案查看末次复评时，医护可返回同患者的方案 |
+
+## 临床任务的返回与确认
+
+- [任务来源](src/utils/clinicalTasks.ts)只保存办理入口和列表位置。直接从列表打开方案、训练反馈或随访后，可返回对应角色的工作台或任务分类，重新请求列表；任务中心的疗程批次、训练和预警页码随此次跳转保留。跨账号、角色、患者或方案不沿用返回入口。
+- 疗程任务先核对患者和方案，再由医护主动发起全程分析或准备随访清单。模型只辅助排序，可按规则工作；意见留痕不改变临床结果。任务内不编辑疗程目标或签认结案。清单核对要收到回执并重读当前依据；关闭弹窗后刷新原队列。待办消失本身不是临床完成证明。
+- 训练核验读取原视频和患者补交视频，加载失败可重试。未附视频可退回补充，不可通过；加载就绪不代表医护已观看。[共享回执契约](../shared/contracts.mjs)覆盖训练核验、周期创建/调整/验收及随访决定。
+- 预警处置按患者、记录、状态与版本核对。训练核验按方案、反馈、状态与版本核对，退回补充不同于核验通过；随访审阅按患者、节点、审阅者、决定、状态与版本核对。遇到回执不符先重读，不能把错误或未知状态当作成功。
 
 ## 状态与请求
 
 [账号中心](src/pages/Profile/AccountCenter.tsx)在个人资料内展示绑定和会话，不按联系方式认领账号。退出全部设备后需重新认证。
 
 [HTTP 客户端](src/services/httpClient.ts)按认证模式处理请求：OIDC 使用同源 Cookie 和写入 CSRF 头，legacy 使用本地令牌。患者切换时取消过期读取，禁止沿用上一人的内容。病历正文不写浏览器持久草稿。断网后以同一基版、相同内容和请求号重试；冲突不能自动重放覆盖。
+
+[医护导航](src/utils/clinicalNavigation.ts)统一患者全景、病历、ICF、康复方案、训练进度与随访的去向。全景中有多个方案时显式选择；同一账号、角色和患者可回到原方案的办理阶段，返回全景保留有效页签及报告定位。改选患者或方案不沿用旧方案的办理位置。
+
+ICF 和随访按患者读取和写入，不以当前浏览的方案过滤或创建关联。[流程栏](src/components/common/PatientJourneyBar.tsx)只在核对方案归属后提供对应的返回和进度入口。引用信息只在本次路由历史中传递；复制 ICF 或随访地址到新窗口时不带参考方案。无法核实时可以重试或继续按患者查看。离开未提交的评估、方案或新建随访有提示，草稿内容不写入浏览器持久存储。医生在同一发布版本内回查训练周期时保留结案输入，但须重新勾选确认。
 
 [通用 API](src/services/api.ts)、[医护方案](src/services/rehabClinicalWorkbench.ts)与[正式发布投影](src/services/rehabPublications.ts)各自处理所属契约，页面也可调用统一客户端。新类型遵守[类型边界](src/types/README.md)。
 
@@ -27,6 +51,7 @@ React、TypeScript、Vite、Material UI、Redux Toolkit 与 Axios。浏览器负
 在 frontend 目录使用 `npm ci`。仓库根启动脚本负责前后端联合运行；单独开发可在后端可用时用 `npm run dev`。构建和测试：
 
 ```bash
+npm run lint
 npm run build
 npm test
 REHAB_BROWSER_ARTIFACT_DIR=../output/records/after REHAB_EPISODE_SHOTS=../output/records/app \

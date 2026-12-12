@@ -13,15 +13,17 @@ function completionError(failure: unknown, fallback: string) {
   return workbenchError(failure, fallback);
 }
 
-export default function PlanCompletion({ planId, patientId, startDate, publicationId, disabled, onCompleted }: {
+export default function PlanCompletion({ planId, patientId, startDate, publicationId, disabled, active, note, onNote, onPending, onReviewCycles, onCompleted }: {
   planId: string; patientId: string; startDate?: string; publicationId: string; disabled: boolean; onCompleted: () => void;
+  active: boolean; note: string; onNote: (value: string) => void;
+  onPending: (pending: boolean) => void; onReviewCycles: () => void;
 }) {
   const { label } = useInterface();
   const [open, setOpen] = useState(false);
   const [revision, setRevision] = useState(0);
   const [items, setItems] = useState<CompletionReassessment[]>([]);
   const [selection, setSelection] = useState('');
-  const [note, setNote] = useState('');
+  const [cyclesPending, setCyclesPending] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [pending, setPending] = useState(false);
@@ -31,12 +33,17 @@ export default function PlanCompletion({ planId, patientId, startDate, publicati
   const attempt = useRef<OperationAttempt | null>(null);
 
   useEffect(() => {
+    if (!active) setConfirmed(false);
+  }, [active]);
+
+  useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
     setLoading(true);
     setItems([]);
     setSelection('');
     setConfirmed(false);
+    setCyclesPending(false);
     setLoadError(false);
     setError('');
     api.completionReassessments(planId, controller.signal)
@@ -62,15 +69,20 @@ export default function PlanCompletion({ planId, patientId, startDate, publicati
       expected_reassessment_version: selected.version, confirmed: true as const, note: note.trim() };
     attempt.current = nextOperationAttempt(attempt.current, 'plan:complete', body);
     setPending(true);
+    onPending(true);
+    setCyclesPending(false);
     setError('');
     try {
       await api.complete(planId, { request_id: attempt.current.id, ...body });
       setCompleted(true);
       onCompleted();
     } catch (failure) {
+      const code = (failure as { response?: { data?: { error?: string } } }).response?.data?.error;
+      setCyclesPending(code === 'REHAB_COMPLETION_CYCLES_PENDING');
       setError(completionError(failure, '暂未确认结案，请检查复评和周期验收后重试。'));
     } finally {
       setPending(false);
+      onPending(false);
     }
   };
 
@@ -79,7 +91,9 @@ export default function PlanCompletion({ planId, patientId, startDate, publicati
     <Box><RehabReportAction label="生成本期报告" context={{ patientId, planId, startDate, role: 'doctor' }} /></Box>
     {!open ? <Box><Button disabled={locked} onClick={() => setOpen(true)}>{label('核对末次复评并办理结案')}</Button></Box> : <>
       {loading && <CircularProgress size={20} aria-label={label('正在读取复评')} />}
-      {error && <Alert severity="error">{error}</Alert>}
+      {error && <Alert severity="error">{error}
+        {cyclesPending && <Box><Button disabled={locked} onClick={onReviewCycles}>{label("回到训练周期核验")}</Button></Box>}
+      </Alert>}
       {!loading && !items.length && !loadError && <Alert severity="info">{label('当前没有符合条件的复评。请在此方案发布后完成同一患者的末次复评并审阅通过。')}</Alert>}
       {items.length > 0 && <>
         <TextField select label={label('已审阅的末次复评')} value={selection} disabled={locked || loading}
@@ -87,7 +101,7 @@ export default function PlanCompletion({ planId, patientId, startDate, publicati
           {items.map(item => <MenuItem key={item.id} value={item.id}>{item.title} · {formatAppDate(item.reviewed_at, 'localeZh24')}</MenuItem>)}
         </TextField>
         <TextField label={label('结案结论与后续安排（患者可见）')} multiline minRows={3} value={note}
-          disabled={locked} inputProps={{ maxLength: 2000 }} onChange={event => { setNote(event.target.value); setConfirmed(false); }} />
+          disabled={locked} inputProps={{ maxLength: 2000 }} onChange={event => { onNote(event.target.value); setConfirmed(false); }} />
         <FormControlLabel label={label('我已核对末次复评和所需周期验收，确认本阶段康复结束')}
           control={<Checkbox checked={confirmed} disabled={locked || !selected || !note.trim()}
             onChange={event => setConfirmed(event.target.checked)} />} />

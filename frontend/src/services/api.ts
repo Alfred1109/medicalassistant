@@ -102,8 +102,8 @@ export const apiService = {
 
   // 康复计划接口
   rehabilitation: {
-    getPlans: (patientId?: string): Promise<AxiosResponse<any[]>> => 
-      api.get('/rehabilitation/plans', { params: { patient_id: patientId } }),
+    getPlans: (patientId?: string, signal?: AbortSignal): Promise<AxiosResponse<any[]>> =>
+      api.get('/rehabilitation/plans', { params: { patient_id: patientId }, signal }),
     
     getPlanById: (planId: string): Promise<AxiosResponse<any>> => 
       api.get(`/rehabilitation/plans/${planId}`),
@@ -123,8 +123,14 @@ export const apiService = {
     api.get('/health-records', { params: { patient_id: patientId, ...(params || {}) } }),
 
   // 随访记录
+  upcomingFollowUps: (signal: AbortSignal): Promise<AxiosResponse<FollowUpRecord[]>> =>
+    api.get('/health-records/followups/upcoming', { params: { days: 7 }, signal }),
   getFollowUps: (patientId: string, params?: Record<string, any>, signal?: AbortSignal): Promise<AxiosResponse<FollowUpRecord[]>> =>
-    api.get('/health-records/followups', { params: { patient_id: patientId, ...(params || {}) }, signal }),
+    api.get('/health-records/followups', {
+      params: { patient_id: patientId, ...(params || {}) },
+      // FastAPI expects repeated status keys, not status[].
+      paramsSerializer: { indexes: null }, signal,
+    }),
 
   getFollowUpWorkbench: (params: FollowUpWorkbenchQuery, signal?: AbortSignal): Promise<AxiosResponse<FollowUpWorkbenchPage>> =>
     api.get('/health-records/followup-workbench', { params, signal }),

@@ -1,6 +1,7 @@
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useCallback, useState, useEffect } from 'react';
 import { useSelector } from 'react-redux';
+import { taskReturn } from '../../utils/clinicalTasks';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   Box,
@@ -44,19 +45,22 @@ import { followUpStatuses, followUpTypes, getFollowUpStatusInfo, manualEntryText
 import { canReEvaluateFollowUp, canReviewFollowUp } from '../../utils/followupReview';
 import { useFollowUpWorkbench } from '../../hooks/useFollowUpWorkbench';
 import { validFollowUpId } from '../../utils/notificationTarget';
-import { patientWorkspaceReturn, type PatientDirectoryContext } from '../../utils/clinicalNavigation';
+import { formDialogSx, useFormExit } from '../../hooks/useFormExit';
+import { useDraftExitGuard } from '../../components/Layout/DraftExitGuard';
+import PatientJourneyBar from '../../components/common/PatientJourneyBar';
 
 const ALL_PATIENTS = 'all';
 
 const FollowUpManagement: React.FC = () => {
   const currentUser = useSelector((state: RootState) => state.auth.user);
-  return <FollowUpWorkspace key={`${currentUser?.id}:${currentUser?.role}`} currentUser={currentUser} />;
+  const [params] = useSearchParams();
+  const scope = params.get('patientId') || ALL_PATIENTS;
+  return <FollowUpWorkspace key={JSON.stringify([currentUser?.id, currentUser?.role, scope])} currentUser={currentUser} />;
 };
 
 const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = ({ currentUser }) => {
   const { text, preferences } = useInterface();
   const location = useLocation();
-  const workspaceState = location.state as { returnTo?: string; patientDirectory?: PatientDirectoryContext } | null;
   const [searchParams, setSearchParams] = useSearchParams();
   const followupLabel = (zh: string) => text(zh, ({
     '电话随访': 'Phone follow-up', '线上随访': 'Online follow-up', '门诊随访': 'Clinic visit', '家庭访视': 'Home visit',
@@ -75,7 +79,6 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
   const pageSize = readNumber('pageSize', 10, [5, 10, 25, 50]);
   const selectedPatientId = searchParams.get('patientId') || ALL_PATIENTS;
   const sourceAlertId = selectedPatientId === ALL_PATIENTS ? undefined : searchParams.get('sourceAlertId') || undefined;
-  const rolePrefix = currentUser?.role === 'health_manager' ? 'health-manager' : 'doctor';
   const filters: FollowUpFilters = {
     source_alert_id: sourceAlertId,
     status: followUpStatuses.find(item => item.value === searchParams.get('status'))?.value,
@@ -87,15 +90,19 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
   const updateQuery = useCallback((updates: Record<string, string | undefined>) => {
     const next = new URLSearchParams(searchParams);
     Object.entries(updates).forEach(([key, value]) => value ? next.set(key, value) : next.delete(key));
-    setSearchParams(next, { state: location.state });
+    const changed = next.get('patientId') !== searchParams.get('patientId');
+    if (changed) {
+      for (const key of ['sourceAlertId', 'followUp', 'action', 'page', 'name', 'planId', 'stage', 'feedbackId']) next.delete(key);
+    }
+    setSearchParams(next, { state: changed ? null : location.state });
   }, [searchParams, setSearchParams, location.state]);
   const setPage = useCallback((nextPage: number) => updateQuery({ page: nextPage > 0 ? String(nextPage) : undefined }), [updateQuery]);
 
-  const [selectedDirectoryPatient, setSelectedDirectoryPatient] = useState<PatientOption | null>(null);
   const [createPatient, setCreatePatient] = useState<PatientOption | null>(null);
   const scoped = useScopedPatientOption(currentUser?.role, currentUser?.id,
-    selectedPatientId === ALL_PATIENTS || selectedDirectoryPatient?.id === selectedPatientId ? '' : selectedPatientId);
-  const directoryPatient = selectedDirectoryPatient?.id === selectedPatientId ? selectedDirectoryPatient : scoped.data;
+    selectedPatientId === ALL_PATIENTS ? '' : selectedPatientId);
+  const directoryPatient = scoped.data;
+  const back = currentUser && taskReturn(currentUser, selectedPatientId, null, location.state?.taskOrigin);
 
   // 随访列表状态
   const today = formatAppDate(new Date(), 'yyyy-MM-dd');
@@ -136,6 +143,9 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
   });
   const [createError, setCreateError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [createEdited, setCreateEdited] = useState(false);
+  const createExit = useFormExit(createOpen && createEdited, createOpen && submitting, () => setCreateOpen(false));
+  useDraftExitGuard(createOpen && (createEdited || submitting), createExit.requestChange);
 
   // 编辑随访表单
   const [editForm, setEditForm] = useState<{
@@ -184,8 +194,10 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
   };
 
   // -------- 新建随访 --------
+  const canCreate = (selectedPatientId === ALL_PATIENTS || directoryPatient?.id === selectedPatientId)
+    && !(sourceAlertId && (loading || error));
   const handleAddFollowUp = () => {
-    if (sourceAlertId && (loading || error)) return;
+    if (!canCreate) return;
     setCreateSourceAlertId(sourceAlertId);
     setCreatePatient(directoryPatient);
     setCreateForm({
@@ -197,10 +209,12 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
       description: ''
     });
     setCreateError(null);
+    setCreateEdited(false);
     setCreateOpen(true);
   };
 
   const handleCreateSubmit = async () => {
+    if (submitting || !createOpen) return;
     if (!createForm.patient_id) {
       setCreateError(text('请选择患者', 'Select a patient.'));
       return;
@@ -215,7 +229,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
     }
     try {
       setSubmitting(true);
-      await apiService.createFollowUp({
+      const { data } = await apiService.createFollowUp({
         patient_id: createForm.patient_id,
         follow_up_type: createForm.follow_up_type,
         scheduled_date: createForm.scheduled_date.toISOString(),
@@ -224,6 +238,11 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         provider_id: currentUser?.id,
         created_by: currentUser?.id
       });
+      if (!data?.id || data.patient_id !== createForm.patient_id
+          || (createSourceAlertId && data.source_alert_id !== createSourceAlertId)) {
+        setCreateError(text('回执与随访对象不符，请先刷新列表核对，勿重复创建。', 'Response mismatch. Check the list before creating another follow-up.'));
+        return;
+      }
       setCreateOpen(false);
       showSnackbar(text('随访创建成功', 'Follow-up created.'), 'success');
       await loadFollowUps();
@@ -367,11 +386,25 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
   };
 
   const handlePatientChange = (patient: PatientOption | null) => {
-    setSelectedDirectoryPatient(patient);
     updateQuery({ page: undefined, patientId: patient?.id, sourceAlertId: undefined });
   };
 
-  const handleCreateFormChange = (field: 'patient_id' | 'follow_up_type' | 'description', value: string) => {
+  const changeCreatePatient = (patient: PatientOption | null) => {
+    const patientId = patient?.id ?? '';
+    if (patientId === createForm.patient_id || createSourceAlertId) return;
+    const replacing = !!createForm.patient_id;
+    createExit.requestChange(() => {
+      setCreatePatient(patient);
+      setCreateForm(previous => replacing
+        ? { patient_id: patientId, follow_up_type: 'phone', scheduled_date: new Date(), description: '' }
+        : { ...previous, patient_id: patientId });
+      setCreateEdited(true);
+      setCreateError(null);
+    }, replacing && createEdited);
+  };
+
+  const handleCreateFormChange = (field: 'follow_up_type' | 'description', value: string) => {
+    setCreateEdited(true);
     setCreateForm(prev => ({ ...prev, [field]: value }));
     if (createError) {
       setCreateError(null);
@@ -381,14 +414,17 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
 
   return (
     <Box>
+      {back && <Button component={Link} to={back.to} state={back.state}>
+        {back.home ? text('返回工作台','Back to dashboard') : text('返回任务中心','Back to tasks')}
+      </Button>}
       <Typography variant="h5" gutterBottom>
         {text('随访管理', 'Follow-up management')}
       </Typography>
-      {selectedPatientId !== ALL_PATIENTS && <Button size="small" component={Link}
-        to={patientWorkspaceReturn(rolePrefix === 'health-manager' ? 'health_manager' : 'doctor', selectedPatientId, workspaceState?.returnTo)}
-        state={{ patientDirectory: workspaceState?.patientDirectory }} sx={{ mb: 1 }}>
-        {text('返回该患者工作区', 'Return to patient workspace')}
-      </Button>}
+      {scoped.loading && <Typography role="status">{text('正在核对患者范围…', 'Checking patient access…')}</Typography>}
+      {!!scoped.error && <Alert severity="warning" action={<Button onClick={scoped.reload}>{text('重试', 'Retry')}</Button>}>
+        {text('无法核对当前患者，请重试或重新选择患者。','Unable to verify this patient. Retry or select another patient.')}
+      </Alert>}
+      {currentUser && directoryPatient && <PatientJourneyBar actor={currentUser} patient={directoryPatient} current="visits" />}
       <Typography variant="body2" color="text.secondary" paragraph>
         {text('查看并管理患者的随访计划。手工录入后进入待审阅，责任医护审阅通过后完成随访。当前口径：计划时间过后 1 天仍未完成记为逾期；计划时间过后 30 天且已向患者提醒至少 3 次仍无响应记为失访。管理员可调整这些天数。医护仍可写明原因手工标记逾期、认定失访，或恢复已失访的随访。', 'View and manage patient follow-up plans. Manual entries await review and are complete after clinical approval. Current rule: a visit becomes overdue one day after its scheduled time, and lost after 30 days with at least 3 patient reminders. An administrator can change these numbers. Clinicians can also record reasons to mark a follow-up overdue or lost, or restore a lost follow-up.')}
       </Typography>
@@ -430,7 +466,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         pageSize={pageSize}
         onPageChange={setPage}
         onPageSizeChange={changePageSize}
-        onAdd={sourceAlertId && (loading || error) ? undefined : handleAddFollowUp}
+        onAdd={canCreate ? handleAddFollowUp : undefined}
         onEdit={handleEditFollowUp}
         onView={setDetailsId}
         onReEvaluate={setReEvaluateId}
@@ -449,6 +485,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
       />
 
       <FollowUpDetailsDialog
+        expectedPatientId={selectedPatientId === ALL_PATIENTS ? undefined : selectedPatientId}
         followUpId={detailsId}
         actor={currentUser ? { id: currentUser.id, role: currentUser.role } : null}
         onClose={() => { setDetailsId(null); clearLinkedFollowUp(); }}
@@ -470,6 +507,8 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
       />
 
       <FollowUpReviewDialog
+        expectedPatientId={selectedPatientId === ALL_PATIENTS ? undefined : selectedPatientId}
+        key={reviewId}
         followUpId={reviewId}
         actor={currentUser ? { id: currentUser.id, role: currentUser.role } : null}
         onClose={() => { setReviewId(null); clearLinkedFollowUp(); }}
@@ -497,9 +536,11 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
       </Dialog>
 
       {/* 新建随访对话框：对齐后端 FollowUpRecordCreate（第二代）必填字段 */}
+      {createExit.prompt}
       <Dialog
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        sx={formDialogSx}
+        onClose={createExit.requestClose}
         fullWidth
         maxWidth="sm"
       >
@@ -509,10 +550,10 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
             {currentUser && <PatientSelect fullWidth required error={!!createError && !createForm.patient_id}
               role={currentUser.role} actorId={currentUser.id} label={text('患者', 'Patient')} disabled={submitting || !!createSourceAlertId}
               value={createForm.patient_id ? createPatient ?? { id: createForm.patient_id, name: createForm.patient_id } : undefined}
-              onChange={patient => {
-                setCreatePatient(patient);
-                handleCreateFormChange('patient_id', patient?.id ?? '');
-              }} />}
+              onChange={changeCreatePatient} />}
+            {createForm.patient_id && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+              {text('患者编号：', 'Patient ID: ')}{createForm.patient_id}
+            </Typography>}
             {createSourceAlertId && <Typography variant="body2" color="text.secondary">
               {text('来源预警', 'Source alert')} · {createSourceAlertId}
             </Typography>}
@@ -538,6 +579,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
                 value={createForm.scheduled_date}
                 onChange={(date) => {
                   if (date) {
+                    setCreateEdited(true);
                     setCreateForm(prev => ({ ...prev, scheduled_date: date }));
                   }
                 }}
@@ -566,7 +608,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setCreateOpen(false)} disabled={submitting}>{text('取消', 'Cancel')}</Button>
+          <Button onClick={createExit.requestClose} disabled={submitting}>{text('取消', 'Cancel')}</Button>
           <Button
             onClick={handleCreateSubmit}
             variant="contained"

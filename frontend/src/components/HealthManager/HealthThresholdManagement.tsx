@@ -25,7 +25,6 @@ import Select, { SelectChangeEvent } from '@mui/material/Select';
 import MenuItem from '@mui/material/MenuItem';
 import FormHelperText from '@mui/material/FormHelperText';
 import Grid from '@mui/material/Grid';
-import Divider from '@mui/material/Divider';
 import Alert from '@mui/material/Alert';
 import CircularProgress from '@mui/material/CircularProgress';
 import Snackbar from '@mui/material/Snackbar';
@@ -33,10 +32,6 @@ import TablePagination from '@mui/material/TablePagination';
 import Tooltip from '@mui/material/Tooltip';
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
-import InfoIcon from '@mui/icons-material/Info';
-import WarningIcon from '@mui/icons-material/Warning';
-import ErrorIcon from '@mui/icons-material/Error';
 
 
 // 健康数据阈值接口
@@ -318,10 +313,9 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
         submitData.patient_id = patientId;
       }
 
-      let response;
       if (currentThresholdId) {
         // 更新现有阈值
-        response = await httpClient.put(
+        await httpClient.put(
           `/health/alerts/thresholds/${currentThresholdId}`,
           submitData
         );
@@ -332,7 +326,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
         });
       } else {
         // 创建新阈值
-        response = await httpClient.post(
+        await httpClient.post(
           `/health/alerts/thresholds`,
           submitData
         );

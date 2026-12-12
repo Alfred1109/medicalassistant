@@ -8,7 +8,7 @@
  * - 从已核实的患者来源和问卷用途创建任务。
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AdminQuestionnaireFlow from '../../components/Admin/AdminQuestionnaireFlow';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -67,6 +67,11 @@ const STATUS_COLORS: Record<string, 'default' | 'primary' | 'info' | 'warning' |
 const STATUS_OPTIONS = Object.keys(STATUS_LABELS);
 
 const FormFillTasksPage: React.FC = () => {
+  const actor = useSelector((state: RootState) => state.auth.user);
+  return actor ? <TaskList key={actor.role + ':' + actor.id} /> : null;
+};
+
+function TaskList() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { text } = useInterface();
@@ -77,11 +82,11 @@ const FormFillTasksPage: React.FC = () => {
   const requestedPage = Number(searchParams.get('page'));
   const requestedPageSize = Number(searchParams.get('pageSize'));
   const pageSize = [10, 20, 50, 100].includes(requestedPageSize) ? requestedPageSize : 20;
-  const query: FillTaskListPage = {
+  const query = useMemo<FillTaskListPage>(() => ({
     status: STATUS_OPTIONS.includes(searchParams.get('status') || '') ? searchParams.get('status') || '' : '',
     page: Number.isSafeInteger(requestedPage) && requestedPage >= 0 && Number.isSafeInteger(requestedPage * pageSize) ? requestedPage : 0,
     pageSize,
-  };
+  }), [pageSize, requestedPage, searchParams]);
   const queryRef = useRef(query);
   const requestId = useRef(0);
   const [loading, setLoading] = useState(true);
@@ -91,14 +96,14 @@ const FormFillTasksPage: React.FC = () => {
 
   const rolePrefix = user?.role === 'admin' ? 'admin' : user?.role === 'health_manager' ? 'health-manager' : 'doctor';
 
-  const setListLocation = (next: FillTaskListPage, replace = false) => {
+  const setListLocation = useCallback((next: FillTaskListPage, replace = false) => {
     queryRef.current = next;
     const params = new URLSearchParams();
     if (next.status) params.set('status', next.status);
     if (next.page > 0) params.set('page', String(next.page));
     if (next.pageSize !== 20) params.set('pageSize', String(next.pageSize));
     setSearchParams(params, { replace });
-  };
+  }, [setSearchParams]);
   const returnTo = () => {
     const params = new URLSearchParams();
     if (query.status) params.set('status', query.status);
@@ -128,12 +133,12 @@ const FormFillTasksPage: React.FC = () => {
     } finally {
       if (currentRequest === requestId.current) setLoading(false);
     }
-  }, [text, setSearchParams]);
+  }, [text, setListLocation]);
 
   useEffect(() => {
     void load(query);
     return () => { requestId.current += 1; };
-  }, [load, query.status, query.page, query.pageSize]);
+  }, [load, query]);
 
   const handleOpen = (task: FillTask) => {
     navigate(`/app/${rolePrefix}/form-fill/${task.id}`, { state: { returnTo: returnTo() } });
@@ -204,10 +209,10 @@ const FormFillTasksPage: React.FC = () => {
           <Button variant="contained" onClick={() => setCreating(true)}>{text('新建任务', 'New task')}</Button>
         </Box>
       </Box>
-      <FillTaskCreateDialog open={creating} onClose={() => setCreating(false)} onCreated={id => {
+      {creating && <FillTaskCreateDialog open onClose={() => setCreating(false)} onCreated={id => {
         setCreating(false);
         navigate(`/app/${rolePrefix}/form-fill/${id}`, { state: { returnTo: returnTo() } });
-      }} />
+      }} />}
 
       <Box display="flex" gap={2} mb={2} alignItems={{ xs: 'stretch', sm: 'center' }} flexDirection={{ xs: 'column', sm: 'row' }}>
         <TextField
@@ -383,6 +388,6 @@ const FormFillTasksPage: React.FC = () => {
       </Typography>
     </Box>
   );
-};
+}
 
 export default FormFillTasksPage;

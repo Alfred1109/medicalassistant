@@ -9,6 +9,9 @@ import { patientDomainErrorCopy } from '../../services/patientErrors';
 import { operationId } from '../../utils/rehabClinicalWorkbench';
 import { useInterface } from '../../interface/InterfaceProvider';
 
+import type { taskSource } from '../../utils/clinicalTasks';
+
+type Source = ReturnType<typeof taskSource>;
 const PAGE_SIZE = 3;
 
 interface TrainingReview {
@@ -23,7 +26,7 @@ interface MonitoringAlert {
 type AlertStatus = 'active' | Disposition;
 type Disposition = 'resolved' | 'ignored';
 interface WorkItem {
-  id: string; title: string; description: string; to?: string; alert?: MonitoringAlert;
+  id: string; patientId: string; planId?: string; patientName?: string; title: string; description: string; to?: string; alert?: MonitoringAlert;
 }
 type Queue = 'training' | 'alerts';
 
@@ -43,8 +46,11 @@ async function loadQueue(kind: Queue, page: number, signal: AbortSignal, status:
   if (kind === 'training') {
     const {data} = await http.get<{items:TrainingReview[];total:number}>('/rehabilitation/plans/training-review-queue',
       {params:{skip, limit:PAGE_SIZE}, signal});
+    if (!Array.isArray(data.items) || !Number.isSafeInteger(data.total) || data.total < data.items.length ||
+        data.items.some(row => !row?.patient_id || !row.plan_id || !row.id)) throw Error('Invalid training queue');
     const rows = data.items.map((row): WorkItem => ({
-      id: row.id, title: [row.patient_name, row.item_name || row.plan_name].filter(Boolean).join(' · '),
+      id: row.id, patientId: row.patient_id, planId: row.plan_id, patientName: row.patient_name || row.patient_id,
+      title: row.item_name || row.plan_name,
       description: formatAppDate(row.performed_at, 'minute'),
       to: '/app/rehab-progress?' + new URLSearchParams({patientId:row.patient_id, planId:row.plan_id, feedbackId:row.id}),
     }));
@@ -52,23 +58,39 @@ async function loadQueue(kind: Queue, page: number, signal: AbortSignal, status:
   }
   const {data} = await http.get<MonitoringAlert[]>('/health/alerts/alerts',
     {params:{status, skip, limit:PAGE_SIZE + 1}, signal});
+  if (!Array.isArray(data) || data.some(row => !row?.patient_id || !row.id || (row.status && row.status !== status)))
+    throw Error('Invalid alert queue');
   const rows = data.slice(0, PAGE_SIZE).map((alert): WorkItem => ({
-    id: alert.id, title: alertTitle(alert) + ' · ' + alertReading(alert),
+    id: alert.id, patientId: alert.patient_id, title: alertTitle(alert) + ' · ' + alertReading(alert),
     description: formatAppDate(alert.recorded_at, 'minute', {assumeUtc:true}), alert,
   }));
   return {rows, more:data.length > PAGE_SIZE, total:null};
 }
 
-export function useClinicalReviewQueue(kind: Queue, status: AlertStatus = 'active') {
-  const [page, setPage] = useState(0);
-  const resource = useAsyncResource(useCallback((signal: AbortSignal) => loadQueue(kind, page, signal, status), [kind, page, status]));
+export function useClinicalReviewQueue(kind: Queue, status: AlertStatus = 'active', enabled = true, initialPage = 0) {
+  const [page, setPage] = useState(initialPage);
+  const resource = useAsyncResource(useCallback((signal: AbortSignal) => loadQueue(kind, page, signal, status), [kind, page, status]), enabled);
   useEffect(() => {
-    if (page > 0 && resource.data && !resource.data.rows.length) setPage(page - 1);
+    if (page > 0 && resource.data && !resource.data.rows.length) {
+      const total = resource.data.total;
+      setPage(total === null ? 0 : Math.max(0, Math.min(page - 1, Math.ceil(total / PAGE_SIZE) - 1)));
+    }
   }, [page, resource.data]);
   return {...resource, page, setPage};
 }
 
-export default function ClinicalReviewQueue({kind, basePath, queue}: {
+// Wrap at the patient/action boundary before splitting either label on narrow screens.
+export function TaskTitle({ patient, title }: { patient?: string; title: string }) {
+  if (!patient) return <Typography variant="body2" fontWeight={600}>{title}</Typography>;
+  return <Typography variant="body2" fontWeight={600} sx={{
+    '& span': { display: 'inline-block', maxWidth: '100%', textWrap: 'balance', verticalAlign: 'top' },
+  }}>
+    <span>{patient}</span>{' '}<span>· {title}</span>
+  </Typography>;
+}
+
+export default function ClinicalReviewQueue({kind, basePath, queue, source}: {
+  source: Source;
   kind:Queue; basePath:string; queue:ReturnType<typeof useClinicalReviewQueue>;
 }) {
   const {text} = useInterface();
@@ -91,15 +113,19 @@ export default function ClinicalReviewQueue({kind, basePath, queue}: {
     {failed && <Alert severity="warning" action={<Button size="small" onClick={reload}>{text('重试','Retry')}</Button>}>{text('列表读取失败。','Could not load this list.')}</Alert>}
     {result?.rows.map(row => <Stack key={row.id} direction="row" alignItems="center" justifyContent="space-between" gap={1}
       sx={{ py:1, borderTop:'1px solid', borderColor:'divider' }}>
-      <Box sx={{minWidth:0,overflowWrap:'anywhere'}}><Typography variant="body2" fontWeight={600}>{row.title}</Typography>
-        <Typography variant="caption" color="text.secondary">{row.description}</Typography></Box>
-      {row.to ? <Button component={Link} to={row.to} size="small">{text('核验','Review')}</Button>
+      <Box sx={{minWidth:0,overflowWrap:'anywhere'}}><TaskTitle patient={row.patientName} title={row.title} />
+        {row.alert && <Typography variant="body2">
+          {row.alert.alert_level === 'critical' ? text('严重','Critical') : row.alert.alert_level === 'warning' ? text('警告','Warning') : row.alert.alert_level}
+          {' · '}{text('患者编号','Patient ID')} {row.patientId}
+        </Typography>}
+        <Typography variant="caption" color="text.secondary">{row.planId && text('核对训练视频 · ', 'Review video · ')}{row.description}</Typography></Box>
+      {row.to ? <Button component={Link} state={source(row.patientId, row.planId)} to={row.to} size="small">{text('核验','Review')}</Button>
         : <Button size="small" onClick={() => { setReceipt(''); setSelected(row.alert || null); }}>{text('查看预警','View alert')}</Button>}
     </Stack>)}
     {(page > 0 || result?.more) && <Stack direction="row" justifyContent="flex-end" spacing={1}>
       <Button size="small" disabled={!result || page === 0} onClick={() => setPage(page-1)}>{text('上一页','Previous')}</Button>
       <Button size="small" disabled={!result?.more} onClick={() => setPage(page+1)}>{text('下一页','Next')}</Button></Stack>}
-    {selected && <AlertDetails alert={selected} basePath={basePath} close={() => setSelected(null)}
+    {selected && <AlertDetails source={source} alert={selected} basePath={basePath} close={() => setSelected(null)}
       refresh={() => { setSelected(null); reload(); }} onSaved={status => {
         setReceipt(status === 'resolved' ? text('已标记解决。', 'Alert resolved.') : text('已忽略预警。', 'Alert ignored.'));
         setSelected(null);
@@ -119,16 +145,17 @@ function AlertFacts({alert}: {alert: MonitoringAlert}) {
   </Stack>;
 }
 
-function AlertFollowUpLink({alert, basePath, disabled}: {alert: MonitoringAlert; basePath: string; disabled?: boolean}) {
+function AlertFollowUpLink({alert, basePath, disabled, source}: {source?: Source; alert: MonitoringAlert; basePath: string; disabled?: boolean}) {
   const {text} = useInterface();
   if (!alert.patient_id || alert.patient_id === 'all' || !/^[a-f0-9]{24}$/i.test(alert.id)) return null;
   const query = new URLSearchParams({ patientId:alert.patient_id, sourceAlertId:alert.id });
-  return <Button component={Link} size="small" disabled={disabled} to={basePath + '/follow-ups?' + query}>
+  return <Button component={Link} size="small" disabled={disabled} state={source?.(alert.patient_id)} to={basePath + '/follow-ups?' + query}>
     {text('查看关联随访', 'View linked follow-ups')}
   </Button>;
 }
 
-function AlertDetails({alert, basePath, close, refresh, onSaved}: {
+function AlertDetails({alert, basePath, close, refresh, onSaved, source}: {
+  source: Source;
   alert: MonitoringAlert; basePath: string; close: () => void; refresh: () => void; onSaved: (status: Disposition) => void;
 }) {
   const {text} = useInterface();
@@ -149,7 +176,7 @@ function AlertDetails({alert, basePath, close, refresh, onSaved}: {
       const {data} = await http.put<MonitoringAlert>('/health/alerts/alerts/' + encodeURIComponent(alert.id), {
         status, resolution_notes:trimmed, expected_version:alert.version ?? 0, request_id:attempt.current.id,
       });
-      if (data.id !== alert.id || data.status !== status || data.version !== (alert.version ?? 0) + 1) {
+      if (data.id !== alert.id || data.patient_id !== alert.patient_id || data.status !== status || data.version !== (alert.version ?? 0) + 1) {
         setConflict(true);
         setError(text('预警状态已变化，请刷新列表核对。', 'The alert changed. Refresh the list to verify its status.'));
         return;
@@ -181,7 +208,7 @@ function AlertDetails({alert, basePath, close, refresh, onSaved}: {
       <Button disabled={saving} component={Link} to={basePath + '/monitoring/' + encodeURIComponent(alert.patient_id)}>
         {text('打开患者监测', 'Open patient monitoring')}
       </Button>
-      <AlertFollowUpLink alert={alert} basePath={basePath} disabled={saving || conflict} />
+      <AlertFollowUpLink source={source} alert={alert} basePath={basePath} disabled={saving || conflict} />
       {conflict ? <Button onClick={refresh}>{text('刷新预警列表', 'Refresh alerts')}</Button> : <>
         <Button color="warning" disabled={saving || !notes.trim()} onClick={() => void save('ignored')}>{text('忽略预警', 'Ignore alert')}</Button>
         <Button variant="contained" disabled={saving || !notes.trim()} onClick={() => void save('resolved')}>{text('标记解决', 'Mark resolved')}</Button>

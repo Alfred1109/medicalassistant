@@ -15,22 +15,17 @@ import {
   Select,
   MenuItem,
   TextField,
-  Button,
   IconButton,
-  Tooltip,
   Stack,
   Menu,
   ListItemIcon,
   ListItemText
 } from '@mui/material';
-import FilterListIcon from '@mui/icons-material/FilterList';
 import FileDownloadIcon from '@mui/icons-material/FileDownload';
 import ShareIcon from '@mui/icons-material/Share';
 import LocalPrintshopIcon from '@mui/icons-material/LocalPrintshop';
 import GroupWorkIcon from '@mui/icons-material/GroupWork';
 import TodayIcon from '@mui/icons-material/Today';
-import CalendarViewMonthIcon from '@mui/icons-material/CalendarViewMonth';
-import CalendarViewWeekIcon from '@mui/icons-material/CalendarViewWeek';
 import Timeline from '@mui/lab/Timeline';
 import TimelineItem from '@mui/lab/TimelineItem';
 import TimelineSeparator from '@mui/lab/TimelineSeparator';
@@ -38,7 +33,7 @@ import TimelineConnector from '@mui/lab/TimelineConnector';
 import TimelineContent from '@mui/lab/TimelineContent';
 import TimelineDot from '@mui/lab/TimelineDot';
 import TimelineOppositeContent from '@mui/lab/TimelineOppositeContent';
-import { parseISO, subDays, startOfDay, endOfDay, startOfMonth, endOfMonth, startOfWeek, endOfWeek } from 'date-fns';
+import { parseISO, subDays, startOfDay, startOfMonth, startOfWeek, endOfWeek } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
 
 // 图标导入
@@ -405,10 +400,11 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
         case 'day':
           groupKey = formatAppDate(date, 'yyyy-MM-dd');
           break;
-        case 'week':
+        case 'week': {
           const weekStart = startOfWeek(date, { locale: zhCN });
           groupKey = formatAppDate(weekStart, 'yyyy-MM-dd');
           break;
+        }
         case 'month':
           groupKey = formatAppDate(date, 'yyyy-MM');
           break;

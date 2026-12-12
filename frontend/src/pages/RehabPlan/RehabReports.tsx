@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
-  Divider, MenuItem, Paper, Stack, TextField, Typography,
+  MenuItem, Paper, Stack, TextField, Typography,
 } from '@mui/material';
 import { rehabReports, type RehabReport, type RehabReportSummary } from '../../services/rehabReports';
 import { formatAppDate } from '../../utils/dateTime';

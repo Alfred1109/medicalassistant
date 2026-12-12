@@ -2,7 +2,6 @@ import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
 import { apiService } from '../../services/api';
-import { formatAppDate } from '../../utils/dateTime';
 import type { FollowUpRecord, FollowUpSummaryPayload } from '../../types/followup';
 import { canReEvaluateFollowUp, followUpError } from '../../utils/followupReview';
 import { getFollowUpStatusBadge, getFollowUpTypeLabel, getFollowUpSummaryRows, getOverdueMarker, getLostMarker } from '../../constants/followup';
@@ -12,6 +11,7 @@ import FollowUpReminderPanel from './FollowUpReminderPanel';
 import FollowUpHandoffDialog, { canHandoffFollowUp } from './FollowUpHandoffDialog';
 
 type Props = {
+  expectedPatientId?: string;
   followUpId: string | null; actor: { id: string; role: string } | null;
   onClose: () => void; onOpen: (id: string) => void; onReEvaluate: (id: string) => void;
   onHandoff?: () => void;
@@ -74,7 +74,7 @@ function FollowUpSummaryEditor({ record, actor, onSaved }: {
   </>;
 }
 
-function FollowUpDetailsContent({ followUpId, actor, onClose, onOpen, onReEvaluate, onHandoff }: Props) {
+function FollowUpDetailsContent({ expectedPatientId, followUpId, actor, onClose, onOpen, onReEvaluate, onHandoff }: Props) {
   const { label: uiLabel, text } = useInterface();
   const [record, setRecord] = useState<FollowUpRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -86,11 +86,17 @@ function FollowUpDetailsContent({ followUpId, actor, onClose, onOpen, onReEvalua
     setRecord(null); setError(null);
     if (!followUpId) return;
     setLoading(true);
-    apiService.getFollowUp(followUpId).then(({ data }) => { if (!cancelled) setRecord(data); })
+    apiService.getFollowUp(followUpId).then(({ data }) => {
+      if (cancelled) return;
+      if (data?.id !== followUpId || (expectedPatientId && data.patient_id !== expectedPatientId)) {
+        setError('随访与当前患者或记录不符，请返回列表核对。'); return;
+      }
+      setRecord(data);
+    })
       .catch(loadError => { if (!cancelled) setError(followUpError(loadError, '无法读取该访视，可能已无访问权限。')); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [followUpId, reload]);
+  }, [expectedPatientId, followUpId, reload]);
   const summaryRows = record ? getFollowUpSummaryRows(record.followup_summary) : [];
   return <Dialog open={!!followUpId} onClose={onClose} fullWidth maxWidth="md">
     <DialogTitle>{uiLabel("随访详情")}</DialogTitle>

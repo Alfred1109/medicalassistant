@@ -1,5 +1,8 @@
 // 菜单与路由表必须来自同一份声明（config/appRoutes.ts）。
 // 运行：node --experimental-strip-types frontend/tests/navigation-routes.test.mjs
+import { careDestinations, careRouteState, planReturn, planStage, scopedPlanContext } from '../src/utils/clinicalNavigation.ts';
+import { taskPosition, taskReturn, taskSource } from '../src/utils/clinicalTasks.ts';
+import assert from 'node:assert/strict';
 import { APP_ROUTE_PATHS, NAV_BASE, NAV_SECTIONS, flattenRoutes, navigationGaps, resolveNavEntry } from '../src/config/appRoutes.ts';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +30,8 @@ const required = [
   '/app/rehab-plans',
   '/app/agents',
   '/app/doctor/patients',
+  '/app/doctor/tasks',
+  '/app/health-manager/tasks',
   '/app/doctor/statistics',
   '/app/health-manager/statistics',
   '/app/health-manager/health-data-timeline',
@@ -83,5 +88,50 @@ const routeBindings = readFileSync(path.resolve(path.dirname(fileURLToPath(impor
 if (!routeBindings.includes("'patient.contact-doctor': <DoctorContact />")
     || !routeBindings.includes("'exercise-recommendations': <PatientAssistantRecommendations />")) {
   throw new Error('患者转人工页面或患者训练推荐入口没有挂载到实际路由组件');
+}
+const context = { patientId: 'p1', planId: 'a1', stage: 'completion' };
+assert.equal(planReturn('p2', context), null);
+assert.equal(planReturn('p1', context), '/app/rehab-plans?patientId=p1&planId=a1&stage=completion');
+assert.equal(planStage('https://invalid.test'), 'basis');
+
+for (const role of ['health_manager', 'doctor']) {
+  const actor = { id: 'staff-a', role };
+  const directory = { actorId: actor.id, role, patientId: 'p1', patientName: '患者甲', page: 2, keyword: '甲' };
+  const root = '/app/' + role.replace('_', '-');
+  const workspace = root + '/clinical?patientId=p1';
+  const planId = 'a'.repeat(24);
+  const report = '&tab=reports&reportId=' + 'b'.repeat(24);
+  const training = taskSource(actor, false, 'training', { page: 2 })('p1', planId).taskOrigin;
+  const back = taskReturn(actor, 'p1', planId, training);
+  assert.equal(back.to, root + '/tasks?queue=training');
+  assert.deepEqual(taskPosition(actor, false, 'training', back.state.taskPosition), { page: 2 });
+  assert.deepEqual(taskPosition(actor, true, 'training', back.state.taskPosition), {});
+  assert.deepEqual(taskPosition(actor, false, 'alerts', back.state.taskPosition), {});
+  assert.equal(taskReturn(actor, 'p2', planId, training), undefined);
+  assert.equal(taskReturn(actor, 'p1', 'another', training), undefined);
+  for (const invalid of [{ actorId: 'other' }, {role:'patient'}, { queue:'//example.test' }])
+    assert.equal(taskReturn(actor, 'p1', planId, { ...training, ...invalid }), undefined);
+  const after = 'd'.repeat(24);
+  const inbox = taskSource(actor, false, 'episode', { after })('p1', planId);
+  assert.equal(taskReturn(actor, 'p1', planId, inbox.taskOrigin).state.taskPosition.after, after);
+  assert.deepEqual(taskPosition(actor, false, 'episode', { ...inbox.taskOrigin, after: '../' }), {});
+  const home = taskSource(actor, true, 'followups')('p1');
+  assert.equal(taskReturn(actor, 'p1', null, home.taskOrigin).to, root);
+  const choice = { planId, stage: 'completion', page: 3, feedbackId: 'feedback-1' };
+  const state = careRouteState(actor, 'p1', directory, workspace + report + '&ignored=1', choice);
+  assert.equal(state.returnTo, workspace + '&planId=' + planId + report);
+  assert.equal(state.patientDirectory, directory);
+  const hint = state.planContext;
+  assert.equal(planReturn('p1', hint), '/app/rehab-plans?patientId=p1&planId=' + planId + '&stage=completion&page=3');
+  const actions = careDestinations(role, 'p1', hint);
+  assert.equal(actions.assessment, root + '/icf?patientId=p1');
+  assert.equal(actions.visits, root + '/follow-ups?patientId=p1');
+  assert.equal(actions.progress, '/app/rehab-progress?patientId=p1&planId=' + planId + '&feedbackId=feedback-1');
+  for (const invalid of [{ actorId: 'staff-b' }, { role: 'admin' }, { patientId: 'p2' }, { planId: '../other' }])
+    assert.equal(scopedPlanContext(actor, 'p1', { ...hint, ...invalid }), undefined);
+  assert.equal(careRouteState(actor, 'p2', directory, state.returnTo).patientDirectory, null);
+  assert.equal(careRouteState(actor, 'p2', directory, state.returnTo).returnTo, root + '/clinical?patientId=p2');
+  assert.equal(careRouteState(actor, 'p1', null, 'https://invalid.test' + state.returnTo).returnTo, workspace);
+  assert.equal(careRouteState(actor, 'p1', null, state.returnTo).returnTo, workspace + report);
 }
 console.log('navigation routes consistent');

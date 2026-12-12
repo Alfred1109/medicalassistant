@@ -26,6 +26,7 @@ const LOGIN_RETURN_KEY = 'rehab.login.return';
 const LOGIN_RETURN_TTL = 30 * 60 * 1000;
 
 function validAppReturnPath(path: unknown): path is string {
+  // eslint-disable-next-line no-control-regex -- reject raw control bytes before URL parsing
   if (typeof path !== 'string' || path.length > 2048 || /[\\\u0000-\u0020]/.test(path)) return false;
   const pathname = path.split(/[?#]/, 1)[0];
   if (!/^\/app(?:\/|$)/.test(pathname) || /%(?:2f|5c|2e|25)/i.test(pathname)) return false;

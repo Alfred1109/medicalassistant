@@ -16,8 +16,6 @@ import {
   MenuItem,
   Divider,
   IconButton,
-  Card,
-  CardContent,
   CircularProgress,
   FormHelperText,
   Alert,
@@ -84,7 +82,7 @@ const ExerciseForm: React.FC = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch<AppDispatch>();
   
-  const { selectedExercise, loading, error } = useSelector((state: RootState) => state.rehab);
+  const { selectedExercise, loading } = useSelector((state: RootState) => state.rehab);
   
   // 是否为编辑模式
   const isEditMode = !!id;
