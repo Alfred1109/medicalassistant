@@ -83,7 +83,7 @@ class AppearanceTest(unittest.IsolatedAsyncioTestCase):
         data = (await self.http.get(mobile)).json()
         self.assertNotIn('notifications', data)
         self.assertEqual(data['ui'], {'theme': 'auto'})
-        self.assertEqual(data['platform']['ui'], {'palette': 'role', 'theme': 'light'})
+        self.assertEqual(data['platform']['ui'], {'palette': 'role', 'theme': 'light', 'reading': 'system'})
         change = {'ui_revision': data['ui_revision'], 'ui': {'palette': 'candy'}}
         for extra in ({'notifications': {}}, {'ui': {'language': 'zh-CN'}}, {'inherit': ['palette']},
                       {'inherit': ['compactMode']}, {'ui': {'palette': None}}):
@@ -112,3 +112,29 @@ class AppearanceTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('--accent:#563391;', style)
         self.assertIn('prefers-color-scheme', style)
         self.assertIn('&lt;script&gt;', message_page('<script>'))
+
+    async def test_reading_is_independent_revisioned_and_compatible(self):
+        web, mini = '/api/settings/me', '/api/settings/me/appearance'
+        admin = '/api/admin/settings/appearance'
+        old = dict(palette='role', theme='auto', language='zh-CN', compactMode=True, enableAnimations=True)
+        await self.db.system_settings.insert_one({'_id': 'appearance', 'ui': old})
+        self.assertEqual((await self.http.get(mini)).json()['platform']['ui']['reading'], 'system')
+        response = await self.http.put(admin, json={'revision': 0, 'ui': {**old, 'reading': 'comfortable'}})
+        self.assertEqual(response.status_code, 200)
+        # An older admin client that doesn't know about reading must not reset it.
+        response = await self.http.put(admin, json={'revision': 1, 'ui': {**old, 'theme':'dark'}})
+        self.assertEqual(response.json()['ui']['reading'], 'comfortable')
+        self.assertEqual((await self.http.put(web, json={'ui': {'reading':'large'}})).status_code, 422)
+        for endpoint in [web, mini]:
+            bad = await self.http.put(endpoint, json={'ui_revision': 0, 'ui': {'reading':'bogus'}})
+            self.assertEqual(bad.status_code, 422)
+        change = {'ui_revision': 0, 'ui': {'reading':'large'}}
+        self.assertEqual((await self.http.put(mini, json=change)).json()['ui'], {'reading':'large'})
+        from app.integrations.mobile_page import account_style
+        style = await account_style(self.db, {'_id': self.actor.id, 'role': self.actor.role})
+        self.assertIn('font-size:max(125%, 20px)', style)
+        self.assertEqual((await self.http.put(web, json=change)).status_code, 409)
+        self.assertEqual((await self.http.get(web)).json()['ui']['reading'], 'large')
+        await self.http.put(web, json={'ui_revision': 1, 'inherit':['reading']})
+        self.assertEqual((await self.http.get(mini)).json()['ui'], {})
+        self.assertEqual((await self.http.get(mini)).json()['platform']['ui']['reading'], 'comfortable')

@@ -7,7 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from pymongo.errors import DuplicateKeyError
 
 Palette = Literal["peach", "candy", "professional"]
-AppearanceKey = Literal["palette", "theme", "language", "compactMode", "enableAnimations"]
+ReadingMode = Literal["system", "standard", "comfortable", "large"]
+AppearanceKey = Literal["reading", "palette", "theme", "language", "compactMode", "enableAnimations"]
 
 
 class PlatformAppearance(BaseModel):
@@ -15,6 +16,7 @@ class PlatformAppearance(BaseModel):
     palette: Palette | Literal["role"]
     theme: Literal["light", "dark", "auto"]
     language: Literal["zh-CN", "en-US"]
+    reading: ReadingMode = "system"
     compactMode: StrictBool
     enableAnimations: StrictBool
 
@@ -52,7 +54,9 @@ async def platform_appearance(db, role):
 
 
 async def save_platform_appearance(db, actor, payload):
+    # Pre-reading clients submit only fields they know. Preserve newer defaults atomically.
+    changes = {f"ui.{key}": value for key, value in payload.ui.model_dump(exclude_unset=True).items()}
     await write_revision(db.system_settings, "appearance", payload.revision, {"$set": {
-        "ui": payload.ui.model_dump(), "updated_by": str(actor.id), "updated_at": datetime.now(timezone.utc)
+        **changes, "updated_by": str(actor.id), "updated_at": datetime.now(timezone.utc)
     }})
     return await platform_appearance(db, actor.role)

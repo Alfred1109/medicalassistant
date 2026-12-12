@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from app.core.auth import get_current_active_user
 from app.db.mongodb import get_database
-from .appearance import AppearanceKey, Palette, platform_appearance
+from .appearance import AppearanceKey, Palette, ReadingMode, platform_appearance
 from .records import (
     create_template, issue_consent, list_consents, list_templates, read_consent, read_preferences,
     save_preferences, sign_consent,
@@ -36,6 +36,7 @@ class InterfacePreferenceWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
     language: Literal["zh-CN", "zh-TW", "en-US"] | None = None
     palette: Palette | None = None
+    reading: ReadingMode | None = None
     theme: Literal["light", "dark", "auto"] | None = None
     compactMode: StrictBool | None = None
     enableAnimations: StrictBool | None = None
@@ -53,7 +54,7 @@ class PreferenceWrite(BaseModel):
     def validate_changes(self):
         if self.inherit and self.ui and self.inherit.intersection(self.ui.model_fields_set):
             raise ValueError("A field cannot be overridden and inherited at the same time")
-        if (self.inherit or (self.ui and self.ui.palette)) and self.ui_revision is None:
+        if (self.inherit or (self.ui and (self.ui.palette or self.ui.reading))) and self.ui_revision is None:
             raise ValueError("Appearance changes require the current revision")
         return self
 
@@ -132,6 +133,7 @@ async def update_my_settings(payload: PreferenceWrite, response: Response, actor
 class DisplayOverrides(BaseModel):
     model_config = ConfigDict(extra="forbid")
     palette: Palette | None = None
+    reading: ReadingMode | None = None
     theme: Literal["light", "dark", "auto"] | None = None
 
 
@@ -139,7 +141,7 @@ class DisplayWrite(BaseModel):
     """A mobile client cannot edit unrelated account or platform fields."""
     ui: DisplayOverrides
     ui_revision: int = Field(strict=True, ge=0, le=9007199254740991)
-    inherit: set[Literal["palette", "theme"]] = Field(default_factory=set)
+    inherit: set[Literal["palette", "theme", "reading"]] = Field(default_factory=set)
     model_config = ConfigDict(extra="forbid")
 
     @model_validator(mode="after")
@@ -154,7 +156,7 @@ class DisplayWrite(BaseModel):
 
 def _display_only(settings):
     def display(ui):
-        return {key: ui[key] for key in ("palette", "theme") if key in ui}
+        return {key: ui[key] for key in ("palette", "theme", "reading") if key in ui}
 
     platform = settings["platform"]
     return {"ui_revision": settings["ui_revision"], "ui": display(settings["ui"]),
