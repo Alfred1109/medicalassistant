@@ -44,3 +44,36 @@ for (const [family,modes] of Object.entries(palettes)) {
     });
   }
 }
+
+test('role scenes are local decorative vectors; the same files ship on Web and WeChat', () => {
+  const scenes = new Set();
+  for (const role of ['admin','doctor','health_manager','patient']) {
+    const source = read('frontend/src/shared/' + role + '.svg');
+    assert.equal(read('miniprogram-f300/miniprogram/shared/' + role + '.svg'), source);
+    assert.doesNotMatch(source, /<script|<text|<image|href=|<foreignObject/i);
+    assert.match(source, /viewBox="0 0 400 168"/);
+    scenes.add(source);
+  }
+  assert.equal(scenes.size,4);
+});
+
+test('mini-program contour layers fade into the themed canvas, not the native page', () => {
+  const css = read('miniprogram-f300/miniprogram/app.wxss');
+  const layer = css.split('}').find(rule => rule.includes('background-image: var(--contours)'));
+  assert.match(layer, /\.page\.theme-peach/);
+  assert.match(layer, /background-color:\s*var\(--canvas\)/);
+});
+
+test('all registered mini pages source their text sizes from the shared type scale', () => {
+  const root = 'miniprogram-f300/miniprogram/';
+  const generated = read(root + 'shared/design.wxss');
+  const files = JSON.parse(read(root + 'app.json')).pages.map(id => id + '.wxss');
+  files.push('app.wxss','pages/clinical/workbench.wxss','pages/clinical/portal.wxss',
+    'pages/patient/patient-theme.wxss','styles/form-webview.wxss','components/role-nav/index.wxss');
+  for (const file of files) {
+    for (const [,size] of read(root + file).matchAll(/font-size:\s*([^;}]+)/g)) {
+      assert.match(size.trim(), /^var\(--type-[\w-]+\)$/,file);
+      assert.ok(generated.includes(size.trim().slice(4,-1)+':'), file);
+    }
+  }
+});

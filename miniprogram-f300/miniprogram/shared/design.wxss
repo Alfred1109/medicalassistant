@@ -1,4 +1,40 @@
 /* Generated from shared/design.mjs by scripts/sync_shared.mjs */
+page { --contours: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMTY4Ij48ZyBvcGFjaXR5PSIuMTUiPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDI5NCAzMikiPjxwYXRoIGQ9Ik0wIDBxNyAtMSAxMSA1cTMgLTcgMTAgLTkgTTMxIDExcTUgLTEgOCAzcTEgLTUgOCAtNyBNLTI4IDEzcTQgMCA3IDNxMiAtNSA3IC01IiBzdHJva2U9IiMzNTcxNmQiIHN0cm9rZS13aWR0aD0iMi4yIiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48L2c+PHBhdGggZD0iTTMgMTQ0IEMxNzAgMTQ1IDIwMCA0NiAzMjAgNTUgUzQwNyAzOCA0MzcgMTgiIHN0cm9rZT0iIzY2OTY4ZSIgc3Ryb2tlLXdpZHRoPSIxLjMiIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0xNCAxNTAgQzE3MCAxNDkgMjAwIDU0IDMyMCA2MiBTNDA3IDQ3IDQzNyAyNyIgc3Ryb2tlPSIjNjY5NjhlIiBzdHJva2Utd2lkdGg9IjEuMyIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTTI1IDE1NiBDMTcwIDE1MyAyMDAgNjIgMzIwIDY5IFM0MDcgNTYgNDM3IDM2IiBzdHJva2U9IiM2Njk2OGUiIHN0cm9rZS13aWR0aD0iMS4zIiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNMzYgMTYyIEMxNzAgMTU3IDIwMCA3MCAzMjAgNzYgUzQwNyA2NSA0MzcgNDUiIHN0cm9rZT0iIzY2OTY4ZSIgc3Ryb2tlLXdpZHRoPSIxLjMiIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik00NyAxNjggQzE3MCAxNjEgMjAwIDc4IDMyMCA4MyBTNDA3IDc0IDQzNyA1NCIgc3Ryb2tlPSIjNjY5NjhlIiBzdHJva2Utd2lkdGg9IjEuMyIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTTU4IDE3NCBDMTcwIDE2NSAyMDAgODYgMzIwIDkwIFM0MDcgODMgNDM3IDYzIiBzdHJva2U9IiM2Njk2OGUiIHN0cm9rZS13aWR0aD0iMS4zIiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNNjkgMTgwIEMxNzAgMTY5IDIwMCA5NCAzMjAgOTcgUzQwNyA5MiA0MzcgNzIiIHN0cm9rZT0iIzY2OTY4ZSIgc3Ryb2tlLXdpZHRoPSIxLjMiIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik04MCAxODYgQzE3MCAxNzMgMjAwIDEwMiAzMjAgMTA0IFM0MDcgMTAxIDQzNyA4MSIgc3Ryb2tlPSIjNjY5NjhlIiBzdHJva2Utd2lkdGg9IjEuMyIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTTkxIDE5MiBDMTcwIDE3NyAyMDAgMTEwIDMyMCAxMTEgUzQwNyAxMTAgNDM3IDkwIiBzdHJva2U9IiM2Njk2OGUiIHN0cm9rZS13aWR0aD0iMS4zIiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48L2c+PC9zdmc+"); }
+.reading-system { --reading-scale: 1; }
+.reading-standard { --reading-scale: 1; }
+.reading-comfortable { --reading-scale: 1.125; }
+.reading-large { --reading-scale: 1.25; }
+.reading-device-17 { --reading-scale: 1.0625; }
+.reading-device-18 { --reading-scale: 1.125; }
+.reading-device-19 { --reading-scale: 1.1875; }
+.reading-device-20 { --reading-scale: 1.25; }
+.reading-device-21 { --reading-scale: 1.3125; }
+.reading-device-22 { --reading-scale: 1.375; }
+.reading-device-23 { --reading-scale: 1.4375; }
+.reading-device-24 { --reading-scale: 1.5; }
+.reading-device-25 { --reading-scale: 1.5625; }
+.reading-device-26 { --reading-scale: 1.625; }
+.reading-device-27 { --reading-scale: 1.6875; }
+.reading-device-28 { --reading-scale: 1.75; }
+.reading-device-29 { --reading-scale: 1.8125; }
+.reading-device-30 { --reading-scale: 1.875; }
+.reading-device-31 { --reading-scale: 1.9375; }
+.reading-device-32 { --reading-scale: 2; }
+page, .theme-peach, .theme-candy, .theme-professional {
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", Arial, sans-serif;
+  --type-metric: calc(28px * var(--reading-scale, 1));
+  --type-page: calc(22px * var(--reading-scale, 1));
+  --type-section: calc(18px * var(--reading-scale, 1));
+  --type-object: calc(17px * var(--reading-scale, 1));
+  --type-body: calc(16px * var(--reading-scale, 1));
+  --type-reading: calc(18px * var(--reading-scale, 1));
+  --type-action: calc(16px * var(--reading-scale, 1));
+  --type-table: calc(14px * var(--reading-scale, 1));
+  --type-secondary: calc(14px * var(--reading-scale, 1));
+  --type-caption: calc(13px * var(--reading-scale, 1));
+  --type-status: calc(14px * var(--reading-scale, 1));
+  --type-nav: calc(13px * var(--reading-scale, 1));
+}
 page, .theme-peach {
   --surface: #FFFFFF;
   --muted: #575361;
@@ -22,6 +58,7 @@ page, .theme-peach {
   --accent: #9E3B4A;
   --accent-soft: #FCEBEF;
   --hover: #812D40;
+  --wash: rgba(252,235,239,.58);
 }
 .theme-peach.mode-dark {
   --surface: #1F2937;
@@ -46,6 +83,7 @@ page, .theme-peach {
   --accent-soft: #4B2A36;
   --hover: #EFA0A8;
   --on-accent: #30191E;
+  --wash: rgba(75,42,54,.58);
 }
 .theme-candy {
   --surface: #FFFFFF;
@@ -70,6 +108,7 @@ page, .theme-peach {
   --accent: #9E2B5B;
   --accent-soft: #FFE8F1;
   --hover: #802149;
+  --wash: rgba(255,232,241,.58);
 }
 .theme-candy.mode-dark {
   --surface: #1F2937;
@@ -94,6 +133,7 @@ page, .theme-peach {
   --accent-soft: #4E253D;
   --hover: #EF8DBF;
   --on-accent: #2D1526;
+  --wash: rgba(78,37,61,.58);
 }
 .theme-professional {
   --surface: #FFFFFF;
@@ -118,6 +158,7 @@ page, .theme-peach {
   --accent: #563391;
   --accent-soft: #EEE8FA;
   --hover: #492879;
+  --wash: rgba(238,232,250,.58);
 }
 .theme-professional.mode-dark {
   --surface: #1F2937;
@@ -142,4 +183,5 @@ page, .theme-peach {
   --accent-soft: #39304D;
   --hover: #D3C1F9;
   --on-accent: #211532;
+  --wash: rgba(57,48,77,.58);
 }

@@ -1,4 +1,5 @@
-import { palettes } from '../shared/design.mjs';
+import { landscapes, contours } from '../shared/landscapes.mjs';
+import { palettes, typography } from '../shared/design.mjs';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,18 +52,43 @@ export function renderMiniTarget() {
 export function renderDesign() {
   const header = 'Generated from shared/design.mjs by scripts/sync_shared.mjs';
   const json = JSON.stringify(palettes, null, 2);
+  const type = JSON.stringify(typography, null, 2);
+  const reading = Object.entries(typography.sizes)
+    .map(([name, size]) => '  --type-' + name + ': calc(' + size + 'px * var(--reading-scale, 1));');
+  const scales = Object.entries(typography.scales).map(([name, scale]) =>
+    '.reading-' + name + ' { --reading-scale: ' + scale + '; }');
+  const miniType = [
+    ...scales,
+    ...Array.from({length: 16}, (_, index) => {
+      const size = 17 + index;
+      return '.reading-device-' + size + ' { --reading-scale: ' + size / 16 + '; }';
+    }),
+    'page, .theme-peach, .theme-candy, .theme-professional {',
+    '  font-family: ' + typography.family + ';',
+    ...reading,
+    '}', '',
+  ].join('\n');
   const rules = Object.entries(palettes).flatMap(([name, modes]) =>
     Object.entries(modes).map(([mode, values]) => {
       const selector = '.theme-' + name + (mode === 'dark' ? '.mode-dark' : '');
       const vars = Object.entries(values).map(([key, color]) => '  --' + key + ': ' + color + ';');
+      const wash = values['accent-soft'].slice(1).match(/../g).map(hex => Number.parseInt(hex,16));
+      vars.push('  --wash: rgba(' + wash.join(',') + ',.58);');
       return selector + ' {\n' + vars.join('\n') + '\n}';
     }));
   return {
-    'backend/app/integrations/design_tokens.py': '# ' + header + '\nPALETTES = ' + json + '\n',
+    ...Object.fromEntries(Object.entries(landscapes).flatMap(([role, svg]) => [
+      ['frontend/src/shared/' + role + '.svg', svg + '\n'],
+      ['miniprogram-f300/miniprogram/shared/' + role + '.svg', svg + '\n'],
+    ])),
+    'frontend/src/shared/contours.svg': contours + '\n',
+    'backend/app/integrations/design_tokens.py': '# ' + header + '\nPALETTES = ' + json + '\nTYPOGRAPHY = ' + type + '\n',
+    'frontend/src/shared/typography.ts': '// ' + header + '\nexport const typography = ' + type + ' as const;\n',
     'frontend/src/shared/design.ts': '// ' + header + '\nexport const palettes = ' + json + ' as const;\n',
     'miniprogram-f300/miniprogram/shared/design.js': '// ' + header + '\nmodule.exports = ' + json + ';\n',
     'miniprogram-f300/miniprogram/shared/design.wxss': '/* ' + header + ' */\n' +
-      rules.join('\n').replace('.theme-peach {', 'page, .theme-peach {') + '\n',
+      'page { --contours: url("data:image/svg+xml;base64,' + Buffer.from(contours).toString('base64') + '"); }\n' +
+      miniType + rules.join('\n').replace('.theme-peach {', 'page, .theme-peach {') + '\n',
   };
 }
 
