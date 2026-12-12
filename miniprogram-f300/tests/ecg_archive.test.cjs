@@ -31,7 +31,9 @@ function mockPage(respond, role = 'patient') {
     },
     require(name) {
       if (name === '../../../utils/veepooHistory') return require('../miniprogram/utils/veepooHistory');
+      if (name === '../../../utils/veepooConnection') return require('../miniprogram/utils/veepooConnection');
       if (name === '../../../utils/ecgWaveform') return require('../miniprogram/utils/ecgWaveform');
+      assert.equal(name, '../../../services/api');
       return {
         getSession: () => session,
         request(url) { requests.push(url); return Promise.resolve(respond(url)); },
@@ -129,10 +131,10 @@ test('the clinical archive requests the selected patient and ignores pending res
   const { page, requests } = mockPage(url => {
     if (url.startsWith('/devices/?')) return [
       { id: deviceId, model: 'F300', name: '手表' },
-      { id: olderDevice, model: 'F300', name: '手表' },
+      { id: olderDevice, manufacturer: 'Veepoo', model: '新版手表', name: '手表' },
     ];
     if (url.startsWith('/devices/' + deviceId + '/data?')) return firstPage;
-    return [historyRow(2)];
+    return [{ ...historyRow(2), device_id: olderDevice }];
   }, 'doctor');
   const opening = page.onLoad({ patientId });
   await new Promise(resolve => setImmediate(resolve));
