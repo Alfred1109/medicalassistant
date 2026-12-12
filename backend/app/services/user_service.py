@@ -1,15 +1,18 @@
 from typing import List, Dict, Any, Optional, Set
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from passlib.context import CryptContext
 from jose import JWTError, jwt
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from bson.objectid import ObjectId
 from bson import errors
 import bcrypt
+import secrets
+from hashlib import sha256
 import logging
 import math
 from fastapi import HTTPException, status, Request
 
+from app.core.user_record import revoke_account_sessions
 from app.core.config import settings
 from app.core.patient_access import patient_assignment_field
 from app.schemas.user import UserCreate, UserUpdate, UserResponse, Token, PermissionAssignment, TokenResponse
@@ -129,6 +132,12 @@ class UserService:
         if "password" in update_data:
             update_data["hashed_password"] = self._get_password_hash(update_data.pop("password"))
         
+        if update_data.get("is_active") is False:
+            update_data.update(revoke_account_sessions())
+        elif "hashed_password" in update_data:
+            update_data["refresh_tokens"] = []
+            update_data["native_session_required"] = True
+
         # 处理权限更新
         if "permissions" in update_data:
             # 获取当前用户
@@ -156,6 +165,7 @@ class UserService:
                 if not current:
                     return False
                 if current.get("role") != update_data["role"]:
+                    update_data.update(revoke_account_sessions())
                     await ConversationPolicy.mark_care_conversations_before_role_change(
                         self.db, current, current.get("role"), session=session)
                 changed = await self.collection.update_one(
@@ -192,9 +202,12 @@ class UserService:
             raise HTTPException(status_code=400, detail={"code": "WRONG_PASSWORD", "message": "当前密码不正确。"})
         if len(new_password) < 8:
             raise HTTPException(status_code=422, detail={"code": "PASSWORD_TOO_SHORT", "message": "新密码至少 8 位。"})
-        await self.collection.update_one(
-            {"_id": user["_id"]},
-            {"$set": {"hashed_password": self._get_password_hash(new_password), "updated_at": datetime.utcnow()}})
+        changed = await self.collection.update_one(
+            {"_id": user["_id"], "hashed_password": stored, "is_active": {"$ne": False}},
+            {"$set": {"hashed_password": self._get_password_hash(new_password),
+                      "refresh_tokens": [], "native_session_required": True, "updated_at": datetime.utcnow()}})
+        if not changed.matched_count:
+            raise HTTPException(409, "账号已变化，请重新登录")
 
     async def save_avatar(self, user_id: str, content: bytes, content_type: str) -> None:
         if not ObjectId.is_valid(user_id):
@@ -451,7 +464,7 @@ class UserService:
 
         result = await self.collection.update_one(
             {"_id": ObjectId(user_id)},
-            {"$set": {"is_active": False, "updated_at": datetime.utcnow()}}
+            {"$set": {"is_active": False, **revoke_account_sessions(), "updated_at": datetime.utcnow()}}
         )
         return result.modified_count > 0
     
@@ -508,70 +521,50 @@ class UserService:
         return user
         
     async def create_token(self, user: Dict[str, Any]) -> Token:
-        """Create access token for user"""
-        reject_legacy_credentials()
-        user_obj = self._map_user_to_schema(user)
-        expire = datetime.utcnow() + timedelta(minutes=await self._session_minutes())
-        
-        # Create JWT token
-        to_encode = {
-            "sub": str(user["_id"]),
-            "exp": expire,
-            "email": user["email"],
-            "role": user["role"],
-            "permissions": user.get("permissions", [])
-        }
-        encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
-        
-        return Token(access_token=encoded_jwt, token_type="bearer", user=user_obj)
-    
+        return await self._start_session(user, renewable=False)
+
     async def create_token_with_refresh(self, user: Dict[str, Any]) -> TokenResponse:
-        """创建包含刷新令牌的访问令牌"""
+        return await self._start_session(user, renewable=True)
+
+    async def _start_session(self, user, *, renewable):
         reject_legacy_credentials()
-        user_obj = self._map_user_to_schema(user)
-        
-        # 创建访问令牌 (短期)
-        access_minutes = await self._session_minutes()
-        access_token_expires = datetime.utcnow() + timedelta(minutes=access_minutes)
-        access_token_payload = {
-            "sub": str(user["_id"]),
-            "exp": access_token_expires,
-            "email": user["email"],
-            "role": user["role"],
-            "permissions": user.get("permissions", []),
-            "token_type": "access"
-        }
-        access_token = jwt.encode(access_token_payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
-        
-        # 创建刷新令牌 (长期)
-        refresh_token_expires = datetime.utcnow() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
-        refresh_token_payload = {
-            "sub": str(user["_id"]),
-            "exp": refresh_token_expires,
-            "token_type": "refresh"
-        }
-        refresh_token = jwt.encode(refresh_token_payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
-        
-        # 存储刷新令牌到数据库（可选，有助于实现令牌撤销）
-        await self.collection.update_one(
-            {"_id": user["_id"]},
-            {"$push": {"refresh_tokens": {
-                "token": refresh_token,
-                "expires_at": refresh_token_expires,
-                "created_at": datetime.utcnow(),
-                "user_agent": "", # 在实际环境中，可以存储用户代理信息
-                "ip": ""         # 在实际环境中，可以存储IP地址
-            }}}
-        )
-        
-        return TokenResponse(
-            access_token=access_token, 
-            refresh_token=refresh_token,
-            token_type="bearer", 
-            user=user_obj,
-            expires_in=access_minutes * 60
-        )
-    
+        now = datetime.utcnow()
+        sid = secrets.token_urlsafe(32)
+        minutes = await self._session_minutes()
+        lifetime = (timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS) if renewable
+                    else timedelta(minutes=minutes))
+        deadline = now + lifetime
+        entry = {"sid": sid, "created_at": now, "expires_at": min(deadline, now + timedelta(minutes=minutes))}
+        refresh = None
+        if renewable:
+            refresh = jwt.encode({"sub": str(user["_id"]), "sid": sid, "exp": deadline,
+                                  "token_type": "refresh"}, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+            entry["token_hash"] = sha256(refresh.encode()).hexdigest()
+        # Keep independent device sessions. Prune expired entries in the same atomic write.
+        result = await self.collection.update_one(
+            {"_id": user["_id"], "is_active": {"$ne": False}, "role": user["role"],
+             "hashed_password": user.get("hashed_password"), "session_generation": user.get("session_generation")},
+            [{"$set": {"refresh_tokens": {"$concatArrays": [
+                {"$filter": {"input": {"$ifNull": ["$refresh_tokens", []]}, "as": "item",
+                             "cond": {"$gt": ["$$item.expires_at", now]}}}, [entry]]}}}])
+        if not result.matched_count:
+            raise ValueError("账号状态已变化，请重新登录")
+        return self._session_response(user, sid, refresh, minutes * 60)
+
+    def _session_response(self, user, sid, refresh, seconds):
+        payload = {"sub": str(user["_id"]), "sid": sid, "token_type": "access",
+                   "exp": datetime.utcnow() + timedelta(seconds=seconds),
+                   "email": user["email"], "role": user["role"], "permissions": user.get("permissions", [])}
+        fields = dict(access_token=jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM),
+                      token_type="bearer", user=self._map_user_to_schema(user))
+        if refresh is None:
+            return Token(**fields)
+        return TokenResponse(**fields, refresh_token=refresh, expires_in=seconds)
+
+    async def revoke_session(self, user_id: str, sid: str):
+        await self.collection.update_one({"_id": ObjectId(user_id)},
+                                         {"$pull": {"refresh_tokens": {"sid": sid}}})
+
     async def refresh_access_token(self, refresh_token: str) -> TokenResponse:
         """使用刷新令牌获取新的访问令牌"""
         reject_legacy_credentials()
@@ -600,13 +593,17 @@ class UserService:
             if not user or not user.is_active:
                 raise ValueError("用户不存在或已停用")
                 
-            # 验证刷新令牌是否存在于数据库中(可选，如果存储了刷新令牌)
+            sid = payload.get("sid")
+            if "sid" in payload and (not isinstance(sid, str) or not sid):
+                raise ValueError("无效的会话")
+            match = ({"sid": sid, "token_hash": sha256(refresh_token.encode()).hexdigest()}
+                     if sid else {"token": refresh_token})
             user_data = await self.collection.find_one(
                 {
                     "_id": ObjectId(user_id),
                     "is_active": {"$ne": False},
                     "refresh_tokens": {"$elemMatch": {
-                        "token": refresh_token,
+                        **match,
                         "expires_at": {"$gt": datetime.utcnow()}
                     }}
                 }
@@ -616,8 +613,27 @@ class UserService:
                 # 令牌可能已过期或已被撤销
                 raise ValueError("刷新令牌已过期或已被撤销")
             
-            # 生成新的令牌
-            return await self.create_token_with_refresh(user_data)
+            if not sid:
+                # Consume a pre-session token once when upgrading an existing login.
+                removed = await self.collection.update_one(
+                    {"_id": user_data["_id"], "refresh_tokens.token": refresh_token},
+                    {"$pull": {"refresh_tokens": match}})
+                if not removed.modified_count:
+                    raise ValueError("旧会话已失效")
+                return await self.create_token_with_refresh(user_data)
+            minutes = await self._session_minutes()
+            now = datetime.utcnow()
+            seconds = min(minutes * 60, int(expiry - now.replace(tzinfo=timezone.utc).timestamp()))
+            if seconds <= 0:
+                raise ValueError("会话已过期")
+            # Never reopen a logged-out or timed-out session in a concurrent refresh.
+            renewed = await self.collection.update_one(
+                {"_id": user_data["_id"], "is_active": {"$ne": False},
+                 "refresh_tokens": {"$elemMatch": {**match, "expires_at": {"$gt": now}}}},
+                {"$set": {"refresh_tokens.$.expires_at": now + timedelta(seconds=seconds)}})
+            if not renewed.matched_count:
+                raise ValueError("会话已失效")
+            return self._session_response(user_data, sid, refresh_token, seconds)
             
         except (JWTError, TypeError) as e:
             # 令牌解析错误
@@ -701,11 +717,8 @@ class UserService:
         
     # Helper methods
     async def _session_minutes(self) -> int:
-        try:
-            from app.operations.runtime import session_timeout_minutes
-            return await session_timeout_minutes(self.db, settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-        except Exception:
-            return settings.ACCESS_TOKEN_EXPIRE_MINUTES
+        from app.operations.runtime import session_timeout_minutes
+        return await session_timeout_minutes(self.db, settings.ACCESS_TOKEN_EXPIRE_MINUTES)
 
     def _get_password_hash(self, password: str) -> str:
         """Hash a password"""

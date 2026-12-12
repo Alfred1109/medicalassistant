@@ -45,5 +45,11 @@ const wx = {
   assert.deepEqual(percentages, [45]);
   finishUpload.success({ statusCode: 201, data: '{"id":"old"}' });
   await assert.rejects(staleUpload, /登录状态已变化/);
+  wx.request = options => {
+    options.success({ statusCode: 401, data: { detail: { code: 'MINI_ROUTE_NOT_ALLOWED', message: '当前接口不支持小程序直接访问' } } });
+  };
+  await assert.rejects(api.request('/unlisted-route'), /当前接口不支持小程序直接访问/);
+  assert.equal(api.getMiniToken(), 'next', 'route-scope 401 must not wipe a valid mini session');
+  assert.equal(api.getSession().user.id, 'u1');
   console.log('PASS: session generation and authentication failure clear');
 })().catch(error => { console.error(error); process.exitCode = 1; });

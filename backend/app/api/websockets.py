@@ -50,7 +50,7 @@ register_manager_provider(lambda: get_connection_manager())
 # ---------------------------------------------------------------------------
 # D4（T48）：typing 帧的撤权处置
 #
-# 缺陷（T23 记录）：typing 帧此前仅转发不复核，非统一认证部署（无
+# 缺陷（T23 记录）：typing 帧此前仅转发不复核，旧无 sid 令牌（无
 # identity_validator 周期复核）下，连接期内被停用的账号可无限期继续向房间
 # 发送 typing 帧。typing 是纯瞬态信号（WS03 冻结：不落库），但转发仍是
 # 对已撤权者的房间内广播，须兜底。
@@ -145,7 +145,7 @@ def setup_websockets(app: FastAPI):
 
             user_id = str(user["_id"])
 
-            if unified_authentication():
+            if unified_authentication() or websocket.scope.get("native_sid"):
                 async def valid_identity():
                     try:
                         current = await get_current_user_ws(websocket, db)
@@ -365,7 +365,7 @@ def setup_websockets(app: FastAPI):
 
             user_id = str(user["_id"])
 
-            if unified_authentication():
+            if unified_authentication() or websocket.scope.get("native_sid"):
                 async def valid_identity():
                     try:
                         current = await get_current_user_ws(websocket, db)

@@ -16,7 +16,6 @@ Page({
   },
   _oidcTransaction: null,
   _oidcPollTimer: null,
-  _miniExpiryTimer: null,
   _oidcPollInFlight: null,
   _pageUnloaded: false,
   _openingRoleHome: false,
@@ -35,7 +34,6 @@ Page({
     const transaction = this._oidcTransaction;
     this._oidcTransaction = null;
     if (this._oidcPollTimer) clearTimeout(this._oidcPollTimer);
-    if (this._miniExpiryTimer) clearTimeout(this._miniExpiryTimer);
     if (transaction) this.cancelOneIdTransaction(transaction, true);
   },
   onUsernameInput(event) { this.setData({ username: event.detail.value }); },
@@ -61,11 +59,11 @@ Page({
       this.setData({ authMode: mode });
       if (mode === 'oidc') {
         wx.removeStorageSync('rehab_access_token');
-        if (api.getMiniToken()) api.clearSession();
+        if (api.getMiniToken()) await this.restoreSession('oidc');
         return;
       }
-      api.clearSession();
-      if (wx.getStorageSync('rehab_access_token')) await this.restoreLegacySession();
+      wx.removeStorageSync('rehab_mini_token');
+      if (wx.getStorageSync('rehab_access_token')) await this.restoreSession('legacy');
     } catch (error) {
       const detail = error.message || '';
       this.setData({ message: /url not in domain list|不在.{0,30}合法域名/i.test(detail)
@@ -94,27 +92,39 @@ Page({
     } catch (error) { this.setData({ message: error.message || '登录失败' }); }
     finally { this.setData({ busy: false }); }
   },
-  async restoreLegacySession() {
+  async restoreSession(expectedMode = this.data.authMode) {
+    const credential = api.getAccessToken();
     this.setData({ busy: true, message: '' });
     try {
       const config = await request('/auth/config', { noAuth: true });
-      this.setData({ authMode: config.mode || '' });
-      if (config.mode !== 'legacy' || config.oidc_enabled) {
-        wx.removeStorageSync('rehab_access_token');
-        this.setData({ authMode: config.mode || 'oidc' });
-        throw new Error('系统已切换到 OneID，请使用 OneID 登录。');
+      if (api.getAccessToken() !== credential) return;
+      const mode = config.mode || '';
+      this.setData({ authMode: mode });
+      if (expectedMode && mode !== expectedMode) {
+        api.clearSession();
+        throw new Error(mode === 'oidc' ? '系统已切换到 OneID，请使用 OneID 登录。' : '系统登录方式已变更，请重新登录。');
       }
-      await this.finishLogin(await request('/users/me'));
+      const user = await request('/users/me');
+      if (api.getAccessToken() === credential) await this.finishLogin(user);
     } catch (error) {
-      wx.removeStorageSync('rehab_access_token');
-      this.setData({ loggedIn: false, message: error.message || '无法恢复登录状态，请重新登录。' });
+      if (api.getAccessToken() && api.getAccessToken() !== credential) return;
+      if (error.statusCode === 401 || error.statusCode === 403) api.clearSession();
+      else api.setSession(null);
+      this.setData({ loggedIn: false, identityConfirmed: false, message: error.message || '无法恢复登录状态，请重新登录。' });
     } finally { this.setData({ busy: false }); }
+  },
+  async restoreLegacySession() {
+    return this.restoreSession('legacy');
   },
   async finishLogin(user) {
     if (!user) user = await request('/users/me');
-    const roleLabels = { patient: '患者', doctor: '医生', health_manager: '健康管理师', admin: '管理员' };
+    const displayName = user.display_name || user.name || user.full_name || user.email || user.id;
     api.setSession(user);
-    this.setData({ loggedIn: true, identityConfirmed: true, user, roleLabel: roleLabels[user.role] || user.role || '用户', message: '' });
+    this.setData({
+      loggedIn: true, identityConfirmed: true,
+      user: { ...user, name: displayName }, roleLabel: this.roleLabelFor(user.role),
+      identityReview: null, message: '',
+    });
     this.openRoleHome(user.role);
   },
   async startOneIdLogin() {
@@ -271,9 +281,6 @@ Page({
         user: { ...user, name: displayName }, roleLabel: this.roleLabelFor(user.role),
         message: '',
         identityReview: { displayName, id: user.id, role: this.roleLabelFor(user.role) } });
-      if (this._miniExpiryTimer) clearTimeout(this._miniExpiryTimer);
-      this._miniExpiryTimer = setTimeout(() => this.expireOneIdSession(),
-        Math.min(Number(result.expires_in), 3600) * 1000);
       await this.confirmOneIdIdentity();
     } catch (error) {
       if (this._oidcTransaction === transaction) {
@@ -367,8 +374,6 @@ Page({
     await this.cancelOneIdTransaction(transaction, true);
   },
   expireOneIdSession() {
-    if (this._miniExpiryTimer) clearTimeout(this._miniExpiryTimer);
-    this._miniExpiryTimer = null;
     this._openingRoleHome = false;
     const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
     rememberTask(api.getSession(), pages);
@@ -381,11 +386,10 @@ Page({
   },
   async logout() {
     const oldMiniToken = api.getMiniToken();
+    const nativeToken = !oldMiniToken && wx.getStorageSync('rehab_access_token');
     api.clearSession();
     clearTaskResume();
     captureDraft.clearForLogout();
-    if (this._miniExpiryTimer) clearTimeout(this._miniExpiryTimer);
-    this._miniExpiryTimer = null;
     wx.removeStorageSync('rehab_access_token');
     const transaction = this._oidcTransaction;
     this._oidcTransaction = null;
@@ -393,6 +397,11 @@ Page({
     this.setData({ loggedIn: false, identityConfirmed: false, oidcWebviewUrl: '', oidcReadyUser: null,
       oidcReadyRoleLabel: '', user: {}, identityReview: null, roleHome: '', resumeNotice: false, message: '已退出登录。' });
     if (transaction) await this.cancelOneIdTransaction(transaction, true);
+    if (nativeToken) {
+      await request('/users/logout', { method: 'POST', noAuth: true, accessToken: nativeToken }).catch(() => {
+        if (!api.getAccessToken()) this.setData({ message: '已清除本机登录，未能确认服务器会话已退出。' });
+      });
+    }
     if (oldMiniToken) {
       await request('/auth/mini/session/logout', { method: 'POST', noAuth: true,
         accessToken: oldMiniToken, header: { 'content-type': 'application/json' } }).catch(() => {});

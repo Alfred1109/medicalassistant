@@ -8,6 +8,9 @@ import json
 from bson import ObjectId
 
 from app.api.dependencies import get_user_service, get_current_active_user, get_current_user
+from app.services.account_center import account_center
+from app.integrations.identity.access import SESSION_COOKIE
+from app.integrations.identity.service import digest
 from app.services.user_service import UserService
 from app.schemas.user import (
     UserCreate, UserUpdate, SelfUserUpdate, UserResponse, Token, TokenResponse, RefreshTokenRequest,
@@ -96,12 +99,24 @@ async def login_with_refresh(
         token = await user_service.create_token_with_refresh(user)
         logger.info(f"Token with refresh created successfully for '{username}'.")
         return token
+    except HTTPException:
+        raise
+    except ValueError:
+        raise HTTPException(401, detail="登录凭据无效或账号不可用") from None
     except Exception as e:
         logger.error(f"Error during login with refresh for '{username}': {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"登录过程中发生错误: {str(e)}",
+            detail="登录过程中发生内部错误",
         )
+
+@router.post("/logout", dependencies=[Depends(reject_legacy_credentials)])
+async def logout_native(request: Request, user=Depends(get_current_user), service=Depends(get_user_service)):
+    sid = request.state.native_sid
+    if sid:
+        await service.revoke_session(user.id, sid)
+    return {"revoked": bool(sid)}
+
 
 @router.post("/refresh-token", response_model=TokenResponse, dependencies=[Depends(reject_legacy_credentials)])
 async def refresh_token(
@@ -131,6 +146,21 @@ async def refresh_token(
             detail="刷新令牌过程中发生错误",
         )
 
+@router.get("/me/account")
+async def my_account(request: Request, response: Response, user=Depends(get_current_active_user),
+                     service=Depends(get_user_service)):
+    response.headers["Cache-Control"] = "no-store"
+    return await account_center(service.db, user, native=getattr(request.state, "native_sid", None),
+                                browser=digest(request.cookies.get(SESSION_COOKIE, "")))
+
+
+@router.delete("/me/account/sessions/{target}")
+async def end_sessions(request: Request, target: str = Path(pattern="^(all|[a-f0-9]{64})$"),
+                       user=Depends(get_current_active_user), service=Depends(get_user_service)):
+    return await account_center(service.db, user, target=target, native=getattr(request.state, "native_sid", None),
+                                browser=digest(request.cookies.get(SESSION_COOKIE, "")))
+
+
 @router.get("/me", response_model=UserResponse)
 async def get_current_user_info(
     current_user: UserResponse = Depends(get_current_user)
@@ -154,7 +184,7 @@ class PasswordChange(BaseModel):
     new_password: str = Field(min_length=8, max_length=200)
 
 
-@router.post("/me/password")
+@router.post("/me/password", dependencies=[Depends(reject_legacy_credentials)])
 async def change_own_password(
     payload: PasswordChange,
     current_user: UserResponse = Depends(get_current_user),

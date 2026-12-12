@@ -69,7 +69,8 @@ class FillDelegation:
         checks = (
             (db.oidc_application_sessions, {'_id': self.record['_id'], 'binding_revision': self.record['binding_revision'], 'expires_at': {'$gt': datetime.utcnow()}}),
             (db.oidc_principal_bindings, {'_id': binding_id, 'enabled': True, 'actor_id': self.actor_id, 'approved_role': self.role, 'authorization_revision': self.record['binding_revision']}),
-            (db.users, {'_id': ObjectId(self.actor_id), 'is_active': True, 'role': self.role}),
+            (db.users, {'_id': ObjectId(self.actor_id), 'is_active': True, 'role': self.role,
+                        'session_generation': self.record.get('session_generation')}),
         )
         for collection, query in checks:
             result = await collection.update_one(query, {'$inc': {'fill_use_revision': 1}}, session=session)
@@ -239,17 +240,36 @@ class OidcClient:
             self.db, runtime_settings.ACCESS_TOKEN_EXPIRE_MINUTES)
         # ID-token expiry bounds the initial assertion, not a session that is
         # independently checked against the source on every protected request.
-        expiry = time.time() + min(source_lifetime, self.settings.session_seconds, policy_seconds)
+        refresh_token = token.get("refresh_token")
+        has_refresh = isinstance(refresh_token, str) and 1 <= len(refresh_token) <= 4096
+        max_lifetime = min(self.settings.session_seconds, policy_seconds)
+        if not has_refresh:
+            max_lifetime = min(source_lifetime, max_lifetime)
+        expiry = time.time() + max_lifetime
         if expiry <= time.time():
             raise OidcFailure()
         binding = await self.db.oidc_principal_bindings.find_one({
             "_id": digest(claims["iss"] + "\0" + claims["sub"]),
             "issuer": claims["iss"], "subject": claims["sub"]})
-        await self.db.oidc_application_sessions.insert_one({
+        fernet = Fernet(self.settings.session_encryption_key.get_secret_value().encode("ascii"))
+        session_doc = {
             "_id": digest(sid), "issuer": claims["iss"], "subject": claims["sub"],
             "binding_revision": binding_revision(binding),
             "csrf_hash": digest(csrf), "expires_at": datetime.utcfromtimestamp(expiry),
-            "source_token_encrypted": Fernet(self.settings.session_encryption_key.get_secret_value().encode("ascii")).encrypt(token["access_token"].encode()).decode("ascii")})
+            "source_token_encrypted": fernet.encrypt(token["access_token"].encode()).decode("ascii"),
+        }
+        if binding and ObjectId.is_valid(binding.get("actor_id", "")):
+            account = await self.db.users.find_one(
+                {"_id": ObjectId(binding["actor_id"]), "is_active": True}, {"session_generation": 1})
+            if account is None:
+                raise OidcFailure()
+            session_doc["session_generation"] = account.get("session_generation")
+            session_doc["created_at"] = datetime.utcnow()
+        if self.settings.introspect_cache_seconds:
+            session_doc["source_verified_at"] = datetime.utcnow()
+        if has_refresh:
+            session_doc["source_refresh_token_encrypted"] = fernet.encrypt(refresh_token.encode()).decode("ascii")
+        await self.db.oidc_application_sessions.insert_one(session_doc)
         # ID tokens are discarded; delegated access token is encrypted for live status checks.
         result = (sid, csrf, max(0, int(expiry - time.time())))
         return (*result, transaction.get("mini_transaction_id")) if include_transaction else result
@@ -262,10 +282,19 @@ class OidcClient:
             "expires_at": {"$gt": datetime.utcnow()}})
         if record is None:
             return None
-        if verify_source:
+        if verify_source and self._needs_source_introspect(record):
             if not await self._source_session_active(record):
                 return None
         return record
+
+    def _needs_source_introspect(self, record):
+        ttl = self.settings.introspect_cache_seconds
+        if ttl <= 0:
+            return True
+        verified_at = record.get("source_verified_at")
+        if not isinstance(verified_at, datetime):
+            return True
+        return (datetime.utcnow() - verified_at).total_seconds() >= ttl
 
     async def _source_session_active(self, record):
         try:
@@ -284,8 +313,38 @@ class OidcClient:
                 or state.get("iss") != self.settings.issuer or state.get("client_id") != self.settings.client_id
                 or isinstance(state.get("exp"), bool) or not isinstance(state.get("exp"), (int, float))
                 or not math.isfinite(state["exp"]) or state["exp"] <= time.time()):
+            if record.get("source_refresh_token_encrypted") and await self._refresh_source_token(record):
+                return True
             await self.db.oidc_application_sessions.delete_one({"_id": record["_id"]})
             return False
+        if self.settings.introspect_cache_seconds:
+            await self.db.oidc_application_sessions.update_one(
+                {"_id": record["_id"]}, {"$set": {"source_verified_at": datetime.utcnow()}})
+        return True
+
+    async def _refresh_source_token(self, record):
+        try:
+            fernet = Fernet(self.settings.session_encryption_key.get_secret_value().encode("ascii"))
+            refresh_token = fernet.decrypt(
+                record["source_refresh_token_encrypted"].encode("ascii")).decode("utf-8")
+            metadata = await self.metadata()
+            async with self.oauth() as client:
+                refreshed = await client.refresh_token(
+                    metadata["token_endpoint"], refresh_token=refresh_token)
+        except Exception:
+            return False
+        access_token = refreshed.get("access_token")
+        if not isinstance(access_token, str) or not 1 <= len(access_token) <= 4096:
+            return False
+        updates = {
+            "source_token_encrypted": fernet.encrypt(access_token.encode()).decode("ascii"),
+        }
+        if self.settings.introspect_cache_seconds:
+            updates["source_verified_at"] = datetime.utcnow()
+        new_refresh = refreshed.get("refresh_token")
+        if isinstance(new_refresh, str) and 1 <= len(new_refresh) <= 4096:
+            updates["source_refresh_token_encrypted"] = fernet.encrypt(new_refresh.encode()).decode("ascii")
+        await self.db.oidc_application_sessions.update_one({"_id": record["_id"]}, {"$set": updates})
         return True
 
     async def actor_for_session(self, sid):
@@ -303,15 +362,16 @@ class OidcClient:
             "expires_at": {"$gt": datetime.utcnow()}})
         if record is None:
             return None, None
-        if not await self._source_session_active(record):
+        if self._needs_source_introspect(record) and not await self._source_session_active(record):
             return None, None
         return await self._actor_for_record(record)
 
-    async def _actor_for_record(self, record):
+    async def _actor_for_record(self, record, *, collection=None):
+        target = collection if collection is not None else self.db.oidc_application_sessions
         if "binding_revision" not in record:
             # Historical cookies have no proof of the authorization reviewed at
             # authentication time. They must authenticate again, never upgrade.
-            await self.db.oidc_application_sessions.delete_one({"_id": record["_id"]})
+            await target.delete_one({"_id": record["_id"]})
             return None, None
         # Review metadata is mandatory. Matching names/emails never create mappings.
         binding = await self.db.oidc_principal_bindings.find_one({
@@ -319,10 +379,10 @@ class OidcClient:
             "issuer": record["issuer"], "subject": record["subject"]})
         if binding and (binding_revision(binding) is None
                         or record["binding_revision"] != binding_revision(binding)):
-            await self.db.oidc_application_sessions.delete_one({"_id": record["_id"]})
+            await target.delete_one({"_id": record["_id"]})
             return None, None
         if not binding and record["binding_revision"] is not None:
-            await self.db.oidc_application_sessions.delete_one({"_id": record["_id"]})
+            await target.delete_one({"_id": record["_id"]})
             return None, None
         actor = None
         if (binding and binding.get("enabled") is True
@@ -331,19 +391,20 @@ class OidcClient:
                 and isinstance(binding.get("evidence_reference"), str) and binding["evidence_reference"]
                 and ObjectId.is_valid(binding.get("actor_id", ""))):
             actor = await self.db.users.find_one({"_id": ObjectId(binding["actor_id"]), "is_active": True})
-            if actor and actor.get("role") != binding.get("approved_role"):
+            if actor and (actor.get("role") != binding.get("approved_role")
+                          or actor.get("session_generation") != record.get("session_generation")):
                 actor = None
         if binding and (binding.get("enabled") is not True or (
                 isinstance(binding.get("approved_role"), str) and actor is None)):
             # A known authorization removal/change invalidates this exact session;
             # later reactivation/review must not revive its old cookie.
-            await self.db.oidc_application_sessions.delete_one({"_id": record["_id"]})
+            await target.delete_one({"_id": record["_id"]})
             return None, None
         if actor and not await self.db.oidc_principal_bindings.find_one({
                 "_id": binding["_id"], "enabled": True,
                 "authorization_revision": record["binding_revision"]}):
             # A review concurrent with actor lookup cannot authorize the old cookie.
-            await self.db.oidc_application_sessions.delete_one({"_id": record["_id"]})
+            await target.delete_one({"_id": record["_id"]})
             return None, None
         return record, actor
 
@@ -427,6 +488,13 @@ class OidcClient:
             raise OidcFailure()
         return actor
 
+    async def _mini_session_ttl_seconds(self):
+        from app.operations.runtime import session_timeout_minutes
+        from app.core.config import settings as runtime_settings
+        policy_seconds = 60 * await session_timeout_minutes(
+            self.db, runtime_settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+        return max(60, min(self.settings.mini_session_seconds, policy_seconds))
+
     async def exchange_mini_transaction(self, transaction_id, verifier):
         transaction = await self.mini_transaction(transaction_id, verifier)
         if transaction is None:
@@ -441,9 +509,8 @@ class OidcClient:
             raise OidcFailure()
         token = secrets.token_urlsafe(32)
         now = datetime.utcnow()
-        expires_at = min(record["expires_at"], now + timedelta(minutes=15))
-        if (expires_at - now).total_seconds() < 1:
-            raise OidcFailure()
+        ttl_seconds = await self._mini_session_ttl_seconds()
+        expires_at = min(record["expires_at"], now + timedelta(seconds=ttl_seconds))
         retry_until = now + timedelta(seconds=60)
         encrypted_token = Fernet(self.settings.session_encryption_key.get_secret_value().encode("ascii")).encrypt(
             token.encode("ascii")).decode("ascii")
@@ -461,7 +528,10 @@ class OidcClient:
                 raise OidcFailure()
             await self.db.oidc_mini_sessions.insert_one({
                 "_id": digest(token), "source_session_id": source_hash,
-                "actor_id": str(actor["_id"]), "expires_at": expires_at}, session=session)
+                "issuer": record["issuer"], "subject": record["subject"],
+                "binding_revision": record["binding_revision"],
+                "actor_id": str(actor["_id"]), "ttl_seconds": ttl_seconds, "created_at": now,
+                "expires_at": expires_at}, session=session)
 
         try:
             await run_transaction(self.db, commit_exchange,
@@ -495,14 +565,29 @@ class OidcClient:
     async def actor_for_mini_session(self, token):
         if not token or len(token) > 256:
             return None, None
+        now = datetime.utcnow()
         mini = await self.db.oidc_mini_sessions.find_one({
-            "_id": digest(token), "expires_at": {"$gt": datetime.utcnow()}})
+            "_id": digest(token), "expires_at": {"$gt": now}})
         if mini is None:
             return None, None
-        record, actor = await self.actor_for_session_hash(mini.get("source_session_id"))
-        if record is None or actor is None or str(actor["_id"]) != mini.get("actor_id"):
+        # A cached binding proves who approved the handoff, not that OneID
+        # still authorizes it. Transient source failures propagate without deletion.
+        source, actor = await self.actor_for_session_hash(mini.get("source_session_id"))
+        if (not source or not actor or str(actor["_id"]) != mini.get("actor_id")
+                or any(key in mini and mini[key] != source.get(key)
+                       for key in ("issuer", "subject", "binding_revision"))):
             await self.db.oidc_mini_sessions.delete_one({"_id": mini["_id"]})
             return None, None
+        ttl_seconds = mini.get("ttl_seconds")
+        if isinstance(ttl_seconds, (int, float)) and ttl_seconds >= 60:
+            if (mini["expires_at"] < source["expires_at"]
+                    and (mini["expires_at"] - now).total_seconds() < ttl_seconds / 2):
+                new_expiry = min(source["expires_at"], now + timedelta(seconds=ttl_seconds))
+                renewed = await self.db.oidc_mini_sessions.update_one(
+                    {"_id": mini["_id"]}, {"$set": {"expires_at": new_expiry}})
+                if not renewed.matched_count:
+                    return None, None
+                mini["expires_at"] = new_expiry
         return mini, actor
 
     async def revoke_mini_session(self, token):

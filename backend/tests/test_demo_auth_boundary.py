@@ -129,3 +129,70 @@ class RealDemoDatabaseTests(unittest.IsolatedAsyncioTestCase):
             await seed_demo.initialize_demo_database(URI, self.name)
         self.assertEqual(await self.db.list_collection_names(), ["patients"])
         self.assertEqual(await self.db.patients.find({}).to_list(length=None), before)
+
+    async def test_native_session_refresh_logout_and_password_reset(self):
+        import httpx
+        from app.main import app
+        from app.db.mongodb import get_database
+
+        await seed_demo.initialize_demo_database(URI, self.name)
+        app.dependency_overrides[get_database] = lambda: self.db
+        self.addCleanup(app.dependency_overrides.pop, get_database)
+        credentials = {"username": "admin@example.com", "password": "Admin123!"}
+
+        def bearer(data):
+            return {"Authorization": "Bearer " + data["access_token"]}
+
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test/api/") as http:
+            bad = await http.post("users/login/refresh", data={**credentials, "password": "wrong"})
+            self.assertEqual(bad.status_code, 401, bad.text)
+            first = (await http.post("users/login/refresh", data=credentials)).json()
+            second = (await http.post("users/login", data=credentials)).json()
+            refresh = {"refresh_token": first["refresh_token"]}
+            refreshed = (await http.post("users/refresh-token", json=refresh)).json()
+            row = await self.db.users.find_one({"email": credentials["username"]})
+            self.assertEqual(len(row["refresh_tokens"]), 2)
+            self.assertNotIn(first["refresh_token"], repr(row))
+            self.assertEqual((await http.get("users/me", headers=bearer(refreshed))).status_code, 200)
+            self.assertEqual((await http.post("users/logout", headers=bearer(first))).json(), {"revoked": True})
+            self.assertEqual((await http.post("users/refresh-token", json=refresh)).status_code, 401)
+            self.assertEqual((await http.get("users/me", headers=bearer(refreshed))).status_code, 401)
+            self.assertEqual((await http.get("users/me", headers=bearer(second))).status_code, 200)
+            another = (await http.post("users/login/refresh", data=credentials)).json()
+            from datetime import datetime, timedelta
+            await self.db.users.update_one({"_id": row["_id"], "refresh_tokens.token_hash": {"$exists": True}},
+                {"$set": {"refresh_tokens.$.expires_at": datetime.utcnow() - timedelta(minutes=1)}})
+            self.assertEqual((await http.post("users/refresh-token", json={
+                "refresh_token": another["refresh_token"]})).status_code, 401)
+            changed = await http.post("users/me/password", headers=bearer(second), json={
+                "current_password": credentials["password"], "new_password": "New-password-test-123!"})
+            self.assertEqual(changed.status_code, 200, changed.text)
+            self.assertEqual((await http.get("users/me", headers=bearer(second))).status_code, 401)
+
+    async def test_native_account_session_controls(self):
+        import httpx
+        from app.main import app
+        from app.db.mongodb import get_database
+
+        await seed_demo.initialize_demo_database(URI, self.name)
+        app.dependency_overrides[get_database] = lambda: self.db
+        self.addCleanup(app.dependency_overrides.pop, get_database)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test/api/") as http:
+            async def login(path):
+                result = await http.post(path, data={"username": "admin@example.com", "password": "Admin123!"})
+                return {"Authorization": "Bearer " + result.json()["access_token"]}
+            first = await login("users/login")
+            second = await login("users/login/refresh")
+            path = "users/me/account"
+            response = await http.get(path, headers=first)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            current, other = sorted(response.json()["sessions"], key=lambda row: not row["current"])
+            self.assertTrue(current["current"])
+            self.assertFalse(other["current"])
+            self.assertEqual((await http.delete(path + "/sessions/" + current["id"], headers=first)).status_code, 409)
+            self.assertEqual((await http.delete(path + "/sessions/" + other["id"], headers=first)).status_code, 200)
+            self.assertEqual((await http.get(path, headers=second)).status_code, 401)
+            third = await login("users/login")
+            self.assertEqual((await http.delete(path + "/sessions/all", headers=first)).status_code, 200)
+            for headers in (first, third):
+                self.assertEqual((await http.get(path, headers=headers)).status_code, 401)

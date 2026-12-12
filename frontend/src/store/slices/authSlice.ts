@@ -53,6 +53,13 @@ interface LoginSuccessPayload {
   token: string;
 }
 
+interface NativeLoginResponse {
+  user: User;
+  access_token: string;
+  refresh_token: string;
+  expires_in: number;
+}
+
 // Login user
 export const login = createAsyncThunk<
   LoginSuccessPayload, // Returned type
@@ -71,8 +78,8 @@ export const login = createAsyncThunk<
         setTimeout(() => reject(new Error('请求超时，请检查网络连接或服务器状态')), 8000);
       });
 
-      const requestPromise: Promise<AxiosResponse<LoginSuccessPayload & { access_token: string }>> = httpClient.post(
-        '/users/login',
+      const requestPromise: Promise<AxiosResponse<NativeLoginResponse>> = httpClient.post(
+        '/users/login/refresh',
         params,
         {
           headers: {
@@ -90,8 +97,14 @@ export const login = createAsyncThunk<
       // So, if we are here, responseOrError should be the result of requestPromise.
       // We assume it's an AxiosResponse if it's an object with a 'data' property.
       if (responseOrError && typeof responseOrError === 'object' && 'data' in responseOrError && 'status' in responseOrError) {
-        const successfulResponse = responseOrError as AxiosResponse<LoginSuccessPayload & { access_token: string }>;
+        const successfulResponse = responseOrError as AxiosResponse<NativeLoginResponse>;
         if (successfulResponse.data && successfulResponse.data.access_token && successfulResponse.data.user) {
+          const { refresh_token, expires_in } = successfulResponse.data;
+          if (!refresh_token || !Number.isFinite(expires_in) || expires_in <= 0) {
+            return rejectWithValue('登录会话信息不完整，请重新登录');
+          }
+          localStorage.setItem('refresh_token', refresh_token);
+          localStorage.setItem('token_expiry', String(Date.now() + expires_in * 1000));
           localStorage.setItem('token', successfulResponse.data.access_token);
           localStorage.setItem('userRole', successfulResponse.data.user.role);
           return {
@@ -170,6 +183,10 @@ export const signOut = createAsyncThunk<void, void, ThunkApiConfig>(
     try {
       if ((await getAuthConfig()).mode === 'oidc') {
         await httpClient.post('/auth/logout');
+      } else if (localStorage.getItem('token')) {
+        const session = localStorage.getItem('refresh_token') || localStorage.getItem('token');
+        await httpClient.post('/users/logout');
+        if (session !== (localStorage.getItem('refresh_token') || localStorage.getItem('token'))) return;
       }
       dispatch(authSlice.actions.logout());
     } catch {

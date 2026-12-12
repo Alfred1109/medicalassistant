@@ -217,16 +217,33 @@ test('all identity requests share the configured API root', async t => {
         return {
           status: 200, statusText: 'OK', headers: {}, config,
           data: config.method === 'post'
-            ? { user: nextUser, access_token: 'login-token' }
+            ? { user: nextUser, access_token: 'login-token', refresh_token: 'refresh', expires_in: 3600 }
             : nextUser,
         };
       };
       await f.store.dispatch(f.actions.login({ email: nextUser.email, password: 'fixture-only' })).unwrap();
       await f.store.dispatch(f.actions.checkAuthStatus()).unwrap();
       await f.store.dispatch(f.actions.updateUserProfile({ name: nextUser.name })).unwrap();
-      assert.deepEqual(calls, ['login', 'me', 'me'].map(endpoint => `${expected}/users/${endpoint}`));
+      assert.deepEqual(calls, ['login/refresh', 'me', 'me'].map(endpoint => `${expected}/users/${endpoint}`));
+      assert.equal(f.entries.get('refresh_token'), 'refresh');
+      assert.ok(Number(f.entries.get('token_expiry')) > Date.now());
       assert.equal(f.store.getState().auth.token, 'login-token');
       assert.deepEqual(f.store.getState().auth.user, nextUser);
     });
   }
+});
+
+test('native sign-out revokes the active session before clearing credentials', async () => {
+  const f = fixture('session-A');
+  f.entries.set('token', 'session-A');
+  f.entries.set('refresh_token', 'refresh-A');
+  f.request = async (url, config) => {
+    assert.ok(url.endsWith('/users/logout'));
+    assert.equal(config.headers.get('Authorization'), 'Bearer session-A');
+    assert.equal(f.entries.get('refresh_token'), 'refresh-A');
+    return { status: 200, data: { revoked: true }, headers: {}, config };
+  };
+  await f.store.dispatch(f.actions.signOut()).unwrap();
+  assert.equal(f.entries.has('token'), false);
+  assert.equal(f.entries.has('refresh_token'), false);
 });

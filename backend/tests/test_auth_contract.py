@@ -118,6 +118,7 @@ class RefreshTokenTests(unittest.IsolatedAsyncioTestCase):
     async def test_token_and_expiry_must_match_same_stored_entry(self):
         token = self.token()
         self.database.users.find_one.return_value = {"_id": self.user_id}
+        self.database.users.update_one = AsyncMock(return_value=MagicMock(modified_count=1))
         self.assertEqual(await self.service.refresh_access_token(token), "issued")
         query = self.database.users.find_one.await_args.args[0]
         self.assertEqual(query["refresh_tokens"]["$elemMatch"]["token"], token)

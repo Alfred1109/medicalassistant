@@ -1,18 +1,30 @@
 const { apiBaseUrl } = require('../config');
 const { recoverExpiredTask } = require('./taskResume');
 
+const MINI_TOKEN_KEY = 'rehab_mini_token';
+const LEGACY_TOKEN_KEY = 'rehab_access_token';
+
 function createClient(baseUrl, getWx = () => wx) {
   let miniToken = '';
   let session = null;
   let sessionSequence = 0;
 
+  function readToken(runtime = getWx()) {
+    return miniToken || runtime.getStorageSync?.(MINI_TOKEN_KEY) || runtime.getStorageSync?.(LEGACY_TOKEN_KEY) || '';
+  }
+
+  function clearStoredTokens(runtime = getWx()) {
+    miniToken = '';
+    runtime.removeStorageSync?.(MINI_TOKEN_KEY);
+    runtime.removeStorageSync?.(LEGACY_TOKEN_KEY);
+  }
+
   function expireCurrentSession(runtime, token, sequence) {
-    if (!token || sequence !== sessionSequence || token !== (miniToken || runtime.getStorageSync('rehab_access_token'))) return;
+    if (!token || sequence !== sessionSequence || token !== readToken(runtime)) return;
     const expired = session;
     sessionSequence += 1;
-    miniToken = '';
     session = null;
-    runtime.removeStorageSync('rehab_access_token');
+    clearStoredTokens(runtime);
     if (expired) recoverExpiredTask(runtime, expired);
   }
 
@@ -21,7 +33,7 @@ function createClient(baseUrl, getWx = () => wx) {
     if (!/^https:\/\//i.test(base)) return Promise.reject(new Error('请先配置系统 HTTPS API 地址。'));
     const runtime = getWx();
     return new Promise((resolve, reject) => {
-      const token = options.accessToken || miniToken || runtime.getStorageSync('rehab_access_token');
+      const token = options.accessToken || readToken(runtime);
       const sequence = sessionSequence;
       const headers = { ...(options.header || {}) };
       if (token && (!options.noAuth || options.accessToken)) headers.Authorization = `Bearer ${token}`;
@@ -31,7 +43,11 @@ function createClient(baseUrl, getWx = () => wx) {
         success(response) {
           if (response.statusCode >= 200 && response.statusCode < 300) return resolve(response.data);
           // A response from an old login must not sign out a newer session.
-          if (response.statusCode === 401 && !options.noAuth) expireCurrentSession(runtime, token, sequence);
+          // A route-scope rejection means this endpoint is not enabled for mini-bearer, not that the token expired.
+          const detailCode = response.data && response.data.detail && response.data.detail.code;
+          if (response.statusCode === 401 && !options.noAuth && detailCode !== 'MINI_ROUTE_NOT_ALLOWED') {
+            expireCurrentSession(runtime, token, sequence);
+          }
           const detail = response.data && (response.data.detail || response.data.message || response.data.code);
           const message = typeof detail === 'string' ? detail : (detail && (detail.message || detail.code));
           const error = new Error(typeof message === 'string' ? message : `请求失败（HTTP ${response.statusCode}）`);
@@ -48,14 +64,14 @@ function createClient(baseUrl, getWx = () => wx) {
     const base = String(baseUrl || '').replace(/\/+$/, '');
     if (!/^https:\/\//i.test(base)) return Promise.reject(new Error('请先配置系统 HTTPS API 地址。'));
     const runtime = getWx();
-    const token = miniToken || runtime.getStorageSync('rehab_access_token');
+    const token = readToken(runtime);
     const sequence = sessionSequence;
     return new Promise((resolve, reject) => {
       const task = runtime.uploadFile({
         url: `${base}${path}`, filePath, name, formData,
         header: token ? { Authorization: `Bearer ${token}` } : {}, timeout: 60000,
         success(response) {
-          if (sequence !== sessionSequence || token !== (miniToken || runtime.getStorageSync('rehab_access_token'))) {
+          if (sequence !== sessionSequence || token !== readToken(runtime)) {
             return reject(new Error('登录状态已变化，请重新选择文件后重试。'));
           }
           let payload = response.data;
@@ -63,7 +79,10 @@ function createClient(baseUrl, getWx = () => wx) {
             try { payload = JSON.parse(payload); } catch (_) { payload = null; }
           }
           if (response.statusCode >= 200 && response.statusCode < 300) return resolve(payload);
-          if (response.statusCode === 401) expireCurrentSession(runtime, token, sequence);
+          const detailCode = payload && payload.detail && payload.detail.code;
+          if (response.statusCode === 401 && detailCode !== 'MINI_ROUTE_NOT_ALLOWED') {
+            expireCurrentSession(runtime, token, sequence);
+          }
           const detail = payload && (payload.detail || payload.message || payload.code);
           const message = typeof detail === 'string' ? detail : (detail && (detail.message || detail.code));
           const error = new Error(typeof message === 'string' ? message : `上传失败（HTTP ${response.statusCode}）`);
@@ -85,15 +104,24 @@ function createClient(baseUrl, getWx = () => wx) {
   return {
     request,
     uploadFile,
-    setMiniToken(value) { miniToken = value || ''; },
-    getMiniToken() { return miniToken; },
-    getAccessToken() { return miniToken || getWx().getStorageSync('rehab_access_token') || ''; },
+    setMiniToken(value) {
+      miniToken = value || '';
+      const runtime = getWx();
+      if (miniToken) runtime.setStorageSync?.(MINI_TOKEN_KEY, miniToken);
+      else runtime.removeStorageSync?.(MINI_TOKEN_KEY);
+    },
+    getMiniToken() { return miniToken || getWx().getStorageSync?.(MINI_TOKEN_KEY) || ''; },
+    getAccessToken() { return readToken(); },
     setSession(user) {
       sessionSequence += 1;
       session = user ? { user, role: user.role, identityConfirmed: true, sessionId: sessionSequence } : null;
     },
     getSession() { return session; },
-    clearSession() { sessionSequence += 1; miniToken = ''; session = null; },
+    clearSession() {
+      sessionSequence += 1;
+      session = null;
+      clearStoredTokens();
+    },
   };
 }
 

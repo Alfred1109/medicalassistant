@@ -23,8 +23,8 @@ global.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () =
 loaded._compile(compiled, filename);
 const Profile = loaded.exports.default;
 
-function render(user) {
-  const store = configureStore({ reducer: () => ({ auth: { user } }) });
+function render(user, mode = 'oidc') {
+  const store = configureStore({ reducer: () => ({ auth: { user, mode } }) });
   return renderToStaticMarkup(React.createElement(Provider, { store }, React.createElement(Profile)));
 }
 function user(role) {
@@ -43,7 +43,8 @@ test('each role sees its actual logged-in identity without fabricated profile fi
     for (const text of ['张三', 'zhangsan@example.com', '138****1234', '10年康复医学经验']) {
       assert.equal(html.includes(text), false, text);
     }
-    for (const operation of ['编辑资料', '修改头像', '修改密码']) assert.ok(html.includes(operation));
+    for (const operation of ['编辑资料', '修改头像']) assert.ok(html.includes(operation));
+    assert.equal(html.includes('修改密码'), false);
     assert.equal(html.includes('type="password"'), false);
     assert.ok(html.includes('type="file"'));
     assert.equal(html.includes('密码已成功更新'), false);
@@ -66,7 +67,10 @@ test('nullable profile fields stay unknown', () => {
 });
 
 test('local accounts explain the local password boundary', () => {
-  const html = render({ ...user('doctor'), local_password: true });
+  const doctor = { ...user('doctor'), local_password: true };
+  assert.equal(render(doctor).includes('修改密码'), false);
+  const html = render(doctor, 'legacy');
+  assert.ok(html.includes('修改密码'));
   assert.ok(html.includes('这个账号有本地密码，可以在这里修改'));
   assert.equal(html.includes('本地密码已更新'), false);
 });

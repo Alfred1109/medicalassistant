@@ -48,6 +48,13 @@ class OidcConfigurationTests(unittest.TestCase):
 
     def test_default_is_disabled_and_http_cannot_be_enabled(self):
         self.assertFalse(OidcSettings(_env_file=None).enabled)
+        extended = OidcSettings(_env_file=None, enabled=True, issuer="https://identity.test",
+            public_base_url="https://care.test/medical", client_id="care", client_secret="secret",
+            session_seconds=7 * 24 * 3600, mini_session_seconds=7 * 24 * 3600, introspect_cache_seconds=300,
+            session_encryption_key=Fernet.generate_key().decode())
+        self.assertEqual(extended.session_seconds, 7 * 24 * 3600)
+        self.assertEqual(extended.mini_session_seconds, 7 * 24 * 3600)
+        self.assertEqual(extended.introspect_cache_seconds, 300)
         for key in ("issuer", "public_base_url"):
             config = dict(enabled=True, issuer="https://identity.test", public_base_url="https://care.test/medical",
                           client_id="care", client_secret="secret")
@@ -138,7 +145,7 @@ class OidcClientTests(unittest.IsolatedAsyncioTestCase):
         await ensure_identity_indexes(self.db)
         self.config = OidcSettings(_env_file=None, enabled=True, issuer="https://identity.test",
             public_base_url="https://care.test/medical", client_id="care", client_secret="secret",
-            session_encryption_key=Fernet.generate_key().decode())
+            introspect_cache_seconds=0, session_encryption_key=Fernet.generate_key().decode())
         self.key = RSAKey.generate_key(2048, parameters={"kid": "test"}, private=True)
         self.jwks_key = self.key
         self.overrides = {}
@@ -244,6 +251,27 @@ class OidcClientTests(unittest.IsolatedAsyncioTestCase):
         sid, csrf, _ = await self.service.callback(*(await self.begin()))
         return sid, csrf, actor_id
 
+    async def test_admin_disable_reenable_does_not_revive_unobserved_sessions(self):
+        from app.directory.records import set_account_active
+        from app.services.user_service import UserService
+        from app.core.auth import get_current_user_ws
+
+        sid, _, actor_id = await self.bound_session()
+        account = await self.db.users.find_one({"_id": actor_id})
+        delegation = await self.service.fill_delegation(sid, SimpleNamespace(id=str(actor_id), role="doctor"))
+        native = await UserService(self.db).create_token(account)
+        socket = SimpleNamespace(scope={}, query_params={"token": native.access_token})
+        self.assertIsNotNone(await get_current_user_ws(socket, self.db))
+        self.assertTrue(socket.scope['native_sid'])
+        await set_account_active(self.db, str(actor_id), False)
+        await set_account_active(self.db, str(actor_id), True)
+        self.assertIsNone(await get_current_user_ws(socket, self.db))
+        with self.assertRaises(OidcFailure):
+            await delegation.lock(self.db, None)
+        self.assertEqual(await self.service.actor_for_session(sid), (None, None))
+        fresh, _, _ = await self.service.callback(*(await self.begin()))
+        self.assertEqual((await self.service.actor_for_session(fresh))[1]["_id"], actor_id)
+
     async def test_success_creates_identity_only_session_without_tokens(self):
         sid, csrf, expiry = await self.service.callback(*(await self.begin()))
         self.assertGreater(expiry, 0)
@@ -334,7 +362,14 @@ class OidcClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(mini_session)
         self.assertEqual(str(mini_actor["_id"]), str(actor_id))
 
+        self.source_outage = True
+        with self.assertRaises(OidcUnavailable):
+            await self.service.actor_for_mini_session(token)
+        self.source_outage = False
+        self.assertIsNotNone((await self.service.actor_for_mini_session(token))[1])
         self.source_active = False
+        self.assertEqual(await self.service.actor_for_mini_session(token), (None, None))
+        self.source_active = True
         self.assertEqual(await self.service.actor_for_mini_session(token), (None, None))
         self.assertFalse(await self.service.revoke_mini_session(token))
 
@@ -479,6 +514,22 @@ class OidcClientTests(unittest.IsolatedAsyncioTestCase):
         self.source_active = False
         with self.assertRaises(OidcFailure):
             await delegation.revalidate()
+
+    async def test_account_center_revoke_exact_source_and_every_session(self):
+        from app.services.account_center import account_center
+        first, _, actor_id = await self.bound_session()
+        actor = SimpleNamespace(id=str(actor_id), role="doctor")
+        second, _, _ = await self.service.callback(*(await self.begin()))
+        listing = await account_center(self.db, actor, browser=digest(first))
+        self.assertNotIn("opaque-stable-subject", str(listing))
+        self.assertNotIn(digest(first), str(listing))
+        self.assertTrue(listing["bindings"][0]["active"])
+        other, = [row for row in listing["sessions"] if not row["current"]]
+        await account_center(self.db, actor, browser=digest(first), target=other["id"])
+        self.assertEqual(await self.service.actor_for_session(second), (None, None))
+        self.assertIsNotNone((await self.service.actor_for_session(first))[1])
+        await account_center(self.db, actor, browser=digest(first), target="all")
+        self.assertEqual(await self.service.actor_for_session(first), (None, None))
 
     async def test_fill_delegation_locks_require_live_session_binding_and_actor(self):
         sid, _, actor_id = await self.bound_session()

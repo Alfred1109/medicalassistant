@@ -15,7 +15,10 @@ class OidcSettings(BaseSettings):
     client_id: str = ""
     client_secret: SecretStr = SecretStr("")
     public_base_url: str = ""
-    session_seconds: int = 3600
+    session_seconds: int = 7 * 24 * 3600
+    mini_session_seconds: int = 7 * 24 * 3600
+    # Default: a disabled source account loses access on the next request.
+    introspect_cache_seconds: int = 0
     session_encryption_key: SecretStr = SecretStr("")
 
     @model_validator(mode="after")
@@ -35,8 +38,12 @@ class OidcSettings(BaseSettings):
             Fernet(self.session_encryption_key.get_secret_value().encode("ascii"))
         except (ValueError, UnicodeError):
             raise ValueError("Independent OIDC session encryption key is required") from None
-        if not 60 <= self.session_seconds <= 3600:
-            raise ValueError("Application sessions must expire within 60–3600 seconds")
+        if not 60 <= self.session_seconds <= 30 * 24 * 3600:
+            raise ValueError("Application sessions must expire within 60 seconds to 30 days")
+        if not 60 <= self.mini_session_seconds <= 30 * 24 * 3600:
+            raise ValueError("Mini-program sessions must expire within 60 seconds to 30 days")
+        if not 0 <= self.introspect_cache_seconds <= 3600:
+            raise ValueError("Introspect cache must be within 0–3600 seconds")
         return self
 
     @property

@@ -5,6 +5,7 @@ from bson import ObjectId
 from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
 
+from app.core.user_record import revoke_account_sessions
 from app.core.patient_access import patient_domain_context
 from app.core.fences import PatientFenceStore, legacy_document_fence
 from app.db.transactions import run_transaction
@@ -60,9 +61,12 @@ async def delete_tag(db, tag_id):
 
 
 async def set_account_active(db, user_id, active):
+    changes = {"is_active": active, "updated_at": _now()}
+    if not active:
+        changes.update(revoke_account_sessions())
     updated = await db.users.update_one(
         {"_id": _id(user_id), "role": {"$in": ["doctor", "patient", "health_manager"]}},
-        {"$set": {"is_active": active, "updated_at": _now()}})
+        {"$set": changes})
     if updated.matched_count != 1:
         raise HTTPException(404, detail={"code": "ACCOUNT_NOT_FOUND"})
     return {"id": user_id, "is_active": active}

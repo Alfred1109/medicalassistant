@@ -62,6 +62,7 @@ async function testMiniLoginFlow() {
         ? { status: pollStatuses.shift(), expires_in: 290, ...(pollStatuses.length === 0 ? { user: { id: 'actor-7', display_name: '测试账号', role: 'patient' } } : {}) }
         : routes[pathName];
       if (data === undefined) return options.fail({ errMsg: `unmocked route: ${pathName}` });
+      if (pathName === '/users/me' && data === 'outage') return options.success({ statusCode: 503, data: {} });
       options.success({ statusCode: 200, data });
     },
   };
@@ -117,7 +118,8 @@ async function testMiniLoginFlow() {
   assert.equal(page.data.identityConfirmed, true, 'approved browser login automatically verifies the principal');
   assert.equal(Object.hasOwn(page.data, 'patients'), false, 'auth page does not load patient records before opening the role workspace');
   assert.equal(navigations.at(-1), '/pages/patient/home/index', 'confirmed identity opens its canonical role home');
-  assert.equal(storage.has('rehab_access_token'), false, 'mini credential must not be persisted');
+  assert.equal(storage.has('rehab_access_token'), false, 'legacy credential must not be persisted in OIDC mode');
+  assert.equal(storage.get('rehab_mini_token'), 'opaque-mini-secret', 'mini credential should be persisted across restarts');
   const planId = '0123456789abcdef01234567';
   const feedbackId = '1123456789abcdef01234567';
   pages = [{ route: 'pages/index/index' }, {
@@ -178,6 +180,22 @@ async function testMiniLoginFlow() {
   assert.equal(page._oidcTransaction, null);
   assert.equal(page._oidcPollInFlight, null);
   assert.ok(replacement);
+  assert.equal(storage.get('rehab_mini_token'), 'opaque-mini-secret');
+  // Simulate cold start: a new index page instance restores the persisted mini session via /users/me.
+  let relaunchedPage;
+  vm.runInNewContext(source, { ...context, Page(definition) { relaunchedPage = definition; } }, { filename: 'index.js' });
+  relaunchedPage.data = { ...relaunchedPage.data };
+  relaunchedPage.setData = updates => Object.assign(relaunchedPage.data, updates);
+  routes['/users/me'] = 'outage';
+  await relaunchedPage.initializeAuthMode();
+  assert.equal(relaunchedPage.data.loggedIn, false);
+  assert.equal(storage.get('rehab_mini_token'), 'opaque-mini-secret');
+  routes['/users/me'] = resumedUser;
+  await relaunchedPage.initializeAuthMode();
+  assert.equal(relaunchedPage.data.loggedIn, true, 'cold start restores persisted OIDC mini session');
+  assert.equal(relaunchedPage.data.identityConfirmed, true);
+  await relaunchedPage.logout();
+  assert.equal(storage.has('rehab_mini_token'), false, 'logout clears persisted mini credential');
   delete global.wx;
 }
 

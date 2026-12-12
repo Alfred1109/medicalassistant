@@ -3,6 +3,7 @@
 认证层需要把库里的用户文档变成角色响应，但不能因此 import UserService
 （core 不得依赖 services）。映射只依赖 schema，UserService 的同名方法委托到这里。
 """
+from secrets import token_hex
 from typing import Any, Dict, Optional
 
 from bson import ObjectId, errors
@@ -14,6 +15,11 @@ from app.schemas.user import (
     PatientResponse,
     UserResponse,
 )
+
+
+def revoke_account_sessions():
+    """Apply atomically with disabling or changing the business role of an account."""
+    return {"refresh_tokens": [], "native_session_required": True, "session_generation": token_hex(16)}
 
 
 def user_response_from_document(user: Dict[str, Any]) -> UserResponse:
@@ -76,10 +82,10 @@ def user_response_from_document(user: Dict[str, Any]) -> UserResponse:
     return UserResponse(**base_user)
 
 
-async def load_user_response(db, user_id: str) -> Optional[UserResponse]:
+async def load_user_response(db, user_id: str, **session_filter) -> Optional[UserResponse]:
     """按账号主键读取并映射。畸形 ID 视为不存在，其它读错误原样抛出。"""
     try:
-        document = await db.users.find_one({"_id": ObjectId(user_id)})
+        document = await db.users.find_one({"_id": ObjectId(user_id), **session_filter})
     except errors.InvalidId:
         return None
     if not document:

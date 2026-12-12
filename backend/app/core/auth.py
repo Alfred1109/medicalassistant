@@ -25,7 +25,7 @@ from app.integrations.identity.service import OidcClient, OidcUnavailable
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/users/login", auto_error=False)
 
 
-def _access_token_user_id(token: str) -> Optional[str]:
+def _access_claims(token: str) -> Optional[dict]:
     """HTTP 与 WebSocket 共用访问令牌语义；不记录令牌内容。"""
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM],
@@ -41,7 +41,20 @@ def _access_token_user_id(token: str) -> Optional[str]:
         valid_expiry = False
     if not valid_expiry or not isinstance(user_id, str) or not user_id or payload.get("token_type", "access") != "access":
         return None
-    return user_id
+    if "sid" in payload and (not isinstance(payload["sid"], str) or not payload["sid"]):
+        return None
+    return payload
+
+
+def _access_token_user_id(token: str) -> Optional[str]:
+    return (_access_claims(token) or {}).get("sub")
+
+
+def _session_filter(claims):
+    if "sid" not in claims:
+        return {"native_session_required": {"$ne": True}}
+    return {"refresh_tokens": {"$elemMatch": {
+        "sid": claims["sid"], "expires_at": {"$gt": datetime.utcnow()}}}}
 
 
 async def request_actor_role(request: Request, database) -> Optional[str]:
@@ -56,10 +69,11 @@ async def request_actor_role(request: Request, database) -> Optional[str]:
         return (actor or {}).get("role")
     header = request.headers.get("authorization") or ""
     token = header[7:] if header.lower().startswith("bearer ") else ""
-    user_id = _access_token_user_id(token) if token else None
+    claims = (_access_claims(token) or {}) if token else {}
+    user_id = claims.get("sub")
     if not user_id or not ObjectId.is_valid(user_id):
         return None
-    user = await database.users.find_one({"_id": ObjectId(user_id)}, {"role": 1})
+    user = await database.users.find_one({"_id": ObjectId(user_id), **_session_filter(claims)}, {"role": 1})
     return (user or {}).get("role")
 
 
@@ -78,8 +92,14 @@ async def get_current_user(
     if unified_authentication():
         # Legacy Bearer credentials are never a fallback when the source is down.
         if request.headers.get("authorization"):
-            if not mini_bearer_route(request.method, request.scope.get("path", "")) or not token:
+            if not token:
                 raise credentials_exception
+            if not mini_bearer_route(request.method, request.scope.get("path", "")):
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail={"code": "MINI_ROUTE_NOT_ALLOWED", "message": "当前接口不支持小程序直接访问"},
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
             try:
                 mini_session, actor = await OidcClient(db, oidc_settings).actor_for_mini_session(token)
             except OidcUnavailable:
@@ -108,12 +128,14 @@ async def get_current_user(
         request.state.authenticated_actor_role = actor["role"]
         return user_response_from_document(actor)
 
-    user_id = _access_token_user_id(token) if token else None
+    claims = (_access_claims(token) or {}) if token else {}
+    user_id = claims.get("sub")
     if user_id is None:
         raise credentials_exception
 
     from app.core.user_record import load_user_response
-    user = await load_user_response(db, user_id)
+    user = await load_user_response(db, user_id, **_session_filter(claims))
+    request.state.native_sid = claims.get("sid")
     if user is None:
         raise credentials_exception
     if not user.is_active:
@@ -161,12 +183,14 @@ async def get_current_user_ws(websocket: WebSocket, db: AsyncIOMotorClient) -> O
     if not token:
         return None
     
-    user_id = _access_token_user_id(token)
+    claims = _access_claims(token) or {}
+    user_id = claims.get("sub")
     if user_id is None or not ObjectId.is_valid(user_id):
         return None
 
-    user = await db.users.find_one({"_id": ObjectId(user_id)})
+    user = await db.users.find_one({"_id": ObjectId(user_id), **_session_filter(claims)})
     if user is None or not user.get("is_active", True):
         return None
-    
+    if claims.get("sid"):
+        websocket.scope["native_sid"] = claims["sid"]
     return user

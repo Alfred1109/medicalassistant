@@ -1,3 +1,4 @@
+import AccountCenter from './AccountCenter';
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
@@ -7,6 +8,7 @@ import {
 } from '@mui/material';
 import { CloudUpload, Edit, Key } from '@mui/icons-material';
 import type { AppDispatch, RootState } from '../../store';
+import { clearLegacyCredentials, redirectToLogin } from '../../services/authSession';
 import { replaceUser, updateUserProfile } from '../../store/slices/authSlice';
 import httpClient from '../../services/httpClient';
 
@@ -18,6 +20,8 @@ const Profile = () => {
   const { label: uiLabel, text, patientPalette, setPatientPalette } = useInterface();
   const dispatch = useDispatch<AppDispatch>();
   const user = useSelector((state: RootState) => state.auth.user);
+  const mode = useSelector((state: RootState) => state.auth.mode);
+  const canChangePassword = mode === 'legacy' && user?.local_password === true;
   const [editing, setEditing] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [name, setName] = useState('');
@@ -65,7 +69,8 @@ const Profile = () => {
       setPasswordOpen(false);
       setCurrentPassword('');
       setNewPassword('');
-      setMessage('本地密码已更新。');
+      clearLegacyCredentials();
+      redirectToLogin();
     } catch (err: any) {
       const detail = err?.response?.data?.detail;
       setError(typeof detail === 'string' ? detail : detail?.message || '密码没有修改。统一登录账号的密码仍在问卷系统里。');
@@ -100,7 +105,7 @@ const Profile = () => {
       {message && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setMessage('')}>{message}</Alert>}
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
       <Alert severity="info" sx={{ mb: 3 }}>
-        姓名、电话、简介和头像保存在本系统。邮箱不能在这里改。{user.local_password ? '这个账号有本地密码，可以在这里修改。' : '统一登录账号的密码在问卷系统里修改。'}
+        姓名、电话、简介和头像保存在本系统。邮箱不能在这里改。{canChangePassword ? '这个账号有本地密码，可以在这里修改。' : mode === 'oidc' ? '统一登录账号的密码在问卷系统里修改。' : '当前账号没有可修改的本地密码。'}
       </Alert>
       <Grid container spacing={3}>
         <Grid item xs={12} md={4}>
@@ -113,7 +118,7 @@ const Profile = () => {
             <Typography color="text.secondary">{roleNames[user.role] || user.role}</Typography>
             <Divider sx={{ my: 2 }} />
             <Typography variant="body2" gutterBottom><strong>邮箱：</strong>{user.email}</Typography>
-            <Button variant="outlined" startIcon={<Key />} fullWidth sx={{ mt: 2 }} onClick={() => setPasswordOpen(true)}>{uiLabel("修改密码")}</Button>
+            {canChangePassword && <Button variant="outlined" startIcon={<Key />} fullWidth sx={{ mt: 2 }} onClick={() => setPasswordOpen(true)}>{uiLabel("修改密码")}</Button>}
           </Paper>
         </Grid>
         <Grid item xs={12} md={8}>
@@ -159,6 +164,7 @@ const Profile = () => {
           )}
         </Grid>
       </Grid>
+      <AccountCenter key={user.id} oneid={mode === 'oidc'} patient={user.role === 'patient'} />
       <Dialog open={editing} onClose={() => setEditing(false)} fullWidth>
         <DialogTitle>{uiLabel("编辑资料")}</DialogTitle>
         <DialogContent>
@@ -171,10 +177,10 @@ const Profile = () => {
           <Button variant="contained" disabled={!name.trim()} onClick={saveProfile}>{uiLabel("保存")}</Button>
         </DialogActions>
       </Dialog>
-      <Dialog open={passwordOpen} onClose={() => setPasswordOpen(false)} fullWidth>
+      <Dialog open={canChangePassword && passwordOpen} onClose={() => setPasswordOpen(false)} fullWidth>
         <DialogTitle>{uiLabel("修改密码")}</DialogTitle>
         <DialogContent>
-          <Alert severity="info" sx={{ mt: 1 }}>只修改本系统保存的本地密码。问卷系统账号请到问卷系统修改。</Alert>
+          <Alert severity="info" sx={{ mt: 1 }}>修改本地密码后，所有设备都需要重新登录。OneID 密码不受影响。</Alert>
           <TextField fullWidth margin="normal" type="password" label="当前密码" value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} />
           <TextField fullWidth margin="normal" type="password" label="新密码" value={newPassword} onChange={event => setNewPassword(event.target.value)} />
         </DialogContent>
