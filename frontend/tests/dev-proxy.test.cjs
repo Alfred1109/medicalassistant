@@ -59,6 +59,8 @@ test('actual Vite config proxies API and WebSocket at root and deployment prefix
       let vite;
       try {
         vite = await createServer({ root, configFile: path.join(root, 'vite.config.ts'), mode: 'test',
+          // Proxy requests never load app modules. Do not leave unfinished dependency builds behind.
+          optimizeDeps: { disabled: true },
           logLevel: 'silent', server: { port: 0, host: '127.0.0.1', hmr: false } });
         await vite.listen();
         const port = vite.httpServer.address().port;

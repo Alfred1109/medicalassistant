@@ -1,12 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const path = require('node:path');
-const Module = require('node:module');
-const { buildSync } = require('esbuild');
-const filename = path.join(__dirname, '.followup-disposition.compiled.cjs');
-const code = buildSync({ entryPoints: [path.resolve(__dirname, '../src/constants/followup.ts')], bundle: true, platform: 'node', format: 'cjs', write: false }).outputFiles[0].text;
-const loaded = new Module(filename, module); loaded.filename = filename; loaded.paths = Module._nodeModulePaths(__dirname); loaded._compile(code, filename);
-const { getFollowUpStatusBadge: badge, getFollowUpSummaryRows: summaryRows, getOverdueMarker, getLostMarker } = loaded.exports;
+const loadSource = require('./loadSource.cjs');
+const { getFollowUpStatusBadge: badge, getFollowUpSummaryRows: summaryRows, getOverdueMarker, getLostMarker } = loadSource('constants/followup.ts');
 
 const record = (status, metadata) => ({ status, metadata });
 

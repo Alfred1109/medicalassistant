@@ -1,16 +1,9 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const path = require('node:path');
-const Module = require('node:module');
-const { buildSync } = require('esbuild');
+const loadSource = require('./loadSource.cjs');
 const { format } = require('date-fns');
 const { zhCN } = require('date-fns/locale');
-const filename = path.join(__dirname, '.date-time.compiled.cjs');
-const code = buildSync({ entryPoints: [path.resolve(__dirname, '../src/utils/dateTime.ts')], bundle: true,
-  platform: 'node', format: 'cjs', write: false }).outputFiles[0].text;
-const loaded = new Module(filename, module); loaded.filename = filename;
-loaded.paths = Module._nodeModulePaths(__dirname); loaded._compile(code, filename);
-const { formatAppDate } = loaded.exports;
+const { formatAppDate } = loadSource('utils/dateTime.ts');
 
 function inZone(zone, run) {
   const previous = process.env.TZ;
