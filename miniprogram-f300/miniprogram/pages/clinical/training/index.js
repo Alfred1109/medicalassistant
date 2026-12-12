@@ -1,4 +1,5 @@
 const { request, getSession, getAccessToken } = require('../../../services/api');
+const { matchesTrainingReview, matchesTrainingCycle } = require('../../../shared/contracts');
 
 const statusLabels = { completed: '已执行', partial: '部分执行', not_done: '未执行' };
 const reviewLabels = { pending: '待核验', verified: '核验通过', return_for_supplement: '退回补充' };
@@ -37,7 +38,7 @@ Page({
     patientId: '', patientName: '', section: 'patients', plans: [], selectedPlanId: '', selectedPlanName: '', selectedPlanIndex: 0,
     tracking: null, cycles: [], feedback: [], feedbackSkip: 0, feedbackHasMore: false, feedbackTotal: null,
     reviewFilters, reviewFilter: 'all', focusFeedbackId: '', nextFeedbackId: '',
-    loading: false, saving: false, error: '', message: '', cycleTitle: '', cycleStart: '', cycleEnd: '',
+    loading: false, saving: false, uncertain: false, error: '', message: '', cycleTitle: '', cycleStart: '', cycleEnd: '',
     cycleNotes: {}, editingCycle: null,
   },
   onLoad(options) {
@@ -74,7 +75,8 @@ Page({
     this._generation += 1;
     this._identity = '';
     this._requestedPlanId = '';
-    this.setData({ patientId: '', patientName: '', plans: [], tracking: null, cycles: [], feedback: [], selectedPlanId: '', selectedPlanName: '', selectedPlanIndex: 0, feedbackSkip: 0, feedbackHasMore: false,
+    this._cycleAttempt = null;
+    this.setData({ uncertain: false, patientId: '', patientName: '', plans: [], tracking: null, cycles: [], feedback: [], selectedPlanId: '', selectedPlanName: '', selectedPlanIndex: 0, feedbackSkip: 0, feedbackHasMore: false,
       feedbackTotal: null, focusFeedbackId: '', nextFeedbackId: '', cycleNotes: {}, editingCycle: null, cycleTitle: '', cycleStart: '', cycleEnd: '', loading: false, saving: false, message: '', error: '登录身份已变化，请返回并重新进入。' });
   },
   current(generation) {
@@ -86,7 +88,7 @@ Page({
     try {
       const plans = await request(`/rehabilitation/plans?patient_id=${encodeURIComponent(this.data.patientId)}&skip=0&limit=100`);
       if (!this.current(generation)) return;
-      if (!Array.isArray(plans)) throw new Error('康复方案响应格式异常。');
+      if (!Array.isArray(plans) || plans.some(plan => plan?.patient_id !== this.data.patientId)) throw new Error('康复方案响应格式异常。');
       if (this._requestedPlanId && !plans.some(plan => idOf(plan) === this._requestedPlanId)) {
         const requested = await request(`/rehabilitation/plans/${encodeURIComponent(this._requestedPlanId)}`);
         if (!this.current(generation)) return;
@@ -110,7 +112,7 @@ Page({
       if (this.current(generation)) this.setData({ loading: false });
     }
   },
-  async selectPlan(event, { continuation = null } = {}) {
+  async selectPlan(event, { continuation = null, windowSize } = {}) {
     const planId = String(event.currentTarget.dataset.id || '');
     const plan = this.data.plans.find(row => idOf(row) === planId);
     if (!plan) return;
@@ -119,14 +121,14 @@ Page({
     const generation = ++this._generation;
     this.setData({ selectedPlanId: planId, focusFeedbackId, selectedPlanName: plan.name || plan.content?.name || '康复方案', selectedPlanIndex: this.data.plans.findIndex(row => idOf(row) === planId), tracking: null, cycles: [],
       feedback: [], feedbackSkip: 0, feedbackHasMore: false, feedbackTotal: null, nextFeedbackId: '',
-      loading: true, error: '', message: '', cycleNotes: {}, editingCycle: null, cycleTitle: '', cycleStart: '', cycleEnd: '' });
+      loading: true, uncertain: false, error: '', message: '', cycleNotes: {}, editingCycle: null, cycleTitle: '', cycleStart: '', cycleEnd: '' });
     try {
       const [cycles, feedback] = await Promise.all([
         request(`/rehabilitation/plans/${encodeURIComponent(planId)}/training-cycles`),
-        this.fetchFeedbackWindow(generation, continuation?.size),
+        this.fetchFeedbackWindow(generation, continuation?.size || windowSize),
       ]);
       if (!this.current(generation)) return;
-      if (!cycles || !Array.isArray(cycles.items)) throw new Error('训练周期响应格式异常。');
+      if (!cycles || !Array.isArray(cycles.items) || cycles.items.some(cycle => !cycle?.id || cycle.plan_id !== planId || !Number.isSafeInteger(cycle.revision))) throw new Error('训练周期响应格式异常。');
       const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
       const cycleRows = cycles.items.map(cycle => ({ ...cycle,
         canAccept: cycle.status === 'open' && cycle.end_date < today && !(cycle.pending_reviews_count > 0),
@@ -175,7 +177,8 @@ Page({
     const filter = focusFeedbackId ? `&feedback_id=${encodeURIComponent(focusFeedbackId)}`
       : reviewFilter === 'all' ? '' : `&review_status=${encodeURIComponent(reviewFilter)}`;
     const page = await request(`/rehabilitation/plans/${encodeURIComponent(selectedPlanId)}/patient-feedback?skip=${skip}&limit=${limit}${filter}`);
-    if (!page || !Array.isArray(page.items) || !Number.isInteger(page.total) || page.total < 0) {
+    if (!page || !Array.isArray(page.items) || !Number.isInteger(page.total) || page.total < page.items.length
+        || page.items.some(row => !row?.id || row.plan_id !== selectedPlanId || (focusFeedbackId && row.id !== focusFeedbackId))) {
       throw new Error('训练反馈响应格式异常。');
     }
     return page;
@@ -234,8 +237,13 @@ Page({
     if (!this.current(generation)) return;
     const feedback = this.data.feedback.slice();
     if (!feedback[index]) return;
-    feedback[index] = { ...feedback[index], videoLoading: false, videoError: message };
+    feedback[index] = { ...feedback[index], videoLoading: false, videoReady: false, videos: [], videoError: message };
     this.setData({ feedback });
+  },
+  videoUnavailable(event) {
+    const { id, url } = event.currentTarget.dataset;
+    const index = this.data.feedback.findIndex(row => row.id === id && row.videos.some(video => video.url === url));
+    if (index >= 0) this.markVideoError(this._generation, index, '视频无法播放，暂不能核验。');
   },
   loadMoreFeedback() { return this.loadFeedback(false); },
   async loadFeedback(reset) {
@@ -274,7 +282,7 @@ Page({
       const cycle = this.data.editingCycle;
       await this.mutate(`/rehabilitation/plans/${encodeURIComponent(selectedPlanId)}/training-cycles/${encodeURIComponent(cycle.id)}`, {
         method: 'PUT', data: { request_id: requestId(), expected_revision: cycle.revision, title: cycleTitle.trim(), start_date: cycleStart, end_date: cycleEnd },
-      }, '训练周期已调整。', { editingCycle: null, cycleTitle: '', cycleStart: '', cycleEnd: '' });
+      }, '训练周期已调整。', { editingCycle: null, cycleTitle: '', cycleStart: '', cycleEnd: '' }, null, cycle.id);
       return;
     }
     await this.mutate(`/rehabilitation/plans/${encodeURIComponent(selectedPlanId)}/training-cycles`, {
@@ -310,29 +318,78 @@ Page({
     if (cycle.pending_reviews_count > 0) return this.setData({ error: '请先核验周期内所有训练视频。' });
     await this.mutate(`/rehabilitation/plans/${encodeURIComponent(this.data.selectedPlanId)}/training-cycles/${encodeURIComponent(cycle.id)}/acceptance`, {
       method: 'POST', data: { request_id: requestId(), expected_revision: cycle.revision, note: cycleNote },
-    }, '训练周期已验收。', { [`cycleNotes.${cycle.id}`]: '' });
+    }, '训练周期已验收。', { [`cycleNotes.${cycle.id}`]: '' }, null, cycle.id);
   },
-  async mutate(path, options, message, cleared = {}, continuation = null) {
+  async mutate(path, options, message, cleared = {}, continuation = null, cycleId = '') {
     if (!this._identity || this.identity() !== this._identity) { this.clearForIdentityChange(); return; }
-    if (this.data.saving || this.data.loading || !this.data.selectedPlanId) return;
+    if (this.data.saving || this.data.loading || this.data.uncertain || !this.data.selectedPlanId) return;
+    const planId = this.data.selectedPlanId;
     const generation = this._generation;
     this.setData({ saving: true, error: '', message: '' });
     try {
-      await request(path, options);
+      if (!continuation) {
+        const key = JSON.stringify([path, { ...options.data, request_id: undefined }]);
+        if (this._cycleAttempt?.key === key) options.data.request_id = this._cycleAttempt.id;
+        else this._cycleAttempt = { key, id: options.data.request_id };
+      }
+      const result = await request(path, options);
       if (!this.current(generation)) return;
-      this.setData({ ...cleared, message });
+      const confirmed = continuation
+        ? matchesTrainingReview(result?.feedback, planId, continuation.reviewedId, options.data.expected_revision, options.data.status)
+        : matchesTrainingCycle(result?.cycle, planId, cycleId, options.data);
+      if (!confirmed) {
+        this.setData({ uncertain: true, error: '无法核实保存结果，请重新读取当前方案，勿重复提交。' });
+        return;
+      }
+      if (!continuation) this._cycleAttempt = null;
+      if (Object.keys(cleared).length) this.setData(cleared);
       if (continuation && this.data.focusFeedbackId) {
         this.setData({ focusFeedbackId: '', reviewFilter: 'pending' });
         continuation.startIndex = 0;
       }
       await this.selectPlan({ currentTarget: { dataset: { id: this.data.selectedPlanId } } }, { continuation });
-      if (this.identity() === this._identity) this.setData({ message });
+      if (!this.current(generation + 1) || this.data.selectedPlanId !== planId || this.data.error) return;
+      if (continuation && this.data.feedback.some(row => row.id === continuation.reviewedId
+          && !matchesTrainingReview(row, planId, continuation.reviewedId, options.data.expected_revision, options.data.status))) {
+        this.setData({ uncertain: true, error: '刷新结果与核验回执不一致，请重新读取当前方案。' });
+        return;
+      }
+      this.setData({ message });
     } catch (error) {
-      if (this.current(generation)) this.setData({ error: error.message || '保存失败，请检查内容后重试。' });
+      if (this.current(generation)) this.setData({ uncertain: !error.statusCode || error.statusCode >= 500 || error.statusCode === 409,
+        error: error.message || '无法核实保存结果，请重新读取当前方案。' });
     } finally { if (this.current(generation) || this.identity() === this._identity) this.setData({ saving: false }); }
+  },
+  async reconcilePlan() {
+    if (this.data.loading || this.data.saving || !this.current(this._generation)) return;
+    const generation = this._generation + 1;
+    const { selectedPlanId, feedback, feedbackSkip, cycles, cycleNotes, editingCycle, cycleTitle, cycleStart, cycleEnd } = this.data;
+    await this.selectPlan({ currentTarget: { dataset: { id: selectedPlanId } } },
+      { windowSize: Math.max(feedbackSkip, FEEDBACK_PAGE_SIZE) });
+    if (!this.current(generation) || selectedPlanId !== this.data.selectedPlanId) return;
+    if (this.data.error) {
+      this.setData({ uncertain: true, feedback, feedbackSkip, cycles, cycleNotes, editingCycle, cycleTitle, cycleStart, cycleEnd });
+      return;
+    }
+    const unchanged = cycle => cycles.some(old => old.id === cycle.id && old.revision === cycle.revision);
+    const notes = {};
+    for (const cycle of this.data.cycles) {
+      if (unchanged(cycle) && cycle.status === 'open' && cycleNotes[cycle.id]) notes[cycle.id] = cycleNotes[cycle.id];
+    }
+    const canRestore = editingCycle
+      ? this.data.cycles.some(row => row.id === editingCycle.id && row.canEdit && unchanged(row))
+      : !this.data.cycles.some(row => row.title === cycleTitle.trim() && row.start_date === cycleStart && row.end_date === cycleEnd);
+    const priorFeedback = new Map(feedback.map(row => [row.id, row]));
+    this.setData({ cycleNotes: notes, ...(canRestore ? { editingCycle, cycleTitle, cycleStart, cycleEnd } : {}),
+      feedback: this.data.feedback.map(row => {
+        const prior = priorFeedback.get(row.id);
+        return prior && row.canReview && prior.clinical_review?.revision === row.clinical_review?.revision
+          ? { ...row, note: prior.note } : row;
+      }) });
   },
   onPullDownRefresh() {
     if (this.data.saving) return wx.stopPullDownRefresh();
-    this.loadPlans().finally(() => wx.stopPullDownRefresh());
+    const refresh = this.data.uncertain ? this.reconcilePlan() : this.loadPlans();
+    refresh.finally(() => wx.stopPullDownRefresh());
   },
 });

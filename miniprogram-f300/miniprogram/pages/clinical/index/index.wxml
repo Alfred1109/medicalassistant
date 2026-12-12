@@ -254,13 +254,15 @@
   <view wx:if="{{reviewTarget}}" class="modal-mask">
     <view class="modal">
       <view class="section-title">审阅随访</view>
+      <view class="detail-block">{{reviewTarget.patientName}} · {{reviewTarget.patient_id}}<view>{{reviewTarget.typeLabel}} · {{reviewTarget.dateLabel}}</view></view>
       <view wx:if="{{error}}" class="notice error">{{error}}</view>
       <view>结果：{{reviewTarget.resultLabel || '未记录'}}</view><view>证据：{{reviewTarget.evidenceLabel}}</view>
       <view wx:if="{{reviewEvidenceError}}" class="notice">{{reviewEvidenceError}}</view>
       <view wx:if="{{reviewEvidenceRows.length}}" class="detail-block"><view class="label">已确认的答卷快照</view><view wx:for="{{reviewEvidenceRows}}" wx:key="index"><view>{{item.question}}</view><view>{{item.answer}}</view></view></view>
       <view wx:if="{{!reviewTarget.canApprove}}" class="notice">当前记录的证据需在完整工作台核验；可填写原因后退回，不能在此批准。</view>
+      <button wx:if="{{reviewUncertain}}" class="secondary" bindtap="reloadReview">重新读取随访</button>
       <textarea class="textarea" maxlength="2000" placeholder="审阅意见；退回时必填" value="{{reviewComment}}" bindinput="onReviewComment" />
-      <view class="actions"><button class="secondary" disabled="{{busy}}" bindtap="closeReview">取消</button><button class="danger" disabled="{{busy}}" loading="{{busy}}" data-decision="returned" bindtap="submitReview">退回</button><button wx:if="{{reviewTarget.canApprove}}" class="primary" disabled="{{busy}}" loading="{{busy}}" data-decision="approved" bindtap="submitReview">通过</button></view>
+      <view class="actions"><button class="secondary" disabled="{{busy}}" bindtap="closeReview">{{reviewUncertain ? '关闭' : '取消'}}</button><button class="danger" disabled="{{busy || reviewUncertain}}" loading="{{busy}}" data-decision="returned" bindtap="submitReview">退回</button><button wx:if="{{reviewTarget.canApprove}}" class="primary" disabled="{{busy || reviewUncertain}}" loading="{{busy}}" data-decision="approved" bindtap="submitReview">通过</button></view>
     </view>
   </view>
   <view wx:if="{{appointmentTarget}}" class="modal-mask">

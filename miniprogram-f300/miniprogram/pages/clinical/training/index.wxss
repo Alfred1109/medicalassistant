@@ -10,7 +10,9 @@
 .picker:active { background: #f2f7fd; }
 .input::placeholder,.textarea::placeholder { color: #71869b; }
 .textarea { min-height: 120rpx; }
-.textarea.compact { min-height: 90rpx; }
+.textarea.compact { min-height: 90rpx; height: 144rpx; }
+.review-buttons button { flex: 1 1 0; min-width: 0; padding: 0 10rpx; }
+.review-buttons button[disabled] { background: #edf1f5; color: #516478; }
 .record { border-top: 1rpx solid #e7edf3; padding: 22rpx 0; }
 .record-title { color: #1d354d; font-size: 27rpx; font-weight: 650; margin-bottom: 8rpx; }
 .note { color: #304860; font-size: 25rpx; line-height: 1.65; margin: 10rpx 0; overflow-wrap: anywhere; }

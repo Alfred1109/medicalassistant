@@ -108,6 +108,33 @@ function followupManagementActions(item) {
   return actions;
 }
 
+// A 2xx transport response is not proof that this specific decision was saved.
+function matchesFollowupReview(saved, record, decision, reviewerId) {
+  return !!reviewerId && !!record.id && !!record.patient_id && saved?.id === record.id
+    && saved.patient_id === record.patient_id && Number.isSafeInteger(record.mutation_version)
+    && saved.mutation_version === record.mutation_version + 1
+    && saved.review?.decision === decision && saved.review.reviewer_id === reviewerId
+    && saved.status === (decision === 'approved' ? 'completed' : 'awaiting_fill');
+}
+
+function matchesTrainingReview(saved, planId, feedbackId, revision, status) {
+  return !!planId && !!feedbackId && saved?.id === feedbackId && saved.plan_id === planId
+    && Number.isSafeInteger(revision) && saved.clinical_review?.status === status
+    && saved.clinical_review.revision === revision + 1;
+}
+
+function matchesTrainingCycle(cycle, planId, cycleId, request) {
+  if (!cycle?.id || !planId || cycle.plan_id !== planId || (cycleId && cycle.id !== cycleId)) return false;
+  if (cycleId) {
+    if (typeof request.expected_revision !== 'number' || !Number.isSafeInteger(request.expected_revision)
+        || cycle.revision !== request.expected_revision + 1) return false;
+  } else if (cycle.revision !== 0) return false;
+  if (request.note) return !!cycleId && cycle.status === 'accepted'
+    && cycle.acceptance?.status === 'accepted' && cycle.acceptance.note === request.note;
+  return !!request.title && cycle.status === 'open' && cycle.title === request.title
+    && cycle.start_date === request.start_date && cycle.end_date === request.end_date;
+}
+
 module.exports = {
   FOLLOWUP_ROLES,
   ROLE_LABELS,
@@ -123,4 +150,7 @@ module.exports = {
   stableJson,
   serializePatientSelfSnapshot,
   followupManagementActions,
+  matchesFollowupReview,
+  matchesTrainingReview,
+  matchesTrainingCycle,
 };

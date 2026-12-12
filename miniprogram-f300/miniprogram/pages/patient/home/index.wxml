@@ -4,7 +4,7 @@
     <view wx:if="{{!taskView}}" class="hero">
       <view class="hero-copy">
         <view class="title">{{userName}}，你好</view>
-        <view class="hero-subtitle" wx:if="{{todoLoaded && !todoError && !todoWarning}}">{{todos.length ? '有 ' + todos.length + ' 项待办' : '目前没有待处理事项'}}</view>
+        <view class="hero-subtitle" wx:if="{{todoLoaded && !todoError && !todoWarning}}">{{todos.length ? '有 ' + todos.length + ' 项待办' : '查看康复方案和近期随访'}}</view>
         <view class="hero-subtitle" wx:elif="{{todoLoading && !todoLoaded}}">正在读取待办…</view>
         <view class="hero-subtitle" wx:else>查看待办和当前康复方案</view>
       </view>
@@ -25,31 +25,67 @@
             <view wx:if="{{nextTodo.description}}" class="data-meta">{{nextTodo.description}}</view>
             <button class="next-action" data-id="{{nextTodo.id}}" bindtap="openTodo">{{nextTodo.actionLabel}}</button>
           </view>
-          <view wx:elif="{{todoLoaded && !todos.length && !todoWarning}}" class="empty-state">暂时没有待处理事项</view>
+          <view wx:elif="{{todoLoaded && !todos.length && !todoWarning}}" class="empty-state">暂无待填问卷、待签同意书或待补交视频</view>
           <view wx:elif="{{todoLoaded && todos.length}}" class="mini-state">你有 {{todos.length}} 项待处理事项。</view>
           <view wx:if="{{todoWarning}}" class="source-warning">{{todoWarning}}</view>
         </block>
       </view>
 
-      <view class="home-heading"><text>当前方案</text><button class="heading-link" data-key="plans" bindtap="openSection">查看全部 ›</button></view>
+      <view class="home-heading"><text>康复方案</text><button class="heading-link" data-key="plans" bindtap="openSection">查看全部 ›</button></view>
       <view class="patient-list data-section plan-section" aria-live="polite">
         <view wx:if="{{plansLoading && !plansLoaded}}" class="mini-state">正在读取康复方案…</view>
         <view wx:elif="{{plansError}}" class="mini-state error">{{plansError}}<button class="retry" data-block="plans" bindtap="retryBlock">重试</button></view>
-        <view wx:elif="{{plansLoaded && !plans.length}}" class="empty-state">目前没有已发布方案</view>
-        <view wx:elif="{{plans.length}}" class="plan-overview">
+        <view wx:elif="{{plansLoaded && !plans.length && !planHint}}" class="empty-state">目前没有已发布方案</view>
+        <view wx:for="{{plans}}" wx:key="id" class="plan-overview">
           <view class="plan-heading">
-            <text class="plan-name">{{plans[0].content.name || '康复方案'}}</text>
-            <text class="plan-state">{{plans[0].completion ? '本阶段已完成' : '已发布'}}</text>
+            <text class="plan-name">{{item.content.name || '康复方案'}}</text>
+            <text class="plan-state">{{item.completion ? '本阶段已完成' : '已发布'}}</text>
           </view>
-          <view wx:if="{{plans[0].completionDate}}" class="data-meta">完成于 {{plans[0].completionDate}}</view>
-          <view wx:elif="{{plans[0].content.goal}}" class="data-meta">目标：{{plans[0].content.goal}}</view>
+          <view wx:if="{{item.completionDate}}" class="data-meta">完成于 {{item.completionDate}}</view>
+          <view wx:elif="{{item.content.goal}}" class="data-meta">目标：{{item.content.goal}}</view>
           <view class="plan-actions">
-            <button wx:if="{{!plans[0].completion && plans[0].hasExercise}}" class="plan-action primary" data-id="{{plans[0].id}}" data-view="feedback" bindtap="openPlan">记录训练</button>
-            <button class="plan-action secondary" data-id="{{plans[0].id}}" bindtap="openPlan">{{plans[0].completion ? '回看方案' : '查看方案'}}</button>
+            <button wx:if="{{!item.completion && item.hasExercise}}" class="plan-action primary" data-id="{{item.id}}" data-view="feedback" bindtap="openPlan">记录训练</button>
+            <button class="plan-action secondary" data-id="{{item.id}}" bindtap="openPlan">{{item.completion ? '回看方案' : '查看方案'}}</button>
           </view>
         </view>
+        <view wx:if="{{planHint}}" class="mini-state">{{planHint}}</view>
       </view>
 
+    </block>
+    <block wx:if="{{taskView}}">
+      <view class="home-heading"><text>待办</text></view>
+      <view class="patient-list data-section" aria-live="polite">
+        <view wx:if="{{todoLoading && !todoLoaded}}" class="mini-state">正在读取待办…</view>
+        <view wx:elif="{{todoError}}" class="mini-state error">{{todoError}}<button class="retry" data-block="todos" bindtap="retryBlock">重试</button></view>
+        <block wx:else>
+          <view wx:if="{{todoWarning}}" class="source-warning">{{todoWarning}}</view>
+          <view wx:if="{{todoLoaded && !todos.length && !todoWarning}}" class="empty-state">暂无待填问卷、待签同意书或待补交视频</view>
+          <button wx:for="{{todos}}" wx:key="id" class="patient-link todo-row" hover-class="patient-pressed" data-id="{{item.id}}" bindtap="openTodo">
+            <view class="patient-link-text">
+              <view class="row-title">{{item.title || '待处理事项'}}</view>
+              <view wx:if="{{item.description}}" class="data-meta">{{item.description}}</view>
+            </view>
+            <view aria-hidden="true" class="patient-link-arrow"/>
+          </button>
+        </block>
+        <button class="patient-link" data-key="plans" bindtap="openSection">
+          <view class="patient-link-text">查看康复训练安排</view>
+          <view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
+      </view>
+    </block>
+      <view class="home-heading"><text>未来 7 天随访</text></view>
+      <view class="patient-list">
+        <view wx:if="{{followupLoading}}" class="mini-state">正在读取随访…</view>
+        <button wx:elif="{{nextFollowup}}" class="patient-link" hover-class="patient-pressed" bindtap="openUpcomingFollowup">
+          <view class="patient-link-text">{{nextFollowup.title}}<text class="patient-link-detail">计划时间 · {{nextFollowup.time}}</text></view>
+          <view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
+        <view wx:elif="{{followupError}}" class="mini-state error">{{followupError}}<button class="retry" data-block="followup" bindtap="retryBlock">重试读取随访</button></view>
+        <view wx:else class="mini-state">近期没有待进行的随访</view>
+        <button class="patient-link" hover-class="patient-pressed" data-key="followups" bindtap="openSection"><view class="patient-link-text">全部随访</view><view aria-hidden="true" class="patient-link-arrow"/></button>
+      </view>
+    <block wx:if="{{!taskView}}">
       <view class="home-heading"><text>常用功能</text></view>
       <view class="service-grid">
         <button class="service-card" hover-class="patient-pressed" data-key="daily-records" bindtap="openSection">
@@ -78,34 +114,6 @@
       </view>
     </block>
 
-    <block wx:if="{{taskView}}">
-      <view class="home-heading"><text>待办</text></view>
-      <view class="patient-list data-section" aria-live="polite">
-        <view wx:if="{{todoLoading && !todoLoaded}}" class="mini-state">正在读取待办…</view>
-        <view wx:elif="{{todoError}}" class="mini-state error">{{todoError}}<button class="retry" data-block="todos" bindtap="retryBlock">重试</button></view>
-        <block wx:else>
-          <view wx:if="{{todoWarning}}" class="source-warning">{{todoWarning}}</view>
-          <view wx:if="{{todoLoaded && !todos.length && !todoWarning}}" class="empty-state">暂时没有待处理事项</view>
-          <button wx:for="{{todos}}" wx:key="id" class="patient-link todo-row" hover-class="patient-pressed" data-id="{{item.id}}" bindtap="openTodo">
-            <view class="patient-link-text">
-              <view class="row-title">{{item.title || '待处理事项'}}</view>
-              <view wx:if="{{item.description}}" class="data-meta">{{item.description}}</view>
-            </view>
-            <view aria-hidden="true" class="patient-link-arrow"/>
-          </button>
-        </block>
-      </view>
-      <view class="patient-group-label">近期随访</view>
-      <view class="patient-list">
-        <button wx:if="{{nextFollowup}}" class="patient-link" hover-class="patient-pressed" bindtap="openUpcomingFollowup">
-          <view class="patient-link-text">{{nextFollowup.title}}<text class="patient-link-detail">计划时间 · {{nextFollowup.time}}</text></view>
-          <view aria-hidden="true" class="patient-link-arrow"/>
-        </button>
-        <view wx:elif="{{followupError}}" class="mini-state error">{{followupError}}<button class="retry" data-block="followup" bindtap="retryBlock">重试读取随访</button></view>
-        <view wx:else class="mini-state">近期没有待进行的随访</view>
-        <button class="patient-link" hover-class="patient-pressed" data-key="followups" bindtap="openSection"><view class="patient-link-text">全部随访</view><view aria-hidden="true" class="patient-link-arrow"/></button>
-      </view>
-    </block>
   </view>
 </view>
 <role-nav current="{{taskView ? 'todos' : 'home'}}" />

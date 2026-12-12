@@ -15,8 +15,14 @@ const body = source
   .trim();
 
 export function renderWebTarget() {
-  const header = '// GENERATED FROM shared/contracts.mjs — DO NOT EDIT DIRECTLY.\n// Run `node scripts/sync_shared.mjs` to regenerate.\n/* eslint-disable */\n\n';
+  const header = '// GENERATED FROM shared/contracts.mjs — DO NOT EDIT DIRECTLY.\n// Run `node scripts/sync_shared.mjs` to regenerate.\n\n';
   const tsBody = body
+    .replace('matchesFollowupReview(saved, record, decision, reviewerId)',
+      "matchesFollowupReview(saved: { id: string; patient_id: string; mutation_version: number; review?: Record<string, unknown> | null; status: string }, record: { id: string; patient_id: string; mutation_version: number }, decision: 'approved' | 'returned', reviewerId?: string)")
+    .replace('matchesTrainingReview(saved, planId, feedbackId, revision, status)',
+      'matchesTrainingReview(saved: { id: string; plan_id: string; clinical_review?: { status: string; revision: number } | null }, planId: string, feedbackId: string, revision: number, status: string)')
+    .replace('matchesTrainingCycle(cycle, planId, cycleId, request)',
+      'matchesTrainingCycle(cycle: { id: string; plan_id: string; status: string; revision: number; acceptance?: { status: string; note: string } | null; title: string; start_date: string; end_date: string }, planId: string, cycleId: string | null, request: { expected_revision?: number; note?: string; title?: string; start_date?: string; end_date?: string })')
     .replace('export function validObjectId(value)', 'export function validObjectId(value: unknown): value is string')
     .replace('export function stableJson(value)', 'export function stableJson(value: unknown): string')
     .replace('export function serializePatientSelfSnapshot(evidence)', 'export function serializePatientSelfSnapshot(evidence: Record<string, unknown>): string')

@@ -646,3 +646,75 @@ test('a pending alert page cannot reinsert a disposed alert after the queue refr
   assert.equal(page.data.healthAlerts.some(row => row.id === id), false);
   assert.equal(page.data.alertsLoading, false);
 });
+
+const tap = dataset => ({ currentTarget: { dataset } });
+const pendingReview = { id: 'f1', patient_id: 'p1', provider_id: 'staff', status: 'in_review',
+  mutation_version: 4, current_evidence: { source: 'manual_entry' }, canReview: true };
+function reviewPage(handler, role = 'doctor') {
+  const scope = harness(handler);
+  scope.api.setSession({ id: 'staff', role });
+  scope.page._identityKey = role + ':staff:1';
+  scope.page.setData({ sessionRole: role, actorId: 'staff', patients: [patient('p1'), patient('p2')],
+    overviewItems: [pendingReview] });
+  return scope;
+}
+
+for (const role of ['doctor', 'health_manager']) {
+  for (const stage of ['detail', 'evidence']) {
+    test(role + ' discards late review ' + stage + ' across A → B → A', async () => {
+      let finish;
+      const slow = new Promise(resolve => { finish = resolve; });
+      const { page, calls } = reviewPage(({url}) => {
+        if (url.endsWith('/followups/f1')) return stage === 'detail' ? slow : {
+          ...pendingReview, current_evidence: {source:'external_form'}, effective_response:{task_id:'t1',response_id:7} };
+        if (url.endsWith('/fill-tasks/t1')) return slow;
+        if (url.includes('followup-workbench')) return workbenchPage(url.includes('patient_id=p1') ? [pendingReview] : []);
+        return {};
+      }, role);
+      await page.selectPatient(tap({id:'p1'}));
+      const loading = page.openReview(tap({id:'f1'}));
+      await new Promise(resolve => setImmediate(resolve));
+      for (const id of ['p2','p1']) {
+        page.backToPatients();
+        await page.selectPatient(tap({id}));
+        assert.equal(page.data.reviewLoading, false);
+      }
+      finish(pendingReview);
+      await loading;
+      assert.equal(page.data.reviewTarget, null);
+      assert.equal(page.data.error, '');
+      await page.submitReview(tap({decision:'approved'}));
+      assert.ok(!calls.some(call => call.method === 'POST'));
+    });
+  }
+}
+test('queue checks review patient, record and server receipt before confirming', async () => {
+  let record = pendingReview, receipt = {};
+  const {page,calls} = reviewPage(({url}) => url.endsWith('/review') ? receipt : record);
+  for (const change of [{id:'other'}, {patient_id:'p2'}]) {
+    record = {...pendingReview, ...change};
+    await page.openReview(tap({id:'f1'}));
+    assert.equal(page.data.reviewTarget, null);
+  }
+  record = pendingReview;
+  const valid = {...record, mutation_version:5, status:'completed', review:{decision:'approved',reviewer_id:'staff'}};
+  for (const change of [{id:'other'}, {patient_id:'p2'}, {mutation_version:4}, {review:{}}, {status:'in_review'}]) {
+    receipt = {...valid,...change};
+    await page.openReview(tap({id:'f1'}));
+    page.onReviewComment({detail:{value:'核实意见'}});
+    await page.submitReview(tap({decision:'approved'}));
+    assert.match(page.data.error, /核实/);
+    assert.equal(page.data.reviewComment,'核实意见');
+    assert.equal(page.data.message,'');
+    const count = calls.length;
+    await page.submitReview(tap({decision:'approved'}));
+    assert.equal(calls.length,count);
+    await page.reloadReview();
+    assert.equal(page.data.reviewComment,'核实意见');
+    assert.equal(page.data.reviewUncertain,false);
+  }
+  receipt = valid;
+  await page.openReview(tap({id:'f1'}));
+  await page.submitReview(tap({decision:'approved'}));
+  assert.match(page.data.message,/已通过/);
+});

@@ -8,9 +8,9 @@ const sameSession = (expected) => {
 };
 
 const emptySections = {
-  nextFollowup: null, followupError: '',
+  nextFollowup: null, followupError: '', followupLoading: true,
   todos: [], nextTodo: null, todoLoading: false, todoLoaded: false, todoError: '', todoWarning: '',
-  plans: [], plansTotal: null, plansLoading: false, plansLoaded: false, plansError: '',
+  plans: [], planHint: '', plansTotal: null, plansLoading: false, plansLoaded: false, plansError: '',
 };
 
 function resolveTodo(item) {
@@ -49,8 +49,8 @@ Page({
     this._sessionKey = key;
     this.setData({ userName: (session.user && (session.user.name || session.user.display_name || session.user.email)) || '患者', error: '' });
     const loads = [this.loadTodos(session)];
-    if (this.data.taskView) loads.push(this.loadUpcomingFollowup(session));
-    else loads.push(this.loadPlans(session));
+    if (!this.data.taskView) loads.push(this.loadPlans(session));
+    loads.push(this.loadUpcomingFollowup(session));
     return Promise.all(loads);
   },
   async onPullDownRefresh() {
@@ -58,10 +58,12 @@ Page({
   },
   async loadTodos(expected = getSession() || {}) {
     if (!sameSession(expected)) return this.setData({ todos: [], nextTodo: null, todoLoaded: true, todoError: '请重新登录后查看。' });
+    const revision = this._todoRevision = (this._todoRevision || 0) + 1;
+    const current = () => sameSession(expected) && revision === this._todoRevision;
     this.setData({ todoLoading: true, todoError: '', todoWarning: '' });
     try {
       const result = await request('/patients/todo-center');
-      if (!sameSession(expected)) return;
+      if (!current()) return;
       if (!Array.isArray(result?.items) || !Array.isArray(result?.source_errors)) throw new Error('待办接口响应有误。');
       let nextTodo = null;
       for (const item of result.items) {
@@ -74,9 +76,9 @@ Page({
       this.setData({ todos: result.items, nextTodo, todoLoaded: true,
         todoWarning: result.source_errors.length ? '部分待办来源暂时无法读取，以下为目前已加载的事项。' : '' });
     } catch (error) {
-      if (!sameSession(expected)) return;
+      if (!current()) return;
       this.setData({ todos: [], nextTodo: null, todoLoaded: true, todoError: error.message || '待办事项加载失败。', todoWarning: '' });
-    } finally { if (sameSession(expected)) this.setData({ todoLoading: false }); }
+    } finally { if (current()) this.setData({ todoLoading: false }); }
   },
   openTodo(event) {
     const session = getSession();
@@ -89,19 +91,22 @@ Page({
   async loadUpcomingFollowup(session) {
     const revision = this._followupRevision = (this._followupRevision || 0) + 1;
     const current = () => sameSession(session) && revision === this._followupRevision;
+    this.setData({ followupLoading: true, followupError: '', nextFollowup: null });
     try {
       const rows = await request('/health-records/followups/upcoming?days=7');
       if (!current()) return;
       if (!Array.isArray(rows)) throw new Error('近期随访读取失败。');
       const row = rows[0];
-      if (row && !/^[a-f0-9]{24}$/i.test(row.id || '')) throw new Error('无法核对随访编号。');
+      if (rows.length && (!/^[a-f0-9]{24}$/i.test(row?.id || '') || !localRecordTime(row.scheduled_date))) {
+        throw new Error('无法核对随访安排。');
+      }
       const types = { phone: '电话随访', online: '线上随访', onsite: '门诊随访', home_visit: '家庭访视',
         remote_monitoring: '远程监测', group: '小组随访' };
       this.setData({ followupError: '', nextFollowup: row ? { id: row.id, title: types[row.follow_up_type] || '随访安排',
         time: localRecordTime(row.scheduled_date) || '时间待核对' } : null });
     } catch (error) {
       if (current()) this.setData({ nextFollowup: null, followupError: error.message || '近期随访读取失败。' });
-    }
+    } finally { if (current()) this.setData({ followupLoading: false }); }
   },
   openUpcomingFollowup() {
     const session = getSession();
@@ -110,22 +115,31 @@ Page({
     }
   },
   async loadPlans(expected = getSession() || {}) {
-    if (!sameSession(expected)) return this.setData({ plans: [], plansTotal: null, plansLoaded: true, plansError: '请重新登录后查看。' });
+    const revision = this._planRevision = (this._planRevision || 0) + 1;
+    const current = () => sameSession(expected) && revision === this._planRevision;
+    if (!sameSession(expected)) return this.setData({ plans: [], planHint: '', plansTotal: null, plansLoaded: true, plansLoading: false, plansError: '请重新登录后查看。' });
     this.setData({ plansLoading: true, plansError: '' });
     try {
-      const result = await request('/rehabilitation/publications/my-plans?skip=0&limit=1');
-      if (!sameSession(expected)) return;
+      const result = await request('/rehabilitation/publications/my-plans?skip=0&limit=5');
+      if (!current()) return;
       if (!result || !Array.isArray(result.items)) throw new Error('康复方案响应有误。');
       const total = Number.isSafeInteger(result.total) && result.total >= result.items.length ? result.total : null;
-      const plans = result.items.map(plan => ({
+      const active = result.items.filter(plan => !plan.completion);
+      const count = result.status_counts?.active;
+      const known = Number.isSafeInteger(count) && count >= active.length;
+      const preview = (active.length > 0 || (known && count > 0)) ? active.slice(0, 2) : result.items.slice(0, 1);
+      const planHint = known && count > preview.length
+        ? '另有 ' + (count - preview.length) + ' 份进行中方案，请查看全部。'
+        : !known && (active.length > preview.length || total > result.items.length) ? '还有其他方案，请查看全部。' : '';
+      const plans = preview.map(plan => ({
         ...plan, hasExercise: plan.items?.some(item => item?.intervention_type === 'exercise') === true,
         completionDate: localRecordTime(plan.completion?.completed_at),
       }));
-      this.setData({ plans, plansTotal: total, plansLoaded: true, plansError: '' });
+      this.setData({ plans, planHint, plansTotal: total, plansLoaded: true, plansError: '' });
     } catch (error) {
-      if (!sameSession(expected)) return;
-      this.setData({ plans: [], plansTotal: null, plansLoaded: true, plansError: error.message || '康复方案加载失败。' });
-    } finally { if (sameSession(expected)) this.setData({ plansLoading: false }); }
+      if (!current()) return;
+      this.setData({ plans: [], planHint: '', plansTotal: null, plansLoaded: true, plansError: error.message || '康复方案加载失败。' });
+    } finally { if (current()) this.setData({ plansLoading: false }); }
   },
   retryBlock(event) {
     const block = event.currentTarget.dataset.block;

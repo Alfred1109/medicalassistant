@@ -770,7 +770,7 @@ test('patient home prioritizes the next todo and the current published plan whil
   page.onShow();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(calls.map(call => call.url), [
-    '/patients/todo-center', '/rehabilitation/publications/my-plans?skip=0&limit=1',
+    '/patients/todo-center', '/rehabilitation/publications/my-plans?skip=0&limit=5', '/health-records/followups/upcoming?days=7',
   ]);
   assert.equal(page.data.todos[0].title, '出院随访问卷');
   assert.match(page.data.todoWarning, /以下为目前已加载的事项/);
@@ -997,4 +997,71 @@ test('patient home sets the native page title for the home and todo views', () =
     page.onLoad({ view: 'tasks' });
     assert.deepEqual(titles, ['首页', '待办']);
   } finally { global.wx = previousWx; }
+});
+
+test('home prioritizes active plans and signals active plans beyond the preview', async () => {
+  const done = { id: 'done', completion: { completed_at: '2026-12-01T00:00:00Z' } };
+  const result = { total: 4, status_counts: { active: 3 }, items: [done, { id: 'a' }, { id: 'b' }, { id: 'c' }] };
+  const { page } = loadPage('pages/patient/home/index.js', {
+    session: patientSession(), respond: async url => url.includes('my-plans') ? result : { items: [] },
+  });
+  await page.onShow();
+  assert.deepEqual(Array.from(page.data.plans, item => item.id), ['a', 'b']);
+  assert.match(page.data.planHint, /另有 1 份/);
+  result.items = Array.from({ length: 5 }, (_, i) => ({ ...done, id: String(i) }));
+  result.total = 8;
+  await page.loadPlans();
+  assert.equal(page.data.plans.length, 0);
+  assert.match(page.data.planHint, /另有 3 份/);
+});
+
+test('a late home plan response cannot replace a newer refresh', async () => {
+  let finish;
+  const older = new Promise(resolve => { finish = resolve; });
+  const { page } = loadPage('pages/patient/home/index.js', {
+    session: patientSession(), respond: (_, __, n) => n === 1 ? older : { items: [{ id: 'new' }] },
+  });
+  const previous = page.loadPlans();
+  await page.loadPlans();
+  finish({ items: [{ id: 'old' }] });
+  await previous;
+  assert.equal(page.data.plans[0].id, 'new');
+  assert.equal(page.data.plansLoading, false);
+});
+
+test('only newest patient todo response can publish items, errors or loading state', async () => {
+  const pending = [];
+  const {page} = loadPage('pages/patient/home/index.js', {session:patientSession(),
+    respond: () => new Promise((resolve,reject) => pending.push({resolve,reject}))});
+  const old = page.loadTodos(), newer = page.loadTodos(), latest = page.loadTodos();
+  pending[1].reject(Error('old')); await newer;
+  assert.equal(page.data.todoLoading,true);
+  assert.equal(page.data.todoError,'');
+  pending[2].resolve({items:[],source_errors:[]}); await latest;
+  pending[0].resolve({items:[{id:'stale'}],source_errors:[]}); await old;
+  assert.equal(page.data.todos.length,0);
+  const stale = page.loadTodos(), fresh = page.loadTodos();
+  pending[4].reject(Error('new')); await fresh;
+  pending[3].resolve({items:[],source_errors:[]}); await stale;
+  assert.equal(page.data.todoError,'new');
+});
+
+test('a visit is an appointment, not a to-do; pending, unavailable and empty are distinct', async () => {
+  let resolve;
+  const {page} = loadPage('pages/patient/home/index.js', {session:patientSession(),
+    respond: url => url.includes('/upcoming') ? new Promise(done => { resolve = done; }) : {items:[],total:0,source_errors:[]}});
+  const initial = page.onShow();
+  assert.equal(page.data.followupLoading,true);
+  resolve([null]); await initial;
+  assert.equal(page.data.followupLoading,false);
+  assert.ok(page.data.followupError);
+  const retry = page.loadUpcomingFollowup(patientSession());
+  resolve([]); await retry;
+  assert.equal(page.data.nextFollowup,null);
+  assert.equal(page.data.followupError,'');
+  const reload = page.onShow();
+  resolve([{id:'c'.repeat(24),scheduled_date:'2026-12-13T02:00:00Z',follow_up_type:'phone'}]);
+  await reload;
+  assert.equal(page.data.todos.length,0);
+  assert.equal(page.data.nextFollowup.title,'电话随访');
 });

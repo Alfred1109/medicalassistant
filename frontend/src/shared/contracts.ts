@@ -1,6 +1,5 @@
 // GENERATED FROM shared/contracts.mjs — DO NOT EDIT DIRECTLY.
 // Run `node scripts/sync_shared.mjs` to regenerate.
-/* eslint-disable */
 
 export const FOLLOWUP_ROLES = ['patient', 'doctor', 'health_manager', 'admin'];
 
@@ -108,4 +107,31 @@ export function followupManagementActions(item: { status?: string; next_visit_id
     actions.push(FOLLOWUP_ACTIONS.overdue);
   }
   return actions;
+}
+
+// A 2xx transport response is not proof that this specific decision was saved.
+export function matchesFollowupReview(saved: { id: string; patient_id: string; mutation_version: number; review?: Record<string, unknown> | null; status: string }, record: { id: string; patient_id: string; mutation_version: number }, decision: 'approved' | 'returned', reviewerId?: string) {
+  return !!reviewerId && !!record.id && !!record.patient_id && saved?.id === record.id
+    && saved.patient_id === record.patient_id && Number.isSafeInteger(record.mutation_version)
+    && saved.mutation_version === record.mutation_version + 1
+    && saved.review?.decision === decision && saved.review.reviewer_id === reviewerId
+    && saved.status === (decision === 'approved' ? 'completed' : 'awaiting_fill');
+}
+
+export function matchesTrainingReview(saved: { id: string; plan_id: string; clinical_review?: { status: string; revision: number } | null }, planId: string, feedbackId: string, revision: number, status: string) {
+  return !!planId && !!feedbackId && saved?.id === feedbackId && saved.plan_id === planId
+    && Number.isSafeInteger(revision) && saved.clinical_review?.status === status
+    && saved.clinical_review.revision === revision + 1;
+}
+
+export function matchesTrainingCycle(cycle: { id: string; plan_id: string; status: string; revision: number; acceptance?: { status: string; note: string } | null; title: string; start_date: string; end_date: string }, planId: string, cycleId: string | null, request: { expected_revision?: number; note?: string; title?: string; start_date?: string; end_date?: string }) {
+  if (!cycle?.id || !planId || cycle.plan_id !== planId || (cycleId && cycle.id !== cycleId)) return false;
+  if (cycleId) {
+    if (typeof request.expected_revision !== 'number' || !Number.isSafeInteger(request.expected_revision)
+        || cycle.revision !== request.expected_revision + 1) return false;
+  } else if (cycle.revision !== 0) return false;
+  if (request.note) return !!cycleId && cycle.status === 'accepted'
+    && cycle.acceptance?.status === 'accepted' && cycle.acceptance.note === request.note;
+  return !!request.title && cycle.status === 'open' && cycle.title === request.title
+    && cycle.start_date === request.start_date && cycle.end_date === request.end_date;
 }

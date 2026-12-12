@@ -2,7 +2,7 @@ const { request, getSession } = require('../../../services/api');
 const { patientSelfSnapshotDigest } = require('../../../utils/reviewEvidence');
 const { openCapture } = require('../../../services/navigation');
 const {
-  validObjectId,
+  validObjectId, matchesFollowupReview,
   VITAL_LABELS: vitalLabels,
   ROLE_LABELS,
   FOLLOWUP_TYPES: followupTypes,
@@ -78,7 +78,7 @@ Page({
     detailTab: 'record', returnView: '',
     typeOptions: followupTypes, typeIndex: 0, createOpen: false, scheduledDate: '', scheduledTime: '09:00',
     description: '', completionTarget: null, completionResult: '', completionNotes: '', completionAnswers: [],
-    reviewTarget: null, reviewComment: '', reviewLoading: false, reviewEvidenceRows: [], reviewEvidenceError: '', reevaluateTarget: null, reevaluateDate: '', reevaluateReason: '',
+    reviewTarget: null, reviewComment: '', reviewLoading: false, reviewUncertain: false, reviewEvidenceRows: [], reviewEvidenceError: '', reevaluateTarget: null, reevaluateDate: '', reevaluateReason: '',
     appointmentTarget: null, appointmentNote: '',
     ...emptyManagement,
   },
@@ -103,6 +103,7 @@ Page({
     this._patientGeneration += 1;
     this._overviewGeneration += 1;
     this._reviewGeneration += 1;
+    this._reviewScope = null;
     this._careWorkGeneration += 1;
     this._alertsGeneration += 1;
     this._alertLink = '';
@@ -144,6 +145,7 @@ Page({
     this._patientGeneration += 1;
     this._overviewGeneration += 1;
     this._reviewGeneration += 1;
+    this._reviewScope = null;
     this._careWorkGeneration += 1;
     this._alertsGeneration += 1;
     this._alertLink = '';
@@ -158,7 +160,7 @@ Page({
       healthRecord: null, followups: [], overviewItems: [], skip: 0, overviewSkip: 0, hasMore: false, overviewHasMore: false,
       patientLoading: false, detailLoading: false, overviewLoading: false, busy: false,
       ...emptyCareWork, alertLinkLoading: false,
-      createOpen: false, completionTarget: null, reviewTarget: null, reviewLoading: false, reviewEvidenceRows: [], reviewEvidenceError: '', reevaluateTarget: null, overviewTotal: null,
+      createOpen: false, completionTarget: null, reviewTarget: null, reviewLoading: false, reviewUncertain: false, reviewEvidenceRows: [], reviewEvidenceError: '', reevaluateTarget: null, overviewTotal: null,
       appointmentTarget: null, appointmentNote: '', followupFilterIndex: 0, ...emptyManagement,
       completionAnswers: [], completionResult: '', completionNotes: '', reviewComment: '', description: '',
       chooseForSchedule: false, chooseForCapture: false, detailTab: 'record', returnView: '',
@@ -247,11 +249,13 @@ Page({
         confirmText: '继续安排', cancelText: '重新选择', success: (result) => resolve(!!result.confirm), fail: () => resolve(false),
       }));
       if (!confirmed || !this.reconcileIdentity(identityKey)) return;
+      this.closeReview();
       this.setData({ selectedPatientId: patientId, selectedPatientName: patient.name, chooseForSchedule: false, viewMode: 'patients', detailTab: 'followups' },
         () => wx.pageScrollTo?.({ scrollTop: 0, duration: 0 }));
       this.openCreate();
       return;
     }
+    this.closeReview();
     this._patientGeneration += 1;
     this.setData({ selectedPatientId: patientId, selectedPatientName: patient.name, detailTab: 'record',
       skip: 0, followups: [], healthRecord: null, detailLoading: false, error: '', message: '' },
@@ -300,12 +304,14 @@ Page({
     if (this.data.viewMode !== 'followups' || this.data.busy || !this.reconcileIdentity()
         || !followupFilters[followupFilterIndex] || followupFilterIndex === this.data.followupFilterIndex) return;
     this._overviewGeneration += 1;
+    this.closeReview();
     this.setData({ followupFilterIndex, overviewLoading: false, overviewItems: [], overviewSkip: 0, overviewHasMore: false, overviewTotal: null });
     return this.loadFollowupOverview(true);
   },
   selectWorkbenchQueue(event) {
     const queue = event.currentTarget.dataset.queue;
     if (!this.reconcileIdentity() || !queueKeys.includes(queue) || queue === this.data.activeQueue) return;
+    this.closeReview();
     this.setData({ activeQueue: queue });
   },
   async loadMoreOverview() { await this.loadFollowupOverview(false); },
@@ -428,6 +434,7 @@ Page({
   },
   showAlert(alert, source) {
     this._alertAttempt = null;
+    this.closeReview();
     this._patientGeneration += 1;
     this.setData({ selectedPatientId: alert.patient_id, selectedPatientName: alert.patientName,
       selectedAlert: alert, alertNote: '', alertDispositionError: '', detailTab: 'record', returnView: source,
@@ -520,6 +527,7 @@ Page({
     if (!patientId || !this.reconcileIdentity()) return;
     const patient = this.data.patients.find((item) => item.id === patientId);
     const name = patient ? patient.name : String(event.currentTarget.dataset.patientName || '患者');
+    this.closeReview();
     this._patientGeneration += 1;
     this.setData({ selectedPatientId: patientId, selectedPatientName: name, skip: 0, followups: [], healthRecord: null,
       detailLoading: false, detailTab: 'followups', returnView: this.data.viewMode, viewMode: 'patients', error: '', message: '' },
@@ -528,6 +536,7 @@ Page({
   },
   choosePatientForNewFollowup() {
     if (!this.reconcileIdentity()) return;
+    this.closeReview();
     this.setData({ selectedPatientId: '', returnView: this.data.viewMode, viewMode: 'patients', chooseForSchedule: true },
       () => wx.pageScrollTo?.({ scrollTop: 0, duration: 0 }));
     if (!this.data.patients.length && !this.data.patientLoading) void this.loadPatients(true);
@@ -775,6 +784,7 @@ Page({
     if (this.data.alertSaving) return;
     if (this.data.viewMode === 'alert') return wx.navigateBack();
     this._alertAttempt = null;
+    this.closeReview();
     this._patientGeneration += 1;
     const returnView = this.data.returnView;
     this.setData({ selectedPatientId: '', selectedPatientName: '', selectedAlert: null, alertNote: '', alertDispositionError: '', alertSaving: false, healthRecord: null, followups: [], skip: 0,
@@ -867,16 +877,33 @@ Page({
     }
     finally { if (this.isCurrentIdentity(identityKey)) this.setData({ busy: false }); }
   },
+  async reloadReview() {
+    const record = this.data.reviewTarget;
+    if (!record || !this.data.reviewUncertain || this.data.busy) return;
+    const comment = this.data.reviewComment;
+    const generation = this._reviewGeneration + 1;
+    await this.openReview({ currentTarget: { dataset: { id: record.id } } });
+    if (generation !== this._reviewGeneration || !this.isCurrentIdentity()) return;
+    const updated = this.data.reviewTarget;
+    if (updated?.id === record.id && updated.patient_id === record.patient_id
+        && updated.mutation_version === record.mutation_version) this.setData({ reviewComment: comment });
+    if (!updated) await this.refreshFollowups();
+  },
   async openReview(event) {
-    const item = [...this.data.followups, ...this.data.overviewItems].find((row) => row.id === event.currentTarget.dataset.id);
-    if (!item || !item.canReview || !this.reconcileIdentity()) return;
+    const selected = this.data.selectedPatientId;
+    const item = (selected ? this.data.followups : this.data.overviewItems).find(row => row.id === event.currentTarget.dataset.id);
+    if (this.data.busy || !item?.patient_id || (selected && item.patient_id !== selected) || !item.canReview || !this.reconcileIdentity()) return;
     const identityKey = this._identityKey, generation = ++this._reviewGeneration;
-    this.setData({ reviewTarget: null, reviewComment: '', reviewEvidenceRows: [], reviewEvidenceError: '', reviewLoading: true, error: '' });
+    this._reviewScope = { generation, identityKey, selected, id: item.id, patient: item.patient_id };
+    this.setData({ reviewTarget: null, reviewComment: '', reviewEvidenceRows: [], reviewEvidenceError: '', reviewLoading: true, reviewUncertain: false, error: '', message: '' });
     let reviewed = null;
     try {
       const record = await request(`/health-records/followups/${encodeURIComponent(item.id)}`);
       if (generation !== this._reviewGeneration || !this.isCurrentIdentity(identityKey)) return;
+      if (record?.id !== item.id || record.patient_id !== item.patient_id || selected !== this.data.selectedPatientId)
+        throw new Error('无法核实随访与患者，请刷新后重新审阅。');
       reviewed = this.formatFollowup(record);
+      reviewed.patientName = this.data.selectedPatientName || item.patient_name || record.patient_name || '患者';
       if (!reviewed.canReview || !Number.isInteger(reviewed.mutation_version)) throw new Error('随访状态或责任人已变化，请刷新后重新审阅。');
       let evidenceRows = [];
       if (reviewed.current_evidence && reviewed.current_evidence.source === 'external_form') {
@@ -926,12 +953,22 @@ Page({
       }
     } finally { if (generation === this._reviewGeneration && this.isCurrentIdentity(identityKey)) this.setData({ reviewLoading: false }); }
   },
-  closeReview() { this._reviewGeneration += 1; this.setData({ reviewTarget: null, reviewEvidenceRows: [], reviewEvidenceError: '', reviewLoading: false }); },
+  closeReview() {
+    this._reviewScope = null;
+    this._reviewGeneration += 1;
+    this.setData({ reviewTarget: null, reviewUncertain: false, reviewComment: '', reviewEvidenceRows: [], reviewEvidenceError: '', reviewLoading: false });
+  },
   onReviewComment(event) { this.setData({ reviewComment: event.detail.value }); },
   async submitReview(event) {
     const item = this.data.reviewTarget;
     const decision = event.currentTarget.dataset.decision;
-    if (!item || !['approved', 'returned'].includes(decision) || this.data.busy) return;
+    if (!item || !['approved', 'returned'].includes(decision) || this.data.busy || this.data.reviewUncertain) return;
+    const scope = this._reviewScope;
+    if (!scope || scope.generation !== this._reviewGeneration || scope.identityKey !== this._identityKey
+        || scope.selected !== this.data.selectedPatientId || scope.id !== item.id || scope.patient !== item.patient_id) {
+      this.closeReview();
+      return;
+    }
     if (!this.reconcileIdentity()) return;
     const identityKey = this._identityKey;
     const comment = String(this.data.reviewComment || '').trim();
@@ -939,18 +976,22 @@ Page({
     if (decision === 'returned' && !comment) return this.setData({ error: '退回前请填写原因。' });
     this.setData({ busy: true, error: '', message: '' });
     try {
-      await request(`/health-records/followups/${encodeURIComponent(item.id)}/review`, { method: 'POST', data: {
+      const saved = await request(`/health-records/followups/${encodeURIComponent(item.id)}/review`, { method: 'POST', data: {
         expected_version: Number(item.mutation_version), decision,
         ...(item.current_evidence && item.current_evidence.source === 'external_form' && item.effective_response ? { evidence: item.effective_response } : {}),
         ...(comment ? { comment } : {}),
       }, header: { 'content-type': 'application/json' } });
-      if (!this.reconcileIdentity(identityKey)) return;
-      this.setData({ reviewTarget: null, message: decision === 'approved' ? '随访审阅已通过。' : '随访已退回待重新填写。' });
+      if (scope !== this._reviewScope || !this.reconcileIdentity(identityKey)) return;
+      if (!matchesFollowupReview(saved, item, decision, this.data.actorId)) {
+        return this.setData({ reviewUncertain: true, error: '无法核实审阅结果，请重新读取随访，勿重复提交。' });
+      }
+      this.closeReview();
+      this.setData({ message: decision === 'approved' ? '随访审阅已通过。' : '随访已退回待重新填写。' });
       await this.refreshFollowups();
     } catch (error) {
       if (!this.reconcileIdentity(identityKey)) return;
       if (error.statusCode === 401) this.clearSensitiveState('登录已失效，请重新登录后查看患者信息。');
-      else this.setData({ error: errorText(error, '审阅未保存，请刷新记录后重试。') });
+      else if (scope === this._reviewScope) this.setData({ reviewUncertain: true, error: errorText(error, '无法核实审阅结果，请重新读取随访。') });
     }
     finally { if (this.isCurrentIdentity(identityKey)) this.setData({ busy: false }); }
   },

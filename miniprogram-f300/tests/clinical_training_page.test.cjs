@@ -30,6 +30,7 @@ function harness(handler, { miniToken = 'test-token', storedToken = '' } = {}) {
     encodeURIComponent, JSON,
     require(name) {
       if (name === '../../../services/api') return api;
+      if (name === '../../../shared/contracts') return require('../miniprogram/shared/contracts');
       if (name === '../../../config') return { apiBaseUrl: 'https://rehab.example/api' };
       throw new Error(`Unexpected require: ${name}`);
     },
@@ -51,10 +52,10 @@ function harness(handler, { miniToken = 'test-token', storedToken = '' } = {}) {
 }
 
 test('training page loads clinician-scoped plans, cycles and feedback videos', async () => {
-  const cycle = { id: 'cycle-1', title: '第一周期', start_date: '2026-01-01', end_date: '2026-01-31', status: 'open', revision: 0, feedback_count: 1, verified_count: 0, pending_reviews_count: 1 };
-  const feedback = { id: 'feedback-1', execution_status: 'completed', intervention_type: 'exercise', performed_at: '2026-01-15T00:00:00Z', attachments: [{ id: 'media-1', name: '训练.mp4', content_type: 'video/mp4' }], supplements: [{ note: '补充正面视角', submitted_at: '2026-01-16T00:00:00Z', attachments: [{ id: 'media-2', name: '补充.mp4', content_type: 'video/mp4' }] }], clinical_review: { status: 'pending', revision: 1 } };
+  const cycle = { plan_id:'plan-1', id: 'cycle-1', title: '第一周期', start_date: '2026-01-01', end_date: '2026-01-31', status: 'open', revision: 0, feedback_count: 1, verified_count: 0, pending_reviews_count: 1 };
+  const feedback = { plan_id:'plan-1', id: 'feedback-1', execution_status: 'completed', intervention_type: 'exercise', performed_at: '2026-01-15T00:00:00Z', attachments: [{ id: 'media-1', name: '训练.mp4', content_type: 'video/mp4' }], supplements: [{ note: '补充正面视角', submitted_at: '2026-01-16T00:00:00Z', attachments: [{ id: 'media-2', name: '补充.mp4', content_type: 'video/mp4' }] }], clinical_review: { status: 'pending', revision: 1 } };
   const { page, calls, downloads } = harness(request => {
-    if (request.url.includes('/rehabilitation/plans?')) return [{ id: 'plan-1', name: '膝关节训练', status: 'active' }];
+    if (request.url.includes('/rehabilitation/plans?')) return [{ patient_id: 'patient-1', id: 'plan-1', name: '膝关节训练', status: 'active' }];
     if (request.url.endsWith('/training-cycles')) return { items: [cycle], total: 1, tracking: {goal:'测试疗程',pending:2} };
     if (request.url.includes('/patient-feedback?')) return { items: [feedback], total: 1 };
     throw new Error(`Unexpected API call: ${request.url}`);
@@ -77,6 +78,9 @@ test('training page loads clinician-scoped plans, cycles and feedback videos', a
   assert.equal(page.data.feedback[0].videos[0].url, '/tmp/training.mp4');
   assert.equal(page.data.feedback[0].videos[1].supplementNote, '补充正面视角');
   assert.equal(page.data.feedback[0].videoReady, true);
+  page.videoUnavailable({currentTarget:{dataset:{id:feedback.id,url:'/tmp/supplement.mp4'}}});
+  assert.equal(page.data.feedback[0].videoReady,false);
+  assert.match(page.data.feedback[0].videoError,/无法播放/);
   assert.ok(calls.some(call => call.url.includes('patient_id=patient-1')));
 });
 
@@ -84,7 +88,9 @@ test('clinician can create a cycle and review feedback using revisioned API cont
   const requests = [];
   const { page, calls } = harness(request => {
     requests.push(request);
-    if (request.method === 'POST') return { id: 'saved' };
+    if (request.url.endsWith('/review')) return {feedback:{id:'feedback-2',plan_id:'plan-1',clinical_review:{status:request.data.status,revision:5}}};
+    if (['POST','PUT'].includes(request.method)) return {cycle:{...request.data, id:request.method === 'PUT' ? 'future-cycle' : 'created',
+      status:'open', plan_id:'plan-1', revision:request.method === 'PUT' ? 4 : 0}};
     if (request.url.endsWith('/training-cycles')) return { items: [], total: 0 };
     if (request.url.includes('/patient-feedback?')) return { items: [], total: 0 };
     throw new Error(`Unexpected API call: ${request.url}`);
@@ -136,7 +142,8 @@ test('clinician can verify feedback and accept an ended cycle with no pending re
   const requests = [];
   const { page } = harness(request => {
     requests.push(request);
-    if (request.method === 'POST') return { cycle: { status: 'accepted' } };
+    if (request.url.endsWith('/review')) return {feedback:{id:'feedback-3',plan_id:'plan-1',clinical_review:{status:'verified',revision:3}}};
+    if (request.method === 'POST') return { cycle: { id:'cycle-9',plan_id:'plan-1',revision:7,status:'accepted',acceptance:{status:'accepted',note:request.data.note} } };
     if (request.url.endsWith('/training-cycles')) return { items: [], total: 0 };
     if (request.url.includes('/patient-feedback?')) return { items: [], total: 0 };
     throw new Error(`Unexpected API call: ${request.url}`);
@@ -167,7 +174,7 @@ test('training actions reject missing clinician identity and return reasons are 
 
   api.setSession({ id: 'doctor-1', role: 'doctor' });
   page._identity = page.identity();
-  page.data = { ...page.data, plans: [{ id: 'plan-1', status: 'active' }], selectedPlanId: 'plan-1', feedback: [{ id: 'feedback-1', clinical_review: { revision: 0 }, note: '', videoReady: false, hasVideo: false, canReview: true }] };
+  page.data = { ...page.data, plans: [{ id: 'plan-1', status: 'active' }], selectedPlanId: 'plan-1', feedback: [{ plan_id:'plan-1', id: 'feedback-1', clinical_review: { revision: 0 }, note: '', videoReady: false, hasVideo: false, canReview: true }] };
   await page.reviewFeedback({ currentTarget: { dataset: { index: '0', status: 'return_for_supplement' } } });
   assert.equal(calls.length, 0);
   assert.match(page.data.error, /填写原因/);
@@ -181,8 +188,8 @@ test('training actions reject missing clinician identity and return reasons are 
 test('revoked session blocks delayed private-video download from entering page state', async () => {
   const { page, api, downloads } = harness(request => {
     if (request.url.endsWith('/training-cycles')) return { items: [], total: 0 };
-    if (request.url.includes('/patient-feedback?')) return { items: [{ id: 'feedback-private', attachments: [{ id: 'private-media', name: 'private.mp4', content_type: 'video/mp4' }] }], total: 1 };
-    if (request.url.includes('/rehabilitation/plans?')) return [{ id: 'plan-1', name: '测试方案', status: 'active' }];
+    if (request.url.includes('/patient-feedback?')) return { items: [{ plan_id:'plan-1', id: 'feedback-private', attachments: [{ id: 'private-media', name: 'private.mp4', content_type: 'video/mp4' }] }], total: 1 };
+    if (request.url.includes('/rehabilitation/plans?')) return [{ patient_id: 'patient-1', id: 'plan-1', name: '测试方案', status: 'active' }];
     throw new Error(`Unexpected API call: ${request.url}`);
   });
   await page.loadPlans();
@@ -199,9 +206,9 @@ test('revoked session blocks delayed private-video download from entering page s
 
 test('video download resolves the legacy access token through the shared API client', async () => {
   const { page, downloads } = harness(request => {
-    if (request.url.includes('/rehabilitation/plans?')) return [{ id: 'plan-1', name: '方案一', status: 'active' }];
+    if (request.url.includes('/rehabilitation/plans?')) return [{ patient_id: 'patient-1', id: 'plan-1', name: '方案一', status: 'active' }];
     if (request.url.endsWith('/training-cycles')) return { items: [], total: 0 };
-    if (request.url.includes('/patient-feedback?')) return { items: [{ id: 'f1', intervention_type: 'exercise', execution_status: 'completed',
+    if (request.url.includes('/patient-feedback?')) return { items: [{ plan_id:'plan-1', id: 'f1', intervention_type: 'exercise', execution_status: 'completed',
       attachments: [{ id: 'legacy-media', name: 'legacy.mp4', content_type: 'video/mp4' }] }], total: 1 };
     throw new Error(`Unexpected API call: ${request.url}`);
   }, { miniToken: '', storedToken: 'legacy-token' });
@@ -217,11 +224,11 @@ test('a training queue link resolves a plan outside the first page and opens the
   const planId = 'b'.repeat(24);
   const feedbackId = 'c'.repeat(24);
   const { page, calls } = harness(request => {
-    if (request.url.includes('/rehabilitation/plans?')) return [{ id: 'older-plan', status: 'completed' }];
+    if (request.url.includes('/rehabilitation/plans?')) return [{ patient_id: 'patient-1', id: 'older-plan', status: 'completed' }];
     if (request.url.endsWith(planId)) return { id: planId, name: '待核验方案', status: 'active', patient_id: 'patient-1' };
     if (request.url.endsWith('/training-cycles')) return { items: [], total: 0 };
     if (request.url.includes('/patient-feedback?')) return {
-      items: [{ id: feedbackId, intervention_type: 'exercise', execution_status: 'completed' }], total: 1,
+      items: [{ id: feedbackId, plan_id: planId, intervention_type: 'exercise', execution_status: 'completed' }], total: 1,
     };
     throw new Error(`Unexpected API call: ${request.url}`);
   });
@@ -238,13 +245,13 @@ test('a training queue link resolves a plan outside the first page and opens the
 
 test('training status filters use server totals and review continues across the current page boundary', async () => {
   const rows = Array.from({ length: 23 }, (_, index) => ({
-    id: `f-${index}`, execution_status: 'completed', intervention_type: 'exercise',
+    id: `f-${index}`, plan_id:'plan-1', execution_status: 'completed', intervention_type: 'exercise',
     clinical_review: { status: 'pending', revision: 0 },
   }));
   rows.push({ ...rows[0], id: 'verified-history', clinical_review: { status: 'verified', revision: 1 } });
   const { page, calls, scrollTargets } = harness(request => {
     const url = new URL(request.url);
-    if (url.pathname.endsWith('/rehabilitation/plans')) return [{ id: 'plan-1', status: 'active' }];
+    if (url.pathname.endsWith('/rehabilitation/plans')) return [{ patient_id: 'patient-1', id: 'plan-1', status: 'active' }];
     if (url.pathname.endsWith('/training-cycles')) return { items: [], total: 0 };
     if (request.method === 'POST' && url.pathname.endsWith('/review')) {
       const reviewed = rows.find(row => url.pathname.includes(`/${row.id}/review`));
@@ -282,4 +289,67 @@ test('training status filters use server totals and review continues across the 
   await filterBy('verified');
   assert.deepEqual(Array.from(page.data.feedback, row => row.id), ['verified-history']);
   assert.equal(page.data.feedbackTotal, 1);
+});
+
+test('rejects cross-plan and off-target feedback; wrong receipts cannot clear notes or claim success', async () => {
+  let row = {id:'f',plan_id:'other',execution_status:'partial',intervention_type:'exercise',clinical_review:{status:'pending',revision:0}};
+  const {page,calls} = harness(({url,method}) => {
+    if (method === 'POST') return {feedback:{...row,id:'other',clinical_review:{revision:1,status:'return_for_supplement'}}};
+    if (url.includes('/plans?')) return [{id:'plan-1',patient_id:'patient-1',status:'active'}];
+    return url.includes('/patient-feedback?') ? {items:[row],total:1} : {items:[],total:0};
+  });
+  await page.loadPlans();
+  assert.equal(page.data.feedback.length,0);
+  row.plan_id = 'plan-1';
+  page.data.focusFeedbackId='not-this';
+  await page.retryFeedback();
+  assert.equal(page.data.feedback.length,0);
+  page.data.focusFeedbackId='';
+  await page.retryFeedback();
+  page.data.feedback[0].note='补视频';
+  const event = {currentTarget:{dataset:{index:0,status:'return_for_supplement'}}};
+  await page.reviewFeedback(event);
+  assert.match(page.data.error,/核实/);
+  assert.equal(page.data.message,'');
+  assert.equal(page.data.feedback[0].note,'补视频');
+  await page.reviewFeedback(event);
+  assert.equal(calls.filter(r=>r.method==='POST').length,1);
+  await page.reconcilePlan();
+  assert.equal(page.data.feedback[0].note, '补视频');
+  assert.equal(page.data.uncertain, false);
+  row.clinical_review = {revision:1,status:'pending'};
+  await page.reconcilePlan();
+  assert.equal(page.data.feedback[0].note, '');
+});
+
+test('cycle receipt must match the operation before success or clearing fields', async () => {
+  const {page} = harness(() => ({cycle:{id:'other',plan_id:'wrong',status:'accepted',revision:1}}));
+  Object.assign(page.data,{selectedPlanId:'plan-1',cycleTitle:'阶段一',cycleStart:'2099-01-01',cycleEnd:'2099-01-30'});
+  await page.createCycle();
+  assert.match(page.data.error,/核实/);
+  assert.equal(page.data.cycleTitle,'阶段一');
+  assert.equal(page.data.message,'');
+});
+
+test('uncertain cycle creation reuses the operation id after reconciliation without automatic replay', async () => {
+  const submissions = [];
+  const {page} = harness(({url,method,data}) => {
+    if (method === 'POST') {
+      submissions.push(data);
+      return submissions.length === 1 ? {} :
+        {cycle:{...data,plan_id:'plan',id:'cycle',status:'open',revision:0}};
+    }
+    if (url.includes('/plans?')) return [{id:'plan',patient_id:'patient-1',status:'active'}];
+    return {items:[],total:0};
+  });
+  await page.loadPlans();
+  Object.assign(page.data,{cycleTitle:'阶段一',cycleStart:'2099-01-01',cycleEnd:'2099-01-30'});
+  await page.createCycle();
+  assert.equal(page.data.uncertain,true);
+  await page.reconcilePlan();
+  assert.equal(page.data.cycleTitle,'阶段一');
+  assert.equal(submissions.length,1);
+  await page.createCycle();
+  assert.equal(submissions[1].request_id,submissions[0].request_id);
+  assert.equal(page.data.message,'训练周期已保存。');
 });

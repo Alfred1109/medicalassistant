@@ -93,7 +93,7 @@ button.next-action { width: 100%; max-width: 100%; min-height: 98rpx; margin: 24
 .plan-name { min-width: 0; flex: 1 1 250rpx; color: var(--patient-ink); font-size: 34rpx; font-weight: 700; overflow-wrap: anywhere; }
 .plan-actions { margin-top: 24rpx; }
 button.plan-action { flex: 1 1 200rpx; min-height: 94rpx; margin: 0; padding: 18rpx 24rpx; border-radius: 18rpx; font-size: 30rpx; font-weight: 600; line-height: 1.4; }
-.plan-overview + .detail-link { border-top: 1rpx solid var(--patient-line); }
+.plan-overview + .plan-overview, .plan-overview + .detail-link { border-top: 1rpx solid var(--patient-line); }
 
 button.metric-link { width: 100%; margin: 0; border-radius: 0; background: #fff; text-align: left; line-height: 1.5; }
 button.metric-link::after { border: 0; }
