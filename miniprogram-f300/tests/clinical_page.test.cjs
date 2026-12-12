@@ -14,6 +14,7 @@ function harness(handler) {
     showModal(options) { options.success({ confirm: true }); },
     navigateTo({ url }) { calls.push({ navigationUrl: url }); },
     navigateBack() { calls.push({ wentBack: true }); },
+    pageScrollTo(options) { if (options.selector) calls.push({ selector: options.selector }); },
     request(options) {
       calls.push({ url: options.url, method: options.method || 'GET', data: options.data });
       Promise.resolve(handler(options, calls.length - 1)).then(
@@ -103,7 +104,7 @@ test('the full followup directory filters by state and manages lost followups th
   api.setSession({ id: 'manager-1', role: 'health_manager' });
   page._identityKey = 'health_manager:manager-1:1';
   page.setData({ sessionRole: 'health_manager', viewMode: 'followups' });
-  await page.selectFollowupStatus({ detail: { value: String(page.data.followupFilters.findIndex(row => row.status === 'lost')) } });
+  await page.chooseQueueStatus({ currentTarget: { dataset: { status: 'lost' } } });
   assert.match(calls[0].url, /&status=lost$/);
   assert.equal(page.data.overviewItems.length, 0);
   await page.selectFollowupStatus({ detail: { value: '0' } });
@@ -472,23 +473,24 @@ test('care workbench opens the exact scoped training task and patient alert, and
   assert.equal(page.data.trainingQueue[0].id, feedbackId);
   assert.equal(page.data.healthAlerts[0].id, 'alert-1');
   assert.equal(page.data.healthAlerts[0].patientName, '示例患者');
-  assert.equal(page.data.activeQueue, 'alerts');
-  assert.equal(page.data.activeAlertCount, 1);
-  assert.equal(page.data.trainingTotal, 1);
+  assert.equal(page.data.alertStatus, 'active');
+  assert.equal(page.data.healthAlerts.length, 1);
+  assert.equal(page.data.trainingQueue.length, 1);
   assert.equal(page.data.overviewTotal, 0);
-  const selectQueue = queue => page.selectWorkbenchQueue({ currentTarget: { dataset: { queue } } });
-  selectQueue('training');
-  assert.equal(page.data.activeQueue, 'training');
+  const locate = panel => page.locateQueue({ currentTarget: { dataset: { panel } } });
+  locate('training');
+  assert.equal(calls.at(-1).selector, '#queue-training');
   page.openTrainingFromQueue({ currentTarget: { dataset: { id: feedbackId } } });
   assert.equal(calls.at(-1).navigationUrl,
     `/pages/clinical/training/index?patientId=patient-1&patientName=${encodeURIComponent('示例患者')}&planId=${planId}&feedbackId=${feedbackId}&section=home`);
-  selectQueue('alerts');
+  locate('alerts');
+  assert.equal(calls.at(-1).selector, '#queue-alerts');
   await page.openAlert({ currentTarget: { dataset: { id: 'alert-1' } } });
   assert.equal(page.data.selectedPatientName, '示例患者');
   assert.equal(page.data.selectedAlert.id, 'alert-1');
   page.backToPatients();
   assert.equal(page.data.viewMode, 'workbench');
-  assert.equal(page.data.activeQueue, 'alerts');
+  assert.equal(page.data.alertStatus, 'active');
   assert.equal(page.data.selectedAlert, null);
   assert.equal(page.data.healthAlerts[0].id, 'alert-1');
 });
@@ -529,15 +531,14 @@ test('care workbench paginates training and alerts, records a disposition once, 
   await new Promise(setImmediate);
   assert.equal(page.data.trainingHasMore, true);
   assert.equal(page.data.alertsHasMore, true);
-  assert.equal(page.data.activeAlertCount, 3);
-  assert.equal(page.data.activeAlertHasMore, true);
+  assert.equal(page.data.healthAlerts.length, 3);
+  assert.equal(page.data.alertsSkip, 3);
   await Promise.all([page.loadMoreTraining(), page.loadMoreAlerts()]);
   assert.equal(page.data.trainingQueue.length, 5);
   assert.equal(page.data.trainingHasMore, false);
   assert.equal(page.data.healthAlerts.length, 5);
   assert.equal(page.data.alertsHasMore, false);
-  assert.equal(page.data.activeAlertCount, 5);
-  assert.equal(page.data.activeAlertHasMore, false);
+  assert.equal(page.data.alertsSkip, 5);
   await page.openAlert({ currentTarget: { dataset: { id: targetId } } });
   const ignore = { currentTarget: { dataset: { status: 'ignored' } } };
   await page.disposeAlert(ignore);
@@ -718,4 +719,38 @@ test('queue checks review patient, record and server receipt before confirming',
   await page.openReview(tap({id:'f1'}));
   await page.submitReview(tap({decision:'approved'}));
   assert.match(page.data.message,/已通过/);
+});
+
+test('workbench shortcuts scroll only to supported queues in the current session', () => {
+  const { page, api, calls } = harness(() => workbenchPage());
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  page.onLoad({ view: 'workbench' });
+  const locate = panel => page.locateQueue({ currentTarget: { dataset: { panel } } });
+  locate('training');
+  locate('alerts');
+  locate('other');
+  api.setSession({ id: 'doctor-2', role: 'doctor' });
+  locate('alerts');
+  assert.deepEqual(calls.filter(call => call.selector).map(call => call.selector), ['#queue-training', '#queue-alerts']);
+});
+
+test('follow-up calendar combines clinic days with status and clears them independently', async () => {
+  const { page, api, calls } = harness(() => workbenchPage());
+  api.setSession({ id: 'manager-1', role: 'health_manager' });
+  page._identityKey = 'health_manager:manager-1:1';
+  page.setData({ sessionRole:'health_manager', viewMode:'followups' });
+  const select = (value, action) => page.chooseVisitDay({ detail:{value}, currentTarget:{dataset:{action}} });
+  await select('2026-02-30');
+  assert.equal(calls.length,0);
+  await select('2026-12-31');
+  await page.chooseQueueStatus({currentTarget:{dataset:{status:'in_review'}}});
+  const date = new URL(calls.at(-1).url).searchParams;
+  assert.equal(date.get('status'),'in_review');
+  assert.equal(date.get('start_date'),'2026-12-30T16:00:00.000Z');
+  assert.equal(date.get('end_date'),'2026-12-31T16:00:00.000Z');
+  assert.equal(date.get('sort_order'),'asc');
+  await select(null,'clear');
+  const cleared = new URL(calls.at(-1).url).searchParams;
+  assert.equal(cleared.get('status'),'in_review');
+  assert.equal(cleared.has('start_date'),false);
 });

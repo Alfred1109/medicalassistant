@@ -117,6 +117,14 @@ async function run() {
   page.onSelectTopLevel();
   assert.equal(page.data.captureIntent, '');
 
+  page.showBusinessSearch();
+  assert.equal(page.data.searchOpen, true);
+  page.onBusinessQuery({ detail: { value: '审批' } });
+  page.hideBusinessSearch();
+  assert.equal(page.data.searchOpen, false);
+  assert.equal(page.data.businessQuery, '');
+  assert.equal(page.data.businessSearching, false);
+  page.showBusinessSearch();
   page.onBusinessQuery({ detail: { value: '心电' } });
   assert.equal(page.data.view, 'overview', 'business search works directly on the workbench');
   assert.equal(page.data.businessSearching, true);

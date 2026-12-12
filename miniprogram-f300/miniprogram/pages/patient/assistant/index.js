@@ -9,7 +9,15 @@ function owner() {
 }
 const initial = { messages: [], before: null, draft: '', loaded: false, busy: false, error: '' };
 Page({
-  data: { ...initial, version: '' },
+  data: { ...initial, version: '', questions: [
+    '帮我梳理已发布的安排，标出没有说明的时间。',
+    '下次随访时，有哪些安排需要向医护确认？',
+  ] },
+  prepareQuestion(event) {
+    if (!this.data.loaded || this.data.busy || !this.data.version || this.data.draft || !owner() || this._owner !== owner()) return;
+    const draft = this.data.questions[Number(event.currentTarget.dataset.index)];
+    if (draft) this.setData({ draft });
+  },
   onLoad(options = {}) {
     const version = options.version || '';
     this.setData({ version: /^[a-f0-9]{24}$/i.test(version) ? version : '' });

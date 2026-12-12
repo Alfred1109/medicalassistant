@@ -49,3 +49,8 @@
 .inventory .more { width: 100%; }
 
 .inventory button.diagnostics-link { width: 100%; margin-bottom: 16rpx; }
+.device-actions { display:flex; align-items:center; justify-content:space-between; gap:14rpx; margin-bottom:14rpx; }
+.inventory-title { color:var(--ink); font-size:35rpx; font-weight:700; }
+.inventory .device-actions button.diagnostics-link, .inventory button.search-button, .inventory button.filter { width:auto; flex:none; margin:0; min-height:88rpx; padding:0 18rpx; line-height:88rpx; font-size:26rpx; }
+.inventory button.filter { flex:1 0 auto; border-radius:14rpx; }
+.inventory button.filter.active { border-bottom:4rpx solid var(--accent); }

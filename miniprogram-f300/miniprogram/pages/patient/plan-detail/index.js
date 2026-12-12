@@ -65,7 +65,9 @@ function preparePlan(plan) {
     };
   });
   const completionDate = localRecordTime(plan.completion?.completed_at);
-  const preparedPlan = { ...plan, items, completionDate };
+  const exercises = items.flatMap((item, index) => item?.intervention_type === 'exercise'
+    ? [{ index, name: item.name, feedbackIndex: item.feedbackIndex }] : []);
+  const preparedPlan = { ...plan, items, completionDate, exercises };
   return { plan: preparedPlan, feedbackItems: items.filter(isFeedbackItem) };
 }
 
@@ -89,6 +91,7 @@ Page({
     if (!session.identityConfirmed || session.role !== 'patient') {
       this._sessionKey = '';
       this._pendingFeedback = null;
+      this._itemDrafts = new Map();
       this.resetSupplements();
       this.setData({ plan: null, feedbackItems: [], feedback: [], trainingCycles: [], currentTrainingCycle: null,
         cycleLoading: false, cycleError: '', loaded: true, loading: false, submitting: false, ...emptyUpload,
@@ -99,6 +102,7 @@ Page({
     const key = sessionKey(session);
     if (this._sessionKey !== key) {
       this._pendingFeedback = null;
+      this._itemDrafts = new Map();
       this.resetSupplements();
       this.setData({ plan: null, feedbackItems: [], feedback: [], trainingCycles: [], currentTrainingCycle: null,
         cycleLoading: false, cycleError: '', loaded: false, loading: false, submitting: false, ...emptyUpload,
@@ -124,10 +128,17 @@ Page({
       const key = sessionKey(session);
       const versionChanged = this._planSessionKey !== key || this.data.plan?.version_id !== plan?.version_id;
       this._planSessionKey = key;
-      if (versionChanged) {
+      const previous = this.data.feedbackItems[this.data.selectedItemIndex]?.item_id;
+      const currentIndex = prepared.feedbackItems.findIndex(item => item.item_id && item.item_id === previous);
+      if (versionChanged || currentIndex < 0 || plan?.completion) {
         this._pendingFeedback = null;
-        this.setData({ selectedItemIndex: 0, selectedStatusIndex: 0, feelings: '', selectedVideoPath: '', selectedVideoName: '',
+        this._itemDrafts = new Map();
+        // A training shortcut cannot target an earlier diet, medication or questionnaire item.
+        const selectedItemIndex = prepared.plan?.exercises?.[0]?.feedbackIndex ?? 0;
+        this.setData({ selectedItemIndex, selectedStatusIndex: 0, feelings: '', selectedVideoPath: '', selectedVideoName: '',
           submitting: false, submitError: '', ...emptyUpload });
+      } else if (currentIndex !== this.data.selectedItemIndex) {
+        this.setData({ selectedItemIndex: currentIndex });
       }
       this.setData({ ...prepared, loaded: true });
       const cycleRead = this.loadTrainingCycles(session);
@@ -138,7 +149,7 @@ Page({
       if (this._openFeedback && sameSession(session)) {
         this._openFeedback = false;
         // Show any returned training feedback before the new submission form.
-        if (!this.data.supplementRows.length) wx.pageScrollTo?.({ selector: '#execution-feedback', duration: 0 });
+        if (!plan.completion && prepared.feedbackItems.length && !this.data.supplementRows.length && !this.data.supplementsError) wx.pageScrollTo?.({ selector: '#execution-feedback', duration: 0 });
       }
       if (this._openHistory) await cycleRead;
       if (this._openHistory && sameSession(session)) {
@@ -151,6 +162,7 @@ Page({
       if (!sameSession(session)) return;
       if ([403, 404].includes(error.statusCode)) {
         this._pendingFeedback = null;
+        this._itemDrafts = new Map();
         this.resetSupplements();
         this.setData({ plan: null, feedback: [], feedbackItems: [], trainingCycles: [], currentTrainingCycle: null,
           submitting: false, feelings: '', selectedVideoPath: '', selectedVideoName: '', ...emptyUpload });
@@ -385,10 +397,28 @@ Page({
   onItemChange(event) { this.selectFeedbackItem(Number(event.detail.value)); },
   selectFeedbackItem(index) {
     if (!this.data.feedbackItems[index] || this.data.submitting || index === this.data.selectedItemIndex) return;
-    this._pendingFeedback = null;
-    this.setData({ selectedItemIndex: index, selectedVideoPath: '', selectedVideoName: '' });
+    const { feedbackItems, selectedItemIndex, selectedStatusIndex, feelings, selectedVideoPath, selectedVideoName, submitError } = this.data;
+    const previous = feedbackItems[selectedItemIndex]?.item_id;
+    const next = feedbackItems[index]?.item_id;
+    if (!next || this._planSessionKey !== sessionKey(getSession() || {})) return;
+    // Page memory only. Retain the retry key together with the original item and video.
+    if (previous) this._itemDrafts.set(previous, {
+      values: { selectedStatusIndex, feelings, selectedVideoPath, selectedVideoName, submitError },
+      pending: this._pendingFeedback,
+    });
+    const draft = this._itemDrafts.get(next);
+    this._itemDrafts.delete(next);
+    this._pendingFeedback = draft?.pending || null;
+    this.setData({ selectedItemIndex: index, ...emptyUpload, selectedStatusIndex: 0, feelings: '',
+      selectedVideoPath: '', selectedVideoName: '', submitError: '', ...draft?.values });
   },
   goToFeedback() { wx.pageScrollTo({ selector: '#execution-feedback', duration: 250 }); },
+  locateExercise(event) {
+    const index = Number(event.currentTarget.dataset.index);
+    if (!Number.isInteger(index) || this.data.plan?.items?.[index]?.intervention_type !== 'exercise') return;
+    if (!this.data.plan.completion && !this.data.submitting) this.selectFeedbackItem(this.data.plan.items[index].feedbackIndex);
+    wx.pageScrollTo?.({ selector: '#instruction-' + index, duration: 0 });
+  },
   goToPrescriptionItems() { wx.pageScrollTo?.({ selector: '#prescription-items', duration: 250 }); },
   goToHistory() { return this.scrollToHistory(250); },
   scrollToHistory(duration) { wx.pageScrollTo?.({ selector: '#execution-history', duration }); },
@@ -457,6 +487,7 @@ Page({
     const session = getSession() || {};
     if (!session.identityConfirmed || session.role !== 'patient') return this.setData({ plan: null, feedback: [], error: '登录状态已失效，请重新登录。' });
     const plan = this.data.plan;
+    if (this._planSessionKey && this._planSessionKey !== sessionKey(session)) return;
     if (plan?.completion) return wx.showToast({ title: '本阶段已完成，可查看历史记录', icon: 'none' });
     const item = (plan?.items || []).filter(isFeedbackItem)[this.data.selectedItemIndex];
     const feelings = String(this.data.feelings || '').trim();

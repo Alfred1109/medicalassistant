@@ -18,7 +18,11 @@
   <button wx:if="{{!loaded && !busy}}" bindtap="reload">重新读取对话</button>
   <button wx:if="{{version}}" class="detach-btn" disabled="{{busy}}" bindtap="detach">已引用当前发布方案 · 点击移除</button>
   <view class="label privacy-note">模型服务会处理本次提问和相关对话。请勿输入姓名、证件号或联系方式。</view>
-  <textarea value="{{draft}}" bindinput="input" maxlength="1200" disabled="{{!loaded || busy}}" placeholder="输入您想问的康复问题…" />
+  <view wx:if="{{version && loaded && !busy && !draft}}">
+    <view class="label">只引用方案日期、类别和日程摘要，不含完整病历。选一个问题，编辑后再发送。</view>
+    <button wx:for="{{questions}}" wx:key="*this" class="question" data-index="{{index}}" bindtap="prepareQuestion">{{item}}</button>
+  </view>
+  <textarea aria-label="向康复助手提问" value="{{draft}}" bindinput="input" maxlength="1200" disabled="{{!loaded || busy}}" placeholder="输入您想问的康复问题…" />
   <button class="send-btn" type="primary" loading="{{busy}}" disabled="{{busy || !loaded || !draft}}" bindtap="send">发送提问</button>
 </view>
 <role-nav current="assistant" theme-class="{{themeClass}}" />

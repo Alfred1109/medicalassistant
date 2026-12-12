@@ -56,7 +56,7 @@ const EMPTY_CANDIDATES = { reviewUserId: '', selectedCandidate: null, candidateQ
 Page({
   data: {
     applicationFilters, applicationStatus: 'pending', applicationMore: false,
-    view: 'overview', captureIntent: '', actorId: '', patients: [], patientQuery: '', patientQueryDirty: false,
+    view: 'overview', searchOpen: false, captureIntent: '', actorId: '', patients: [], patientQuery: '', patientQueryDirty: false,
     patientSkip: 0, patientLimit: 20, patientHasMore: false, patientLoading: false,
     applications: [], applicationsLoaded: false, applicationLoading: false, applicationError: '',
     pendingApplicationCount: null, reviewApplication: null, ...EMPTY_CANDIDATES,
@@ -137,10 +137,11 @@ Page({
     this._patientGeneration += 1;
     this._applicationGeneration += 1;
     this._candidateGeneration += 1;
+    if (view === 'overview' && this.data.businessQuery) this.clearBusinessQuery();
     const captureIntent = view === 'patients' && intent === 'ecg-history' ? 'ecg-history' : '';
     this._syncGeneration += 1;
     if (view !== this.data.view && typeof wx.pageScrollTo === 'function') wx.pageScrollTo({ scrollTop: 0, duration: 0 });
-    this.setData({ ...emptySync, view, captureIntent, applications: [], applicationStatus: 'pending', applicationMore: false, applicationsLoaded: false, patientLoading: false, applicationLoading: false,
+    this.setData({ ...emptySync, view, searchOpen: false, captureIntent, applications: [], applicationStatus: 'pending', applicationMore: false, applicationsLoaded: false, patientLoading: false, applicationLoading: false,
       reviewApplication: null, applicationError: '', error: '', ...EMPTY_CANDIDATES });
     if (view === 'patients' && !this.data.patientQueryDirty) this.loadPatients(true);
     else if (view === 'applications' || view === 'overview') this.refreshCurrentView();
@@ -200,6 +201,13 @@ Page({
     });
   },
 
+  showBusinessSearch() {
+    if (this.isCurrent()) this.setData({ searchOpen: true });
+  },
+  hideBusinessSearch() {
+    this.clearBusinessQuery();
+    this.setData({ searchOpen: false });
+  },
   clearBusinessQuery() {
     this.onBusinessQuery({ detail: { value: '' } });
   },

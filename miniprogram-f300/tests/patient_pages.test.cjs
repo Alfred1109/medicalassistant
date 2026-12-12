@@ -763,7 +763,7 @@ test('patient home prioritizes the next todo and the current published plan whil
         items: [{ id: 'questionnaire:0123456789abcdef01234567', type: 'questionnaire', title: '出院随访问卷', description: '请在本周完成' }],
         source_errors: ['consents_unavailable'],
       };
-      if (url.startsWith('/rehabilitation/publications/my-plans')) return { total: 6, items: [{ id: 'plan-1', content: { name: '膝关节训练', goal: '改善活动度' }, items: [{ item_id: 'exercise-1' }] }] };
+      if (url.startsWith('/rehabilitation/publications/my-plans')) return { total: 6, items: [{ id: 'plan-1', version_id: 'a'.repeat(24), content: { name: '膝关节训练', goal: '改善活动度' }, items: [{ item_id: 'exercise-1' }] }] };
       return {};
     },
   });
@@ -775,6 +775,7 @@ test('patient home prioritizes the next todo and the current published plan whil
   assert.equal(page.data.todos[0].title, '出院随访问卷');
   assert.match(page.data.todoWarning, /以下为目前已加载的事项/);
   assert.equal(page.data.plans[0].content.name, '膝关节训练');
+  assert.equal(page.data.plans[0].canAsk, true);
   assert.equal(page.data.plansTotal, 6);
 
   const previousWx = global.wx;
@@ -1064,4 +1065,69 @@ test('a visit is an appointment, not a to-do; pending, unavailable and empty are
   await reload;
   assert.equal(page.data.todos.length,0);
   assert.equal(page.data.nextFollowup.title,'电话随访');
+});
+
+test('mixed prescriptions keep each exercise draft, media and retry identifier with its own item only', async () => {
+  const session = patientSession();
+  let version = 'v1';
+  const {page} = loadPage('pages/patient/plan-detail/index.js', {
+    session,
+    respond: url => url.includes('/my-plans/') ? {
+      id: 'plan', version_id: version, content: {name:'示例方案'}, items: [
+        {item_id:'diet',intervention_type:'diet'}, {item_id:'q',intervention_type:'questionnaire'},
+        {item_id:'first',intervention_type:'exercise'}, {item_id:'second',intervention_type:'exercise'},
+      ],
+    } : {items:[], total:0},
+  });
+  const wx = global.wx;
+  const scroll = [];
+  global.wx = {pageScrollTo: options => scroll.push(options.selector)};
+  try {
+    page.onLoad({plan_id:'plan',view:'feedback'});
+    await page.onShow();
+    assert.equal(page.data.feedbackItems[page.data.selectedItemIndex].item_id, 'first');
+    assert.equal(scroll.at(-1), '#execution-feedback');
+    page.locateExercise({currentTarget:{dataset:{index:3}}});
+    assert.equal(scroll.at(-1), '#instruction-3');
+    assert.equal(page.data.selectedItemIndex, 2);
+    page.selectFeedbackItem(1);
+    page.setData({feelings:'第一项', selectedStatusIndex:1, selectedVideoPath:'first.mp4'});
+    const attempt = page._pendingFeedback = { fingerprint:'first' };
+    page.openItemFeedback({currentTarget:{dataset:{index:2}}});
+    assert.equal(page.data.feelings, '');
+    assert.equal(page.data.selectedVideoPath, '');
+    assert.equal(page.data.selectedStatusIndex, 0);
+    assert.equal(page._pendingFeedback, null);
+    page.setData({feelings:'第二项'});
+    page.selectFeedbackItem(1);
+    assert.equal(page.data.feelings, '第一项');
+    assert.equal(page.data.selectedVideoPath, 'first.mp4');
+    assert.equal(page.data.selectedStatusIndex, 1);
+    assert.equal(page._pendingFeedback, attempt);
+    version = 'v2';
+    await page.onShow();
+    assert.equal(page.data.feelings,'');
+    assert.equal(page._pendingFeedback,null);
+    page.selectFeedbackItem(2);
+    assert.equal(page.data.feelings,'');
+  } finally { global.wx = wx; }
+});
+
+test('assistant suggestions only prepare a question and cannot replace a draft or cross sessions', async () => {
+  let session = patientSession();
+  const {page,calls} = loadPage('pages/patient/assistant/index.js', {
+    session: () => session, respond: () => ({messages:[],next_before:null}),
+  });
+  page.onLoad({version:'c'.repeat(24)});
+  await page.onShow();
+  const pick = index => page.prepareQuestion({currentTarget:{dataset:{index}}});
+  pick(1);
+  assert.equal(page.data.draft,page.data.questions[1]);
+  pick(0);
+  assert.equal(page.data.draft,page.data.questions[1]);
+  session = patientSession('another',2);
+  await page.onShow();
+  pick(0);
+  assert.equal(page.data.draft,'');
+  assert.equal(calls.some(call => call.options.method === 'POST'),false);
 });

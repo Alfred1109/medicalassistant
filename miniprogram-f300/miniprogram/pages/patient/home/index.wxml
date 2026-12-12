@@ -11,6 +11,11 @@
     </view>
 
     <block wx:if="{{!taskView}}">
+      <view wx:if="{{todoLoaded && !todoLoading && !todoError && !todoWarning && !todos.length}}" class="clear-tasks">
+        <text>暂无待填问卷、待签同意书或待补交视频</text>
+        <button class="heading-link" data-key="tasks" bindtap="openSection">全部待办 ›</button>
+      </view>
+      <block wx:else>
       <view class="home-heading"><text>待办</text><button class="heading-link" data-key="tasks" bindtap="openSection">全部待办 ›</button></view>
       <view class="patient-list data-section" aria-live="polite">
         <view wx:if="{{todoLoading && !todoLoaded}}" class="mini-state">正在读取待办…</view>
@@ -25,12 +30,12 @@
             <view wx:if="{{nextTodo.description}}" class="data-meta">{{nextTodo.description}}</view>
             <button class="next-action" data-id="{{nextTodo.id}}" bindtap="openTodo">{{nextTodo.actionLabel}}</button>
           </view>
-          <view wx:elif="{{todoLoaded && !todos.length && !todoWarning}}" class="empty-state">暂无待填问卷、待签同意书或待补交视频</view>
           <view wx:elif="{{todoLoaded && todos.length}}" class="mini-state">你有 {{todos.length}} 项待处理事项。</view>
           <view wx:if="{{todoWarning}}" class="source-warning">{{todoWarning}}</view>
         </block>
       </view>
 
+      </block>
       <view class="home-heading"><text>康复方案</text><button class="heading-link" data-key="plans" bindtap="openSection">查看全部 ›</button></view>
       <view class="patient-list data-section plan-section" aria-live="polite">
         <view wx:if="{{plansLoading && !plansLoaded}}" class="mini-state">正在读取康复方案…</view>
@@ -47,6 +52,7 @@
             <button wx:if="{{!item.completion && item.hasExercise}}" class="plan-action primary" data-id="{{item.id}}" data-view="feedback" bindtap="openPlan">记录训练</button>
             <button class="plan-action secondary" data-id="{{item.id}}" bindtap="openPlan">{{item.completion ? '回看方案' : '查看方案'}}</button>
           </view>
+          <navigator wx:if="{{item.canAsk}}" class="plan-ask" url="/pages/patient/assistant/index?version={{item.version_id}}">就此方案提问 ›</navigator>
         </view>
         <view wx:if="{{planHint}}" class="mini-state">{{planHint}}</view>
       </view>

@@ -132,7 +132,7 @@ Page({
         ? '另有 ' + (count - preview.length) + ' 份进行中方案，请查看全部。'
         : !known && (active.length > preview.length || total > result.items.length) ? '还有其他方案，请查看全部。' : '';
       const plans = preview.map(plan => ({
-        ...plan, hasExercise: plan.items?.some(item => item?.intervention_type === 'exercise') === true,
+        ...plan, canAsk: /^[a-f0-9]{24}$/i.test(plan.version_id || ''), hasExercise: plan.items?.some(item => item?.intervention_type === 'exercise') === true,
         completionDate: localRecordTime(plan.completion?.completed_at),
       }));
       this.setData({ plans, planHint, plansTotal: total, plansLoaded: true, plansError: '' });

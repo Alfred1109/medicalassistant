@@ -1,1 +1,1 @@
-module.exports = 'e78a0fbbd0f6';
+module.exports = '6cb1326b392f';

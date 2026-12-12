@@ -1,8 +1,13 @@
 <view class="page {{view !== 'applications' ? 'staff-home' : ''}} {{themeClass}}">
   <view wx:if="{{actorId && (view === 'overview' || view === 'business')}}" class="staff-banner">
-    <view class="business-search">
-      <input class="search" aria-label="查找业务" placeholder="搜索设备、问卷、审批等业务" value="{{businessQuery}}" maxlength="100" bindinput="onBusinessQuery" />
+    <view wx:if="{{view === 'overview' && !searchOpen && !businessSearching}}" class="operations-head">
+      <view><view class="operations-title">管理工作台</view><view class="operations-sub">接入审批与同步核对</view></view>
+      <button class="find-operation" bindtap="showBusinessSearch">查找业务</button>
+    </view>
+    <view wx:else class="business-search">
+      <input class="search" focus="{{searchOpen}}" aria-label="查找业务" placeholder="搜索设备、问卷、审批等业务" value="{{businessQuery}}" maxlength="100" bindinput="onBusinessQuery" />
       <button wx:if="{{businessQuery}}" class="text-button" bindtap="clearBusinessQuery">清空</button>
+      <button wx:if="{{searchOpen}}" class="text-button" bindtap="hideBusinessSearch">取消</button>
     </view>
   </view>
 

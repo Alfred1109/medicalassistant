@@ -43,3 +43,6 @@ navigator.retry { display: inline-flex; align-items: center; justify-content: ce
 .current-cycle .section-title { margin-bottom: 14rpx; }
 .upload-progress { margin-top: 16rpx; padding: 18rpx; border-radius: 16rpx; background: var(--accent-soft); font-size: 28rpx; color: var(--accent); }
 .upload-progress progress { margin-top: 10rpx; }
+.detail-links button.exercise-link { display:flex; align-items:center; gap:16rpx; justify-content:space-between; margin:8rpx 0; width:100%; text-align:left; padding:16rpx; border-bottom:1rpx solid var(--line); border-radius:0; min-height:92rpx; font-size:29rpx; background:var(--surface); color:var(--ink); }
+.exercise-link text:first-child { overflow-wrap:anywhere; }
+.exercise-link text:last-child { flex:none; color:var(--accent); font-size:27rpx; }

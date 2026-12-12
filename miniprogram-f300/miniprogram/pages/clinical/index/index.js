@@ -14,11 +14,9 @@ const {
 const PATIENT_PAGE_SIZE = 100;
 const WORKBENCH_PREVIEW_SIZE = 3;
 const ALERTS_PATH = '/health/alerts/alerts';
-const queueKeys = ['alerts', 'followups', 'training'];
 const alertStatusLabels = { active: '待处置', resolved: '已解决', ignored: '已忽略' };
 const emptyCareWork = {
-  activeQueue: 'alerts', activeAlertCount: null, activeAlertHasMore: false, activeAlertCountError: false,
-  trainingTotal: null, trainingQueue: [], trainingQueueLoading: false, trainingQueueError: '', trainingSkip: 0, trainingHasMore: false,
+  trainingQueue: [], trainingQueueLoading: false, trainingQueueError: '', trainingSkip: 0, trainingHasMore: false,
   healthAlerts: [], alertsLoading: false, alertsError: '', alertStatus: 'active', alertsSkip: 0, alertsHasMore: false,
     selectedAlert: null, alertNote: '', alertSaving: false, alertDispositionError: '',
 };
@@ -29,6 +27,15 @@ const statusLabels = {
 };
 const appointmentLabels = { confirmed: '患者已确认参加', reschedule_requested: '患者申请改期',
   reschedule_accepted: '已同意患者改期', reschedule_declined: '已保留原安排' };
+// Visit times, the date picker and the existing scheduling form all use UTC+08.
+const clinicDay = (at = Date.now()) => new Date(at + 8 * 3600000).toISOString().slice(0, 10);
+function visitInterval(day) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return '';
+  const start = Date.parse(day + 'T00:00:00+08:00');
+  if (!Number.isFinite(start) || clinicDay(start) !== day) return '';
+  return '&start_date=' + encodeURIComponent(new Date(start).toISOString())
+    + '&end_date=' + encodeURIComponent(new Date(start + 86400000).toISOString()) + '&sort_order=asc';
+}
 const followupFilters = [{ label: '全部状态', status: '' },
   ...['pending_schedule', 'scheduled', 'awaiting_fill', 'in_review', 'completed', 'overdue', 'lost', 'canceled', 'rescheduled', 'missed']
     .map(status => ({ label: statusLabels[status], status }))];
@@ -72,7 +79,7 @@ Page({
     patientLoading: false, detailLoading: false, busy: false, error: '', message: '',
     healthRecord: null, followups: [], hasMore: false, skip: 0, limit: 50,
     viewMode: 'patients', overviewLoading: false, overviewItems: [], overviewSkip: 0, overviewHasMore: false, overviewTotal: null,
-    followupFilters, followupFilterIndex: 0,
+    followupFilters, followupFilterIndex: 0, visitDay: '',
     ...emptyCareWork,
     alertLinkLoading: false,
     chooseForSchedule: false, chooseForCapture: false,
@@ -163,7 +170,7 @@ Page({
       patientLoading: false, detailLoading: false, overviewLoading: false, busy: false,
       ...emptyCareWork, alertLinkLoading: false,
       createOpen: false, completionTarget: null, reviewTarget: null, reviewLoading: false, reviewUncertain: false, reviewEvidenceRows: [], reviewEvidenceError: '', reevaluateTarget: null, overviewTotal: null,
-      appointmentTarget: null, appointmentNote: '', followupFilterIndex: 0, ...emptyManagement,
+      appointmentTarget: null, appointmentNote: '', followupFilterIndex: 0, visitDay: '', ...emptyManagement,
       completionAnswers: [], completionResult: '', completionNotes: '', reviewComment: '', description: '',
       chooseForSchedule: false, chooseForCapture: false, detailTab: 'record', returnView: '',
       error: message || '登录已失效，请重新登录后查看患者信息。', message: '',
@@ -275,7 +282,8 @@ Page({
     try {
       const statuses = workbench ? '&status=awaiting_fill&status=in_review&status=overdue&sort_order=asc&include_appointment_requests=true'
         : (followupFilters[this.data.followupFilterIndex].status ? '&status=' + followupFilters[this.data.followupFilterIndex].status : '');
-      const page = await request(`/health-records/followup-workbench?skip=${skip}&limit=${workbench ? WORKBENCH_PREVIEW_SIZE : 50}${statuses}`);
+      const interval = workbench ? '' : visitInterval(this.data.visitDay);
+      const page = await request(`/health-records/followup-workbench?skip=${skip}&limit=${workbench ? WORKBENCH_PREVIEW_SIZE : 50}${statuses}${interval}`);
       if (generation !== this._overviewGeneration || !this.reconcileIdentity(identityKey)) return;
       if (!Array.isArray(page?.items) || !Number.isSafeInteger(page.total) || page.total < 0) throw new Error('随访列表响应格式异常。');
       const rows = page.items.map((item) => ({ ...this.formatFollowup(item), patientName: valueText(item.patient_name, '患者'), patientId: String(item.patient_id || '') }));
@@ -301,20 +309,28 @@ Page({
     this.setData({ overviewLoading: false, detailLoading: false });
     await this.refresh();
   },
+  chooseQueueStatus(event) {
+    const status = event.currentTarget.dataset.status;
+    const value = followupFilters.findIndex(item => item.status === status);
+    if (value >= 0) return this.selectFollowupStatus({ detail: { value } });
+  },
   selectFollowupStatus(event) {
     const followupFilterIndex = Number(event.detail.value);
-    if (this.data.viewMode !== 'followups' || this.data.busy || !this.reconcileIdentity()
-        || !followupFilters[followupFilterIndex] || followupFilterIndex === this.data.followupFilterIndex) return;
+    if (!followupFilters[followupFilterIndex] || followupFilterIndex === this.data.followupFilterIndex) return;
+    return this.changeVisitScope({followupFilterIndex});
+  },
+  chooseVisitDay(event) {
+    const action = event.currentTarget.dataset.action;
+    const visitDay = action === 'today' ? clinicDay() : action === 'clear' ? '' : event.detail.value;
+    if ((action !== 'clear' && !visitInterval(visitDay)) || visitDay === this.data.visitDay) return;
+    return this.changeVisitScope({visitDay});
+  },
+  changeVisitScope(scope) {
+    if (this.data.viewMode !== 'followups' || this.data.busy || !this.reconcileIdentity()) return;
     this._overviewGeneration += 1;
     this.closeReview();
-    this.setData({ followupFilterIndex, overviewLoading: false, overviewItems: [], overviewSkip: 0, overviewHasMore: false, overviewTotal: null });
+    this.setData({ ...scope, overviewLoading: false, overviewItems: [], overviewSkip: 0, overviewHasMore: false, overviewTotal: null });
     return this.loadFollowupOverview(true);
-  },
-  selectWorkbenchQueue(event) {
-    const queue = event.currentTarget.dataset.queue;
-    if (!this.reconcileIdentity() || !queueKeys.includes(queue) || queue === this.data.activeQueue) return;
-    this.closeReview();
-    this.setData({ activeQueue: queue });
   },
   async loadMoreOverview() { await this.loadFollowupOverview(false); },
   async loadCareWork() {
@@ -335,7 +351,7 @@ Page({
       const rows = result.items.map(task => ({ ...task, dateLabel: formatDate(task.performed_at) }));
       const previous = more ? this.data.trainingQueue : [];
       this.setData({ trainingQueue: [...new Map(previous.concat(rows).map(row => [row.id, row])).values()],
-        trainingTotal: result.total, trainingSkip: skip + rows.length, trainingHasMore: rows.length > 0 && skip + rows.length < result.total });
+        trainingSkip: skip + rows.length, trainingHasMore: rows.length > 0 && skip + rows.length < result.total });
     } catch (error) {
       if (generation === this._careWorkGeneration && this.reconcileIdentity(identityKey)) {
         this.setData({ trainingQueueError: errorText(error, '训练待核验暂时无法读取。') });
@@ -350,7 +366,7 @@ Page({
     const identityKey = this._identityKey;
     const status = this.data.alertStatus;
     const skip = more ? this.data.alertsSkip : 0;
-    this.setData({ alertsLoading: true, alertsError: '', ...(status === 'active' && { activeAlertCountError: false }) });
+    this.setData({ alertsLoading: true, alertsError: '' });
     try {
       const result = await request(`${ALERTS_PATH}?status=${status}&skip=${skip}&limit=${WORKBENCH_PREVIEW_SIZE + 1}`);
       if (generation !== this._alertsGeneration || !this.reconcileIdentity(identityKey)) return;
@@ -359,14 +375,11 @@ Page({
       const rows = result.slice(0, WORKBENCH_PREVIEW_SIZE);
       const hasMore = result.length > WORKBENCH_PREVIEW_SIZE;
       const nextRows = [...new Map(previous.concat(rows.map(row => formatAlert(row))).map(row => [row.id, row])).values()];
-      this.setData({ healthAlerts: nextRows, alertsSkip: skip + rows.length, alertsHasMore: hasMore,
-        ...(status === 'active' && { activeAlertCount: nextRows.length, activeAlertHasMore: hasMore }),
-      });
+      this.setData({ healthAlerts: nextRows, alertsSkip: skip + rows.length, alertsHasMore: hasMore });
       await this.loadAlertPatientNames(rows, generation, identityKey);
     } catch (error) {
       if (generation === this._alertsGeneration && this.reconcileIdentity(identityKey)) {
-        this.setData({ alertsError: errorText(error, '健康预警暂时无法读取。'),
-          ...(status === 'active' && { activeAlertCountError: true }) });
+        this.setData({ alertsError: errorText(error, '健康预警暂时无法读取。') });
       }
     } finally {
       if (generation === this._alertsGeneration && this.isCurrentIdentity(identityKey)) this.setData({ alertsLoading: false });
@@ -547,6 +560,11 @@ Page({
     const tab = event.currentTarget.dataset.tab;
     if (tab === 'record' || tab === 'followups') this.setData({ detailTab: tab });
   },
+  locateQueue(event) {
+    const panel = event.currentTarget.dataset.panel;
+    if (!this.isCurrentIdentity() || !['training', 'alerts'].includes(panel)) return;
+    wx.pageScrollTo({ selector: '#queue-' + panel, duration: 0 });
+  },
   openDirectory(event) {
     if (!this.reconcileIdentity()) return;
     const view = event.currentTarget.dataset.view;
@@ -676,7 +694,7 @@ Page({
     const item = rows.find(row => row.id === event.currentTarget.dataset.id);
     if (!item?.managementActions?.length || !Number.isInteger(item.mutation_version) || !item.patient_id) return;
     const { id, patient_id, status, scheduled_date, mutation_version, typeLabel, statusLabel, dateLabel, managementActions } = item;
-    const managementMinDate = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    const managementMinDate = clinicDay();
     this.setData({ ...emptyManagement, error: '', message: '', managementMinDate,
       managementTarget: { id, patient_id, status, scheduled_date, mutation_version, typeLabel, statusLabel, dateLabel,
         managementActions, patientName: item.patientName || this.data.selectedPatientName },

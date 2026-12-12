@@ -1,0 +1,12 @@
+  <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="card staff-queue-panel" id="queue-training">
+    <view class="staff-section-title">待核验训练</view>
+    <view wx:if="{{trainingQueueError}}" class="notice error">{{trainingQueueError}}
+      <button class="secondary small" bindtap="retryTrainingQueue">重新读取训练</button>
+    </view>
+    <view wx:elif="{{!trainingQueue.length}}" class="muted">{{trainingQueueLoading ? '正在读取…' : '暂无待核验训练。'}}</view>
+    <button wx:for="{{trainingQueue}}" wx:key="id" class="staff-row" data-id="{{item.id}}" bindtap="openTrainingFromQueue">
+      <view><view>{{item.patient_name || '患者'}} · {{item.item_name || item.plan_name}}</view><view class="muted">{{item.dateLabel}}</view></view>
+      <text class="staff-count">核验 ›</text>
+    </button>
+    <button wx:if="{{trainingHasMore}}" class="secondary more" bindtap="loadMoreTraining" loading="{{trainingQueueLoading}}" disabled="{{trainingQueueLoading}}">加载更多训练</button>
+  </view>

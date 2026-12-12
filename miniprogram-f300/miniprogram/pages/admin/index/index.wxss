@@ -90,3 +90,9 @@ button.more { width: 100%; margin: 6rpx 0 18rpx; }
 
 .business-search { display: flex; align-items: center; gap: 8rpx; padding: 0 16rpx; border-radius: 18rpx; background: var(--surface); }
 .business-search input.search { border: 0; }
+.business-search button.text-button { flex: none; min-height: 88rpx; padding: 0 12rpx; line-height: 88rpx; font-size: 27rpx; }
+
+.operations-head { display:flex; gap:20rpx; align-items:center; justify-content:space-between; color:var(--on-accent); }
+.operations-title { font-size:38rpx; font-weight:700; }
+.operations-sub { font-size:26rpx; }
+.operations-head button.find-operation { width:auto; min-height:88rpx; margin:0; padding:0 22rpx; line-height:88rpx; font-size:27rpx; color:var(--accent); background:var(--surface); }

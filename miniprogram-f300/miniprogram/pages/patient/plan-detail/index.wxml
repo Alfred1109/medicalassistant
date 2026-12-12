@@ -13,7 +13,10 @@
       <view class="meta">完成于 {{plan.completionDate}}</view>
     </view>
     <view class="card detail-links">
-      <button wx:if="{{!plan.completion && feedbackItems.length}}" class="primary-link" hover-class="patient-pressed" bindtap="goToFeedback">立即记录训练</button>
+      <button wx:if="{{!plan.completion && feedbackItems.length}}" class="primary-link" hover-class="patient-pressed" bindtap="goToFeedback">记录执行反馈</button>
+      <button wx:for="{{plan.exercises}}" wx:key="index" class="exercise-link" data-index="{{item.index}}" bindtap="locateExercise">
+        <text>{{index + 1}}. {{item.name || '训练项目'}}</text><text>查看安排 ›</text>
+      </button>
       <view class="detail-sublinks">
         <button class="retry" hover-class="patient-pressed" bindtap="goToPrescriptionItems">处方项目</button>
         <button class="retry" hover-class="patient-pressed" bindtap="goToHistory">我的执行记录</button>
@@ -63,7 +66,7 @@
     <view class="card" id="prescription-items">
       <view class="section-title">处方内容（{{plan.items.length}} 项）</view>
       <view wx:if="{{!plan.items.length}}" class="empty">此方案暂无处方项目。</view>
-      <view wx:for="{{plan.items}}" wx:key="item_id" class="item">
+      <view wx:for="{{plan.items}}" wx:key="item_id" id="instruction-{{index}}" class="item">
         <view class="item-header">
           <text class="item-index">第 {{index + 1}} 项</text>
           <view class="item-name">{{item.name}}</view>
@@ -118,6 +121,7 @@
     </view>
     <view wx:if="{{!plan.completion}}" class="card" id="execution-feedback">
       <view class="section-title">记录执行反馈</view>
+      <view wx:if="{{feedbackItems.length > 1}}" class="hint">请核对项目再提交。切换项目时，未提交的内容只在本页当前方案版本内保留。</view>
       <view class="hint">记录你对当前方案的实际执行情况，医护可据此了解反馈。自我报告不代表系统已核验训练完成。</view>
       <block wx:if="{{feedbackItems.length}}">
         <picker range="{{feedbackItems}}" range-key="name" value="{{selectedItemIndex}}" disabled="{{submitting}}" bindchange="onItemChange"><view class="picker">处方项目：{{feedbackItems[selectedItemIndex].name}}</view></picker>

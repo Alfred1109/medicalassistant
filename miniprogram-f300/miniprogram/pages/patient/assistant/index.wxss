@@ -18,3 +18,4 @@ textarea { box-sizing: border-box; width: 100%; height: 196rpx; border: 1rpx sol
 button.detach-btn { background: var(--butter-soft); color: var(--butter); font-size: 27rpx; border-radius: 18rpx; }
 .privacy-note { font-size: 25rpx; line-height: 1.5; margin-bottom: 0; }
 button.send-btn { min-height: 98rpx; border-radius: 20rpx; font-size: 32rpx; font-weight: 700; }
+button.question { margin:14rpx 0 0; width:100%; text-align:left; padding:20rpx; min-height:90rpx; background:var(--accent-soft); color:var(--accent); font-size:28rpx; }
