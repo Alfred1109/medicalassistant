@@ -13,6 +13,7 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from app.api.dependencies import get_database
 from app.db.crud_services import PatientCRUD
 from app.models.user import Patient
+from app.directory.appearance import PlatformWrite, save_platform_appearance
 from app.directory.records import (
     create_tag, delete_tag, list_tags, set_account_active, set_organization_active,
 )
@@ -507,6 +508,15 @@ class OperationsWrite(BaseModel):
         if isinstance(values, dict) and "allow_registration" in values:
             return {key: value for key, value in values.items() if key != "allow_registration"}
         return values
+
+
+@router.put("/settings/appearance")
+async def update_platform_appearance(payload: PlatformWrite, response: Response,
+                                     current_user: UserResponse = Depends(get_current_user),
+                                     db: AsyncIOMotorDatabase = Depends(get_database)):
+    await _require_admin(current_user)
+    response.headers["Cache-Control"] = "no-store"
+    return await save_platform_appearance(db, current_user, payload)
 
 
 @router.get("/settings/operations")

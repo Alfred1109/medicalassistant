@@ -5,6 +5,7 @@ from bson import ObjectId
 from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
 
+from .appearance import write_revision
 from app.core.user_record import revoke_account_sessions
 from app.core.patient_access import patient_domain_context
 from app.core.fences import PatientFenceStore, legacy_document_fence
@@ -85,16 +86,23 @@ async def set_organization_active(db, organization_id, active):
 
 async def read_preferences(db, user_id):
     row = await db.user_preferences.find_one({"_id": str(user_id)}) or {}
-    return {"ui": row.get("ui") or {}, "notifications": row.get("notifications") or {}}
+    return {"ui": row.get("ui") or {}, "ui_revision": row.get("ui_revision", 0),
+            "notifications": row.get("notifications") or {}}
 
 
-async def save_preferences(db, user_id, *, ui=None, notifications=None):
+async def save_preferences(db, user_id, *, ui=None, notifications=None, inherit=(), ui_revision=None):
     changes = {"updated_at": _now()}
     if ui is not None:
         changes.update({f"ui.{key}": value for key, value in ui.items()})
     if notifications is not None:
         changes["notifications"] = notifications
-    await db.user_preferences.update_one({"_id": str(user_id)}, {"$set": changes}, upsert=True)
+    if ui or inherit:
+        update = {"$set": changes}
+        if inherit:
+            update["$unset"] = {f"ui.{key}": "" for key in inherit}
+        await write_revision(db.user_preferences, str(user_id), ui_revision, update)
+    else:
+        await db.user_preferences.update_one({"_id": str(user_id)}, {"$set": changes}, upsert=True)
     return await read_preferences(db, user_id)
 
 

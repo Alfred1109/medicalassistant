@@ -9,6 +9,7 @@ from fastapi.encoders import jsonable_encoder
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
+from app.integrations.mobile_page import account_style, message_page
 from app.core.auth import get_current_active_user
 from app.core.exceptions import AppBaseException
 from app.db.mongodb import get_database
@@ -238,14 +239,14 @@ async def mini_browser_confirmation(transaction_id: str, request: Request,
         "source_session_id": digest(request.cookies.get(SESSION_COOKIE) or ""),
         "expires_at": {"$gt": datetime.utcnow()}})
     if transaction is None:
-        return headers(Response("<h1>登录已失效或无法确认，请返回小程序重新发起。</h1>",
+        return headers(Response(message_page("登录已失效或无法确认，请返回小程序重新发起。"),
                                 status_code=410, media_type="text/html"))
     try:
         record, actor = await client.actor_for_session(request.cookies.get(SESSION_COOKIE))
     except OidcUnavailable:
         raise HTTPException(503, detail={"code": "IDENTITY_SOURCE_UNAVAILABLE"}) from None
     if record is None or actor is None:
-        return headers(Response("<h1>此 OneID 尚未完成账号授权绑定，无法登录小程序。</h1>",
+        return headers(Response(message_page("此 OneID 尚未完成账号授权绑定，无法登录小程序。"),
                                 status_code=403, media_type="text/html"))
     summary = mini_user_summary(actor)
     csrf = request.cookies.get(CSRF_COOKIE, "")
@@ -257,16 +258,7 @@ async def mini_browser_confirmation(transaction_id: str, request: Request,
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>确认登录 Rehabman</title>
-<style>
-  * {{box-sizing:border-box}}
-  body {{margin:0;padding:24px 16px;background:#f3f6fa;color:#14283f;font:16px/1.55 system-ui,sans-serif}}
-  main {{max-width:420px;margin:0 auto;padding:24px;border:1px solid #dbe5ef;border-radius:16px;background:#fff;overflow-wrap:anywhere}}
-  h1 {{margin:0 0 12px;font-size:24px;line-height:1.3}}
-  p {{margin:0 0 12px}}
-  button {{width:100%;min-height:48px;border:0;border-radius:10px;background:#1756b5;color:#fff;font:inherit;font-weight:600}}
-  button:disabled {{opacity:.6}}
-  #result:not(:empty) {{margin:12px 0 0}}
-</style></head>
+{await account_style(client.db, actor)}</head>
 <body><main><h1>确认登录 Rehabman</h1>
 <p>当前账号 <strong>{html.escape(summary['display_name'])}</strong></p>
 <p>角色 {html.escape(role_label)}</p>

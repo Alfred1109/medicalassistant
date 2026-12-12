@@ -16,6 +16,7 @@ from cryptography.fernet import Fernet
 from fastapi import Response
 from starlette.responses import RedirectResponse
 
+from app.integrations.mobile_page import account_style, message_page
 from app.integrations.identity.service import digest
 from . import models
 from .service import FormIntegrationError
@@ -79,7 +80,7 @@ async def issue_launch_bridge(db, launch, task, delegation, settings):
 
 async def consume_launch_bridge(db, ticket, browser_sid, oidc_client, settings):
     """Consume one ticket, re-check source authorization, then POST or redirect."""
-    invalid = _response("<!doctype html><meta charset=utf-8><h1>填报入口已失效，请返回小程序重新启动。</h1>", status=410)
+    invalid = _response(message_page("填报入口已失效，请返回小程序重新启动。"), status=410)
     if not isinstance(ticket, str) or len(ticket) > 128:
         return invalid
     now = datetime.utcnow()
@@ -88,7 +89,7 @@ async def consume_launch_bridge(db, ticket, browser_sid, oidc_client, settings):
     if not doc:
         return invalid
     if not browser_sid or digest(browser_sid) != doc.get("source_session_hash"):
-        return _response("<!doctype html><meta charset=utf-8><h1>请在已登录的微信页面中重新打开问卷入口。</h1>", status=403)
+        return _response(message_page("请在已登录的微信页面中重新打开问卷入口。"), status=403)
 
     try:
         source, actor = await oidc_client.actor_for_session(browser_sid)
@@ -98,7 +99,7 @@ async def consume_launch_bridge(db, ticket, browser_sid, oidc_client, settings):
             "actor_id": doc.get("operator_id"), "expires_at": {"$gt": now},
         })
     except Exception:
-        return _response("<!doctype html><meta charset=utf-8><h1>身份服务暂不可用，请返回小程序稍后重试。</h1>", status=503)
+        return _response(message_page("身份服务暂不可用，请返回小程序稍后重试。"), status=503)
     if (source is None or actor is None or mini is None
             or source.get("_id") != doc.get("source_session_hash")
             or str(actor.get("_id")) != doc.get("operator_id") or actor.get("role") != doc.get("role")
@@ -145,7 +146,7 @@ async def consume_launch_bridge(db, ticket, browser_sid, oidc_client, settings):
                 raise FormIntegrationError("随访节点与任务患者不一致", error_code="FOLLOWUP_VISIT_PATIENT_MISMATCH", status_code=409)
     except FormIntegrationError as exc:
         status = 503 if exc.status_code >= 500 else 403 if exc.status_code == 403 else 409
-        return _response("<!doctype html><meta charset=utf-8><h1>患者授权或问卷关联已变化，请返回小程序重新核实。</h1>", status=status)
+        return _response(message_page("患者授权或问卷关联已变化，请返回小程序重新核实。"), status=status)
 
     parsed = urlsplit(doc.get("target", ""))
     expected_path = f"/integration/{'embed' if doc.get('mode') == 'launch' else 'resume'}/{doc.get('session_uuid')}"
@@ -163,17 +164,18 @@ async def consume_launch_bridge(db, ticket, browser_sid, oidc_client, settings):
         token = Fernet(settings.session_encryption_key.get_secret_value().encode("ascii")).decrypt(
             doc["token_encrypted"].encode("ascii")).decode("utf-8")
     except Exception:
-        return _response("<!doctype html><meta charset=utf-8><h1>无法恢复一次性启动凭证，请返回小程序重新启动。</h1>", status=503)
+        return _response(message_page("无法恢复一次性启动凭证，请返回小程序重新启动。"), status=503)
 
     nonce = base64.urlsafe_b64encode(secrets.token_bytes(18)).decode("ascii").rstrip("=")
     action = html.escape(doc["target"], quote=True)
     value = html.escape(token, quote=True)
     page = ("<!doctype html><html lang=\"zh\"><head><meta charset=\"utf-8\">"
             "<meta name=\"referrer\" content=\"no-referrer\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-            "<title>正在打开问卷</title></head><body><p>正在打开已核实的问卷，请稍候。</p>"
+            "<title>正在打开问卷</title>"
+            f"{await account_style(db, actor, nonce)}</head><body><main><p role='status'>正在打开已核实的问卷，请稍候。</p>"
             f"<form id=\"launch\" method=\"post\" action=\"{action}\"><input type=\"hidden\" name=\"token\" value=\"{value}\"></form>"
             f"<script nonce=\"{nonce}\">document.getElementById('launch').submit();</script>"
-            "<noscript><button form=\"launch\">打开问卷</button></noscript></body></html>")
+            "<noscript><button form=\"launch\">打开问卷</button></noscript></main></body></html>")
     response = _response(page)
-    response.headers["Content-Security-Policy"] = f"default-src 'none'; form-action {doc['issuer']}; script-src 'nonce-{nonce}'; base-uri 'none'"
+    response.headers["Content-Security-Policy"] = f"default-src 'none'; form-action {doc['issuer']}; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; base-uri 'none'"
     return response

@@ -14,6 +14,7 @@ from bson import ObjectId
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
 
+from app.integrations.mobile_page import account_style, message_page
 from app.core.patient_access import (
     PatientAccessError,
     ensure_self_patient_access,
@@ -1020,7 +1021,7 @@ async def consume_launch_bridge(db, ticket, browser_sid, oidc_client, settings_o
             "Cache-Control": "no-store, no-cache, must-revalidate, private", "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff"})
 
-    invalid = response("<!doctype html><meta charset=utf-8><h1>填报入口已失效，请返回患者问卷页面重新打开。</h1>", 410)
+    invalid = response(message_page("填报入口已失效，请返回患者问卷页面重新打开。"), 410)
     if not isinstance(ticket, str) or len(ticket) > 128:
         return invalid
     now = datetime.utcnow()
@@ -1029,7 +1030,7 @@ async def consume_launch_bridge(db, ticket, browser_sid, oidc_client, settings_o
     if not bridge:
         return invalid
     if not browser_sid or identity_digest(browser_sid) != bridge.get("source_session_hash"):
-        return response("<!doctype html><meta charset=utf-8><h1>请在已登录的患者页面中重新打开问卷。</h1>", 403)
+        return response(message_page("请在已登录的患者页面中重新打开问卷。"), 403)
     try:
         source_record, source_actor = await oidc_client.actor_for_session(browser_sid)
         if bridge.get("identity_transport", "mini") == "mini":
@@ -1039,7 +1040,7 @@ async def consume_launch_bridge(db, ticket, browser_sid, oidc_client, settings_o
         else:
             mini = None
     except Exception:
-        return response("<!doctype html><meta charset=utf-8><h1>身份服务暂不可用，请稍后重试。</h1>", 503)
+        return response(message_page("身份服务暂不可用，请稍后重试。"), 503)
     if (source_record is None or source_actor is None
             or (bridge.get("identity_transport", "mini") == "mini" and mini is None)
             or str(source_actor.get("_id")) != bridge.get("patient_actor_id")
@@ -1054,7 +1055,7 @@ async def consume_launch_bridge(db, ticket, browser_sid, oidc_client, settings_o
     try:
         binding = await _verify_live_patient_identity(db, task, actor, bridge["patient_issuer"])
     except FormIntegrationError as exc:
-        return response("<!doctype html><meta charset=utf-8><h1>患者授权或问卷关联已变化，请返回患者问卷页面核实。</h1>", 403 if exc.status_code < 500 else 503)
+        return response(message_page("患者授权或问卷关联已变化，请返回患者问卷页面核实。"), 403 if exc.status_code < 500 else 503)
     if (binding.get("subject") != bridge.get("patient_actor_subject")
             or binding.get("authorization_revision") != bridge.get("patient_binding_revision")
             or task.get("patient_self", {}).get("source_session_id") != bridge.get("source_session_id")
@@ -1079,7 +1080,7 @@ async def consume_launch_bridge(db, ticket, browser_sid, oidc_client, settings_o
     try:
         token = _decrypt(bridge["launch_token_encrypted"], settings_obj)
     except Exception:
-        return response("<!doctype html><meta charset=utf-8><h1>无法恢复一次性启动凭证，请返回患者问卷页面重新打开。</h1>", 503)
+        return response(message_page("无法恢复一次性启动凭证，请返回患者问卷页面重新打开。"), 503)
 
     async def consume(session):
         live_bridge = await db[BRIDGE_COLLECTION].find_one({**query,
@@ -1129,18 +1130,19 @@ async def consume_launch_bridge(db, ticket, browser_sid, oidc_client, settings_o
         await run_followup_transaction(db, consume)
     except FormIntegrationError as exc:
         status = exc.status_code if exc.status_code in {403, 410} else 409
-        return response("<!doctype html><meta charset=utf-8><h1>患者授权或问卷关联已变化，请返回患者问卷页面核实。</h1>", status)
+        return response(message_page("患者授权或问卷关联已变化，请返回患者问卷页面核实。"), status)
     nonce = secrets.token_urlsafe(18)
     import html
     body = ("<!doctype html><html lang='zh'><head><meta charset='utf-8'><meta name='referrer' content='no-referrer'>"
-            "<meta name='viewport' content='width=device-width,initial-scale=1'><title>正在打开问卷</title></head>"
-            "<body><p>正在打开本人问卷，请稍候。</p>"
+            "<meta name='viewport' content='width=device-width,initial-scale=1'><title>正在打开问卷</title>"
+            f"{await account_style(db, source_actor, nonce)}</head>"
+            "<body><main><p role='status'>正在打开本人问卷，请稍候。</p>"
             f"<form id=\"launch\" method=\"post\" action=\"{html.escape(target, quote=True)}\">"
             f"<input type=\"hidden\" name=\"token\" value=\"{html.escape(token, quote=True)}\"></form>"
             f"<script nonce='{nonce}'>document.getElementById('launch').submit()</script>"
-            "<noscript><button form='launch'>打开问卷</button></noscript></body></html>")
+            "<noscript><button form='launch'>打开问卷</button></noscript></main></body></html>")
     result = response(body, 200)
-    result.headers["Content-Security-Policy"] = f"default-src 'none'; form-action {origin.scheme}://{origin.netloc}; script-src 'nonce-{nonce}'; base-uri 'none'"
+    result.headers["Content-Security-Policy"] = f"default-src 'none'; form-action {origin.scheme}://{origin.netloc}; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; base-uri 'none'"
     return result
 
 
