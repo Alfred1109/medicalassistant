@@ -317,6 +317,38 @@ async def list_assessments(db, actor, patient_id):
             "note": DICTIONARY_NOTE}
 
 
+async def qualifier_history(db, actor, patient_id):
+    """Two most recent reviewed observations per code and source, not an outcome."""
+    if actor.role not in ("doctor", "health_manager"):
+        raise HTTPException(403, detail={"code": "ROLE_NOT_ALLOWED"})
+    await _patient_for(db, actor, patient_id)
+    groups = {}
+    rows = db.icf_assessments.find(
+        {"patient_id": str(patient_id), "review_status": "reviewed"},
+        {"source": 1, "assessed_at": 1, "items.code": 1, "items.name": 1,
+         "items.qualifier": 1, "items.qualifier_kind": 1}).sort("assessed_at", -1)
+    async for row in rows:
+        at, source = row.get("assessed_at"), row.get("source")
+        if not isinstance(at, datetime) or source not in ICF_ASSESSMENT_SOURCES:
+            continue
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=timezone.utc)
+        for item in row.get("items") or []:
+            code, value = item.get("code"), _numeric_observation(item)
+            if not code or type(value) is not int:
+                continue
+            group = groups.setdefault((code, source), {
+                "code": code, "name": item.get("name") or code, "source": source, "points": []})
+            points = group["points"]
+            if points and points[-1]["at"] == at:
+                # Avoid inventing an ordering for simultaneous conflicting observations.
+                if points[-1]["value"] != value:
+                    points[-1]["value"] = None
+            elif len(points) < 2:
+                points.append({"at": at, "value": value})
+    return {"patient_id": str(patient_id), "series": [groups[k] for k in sorted(groups)]}
+
+
 async def _load_assessment(db, assessment_id):
     if not ObjectId.is_valid(assessment_id):
         raise HTTPException(422, detail={"code": "INVALID_ICF_ASSESSMENT_ID"})

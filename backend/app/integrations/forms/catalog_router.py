@@ -110,6 +110,7 @@ async def form_version(request: Request, response: Response,
 class ImportedRoleRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     role: str = Field(pattern=r"^(unassigned|patient|doctor|health_manager)$")
+    expected_role: str | None = Field(default=None, pattern=r"^(unassigned|patient|doctor|health_manager)$")
     evidence_reference: str = Field(min_length=1, max_length=256)
 
 
@@ -179,7 +180,8 @@ async def retry_integration_run(request: Request, response: Response, run_id: st
 async def imported_role(request: Request, response: Response, payload: ImportedRoleRequest, user_id: str,
                         actor=Depends(require_catalog_admin), db=Depends(get_database)):
     _query(request, response, set())
-    return await assign_imported_role(db, actor, user_id, payload.role, payload.evidence_reference)
+    return await assign_imported_role(db, actor, user_id, payload.role, payload.evidence_reference,
+                                      expected_role=payload.expected_role)
 
 
 @router.post("/people/{user_id}/care")

@@ -866,6 +866,11 @@ class PublicationMongoTests(unittest.IsolatedAsyncioTestCase):
         await visit(3, True)
         state = await chart(self.db, self.doctor, pid)
         self.assertEqual(state["confirmed_facts"]["version"], 1)
+        summary = await chart(self.db, self.doctor, pid, summary=True)
+        self.assertEqual(set(summary), {"patient_id", "revision", "confirmed_facts", "timeline"})
+        self.assertNotIn("reason", summary["confirmed_facts"])
+        self.assertEqual(summary["confirmed_facts"]["revision"], 3)
+        self.assertEqual(summary["revision"], 4)
         self.assertEqual([r["revision"] for r in state["fact_history"]], [3])
         rule = {"rule_id": "combined", "level": "warn", "when_patient": {
             "allergies_include_any": ["合成过敏原"], "diagnoses_include_any": ["合成诊断"]}}
@@ -922,6 +927,36 @@ class PublicationMongoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.db.care_agent_runs.count_documents({"choice.decision":"dismiss"}), 1)
         self.assertEqual(await self.db.episode_reviews.count_documents({}), 0)
 
+    async def test_panorama_read_projections_on_mongo(self):
+        from app.api.routers.icf_router import router as icf
+        from app.clinical.router import router as clinical
+        app = FastAPI()
+        app.include_router(icf)
+        app.include_router(clinical)
+        actor = self.doctor
+        app.dependency_overrides[get_current_active_user] = lambda: actor
+        app.dependency_overrides[get_database] = lambda: self.db
+        for pid, status, value in ((self.patient_id, "reviewed", 0), (self.patient_id, "pending", 4),
+                                   (self.other_id, "reviewed", 3)):
+            await self.db.icf_assessments.insert_one({
+                "patient_id": str(pid), "source": "manual", "review_status": status,
+                "assessed_at": datetime(2026, 1, 1), "note": "private note",
+                "items": [{"code": "d450", "name": "步行", "qualifier_kind": "numeric",
+                           "qualifier": value, "note": "private note"}]})
+        path = f"/icf/patients/{self.patient_id}/qualifier-history"
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.get(path)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            self.assertEqual(response.json()["series"][0]["points"],
+                             [{"at": "2026-01-01T00:00:00+00:00", "value": 0}])
+            self.assertNotIn("private", response.text)
+            self.assertIn((await client.get(path.replace(str(self.patient_id), str(self.other_id)))).status_code,
+                          (403, 404))
+            actor = self.patient
+            self.assertEqual((await client.get(path)).status_code, 403)
+            self.assertEqual((await client.get(f"/clinical/patients/{self.patient_id}/chart?summary=true")).status_code, 403)
+
     async def test_patient_chart_versions_and_access(self):
         from app.clinical.router import router as clinical
         app = FastAPI()
@@ -933,6 +968,8 @@ class PublicationMongoTests(unittest.IsolatedAsyncioTestCase):
                     source="interview", visit_date="2026-01-01")
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             self.assertEqual((await client.get(path)).json()["record"], None)
+            self.assertEqual((await client.get(path + "?summary=true")).json()["timeline"], [])
+            self.assertEqual((await client.get(path + "?summary=true&revision=1")).status_code, 422)
             for invalid in ({"allergies": "reported"}, {"visit_date": "2999-01-01"},
                             {"complaint": "  "}, {"author": "bad"}):
                 self.assertEqual((await client.put(path, json={**data, **invalid})).status_code, 422)

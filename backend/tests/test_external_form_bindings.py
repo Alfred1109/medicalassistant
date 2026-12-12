@@ -53,6 +53,21 @@ class FormBindingMongoTests(unittest.IsolatedAsyncioTestCase):
         await self.mongo.drop_database(self.db.name)
         self.mongo.close()
 
+    async def test_same_version_changed_digest_does_not_write(self):
+        self.client.get_form_definition = AsyncMock(return_value=source_result())
+        other = FormBindingRequest(**{**self.payload.model_dump(), "expected_source": {
+            "system": "form-platform-11344", "environment": "pilot"}})
+        with self.assertRaises(HTTPException) as source_error:
+            await bind_form(self.db, self.client, self.actor, other)
+        self.assertEqual(source_error.exception.detail["code"], "FORM_SOURCE_CHANGED")
+        stale = self.payload.model_copy(update={"expected_definition_sha256": "b" * 64})
+        with self.assertRaises(HTTPException) as error:
+            await bind_form(self.db, self.client, self.actor, stale)
+        self.assertEqual(error.exception.status_code, 409)
+        self.assertEqual(await self.db.external_form_bindings.count_documents({}), 0)
+        current = self.payload.model_copy(update={"expected_definition_sha256": "a" * 64})
+        await bind_form(self.db, self.client, self.actor, current)
+
     async def test_saves_source_verified_version_and_audit_only(self):
         self.client.get_form_definition = AsyncMock(return_value=source_result())
         out = await bind_form(self.db, self.client, self.actor, self.payload)

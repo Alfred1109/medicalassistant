@@ -114,6 +114,13 @@ async def list_assessments(patient_id: str, response: Response,
     return await icf_service.list_assessments(db, actor, patient_id)
 
 
+@router.get("/patients/{patient_id}/qualifier-history")
+async def qualifier_history(patient_id: str, response: Response,
+                            actor=Depends(get_current_active_user), db=Depends(get_database)):
+    _no_store(response)
+    return await icf_service.qualifier_history(db, actor, patient_id)
+
+
 @router.get("/assessments/{assessment_id}")
 async def get_assessment(assessment_id: str, response: Response,
                          actor=Depends(get_current_active_user), db=Depends(get_database)):

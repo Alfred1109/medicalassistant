@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Response, status, Query
-from typing import Annotated, List, Optional
+from typing import Literal, Annotated, List, Optional
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.schemas.user import (
     UserResponse, DoctorCreate, PatientCreate, HealthManagerCreate,
@@ -432,6 +432,10 @@ class ActiveChange(BaseModel):
     active: bool
 
 
+class AccountActiveChange(ActiveChange):
+    expected_role: Literal["doctor", "patient", "health_manager"] | None = None
+
+
 @router.get("/tags", response_model=List[dict])
 async def get_tags(
     category: Optional[str] = None,
@@ -467,13 +471,13 @@ async def remove_tag(
 @router.put("/accounts/{user_id}/active")
 async def account_active(
     user_id: str,
-    payload: ActiveChange,
+    payload: AccountActiveChange,
     current_user: UserResponse = Depends(get_current_user),
     db: AsyncIOMotorDatabase = Depends(get_database)
 ):
     """停用或恢复医生、患者、健管师账号。不删除已有临床记录。"""
     await _require_admin(current_user)
-    return await set_account_active(db, user_id, payload.active)
+    return await set_account_active(db, user_id, payload.active, expected_role=payload.expected_role)
 
 
 @router.put("/organizations/{organization_id}/active")

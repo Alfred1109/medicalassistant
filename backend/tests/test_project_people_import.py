@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, patch
 from types import SimpleNamespace
 
 from bson import ObjectId
+from fastapi import HTTPException
 
 from app.integrations.forms.people_import import assign_imported_role, import_project_people, set_imported_care
 
@@ -133,6 +134,11 @@ class ProjectPeopleImport(unittest.IsolatedAsyncioTestCase):
         with patch("app.integrations.forms.people_import.run_transaction", new=fake_transaction), \
              patch("app.services.conversation_policy.ConversationPolicy.mark_care_conversations_before_role_change",
                    new=AsyncMock()):
+            with self.assertRaises(HTTPException) as stale:
+                await assign_imported_role(db, actor, str(member["_id"]), "health_manager", "旧审核",
+                                           expected_role="unassigned")
+            self.assertEqual(stale.exception.status_code, 409)
+            self.assertEqual(patient["practitioners"], [str(member["_id"])])
             updated = await assign_imported_role(
                 db, actor, str(member["_id"]), "health_manager", "复核-1")
         self.assertEqual(updated["role"], "health_manager")

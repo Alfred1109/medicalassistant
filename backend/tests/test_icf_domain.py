@@ -244,6 +244,31 @@ class IcfDomainTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(updated["review_status"], "pending")
         self.assertEqual(updated["mutation_version"], 2)
 
+    async def test_qualifier_history_keeps_reviewed_observations_separate(self):
+        from app.services.icf_service import qualifier_history
+        db = Database()
+        pid, doctor = _clinical_pair(db)
+        def observe(day, value):
+            return _assess(db, doctor, pid, assessed_at=datetime(2026, 1, day, tzinfo=timezone.utc),
+                           triples=(("d450", value, "私密备注"),))
+        observe(1, 4)
+        observe(3, 0)
+        observe(2, 2)
+        observe(4, 1)["review_status"] = "pending"
+        observe(5, 3)["source"] = "followup"
+        observe(6, "3")
+        result = await qualifier_history(db, doctor, pid)
+        self.assertNotIn("私密备注", repr(result))
+        self.assertEqual({row["source"]: [p["value"] for p in row["points"]]
+                          for row in result["series"]}, {"manual": [0, 2], "followup": [3]})
+        observe(3, 1)
+        result = await qualifier_history(db, doctor, pid)
+        self.assertIsNone(result["series"][1]["points"][0]["value"])
+        with self.assertRaises(HTTPException):
+            await qualifier_history(db, SimpleNamespace(id=pid, role="patient"), pid)
+        with self.assertRaises(HTTPException):
+            await qualifier_history(db, SimpleNamespace(id=ObjectId(), role="doctor"), pid)
+
     async def test_metric_computation_is_config_driven(self):
         db = Database()
         patient_id, doctor = _clinical_pair(db)

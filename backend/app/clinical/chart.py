@@ -108,7 +108,7 @@ async def _references(db, pid, role, session):
     return {"records": records, "intake": reported}
 
 
-async def chart(db, actor, patient_id, entry=None, *, revision=None):
+async def chart(db, actor, patient_id, entry=None, *, revision=None, summary=False):
     if actor.role not in ("doctor", "health_manager"):
         raise HTTPException(403, "仅负责医护可访问病历")
     if isinstance(entry, FactReview) and actor.role != "doctor":
@@ -128,6 +128,15 @@ async def chart(db, actor, patient_id, entry=None, *, revision=None):
         head = await db.clinical_charts.find_one({"_id": pid}, session=session)
         current = head["revision"] if head else 0
         if not entry:
+            if summary:
+                if revision is not None:
+                    raise HTTPException(422, "概览仅支持当前病历")
+                facts = (head or {}).get("confirmed_facts")
+                return {"patient_id": pid, "revision": current,
+                        "confirmed_facts": {k: facts[k] for k in (
+                            "version", "revision", "author_name", "diagnoses", "allergens", "prohibited"
+                        )} if facts else None,
+                        "timeline": await _timeline(db, pid, session)}
             version = revision if revision is not None else current
             row = None
             if version:

@@ -1,5 +1,5 @@
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, validator
-from typing import Optional, List, Dict, Any
+from typing import Literal, Optional, List, Dict, Any
 from datetime import datetime
 
 # 基础用户模型
@@ -198,7 +198,7 @@ class Organization(BaseModel):
 
 # 医生创建模型
 class DoctorCreate(UserCreate):
-    role: str = "doctor"
+    role: Literal["doctor"] = "doctor"
     specialty: Optional[str] = None
     license_number: Optional[str] = None
     professional_title: Optional[str] = None
@@ -206,14 +206,14 @@ class DoctorCreate(UserCreate):
 
 # 患者创建模型
 class PatientCreate(UserCreate):
-    role: str = "patient"
+    role: Literal["patient"] = "patient"
     medical_info: Optional[Dict[str, Any]] = None
     emergency_contact: Optional[Dict[str, str]] = None
     demographic_info: Optional[Dict[str, Any]] = None
 
 # 健康管理师创建模型
 class HealthManagerCreate(UserCreate):
-    role: str = "health_manager"
+    role: Literal["health_manager"] = "health_manager"
     certification: Optional[str] = None
     specialty_areas: Optional[List[str]] = None
     education: Optional[Dict[str, str]] = None

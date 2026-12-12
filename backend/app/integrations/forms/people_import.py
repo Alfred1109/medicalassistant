@@ -45,7 +45,7 @@ async def _ensure_index(users):
 
 
 def _public(doc):
-    return {"id": str(doc["_id"]), "name": doc.get("name") or "", "role": doc.get("role"),
+    return {"role_mutable": True, "id": str(doc["_id"]), "name": doc.get("name") or "", "role": doc.get("role"),
             "source_kind": doc.get("source_kind"), "source_person_ref": doc.get("source_person_ref"),
             "source_project_id": doc.get("source_project_id"),
             "subject_code": doc.get("source_subject_code"),
@@ -55,7 +55,7 @@ def _public(doc):
 
 def _subject_public(clinical, row):
     """canonical subject 的对外形状：与 legacy _public 同键，id 为临床患者 ID。"""
-    return {"id": clinical["patient_id"], "name": clinical.get("name") or "",
+    return {"role_mutable": False, "id": clinical["patient_id"], "name": clinical.get("name") or "",
             "role": "patient", "source_kind": "subject",
             "source_person_ref": row.get("source_person_ref"),
             "source_project_id": row.get("source_project_id"),
@@ -197,7 +197,7 @@ async def import_project_people(db, client, actor, project_id, *, evidence_refer
             "people": await list_imported_people(db, origin, project_id)}
 
 
-async def assign_imported_role(db, actor, user_id, role, evidence_reference):
+async def assign_imported_role(db, actor, user_id, role, evidence_reference, *, expected_role=None):
     if role not in LOCAL_ROLES:
         raise HTTPException(422, detail={"code": "INVALID_ROLE"})
     if not ObjectId.is_valid(user_id):
@@ -208,6 +208,9 @@ async def assign_imported_role(db, actor, user_id, role, evidence_reference):
         user = await db.users.find_one(selector, session=session)
         if not user:
             raise HTTPException(404, detail={"code": "IMPORTED_PERSON_NOT_FOUND"})
+        if expected_role is not None and expected_role != user.get("role"):
+            raise HTTPException(409, detail={"code": "IMPORTED_ROLE_CHANGED",
+                                             "message": "人员角色已变化，请刷新后重新核实。"})
         if user.get("role") == role:
             return user
 

@@ -555,6 +555,8 @@ class CanonicalAccountlessLoopTests(unittest.IsolatedAsyncioTestCase):
         subject = next(row for row in people if row["source_kind"] == "subject")
         self.assertEqual(subject["id"], clinical["patient_id"])
         self.assertEqual(subject["role"], "patient")
+        self.assertFalse(subject["role_mutable"])
+        self.assertTrue(next(row for row in people if row["source_kind"] == "member")["role_mutable"])
 
         # 医护关系：set_imported_care 写 clinical_patients（canonical 载体）
         from app.integrations.forms.people_import import assign_imported_role, set_imported_care

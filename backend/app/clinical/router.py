@@ -510,9 +510,9 @@ async def download_voice(voice_id: str, actor=Depends(get_current_active_user), 
 
 @router.get("/patients/{patient_id}/chart")
 async def patient_chart(patient_id: str, response: Response, revision: int | None = Query(None, ge=1, le=2147483647),
-                        actor=Depends(get_current_active_user), db=Depends(get_database)):
+                        actor=Depends(get_current_active_user), db=Depends(get_database), summary: bool = False):
     _file(response)
-    return await chart.chart(db, actor, patient_id, revision=revision)
+    return await chart.chart(db, actor, patient_id, revision=revision, summary=summary)
 
 
 @router.put("/patients/{patient_id}/chart")

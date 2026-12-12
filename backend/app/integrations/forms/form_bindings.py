@@ -31,6 +31,8 @@ class FormBindingRequest(BaseModel):
     form_id: StrictInt = Field(gt=0, le=9223372036854775807)
     version: StrictInt = Field(gt=0, le=9223372036854775807)
     purpose: Literal["initial_assessment", "followup", "reassessment"]
+    expected_source: catalog_service.Source | None = None
+    expected_definition_sha256: str | None = Field(default=None, pattern="^[a-fA-F0-9]{64}$")
     evidence_reference: str = Field(min_length=1, max_length=256)
     confirmed: StrictBool
 
@@ -66,6 +68,13 @@ async def bind_form(db, client, actor, payload: FormBindingRequest):
             or ref["version"] != payload.version or ref["version_state"] != "current"
             or not ref.get("definition_sha256")):
         raise HTTPException(409, detail={"code": "FORM_VERSION_NOT_CURRENT"})
+    if payload.expected_source is not None and payload.expected_source.model_dump() != source:
+        raise HTTPException(409, detail={"code": "FORM_SOURCE_CHANGED",
+                                         "message": "问卷来源已变化，请重新核实项目。"})
+    if (payload.expected_definition_sha256 is not None
+            and payload.expected_definition_sha256.lower() != ref["definition_sha256"].lower()):
+        raise HTTPException(409, detail={"code": "FORM_DEFINITION_CHANGED",
+                                         "message": "问卷内容已变化，请刷新后重新核实。"})
     key_data = [origin, source["system"], source["environment"], payload.project_id,
                 payload.form_id, payload.version, payload.purpose]
     key = hashlib.sha256(json.dumps(key_data, separators=(",", ":")).encode()).hexdigest()

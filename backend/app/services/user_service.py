@@ -412,10 +412,6 @@ class UserService:
                 # 记录查询结果
                 doctor_count = len(doctor_docs)
                 logging.info(f"查询到 {doctor_count} 条医生记录")
-                if doctor_count > 0:
-                    logging.info(f"第一条医生记录: {doctor_docs[0]}")
-                else:
-                    logging.warning(f"未找到符合条件的医生记录")
                 
                 # 转换为前端需要的格式
                 doctors = []
@@ -434,6 +430,7 @@ class UserService:
                         "phone": metadata.get("phone", ""),
                         "patients": metadata.get("patients_count", 0),
                         "status": metadata.get("status", "在职"),
+                        "is_active": doc.get("is_active", True),
                         "joinDate": metadata.get("join_date", ""),
                         "certifications": metadata.get("certifications", []),
                     }

@@ -59,6 +59,17 @@ class PatientLinkMongoTests(unittest.IsolatedAsyncioTestCase):
                       subject_id=2, evidence_reference="review-record-1", identity_verified=True)
         return PatientLinkRequest(**(values | overrides))
 
+    async def test_snapshot_requires_same_source_patient_and_archive(self):
+        expected = {"system": "form-platform-11344", "environment": "production",
+                    "patient_id": 102, "patient_archive_id": 202}
+        for change in ({"patient_id": 103}, {"patient_archive_id": 203}, {"environment": "pilot"}):
+            with self.assertRaises(HTTPException) as error:
+                await bind_reviewed_patient(self.db, self.source, self.actor,
+                                            self.payload(expected_reference=expected | change))
+            self.assertEqual(error.exception.status_code, 409)
+        self.assertEqual(await self.db.external_patient_links.count_documents({}), 0)
+        await bind_reviewed_patient(self.db, self.source, self.actor, self.payload(expected_reference=expected))
+
     async def test_creates_one_audited_link_and_never_creates_a_user(self):
         link = await bind_reviewed_patient(self.db, self.source, self.actor, self.payload())
         self.assertEqual(link["status"], "verified")
@@ -149,6 +160,11 @@ class PatientLinkMongoTests(unittest.IsolatedAsyncioTestCase):
                    "evidence_reference": "review-2", "identity_verified": True}
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
             url = f"/api/integrations/forms/patient-links/{link['id']}/contexts"
+            stale = {"system": "form-platform-11344", "environment": "production",
+                     "patient_id": 102, "patient_archive_id": 999}
+            response = await c.post(url, json={**payload, "expected_reference": stale})
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(response.json()["detail"]["code"], "SOURCE_REFERENCE_CHANGED")
             self.assertEqual((await c.post(url, json=payload)).status_code, 200)
             self.assertEqual((await c.post(url, json=payload)).status_code, 409)
             # A later center assignment is a separately reviewed context, not

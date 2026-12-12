@@ -110,9 +110,13 @@ async def portrait(db, actor, patient_id):
     plans = []
     async for row in db.rehab_plans.find({"patient_id": pid}):
         status = row.get("status") or "unknown"
-        plans.append({"id": str(row["_id"]), "status": status, "void": status in VOID_PLAN,
-                      "published": bool(row.get("published_version_id")) and status not in VOID_PLAN,
-                      "published_time": _time_state(row.get("published_at"))})
+        void = status in VOID_PLAN or bool(row.get("deleted"))
+        plan = {"id": str(row["_id"]), "status": status, "void": void,
+                "published": bool(row.get("published_version_id")) and not void,
+                "published_time": _time_state(row.get("published_at"))}
+        if not void and actor.role in ("doctor", "health_manager"):
+            plan["name"] = row.get("name") or ""
+        plans.append(plan)
     timeline = [{"kind": "followup", "id": row["id"], "state": row["display_state"]} for row in followups]
     timeline.extend({"kind": "plan", "id": row["id"], "state": "void" if row["void"] else "published" if row["published"] else "draft"}
                     for row in plans)

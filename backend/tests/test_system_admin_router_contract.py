@@ -388,6 +388,26 @@ class SystemAdminRouterContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body, [])
         self.assertNotIn("mock-doc-001", response.text)
 
+    async def test_doctor_employment_and_login_state_are_independent(self):
+        db = FakeDatabase()
+        db.users.insert({"_id": ObjectId(), "role": "doctor", "metadata": {"status": "在职"},
+                         "is_active": False})
+        self._setup(db)
+        response = await self._client.get("/api/admin/doctors")
+        self.assertEqual(response.status_code, 200)
+        doctor = response.json()[0]
+        self.assertEqual(doctor["status"], "在职")
+        self.assertIs(doctor["is_active"], False)
+
+    async def test_account_creation_rejects_role_from_another_directory(self):
+        db = FakeDatabase()
+        self._setup(db)
+        for route, role in (("doctors", "patient"), ("patients", "doctor"), ("health-managers", "doctor")):
+            response = await self._client.post("/api/admin/" + route, json={
+                "name": "核对", "email": "test@example.com", "password": "fixture", "role": role})
+            self.assertEqual(response.status_code, 422)
+        self.assertIsNone(await db.users.find_one({"email": "test@example.com"}))
+
     async def test_doctors_non_admin_forbidden(self):
         """恢复管理员守卫（原实现为便于调试完全移除了权限检查）。"""
         self._setup(FakeDatabase(), _make_user("patient", "p@example.com"))

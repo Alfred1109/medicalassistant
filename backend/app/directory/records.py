@@ -60,12 +60,15 @@ async def delete_tag(db, tag_id):
     return {"id": tag_id, "deleted": True}
 
 
-async def set_account_active(db, user_id, active):
+async def set_account_active(db, user_id, active, *, expected_role=None):
+    roles = ["doctor", "patient", "health_manager"]
+    if expected_role is not None:
+        roles = [role for role in roles if role == expected_role]
     changes = {"is_active": active, "updated_at": _now()}
     if not active:
         changes.update(revoke_account_sessions())
     updated = await db.users.update_one(
-        {"_id": _id(user_id), "role": {"$in": ["doctor", "patient", "health_manager"]}},
+        {"_id": _id(user_id), "role": {"$in": roles}},
         {"$set": changes})
     if updated.matched_count != 1:
         raise HTTPException(404, detail={"code": "ACCOUNT_NOT_FOUND"})

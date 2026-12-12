@@ -60,6 +60,15 @@ class ConsentReplicaSetTests(unittest.IsolatedAsyncioTestCase):
         self.client.close()
         self.rival.close()
 
+    async def test_changed_account_role_blocks_status_change(self):
+        user_id = ObjectId()
+        await self.db.users.insert_one({"_id": user_id, "role": "doctor", "is_active": True})
+        with self.assertRaises(HTTPException):
+            await records.set_account_active(self.db, str(user_id), False, expected_role="patient")
+        self.assertTrue((await self.db.users.find_one({"_id": user_id}))["is_active"])
+        result = await records.set_account_active(self.db, str(user_id), False, expected_role="doctor")
+        self.assertIs(result["is_active"], False)
+
     async def test_canonical_account_maps_to_clinical_patient_and_signature_commits(self):
         listed = await records.list_consents(self.db, self.actor)
         self.assertEqual([row["patient_id"] for row in listed], [self.patient_id])

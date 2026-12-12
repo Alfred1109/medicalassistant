@@ -150,7 +150,14 @@ class ClinicalWorkspaceTests(unittest.IsolatedAsyncioTestCase):
                                          "scheduled_date": datetime.now(timezone.utc), "actual_date": None})
         db.rehab_plans.docs.append({"_id": ObjectId(), "patient_id": str(patient_id), "status": "archived",
                                     "published_version_id": "old"})
+        db.rehab_plans.docs.append({"_id": ObjectId(), "patient_id": str(patient_id), "status": "draft",
+                                    "name": "新方案"})
+        db.rehab_plans.docs.append({"_id": ObjectId(), "patient_id": str(patient_id), "status": "active",
+                                    "name": "已删除", "deleted": True})
         result = await portrait(db, SimpleNamespace(id=doctor_id, role="doctor"), str(patient_id))
+        self.assertEqual(result["plans"][1]["name"], "新方案")
+        self.assertTrue(result["plans"][2]["void"])
+        self.assertNotIn("name", result["plans"][2])
         self.assertEqual(result["followups"][0]["actual_time"], "missing")
         self.assertEqual(result["missing_followup_time"], 1)
         self.assertEqual(result["followups"][1]["display_state"], "overdue")
@@ -165,7 +172,10 @@ class ClinicalWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         patient_id = ObjectId()
         db.users.docs.append({"_id": patient_id, "role": "patient", "name": "本人",
                               "practitioners": []})
+        db.rehab_plans.docs.append({"_id": ObjectId(), "patient_id": str(patient_id), "name": "内部草稿",
+                                    "status": "draft"})
         result = await portrait(db, SimpleNamespace(id=patient_id, role="patient"), str(patient_id))
+        self.assertNotIn("name", result["plans"][0])
         self.assertEqual(result["patient"]["id"], str(patient_id))
         self.assertEqual(result["patient"]["name"], "本人")
 

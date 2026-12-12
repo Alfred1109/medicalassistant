@@ -12,6 +12,13 @@
 | 后台与待办 | [跟踪任务](../app/episodes/runtime.py)写摘要，[队列查询](../app/episodes/queue.py)按当前权限读取 | 关联上的跟踪状态和变化事件，不另建任务副本 |
 | 发布及结案 | [发布服务](../app/services/rehab_publication_service.py)、[反馈服务](../app/services/rehab_feedback_service.py)、[周期服务](../app/services/rehab_training_cycle_service.py) | 正式版本、执行事件、训练周期 |
 
+## 管理对象与写入核对
+
+- [目录管理](../app/api/routers/system_admin_router.py)：三个本地账号创建入口只接受各自角色，缺省沿用该入口角色。医生列表的 `status` 是人事状态，`is_active` 才是账号状态。账号启停可传 `expected_role`，与账号 ID 一起参与更新条件；回执为 `id/is_active`。机构启停回执为 `id/active`，不改变成员角色。
+- [患者登录绑定](../app/api/routers/patient_account_binding_router.py)与[问卷来源患者关联](../app/integrations/forms/patient_links.py)分离。前者停用显式关系不可直接恢复；后者创建和追加项目引用可带 `expected_reference`（system、environment、patient_id、patient_archive_id），服务端重新获取授权档案，核对项目、中心和受试者以及所见档案。
+- [问卷用途](../app/integrations/forms/form_bindings.py)可传 `expected_source` 和 `expected_definition_sha256`，绑定前重新获取当前正式定义并对比，不能仅比较版本号。[项目人员](../app/integrations/forms/people_import.py)的 `role_mutable` 区分可改角色的导入账号和仅有临床档案的受试者。角色变更在事务内核对 `expected_role`，不匹配时不清空负责关系。
+- 上述新核对字段由新版 Web 提交，不作为授权或事实来源；来源或角色快照不符返回 409，账号启停条件未匹配返回 404。旧客户端不传快照仍沿用原校验，不具备新增的快照保护。发布时先更新后端，再更新 Web；旧后端可能拒绝额外字段。
+
 ## 病历摘要
 
 `GET /api/clinical/patients/{patient_id}/chart` 返回 `patient_id`、当前 `revision`、所读 `record` 与 `references`。首次读取为 0 和空记录；指定 `?revision=1` 时，所读版本看 `record.revision`，不是顶层当前版本。历史读取不夹带今天的自报。当前参考仅包含授权可见的最近三份原始文本及入组关注、目标和审阅状态。
@@ -36,6 +43,11 @@
 - `new_encounter: true` 新开就诊，否则修订当前就诊；版本号仍按患者递增。GET 的 `timeline` 按就诊日期和分组倒序，旧记录归入第一组，不凭日期猜测就诊。历史正文不附带当前确认事实。
 - 仅负责医生可 PUT `/api/clinical/patients/{patient_id}/chart/facts`：提交当前 `revision`、`fact_version`（初次 0）、`request_id`、`confirmed: true`、`reason` 及三个完整数组 `diagnoses`、`allergens`、`prohibited`。同一请求重放返回原版号，任一基版落后返回 409。当前读取含 `confirmed_facts` 和 `fact_history`。更正不覆盖旧记录，空数组不表示否认病史。
 - 发布前重新检查事实版本及规则。版本不符返回 `REHAB_FACTS_CHANGED`，命中阻断返回 `REHAB_CONTRAINDICATION_BLOCK`。新病历不会清除既有确认；跟踪中的方案提示复核病历与发布依据的变化。
+
+## 医护全景只读接口
+
+- GET `/api/clinical/patients/{patient_id}/chart?summary=true`：沿用病历授权，返回当前版本、就诊索引（含主诉摘要）及当前确认事实，不附病历全文、事实更正历史或更正理由。与指定历史版本同时使用返回 422；查看原文走原有病历接口。
+- GET `/api/icf/patients/{patient_id}/qualifier-history`：仅有患者访问权的医生和健康管理师。按 ICF 类目和来源分组，取已审核的 0–4 数值，按时间倒序最多两个不同时间点。同一时间点数值冲突返回 null，不推断疗效或归因到方案。
 
 ## 疗程接口
 

@@ -28,6 +28,24 @@ router = APIRouter(prefix="/integrations/forms/patient-links", tags=["form-patie
                    dependencies=[Depends(_private_response)])
 
 
+class ReviewedReference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    system: str
+    environment: str
+    patient_id: StrictInt = Field(gt=0)
+    patient_archive_id: StrictInt = Field(gt=0)
+
+
+def _check_reviewed_reference(expected: ReviewedReference | None, reference: dict):
+    if expected is None:  # Older clients did not send a snapshot.
+        return
+    current = {**reference["source"], "patient_id": reference["patient_id"],
+               "patient_archive_id": reference["patient_archive_id"]}
+    if expected.model_dump() != current:
+        raise HTTPException(409, detail={"code": "SOURCE_REFERENCE_CHANGED",
+                                         "message": "来源档案已变化，请重新选择受试者并核实。"})
+
+
 class PatientLinkRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -37,6 +55,7 @@ class PatientLinkRequest(BaseModel):
     subject_id: StrictInt = Field(gt=0, le=9223372036854775807)
     evidence_reference: str = Field(min_length=1, max_length=256)
     identity_verified: StrictBool
+    expected_reference: ReviewedReference | None = None
 
     @field_validator("identity_verified")
     @classmethod
@@ -58,6 +77,7 @@ class AddPatientContextRequest(BaseModel):
     subject_id: StrictInt = Field(gt=0, le=9223372036854775807)
     evidence_reference: str = Field(min_length=1, max_length=256)
     identity_verified: StrictBool
+    expected_reference: ReviewedReference | None = None
 
     @field_validator("identity_verified")
     @classmethod
@@ -107,6 +127,7 @@ async def bind_reviewed_patient(db, client, actor, payload: PatientLinkRequest):
     except FormPlatformError:
         raise HTTPException(502, detail={"code": "SOURCE_REFERENCE_UNAVAILABLE"}) from None
     reference = _reference(remote, payload.project_id, payload.center_id, payload.subject_id)
+    _check_reviewed_reference(payload.expected_reference, reference)
     try:
         origin = client.source_origin
         parsed = urlsplit(origin)
@@ -173,6 +194,7 @@ async def add_patient_context(link_id: str, payload: AddPatientContextRequest,
     except FormPlatformError:
         raise HTTPException(502, detail={"code": "SOURCE_REFERENCE_UNAVAILABLE"}) from None
     reference = _reference(remote, payload.project_id, payload.center_id, payload.subject_id)
+    _check_reviewed_reference(payload.expected_reference, reference)
     try:
         origin = client.source_origin
     except (AttributeError, ValueError):
