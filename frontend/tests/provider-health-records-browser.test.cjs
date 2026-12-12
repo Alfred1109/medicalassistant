@@ -22,17 +22,18 @@ async function applicationBundle() {
       import { createRoot } from 'react-dom/client';
       import { configureStore } from '@reduxjs/toolkit';
       import { Provider } from 'react-redux';
-      import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
+      import { createBrowserRouter, Link, RouterProvider } from 'react-router-dom';
       import HealthRecords from './pages/Doctor/HealthRecords';
       const role = new URLSearchParams(location.search).get('role');
       const store = configureStore({ reducer: { auth: (state = { user: { id: 'operator', role } }) => state } });
       localStorage.setItem('token', 'synthetic-provider-token');
-      createRoot(document.getElementById('root')).render(<Provider store={store}>
-        <BrowserRouter basename="/medical"><nav>
+      const router = createBrowserRouter([{ path: "/record/:patientId", element: <>
+        <nav>
           <Link to="/record/patient-a">打开患者甲</Link> |
           <Link to="/record/patient-slow">打开延迟患者</Link> |
           <Link to="/record/patient-b">打开患者乙</Link>
-        </nav><Routes><Route path="/record/:patientId" element={<HealthRecords />} /></Routes></BrowserRouter>
+        </nav><HealthRecords /></> }], { basename: "/medical" });
+      createRoot(document.getElementById("root")).render(<Provider store={store}><RouterProvider router={router}/>
       </Provider>);
     ` },
     bundle: true, platform: 'browser', format: 'iife', write: false, logLevel: 'silent',
@@ -174,6 +175,78 @@ test('doctor and health-manager records render facts and reject stale patient re
           fs.mkdirSync(process.env.REHAB_BROWSER_ARTIFACT_DIR, { recursive: true });
           await page.screenshot({ path: path.join(process.env.REHAB_BROWSER_ARTIFACT_DIR, `provider-records-${role}.png`), fullPage: true });
         }
+        const versions = [];
+        let fail = true, firstId;
+        await page.route('**/clinical/patients/patient-b/chart*', async route => {
+          const req = route.request();
+          if (req.method() === 'PUT') {
+            const {request_id, revision, ...content} = req.postDataJSON();
+            if (revision === 2) return route.fulfill({status:409,json:{detail:"版本冲突"}});
+            if (fail) { fail = false; firstId = request_id; return route.abort(); }
+            if (!revision) assert.equal(request_id, firstId);
+            assert.equal(revision, versions.length);
+            versions.push({revision:revision+1, content, role, author_name:'合成录入人', at:'2026-12-10T06:15:00Z'});
+            return route.fulfill({json:{patient_id:'patient-b', revision:versions.length}});
+          }
+          const version = Number(new URL(req.url()).searchParams.get('revision')) || versions.length;
+          await route.fulfill({json:{patient_id:'patient-b', revision:versions.length, record:versions[version-1] ?? null, references:{records:[{title:"既有初诊记录",content:"原始记录内容"}], intake:{status:"pending",proposal:{concerns:"自报睡眠情况",goal:"自报目标"}}}}});
+        });
+        const shot = async name => {
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+          if (process.env.REHAB_BROWSER_ARTIFACT_DIR) await page.screenshot({
+            path:path.join(process.env.REHAB_BROWSER_ARTIFACT_DIR, 'chart-'+role+'-'+name+'.png'), fullPage:true});
+        };
+        await page.getByRole('link',{name:'病历录入与查阅'}).focus();
+        await page.keyboard.press('Enter');
+        await page.getByText('首次录入').waitFor();
+        await shot('empty');
+        await page.getByText(/查阅已有资料/).click();
+        await page.getByText(/自报睡眠情况/).waitFor();
+        await page.getByText("原始记录内容").waitFor();
+        await shot("sources");
+        await page.getByText(/查阅已有资料/).click();
+        await page.getByRole('combobox',{name:/资料来源/}).click();
+        await page.getByRole('option',{name:'已有病历转录'}).click();
+        const complaint = page.getByRole('textbox',{name:/主诉/});
+        const note = '合成病例：活动后下肢乏力约三个月，近一周步行距离缩短，日常上下楼需要扶栏。';
+        await complaint.fill(note);
+        await page.getByRole('combobox',{name:/过敏情况/}).click();
+        await page.getByRole('option',{name:'有过敏史',exact:true}).click();
+        const submit = page.getByRole('button',{name:'保存病历'});
+        await submit.click();
+        assert.equal(versions.length,0);
+        await page.getByRole('textbox',{name:/过敏原/}).fill('合成样例 · 花粉，流泪');
+        page.once('dialog', d => d.dismiss());
+        await page.getByText('返回健康档案').click();
+        await submit.click();
+        await page.getByText(/未能确认是否已保存/).waitFor();
+        assert.equal(await complaint.inputValue(),note);
+        await shot('retry');
+        await submit.click();
+        await page.getByText(/已保存第 1 版/).waitFor();
+        await complaint.fill('第二版合成主诉');
+        await page.getByText('保存为新版本').click();
+        await page.getByText('上一版').click();
+        await page.getByText('历史病历 · 只读').waitFor();
+        assert.equal(await complaint.inputValue(),note);
+        assert.equal(await complaint.isEditable(),false);
+        await shot('history');
+        await page.getByText('回到最新版').click();
+        await page.getByText('修订病历').waitFor();
+        assert.equal(await complaint.inputValue(),'第二版合成主诉');
+        await complaint.fill("保留冲突内容");
+        await page.getByText("保存为新版本").click();
+        await page.getByText(/病历或访问权限已变化/).waitFor();
+        assert.equal(await complaint.inputValue(),"保留冲突内容");
+        await shot("conflict");
+        page.once("dialog", d => d.accept());
+        await page.getByText("放弃本次修改并刷新").click();
+        await page.getByText("修订病历").waitFor();
+        assert.equal(await complaint.inputValue(),"第二版合成主诉");
+        assert.deepEqual(exceptions, []);
+        assert.deepEqual(consoleErrors.filter(m => !m.includes('net::ERR_FAILED') && !m.includes('409 (Conflict)')), []);
+        await page.getByText('返回健康档案').click();
+        await page.getByText('患者健康档案').waitFor();
         await context.close();
       });
     }

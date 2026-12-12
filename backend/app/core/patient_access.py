@@ -25,6 +25,8 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo.errors import PyMongoError
 
 from app.core.exceptions import AppBaseException
+from app.core.clinical_scope import clinical_scope
+from app.core.patient_identity import resolve_unique_account
 from app.patients.legacy import LegacyPatientRepository, self_patient_id
 from app.patients.repository import (
     ACCOUNT_LINKS, ClinicalPatientRepository, PatientDomainError,
@@ -319,8 +321,8 @@ async def load_patient_doc(db: AsyncIOMotorDatabase, patient_id: str, *, session
     return await _load_patient_doc(db, mode, patient_id, session=session)
 
 
-async def _ensure_patient_access(db, mode, patient_id, operator_id, operator_role,
-                                 *, session=None) -> Dict[str, Any]:
+async def _assigned_patient(db, mode, patient_id, operator_id, operator_role,
+                            *, session=None) -> Dict[str, Any]:
     """域分派已定（mode 由调用方给出）的患者侧关联校验；不读域状态。"""
     if operator_role == "admin":
         return {}
@@ -331,6 +333,24 @@ async def _ensure_patient_access(db, mode, patient_id, operator_id, operator_rol
         raise PatientAccessError(
             "当前用户未获分配管理该患者，无权访问该患者数据",
             error_code="PATIENT_NOT_ASSIGNED", status_code=status.HTTP_403_FORBIDDEN)
+    return patient
+
+
+async def _assigned_scope(db, mode, patient_id, operator_id, operator_role, *, session=None, explain=False):
+    patient = await _assigned_patient(db, mode, patient_id, operator_id, operator_role, session=session)
+    viewer = {}
+    if explain or patient.get("source_project_id") or patient.get("source_center_id"):
+        viewer = await resolve_unique_account(db, str(operator_id), session=session)
+        if not viewer or viewer.get("role") != operator_role or viewer.get("is_active") is False:
+            raise PatientAccessError("账号不可用", error_code="ACCOUNT_UNAVAILABLE", status_code=403)
+    identifier = patient.get("patient_id", patient_id) if mode == "canonical" else patient.get("_id", patient_id)
+    return patient, await clinical_scope(db, identifier, patient, viewer, operator_role, session=session)
+
+
+async def _ensure_patient_access(db, mode, patient_id, operator_id, operator_role, *, session=None):
+    patient, scope = await _assigned_scope(db, mode, patient_id, operator_id, operator_role, session=session)
+    if not scope["clinical_access"]:
+        raise PatientAccessError(scope["message"], error_code=scope["reason_code"], status_code=403)
     return patient
 
 
@@ -416,6 +436,11 @@ class PatientDomainContext:
 
     async def load_patient_doc(self, patient_id) -> Dict[str, Any]:
         return await _load_patient_doc(self.db, self.mode, patient_id, session=self.session)
+
+    async def assigned_patient_scope(self, patient_id, operator_id, operator_role):
+        """Return the scope decision for display. Enforce it before releasing clinical data."""
+        return await _assigned_scope(self.db, self.mode, patient_id, operator_id,
+                                     operator_role, session=self.session, explain=True)
 
     async def ensure_patient_access(self, patient_id, operator_id, operator_role) -> Dict[str, Any]:
         return await _ensure_patient_access(self.db, self.mode, patient_id, operator_id,

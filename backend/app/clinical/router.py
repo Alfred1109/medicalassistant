@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.core.auth import get_current_active_user
 from app.core.patient_access import ensure_self_patient_access
 from app.db.mongodb import get_database
-from . import content_registry, intake, workspace
+from . import chart, content_registry, intake, workspace
 
 router = APIRouter(prefix="/clinical", tags=["clinical-workspace"])
 
@@ -506,3 +506,24 @@ async def download_voice(voice_id: str, actor=Depends(get_current_active_user), 
     row = await workspace.voice_content(db, actor, voice_id)
     return BinaryResponse(row["content"], media_type=row["content_type"],
                           headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/patients/{patient_id}/chart")
+async def patient_chart(patient_id: str, response: Response, revision: int | None = Query(None, ge=1, le=2147483647),
+                        actor=Depends(get_current_active_user), db=Depends(get_database)):
+    _file(response)
+    return await chart.chart(db, actor, patient_id, revision=revision)
+
+
+@router.put("/patients/{patient_id}/chart")
+async def save_patient_chart(patient_id: str, payload: chart.ChartEntry, response: Response,
+                             actor=Depends(get_current_active_user), db=Depends(get_database)):
+    _file(response)
+    return await chart.chart(db, actor, patient_id, payload)
+
+
+@router.put("/patients/{patient_id}/chart/facts")
+async def confirm_facts(patient_id: str, payload: chart.FactReview, response: Response,
+                        actor=Depends(get_current_active_user), db=Depends(get_database)):
+    _file(response)
+    return await chart.chart(db, actor, patient_id, payload)

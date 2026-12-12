@@ -1,3 +1,4 @@
+import ChartEntry from "./ChartEntry";
 import React, { useCallback, useState } from 'react';
 import { Link, useLocation, useParams, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -78,13 +79,14 @@ const HealthRecords: React.FC = () => {
   const navigate = useNavigate();
   const [tabValue, setTabValue] = useState(0);
   const role = useSelector((state: RootState) => state.auth.user?.role);
+  const actorId = useSelector((state: RootState) => state.auth.user?.id);
   const patientsPath = role === 'health_manager' ? '/app/health-manager/patients' : '/app/doctor/patients';
 
   // 使用API钩子获取患者健康记录（医生与健康管理师各走自己的授权端点）
   const loadRecord = useCallback(async (signal: AbortSignal) => {
     const response = await assignedPatientsApi(role).getPatientHealthRecord(patientId!, signal);
     return response.data;
-  }, [role, patientId]);
+  }, [role, patientId, actorId]);
   const { data: healthRecord, loading, error: loadError, reload } =
     useAsyncResource(loadRecord, Boolean(patientId) && (role === 'doctor' || role === 'health_manager'));
   const error = loadError instanceof Error ? loadError : loadError ? new Error('获取健康记录失败') : null;
@@ -113,6 +115,14 @@ const HealthRecords: React.FC = () => {
 
   // 使用实际的健康记录或使用空记录（而不是模拟数据）
   const record = healthRecord || emptyHealthRecord;
+  const query = new URLSearchParams(location.search);
+  if (healthRecord && query.get("entry") === "chart") {
+    return <ChartEntry key={JSON.stringify([actorId, role, patientId])} patientId={patientId}
+      name={record.name} doctor={role === "doctor"} back={() => {
+        query.delete("entry"); navigate({search: query.toString()}, {state: location.state, replace: true});
+      }} />;
+  }
+  query.set("entry", "chart");
 
   const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
     setTabValue(newValue);
@@ -127,6 +137,8 @@ const HealthRecords: React.FC = () => {
           </IconButton>
           <Typography component="h1" variant="h5">{text('患者健康档案', 'Patient Health Record')}</Typography>
         </Box>
+        {healthRecord && <Button variant="contained" component={Link} to={{search: query.toString()}}
+          state={location.state}>病历录入与查阅</Button>}
         <Button component={Link} to={patientWorkspaceReturn(role ?? '', patientId, workspaceState?.returnTo)}
           state={{ patientDirectory: workspaceState?.patientDirectory }}>
           {text('返回患者工作区', 'Return to patient workspace')}
@@ -208,7 +220,7 @@ const HealthRecords: React.FC = () => {
                           />
                         ))
                       ) : (
-                        <Typography variant="body2" color="text.secondary">无过敏史</Typography>
+                        <Typography variant="body2" color="text.secondary">未记录过敏史</Typography>
                       )}
                     </Box>
                   </Grid>
