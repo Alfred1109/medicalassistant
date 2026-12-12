@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Link, Outlet } from 'react-router-dom';
 import { alpha, Box, Button, Container, MenuItem, Paper, Select, Stack, Typography, useMediaQuery } from '@mui/material';
-import { darken, ThemeProvider } from '@mui/material/styles';
+import { ThemeProvider } from '@mui/material/styles';
 import { ArrowBack, MonitorHeartOutlined } from '@mui/icons-material';
 import { useInterface } from '../../interface/InterfaceProvider';
 import LanguageSwitch from '../../interface/LanguageSwitch';
@@ -139,13 +139,6 @@ export default function AuthPage() {
                   '& .MuiButton-contained, & .MuiButton-outlined': {
                     minHeight: 48,
                     fontSize: 15,
-                  },
-                  '& .MuiButton-containedPrimary:not(.Mui-disabled)': {
-                    bgcolor: 'primary.dark',
-                    '&:hover': {
-                      bgcolor: darken(theme.palette.primary.dark, 0.08),
-                      boxShadow: `0 4px 14px ${alpha(theme.palette.primary.dark, 0.28)}`,
-                    },
                   },
                   '& .MuiButton-textPrimary:not(.Mui-disabled), & .MuiButton-outlinedPrimary:not(.Mui-disabled)': {
                     color: 'primary.dark',

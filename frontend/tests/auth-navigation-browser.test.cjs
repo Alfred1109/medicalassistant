@@ -14,8 +14,8 @@ const dist = process.env.REHAB_WEB_DIST || path.resolve(__dirname, '../dist');
 const idp = 'https://oneid.test';
 const reviewDir = process.env.REHAB_AUTH_REVIEW_DIR;
 const palettes = [
-  { id: 'peach', label: '蜜桃奶酪鼠尾草' },
-  { id: 'candy', label: '梦幻糖果色' },
+  { id: 'peach', label: '蜜桃奶酪鼠尾草', oneIdButton: 'rgb(158, 59, 74)' },
+  { id: 'candy', label: '梦幻糖果色', oneIdButton: 'rgb(158, 43, 91)' },
 ];
 const screens = [
   { id: 'login', label: '登录', route: '/auth/login', action: '使用 OneID 登录' },
@@ -170,7 +170,9 @@ test('OneID direct entry, callback and pending linkage stay on the correct scree
             const box = await action.boundingBox();
             assert.ok(box && box.y >= 0 && box.y + box.height <= height, `${scenario}: action fits in viewport`);
             if (screen.id === 'login') {
-              loginButtonColors.add(await action.evaluate(el => getComputedStyle(el).backgroundColor));
+              const color = await action.evaluate(el => getComputedStyle(el).backgroundColor);
+              assert.equal(color, palette.oneIdButton, scenario + ': match OneID before hover');
+              loginButtonColors.add(color);
             }
             await view.waitForFunction(() => document.querySelector('main img')?.naturalWidth > 0);
             if (screen.id === 'callback') {
