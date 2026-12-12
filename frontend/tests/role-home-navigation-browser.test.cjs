@@ -209,9 +209,115 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         }));
       }
     }
+    if (role === 'patient') {
+      await checkPlanEntry(mobile, home);
+    } else {
+      if (role === 'doctor') {
+        const review = mobile.getByRole('navigation', {name:'临床核对'});
+        await review.getByRole('link', {name:'训练核验'}).tap();
+        await mobile.waitForURL('**/doctor/tasks?queue=training');
+        await checkAssessmentEntry(mobile);
+      }
+      if (role === 'health_manager') {
+        const day = await mobile.evaluate(() => new Date().toLocaleDateString('sv-SE'));
+        await mobile.getByRole('link', {name:'今日随访'}).tap();
+        await mobile.waitForURL('**/health-manager/follow-ups?start=' + day + '&end=' + day);
+      }
+      await checkDirectoryEntry(mobile, role, home);
+    }
     assert.deepEqual(errors, []);
   })));
 });
+
+async function checkDirectoryEntry(page, role, home) {
+  const directory = {admin:'admin/clinical-patients', doctor:'doctors/patients', health_manager:'health-managers/patients'}[role];
+  const route = origin + '/medical/app/' + home + '/clinical';
+  let unavailable = true;
+  const ids = Array.from({length:7}, (_,i) => String(i + 1).repeat(24));
+  await page.route('**/api/' + directory + '?*', request => {
+    if (unavailable) return request.fulfill({status:503, json:{}});
+    const params = new URL(request.request().url()).searchParams;
+    return request.fulfill({json:ids.slice(Number(params.get('skip'))).map(id => ({id,name:'同名患者'}))});
+  });
+  await page.goto(route);
+  const list = page.getByRole('region', {name:'授权患者目录'});
+  await list.getByText(/目录暂时无法加载/).waitFor();
+  unavailable = false;
+  await list.getByRole('button', {name:'重试'}).tap();
+  await list.getByText('编号尾号 111111').waitFor();
+  assert.equal(await list.getByText('同名患者').count(), 6);
+  assert.equal(new URL(page.url()).searchParams.has('patientId'), false);
+  await list.getByRole('button', {name:'显示完整编号'}).tap();
+  await list.getByText('编号 ' + ids[1]).waitFor();
+  await list.getByRole('button', {name:'下一页'}).press('Enter');
+  await list.getByText('编号 ' + ids[6]).tap();
+  await page.waitForURL('**/clinical?patientId=' + ids[6]);
+  await page.goBack();
+  await list.getByText('编号尾号 777777').waitFor();
+  await list.getByRole('button', {name:'上一页'}).tap();
+  await list.getByText('编号尾号 111111').waitFor();
+  await list.getByRole('button', {name:'下一页'}).tap();
+  await list.getByText('编号尾号 777777').waitFor();
+  // The same history entry is reopened by a different account of the same role.
+  await page.route('**/api/auth/session', r => r.fulfill({json:{
+    authenticated:true, identity_state:'bound', clinical_access:true,
+    user:{id:'second-' + role, role, name:'另一账号', is_active:true},
+  }}));
+  await page.route('**/api/' + directory + '?*', r => {
+    const skip = new URL(r.request().url()).searchParams.get('skip');
+    return r.fulfill({json:skip === '0' ? [{id:'abcd', name:'另一目录患者'}] : []});
+  });
+  await page.reload();
+  await list.getByText('另一目录患者').waitFor();
+  assert.equal(await list.getByText('同名患者').count(), 0);
+}
+
+async function checkPlanEntry(page, home) {
+  const version = 'a'.repeat(24);
+  let completed = false;
+  await page.route('**/api/**/todo-center*', r => r.fulfill({json:{items:[], source_errors:[]}}));
+  await page.route('**/api/**/my-plans?*', r => r.fulfill({json:{
+    items:[{id:'plan',version_id:version,content:{name:'步行耐力训练'},items:[{intervention_type:'exercise'}],
+      completion:completed ? {completed_at:'2026-12-01'} : null}],
+    status_counts:{active:completed ? 0 : 1,completed:completed ? 1 : 0},total:1,
+  }}));
+  await page.goto(origin + '/medical/app/' + home);
+  const training = page.getByRole('link', {name:'查看训练与反馈'});
+  await training.waitFor();
+  assert.equal(await training.getAttribute('href'), '/medical/app/rehab-plans/plan#patient-feedback');
+  assert.equal(await page.getByRole('link',{name:'就此方案提问'}).getAttribute('href'),
+    '/medical/app/patient/assistant?version=' + version);
+  await page.getByText('暂无待填问卷、待签同意书或待补交视频').waitFor();
+  assert.equal(await page.locator('main section h2').first().innerText(), '当前方案');
+  completed = true;
+  await page.reload();
+  await page.getByRole('link', {name:'回看已完成方案'}).waitFor();
+  assert.equal(await training.count(), 0);
+}
+
+async function checkAssessmentEntry(page) {
+  let reads = 0;
+  await page.route('**/api/doctors/patients?*', r => r.fulfill({json:[{id:'demo',name:'示例甲'}]}));
+  await page.route('**/api/doctors/health-records/demo', r => r.fulfill({json:{id:'demo',name:'示例甲'}}));
+  await page.route('**/api/icf/categories', r => r.fulfill({json:++reads === 1 ? [] : {
+    categories:[{id:'one',code:'b1',domain:'body',name:'示例类目',enabled:true}],
+  }}));
+  await page.route('**/api/icf/patients/demo/assessments', r => r.fulfill({json:{
+    assessments:[{id:'prior',patient_id:'demo',review_status:'reviewed',items:[],content_revision:2}],
+  }}));
+  await page.goto(origin + '/medical/app/doctor/icf');
+  const directory = page.getByRole('region', {name:'授权患者目录'});
+  await directory.waitFor();
+  assert.equal(reads, 0);
+  await directory.getByText('示例甲').tap();
+  const unavailable = page.getByRole('alert').filter({hasText:'评估类目暂不可用'});
+  await unavailable.waitFor();
+  await page.getByText('已审核',{exact:true}).waitFor();
+  assert.equal(await page.getByText('新增评估',{exact:true}).count(), 0);
+  await unavailable.getByRole('button',{name:'重试'}).tap();
+  await page.getByRole('textbox',{name:'b1 示例类目'}).waitFor();
+  assert.equal(reads, 2);
+}
 
 function contrast(foreground, background) {
   const luminance = rgb => rgb.match(/\d+/g).slice(0,3).map(n=>Number(n)/255)

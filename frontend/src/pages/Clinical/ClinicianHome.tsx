@@ -1,3 +1,4 @@
+import WorkBrief from '../../components/Agent/WorkBrief';
 import { useCallback } from 'react';
 import { Alert, Box, Button, CardActionArea, CircularProgress, Paper, Stack, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
@@ -81,9 +82,23 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
     { id: REVIEW.status, caption: text('待医护审阅', 'Awaiting clinical review'), resource: review },
     { id: OVERDUE.status, caption: text('逾期随访', 'Overdue follow-ups'), resource: overdue },
   ];
+  if (isManager) queues.reverse();
+  const today = formatAppDate(new Date(), 'yyyy-MM-dd');
+  const dayPath = followupsPath + '?start=' + today + '&end=' + today;
   const visibleFollowups = queues.filter(({ resource }) => resource.loading || resource.error || resource.total);
   const empty = !visibleFollowups.length && alerts.data?.rows.length === 0 && training.data?.total === 0;
   const name = actor.name?.trim() || text(isManager ? '健康管理师' : '医生', isManager ? 'Care manager' : 'Doctor');
+
+  const trainingPanel = show('training') && (
+    <Box id="clinical-work-training">
+      <ClinicalReviewQueue kind="training" basePath={basePath} queue={training} source={taskSource(actor, !tasks, 'training', { page: training.page })} />
+    </Box>
+  );
+  const alertPanel = show('alerts') && (
+    <Box id="clinical-work-alerts">
+      <ClinicalReviewQueue kind="alerts" basePath={basePath} queue={alerts} source={taskSource(actor, !tasks, 'alerts', { page: alerts.page })} />
+    </Box>
+  );
 
   return (
     <Stack spacing={{ xs: 2, md: 3 }} sx={{ width: '100%', maxWidth: 1180, mx: 'auto' }}>
@@ -113,8 +128,8 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
           </Typography>
         </Box>
         {!tasks && (
-          <Button component={Link} to={taskPath} variant="contained" endIcon={<ArrowForwardIcon />}>
-            {text('疗程待办', 'Episode tasks')}
+          <Button component={Link} to={isManager ? dayPath : taskPath} variant="contained" sx={{minHeight:44}} endIcon={<ArrowForwardIcon />}>
+            {isManager ? text('今日随访', 'Today’s visits') : text('疗程待办', 'Episode tasks')}
           </Button>
         )}
       </Stack>
@@ -146,93 +161,23 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
           ))}
         </Stack>
       ) : (
-        <Paper
-          component="section"
-          variant="outlined"
-          aria-labelledby="clinical-patient-work"
-          sx={{
-            ...card,
-            p: { xs: 1.5, sm: 2 },
-            display: 'grid',
-            alignItems: 'center',
-            gap: 1.5,
-            gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(280px,1fr) minmax(0,1.25fr)' },
-          }}
-        >
-          <Stack spacing={1.5}>
-            <Stack direction="row" alignItems="center" justifyContent="space-between">
-              <Typography id="clinical-patient-work" variant="subtitle1" component="h2" fontWeight={700}>
-                {text('患者工作', 'Patient work')}
-              </Typography>
-              <Button component={Link} to={basePath + '/patients'} size="small" endIcon={<ArrowForwardIcon />}>
-                {text('打开患者目录', 'Open patient directory')}
-              </Button>
-            </Stack>
-            <PatientSelect
-              key={identity}
-              role={actor.role}
-              actorId={actor.id}
-              size="small"
-              fullWidth
-              label={text('搜索患者', 'Search patients')}
-              onChange={(patient) => {
-                if (patient)
-                  navigate(`${basePath}/clinical?patientId=${encodeURIComponent(patient.id)}`, {
-                    state: { workspacePatient: patient },
-                  });
-              }}
-            />
-            {Boolean(patientCount.error) && (
-              <Button size="small" onClick={patientCount.reload}>
-                {text('患者数量读取失败，重试', 'Patient count unavailable. Retry')}
-              </Button>
-            )}
-          </Stack>
-          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))' }}>
-            {[
-              {
-                label: text('在管患者', 'Patients in care'),
-                value: patientCount.data,
-                to: `${basePath}/patients`,
-                loading: patientCount.loading,
-              },
-              {
-                label: text('随访待审', 'To review'),
-                value: review.error ? null : review.total,
-                to: `${followupsPath}?status=in_review`,
-                loading: review.loading,
-              },
-              {
-                label: text('逾期随访', 'Overdue follow-ups'),
-                value: overdue.error ? null : overdue.total,
-                to: `${followupsPath}?status=overdue`,
-                loading: overdue.loading,
-              },
-            ].map((stat) => (
-              <Stack
-                key={stat.label}
-                component={Link}
-                to={stat.to}
-                sx={{
-                  py: 1,
-                  px: 0.5,
-                  textDecoration: 'none',
-                  color: 'text.primary',
-                  alignItems: 'center',
-                  '&:not(:first-of-type)': { borderLeft: 1, borderColor: 'divider' },
-                  '&:hover': { bgcolor: 'action.hover' },
-                }}
-              >
-                <Typography variant="body2" color="text.secondary" textAlign="center">
-                  {stat.label}
-                </Typography>
-                <Typography fontSize={23} fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                  {stat.loading ? '…' : (stat.value ?? '—')}
-                </Typography>
-              </Stack>
-            ))}
-          </Box>
-        </Paper>
+        <Stack component="nav" aria-label={isManager ? text('随访日程', 'Visit schedule') : text('临床核对', 'Clinical review')}
+          direction="row" flexWrap="wrap" useFlexGap gap={1} sx={{
+            display: { xs:'grid', sm:'flex' },
+            gridTemplateColumns: isManager ? 'repeat(2, minmax(0, 1fr))' : 'repeat(3, minmax(0, 1fr))',
+            '& a': { minHeight: 44, minWidth:0, px: { xs:0.5, sm:1.5 }, textAlign:'center', overflowWrap:'anywhere', bgcolor:'background.paper' },
+          }}>
+          {(isManager ? [
+            [text('待安排', 'Unscheduled'), followupsPath + '?status=pending_schedule'],
+            [text('待填写', 'Awaiting response'), followupsPath + '?status=awaiting_fill'],
+            [text('逾期跟进', 'Overdue'), followupsPath + '?status=overdue'],
+            [text('失访联系', 'Lost contact'), followupsPath + '?status=lost'],
+          ] : [
+            [text('监测预警', 'Alerts'), taskPath + '?queue=alerts'],
+            [text('训练核验', 'Training'), taskPath + '?queue=training'],
+            [text('随访审阅', 'Reviews'), followupsPath + '?status=in_review'],
+          ]).map(([label, to]) => <Button variant="outlined" key={to} component={Link} to={to}>{label}</Button>)}
+        </Stack>
       )}
 
       <Box
@@ -249,10 +194,14 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
           aria-labelledby="clinical-tasks-title"
           sx={{ ...card, p: { xs: 1.5, sm: 2.5 } }}
         >
-          <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
+          <Stack direction="row" alignItems="center" flexWrap="wrap" justifyContent="space-between" gap={1}>
             <Typography id="clinical-tasks-title" variant="h6" component="h2" fontWeight={700}>
               {tasks ? category[1] : text('待处理工作', 'Work to do')}
             </Typography>
+            {!tasks && !review.loading && !overdue.loading && !training.loading && <WorkBrief
+              scope={isManager ? 'health_manager' : 'doctor'}
+              facts={{ review:review.error ? null : review.total, overdue:overdue.error ? null : overdue.total,
+                training:training.data?.total ?? null }} />}
             {!tasks && (
               <Button component={Link} to={taskPath + '?queue=followups'}>
                 {text('处理随访', 'Review follow-ups')}
@@ -275,11 +224,8 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
                 )}
               </Typography>
             )}
-            {show('alerts') && (
-              <Box id="clinical-work-alerts">
-                <ClinicalReviewQueue kind="alerts" basePath={basePath} queue={alerts} source={taskSource(actor, !tasks, 'alerts', { page: alerts.page })} />
-              </Box>
-            )}
+            {!isManager && alertPanel}
+            {!isManager && trainingPanel}
             {show('followups') &&
               visibleFollowups.map(({ id, caption, resource }) => (
                 <Box key={id} component="section" aria-label={caption}>
@@ -323,14 +269,14 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
                         justifyContent="space-between"
                         alignItems="center"
                         gap={1}
-                        sx={{ py: 1, borderTop: '1px solid', borderColor: 'divider' }}
+                        sx={{ py: 1, ...(isManager && {pl: 1.5, borderLeft: 3, borderLeftColor: 'primary.main'}), borderTop: '1px solid', borderColor: 'divider' }}
                       >
                         <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                           <TaskTitle patient={record.patient_name || record.patient_id}
                             title={getFollowUpTypeLabel(record.follow_up_type)} />
                           <Typography variant="caption" color="text.secondary">
                             {reviewable ? text('核对提交内容', 'Check submission') : id === REVIEW.status
-                              ? text('待责任医护审阅', 'Assigned reviewer needed') : text('核对计划与联系记录', 'Check schedule and contact history')} ·{' '}
+                              ? text('待责任医护审阅', 'Assigned reviewer needed') : text('核对计划与联系记录', 'Check schedule and contact history')}<br />
                             {formatAppDate(record.scheduled_date, 'minute', {
                               empty: text('时间未记录', 'Time unavailable'),
                             })}
@@ -344,11 +290,8 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
                   })}
                 </Box>
               ))}
-            {show('training') && (
-              <Box id="clinical-work-training">
-                <ClinicalReviewQueue kind="training" basePath={basePath} queue={training} source={taskSource(actor, !tasks, 'training', { page: training.page })} />
-              </Box>
-            )}
+            {isManager && alertPanel}
+            {isManager && trainingPanel}
             {!tasks && <Box component="section" aria-label={categories[0][1]}>
               <Stack direction="row" alignItems="center" justifyContent="space-between">
                 <Typography variant="subtitle1" component="h3" fontWeight={650}>{categories[0][1]}</Typography>
@@ -358,7 +301,98 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
             </Box>}
           </Stack>
         </Paper>
-        <ClinicalTools basePath={basePath} isManager={isManager} />
+        <Stack spacing={2} minWidth={0}>
+          {!tasks && (
+            <Paper
+              component="section"
+              variant="outlined"
+              aria-labelledby="clinical-patient-work"
+              sx={{
+                ...card,
+                p: { xs: 1.5, sm: 2 },
+                display: 'grid',
+                alignItems: 'center',
+                gap: 1.5,
+                gridTemplateColumns: 'minmax(0,1fr)',
+              }}
+            >
+              <Stack spacing={1.5}>
+                <Stack direction="row" alignItems="center" justifyContent="space-between">
+                  <Typography id="clinical-patient-work" variant="subtitle1" component="h2" fontWeight={700}>
+                    {text('患者工作', 'Patient work')}
+                  </Typography>
+                  <Button component={Link} to={basePath + '/patients'} size="small" endIcon={<ArrowForwardIcon />}>
+                    {text('打开患者目录', 'Open patient directory')}
+                  </Button>
+                </Stack>
+                <PatientSelect
+                  key={identity}
+                  role={actor.role}
+                  actorId={actor.id}
+                  size="small"
+                  fullWidth
+                  label={text('搜索患者', 'Search patients')}
+                  onChange={(patient) => {
+                    if (patient)
+                      navigate(`${basePath}/clinical?patientId=${encodeURIComponent(patient.id)}`, {
+                        state: { workspacePatient: patient },
+                      });
+                  }}
+                />
+                {Boolean(patientCount.error) && (
+                  <Button size="small" onClick={patientCount.reload}>
+                    {text('患者数量读取失败，重试', 'Patient count unavailable. Retry')}
+                  </Button>
+                )}
+              </Stack>
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))' }}>
+                {[
+                  {
+                    label: text('在管患者', 'Patients in care'),
+                    value: patientCount.data,
+                    to: `${basePath}/patients`,
+                    loading: patientCount.loading,
+                  },
+                  {
+                    label: text('随访待审', 'To review'),
+                    value: review.error ? null : review.total,
+                    to: `${followupsPath}?status=in_review`,
+                    loading: review.loading,
+                  },
+                  {
+                    label: text('逾期随访', 'Overdue follow-ups'),
+                    value: overdue.error ? null : overdue.total,
+                    to: `${followupsPath}?status=overdue`,
+                    loading: overdue.loading,
+                  },
+                ].map((stat) => (
+                  <Stack
+                    key={stat.label}
+                    component={Link}
+                    to={stat.to}
+                    sx={{
+                      py: 1,
+                      px: 0.5,
+                      textDecoration: 'none',
+                      color: 'text.primary',
+                      alignItems: 'center',
+                      '&:not(:first-of-type)': { borderLeft: 1, borderColor: 'divider' },
+                      '&:hover': { bgcolor: 'action.hover' },
+                    }}
+                  >
+                    <Typography variant="body2" color="text.secondary" textAlign="center">
+                      {stat.label}
+                    </Typography>
+                    <Typography fontSize={23} fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                      {stat.loading ? '…' : (stat.value ?? '—')}
+                    </Typography>
+                  </Stack>
+                ))}
+              </Box>
+            </Paper>
+          )}
+          <ClinicalTools basePath={basePath} isManager={isManager} />
+        </Stack>
       </Box>
     </Stack>
   );

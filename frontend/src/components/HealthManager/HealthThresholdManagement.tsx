@@ -1,3 +1,4 @@
+import { recordTable } from '../../components/common/recordTable';
 import { useInterface } from '../../interface/InterfaceProvider';
 import httpClient from '../../services/httpClient';
 import * as React from 'react';
@@ -181,9 +182,10 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
 
       // 调用API获取阈值列表
       const response = await httpClient.get(url);
+      if (!Array.isArray(response.data)) throw new Error('Invalid threshold list');
       setThresholds(response.data);
-    } catch (err) {
-      console.error('加载健康数据阈值失败:', err);
+    } catch {
+      setThresholds([]);
       setError('加载健康数据阈值失败，请稍后重试');
     } finally {
       setLoading(false);
@@ -456,7 +458,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
   };
 
   // 处理分页更改
-  const handleChangePage = (event: unknown, newPage: number) => {
+  const handleChangePage = (_event: unknown, newPage: number) => {
     setPage(newPage);
   };
 
@@ -726,13 +728,13 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
       </Box>
       
       {error && (
-        <Alert severity="error" sx={{ mb: 3 }}>
+        <Alert severity="error" sx={{ mb: 3 }} action={<Button onClick={() => void loadThresholds()}>{uiLabel("重试")}</Button>}>
           {error}
         </Alert>
       )}
       
       <TableContainer component={Paper}>
-        <Table aria-label={uiLabel("健康数据阈值表格")}>
+        <Table sx={recordTable} aria-label={uiLabel("健康数据阈值表格")}>
           <TableHead>
             <TableRow>
               <TableCell>{uiLabel("名称")}</TableCell>
@@ -756,7 +758,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
             ) : thresholds.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={9} align="center">
-                  {uiLabel("没有找到健康数据阈值")}
+                  {error ? uiLabel("阈值状态未知") : uiLabel("没有找到健康数据阈值")}
                 </TableCell>
               </TableRow>
             ) : (
@@ -764,14 +766,14 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
                 .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
                 .map((threshold) => (
                   <TableRow key={threshold.id}>
-                    <TableCell>{threshold.name}</TableCell>
-                    <TableCell>{getDataTypeLabel(threshold.data_type)}</TableCell>
-                    <TableCell>
+                    <TableCell data-field={uiLabel("名称")}>{threshold.name}</TableCell>
+                    <TableCell data-field={uiLabel("数据类型")}>{getDataTypeLabel(threshold.data_type)}</TableCell>
+                    <TableCell data-field={uiLabel("具体类型")}>
                       {threshold.data_type === 'vital_signs'
                         ? getVitalTypeLabel(threshold.vital_type || '')
                         : threshold.test_name}
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-field={uiLabel("正常范围")}>
                       {threshold.normal_range?.min !== undefined && threshold.normal_range?.max !== undefined
                         ? `${threshold.normal_range.min} - ${threshold.normal_range.max}`
                         : threshold.normal_range?.min !== undefined
@@ -780,7 +782,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
                         ? `<= ${threshold.normal_range.max}`
                         : '未设置'}
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-field={uiLabel("警告范围")}>
                       {threshold.warning_range?.min !== undefined && threshold.warning_range?.max !== undefined
                         ? `${threshold.warning_range.min} - ${threshold.warning_range.max}`
                         : threshold.warning_range?.min !== undefined
@@ -789,7 +791,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
                         ? `<= ${threshold.warning_range.max}`
                         : '未设置'}
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-field={uiLabel("严重范围")}>
                       {threshold.critical_range?.min !== undefined && threshold.critical_range?.max !== undefined
                         ? `${threshold.critical_range.min} - ${threshold.critical_range.max}`
                         : threshold.critical_range?.min !== undefined
@@ -798,19 +800,20 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
                         ? `<= ${threshold.critical_range.max}`
                         : '未设置'}
                     </TableCell>
-                    <TableCell>{threshold.unit}</TableCell>
-                    <TableCell>
+                    <TableCell data-field={uiLabel("单位")}>{threshold.unit}</TableCell>
+                    <TableCell data-field={uiLabel("状态")}>
                       <Chip
                         label={threshold.is_active ? '激活' : uiLabel("停用")}
                         color={threshold.is_active ? 'success' : 'default'}
                         size="small"
                       />
                     </TableCell>
-                    <TableCell align="center">
+                    <TableCell data-field={uiLabel("操作")} align="center">
                       <Tooltip title={uiLabel("编辑")}>
                         <IconButton
                           size="small"
                           color="primary"
+                          aria-label={uiLabel("编辑") + " · " + threshold.name}
                           onClick={() => handleEditThreshold(threshold.id)}
                           disabled={loading}
                         >
@@ -824,6 +827,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
           </TableBody>
         </Table>
         <TablePagination
+          sx={{ '& .MuiTablePagination-toolbar': { flexWrap:'wrap', px:1 }, '& .MuiTablePagination-actions': { ml:1 } }}
           rowsPerPageOptions={[5, 10, 25]}
           component="div"
           count={thresholds.length}

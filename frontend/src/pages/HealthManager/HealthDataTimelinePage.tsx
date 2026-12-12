@@ -1,7 +1,8 @@
+import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 import { healthDataQualityFlags, healthDataType } from '../../utils/healthDataFacts';
 import { convertHealthDataToTimelineItems, dataTypeLabelMap, getDisplayValue, type HealthDataTimelineItem } from '../../utils/healthDataTimeline';
 import { formatAppDate } from '../../utils/dateTime';
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Box,
   Typography,
@@ -170,9 +171,10 @@ function TimelineForPatient({ patientId, actorId }: { patientId: string; actorId
 
   const navigate = useNavigate();
   const scoped = useScopedPatientOption('health_manager', actorId, patientId);
+  const openPatient = (id: string) => navigate('/app/health-manager/health-data-timeline' + (id ? '/' + encodeURIComponent(id) : ''));
   const patientSelect = <PatientSelect size="small" role="health_manager" actorId={actorId} label={text('选择患者', 'Select a patient')}
     value={patientId ? scoped.data ?? { id: patientId, name: patientId } : undefined}
-    onChange={patient => navigate('/app/health-manager/health-data-timeline' + (patient ? '/' + encodeURIComponent(patient.id) : ''))}
+    onChange={patient => openPatient(patient?.id ?? '')}
     sx={{ maxWidth: 370, mb: 2 }} />;
 
   // 加载健康数据与预警数据（均为真实接口）
@@ -325,7 +327,8 @@ function TimelineForPatient({ patientId, actorId }: { patientId: string; actorId
           {text('健康数据时间线', 'Health Data Timeline')}
         </Typography>
         {patientSelect}
-        <Alert severity="info">{text('选择患者后查看健康数据和预警。', 'Select a patient to view health data and alerts.')}</Alert>
+        <PatientDirectoryStart role="health_manager" actorId={actorId} action={text('查看时间线', 'View timeline')}
+          onChoose={patient => openPatient(patient.id)} />
       </Box>
     );
   }
@@ -345,6 +348,11 @@ function TimelineForPatient({ patientId, actorId }: { patientId: string; actorId
         )}
       </Typography>
       {patientSelect}
+      <Stack component="nav" direction="row" flexWrap="wrap" gap={1} mb={2} aria-label={text('同一患者', 'Same patient')}>
+        <Button onClick={() => navigate('/app/health-manager/monitoring/' + encodeURIComponent(patientId))}>{text('查看监测','Monitoring')}</Button>
+        <Button onClick={() => navigate('/app/health-manager/thresholds/' + encodeURIComponent(patientId))}>{text('核对专属阈值','Review thresholds')}</Button>
+        <Button onClick={() => navigate('/app/health-manager/follow-ups?patientId=' + encodeURIComponent(patientId))}>{text('查看随访','Follow-ups')}</Button>
+      </Stack>
       <Divider sx={{ mb: 3 }} />
 
       {/* 操作按钮 */}

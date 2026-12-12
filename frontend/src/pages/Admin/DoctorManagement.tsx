@@ -1,8 +1,10 @@
+import { useAdminDirectory } from '../../components/Admin/useAdminDirectory';
+import DirectoryGroups from '../../components/Admin/DirectoryGroups';
 import { useMediaQuery, useTheme } from '@mui/material';
 import { formDialogSx } from '../../hooks/useFormExit';
 import AccountStatusButton from "../../components/Admin/AccountStatusButton";
 import { useInterface } from '../../interface/InterfaceProvider';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Box,
   Typography,
@@ -52,60 +54,20 @@ import AccountCreateDialog from '../../components/Admin/AccountCreateDialog';
 import { Doctor } from '../../types/doctor.types';
 
 // 医生管理：列表数据来自真实接口 GET /api/admin/doctors（后端已实现查询）
+const loadDirectory = (signal: AbortSignal) => apiService.admin.getDoctors(undefined, signal);
+
 const DoctorManagement: React.FC = () => {
-  const { label: uiLabel } = useInterface();
-  const [isLoading, setIsLoading] = useState(true);
-  const [doctors, setDoctors] = useState<Doctor[]>([]);
+  const { label: uiLabel, text } = useInterface();
+  const { rows: doctors, isLoading, error, reload } = useAdminDirectory(loadDirectory, '获取医生数据失败');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDoctor, setSelectedDoctor] = useState<Doctor | null>(null);
-  const [filterDepartment, setFilterDepartment] = useState('全部');
+  const [filterDepartment, setFilterDepartment] = useState<string | null>(null);
   const [filterTitle, setFilterTitle] = useState('全部');
   const [detailDialogOpen, setDetailDialogOpen] = useState(false);
   const narrow = useMediaQuery(useTheme().breakpoints.down('md'));
   const [selectedView, setSelectedView] = useState<number | null>(null);
   const tabValue = selectedView ?? (narrow ? 1 : 0);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
-
-  // 从API加载医生数据（真实接口，失败时展示错误状态并提供重试）
-  useEffect(() => {
-    let cancelled = false;
-
-    const fetchDoctors = async () => {
-      setIsLoading(true);
-      setError(null);
-
-      try {
-        const response = await apiService.admin.getDoctors();
-        if (!cancelled) {
-          setDoctors(Array.isArray(response.data) ? response.data : []);
-        }
-      } catch (err: any) {
-        if (!cancelled) {
-          const errorMessage = err.response
-            ? `获取医生数据失败: ${err.response.status} ${err.response.statusText || ''}${err.response.data?.detail ? ` (${err.response.data.detail})` : ''}`
-            : `获取医生数据失败: ${err.message || '未知错误'}`;
-          setError(errorMessage);
-        }
-      } finally {
-        if (!cancelled) {
-          setIsLoading(false);
-        }
-      }
-    };
-
-    fetchDoctors();
-    return () => {
-      cancelled = true;
-    };
-  }, [reloadKey]);
-
-  // 科室/职称筛选选项从真实数据中提取
-  const departmentOptions = useMemo(() => {
-    const deps = Array.from(new Set(doctors.map(d => d.department).filter(Boolean)));
-    return ['全部', ...deps];
-  }, [doctors]);
 
   const titleOptions = useMemo(() => {
     const ts = Array.from(new Set(doctors.map(d => d.title).filter(Boolean)));
@@ -116,7 +78,7 @@ const DoctorManagement: React.FC = () => {
   const filteredDoctors = useMemo(() => {
     const keyword = searchTerm.trim().toLowerCase();
     return doctors.filter(doctor => {
-      if (filterDepartment !== '全部' && doctor.department !== filterDepartment) {
+      if (filterDepartment !== null && (doctor.department || '') !== filterDepartment) {
         return false;
       }
       if (filterTitle !== '全部' && doctor.title !== filterTitle) {
@@ -135,10 +97,6 @@ const DoctorManagement: React.FC = () => {
     });
   }, [doctors, filterDepartment, filterTitle, searchTerm]);
 
-  const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    setSearchTerm(event.target.value);
-  };
-
   const handleViewDoctor = (doctor: Doctor) => {
     setSelectedDoctor(doctor);
     setDetailDialogOpen(true);
@@ -149,9 +107,6 @@ const DoctorManagement: React.FC = () => {
     setSelectedDoctor(null);
   };
 
-  const handleFilterDepartmentChange = (event: SelectChangeEvent<string>) => {
-    setFilterDepartment(event.target.value);
-  };
 
   const handleFilterTitleChange = (event: SelectChangeEvent<string>) => {
     setFilterTitle(event.target.value);
@@ -191,7 +146,7 @@ const DoctorManagement: React.FC = () => {
         <Typography color="error" variant="body1" gutterBottom>
           {error}
         </Typography>
-        <Button variant="outlined" onClick={() => setReloadKey(key => key + 1)}>
+        <Button variant="outlined" onClick={reload}>
           {uiLabel("重试")}{' '}</Button>
       </Box>
     );
@@ -208,14 +163,17 @@ const DoctorManagement: React.FC = () => {
         </Box>
       </Box>
 
-      <Box mb={3} display="flex" alignItems="flex-start" flexWrap="wrap" gap={2}>
+      {!error && !isLoading && <DirectoryGroups title={uiLabel("科室")} values={doctors.map(person => person.department)}
+        selected={filterDepartment} onSelect={setFilterDepartment} />}
+      <Box mb={2} display="flex" alignItems="center" flexWrap="wrap" gap={1}>
         <TextField
+          size="small" inputProps={{ 'aria-label': text('查找医生', 'Find doctor') }}
           fullWidth
-          placeholder={uiLabel("搜索医生姓名、科室或专长...")}
+          placeholder={text("姓名、科室或专长", "Name, department or specialty")}
           variant="outlined"
           value={searchTerm}
-          onChange={handleSearchChange}
-          sx={{ flex: '1 1 240px' }}
+          onChange={event => setSearchTerm(event.target.value)}
+          sx={{ flex: '1 1 160px' }}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
@@ -225,19 +183,7 @@ const DoctorManagement: React.FC = () => {
           }}
         />
 
-        <FormControl sx={{ minWidth: 120 }}>
-          <InputLabel>{uiLabel("科室")}</InputLabel>
-          <Select
-            value={filterDepartment}
-            label={uiLabel("科室")}
-            onChange={handleFilterDepartmentChange}
-            size="medium"
-          >
-            {departmentOptions.map((dept) => (
-              <MenuItem key={dept} value={dept}>{dept}</MenuItem>
-            ))}
-          </Select>
-        </FormControl>
+
 
         <FormControl sx={{ minWidth: 120 }}>
           <InputLabel>{uiLabel("职称")}</InputLabel>
@@ -245,7 +191,7 @@ const DoctorManagement: React.FC = () => {
             value={filterTitle}
             label={uiLabel("职称")}
             onChange={handleFilterTitleChange}
-            size="medium"
+            size="small"
           >
             {titleOptions.map((title) => (
               <MenuItem key={title} value={title}>{title}</MenuItem>
@@ -529,11 +475,11 @@ const DoctorManagement: React.FC = () => {
         </DialogContent>
         <DialogActions>
           {selectedDoctor && <AccountStatusButton account={selectedDoctor} role="doctor"
-            onUpdated={() => { handleCloseDialog(); setReloadKey(key => key + 1); }} />}
+            onUpdated={() => { handleCloseDialog(); reload(); }} />}
           <Button onClick={handleCloseDialog}>{uiLabel("关闭")}</Button>
         </DialogActions>
       </Dialog>
-      <AccountCreateDialog open={createOpen} title={uiLabel("添加医生")} path="/admin/doctors" role="doctor" onClose={() => setCreateOpen(false)} onCreated={() => setReloadKey(key => key + 1)} />
+      <AccountCreateDialog open={createOpen} title={uiLabel("添加医生")} path="/admin/doctors" role="doctor" onClose={() => setCreateOpen(false)} onCreated={reload} />
     </Box>
   );
 };

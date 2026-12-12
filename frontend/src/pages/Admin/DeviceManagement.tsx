@@ -1,7 +1,10 @@
+import { useAdminDirectory } from '../../components/Admin/useAdminDirectory';
+import { recordTable } from '../../components/common/recordTable';
+import DirectoryGroups from '../../components/Admin/DirectoryGroups';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { API_COLLECTION_PATHS } from '../../config/apiPaths';
 import { formatAppDate } from '../../utils/dateTime';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Box,
   Typography,
@@ -41,66 +44,27 @@ interface DeviceRow {
   battery_level?: number | null;
 }
 
+const loadDirectory = (signal: AbortSignal) => apiClient.get<DeviceRow[]>(API_COLLECTION_PATHS.DEVICES, { signal });
+
 const DeviceManagement: React.FC = () => {
   const { label: uiLabel, text } = useInterface();
-  const [isLoading, setIsLoading] = useState(true);
-  const [devices, setDevices] = useState<DeviceRow[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const { rows: devices, isLoading, error, reload } = useAdminDirectory(loadDirectory, '获取设备数据失败');
+  const [status, setStatus] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [reloadKey, setReloadKey] = useState(0);
   // T74：自动采集详情面板（时序/质量/会话/协议假设）
   const [panelDevice, setPanelDevice] = useState<DeviceRow | null>(null);
   // T77：维修记录 Tab（后端只读端点 /device-repairs）
   const [tabValue, setTabValue] = useState(0);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    const fetchDevices = async () => {
-      setIsLoading(true);
-      setError(null);
-
-      try {
-        const response = await apiClient.get(API_COLLECTION_PATHS.DEVICES);
-        if (!cancelled) {
-          setDevices(Array.isArray(response.data) ? response.data : []);
-        }
-      } catch (err: any) {
-        if (!cancelled) {
-          const errorMessage = err.response
-            ? `获取设备数据失败: ${err.response.status} ${err.response.statusText || ''}${err.response.data?.detail ? ` (${err.response.data.detail})` : ''}`
-            : `获取设备数据失败: ${err.message || '未知错误'}`;
-          setError(errorMessage);
-        }
-      } finally {
-        if (!cancelled) {
-          setIsLoading(false);
-        }
-      }
-    };
-
-    fetchDevices();
-    return () => {
-      cancelled = true;
-    };
-  }, [reloadKey]);
-
   // 客户端关键词搜索（名称/类型/型号）
   const filteredDevices = useMemo(() => {
     const keyword = searchTerm.trim().toLowerCase();
-    if (!keyword) {
-      return devices;
-    }
-    return devices.filter(device =>
+    return devices.filter(device => status === null || (device.status || '') === status).filter(device => !keyword ||
       [device.name, device.device_type, device.model]
         .filter(Boolean)
         .some(field => String(field).toLowerCase().includes(keyword))
     );
-  }, [devices, searchTerm]);
-
-  const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    setSearchTerm(event.target.value);
-  };
+  }, [devices, searchTerm, status]);
 
   const renderText = (value: unknown) => {
     if (value === null || value === undefined || value === '') {
@@ -112,6 +76,11 @@ const DeviceManagement: React.FC = () => {
   const formatDateTime = (value?: string | null) =>
     formatAppDate(value, 'locale', { empty: '—', invalid: value ? String(value) : '—' });
 
+  const deviceStatus = (value: string) => ({
+    online: text('在线','Online'), active: text('已启用','Active'), offline: text('离线','Offline'),
+    inactive: text('未启用','Inactive'), fault: text('故障','Fault'), maintenance: text('维修中','Maintenance'),
+    error: text('异常','Error'),
+  } as Record<string,string>)[value] || value;
   const getStatusColor = (status: string): any => {
     switch (status) {
       case 'online':
@@ -153,7 +122,7 @@ const DeviceManagement: React.FC = () => {
         <Typography color="error" variant="body1" gutterBottom>
           {error}
         </Typography>
-        <Button variant="outlined" onClick={() => setReloadKey(key => key + 1)}>
+        <Button variant="outlined" onClick={reload}>
           {uiLabel("重试")}{' '}</Button>
       </Box>
     );
@@ -166,7 +135,7 @@ const DeviceManagement: React.FC = () => {
           {uiLabel("设备管理")}
         </Typography>
         <Typography variant="caption" color="text.secondary">
-          {uiLabel("设备通过患者端绑定/解绑流程管理，后端无管理员侧设备增删接口")}
+          {text("设备绑定和解绑由患者端办理。", "Patients link and unlink their devices.")}
         </Typography>
       </Box>
 
@@ -179,13 +148,15 @@ const DeviceManagement: React.FC = () => {
       {tabValue === 1 && <DeviceRepairRecords devices={devices.map(d => ({ id: d.id, name: d.name }))} />}
 
       {tabValue === 0 && <>
+      <DirectoryGroups title={text('设备状态', 'Device status')} values={devices.map(device => device.status)}
+        selected={status} onSelect={setStatus} label={deviceStatus} />
       <Box mb={3}>
         <TextField
           placeholder={uiLabel("搜索设备名称、类型或型号...")}
           variant="outlined"
           size="small"
           value={searchTerm}
-          onChange={handleSearchChange}
+          onChange={event => setSearchTerm(event.target.value)}
           sx={{ width: '100%', maxWidth: 320 }}
           InputProps={{
             startAdornment: (
@@ -198,7 +169,7 @@ const DeviceManagement: React.FC = () => {
       </Box>
 
       <TableContainer component={Paper}>
-        <Table>
+        <Table sx={recordTable}>
           <TableHead>
             <TableRow>
               <TableCell>{uiLabel("设备名称")}</TableCell>
@@ -218,7 +189,8 @@ const DeviceManagement: React.FC = () => {
                 <TableCell colSpan={9}>
                   <Box sx={{ p: 4, textAlign: 'center' }}>
                     <Typography variant="body1" color="text.secondary">
-                      {uiLabel("暂无设备数据")}
+                      {devices.length ? text("没有符合条件的设备","No matching devices") : uiLabel("暂无设备数据")}
+                      {devices.length > 0 && <Button onClick={() => {setStatus(null); setSearchTerm('');}}>{text("清除筛选","Clear filters")}</Button>}
                     </Typography>
                   </Box>
                 </TableCell>
@@ -226,25 +198,25 @@ const DeviceManagement: React.FC = () => {
             ) : (
               filteredDevices.map(device => (
                 <TableRow key={device.id}>
-                  <TableCell>{renderText(device.name)}</TableCell>
-                  <TableCell>{renderText(device.device_type)}</TableCell>
-                  <TableCell>{renderText(device.model)}</TableCell>
-                  <TableCell>{renderText(device.manufacturer)}</TableCell>
-                  <TableCell>{device.patient_id ? device.patient_id : '未绑定'}</TableCell>
-                  <TableCell>
+                  <TableCell data-field={uiLabel("设备名称")}>{renderText(device.name)}</TableCell>
+                  <TableCell data-field={uiLabel("类型")}>{renderText(device.device_type)}</TableCell>
+                  <TableCell data-field={uiLabel("型号")}>{renderText(device.model)}</TableCell>
+                  <TableCell data-field={uiLabel("制造商")}>{renderText(device.manufacturer)}</TableCell>
+                  <TableCell data-field={uiLabel("绑定患者")}>{device.patient_id ? device.patient_id : '未绑定'}</TableCell>
+                  <TableCell data-field={uiLabel("电量")}>
                     {device.battery_level !== null && device.battery_level !== undefined
                       ? `${device.battery_level}%`
                       : '—'}
                   </TableCell>
-                  <TableCell>{formatDateTime(device.last_connected)}</TableCell>
-                  <TableCell>
+                  <TableCell data-field={uiLabel("最后连接时间")}>{formatDateTime(device.last_connected)}</TableCell>
+                  <TableCell data-field={uiLabel("状态")}>
                     <Chip
-                      label={device.status || uiLabel("未知")}
+                      label={deviceStatus(device.status) || uiLabel("未知")}
                       color={getStatusColor(device.status)}
                       size="small"
                     />
                   </TableCell>
-                  <TableCell>
+                  <TableCell data-field={text('采集记录', 'Captured data')}>
                     <Button
                       size="small"
                       onClick={() => setPanelDevice(device)}

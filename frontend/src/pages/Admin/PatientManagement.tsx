@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import AccountStatusButton from "../../components/Admin/AccountStatusButton";
 import React, { useState, useEffect } from 'react';
 import {
@@ -111,7 +112,7 @@ const PatientManagement: React.FC = () => {
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+      <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} mb={1}>
         <Typography variant="h5" component="h1">
           {text('患者管理', 'Patient management')}
         </Typography>
@@ -122,6 +123,10 @@ const PatientManagement: React.FC = () => {
         </Box>
       </Box>
 
+      <Stack direction="row" flexWrap="wrap" alignItems="center" justifyContent="space-between" mb={2}>
+        <Typography color="text.secondary" variant="body2">{text('这里管理登录账号。未开通账号的患者也可能有临床档案。', 'This list manages logins. A patient can have a clinical record without an account.')}</Typography>
+        <Button component={Link} to="/app/admin/clinical">{text('打开患者档案目录', 'Open patient records')}</Button>
+      </Stack>
       <Paper sx={{ p: 2, mb: 3 }}>
         {error && <Alert severity="error" sx={{ mb: 2 }} action={
           <Button color="inherit" onClick={() => setReloadKey(key => key + 1)}>{text('重试', 'Retry')}</Button>

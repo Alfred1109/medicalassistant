@@ -1,3 +1,6 @@
+import ClinicalReviewQueue, { useClinicalReviewQueue } from '../Clinical/ClinicalReviewQueues';
+import { taskPosition, taskReturn, taskSource } from '../../utils/clinicalTasks';
+import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 import { useScopedPatientOption, type PatientOption } from '../../hooks/usePatientOptions';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import PatientSelect from '../../components/common/PatientSelect';
@@ -167,6 +170,9 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
   // 状态管理
   const views = ['vitals', 'blood', 'medications', 'rehab'];
   const tabValue = Math.max(0, views.indexOf(searchParams.get('view') || ''));
+  const monitoringQueue = useClinicalReviewQueue('alerts', 'active', !!actor && !requestedPatient,
+    actor ? taskPosition(actor, false, 'monitoring', location.state?.taskPosition).page : 0);
+  const back = actor && taskReturn(actor, requestedPatient, null, location.state?.taskOrigin);
   const requestedPlan = searchParams.get('planId');
   const updateQuery = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
@@ -379,11 +385,11 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
     if (id) next.set('patientId', id);
     else if (routePatientId) next.set('patientId', '');
     else next.delete('patientId');
-    setSearchParams(next, { replace: true, state: location.state });
+    setSearchParams(next, { replace: !!requestedPatient, state: location.state });
   };
 
   // 处理选项卡变更
-  const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
+  const handleTabChange = (_event: React.SyntheticEvent, newValue: number) => {
     updateQuery('view', views[newValue]);
   };
 
@@ -404,6 +410,14 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
       <Typography variant="h5" component="h1" gutterBottom>
         {text('患者数据监测', 'Patient Data Monitoring')}
       </Typography>
+      {!requestedPatient && actor && <Paper variant="outlined" sx={{p:{xs:1.5,sm:2.5}, mb:2}}>
+        <ClinicalReviewQueue key={monitoringQueue.page} kind="alerts" basePath={recordsBase} queue={monitoringQueue}
+          source={taskSource(actor, false, 'monitoring', {page:monitoringQueue.page})} />
+      </Paper>}
+      {back && <Button component={Link} to={back.to} state={back.state}>
+        {back.state.taskPosition.queue === 'monitoring' ? text('返回监测队列','Back to monitoring') :
+          back.home ? text('返回工作台','Back to dashboard') : text('返回任务中心','Back to tasks')}
+      </Button>}
       {requestedPatient && selectedPatient === requestedPatient && <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 2, overflowWrap: "anywhere" }}>
         <Typography color="text.secondary">{text('当前患者：', 'Current patient: ')}{patientName}</Typography>
         <Button size="small" sx={{ flexShrink: 0 }} component={Link} to={patientWorkspaceReturn(role ?? '', selectedPatient, location.state?.returnTo)} state={{ patientDirectory: location.state?.patientDirectory }}>
@@ -411,13 +425,13 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
         </Button>
       </Stack>}
 
-      <Paper sx={{ p: 3, mb: 3 }}>
+      <Paper sx={{ p: {xs:1.5,sm:2}, mb: 2 }}>
         <Grid container spacing={2} alignItems="center">
           <Grid item xs={12} sm={6} md={4}>
             {actor && <PatientSelect fullWidth size="small" label={text('选择患者', 'Select a patient')} role={actor.role} actorId={actor.id}
               value={requestedPatient ? { id: requestedPatient, name: patientName } : undefined} onChange={changePatient} />}
           </Grid>
-          <Grid item xs={12} sm={6} md={8} textAlign="right">
+          {requestedPatient && <Grid item xs={12} sm={6} md={8} textAlign="right">
             <Button
               variant="contained"
               color="primary"
@@ -438,12 +452,12 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                 {text('查看时间线', 'View timeline')}
               </Button>
           )}
-          </Grid>
+          </Grid>}
         </Grid>
       </Paper>
 
       {!requestedPatient ? (
-        <Alert severity="info" sx={{ mt: 2 }}>{text('请选择一位患者以查看其健康数据监测信息', 'Select a patient to view health data.')}</Alert>
+        actor && <PatientDirectoryStart role={actor.role} actorId={actor.id} action={text('查看监测', 'View readings')} onChoose={changePatient} />
       ) : requestedPatient !== selectedPatient || loading || (loadedPatientId !== selectedPatient && !error) ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
           <CircularProgress />

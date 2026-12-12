@@ -153,7 +153,7 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
   };
   
   // 处理页面变更
-  const handleChangePage = (event: unknown, newPage: number) => {
+  const handleChangePage = (_event: unknown, newPage: number) => {
     if (onPageChange) {
       onPageChange(newPage);
     }
@@ -282,7 +282,9 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
     <Paper elevation={2}>
       <Box sx={{ p: { xs: 2, sm: 3 }, minWidth: 0 }}>
         <Box display="flex" justifyContent="space-between" mb={2} sx={{ flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'flex-start', sm: 'center' }, gap: 1 }}>
-          <Typography variant="h6">{text('随访管理', 'Follow-up management')}</Typography>
+          <Typography component="h2" variant="h6">{text('随访记录','Visits')}
+            {!loading && !error && ' · ' + totalCount}
+          </Typography>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
             <Button 
               startIcon={<RefreshIcon />} 
@@ -295,8 +297,8 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
               startIcon={<FilterListIcon />} 
               onClick={() => setShowFilters(!showFilters)}
               sx={{ mr: 1 }}
-              color={Object.keys(filters).length > 0 ? 'primary' : 'inherit'}
-              variant={Object.keys(filters).length > 0 ? 'contained' : 'outlined'}
+              color={Object.values(filters).some(Boolean) ? 'primary' : 'inherit'}
+              variant={Object.values(filters).some(Boolean) ? 'contained' : 'outlined'}
             >
               {text('筛选', 'Filter')}
             </Button>

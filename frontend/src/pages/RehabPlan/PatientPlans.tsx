@@ -1,6 +1,6 @@
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Card, CardContent, CircularProgress, Container, Divider, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
 import { Link as RouterLink, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -251,6 +251,7 @@ function PlanSummary({ plan, onFeedbackSaved, onUnavailable }: { plan: Published
     {plan.content.description && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{uiLabel("方案说明：")}{plan.content.description}</Typography>}
     <Typography>{uiLabel("起止时间：")}{dateText(plan.content.start_date)} – {dateText(plan.content.end_date)}</Typography>
     {plan.content.patient_instructions && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{uiLabel("注意事项：")}{plan.content.patient_instructions}</Typography>}
+    <ExerciseIndex plan={plan} />
     {(Object.keys(categories) as RehabInterventionType[]).map(type => {
       const items = plan.items.filter(item => item.intervention_type === type);
       if (items.length === 0 && !coreCategories.has(type)) return null;
@@ -284,7 +285,8 @@ function PlanSummary({ plan, onFeedbackSaved, onUnavailable }: { plan: Published
               if (!formatted) return null;
               return <Typography key={label} variant="body2" sx={{ overflowWrap: 'anywhere' }}>{uiLabel(label)} · {formatted}</Typography>;
             });
-            return <Paper variant="outlined" sx={{ p: 2 }} key={item.item_id}>
+            return <Paper variant="outlined" sx={{ p: 2, scrollMarginTop:96, overflowWrap:'anywhere' }} key={item.item_id}
+              id={isExercise ? exerciseAnchorId(plan, item.item_id) : undefined} tabIndex={isExercise ? -1 : undefined}>
               <Typography fontWeight="medium">{item.name}</Typography>
               {item.description && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.description}</Typography>}
               {isExercise ? <Box sx={{ mt: 1 }}><PatientTrainingGuide key={versionedItem} arrangement={arrangement}
@@ -539,7 +541,9 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
   useEffect(() => {
     const anchor = location.hash.slice(1);
     if (!plan || !anchor || lastFocused.current === location.key) return;
-    if (anchor !== 'patient-feedback' &&
+    const exerciseAnchor = plan.items.some(item =>
+      item.intervention_type === 'exercise' && exerciseAnchorId(plan, item.item_id) === anchor);
+    if (!exerciseAnchor && anchor !== 'patient-feedback' && anchor !== 'execution-history' &&
       ![...outstandingFeedback, ...history].some(row => 'feedback-' + row.id === anchor)) return;
     const target = document.getElementById(anchor);
     if (target) {
@@ -548,8 +552,9 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
       target.scrollIntoView({ block: 'start' });
     }
   }, [plan, history, outstandingFeedback, location.hash, location.key]);
+  const exercises = plan?.items.filter(item => item.intervention_type === 'exercise') ?? [];
   return <Container maxWidth="md"><Stack spacing={2}>
-    <Stack direction="row" spacing={1}><Button onClick={() => navigate(destination, { state: { returnPlan: state?.returnPlan } })}>
+    <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1}><Button onClick={() => navigate(destination, { state: { returnPlan: state?.returnPlan } })}>
       {uiLabel(destination.startsWith('/app/patient/main-dashboard') ? "返回首页" : destination.startsWith('/app/patient/statistics') ? "返回我的康复数据" : destination === '/app/patient/todos' ? "返回待办" : destination.startsWith('/app/rehab-progress') ? "返回康复进度" : "返回我的方案")}
     </Button>{plan && <Button component={RouterLink} to={'/app/patient/assistant?version=' + plan.version_id}>{uiLabel("就此方案提问")}</Button>}<Button disabled={loading} onClick={() => setReload(value => value + 1)}>{uiLabel("刷新方案")}</Button></Stack>
     {loading && <CircularProgress size={24} aria-label={uiLabel("正在加载方案")} />}
@@ -570,14 +575,19 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
         </Box>)}
       </Stack>
     </Paper>}
-    {plan && !plan.completion && plan.items.some(item => item.intervention_type === 'exercise') && <Box>
-      <Button component={RouterLink} to="#patient-feedback" state={state} variant="outlined">{uiLabel("记录训练")}</Button>
+    {plan && <Box component="nav" aria-label={uiLabel('方案导航')}>
+      <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1}>
+        {!plan.completion && exercises.length > 0 && <Button component={RouterLink} to="#patient-feedback" state={state} variant="contained">
+          {uiLabel("记录训练")}
+        </Button>}
+        <Button component={RouterLink} to="#execution-history" state={state} variant="outlined">{uiLabel('查看我的反馈')}</Button>
+      </Stack>
     </Box>}
     {plan && <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}><PlanSummary plan={plan}
       onFeedbackSaved={() => { setHistoryPage(0); setHistoryReload(value => value + 1); }}
       onUnavailable={() => { setPlan(null); setHistory([]); setError(uiLabel("当前无权查看该方案或方案已撤回，请刷新确认。")); }} /></Paper>}
     {plan && <PatientCycles planId={plan.id} />}
-    {plan && <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}><Stack spacing={1}><Typography variant="h6">{uiLabel("我的反馈")}</Typography>
+    {plan && <Paper id="execution-history" tabIndex={-1} variant="outlined" sx={{ scrollMarginTop:96, p: { xs: 2, sm: 3 } }}><Stack spacing={1}><Typography variant="h6">{uiLabel("我的反馈")}</Typography>
       {historyError && <Alert severity="error">{historyError}</Alert>}
       {historyLoading && <CircularProgress size={20} aria-label={uiLabel("正在加载反馈")} />}
       {!historyLoading && !historyError && history.length === 0 && <Typography color="text.secondary">{uiLabel("暂无反馈记录。")}</Typography>}
@@ -596,4 +606,24 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
       {historyTotal > 20 && <Stack direction="row" alignItems="center" spacing={1}><Button disabled={historyLoading || historyPage === 0} onClick={() => setHistoryPage(value => value - 1)}>{uiLabel("上一页")}</Button><Typography variant="body2">第 {historyPage + 1} 页，共 {historyTotal} 条</Typography><Button disabled={historyLoading || (historyPage + 1) * 20 >= historyTotal} onClick={() => setHistoryPage(value => value + 1)}>{uiLabel("下一页")}</Button></Stack>}
     </Stack></Paper>}
   </Stack></Container>;
+}
+
+function exerciseAnchorId(plan: PublishedRehabPlan, itemId: string) {
+  return 'exercise-' + encodeURIComponent(plan.version_id) + '-' + encodeURIComponent(itemId);
+}
+
+function ExerciseIndex({plan}: {plan: PublishedRehabPlan}) {
+  const { text } = useInterface();
+  const location = useLocation();
+  const exercises = plan.items.filter(item => item.intervention_type === 'exercise');
+  if (!exercises.length) return null;
+  return <Box component="nav" aria-label={text('训练项目', 'Exercises')}>
+    <Typography component="h2" fontWeight={700}>{text('训练项目', 'Exercises')} · {exercises.length}</Typography>
+    {exercises.map((item,index) => <Button key={item.item_id} fullWidth component={RouterLink}
+      to={'#' + exerciseAnchorId(plan, item.item_id)} state={location.state}
+      sx={{minHeight:48, textAlign:'left', justifyContent:'space-between', gap:1.5, borderBottom:1, borderColor:'divider'}}>
+      <Box component="span" sx={{overflowWrap:'anywhere'}}>{index + 1}. {item.name}</Box>
+      <Box component="span" sx={{flexShrink:0}}>{text('查看安排','View')} ›</Box>
+    </Button>)}
+  </Box>;
 }

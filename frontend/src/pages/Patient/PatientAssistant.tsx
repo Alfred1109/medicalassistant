@@ -14,6 +14,7 @@ function Conversation({ version }: { version: string }) {
   const { text } = useInterface();
   const [messages, setMessages] = useState<Message[]>([]);
   const [before, setBefore] = useState<string | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const [input, setInput] = useState('');
   const [attach, setAttach] = useState(Boolean(version));
   const [loaded, setLoaded] = useState(false);
@@ -80,7 +81,18 @@ function Conversation({ version }: { version: string }) {
     {error && <Alert severity="error">{error}</Alert>}
     {attach && <Button disabled={busy} onClick={() => setAttach(false)}>{text('已引用当前发布方案 · 移除', 'Published plan attached · Remove')}</Button>}
     <Typography variant="body2" color="text.secondary">{text('模型服务会处理本次提问和相关对话。请勿输入姓名、证件号或联系方式。', 'The model processes your question and related conversation. Please omit names, ID numbers and contact details.')}</Typography>
-    <TextField multiline minRows={2} value={input} disabled={!loaded || busy}
+    {attach && loaded && !busy && !input && <Stack spacing={1}>
+      <Typography variant="body2">{text('仅引用方案的日期、项目类别和日程摘要，不含完整病历。选一个问题，编辑后再发送。','Only plan dates, categories and schedule summaries are shared, not your full record. Choose a draft, then edit and send.')}</Typography>
+      <Stack direction="row" flexWrap="wrap" useFlexGap gap={1}>
+        {[text('帮我梳理已发布的安排，标出没有说明的时间。','Summarize the published schedule and flag unspecified times.'),
+          text('下次随访时，有哪些安排需要向医护确认？','Which arrangements should I confirm with my care team?')].map(question =>
+          <Button key={question} variant="outlined" sx={{textAlign:'left'}} onClick={() => {
+            setInput(question);
+            inputRef.current?.focus();
+          }}>{question}</Button>)}
+      </Stack>
+    </Stack>}
+    <TextField inputRef={inputRef} multiline minRows={2} value={input} disabled={!loaded || busy}
       inputProps={{maxLength:1200}} label={text('向康复助手提问','Ask the rehabilitation assistant')}
       onChange={e => setInput(e.target.value)} />
     <Button variant="contained" disabled={!loaded || busy || !input.trim()} onClick={() => void request('send')}>

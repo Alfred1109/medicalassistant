@@ -1,3 +1,4 @@
+import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 import PatientSelect from '../../components/common/PatientSelect';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Chip, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
@@ -93,6 +94,7 @@ export default function ClinicalWorkbench() {
 function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['user']> }) {
   const { text } = useInterface();
   const location = useLocation();
+  const [showId, setShowId] = useState(false);
   const [chosen, setChosen] = useState<PatientOption | null>(null);
   const routeState = location.state as { patientDirectory?: PatientDirectoryContext; workspacePatient?: PatientOption } | null;
   const previousDirectory = routeState?.patientDirectory;
@@ -144,13 +146,18 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
     return () => { cancelled = true; };
   }, [actor?.id, actor?.role, contextRevision]);
 
+  const choosePatient = (patient: PatientOption | null) => {
+    setChosen(patient);
+    handlePatientChange(patient?.id ?? '');
+  };
+
   const handlePatientChange = (id: string) => {
     const next = new URLSearchParams(searchParams);
     next.delete('reportId');
     next.delete('planId');
     if (id) next.set('patientId', id);
     else next.delete('patientId');
-    setSearchParams(next, { replace: true, state: null });
+    setSearchParams(next, { replace: !!patientId, state: null });
   };
 
   const handleTabChange = (_event: React.SyntheticEvent, nextTab: string) => {
@@ -323,18 +330,17 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
       state={{ patientDirectory: returnDirectory }} size="small" sx={{ mb: 1 }}>
       {text('返回患者目录', 'Back to patient directory')}
     </Button>}
-    <Stack direction="row" flexWrap="wrap" gap={1} alignItems="center" sx={{mb:1.5}}>
+    <Stack direction={{xs:"column", sm:"row"}} flexWrap="wrap" gap={1} alignItems={{xs:"stretch", sm:"center"}} sx={{mb:1.5}}>
     <Typography variant="h5" component="h1">
       {isCareStaff ? text('患者工作区', 'Patient workspace') : text('患者记录', 'Clinical records')}
     </Typography>
-    {(isCareStaff || actor.role === 'admin') && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{flex:'1 1 165px',minWidth:0}}>
+    {(isCareStaff || actor.role === 'admin') && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{flex:{xs:'none', sm:'1 1 300px'},minWidth:0}}>
       <PatientSelect size="small" label={text('选择患者', 'Select a patient')} role={actor.role} actorId={actor.id}
         value={selected ? { id: selected, name: selectedPatientName } : undefined}
-        sx={{ width: { xs: '100%', sm: 340 } }} onChange={patient => {
-          setChosen(patient);
-          handlePatientChange(patient?.id ?? '');
-        }} />
-      {actor.role === 'admin' && <TextField size="small" label="患者编号" value={patientId}
+        sx={{ width: { xs: '100%', sm: 340 } }} onChange={choosePatient} />
+      {actor.role === 'admin' && !selected && !showId &&
+        <Button onClick={() => setShowId(true)}>{text('按完整编号打开', 'Open by full ID')}</Button>}
+      {actor.role === 'admin' && (selected || showId) && <TextField size="small" label={text('患者编号', 'Patient ID')} value={patientId}
         onChange={event => handlePatientChange(event.target.value)} />}
     </Stack>}
     </Stack>
@@ -369,9 +375,8 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
     {!selected && actor.role === 'patient' && !contextError && <Typography role="status" color="text.secondary" sx={{ mb: 2 }}>
       正在解析本人患者档案…
     </Typography>}
-    {!selected && actor.role !== 'admin' && actor.role !== 'patient' && <Alert severity="info" sx={{ mb: 2 }}>
-      {text('选择患者后查看档案、报告、宣教和健康指标。', 'Select a patient to view records, reports, education and health indicators.')}
-    </Alert>}
+    {!selected && clinical && <PatientDirectoryStart role={actor.role} actorId={actor.id}
+      action={isCareStaff ? text('打开工作区', 'Open workspace') : text('查看记录', 'View record')} onChoose={choosePatient} />}
     {selected && <Tabs aria-label={text('患者资料', 'Patient information')} value={tab} onChange={handleTabChange}
       variant="scrollable" scrollButtons="auto" sx={{ mb: 2 }}>
       <Tab value="portrait" label={isCareStaff ? text('患者画像','Patient overview') : text('画像', 'Overview')} /><Tab value="education" label={text('宣教', 'Education')} />

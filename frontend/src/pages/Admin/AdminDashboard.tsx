@@ -1,3 +1,4 @@
+import WorkBrief from '../../components/Agent/WorkBrief';
 import { listReferences } from '../../services/contentRegister';
 import { useCallback, useState } from 'react';
 import { Alert, Box, Button, Card, CardActionArea, Chip, CircularProgress, Divider, InputAdornment, Paper, Stack, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
@@ -72,9 +73,13 @@ function AdminHomeForAccount() {
     { label: text('核对来源答卷', 'Review source reconciliation'), value: reconciliation.data,
       to: menuPathFor('admin.integration-runs') + '#answer-reconciliation', resource: reconciliation },
   ];
-  const empty = tasks.every(({ value, resource }) => value != null && !value && !resource.error && !resource.loading);
+  // Counts and boolean exceptions are different units: summarize by workstream.
+  const pending = tasks.filter(task => task.value);
+  const unavailable = tasks.filter(task => task.resource.error).length;
+  const checking = tasks.some(task => task.resource.loading);
+  const empty = !checking && !unavailable && pending.length === 0;
   const numbers = new Intl.NumberFormat(preferences.language);
-  const refreshing = tasks.some(({ resource }) => resource.loading) || overview.loading;
+  const refreshing = checking || overview.loading;
   const query = serviceQuery.trim().toLocaleLowerCase(preferences.language);
   const serviceGroups = groups.map(group => ({
     title: label(group.name), id: group.path,
@@ -91,7 +96,15 @@ function AdminHomeForAccount() {
 
   return <Stack spacing={{ xs: 2, md: 2.5 }} sx={{ maxWidth: 1440, mx: 'auto' }}>
     <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
-      <Typography component="h1" variant="h5" fontWeight={750}>{text('管理工作台', 'Administration workspace')}</Typography>
+      <Box>
+        <Typography component="h1" variant="h5" fontWeight={750}>{text('管理工作台', 'Administration workspace')}</Typography>
+        <Typography variant="body2" color="text.secondary" role="status" mt={0.5}>
+          {checking ? text('正在核对业务状态…', 'Checking operations…') :
+            unavailable === tasks.length ? text('待办状态暂不可用，请重试。', 'Queue status unavailable. Please retry.') :
+            text(`${pending.length} 类业务待处理 · ${unavailable ? unavailable + ' 类待核实' : '已核对 ' + tasks.length + ' 类'}`,
+              `${pending.length} workstreams need attention · ${unavailable ? unavailable + ' unavailable' : tasks.length + ' checked'}`)}
+        </Typography>
+      </Box>
       <Button variant="outlined" startIcon={<Refresh />} disabled={refreshing} onClick={() => {
         tasks.forEach(({ resource }) => resource.reload());
         overview.reload();
@@ -106,11 +119,16 @@ function AdminHomeForAccount() {
       gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1.15fr) minmax(0, 1fr)' },
     }}>
       <Paper variant="outlined" component="section" aria-labelledby="admin-tasks-heading" sx={{ gridArea: 'tasks', overflow: 'hidden' }}>
-        <Typography id="admin-tasks-heading" component="h2" variant="h6" fontWeight={700} sx={{ px: 2.5, pt: 2, pb: 1.25 }}>
-          {text('待处理事项', 'Needs attention')}
-        </Typography>
+        <Stack direction="row" flexWrap="wrap" alignItems="center" justifyContent="space-between" px={2} py={0.5}>
+          <Typography id="admin-tasks-heading" component="h2" variant="h6" fontWeight={700}>
+            {text('待处理事项', 'Needs attention')}
+          </Typography>
+          {!checking && unavailable < tasks.length && <WorkBrief scope="admin" facts={{
+            applications:queue.data, returned:returned.data, sync:sync.data, answers:reconciliation.data,
+          }} />}
+        </Stack>
         <Divider />
-        <Stack spacing={0.75} sx={{ p: 1.5, minHeight: { lg: 104 } }}>
+        <Stack spacing={0.5} sx={{ p: 1.25 }}>
           {empty && <Typography color="text.secondary" role="status" sx={{ px: 1, py: 0.5 }}>
             {text('目前没有待处理事项。', 'You are all caught up.')}
           </Typography>}
@@ -118,7 +136,7 @@ function AdminHomeForAccount() {
             <Box key={to} sx={{ '&:empty': { display: 'none' } }}>
               {Boolean(value) && <CardActionArea component={Link} to={to} sx={{
                 display: 'flex', justifyContent: 'space-between', gap: 1, p: 1.25, minHeight: 52,
-                border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper',
+                borderLeft: 3, borderColor: 'warning.main', bgcolor: 'action.hover',
                 '&:hover': { bgcolor: 'action.hover' },
               }}>
                 <Typography variant="body2" fontWeight={650}>{taskLabel}</Typography>
@@ -145,10 +163,10 @@ function AdminHomeForAccount() {
         <Box sx={{ display: 'grid', gap: { xs: 0.75, md: 1.25 }, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' } }}>
           {clinicalShortcuts.map(({ title, description, to, Icon }) => <Card variant="outlined" key={to} sx={{ borderRadius: 1.5, boxShadow: 'none' }}>
             <CardActionArea component={Link} to={to} sx={{
-              display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'auto minmax(0, 1fr) auto' },
-              gap: { xs: 0.5, md: 1 }, alignItems: 'center', justifyItems: { xs: 'center', md: 'initial' },
-              alignContent: 'center', height: '100%', minHeight: 76, p: { xs: 0.75, md: 1.5 },
-              textAlign: { xs: 'center', md: 'left' },
+              display: 'grid', gridTemplateColumns: { xs: 'auto minmax(0,1fr) auto', sm:'minmax(0,1fr)', md:'auto minmax(0,1fr) auto' },
+              gap: 1, alignItems: 'center', justifyItems: { xs: 'start', sm:'center', md: 'start' },
+              alignContent: 'center', height: '100%', minHeight: {xs:52, md:76}, p: { xs: 1, md: 1.5 },
+              textAlign: { xs: 'left', sm:'center', md: 'left' },
             }}>
               <Box sx={{ display: 'grid', placeItems: 'center', width: { xs: 30, md: 38 }, height: { xs: 30, md: 38 }, borderRadius: 1,
                 color: 'primary.main', bgcolor: theme => alpha(theme.palette.primary.main, 0.09) }}>
@@ -158,7 +176,7 @@ function AdminHomeForAccount() {
                 <Typography fontWeight={700} variant="body2">{title}</Typography>
                 <Typography color="text.secondary" variant="caption" sx={{ display: { xs: 'none', md: 'block' } }}>{description}</Typography>
               </Box>
-              <ArrowForward fontSize="small" color="action" aria-hidden sx={{ display: { xs: 'none', md: 'block' } }} />
+              <ArrowForward fontSize="small" color="action" aria-hidden sx={{ display: { xs:'block', sm: 'none', md: 'block' } }} />
             </CardActionArea>
           </Card>)}
         </Box>
@@ -208,13 +226,13 @@ function AdminHomeForAccount() {
         {!!overview.error && <Alert severity="warning" action={<Button onClick={overview.reload}>{text('重试', 'Retry')}</Button>}>
           {text('系统概览暂时无法加载。', 'System overview unavailable.')}
         </Alert>}
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))' }, p: 1.5, gap: 1 }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', py: 2 }}>
           {totals.map(metric => <CardActionArea component={Link} key={metric.to} to={metric.to} sx={{
             display: 'flex', alignItems: 'flex-start', flexDirection: 'column', gap: 0.5, px: 1.25, py: 1,
-            minHeight: 72, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'action.hover',
+            minHeight: 72, '& + &': { borderLeft: 1, borderColor: 'divider' }, '&:hover': { bgcolor:'action.hover' },
           }}>
             <Typography variant="caption" color="text.secondary">{metric.label}</Typography>
-            <Typography variant="h6" fontWeight={750} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+            <Typography variant="h5" color="primary" fontWeight={750} sx={{ overflowWrap:"anywhere", fontVariantNumeric: 'tabular-nums' }}>
               {overview.loading ? '…' : typeof metric.value === 'number' && Number.isSafeInteger(metric.value) && metric.value >= 0 ? numbers.format(metric.value) : '—'}
             </Typography>
           </CardActionArea>)}

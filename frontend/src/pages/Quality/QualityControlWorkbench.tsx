@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Button, Container, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Container, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
@@ -68,15 +68,23 @@ function QualityWorkspace({ actor }: {actor: {id: string; role: string}}) {
   const scopeKey = JSON.stringify(filters);
   return <Container maxWidth="xl"><Stack spacing={2}>
     <Typography variant="h4" component="h1">{text('过程质控工作台', 'Quality Workbench')}</Typography>
-    <Typography color="text.secondary">{text('查看真实业务过程，人工核实问题并跟踪整改与复核。正式质控报告使用经签认的项目规则。', 'Review operational records, verify issues, and track remediation and review. Clinical quality reports use signed project criteria.')}</Typography>
+    <Typography color="text.secondary" variant="body2">{text('查看真实业务过程，人工核实问题并跟踪整改与复核。正式质控报告使用经签认的项目规则。', 'Review operational records, verify issues, and track remediation and review. Clinical quality reports use signed project criteria.')}</Typography>
     {!medical && <Alert severity="info">{text('管理员可查看当前记录与处置历史；问题登记、分派和复核由当前获授权的医护操作。', 'Administrators can view records and history. Authorized care staff handle issue registration, assignment, and review.')}</Alert>}
-    <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable" scrollButtons="auto" aria-label={text('质控工作区', 'Quality workspace')}>
+    <Tabs value={tab} onChange={(_, value) => setTab(value)} aria-label={text('质控工作区', 'Quality workspace')} sx={{
+      '& .MuiTabs-flexContainer, & .MuiTabs-list': {display:'grid',gridTemplateColumns:{xs:'repeat(2,minmax(0,1fr))',md:'repeat(4,minmax(0,1fr))'}},
+      '& .MuiTab-root': {minWidth:0,maxWidth:'none',px:0.5,overflowWrap:'anywhere'},
+      '& .Mui-selected': {bgcolor:'action.selected',boxShadow:'inset 0 -2px currentColor'},
+      '& .MuiTabs-indicator': {display:'none'},
+    }}>
       <Tab value="issues" label={text('人工问题处置', 'Issue handling')} /><Tab value="rehab_plan" label={text('康复方案过程', 'Rehabilitation plans')} /><Tab value="followup" label={text('随访过程', 'Follow-ups')} /><Tab value="indicators" label={text('正式质控', 'Clinical quality')} />
     </Tabs>
-    {tab !== 'indicators' && <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={2}>
+    {tab !== 'indicators' && <Box component="details" key={tab + scopeKey} open={processTab || !!appliedId}
+      sx={{'& summary':{cursor:'pointer',minHeight:44,lineHeight:1.6,overflowWrap:'anywhere',color:'primary.main',py:1}}}>
+      <summary>{processTab ? text('过程筛选', 'Process filters') : text('患者范围', 'Patient scope')} · {appliedId || text('全部授权患者', 'All authorized patients')}</summary>
+      <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={2}>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
-        <PatientSelect role={actor.role} actorId={actor.id} size="small" sx={{minWidth:230}}
-          label={text('患者范围（留空查看全部授权患者）','Patient scope (blank for all authorized patients)')}
+        <PatientSelect role={actor.role} actorId={actor.id} size="small" sx={{minWidth:{xs:0,md:230}}}
+          label={text('指定患者（选填）','Patient (optional)')}
           value={patientId ? resolvedPatient ?? (scoped.loading ? undefined : {id:patientId,name:patientId}) : undefined}
           onChange={patient => { setPicked(patient); setPatientId(patient?.id || ''); }} />
         {processTab && <><TextField label={text('开始日期（选填）', 'Start date (optional)')} type="date" size="small" value={startDate} onChange={event => setStartDate(event.target.value)} InputLabelProps={{ shrink: true }} />
@@ -85,7 +93,7 @@ function QualityWorkspace({ actor }: {actor: {id: string; role: string}}) {
       </Stack>
       {processTab && <Typography variant="body2" color="text.secondary">{text('日期按本地日历日查询，包含所选结束日。日期筛选仅作用过程事实与统计报告。', 'Dates use local calendar days and include the selected end date. Date filters apply only to process facts and reports.')}</Typography>}
       {filterError && <Alert severity="error">{filterError}</Alert>}
-    </Stack></Paper>}
+    </Stack></Paper></Box>}
     {tab === 'indicators' && <ClinicalQualityPanel actor={actor} />}
     {!filters && tab !== 'indicators' && <Alert severity="error">{text('日期范围无效，请重新设置筛选。','Invalid date range. Update the filters.')}</Alert>}
     {filters && (tab === 'issues' ? <QualityIssueList key={scopeKey} patientId={filters.patient_id} actor={actor} patientNames={patientNames} refresh={issueRefresh} onOpen={setIssueId} /> : tab === 'indicators' ? null :

@@ -1,3 +1,4 @@
+import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 import { useDecision } from '../../hooks/useDecision';
 import { matchesTrainingCycle, matchesTrainingReview } from '../../shared/contracts';
 import EpisodeInbox from "./EpisodeInbox";
@@ -1536,7 +1537,7 @@ export default function ClinicianPlanWorkbench({ progress = false }: { progress?
   return <Workspace key={`${actor.id}:${actor.role}:${progress}`} actor={actor} progress={progress} />;
 }
 function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const patientId = searchParams.get('patientId') || '';
@@ -1560,7 +1561,7 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
     }
     if (id) next.set('patientId', id);
     else next.delete('patientId');
-    setSearchParams(next, { replace: true, state: id === prevPatientId ? location.state : null });
+    setSearchParams(next, { replace: !!prevPatientId, state: id === prevPatientId ? location.state : null });
   };
   return <Container maxWidth="lg" sx={{ py: 3 }}><Stack spacing={2.5}>
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1}>
@@ -1582,6 +1583,8 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
     </Stack>}>{workbenchError(scoped.error, '所选患者没有加载成功。')}</Alert>}
     {(!searchParams.has('planId') || !patientId) && <PatientSelect role={actor.role} actorId={actor.id} label={uiLabel("选择已授权患者")}
           value={patient || undefined} onChange={changePatient} sx={{maxWidth:450}} />}
+    {!patientId && <PatientDirectoryStart role={actor.role} actorId={actor.id} onChoose={changePatient}
+      action={progress ? text('查看进度', 'View progress') : text('打开方案', 'Open plans')} />}
     {patient && <PatientWorkspace key={`${actor.id}:${patient.id}`} actor={actor} patient={patient} progress={progress}
       initialPlanId={searchParams.get('planId') || undefined} startCreating={!progress && searchParams.get('create') === '1'} />}
   </Stack></Container>;

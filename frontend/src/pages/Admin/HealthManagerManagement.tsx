@@ -1,6 +1,8 @@
+import { useAdminDirectory } from '../../components/Admin/useAdminDirectory';
+import DirectoryGroups from '../../components/Admin/DirectoryGroups';
 import AccountStatusButton from "../../components/Admin/AccountStatusButton";
 import { useInterface } from '../../interface/InterfaceProvider';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Box,
   Typography,
@@ -15,7 +17,6 @@ import {
   TableContainer,
   TableHead,
   TableRow,
-  MenuItem,
   CircularProgress,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
@@ -37,59 +38,21 @@ interface HealthManagerRow {
   join_date?: string;
 }
 
+const loadDirectory = (signal: AbortSignal) => apiClient.get<HealthManagerRow[]>('/admin/health-managers', { signal });
+
 const HealthManagerManagement: React.FC = () => {
-  const { label: uiLabel } = useInterface();
-  const [isLoading, setIsLoading] = useState(true);
-  const [managers, setManagers] = useState<HealthManagerRow[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const { label: uiLabel, text } = useInterface();
+  const { rows: managers, isLoading, error, reload } = useAdminDirectory(loadDirectory, '获取健康管理师数据失败');
+  const [byLoad, setByLoad] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterDepartment, setFilterDepartment] = useState('全部');
-  const [reloadKey, setReloadKey] = useState(0);
+  const [filterDepartment, setFilterDepartment] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const fetchManagers = async () => {
-      setIsLoading(true);
-      setError(null);
-
-      try {
-        const response = await apiClient.get('/admin/health-managers');
-        if (!cancelled) {
-          setManagers(Array.isArray(response.data) ? response.data : []);
-        }
-      } catch (err: any) {
-        if (!cancelled) {
-          const errorMessage = err.response
-            ? `获取健康管理师数据失败: ${err.response.status} ${err.response.statusText || ''}${err.response.data?.detail ? ` (${err.response.data.detail})` : ''}`
-            : `获取健康管理师数据失败: ${err.message || '未知错误'}`;
-          setError(errorMessage);
-        }
-      } finally {
-        if (!cancelled) {
-          setIsLoading(false);
-        }
-      }
-    };
-
-    fetchManagers();
-    return () => {
-      cancelled = true;
-    };
-  }, [reloadKey]);
-
-  // 科室筛选选项从真实数据中提取
-  const departmentOptions = useMemo(() => {
-    const deps = Array.from(new Set(managers.map(m => m.department).filter(Boolean)));
-    return ['全部', ...deps];
-  }, [managers]);
 
   // 客户端筛选：科室 + 关键词搜索
   const filteredManagers = useMemo(() => {
     const keyword = searchTerm.trim().toLowerCase();
-    return managers.filter(manager => {
-      if (filterDepartment !== '全部' && manager.department !== filterDepartment) {
+    const matches = managers.filter(manager => {
+      if (filterDepartment !== null && (manager.department || '') !== filterDepartment) {
         return false;
       }
       if (keyword) {
@@ -103,15 +66,10 @@ const HealthManagerManagement: React.FC = () => {
       }
       return true;
     });
-  }, [managers, filterDepartment, searchTerm]);
+    const count = (person: HealthManagerRow) => person.patients ?? -1;
+    return byLoad ? matches.sort((a,b) => count(b) - count(a)) : matches;
+  }, [managers, filterDepartment, searchTerm, byLoad]);
 
-  const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    setSearchTerm(event.target.value);
-  };
-
-  const handleFilterDepartmentChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    setFilterDepartment(event.target.value);
-  };
 
   const renderText = (value: unknown) => {
     if (value === null || value === undefined || value === '') {
@@ -139,7 +97,7 @@ const HealthManagerManagement: React.FC = () => {
         <Typography color="error" variant="body1" gutterBottom>
           {error}
         </Typography>
-        <Button variant="outlined" onClick={() => setReloadKey(key => key + 1)}>
+        <Button variant="outlined" onClick={reload}>
           {uiLabel("重试")}{' '}</Button>
       </Box>
     );
@@ -163,14 +121,17 @@ const HealthManagerManagement: React.FC = () => {
           {isLoading && <CircularProgress size={20} />}
         </Box>
       )}
-      <Box mb={3} display="flex" alignItems="center" flexWrap="wrap" gap={2}>
+      {!error && !isLoading && <DirectoryGroups title={uiLabel("科室")} values={managers.map(person => person.department)}
+        selected={filterDepartment} onSelect={setFilterDepartment} />}
+      <Box mb={2} display="flex" alignItems="center" flexWrap="wrap" gap={1}>
         <TextField
+          size="small" inputProps={{ 'aria-label': text('查找健管师', 'Find care manager') }}
           fullWidth
           placeholder={uiLabel("搜索管理师姓名、科室或专长...")}
           variant="outlined"
           value={searchTerm}
-          onChange={handleSearchChange}
-          sx={{ flex: '1 1 240px' }}
+          onChange={event => setSearchTerm(event.target.value)}
+          sx={{ flex: '1 1 160px' }}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
@@ -179,18 +140,10 @@ const HealthManagerManagement: React.FC = () => {
             ),
           }}
         />
-        <TextField
-          select
-          label={uiLabel("科室")}
-          variant="outlined"
-          value={filterDepartment}
-          onChange={handleFilterDepartmentChange}
-          sx={{ minWidth: 140 }}
-        >
-          {departmentOptions.map((dept) => (
-            <MenuItem key={dept} value={dept}>{dept}</MenuItem>
-          ))}
-        </TextField>
+        <Button variant={byLoad ? 'contained' : 'outlined'} aria-pressed={byLoad} onClick={() => setByLoad(!byLoad)}>
+          {text('管理人数从多到少', 'Most patients first')}
+        </Button>
+
       </Box>
 
       {filteredManagers.length > 0 && <Paper variant="outlined" sx={{ display: { xs: 'block', md: 'none' } }}>
@@ -204,7 +157,7 @@ const HealthManagerManagement: React.FC = () => {
             <Typography variant="body2" sx={{ mt: 1 }}>{[manager.department, manager.title, manager.specialty].filter(Boolean).join(' · ')}</Typography>
             <Typography variant="body2">{[manager.phone, manager.email].filter(Boolean).join(' · ')}</Typography>
             <Typography variant="body2">{uiLabel('管理患者数')}：{manager.patients ?? uiLabel('暂无')}</Typography>
-            <AccountStatusButton account={manager} role="health_manager" onUpdated={() => setReloadKey(key => key + 1)} />
+            <AccountStatusButton account={manager} role="health_manager" onUpdated={reload} />
           </Box>
         ))}
       </Paper>}
@@ -230,7 +183,7 @@ const HealthManagerManagement: React.FC = () => {
                       {uiLabel("暂无健康管理师数据")}
                     </Typography>
                     <Typography variant="caption" color="text.disabled" display="block" sx={{ mt: 1 }}>
-                      {searchTerm || filterDepartment !== '全部' ? '没有符合筛选条件的健康管理师' : '添加健康管理师账号后会显示在这里'}
+                      {searchTerm || filterDepartment !== null ? '没有符合筛选条件的健康管理师' : '添加健康管理师账号后会显示在这里'}
                     </Typography>
                   </Box>
                 </TableCell>
@@ -257,7 +210,7 @@ const HealthManagerManagement: React.FC = () => {
                     ) : (
                       '—'
                     )}
-                    <AccountStatusButton account={manager} role="health_manager" onUpdated={() => setReloadKey(key => key + 1)} />
+                    <AccountStatusButton account={manager} role="health_manager" onUpdated={reload} />
                   </TableCell>
                 </TableRow>
               ))
@@ -265,7 +218,7 @@ const HealthManagerManagement: React.FC = () => {
           </TableBody>
         </Table>
       </TableContainer>
-      <AccountCreateDialog open={createOpen} title={uiLabel("添加健康管理师")} path="/admin/health-managers" role="health_manager" onClose={() => setCreateOpen(false)} onCreated={() => setReloadKey(key => key + 1)} />
+      <AccountCreateDialog open={createOpen} title={uiLabel("添加健康管理师")} path="/admin/health-managers" role="health_manager" onClose={() => setCreateOpen(false)} onCreated={reload} />
     </Box>
   );
 };

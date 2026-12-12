@@ -1,8 +1,9 @@
+import DirectoryGroups from '../../components/Admin/DirectoryGroups';
 import { formDialogSx, useFormExit } from "../../hooks/useFormExit";
 import { useAsyncResource } from "../../hooks/useAsyncResource";
 import { useAdminId } from "../../components/Admin/useAdminScope";
 import { useInterface } from '../../interface/InterfaceProvider';
-import React, { useState, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import {
   Box,
   Typography,
@@ -44,13 +45,14 @@ export default function OrganizationManagement() {
 }
 
 function Directory() {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
   const load = useCallback(async (signal: AbortSignal) => {
     const { data } = await apiClient.get<OrganizationRow[]>('/admin/organizations', { signal });
     if (!Array.isArray(data)) throw new Error('机构列表格式无效');
     return data;
   }, []);
   const { data, loading, error, reload } = useAsyncResource(load);
+  const [kind, setKind] = useState<string | null>(null);
   const [keyword, setKeyword] = useState('');
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState(empty);
@@ -89,7 +91,7 @@ function Directory() {
       setBusy(false);
     }
   };
-  const rows = data?.filter(row => [row.name, row.id, row.address, row.type, types[row.type || ''], row.contact_person, row.contact_phone]
+  const rows = data?.filter(row => kind === null || (row.type || '') === kind).filter(row => [row.name, row.id, row.address, row.type, types[row.type || ''], row.contact_person, row.contact_phone]
     .some(field => field?.toLowerCase().includes(keyword.trim().toLowerCase())));
   const field = (key: keyof typeof empty, label: string) => <TextField fullWidth margin="dense" autoFocus={key === 'name'}
     required={key === 'name'} disabled={busy} label={uiLabel(label)} value={draft[key]}
@@ -102,11 +104,14 @@ function Directory() {
     </Box>
     <Typography color="text.secondary" sx={{ mb: 2 }}>{uiLabel('维护机构资料和启停状态。项目人员的角色与负责关系请在「患者与问卷来源」中管理。')}</Typography>
     {notice && <Alert severity="success">{notice}</Alert>}
-    <TextField fullWidth margin="normal" label={uiLabel('搜索机构或联系人')} value={keyword} onChange={e => setKeyword(e.target.value)}
+    {data && <DirectoryGroups title={text('机构类型', 'Organization type')} values={data.map(row => row.type)}
+      label={value => uiLabel(types[value] || value)} selected={kind} onSelect={setKind} />}
+    <TextField fullWidth size="small" margin="normal" label={uiLabel('搜索机构或联系人')} value={keyword} onChange={e => setKeyword(e.target.value)}
       InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment> }} />
     {loading && <CircularProgress size={24} />}
     {!!error && <Alert severity="error" action={<Button onClick={reload}>{uiLabel('重试')}</Button>}>{uiLabel('机构列表加载失败。')}</Alert>}
-    {rows?.length === 0 && <Typography>{uiLabel(keyword ? '没有符合搜索条件的机构' : '添加机构后会显示在这里')}</Typography>}
+    {rows?.length === 0 && <Typography>{uiLabel(keyword || kind !== null ? '没有符合搜索条件的机构' : '添加机构后会显示在这里')}
+      {(keyword || kind !== null) && <Button onClick={() => { setKind(null); setKeyword(''); }}>{text('清除筛选','Clear filters')}</Button>}</Typography>}
     <Paper variant="outlined">
       {rows?.map((row, i) => <Box key={row.id || i} sx={{ p: 2, display: 'grid', gap: 1, alignItems: 'center',
         gridTemplateColumns: { xs: '1fr', md: '2fr 2fr 1fr auto' }, '& + &': { borderTop: 1, borderColor: 'divider' } }}>

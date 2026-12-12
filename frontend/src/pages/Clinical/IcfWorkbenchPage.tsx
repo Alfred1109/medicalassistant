@@ -1,7 +1,9 @@
+import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 // ICF 工作台（T71）：ICF 结构化评估、指标自动预警、正式报告查看/审核/导出。
 // 临床口径说明：类目字典、指标阈值与判定结论均为后端可配置默认值，
 // 统一标注「待临床确认，可后台维护」；页面不做本地临床判定。
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
 import {
   Alert, Box, Button, Chip, Container, Divider, FormControlLabel, MenuItem, Paper,
   Stack, Switch, Tab, Tabs, TextField, Typography,
@@ -16,7 +18,7 @@ import {
   icfError, icfMetricStateLabel,
   icfMetricValueText, icfQualifierLabel, validateIcfItems,
 } from '../../utils/icf';
-import type { IcfCategory, IcfItemInput } from '../../utils/icf';
+import type { IcfItemInput } from '../../utils/icf';
 import {
   icfApi, type IcfAssessment, type IcfMetricConfig, type IcfMetricsResult,
   type IcfReport,
@@ -38,7 +40,7 @@ export default function IcfWorkbenchPage() {
     const next = new URLSearchParams(searchParams);
     if (id) next.set('patientId', id);
     else next.delete('patientId');
-    if (id !== patientId) setSearchParams(next, { replace: true, state: null });
+    if (id !== patientId) setSearchParams(next, { replace: !!patientId, state: null });
   };
   return <IcfWorkspace key={`${actor.id}:${actor.role}:${patientId}`} role={actor.role}
     actorId={actor.id} patientId={patientId} setPatient={setPatient} />;
@@ -98,6 +100,8 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
             </Stack>
           </Paper>
         }
+        {!patientId && !busy && <PatientDirectoryStart role={role} actorId={actorId}
+          action={text('进入评估', 'Open assessment')} onChoose={patient => setPatient(patient.id)} />}
         {role === 'admin' && (
           <Alert severity="warning">
             {text('管理员可查看评估。评估录入、审核与预警评估由获授权医护操作。', 'Administrators can view assessments. Authorized care staff enter and review assessments and alerts.')}
@@ -139,9 +143,19 @@ function useTabDraft(onDirty: TabProps['onDirty'], dirty: boolean) {
 
 // ---------------- ICF 评估 ----------------
 
+async function loadEnabledCategories(signal: AbortSignal) {
+  const { data } = await icfApi.categories(signal);
+  if (!Array.isArray(data?.categories) || data.categories.some(row =>
+    !row || typeof row.enabled !== 'boolean' || typeof row.id !== 'string' ||
+    typeof row.name !== 'string' || typeof row.code !== 'string' || !row.code.trim())) {
+    throw new Error('Invalid ICF categories');
+  }
+  return data.categories.filter(category => category.enabled);
+}
+
 function AssessmentTab({ patientId, medical, run, write, onMessage, onDirty }: TabProps) {
   const { text } = useInterface();
-  const [categories, setCategories] = useState<IcfCategory[]>([]);
+  const dictionary = useAsyncResource(loadEnabledCategories, medical && !!patientId);
   const [assessments, setAssessments] = useState<IcfAssessment[]>([]);
   const [loadedPatient, setLoadedPatient] = useState('');
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -149,10 +163,6 @@ function AssessmentTab({ patientId, medical, run, write, onMessage, onDirty }: T
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
 
   useTabDraft(onDirty, draftSource !== 'manual' || Object.values(draft).some(Boolean) || Object.values(reviewNotes).some(Boolean));
-  const loadCategories = useCallback(() => run(async () => {
-    const { data } = await icfApi.categories();
-    setCategories(data.categories);
-  }), [run]);
 
   const loadAssessments = useCallback(() => run(async () => {
     if (!patientId) { setAssessments([]); setLoadedPatient(''); return; }
@@ -162,11 +172,7 @@ function AssessmentTab({ patientId, medical, run, write, onMessage, onDirty }: T
     setLoadedPatient(patientId);
   }), [run, patientId]);
 
-  useEffect(() => { void loadCategories(); }, [loadCategories]);
   useEffect(() => { void loadAssessments(); }, [loadAssessments]);
-
-  const enabledCategories = useMemo(
-    () => categories.filter(category => category.enabled), [categories]);
 
   const submit = () => write(async () => {
     if (!patientId) throw new Error('请先选择患者。');
@@ -205,7 +211,12 @@ function AssessmentTab({ patientId, medical, run, write, onMessage, onDirty }: T
       <Typography variant="body2" color="text.secondary">
           {text('限定值口径：0 无问题 / 1 轻度 / 2 中度 / 3 重度 / 4 完全；也可录入定性描述（1-20 字）。', 'Qualifier scale: 0 none / 1 mild / 2 moderate / 3 severe / 4 complete; a 1–20 character description is also allowed. ')}{ICF_PENDING_CONFIRMATION_NOTE}
       </Typography>
-      {medical && patientId && (
+      {dictionary.loading && <Typography role="status">{text('正在读取评估类目…', 'Loading assessment categories…')}</Typography>}
+      {!!dictionary.error && <Alert severity="warning" action={<Button onClick={dictionary.reload}>{text('重试', 'Retry')}</Button>}>
+        {text('评估类目暂不可用，无法新增评估。', 'Categories unavailable. New assessments are disabled.')}
+      </Alert>}
+      {dictionary.data?.length === 0 && <Alert severity="info">{text('暂无已启用的评估类目。', 'No assessment categories are enabled.')}</Alert>}
+      {dictionary.data && dictionary.data.length > 0 && (
         <Paper variant="outlined" sx={{ p: 2 }}>
           <Typography variant="subtitle2">{text('新增评估', 'New assessment')}</Typography>
           <TextField select size="small" label={text('评估来源', 'Assessment source')} value={draftSource}
@@ -215,7 +226,7 @@ function AssessmentTab({ patientId, medical, run, write, onMessage, onDirty }: T
             <MenuItem value="plan">{text('康复方案', 'Rehabilitation plan')}</MenuItem>
           </TextField>
           {ICF_DOMAINS.map(domain => {
-            const rows = enabledCategories.filter(category => category.domain === domain);
+            const rows = (dictionary.data ?? []).filter(category => category.domain === domain);
             if (rows.length === 0) return null;
             return (
               <Box key={domain} sx={{ mt: 2 }}>

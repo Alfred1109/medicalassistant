@@ -72,6 +72,80 @@ function PatientHome() {
     : rehabPlans.length ? text('医护已发布方案', 'Your care team published a plan')
     : text('暂无已发布的康复方案', 'No published rehabilitation plan yet');
 
+  const highlightPlan = !taskAction && !todoLoading && !todoError && !todoSourceErrors.length && visiblePlans.length > 0 && activePlanCount > 0;
+  const focusStyle = {
+    borderLeft: 4, borderColor: 'primary.main', bgcolor: 'var(--rehab-accent-soft)',
+    boxShadow: 'none',
+  };
+
+  const hasTraining = (plan: typeof rehabPlans[number]) =>
+    !plan.completion && Array.isArray(plan.items) && plan.items.some(item => item?.intervention_type === 'exercise');
+  const todosPanel = (
+    <Paper component="section" aria-labelledby="patient-todos-title" sx={{ p: { xs: 2, sm: 2.5 }, mb: 2, ...(taskAction && focusStyle) }}>
+      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+        <Typography id="patient-todos-title" component="h2" variant="h6">{text('待办', 'Tasks')}</Typography>
+        <Button component={Link} to="/app/patient/todos" state={homeReturn} size="small">
+          {text('全部待办', 'All tasks')}
+        </Button>
+      </Stack>
+      {todoLoading ? <PanelLoading label={text('正在读取健康任务…', 'Loading health tasks…')} /> :
+        todoError ? <PanelError message={text('健康任务加载失败', 'Health tasks failed to load')} retryLabel={text('重试', 'Retry')} onRetry={retryTasks} /> :
+        taskAction ? <Stack spacing={0.75} alignItems="flex-start">
+          <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{taskAction.title}</Typography>
+          {taskAction.description && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{taskAction.description}</Typography>}
+          <Button component={Link} to={taskAction.href} state={homeReturn} variant="contained" sx={{ minHeight: 46, width: {xs:"100%", sm:"auto"} }}>{taskAction.label}</Button>
+          {todoItems.length > 1 && <Typography variant="body2" color="text.secondary">
+            {text(`另有 ${todoItems.length - 1} 项待办`, `${todoItems.length - 1} more tasks`)}
+          </Typography>}
+        </Stack> : !todoSourceErrors.length && <Typography color="text.secondary">
+          {text('暂无待填问卷、待签同意书或待补交视频', 'No questionnaires, consents or training supplements due')}</Typography>}
+      {!todoLoading && !todoError && <TaskAvailability codes={todoSourceErrors} retry={retryTasks} />}
+    </Paper>
+  );
+  const plansPanel = (
+    <Paper component="section" aria-labelledby="patient-plan-title" sx={{ p: { xs: 2, sm: 2.5 }, mb: 2, ...(highlightPlan && focusStyle) }}>
+      <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} mb={1}>
+        <Typography id="patient-plan-title" component="h2" variant="h6">{text('当前方案', 'Current plan')}</Typography>
+        <Button component={Link} to="/app/rehab-plans" state={homeReturn} size="small">
+          {text('查看全部方案','All plans')}
+        </Button>
+      </Stack>
+      {loading ? <PanelLoading label={text('正在读取方案状态…', 'Loading plan status…')} /> :
+        rehabPlansError ? <PanelError message={text('方案状态暂不可用', 'Plan status unavailable')} retryLabel={text('重试', 'Retry')} onRetry={retryPlans} /> :
+        <Stack spacing={1} alignItems="flex-start">
+          <Typography component="h3" variant="subtitle1" fontWeight={700}>{stage}</Typography>
+          {visiblePlans.map(plan => <Box key={plan.id} sx={{ width:'100%', overflowWrap:'anywhere',
+            '& + &': { borderTop: 1, borderColor:'divider', pt:1.5 } }}>
+            <Typography fontWeight={600}>{plan.content.name || text('未命名方案','Untitled plan')}</Typography>
+            {!plan.completion && plan.content.goal && <Typography variant="body2" color="text.secondary">
+              {text('目标：','Goal: ')}{plan.content.goal}
+            </Typography>}
+            <Stack direction="row" flexWrap="wrap" gap={1} mt={1} sx={{ '& a': { minHeight:44 } }}>
+              {hasTraining(plan) &&
+                <Button component={Link} to={'/app/rehab-plans/' + encodeURIComponent(plan.id) + '#patient-feedback'}
+                  state={homeReturn} variant={highlightPlan ? 'contained' : 'outlined'}
+                  aria-label={visiblePlans.length > 1 ? text('查看训练：','Training: ') + plan.content.name : undefined}>
+                  {text('查看训练与反馈', 'Training & feedback')}
+                </Button>}
+              <Button component={Link} to={'/app/rehab-plans/' + encodeURIComponent(plan.id)} state={homeReturn}
+                variant={highlightPlan && !hasTraining(plan) ? 'contained' : 'text'}
+                aria-label={visiblePlans.length > 1 ? text('查看方案：','View plan: ') + plan.content.name : undefined}>
+                {plan.completion ? text('回看已完成方案','Review completed plan') : text('查看康复方案','View rehabilitation plan')}
+              </Button>
+              {/^[a-f0-9]{24}$/i.test(plan.version_id) && <Button component={Link} to={'/app/patient/assistant?version=' + encodeURIComponent(plan.version_id)}
+                  aria-label={visiblePlans.length > 1 ? text('就此方案提问：','Ask about this plan: ') + plan.content.name : undefined}>
+                {text('就此方案提问', 'Ask about this plan')}
+              </Button>}
+            </Stack>
+          </Box>)}
+          {activePlanCount > visiblePlans.length && <Typography variant="body2" color="text.secondary">
+            {text(`还有 ${activePlanCount - visiblePlans.length} 份进行中的方案，请查看全部方案。`,
+              `Open all plans to see ${activePlanCount - visiblePlans.length} more active plans.`)}
+          </Typography>}
+        </Stack>}
+    </Paper>
+
+  );
   return (
     <Box sx={{ maxWidth: 720, mx: 'auto' }}>
       <Typography component="h1" aria-label={text('患者首页', 'Patient home')} variant="h5" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>
@@ -84,59 +158,11 @@ function PatientHome() {
             text('查看康复方案和近期随访', 'Review your plans and upcoming visits')}
       </Typography>
 
-      <Paper component="section" aria-labelledby="patient-todos-title" sx={{ p: { xs: 2, sm: 2.5 }, mb: 2 }}>
-        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-          <Typography id="patient-todos-title" component="h2" variant="h6">{text('待办', 'Tasks')}</Typography>
-          <Button component={Link} to="/app/patient/todos" state={homeReturn} size="small">
-            {text('全部待办', 'All tasks')}
-          </Button>
-        </Stack>
-        {todoLoading ? <PanelLoading label={text('正在读取健康任务…', 'Loading health tasks…')} /> :
-          todoError ? <PanelError message={text('健康任务加载失败', 'Health tasks failed to load')} retryLabel={text('重试', 'Retry')} onRetry={retryTasks} /> :
-          taskAction ? <Stack spacing={0.75} alignItems="flex-start">
-            <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{taskAction.title}</Typography>
-            {taskAction.description && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{taskAction.description}</Typography>}
-            <Button component={Link} to={taskAction.href} state={homeReturn} variant="contained">{taskAction.label}</Button>
-            {todoItems.length > 1 && <Typography variant="body2" color="text.secondary">
-              {text(`另有 ${todoItems.length - 1} 项待办`, `${todoItems.length - 1} more tasks`)}
-            </Typography>}
-          </Stack> : !todoSourceErrors.length && <Typography color="text.secondary">
-            {text('暂无待填问卷、待签同意书或待补交视频', 'No questionnaires, consents or training supplements due')}</Typography>}
-        {!todoLoading && !todoError && <TaskAvailability codes={todoSourceErrors} retry={retryTasks} />}
-      </Paper>
-
-      <Paper component="section" aria-labelledby="patient-plan-title" sx={{ p: { xs: 2, sm: 2.5 }, mb: 2 }}>
-        <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} mb={1}>
-          <Typography id="patient-plan-title" component="h2" variant="h6">{text('当前方案', 'Current plan')}</Typography>
-          <Button component={Link} to="/app/rehab-plans" state={homeReturn} size="small">
-            {text('查看全部方案','All plans')}
-          </Button>
-        </Stack>
-        {loading ? <PanelLoading label={text('正在读取方案状态…', 'Loading plan status…')} /> :
-          rehabPlansError ? <PanelError message={text('方案状态暂不可用', 'Plan status unavailable')} retryLabel={text('重试', 'Retry')} onRetry={retryPlans} /> :
-          <Stack spacing={1} alignItems="flex-start">
-            <Typography component="h3" variant="subtitle1" fontWeight={700}>{stage}</Typography>
-            {visiblePlans.map(plan => <Box key={plan.id} sx={{ width:'100%', overflowWrap:'anywhere',
-              '& + &': { borderTop: 1, borderColor:'divider', pt:1.5 } }}>
-              <Typography fontWeight={600}>{plan.content.name || text('未命名方案','Untitled plan')}</Typography>
-              {!plan.completion && plan.content.goal && <Typography variant="body2" color="text.secondary">
-                {text('目标：','Goal: ')}{plan.content.goal}
-              </Typography>}
-              <Button component={Link} to={'/app/rehab-plans/' + encodeURIComponent(plan.id)} state={homeReturn}
-                variant={!taskAction && visiblePlans.length === 1 ? 'contained' : 'text'}
-                aria-label={visiblePlans.length > 1 ? text('查看方案：','View plan: ') + plan.content.name : undefined}>
-                {plan.completion ? text('回看已完成方案','Review completed plan') : text('查看康复方案','View rehabilitation plan')}
-              </Button>
-            </Box>)}
-            {activePlanCount > visiblePlans.length && <Typography variant="body2" color="text.secondary">
-              {text(`还有 ${activePlanCount - visiblePlans.length} 份进行中的方案，请查看全部方案。`,
-                `Open all plans to see ${activePlanCount - visiblePlans.length} more active plans.`)}
-            </Typography>}
-          </Stack>}
-      </Paper>
+      {highlightPlan ? plansPanel : todosPanel}
+      {highlightPlan ? todosPanel : plansPanel}
 
       <Paper sx={{ p: { xs: 2, sm: 2.5 }, mb: 2 }}>
-        <UpcomingFollowUp returnTo={homeReturn.returnTo} />
+      <UpcomingFollowUp returnTo={homeReturn.returnTo} />
       </Paper>
       <Typography component="h2" variant="h6" sx={{ mb: 1.5, mt: 1 }}>{text('常用功能', 'Quick actions')}</Typography>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' }, gap: 1.5 }}>

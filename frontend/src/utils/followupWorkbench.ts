@@ -19,6 +19,7 @@ export function buildFollowUpWorkbenchQuery(patientId: string, filters: FollowUp
   return {
     patient_id: patientId && patientId !== 'all' ? patientId : undefined,
     ...(filters.source_alert_id && { source_alert_id: filters.source_alert_id }),
+    ...(filters.start_date && filters.start_date === filters.end_date ? { sort_order: 'asc' as const } : {}),
     status: filters.status || undefined,
     follow_up_type: filters.follow_up_type || undefined,
     start_date: filters.start_date ? localDayBoundary(filters.start_date) : undefined,

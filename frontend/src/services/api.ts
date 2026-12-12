@@ -198,8 +198,8 @@ export const apiService = {
   
   // 管理员接口
   admin: {
-    getDoctors: (params?: any): Promise<AxiosResponse<Doctor[]>> => 
-      api.get('/admin/doctors', { params }),
+    getDoctors: (params?: any, signal?: AbortSignal): Promise<AxiosResponse<Doctor[]>> =>
+      api.get('/admin/doctors', { params, signal }),
     
     createDoctor: (doctorData: Partial<Doctor>): Promise<AxiosResponse<Doctor>> =>
       api.post('/admin/doctors', doctorData),

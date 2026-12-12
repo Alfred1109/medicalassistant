@@ -1,3 +1,4 @@
+import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState, useCallback } from 'react';
 import { useSelector } from 'react-redux';
@@ -104,7 +105,7 @@ function PatientReports() {
 }
 
 function AssessmentWorkspace({ role, accountId }: { role: string; accountId: string }) {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = searchParams.get('patientId') || '';
   const [chosen, setChosen] = useState<PatientOption | null>(null);
@@ -126,6 +127,7 @@ function AssessmentWorkspace({ role, accountId }: { role: string; accountId: str
           onChange={changePatient} />
       </Box>
     </Paper>
+    {!requested && <PatientDirectoryStart role={role} actorId={accountId} action={text('查看评估', 'Assessments')} onChoose={changePatient} />}
     {requested && <AssessmentRecords key={requested} patientId={requested} />}
   </Container>;
 }

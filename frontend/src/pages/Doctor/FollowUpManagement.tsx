@@ -1,3 +1,4 @@
+import VisitDayPicker from '../../components/HealthManager/VisitDayPicker';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useCallback, useState, useEffect } from 'react';
 import { useSelector } from 'react-redux';
@@ -105,6 +106,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
   const back = currentUser && taskReturn(currentUser, selectedPatientId, null, location.state?.taskOrigin);
 
   // 随访列表状态
+  const selectedDay = filters.start_date && filters.start_date === filters.end_date ? filters.start_date : undefined;
   const today = formatAppDate(new Date(), 'yyyy-MM-dd');
   const hasFilters = Object.entries(filters).some(([key, value]) => key !== 'source_alert_id' && Boolean(value));
   const identity = currentUser ? `${currentUser.id}:${currentUser.role}` : '';
@@ -415,9 +417,9 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
   return (
     <Box>
       {back && <Button component={Link} to={back.to} state={back.state}>
-        {back.home ? text('返回工作台','Back to dashboard') : text('返回任务中心','Back to tasks')}
+        {back.state.taskPosition.queue === 'monitoring' ? text('返回监测队列','Back to monitoring') : back.home ? text('返回工作台','Back to dashboard') : text('返回任务中心','Back to tasks')}
       </Button>}
-      <Typography variant="h5" gutterBottom>
+      <Typography component="h1" variant="h5" gutterBottom>
         {text('随访管理', 'Follow-up management')}
       </Typography>
       {scoped.loading && <Typography role="status">{text('正在核对患者范围…', 'Checking patient access…')}</Typography>}
@@ -425,9 +427,12 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         {text('无法核对当前患者，请重试或重新选择患者。','Unable to verify this patient. Retry or select another patient.')}
       </Alert>}
       {currentUser && directoryPatient && <PatientJourneyBar actor={currentUser} patient={directoryPatient} current="visits" />}
-      <Typography variant="body2" color="text.secondary" paragraph>
+      <Box component="details" sx={{ mb:1, '& summary': { cursor:'pointer', color:'primary.main', lineHeight:'44px' } }}>
+        <summary>{text('随访流程与状态说明', 'Workflow and status definitions')}</summary>
+        <Typography variant="body2" color="text.secondary" paragraph>
         {text('查看并管理患者的随访计划。手工录入后进入待审阅，责任医护审阅通过后完成随访。当前口径：计划时间过后 1 天仍未完成记为逾期；计划时间过后 30 天且已向患者提醒至少 3 次仍无响应记为失访。管理员可调整这些天数。医护仍可写明原因手工标记逾期、认定失访，或恢复已失访的随访。', 'View and manage patient follow-up plans. Manual entries await review and are complete after clinical approval. Current rule: a visit becomes overdue one day after its scheduled time, and lost after 30 days with at least 3 patient reminders. An administrator can change these numbers. Clinicians can also record reasons to mark a follow-up overdue or lost, or restore a lost follow-up.')}
       </Typography>
+      </Box>
       {statusCounts && Object.keys(statusCounts).length > 0 && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           {text('当前范围统计：', 'Current scope: ')}
@@ -448,15 +453,25 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         role={currentUser.role} actorId={currentUser.id} label={text('患者范围（默认全部）', 'Patient scope (all by default)')}
         value={selectedPatientId === ALL_PATIENTS ? undefined : directoryPatient ?? { id: selectedPatientId, name: selectedPatientId }}
         onChange={handlePatientChange} />}
-      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
+      <VisitDayPicker day={selectedDay}
+        onDay={day => applyFilters({ ...filters, start_date:day, end_date:day })} />
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2, '& button':{minHeight:44} }}>
         <Button variant={!hasFilters ? 'contained' : 'outlined'} onClick={() => applyFilters({})}>{text('全部随访', 'All follow-ups')}</Button>
-        <Button variant={filters.status === 'awaiting_fill' ? 'contained' : 'outlined'} onClick={() => applyFilters({ status: 'awaiting_fill' })}>{text('待填写', 'Awaiting completion')}</Button>
-        <Button variant={filters.status === 'in_review' ? 'contained' : 'outlined'} onClick={() => applyFilters({ status: 'in_review' })}>{text('待医护审阅', 'Awaiting clinical review')}</Button>
-        <Button variant={filters.status === 'overdue' ? 'contained' : 'outlined'} onClick={() => applyFilters({ status: 'overdue' })}>{text('已逾期', 'Overdue')}</Button>
-        <Button variant={filters.status === 'lost' ? 'contained' : 'outlined'} onClick={() => applyFilters({ status: 'lost' })}>{text('已失访', 'Lost to follow-up')}</Button>
-        <Button variant={!filters.status && filters.start_date === today && filters.end_date === today ? 'contained' : 'outlined'} onClick={() => { const day = formatAppDate(new Date(), 'yyyy-MM-dd'); applyFilters({ start_date: day, end_date: day }); }}>{text('今日安排', 'Today')}</Button>
+        <Button variant={filters.status === 'awaiting_fill' ? 'contained' : 'outlined'} onClick={() => applyFilters({ ...filters, status: 'awaiting_fill' })}>{text('待填写', 'Awaiting completion')}</Button>
+        <Button variant={filters.status === 'in_review' ? 'contained' : 'outlined'} onClick={() => applyFilters({ ...filters, status: 'in_review' })}>{text('待医护审阅', 'Awaiting clinical review')}</Button>
+        <Button variant={filters.status === 'overdue' ? 'contained' : 'outlined'} onClick={() => applyFilters({ ...filters, status: 'overdue' })}>{text('已逾期', 'Overdue')}</Button>
+        <Button variant={filters.status === 'lost' ? 'contained' : 'outlined'} onClick={() => applyFilters({ ...filters, status: 'lost' })}>{text('已失访', 'Lost to follow-up')}</Button>
+        <Button variant={selectedDay === today ? 'contained' : 'outlined'} onClick={() => { const day = formatAppDate(new Date(), 'yyyy-MM-dd'); applyFilters({ ...filters, start_date: day, end_date: day }); }}>{text('今日安排', 'Today')}</Button>
       </Stack>
 
+      {(filters.start_date || filters.end_date || filters.status) && <Stack direction="row" gap={1} flexWrap="wrap" mb={1}>
+        {(filters.start_date || filters.end_date) && <Button onClick={() => applyFilters({...filters, start_date:undefined, end_date:undefined})}>
+          {text('清除日期', 'Clear dates')}
+        </Button>}
+        {filters.status && <Button onClick={() => applyFilters({...filters, status:undefined})}>
+          {text('清除状态','Clear status')} · {followupLabel(getFollowUpStatusInfo(filters.status).label)}
+        </Button>}
+      </Stack>}
       <FollowUpList
         records={followUps}
         loading={loading}

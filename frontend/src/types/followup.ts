@@ -83,6 +83,7 @@ export interface FollowUpFilters {
 }
 
 export interface FollowUpWorkbenchQuery {
+  sort_order?: 'asc' | 'desc';
   patient_id?: string;
   source_alert_id?: string;
   status?: string;
