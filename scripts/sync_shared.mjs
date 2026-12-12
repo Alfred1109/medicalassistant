@@ -1,3 +1,4 @@
+import { palettes } from '../shared/design.mjs';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,10 +48,28 @@ export function renderMiniTarget() {
   return `${header}${cjsBody}\n\nmodule.exports = {\n  ${exportedNames.join(',\n  ')},\n};\n`;
 }
 
+export function renderDesign() {
+  const header = 'Generated from shared/design.mjs by scripts/sync_shared.mjs';
+  const json = JSON.stringify(palettes, null, 2);
+  const rules = Object.entries(palettes).flatMap(([name, modes]) =>
+    Object.entries(modes).map(([mode, values]) => {
+      const selector = '.theme-' + name + (mode === 'dark' ? '.mode-dark' : '');
+      const vars = Object.entries(values).map(([key, color]) => '  --' + key + ': ' + color + ';');
+      return selector + ' {\n' + vars.join('\n') + '\n}';
+    }));
+  return {
+    'backend/app/integrations/design_tokens.py': '# ' + header + '\nPALETTES = ' + json + '\n',
+    'frontend/src/shared/design.ts': '// ' + header + '\nexport const palettes = ' + json + ' as const;\n',
+    'miniprogram-f300/miniprogram/shared/design.js': '// ' + header + '\nmodule.exports = ' + json + ';\n',
+    'miniprogram-f300/miniprogram/shared/design.wxss': '/* ' + header + ' */\n' +
+      rules.join('\n').replace('.theme-peach {', 'page, .theme-peach {') + '\n',
+  };
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   mkdirSync(path.dirname(webOutPath), { recursive: true });
   mkdirSync(path.dirname(miniOutPath), { recursive: true });
   writeFileSync(webOutPath, renderWebTarget(), 'utf8');
   writeFileSync(miniOutPath, renderMiniTarget(), 'utf8');
-  console.log('Synced shared contracts to frontend/src/shared/contracts.ts and miniprogram-f300/miniprogram/shared/contracts.js');
+  for (const [file, content] of Object.entries(renderDesign())) writeFileSync(path.join(rootDir, file), content);
 }
