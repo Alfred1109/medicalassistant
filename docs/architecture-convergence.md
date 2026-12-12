@@ -325,3 +325,54 @@ A：逐步向导，首次建方案较顺，但发布后复查、跨阶段补录�
 - 微信开发者工具隔离工程，390×753 模拟器内容截图，自动化脚本 shots.cjs、mini-smoke.cjs、mini-recheck.cjs。28 个注册页逐页核对路由与主题类（首轮个人页切换超时，重跑核对成功），见 wx-all、wx-final.log、wx-recheck2.log。调用页面事件检查配色、明暗和返回；对照 before/{home,staff,profile}.png 与 after/{home,staff,profile,dark-profile,dark-staff}.png。发现深色底栏仍白、单行提示裁剪和搜索按钮挤占患者目录，改为显式传入主题、调整原生输入高度和搜索键宽度。复验见 before/{daily,search}.png 与 wx-all/pages-patient-daily-records-index.png、pages-clinical-index-index.png。
 
 **验收边界**：已检查代表图与交互，未逐图人工验收全部组合。G2 待非实现者复核；发布前还需真实账号跨设备切换、微信真机与外部 OneID / 问卷回跳、完整业务数据下的关键旅程复验。本轮未发布。
+
+### 四角色任务入口 · G3（2026-12-12，基线 48b284f）
+
+**艺术指导（实施前）**：面向管理者的运营判断、医生的证据核对、健管师的一天服务和患者的日常执行。沿用专业紫与暖白纸面、既有三色板和明暗主题；参考交接班记录的纵向节奏、通讯录对齐线和个人日程的主次。入口先回答“谁、什么事、下一步”，拒绝把每个功能都做成搜索框、彩色 KPI 或空白画布。移动端优先一只手能点的完整行，桌面把工作与辅助入口分开。
+
+**候选方向**：A 以一个全局数字总览统领四端，按模块下钻。适合对比规模，但同一对象要重新查找，而且不适合患者。B 以角色任务组织，运营状态直达异常、临床核对清单、随访时序队列、个人方案与任务；跨患者入口提供授权目录，同一患者内沿用上下文。选择 B，保留 A 的可核对规模数字、精确搜索和深链接。搜索不触发临床写入，不以最近使用或列表首人自动选中患者，不从空数据推导已完成。AI 沿用原业务上下文和人工核对边界。
+
+**入口实现与状态**（首批，不是全部二级页重设计）：
+
+- 管理：接入、退回材料、同步和来源答卷分别提供回执；只汇总有待办的业务种类，不把七条申请和一次同步告警相加。账号管理明确指向独立临床目录，不拼接用户 ID 冒充患者 ID。
+- 医生与健管师：临床与服务快捷入口分别直达核验队列与已筛选随访。窄屏先看任务，桌面右侧保留患者检索。七类未指定患者的入口共用[授权患者目录](../frontend/src/components/common/PatientDirectoryStart.tsx)，不批量读取病历。目录支持翻页、重试、核对完整编号和同角色同账号返回；指定患者时沿用授权与草稿保护。
+- 患者：待办确认无遗漏时将进行中的方案前置，训练链接定位实际运动项目，已完成方案不提供执行入口。按已发布版本向康复助手提问，不自动发送。小程序在原生导航下为管理提供展开式检索、医生定位核验和预警、健管师安排随访、患者按版本提问。
+- 业务边界：复用现有接口，不变更授权、临床结论和持久化规则；未新增每日训练达成率、服务负荷指标或后台 AI 推送。
+
+**检查与复验**：本地 output/playwright/roles-1212，Chrome 159、微信开发者工具 2.01.2510290 / 基础库 3.16.2，均为隔离合成数据，无真实患者信息。保留原图，不调整视觉基线。
+
+- Web 在 frontend 设 VITE_API_PREFIX=/medical、VITE_WS_URL=/medical/ws、VITE_ENABLE_DEMO_LOGIN=false，npm run build -- --outDir 指向证据目录的 dist；npm run lint、npm test，设置 REHAB_PLAYWRIGHT_MODULE、REHAB_WEB_DIST、REHAB_HOME_EVIDENCE、REHAB_DESIGN_SHOTS。以 views.cjs 对照 48b284f 与本地改动，四角色共 14 个入口，1440×960、390×844、320×844。代表图 before/ 与 after/ 下 admin-clinical320.png、doctor390.png、health-manager320.png、patient-main-dashboard390.png。另见 matrix/ 四角色三配色两明暗双视口。浏览器检查含键盘、触屏、减弱动态、同名核对、失败重试、返回定位、换账号和已完成方案；见[回归用例](../frontend/tests/role-home-navigation-browser.test.cjs)。
+- 截图复核发现窄屏长编号拆行、随访筛选孤行，改为可展开尾号和两列筛选。ICF 旧版遇类目响应为数组而非对象时崩溃，横向宽度检查没有识别出来。改为只在医护已选患者时按需加载，字典错误局部重试，保留既有评估。见 before/doctor-icf320.png、after/doctor-icf320.png 和 roles-final.log。
+- 微信隔离工程以开发者工具 auto、shots.cjs 和 wx-check.cjs 检查 390×753 内容截图，见 before/、after/ 下 admin.png、staff.png、manager.png、home.png。按页面事件模拟搜索、取消、安排、定位和变更明暗，修正空待办贴边、取消按钮挤占提示，复验 after/search.png、arrange.png、jump.png、dark-home.png；不是物理点按或真机验证。根目录 node --test miniprogram-f300/tests/*.test.cjs shared/tests/*.test.mjs。工程、视觉、交互记录见 build.log、lint.log、test.log、mini.log、after.log、wx-check2.log。
+- 待非实现者独立复核、微信真机及真实授权旅程；本轮未推送、未发布。后续重点是机构人员与运营二级页、服务日程和训练执行深层页面，不把本批入口改造记为全站完成。
+
+#### 四角色深层任务 · G3（承接 48b284f 本地首批）
+
+艺术方向：运营页参考机构名册与设备台账，区分类别、事实和操作；医护页以交班清单与日历为主线，看得出当前范围和返回方向；患者页按实际发布的项目组织动作，不让用户猜测反馈对象。沿用现有语义色、双语、字号与动效偏好。不另立主题。
+对比 A「整屏图表加搜索，点指标跳新页」与 B「就地筛选、按日期交接、项目内定位」。A 适合全局统计，不适合分页目录、处置和录入；采用 B，保留桌面横向对比，窄屏转为逐项阅读，不把已加载的样本推断为全院数据。真实上下文、异常与恢复和反馈归属优先于减少点击。
+
+**实现与边界**（本地第二批）
+
+1. 导航与上下文：从全局菜单进入时提供授权对象选择，从预警、疗程、方案或任务进入时保留当前对象。监测队列往返按账号、角色、患者与页码核对；没有用账号 ID 替代患者 ID。
+2. 管理员：[分组目录](../frontend/src/components/Admin/DirectoryGroups.tsx)按已加载的类型、科室、设备状态就地收窄范围，大量组别切换成下拉选择。健管师可按管理人数排序，人数未知的置后。机构接口未提供树形关系，不按名称猜隶属。设备、阈值和人工质控问题在窄屏保留每个字段与操作，桌面保留表格。质控状态可直达，限定患者范围的操作可展开。
+3. 医生：无患者的监测入口优先列出待处理预警，复用处置历史、核对和关联随访。选定患者后按既有授权读取，不在界面计算临床异常。临床决策仍使用既有疗程分析与人工签认。
+4. 健管师：[随访日历](../frontend/src/components/HealthManager/VisitDayPicker.tsx)支持跨周、日期与状态组合，以及分别清除。单日按计划时间正序；Web 按本地日历转 UTC 半开区间，微信按排期表单的 UTC+8，明确时区差异。时间线提供同一患者的监测、阈值与随访入口。
+5. 患者：Web 用方案版本与项目 ID 定位每个训练项目，也能返回执行历史。小程序混合方案原本将“记录训练”默认指向第一个可反馈项，可能是饮食；现按首个运动项目进入，点击具体运动时同步定位相应表单。各项目草稿、媒体临时路径与重试标识隔离，切换账号或发布版本清除。训练目录数量不是当日规定次数，执行自报不是医护核验。
+6. AI：[交接摘要](../frontend/src/components/Agent/WorkBrief.tsx)只组装固定标签、数字及状态，展示将发送的内容后再由用户选择助手并确认。请求仍由原服务处理并留存；回执与所选助手不符不展示，未确认结果不自动重试。患者端按版本提供可编辑问题，不自动发送，保留移除引用及联系医护入口。
+
+**验证记录**（证据相对本地 output/playwright/role-depth）
+
+- 工作树承接首批，Chrome 159、Node 24，沿用上述前端构建与 lint 命令。npm test 250 通过，根目录 node --test miniprogram-f300/tests/*.test.cjs shared/tests/*.test.mjs 158 通过，均无跳过。导航和页面清单复核通过。构建保留原有分块体积提示。未重录像素基线。
+- views.cjs 对照首批产物和当前产物，合成数据，1440×960、390×844、320×844；见 before/ 与 after/ 下 admin-devices390.png、doctor-monitoring390.png、health-manager-follow-ups390.png、rehab-plans-detail390.png。设备表、阈值表隐藏表头的初版仍撑宽 16/29px（check.log）；改为明确像素的无障碍表头后，320/390 复验溢出 0（check2.log、after.log）。[移动工作流测试](../frontend/tests/workspace-depth-browser.test.cjs)设置 REHAB_DEPTH_SHOTS，触屏实测跨年、预警往返、排序、项目焦点、提问草稿、确认发送与错误回执；见 after/{week,quality,inventory-filter,draft,handoff}.png。
+- 另执行 smoke.cjs（从仓库根调用），103 个非分区入口含重定向 × 390/1440 视口共 206 次。模拟业务请求不可用，未发现页面崩溃、无主区或整页横向溢出（routes.json）。matrix/ 48 个主题、角色和视口组合。以上不是所有内容的全业务人工验收。
+- 微信开发者工具、基础库 3.16.2、隔离工程、390×753 内容截图；wx.cjs 改前改后对照 plan、feedback、devices、followups、assistant；actions.cjs 调用实际页面事件，核对切换项目后草稿恢复、提问不发送、单日待审队列。见 wx-before.log、wx-after.log、actions.log 和 after/{locate,question,review}.png。混合方案默认项索引由 0（饮食）改为 1（第一个运动）。测试不含物理按键、BLE 或真实模型响应。
+- 暂无非实现者独立评审和真机证据；以上是本轮六条体验主线的本地实现验证。独立复核、真实身份跨端、正式模型联调与发布仍为单独事项；未推送、未部署、未上传微信。
+
+#### 全角色重构后清理 · 2026-12-12
+
+本轮以 48b284f 上已存在的本地重构为基线；只做工程清理，不改变产品入口和设计语言。目标为 G0 等价行为；样式移除按 G1 增补截图复查，不替代前述 G3 独立评审。未发布。
+
+- 两种入口依赖分析（TypeScript 从 main.tsx 建程序、逐文件解析导入）交叉核对路由、测试与动态导入。23 个生产入口未到达的模块中，保留 API 地址测试与仍由健康数据回归使用的可视化组件，移除 21 个无调用旧模块、旧导入映射。保留路由当前使用的助手表单、ChartTypes 中的色板、图表数据契约及旧地址重定向。移除 10 项直接依赖声明，锁文件减少 23 个安装条目，未升级其余版本；MUI 需要的系统和样式引擎仍由 MUI 引入。
+- [管理员目录](../frontend/src/components/Admin/useAdminDirectory.ts)共用请求取消、作用域、错误与重新加载；图表颜色复用既有取色函数。删除医护旧队列选择、镜像计数和两页失效样式，验证实际定位、加载更多与历史返回。保留必要事件参数的位置。开启 noUnusedLocals 与 noUnusedParameters 后，原 54 条诊断归零。
+- 本地证据目录 output/playwright/cleanup-1212：types.before、types.after、retired、graph.before、graph.after、install.log、ci-build.log、web-final.log、mini.log、compare.log、screens.sha256。Node 24，前端 npm ci 离线隔离安装、npm run build、npm run lint、npm test；275 项通过（原 250 加原来漏收集的 25 项），微信与共享 158 项通过。与首批同环境，Chrome 1440/390/320 等视口，206 次路由检查无异常、整页越界或缺主区，48 组角色主题检查通过。对照 350 张 Web 图，310 张相同，差异集中在动态时间、控件边缘和呈现时序，未更新旧基线。微信开发者工具隔离合成数据，390×753，清理前后首页、待办、医生、健管师、目录五张截图逐字节一致。
+- 代理测试修复前单跑一次残留三个依赖预构建目录；[修复](../frontend/tests/dev-proxy.test.cjs)后单跑及全量测试不再新增。清除既有 51 个 Vite 临时目录（约 139 MiB）及本次复现生成的 3 个，清理测试构建与重复副本约 227 MiB；保留历史图片、日志、正式发布和回退包。本轮证据约 6 MiB，重复图片用哈希指向旧证据。非 source map 的清洁安装构建与工作区构建一致。不将删除未进入生产构建的模块解读为等量首屏提速。

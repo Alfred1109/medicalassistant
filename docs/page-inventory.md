@@ -127,7 +127,7 @@ Web 登录区 107 个路由节点（分区 4、菜单 63、默认 5、非菜单 
 
 ## Web 表单弹窗候选
 
-按 pages、components 下同文件出现 Dialog 与 TextField 或 Autocomplete 粗筛，共 41 个文件，直接调用共享退出保护的有 7 个。不是表单总量或验收率：含只读、筛选与已有专用保护的页面，不含拆到子组件的控件或非弹窗表单。
+按 pages、components 下同文件出现 Dialog 与 TextField 或 Autocomplete 粗筛，共 42 个文件，直接调用共享退出保护的有 7 个。不是表单总量或验收率：含只读、筛选与已有专用保护的页面，不含拆到子组件的控件或非弹窗表单。
 
 | 组件 | 直接调用 useFormExit |
 | --- | --- |
@@ -137,6 +137,7 @@ Web 登录区 107 个路由节点（分区 4、菜单 63、默认 5、非菜单 
 | [components/Admin/PatientLinkPanel.tsx](../frontend/src/components/Admin/PatientLinkPanel.tsx) | 否 |
 | [components/Admin/PermissionAuditLog.tsx](../frontend/src/components/Admin/PermissionAuditLog.tsx) | 否 |
 | [components/Admin/ProjectPeoplePanel.tsx](../frontend/src/components/Admin/ProjectPeoplePanel.tsx) | 否 |
+| [components/Agent/WorkBrief.tsx](../frontend/src/components/Agent/WorkBrief.tsx) | 否 |
 | [components/Devices/DeviceCaptureArchive.tsx](../frontend/src/components/Devices/DeviceCaptureArchive.tsx) | 否 |
 | [components/Devices/DeviceRepairRecords.tsx](../frontend/src/components/Devices/DeviceRepairRecords.tsx) | 否 |
 | [components/HealthManager/FollowUpDetailsDialog.tsx](../frontend/src/components/HealthManager/FollowUpDetailsDialog.tsx) | 否 |
