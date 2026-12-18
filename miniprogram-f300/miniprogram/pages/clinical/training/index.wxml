@@ -37,6 +37,7 @@
         <view wx:if="{{video.supplementNote}}" class="note">补充说明：{{video.supplementNote}}</view>
         <video wx:if="{{video.url}}" class="video" src="{{video.url}}" data-id="{{item.id}}" data-url="{{video.url}}" binderror="videoUnavailable" controls show-center-play-btn="true" />
       </view>
+      <view wx:if="{{item.poseAnalysis}}" class="note">AI 骨架预审参考：{{item.poseAnalysis.badge}} · {{item.poseAnalysis.summary}}（仅供参考，以医护核验为准）</view>
       <view wx:if="{{item.videoError}}" class="notice error">{{item.videoError}} 可点击“加载训练视频”重试。</view>
       <view wx:if="{{item.clinical_review.note}}" class="note">最近核验意见：{{item.clinical_review.note}}</view>
       <view class="meta">核验状态：{{item.reviewLabel}}</view>

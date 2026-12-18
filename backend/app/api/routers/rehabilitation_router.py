@@ -33,6 +33,7 @@ from app.api.dependencies import (
 )
 from app.core.patient_access import ensure_patient_access
 from app.core.auth import get_current_active_user
+from app.services.pose_analysis_service import PoseAnalysisService
 
 router = APIRouter()
 EXERCISE_MEDIA = FilePath(__file__).resolve().parents[3] / "data" / "exercise-media"
@@ -42,7 +43,11 @@ EXERCISE_MEDIA_TYPES = {
 
 
 @router.post("/exercises/media")
-async def upload_exercise_media(file: UploadFile = File(...), current_user: Any = Depends(get_current_active_user)):
+async def upload_exercise_media(
+    file: UploadFile = File(...),
+    current_user: Any = Depends(get_current_active_user),
+    db: Any = Depends(get_database),
+):
     """Store an exercise image or video and return a same-origin file address."""
     if current_user.role not in {"admin", "doctor", "health_manager"}:
         raise HTTPException(status_code=403, detail={"code": "ROLE_NOT_ALLOWED"})
@@ -53,7 +58,10 @@ async def upload_exercise_media(file: UploadFile = File(...), current_user: Any 
         raise HTTPException(status_code=422, detail={"code": "INVALID_MEDIA"})
     EXERCISE_MEDIA.mkdir(parents=True, exist_ok=True)
     name = f"{uuid.uuid4().hex}{suffix}"
-    (EXERCISE_MEDIA / name).write_bytes(content)
+    target = EXERCISE_MEDIA / name
+    target.write_bytes(content)
+    if content_type.startswith("video/"):
+        await PoseAnalysisService(db).enqueue_reference_extraction(name, str(target))
     return {"url": f"/api/rehabilitation/exercises/media/{name}", "content_type": content_type}
 
 

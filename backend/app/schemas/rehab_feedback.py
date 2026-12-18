@@ -2,7 +2,7 @@
 import re
 from datetime import date, datetime, timezone
 from enum import Enum
-from typing import List, Literal
+from typing import Any, Dict, List, Literal
 from uuid import UUID
 
 from bson import ObjectId
@@ -142,3 +142,28 @@ class PatientFeedbackPage(BaseModel):
     total: int = Field(ge=0)
     skip: int = Field(ge=0)
     limit: int = Field(ge=1, le=100)
+
+
+class PoseAnalysisResponse(BaseModel):
+    media_id: str
+    plan_id: str
+    patient_id: str
+    feedback_id: str | None = None
+    prescription_item_id: str | None = None
+    exercise_name: str = ""
+    body_part: str = ""
+    status: Literal["pending", "processing", "completed", "failed"]
+    video_meta: Dict[str, Any] | None = None
+    quality: Dict[str, Any] | None = None
+    joint_rom: Dict[str, Any] | None = None
+    evaluation: Dict[str, Any] | None = None
+    error: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    completed_at: datetime | None = None
+
+
+class PoseReanalyzeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    exercise_name: str | None = Field(default=None, max_length=120)
+    body_part: str | None = Field(default=None, max_length=80)

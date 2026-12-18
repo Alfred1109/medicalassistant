@@ -22,6 +22,7 @@ from app.schemas.rehab_feedback import (
     PatientFeedbackResponse, PatientFeedbackSupplement,
     PatientFeedbackResult,
 )
+from app.services.pose_analysis_service import PoseAnalysisService
 from app.services.rehab_publication_service import RehabPublicationService, run_rehab_transaction
 
 PATIENT_REPORT = "patient_report"
@@ -368,10 +369,22 @@ class RehabFeedbackService:
 
         for attempt in range(3):
             try:
-                return await run_rehab_transaction(self.db, transaction)
+                result = await run_rehab_transaction(self.db, transaction)
+                break
             except AppBaseException as error:
                 if not isinstance(error.__cause__, DuplicateKeyError) or attempt == 2:
                     raise
+        if result.created and result.feedback.intervention_type == "exercise":
+            video_ids = [item.id for item in result.feedback.attachments if item.content_type.startswith("video/")]
+            if video_ids:
+                await self._bind_pose_context(
+                    plan_id=result.feedback.plan_id,
+                    version_id=result.feedback.version_id,
+                    prescription_item_id=result.feedback.prescription_item_id,
+                    feedback_id=result.feedback.id,
+                    video_ids=video_ids,
+                )
+        return result
 
     async def review(self, plan_id, feedback_id, payload: ClinicalFeedbackReview, actor):
         if getattr(actor, "role", None) not in {"doctor", "health_manager"}:
@@ -479,7 +492,21 @@ class RehabFeedbackService:
             updated = {**document, "supplements": list(document.get("supplements") or []) + [supplement],
                        "clinical_review": review}
             return {"feedback": _response(updated), "created": True}
-        return await run_rehab_transaction(self.db, write)
+        result = await run_rehab_transaction(self.db, write)
+        if result.get("created"):
+            fb = result["feedback"]
+            last_sup = (fb.supplements or [{}])[-1]
+            video_ids = [item["id"] for item in (last_sup.get("attachments") or [])
+                         if str(item.get("content_type", "")).startswith("video/")]
+            if video_ids:
+                await self._bind_pose_context(
+                    plan_id=fb.plan_id,
+                    version_id=fb.version_id,
+                    prescription_item_id=fb.prescription_item_id,
+                    feedback_id=fb.id,
+                    video_ids=video_ids,
+                )
+        return result
 
     async def has_unverified_training(self, plan_id, session):
         rows = await self.events.aggregate([
@@ -683,12 +710,21 @@ class RehabFeedbackService:
             raise _error("REHAB_FEEDBACK_MEDIA_INVALID", "请上传 8MB 以内的 JPG、PNG、WebP，或 20MB 以内的 MP4、WebM", 422)
         media_id = uuid.uuid4().hex
         MEDIA_DIR.mkdir(parents=True, exist_ok=True)
-        (MEDIA_DIR / f"{media_id}{suffix}").write_bytes(content)
+        file_path = MEDIA_DIR / f"{media_id}{suffix}"
+        file_path.write_bytes(content)
         name = (filename or "附件")[:80]
         await self.db.patient_feedback_media.insert_one({
             "_id": media_id, "plan_id": str(plan["_id"]), "patient_id": plan["patient_id"],
             "content_type": content_type, "name": name, "suffix": suffix, "size": len(content),
             "bound_event_id": None, "created_at": datetime.now(timezone.utc)})
+        if content_type.startswith("video/"):
+            await PoseAnalysisService(self.db).enqueue_media_analysis(
+                media_id=media_id,
+                plan_id=str(plan["_id"]),
+                patient_id=plan["patient_id"],
+                file_path=str(file_path),
+                content_type=content_type,
+            )
         return {"id": media_id, "content_type": content_type, "name": name}
 
     async def open_media(self, plan_id, media_id, actor):
@@ -706,3 +742,103 @@ class RehabFeedbackService:
         if not path.is_file():
             raise _error("REHAB_FEEDBACK_MEDIA_MISSING", "附件文件不存在", 404)
         return path, row["content_type"]
+
+    async def _bind_pose_context(self, *, plan_id: str, version_id: str, prescription_item_id: str,
+                                 feedback_id: str, video_ids: list[str]) -> None:
+        exercise_name, body_part, guidance_video_url = "", "", ""
+        if ObjectId.is_valid(version_id):
+            version = await self.db.rehab_plan_versions.find_one(
+                {"_id": ObjectId(version_id), "plan_id": plan_id},
+                {"items_snapshot": 1},
+            )
+            snapshot_item = next(
+                (entry for entry in (version or {}).get("items_snapshot", [])
+                 if isinstance(entry, dict) and entry.get("item_id") == prescription_item_id),
+                None,
+            )
+            if snapshot_item:
+                exercise_name = str(snapshot_item.get("name") or "")
+                body_part = str(snapshot_item.get("body_part") or "")
+                guidance_video_url = str(snapshot_item.get("guidance_video_url") or "")
+        await PoseAnalysisService(self.db).bind_feedback_context(
+            media_ids=video_ids,
+            feedback_id=feedback_id,
+            prescription_item_id=prescription_item_id,
+            exercise_name=exercise_name,
+            body_part=body_part,
+            guidance_video_url=guidance_video_url,
+        )
+
+    async def _authorized_media_row(self, plan_id: str, media_id: str, actor):
+        plan = await self._plan(plan_id)
+        await self.publication._authorize(plan, actor, None, write=False, fence=False)
+        if not isinstance(media_id, str) or len(media_id) != 32:
+            raise _error("REHAB_FEEDBACK_MEDIA_MISSING", "附件不存在", 404)
+        row = await self.db.patient_feedback_media.find_one(
+            {"_id": media_id, "plan_id": str(plan["_id"]), "patient_id": plan["patient_id"]})
+        if not row:
+            raise _error("REHAB_FEEDBACK_MEDIA_MISSING", "附件不存在", 404)
+        if getattr(actor, "role", None) != "patient" and not row.get("bound_event_id"):
+            raise _error("REHAB_FEEDBACK_MEDIA_MISSING", "附件不存在", 404)
+        if not str(row.get("content_type", "")).startswith("video/"):
+            raise _error("REHAB_POSE_VIDEO_ONLY", "仅支持对训练视频进行骨架姿势分析", 422)
+        return plan, row
+
+    async def get_media_pose_analysis(self, plan_id: str, media_id: str, actor):
+        plan, row = await self._authorized_media_row(plan_id, media_id, actor)
+        pose_service = PoseAnalysisService(self.db)
+        analysis = await pose_service.get_by_media_id(str(plan["_id"]), media_id)
+        if analysis:
+            return analysis
+        path = MEDIA_DIR / f"{media_id}{row.get('suffix') or ''}"
+        if not path.is_file():
+            raise _error("REHAB_FEEDBACK_MEDIA_MISSING", "附件文件不存在", 404)
+        return await pose_service.enqueue_media_analysis(
+            media_id=media_id,
+            plan_id=str(plan["_id"]),
+            patient_id=plan["patient_id"],
+            file_path=str(path),
+            content_type=row["content_type"],
+        )
+
+    async def reanalyze_media_pose(self, plan_id: str, media_id: str, actor, *,
+                                   exercise_name: str | None = None, body_part: str | None = None):
+        if getattr(actor, "role", None) not in {"patient", "doctor", "health_manager"}:
+            raise _error("REHAB_CLINICIAN_REQUIRED", "无权触发视频姿势分析", 403)
+        plan, row = await self._authorized_media_row(plan_id, media_id, actor)
+        path = MEDIA_DIR / f"{media_id}{row.get('suffix') or ''}"
+        if not path.is_file():
+            raise _error("REHAB_FEEDBACK_MEDIA_MISSING", "附件文件不存在", 404)
+        return await PoseAnalysisService(self.db).reanalyze_media(
+            media_id=media_id,
+            plan_id=str(plan["_id"]),
+            patient_id=plan["patient_id"],
+            file_path=str(path),
+            content_type=row["content_type"],
+            exercise_name=exercise_name,
+            body_part=body_part,
+        )
+
+    async def get_feedback_pose_analyses(self, plan_id: str, feedback_id: str, actor):
+        plan = await self._plan(plan_id)
+        context = await patient_domain_context(self.db)
+        await self.publication._authorize(plan, actor, None, write=False, fence=False, context=context)
+        if not ObjectId.is_valid(feedback_id):
+            raise _error("REHAB_FEEDBACK_NOT_FOUND", "训练反馈不存在", 404)
+        query = await self._identity_query(plan, context=context)
+        query["_id"] = ObjectId(feedback_id)
+        document = await self.events.find_one(query)
+        if not document:
+            raise _error("REHAB_FEEDBACK_NOT_FOUND", "训练反馈不存在", 404)
+        video_ids = [
+            item["id"] for item in (document.get("attachments") or [])
+            if str(item.get("content_type", "")).startswith("video/")
+        ]
+        for supplement in document.get("supplements") or []:
+            video_ids.extend(
+                item["id"] for item in (supplement.get("attachments") or [])
+                if str(item.get("content_type", "")).startswith("video/")
+            )
+        deduped = list(dict.fromkeys(video_ids))
+        items = await PoseAnalysisService(self.db).list_by_media_ids(str(plan["_id"]), deduped)
+        return {"feedback_id": feedback_id, "items": items}

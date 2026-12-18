@@ -128,7 +128,8 @@
         <picker range="{{statusOptions}}" value="{{selectedStatusIndex}}" disabled="{{submitting}}" bindchange="onStatusChange"><view class="picker">执行情况：{{statusOptions[selectedStatusIndex]}}</view></picker>
         <textarea class="textarea" maxlength="2000" placeholder="记录本次执行感受" value="{{feelings}}" disabled="{{submitting}}" bindinput="onFeelingsInput" />
         <view wx:if="{{feedbackItems[selectedItemIndex].intervention_type === 'exercise' && statusValues[selectedStatusIndex] !== 'not_done'}}" class="video-upload">
-          <view class="hint">训练项目选择“已完成”或“部分完成”时，请上传 MP4 或 WebM 视频（最大 20 MB），供医护核验。</view>
+          <view class="hint">训练项目选择“已完成”或“部分完成”时，请上传 MP4 或 WebM 视频（最大 20 MB），供 AI 骨架预审与医护核验。</view>
+          <view class="hint">拍摄建议：请将手机固定在 1.5–2 米外，保持全身入镜、光线充足、避免遮挡。</view>
           <button class="retry" disabled="{{submitting}}" bindtap="chooseTrainingVideo">{{selectedVideoName ? '重新选择训练视频' : '选择训练视频'}}</button>
           <view wx:if="{{selectedVideoName}}" class="meta">已选择：{{selectedVideoName}}</view>
           <view wx:if="{{submitPhase === 'uploading'}}" class="upload-progress" aria-live="polite">
@@ -150,6 +151,7 @@
         <view class="row"><view class="meta">{{item.statusLabel}}</view><view class="meta">{{item.performed_at}}</view></view>
         <view class="body">{{item.feelings}}</view>
         <view wx:if="{{item.needsTrainingReview}}" class="meta">训练视频核验：{{item.reviewStatusLabel}}</view>
+        <view wx:if="{{item.poseSummary}}" class="meta">AI 骨架预审参考：{{item.poseSummary}}</view>
         <view wx:if="{{item.needsTrainingReview && item.clinical_review.note}}" class="body">医护意见：{{item.clinical_review.note}}</view>
         <view wx:if="{{item.needsTrainingReview}}" wx:for="{{item.supplements}}" wx:for-item="supplement" wx:key="id" class="supplement-history">
           <view class="meta">补充时间：{{supplement.submitted_at}}</view>

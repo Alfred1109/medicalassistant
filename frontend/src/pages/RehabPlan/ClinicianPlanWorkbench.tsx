@@ -23,6 +23,7 @@ import { rehabClinicalWorkbench as api, type ClinicalPlan, type ClinicalFeedback
 import { contentForm, contentPayload, emptyContent, findingLines, interventionLabels, operationId, validateItems,
   nextOperationAttempt, workbenchError, type FormContent, type OperationAttempt } from '../../utils/rehabClinicalWorkbench';
 import { FeedbackAttachments } from './PatientPlans';
+import { PoseAnalysisCard } from '../../components/Rehab/PoseAnalysisCard';
 import { DietDiaryDetails } from './DietDiaryFields';
 import { doseTimes, MedicationDoseDetails, MedicationDoseTimesEditor } from './MedicationDose';
 import PlanVersionHistoryDialog from '../../components/Rehabilitation/PlanVersionHistoryDialog';
@@ -706,6 +707,9 @@ function FeedbackList({ planId, feedbackId, publication, refreshCycles, onReview
       <FeedbackAttachments planId={planId} onVideo={videoState(row)} items={row.attachments} />
       {row.supplements?.map(supplement => <Box key={supplement.id}><Typography variant="body2">{uiLabel("患者补充：")}{supplement.note}</Typography>
         <FeedbackAttachments planId={planId} onVideo={videoState(row)} items={supplement.attachments} /></Box>)}
+      {row.intervention_type === 'exercise' && row.execution_status !== 'not_done' && videosFor(row).length > 0 && (
+        <PoseAnalysisCard planId={planId} feedbackId={row.id} allowReanalyze />
+      )}
       {row.intervention_type === 'exercise' && row.execution_status !== 'not_done' && <Stack spacing={1} sx={{ mt: 1 }}>
         <Typography variant="subtitle2">{uiLabel("训练视频人工核验：")}{row.clinical_review?.status === 'verified' ? '已通过' : row.clinical_review?.status === 'return_for_supplement' ? '已退回补充' : uiLabel("待核验")}</Typography>
         {row.clinical_review?.reviewed_at && <Typography variant="body2">{uiLabel("最近核验：")}{dateText(row.clinical_review.reviewed_at)}</Typography>}

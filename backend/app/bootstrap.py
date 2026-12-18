@@ -17,6 +17,7 @@ from app.integrations.identity.config import oidc_settings
 from app.integrations.identity.service import ensure_identity_indexes
 from app.operations.runtime import backup_schedule
 from app.services.followup_reminder_service import disposition_runtime, reminder_runtime
+from app.services.pose_analysis_service import stop_pose_analysis_tasks
 from app.services.report_scheduler_runtime import report_schedule_runtime
 
 
@@ -59,3 +60,4 @@ async def stop_background_services() -> None:
     await reminder_runtime.stop()
     await disposition_runtime.stop()
     await backup_schedule.stop()
+    await stop_pose_analysis_tasks()

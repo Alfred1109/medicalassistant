@@ -6,7 +6,8 @@ from fastapi.responses import FileResponse
 from app.core.auth import get_current_active_user
 from app.db.mongodb import get_database
 from app.schemas.rehab_feedback import (ClinicalFeedbackReview, FeedbackAttachment,
-    PatientFeedbackCreate, PatientFeedbackPage, PatientFeedbackResult, PatientFeedbackSupplement)
+    PatientFeedbackCreate, PatientFeedbackPage, PatientFeedbackResult, PatientFeedbackSupplement,
+    PoseAnalysisResponse, PoseReanalyzeRequest)
 from app.schemas.rehab_training_cycle import (TrainingCycleAcceptance, TrainingCycleCreate,
     TrainingCycleUpdate)
 from app.services.rehab_feedback_service import RehabFeedbackService
@@ -68,6 +69,35 @@ async def read_feedback_media(plan_id: str, media_id: str,
     result = FileResponse(path, media_type=content_type)
     result.headers["Cache-Control"] = "no-store"
     result.headers["Referrer-Policy"] = "no-referrer"
+    return result
+
+
+@router.get("/{plan_id}/patient-feedback/media/{media_id}/pose-analysis", response_model=PoseAnalysisResponse)
+async def read_feedback_media_pose_analysis(plan_id: str, media_id: str, response: Response,
+                                            actor=Depends(get_current_active_user), db=Depends(get_database)):
+    result = await RehabFeedbackService(db).get_media_pose_analysis(plan_id, media_id, actor)
+    private(response)
+    return result
+
+
+@router.post("/{plan_id}/patient-feedback/media/{media_id}/pose-analysis/reanalyze", response_model=PoseAnalysisResponse)
+async def reanalyze_feedback_media_pose(plan_id: str, media_id: str, response: Response,
+                                        payload: PoseReanalyzeRequest | None = None,
+                                        actor=Depends(get_current_active_user), db=Depends(get_database)):
+    result = await RehabFeedbackService(db).reanalyze_media_pose(
+        plan_id, media_id, actor,
+        exercise_name=payload.exercise_name if payload else None,
+        body_part=payload.body_part if payload else None,
+    )
+    private(response)
+    return result
+
+
+@router.get("/{plan_id}/patient-feedback/{feedback_id}/pose-analyses")
+async def read_feedback_pose_analyses(plan_id: str, feedback_id: str, response: Response,
+                                      actor=Depends(get_current_active_user), db=Depends(get_database)):
+    result = await RehabFeedbackService(db).get_feedback_pose_analyses(plan_id, feedback_id, actor)
+    private(response)
     return result
 
 

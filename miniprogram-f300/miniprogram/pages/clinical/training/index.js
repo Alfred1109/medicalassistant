@@ -30,7 +30,7 @@ function feedbackRow(row) {
     canReview: reviewable && status === 'pending',
     executionLabel: statusLabels[row.execution_status] || '执行情况未知',
     reviewLabel: reviewable ? reviewLabels[status] : '无需视频核验',
-    note: '', videos: [], videoReady: false, videoLoading: false, videoError: '' };
+    note: '', videos: [], videoReady: false, videoLoading: false, videoError: '', poseAnalysis: null };
 }
 
 Page({
@@ -213,9 +213,24 @@ Page({
       }
       this.setData({ [`feedback[${index}].videos`]: videos, [`feedback[${index}].videoReady`]: videos.length === row.reviewAttachments.length,
         [`feedback[${index}].videoLoading`]: false, [`feedback[${index}].videoError`]: '' });
+      this.loadPoseAnalysis(generation, index, row);
     } catch (error) {
       this.markVideoError(generation, index, error.message || '训练视频加载失败，暂不能核验。');
     }
+  },
+  async loadPoseAnalysis(generation, index, row) {
+    if (!row?.id || !this.data.selectedPlanId) return;
+    const labels = { adequate: '动作基本到位', partial: '部分到位', inadequate: '幅度偏小', unverified_quality: '画面待改善' };
+    try {
+      const res = await request(`/rehabilitation/plans/${encodeURIComponent(this.data.selectedPlanId)}/patient-feedback/${encodeURIComponent(row.id)}/pose-analyses`);
+      if (!this.current(generation)) return;
+      const latest = (res?.items || [])[0];
+      if (!latest) return;
+      const poseAnalysis = latest.status === 'completed' && latest.evaluation
+        ? { badge: `${labels[latest.evaluation.assessment] || '已完成'}${typeof latest.evaluation.score === 'number' ? `(${latest.evaluation.score}分)` : ''}`, summary: latest.evaluation.summary || '' }
+        : { badge: latest.status === 'failed' ? '分析失败' : '分析中', summary: latest.error || '骨架识别处理中，可稍后刷新查看。' };
+      this.setData({ [`feedback[${index}].poseAnalysis`]: poseAnalysis });
+    } catch (_) {}
   },
   downloadVideo(generation, planId, attachment, token) {
     if (!attachment || !attachment.id) return Promise.reject(new Error('训练视频附件信息无效。'));

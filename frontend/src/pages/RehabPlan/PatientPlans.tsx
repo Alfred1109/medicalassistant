@@ -14,6 +14,7 @@ import { DietDiaryDetails, DietDiaryFields } from './DietDiaryFields';
 import { doseTimes, MedicationDoseDetails, MedicationDoseForm } from './MedicationDose';
 import PatientTrainingGuide from './PatientTrainingGuide';
 import RehabReports from './RehabReports';
+import { PoseAnalysisCard } from '../../components/Rehab/PoseAnalysisCard';
 
 import { categories, validPatientFeedback, validPatientPlan } from '../../utils/patientRehabScope';
 export { validPatientFeedback, validPatientPlan } from '../../utils/patientRehabScope';
@@ -598,6 +599,9 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
         <MedicationDoseDetails dose={record.medication_log} />
         {record.feelings && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{record.feelings}</Typography>}
         <FeedbackAttachments planId={plan.id} items={record.attachments} />
+        {record.intervention_type === 'exercise' && record.execution_status !== 'not_done' && (record.attachments || []).some(item => item.content_type.startsWith('video/')) && (
+          <PoseAnalysisCard planId={plan.id} feedbackId={record.id} compact />
+        )}
         {record.intervention_type === 'exercise' && record.execution_status !== 'not_done' && record.clinical_review && <Typography variant="body2">{uiLabel("医护核验：")}{record.clinical_review.status === 'verified' ? uiLabel("通过") : record.clinical_review.status === 'return_for_supplement' ? uiLabel("退回补充") : uiLabel("待核验")}{record.clinical_review.note ? ` · ${record.clinical_review.note}` : ''}</Typography>}
         {record.supplements?.map(supplement => <Box key={supplement.id} sx={{ mt: 1 }}><Typography variant="body2">{uiLabel("补充于")}{' '}{dateText(supplement.submitted_at)}：{supplement.note}</Typography><FeedbackAttachments planId={plan.id} items={supplement.attachments} /></Box>)}
         {record.clinical_review?.status === 'return_for_supplement' && <Button component={RouterLink}

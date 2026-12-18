@@ -89,6 +89,55 @@ export interface PatientTrainingCycle {
   acceptance?: { note: string; accepted_at: string } | null;
 }
 
+export interface PoseJointRom {
+  label: string;
+  min_deg: number;
+  max_deg: number;
+  range_deg: number;
+  mean_deg: number;
+  min_at_sec: number;
+  max_at_sec: number;
+  samples: number;
+}
+
+export interface PoseQuality {
+  person_detected: boolean;
+  full_body_visible: boolean;
+  detection_rate: number;
+  upper_body_rate?: number;
+  lower_body_rate?: number;
+  warnings: string[];
+}
+
+export interface PoseEvaluation {
+  assessment: 'adequate' | 'partial' | 'inadequate' | 'unverified_quality';
+  score: number;
+  rule_id: string;
+  rule_label: string;
+  summary: string;
+  key_findings: string[];
+  disclaimer: string;
+}
+
+export interface PoseAnalysisResult {
+  media_id: string;
+  plan_id: string;
+  patient_id: string;
+  feedback_id?: string | null;
+  prescription_item_id?: string | null;
+  exercise_name: string;
+  body_part: string;
+  status: 'pending' | 'processing' | 'completed' | 'failed';
+  video_meta?: { duration_sec?: number; fps?: number; width?: number; height?: number; sampled_frames?: number; detected_frames?: number } | null;
+  quality?: PoseQuality | null;
+  joint_rom?: Record<string, PoseJointRom> | null;
+  evaluation?: PoseEvaluation | null;
+  error?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  completed_at?: string | null;
+}
+
 const root = '/rehabilitation/publications';
 export const rehabPublications = {
   myPlans: (skip: number, limit: number, signal?: AbortSignal) =>
@@ -118,4 +167,10 @@ export const rehabPublications = {
     api.post(`/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/${encodeURIComponent(feedbackId)}/supplements`, body),
   trainingCycles: (planId: string, signal?: AbortSignal) => api.get<{ items: PatientTrainingCycle[] }>(
     `/rehabilitation/plans/${encodeURIComponent(planId)}/training-cycles`, { signal }),
+  mediaPoseAnalysis: (planId: string, mediaId: string, signal?: AbortSignal) => api.get<PoseAnalysisResult>(
+    `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/media/${encodeURIComponent(mediaId)}/pose-analysis`, { signal }),
+  feedbackPoseAnalyses: (planId: string, feedbackId: string, signal?: AbortSignal) => api.get<{ feedback_id: string; items: PoseAnalysisResult[] }>(
+    `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/${encodeURIComponent(feedbackId)}/pose-analyses`, { signal }),
+  reanalyzeMediaPose: (planId: string, mediaId: string, body?: { exercise_name?: string; body_part?: string }) => api.post<PoseAnalysisResult>(
+    `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/media/${encodeURIComponent(mediaId)}/pose-analysis/reanalyze`, body ?? {}),
 };

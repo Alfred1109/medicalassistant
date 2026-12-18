@@ -197,6 +197,7 @@ Page({
       const feedback = reset ? rows : [...new Map(this.data.feedback.concat(rows).map(row => [row.id, row])).values()];
       this.setData({ feedback, feedbackSkip: skip + rows.length,
         feedbackHasMore: skip + rows.length < result.total, feedbackError: '' });
+      this.loadPoseSummaries(session, rows);
     } catch (error) {
       if (!sameSession(session)) return;
       this._feedbackRetryReset = reset;
@@ -210,7 +211,7 @@ Page({
     const needsTrainingReview = interventionType === 'exercise' && ['completed', 'partial'].includes(item.execution_status);
     const canSupplement = needsTrainingReview && item.clinical_review?.status === 'return_for_supplement';
     return {
-      ...item, canSupplement, needsTrainingReview,
+      ...item, canSupplement, needsTrainingReview, poseSummary: '',
       itemLabel: item.prescription_item_name || prescription?.name || '执行反馈',
       statusLabel: feedbackStatusLabels[item.execution_status] || item.execution_status || '未记录',
       reviewStatusLabel: needsTrainingReview ? reviewStatusLabels[item.clinical_review?.status] || '待医护核验' : '',
@@ -218,6 +219,25 @@ Page({
         attachmentNames: (supplement.attachments || []).map(attachment => attachment.name).filter(Boolean).join('、'),
       })),
     };
+  },
+  async loadPoseSummaries(session, rows) {
+    const videoRows = (rows || []).filter(row => row.needsTrainingReview && (row.attachments || []).some(a => String(a.content_type || '').startsWith('video/')));
+    for (const row of videoRows) {
+      if (!sameSession(session)) return;
+      try {
+        const res = await request(`/rehabilitation/plans/${encodeURIComponent(this.data.planId)}/patient-feedback/${encodeURIComponent(row.id)}/pose-analyses`);
+        if (!sameSession(session)) return;
+        const latest = (res?.items || [])[0];
+        if (!latest) continue;
+        const poseSummary = latest.status === 'completed' && latest.evaluation
+          ? `${latest.evaluation.summary || ''}（仅供参考）`
+          : latest.status === 'processing' || latest.status === 'pending' ? '骨架分析排队中' : '';
+        if (poseSummary) {
+          const idx = this.data.feedback.findIndex(item => item.id === row.id);
+          if (idx >= 0) this.setData({ [`feedback[${idx}].poseSummary`]: poseSummary });
+        }
+      } catch (_) {}
+    }
   },
   resetSupplements() {
     this._supplementVersion = (this._supplementVersion || 0) + 1;
@@ -478,6 +498,7 @@ Page({
         const ext = name.split('.').pop().toLowerCase();
         if (!['mp4', 'webm'].includes(ext)) return wx.showToast({ title: '请选取 MP4 或 WebM 视频', icon: 'none' });
         if (Number(file.size) > 20 * 1024 * 1024) return wx.showToast({ title: '视频不能超过 20 MB', icon: 'none' });
+        if (file.duration && Number(file.duration) < 2) wx.showToast({ title: '视频较短，建议至少录制 3 秒完整动作', icon: 'none' });
         this._pendingFeedback = null;
         this.setData({ selectedVideoPath: file.tempFilePath, selectedVideoName: name });
       },
