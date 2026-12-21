@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from bson import ObjectId
 from fastapi import HTTPException
 
-from app.integrations.forms.people_import import assign_imported_role, import_project_people, set_imported_care
+from app.integrations.forms.people_import import assign_imported_role, import_project_people, roster_page, set_imported_care
 
 
 class Users:
@@ -29,6 +29,9 @@ class Users:
             if matched:
                 return doc
         return None
+
+    async def replace_one(self, query, document, *, upsert):
+        self.docs = [row for row in self.docs if row["_id"] != query["_id"]] + [document]
 
     async def insert_one(self, document):
         self.docs.append(document)
@@ -78,6 +81,7 @@ class _Cursor:
 class Database:
     def __init__(self):
         self.users = Users()
+        self.project_roster_archives = Users()
 
 
 class Source:
@@ -106,6 +110,54 @@ def person(kind, number, name):
 
 
 class ProjectPeopleImport(unittest.IsolatedAsyncioTestCase):
+    async def test_second_project_only_gets_roster_identity(self):
+        db = Database()
+        actor = SimpleNamespace(id="admin")
+        page = {"data": [person("subject", 7, "S1"), person("member", 9, "乙")],
+                "page": {"limit": 100, "has_more": False, "next_cursor": None}}
+        source = Source({None: page})
+        first = await import_project_people(db, source, actor, 4)
+        self.assertIn("姓名待核实", [p["name"] for p in first["people"]])
+        for doc in db.users.docs:
+            doc["source_project_id"] = 2
+        page["data"][0]["subject_code"] = "P4"
+        for _ in range(2):
+            result = await import_project_people(db, source, actor, 4)
+            self.assertEqual(len(result["people"]), 2)
+            self.assertTrue(all(not p["role_mutable"] for p in result["people"]))
+            self.assertEqual(len(db.users.docs), 2)
+            self.assertEqual(db.users.docs[0]["source_subject_code"], "S1")
+
+    async def test_disabled_member_is_project_scoped_archive_not_an_account(self):
+        db = Database()
+        actor = SimpleNamespace(id="admin")
+        row = dict(person("member", 8, "档案甲"), source_account_active=False,
+                   center_id=None, source_roles=["project_manager", "cra"],
+                   source_memberships=[{"center_id": None, "role": "project_manager"},
+                                       {"center_id": 8, "role": "cra"}])
+        page = {"data": [row], "page": {"limit": 100, "has_more": False, "next_cursor": None}}
+        source = Source({None: page})
+        result = await import_project_people(db, source, actor, 4)
+        archive, = result["people"]
+        self.assertEqual(result["created"], 1)
+        self.assertFalse(archive["role_mutable"])
+        self.assertFalse(archive["source_account_active"])
+        self.assertEqual(archive["source_roles"], ["project_manager", "cra"])
+        filtered = roster_page([archive], skip=0, limit=20, search="", kind="member",
+                               center_id=8, role="", order="name")
+        self.assertEqual(filtered["people"], [archive])
+        self.assertEqual(filtered["clinicians"], [])
+        self.assertFalse(ObjectId.is_valid(archive["id"]))
+        self.assertEqual(db.users.docs, [])
+        again = await import_project_people(db, source, actor, 4)
+        self.assertEqual((again["created"], again["existing"]), (0, 1))
+        row["source_account_active"] = "false"
+        with self.assertRaises(HTTPException):
+            await import_project_people(db, source, actor, 4)
+        self.assertEqual(db.project_roster_archives.docs[0]["members"], [archive])
+        page["data"] = []
+        self.assertEqual((await import_project_people(db, source, actor, 4))["people"], [])
+
     async def test_subjects_become_patients_and_members_stay_unassigned(self):
         page = {"data": [person("subject", 15, "受试者甲"), person("member", 9, "协调员乙")],
                 "page": {"limit": 100, "has_more": False, "next_cursor": None}}
@@ -115,7 +167,18 @@ class ProjectPeopleImport(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((result["created"], result["existing"]), (2, 0))
         roles = {row["name"]: row["role"] for row in db.users.docs}
         self.assertEqual(roles, {"受试者甲": "patient", "协调员乙": "unassigned"})
+        member = next(p for p in result["people"] if p["source_kind"] == "member")
+        self.assertEqual(member["source_roles"], ["crc"])
+        self.assertEqual(member["center_id"], 8)
+        self.assertNotIn("source_center_id", db.users.docs[1])
+        db.users.docs[1]["role"] = "doctor"
+        page["data"][1]["source_roles"] = ["cra"]
+        page["data"][1]["center_id"] = None
         again = await import_project_people(db, Source({None: page}), actor, 4)
+        refreshed = next(p for p in again["people"] if p["source_kind"] == "member")
+        self.assertEqual(refreshed["role"], "doctor")
+        self.assertEqual(refreshed["source_roles"], ["cra"])
+        self.assertIsNone(refreshed["center_id"])
         self.assertEqual((again["created"], again["existing"], len(db.users.docs)), (0, 2, 2))
 
     async def test_role_change_clears_previous_patient_assignment(self):

@@ -35,8 +35,8 @@ test('admin operations keep identity, source, role and organization changes sepa
   let links=[];
   const link = {id,local_patient_id:id,reference,status:'verified'};
   const binding = {id,project_id:1,form_id:8,title:form.title,version:2,version_ref:version,purpose:'followup',status:'active'};
-  const person = {id,name:patient.name,role:'patient',source_project_id:1,source_kind:'subject',practitioners:[],health_managers:[]};
-  const doctor = {...person,id:other,name:'林医生',role:'doctor',role_mutable:true,source_kind:'member'};
+  const person = {id,name:patient.name,center_id:2,subject_id:3,subject_code:'S3',source_person_ref:'patient:4',role:'patient',source_project_id:1,source_kind:'subject',practitioners:[],health_managers:[]};
+  const doctor = {...person,id:other,name:'林医生',source_roles:['crc'],subject_id:null,subject_code:null,role:'doctor',role_mutable:true,source_kind:'member'};
   await page.route('**/*', async route=>{
     const request=route.request(), url=new URL(request.url());
     if(url.origin!==origin) return route.abort();
@@ -44,6 +44,11 @@ test('admin operations keep identity, source, role and organization changes sepa
     if(p.startsWith('/assets/')) return route.fulfill({path:path.join(dist,p)});
     if(!p.startsWith('/api/')) return route.fulfill({path:path.join(dist,'index.html')});
     let json=[];
+    if(p.endsWith('/people/search')) {
+      assert.equal(url.searchParams.has('search'),false);
+      const hits=request.postDataJSON().search==='S3'?[{...person,role_mutable:true}]:[];
+      return route.fulfill({json:{people:hits,total:hits.length,clinicians:[doctor],staff_count:1}});
+    }
     if(request.method()!=='GET') {
       const data=request.postDataJSON();
       writes.push({p,data});
@@ -61,7 +66,15 @@ test('admin operations keep identity, source, role and organization changes sepa
     else if(p.endsWith('/admin/health-managers')) json=[{id:other,name:'林老师',status:'在职',is_active:true}];
     else if(p.endsWith('/admin/patients')) json=[patient];
     else if(p.endsWith('/catalog/projects')) json=catalog(project,{...project,project_id:9,name:'第二项目'});
-    else if(p.endsWith('/people')) json={people:p.includes('/1/')?[person,doctor]:[]};
+    else if(p.endsWith('/people')) {
+      const list=p.includes('/1/')?[person,doctor,
+        {...doctor,id:'archive:1:user:7',name:'项目成员甲',center_id:null,role:'unassigned',
+          source_roles:['project_manager','cra'],source_memberships:[{center_id:null,role:'project_manager'},{center_id:2,role:'cra'}],source_account_active:false,role_mutable:false},
+        ...Array.from({length:19},(_,i)=>({...person,
+        id:String(i+10).padStart(24,'0'), role:'unassigned', name:'同名示例', subject_code:'DEMO-'+i, subject_id:null}))]:[];
+      const skip=Number(url.searchParams.get('skip'));
+      json={people:list.slice(skip,skip+20),total:list.length,staff_count:2,clinicians:list.length?[doctor]:[]};
+    }
     else if(p.endsWith('/centers')) json=catalog({project_id:1,center_id:2,name:'市康复中心'});
     else if(p.endsWith('/subjects')) json=catalog({project_id:1,center_id:2,subject_id:3,code:'S3',status:'enrolled'},
       {project_id:1,center_id:2,subject_id:6,code:'S6',status:'enrolled'});
@@ -186,7 +199,36 @@ test('admin operations keep identity, source, role and organization changes sepa
   await page.goto(base+'patient-links');
   await select(/来源项目/,/社区康复/);
   await page.getByText('林医生',{exact:true}).first().waitFor();
+  await page.getByText('来源账号已停用').waitFor();
+  await page.getByText('项目级',{exact:true}).waitFor();
+  await page.getByText('临床监查员（CRA）').waitFor();
+  const archiveRow=page.getByText('来源账号已停用').locator('../..');
+  assert.equal(await archiveRow.getByRole('combobox').count(),0);
+  await archiveRow.getByText('未指定 · 仅档案').waitFor();
   await capture(page,'people');
+  if (process.env.REHAB_REVIEW_SHOTS) {
+    for (const width of [1280,320,390]) {
+      await page.setViewportSize({width,height:844});
+      await archiveRow.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+      await page.screenshot({path:path.join(process.env.REHAB_REVIEW_SHOTS,'archive-staff'+width+'.png'),animations:'disabled'});
+    }
+  }
+  if (await button('筛选与排序').isVisible()) {
+    await button('筛选与排序').press('Enter');
+    await page.getByRole('combobox',{name:/人员类型/}).waitFor();
+    await button('收起筛选').press('Space');
+  }
+  await page.getByText('研究协调员（CRC）').waitFor();
+  await button('下一页').click();
+  await page.getByText('DEMO-18').waitFor();
+  const search=page.getByRole('searchbox',{name:/姓名/});
+  await search.fill('S3');
+  await button('核实关联').click();
+  await button('选择同一来源的患者：'+patient.name).click();
+  await page.getByRole('combobox',{name:/已有康复患者/}).filter({hasText:/陈女士/}).waitFor();
+  await tab('项目人员');
+  assert.equal(await search.inputValue(),'S3');
+  await search.fill('');
   await button('导入本项目人员').click();
   await capture(page,'import-people');
   respond({people:[person,doctor],created:0,existing:2});

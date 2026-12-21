@@ -23,6 +23,7 @@ export function useFormCatalog<T>(key: string, loader: Loader<T> | null) {
       if (current.current !== generation || controller.signal.aborted) return;
       setState(previous => ({ key, items: cursor && previous.key === key ? [...previous.items, ...data.data] : data.data,
         cursor: data.page.next_cursor, more: data.page.has_more, loading: false, error: null }));
+      return data.data.length > 0;
     } catch (error) {
       if (current.current !== generation || controller.signal.aborted) return;
       setState(previous => ({ ...previous, loading: false, error: formCatalogError(error, '来源目录加载失败，请重试。') }));

@@ -8,6 +8,7 @@
 
 from typing import Any, Dict, Optional
 import re
+import ssl
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -41,7 +42,7 @@ class FormPlatformClient:
 
     def __init__(self, base_url: str, client_id: str, client_secret: str,
                  timeout_seconds: float, transport: Optional[httpx.AsyncBaseTransport] = None,
-                 verify_tls: bool = True):
+                 verify_tls: bool | ssl.SSLContext = True):
         self._base_url = base_url.rstrip("/")
         self._client_id = client_id
         self._client_secret = client_secret
@@ -247,7 +248,7 @@ class FormPlatformClient:
     async def list_people(self, project_id: int, *, limit: int = 50,
                           cursor: Optional[str] = None) -> Dict[str, Any]:
         return await self._request("GET", f"/integration/v1/projects/{project_id}/people",
-                                   params=self._catalog_params(limit, cursor))
+                                   params=dict(self._catalog_params(limit, cursor), include_archives=1))
 
     async def list_forms(self, project_id: int, *, status: str = "active", limit: int = 50,
                          cursor: Optional[str] = None) -> Dict[str, Any]:

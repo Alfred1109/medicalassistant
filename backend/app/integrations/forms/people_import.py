@@ -44,8 +44,30 @@ async def _ensure_index(users):
                              partialFilterExpression={"source_person_key": {"$type": "string"}})
 
 
+def _source_fields(person):
+    return {"source_account_active": person.get("source_account_active"),
+            "source_memberships": person.get("source_memberships") or [],
+            "roster_center_id": person.get("center_id"),
+            "source_roles": person.get("source_roles") or [],
+            "source_subject_id": person.get("subject_id"),
+            "source_subject_code": person.get("subject_code")}
+
+
+def _identity(row):
+    return {"source_account_active": row.get("source_account_active"),
+            "source_memberships": row.get("source_memberships") or [],
+            "center_id": row.get("roster_center_id"),
+            "subject_id": row.get("source_subject_id"),
+            "source_roles": row.get("source_roles") or []}
+
+
+def _roster_name(record, source):
+    name = (record.get("name") or "").strip()
+    return name if name and name not in (source.get("source_person_ref"), source.get("source_subject_code")) else "姓名待核实"
+
+
 def _public(doc):
-    return {"role_mutable": True, "id": str(doc["_id"]), "name": doc.get("name") or "", "role": doc.get("role"),
+    return {**_identity(doc), "role_mutable": True, "id": str(doc["_id"]), "name": _roster_name(doc, doc), "role": doc.get("role"),
             "source_kind": doc.get("source_kind"), "source_person_ref": doc.get("source_person_ref"),
             "source_project_id": doc.get("source_project_id"),
             "subject_code": doc.get("source_subject_code"),
@@ -55,7 +77,7 @@ def _public(doc):
 
 def _subject_public(clinical, row):
     """canonical subject 的对外形状：与 legacy _public 同键，id 为临床患者 ID。"""
-    return {"role_mutable": False, "id": clinical["patient_id"], "name": clinical.get("name") or "",
+    return {**_identity(row), "role_mutable": False, "id": clinical["patient_id"], "name": _roster_name(clinical, row),
             "role": "patient", "source_kind": "subject",
             "source_person_ref": row.get("source_person_ref"),
             "source_project_id": row.get("source_project_id"),
@@ -83,6 +105,9 @@ async def _import_canonical_subject(db, actor, project_id, origin, person, evide
     identity = _source_identity(origin, person)
     key = source_key(identity)
     if await db[PATIENTS].find_one({"source_key": key}, {"_id": 1}):
+        await db[IMPORT_LEDGER].update_one(
+            {"source_key": key, "source_origin": origin, "source_project_id": project_id},
+            {"$set": _source_fields(person)})
         return False
     evidence_reference = evidence_reference or f"project-roster-import:{project_id}"
 
@@ -94,8 +119,7 @@ async def _import_canonical_subject(db, actor, project_id, origin, person, evide
             "_id": ObjectId(), "patient_id": document["patient_id"], "source_key": key,
             "source_origin": origin, "source_project_id": project_id,
             "source_kind": person["kind"], "source_person_ref": person["person_key"],
-            "source_subject_id": person.get("subject_id"),
-            "source_subject_code": person.get("subject_code"),
+            **_source_fields(person),
             "imported_by": str(actor.id), "evidence_reference": evidence_reference,
             "created_at": datetime.now(timezone.utc)}, session=session)
         return True
@@ -111,6 +135,23 @@ async def _import_canonical_subject(db, actor, project_id, origin, person, evide
 
 
 async def list_imported_people(db, origin, project_id):
+    people = await _local_people(db, origin, project_id)
+    snapshot = await db.project_roster_archives.find_one({"_id": _storage_key(origin, f"project:{project_id}")})
+    if not snapshot:
+        return people
+    local = {p["source_person_ref"]: p for p in people if p["source_kind"] == "member"}
+    for archive in snapshot["members"]:
+        existing = local.get(archive["source_person_ref"])
+        if existing:
+            # A local account retains its independent role and care relationships.
+            for field in ("source_roles", "source_memberships", "center_id", "source_account_active"):
+                existing[field] = archive[field]
+        else:
+            people.append(archive)
+    return sorted(people, key=lambda p: p["name"])
+
+
+async def _local_people(db, origin, project_id):
     # domain-dispatch: 迁移完成后可删
     if await patient_domain_mode(db) == "canonical":
         # canonical：member 仍在 users（账号域），subject 经台账取回临床患者。
@@ -118,13 +159,38 @@ async def list_imported_people(db, origin, project_id):
         people = [_public(row) async for row in cursor]
         rows = await db[IMPORT_LEDGER].find(
             {"source_origin": origin, "source_project_id": project_id}).to_list(None)
+        patients = db[PATIENTS].find(
+            {"patient_id": {"$in": [row["patient_id"] for row in rows]}},
+            {"patient_id": 1, "name": 1, "practitioners": 1, "health_managers": 1})
+        by_id = {patient["patient_id"]: patient async for patient in patients}
         for row in rows:
-            clinical = await db[PATIENTS].find_one({"patient_id": row["patient_id"]})
+            clinical = by_id.get(row["patient_id"])
             if clinical:
                 people.append(_subject_public(clinical, row))
         return sorted(people, key=lambda item: item.get("name") or "")
     cursor = db.users.find({"source_origin": origin, "source_project_id": project_id}).sort("name", 1)
     return [_public(row) async for row in cursor]
+
+
+def roster_page(people, *, skip, limit, search, kind, center_id, role, order):
+    needle = search.strip().casefold()
+    clinicians = [p for p in people if p["role"] in ("doctor", "health_manager")]
+    matches = [p for p in people
+               if (not kind or p["source_kind"] == kind)
+               and (not center_id or p.get("center_id") == center_id
+                    or any(m["center_id"] == center_id for m in p.get("source_memberships", [])))
+               and (not role or role == p["role"])
+               and (not needle or any(needle in (v or "").casefold() for v in
+                                      (p["name"], p.get("subject_code"), *p.get("source_roles", []))))]
+
+    def sort_key(p):
+        group = {"center": p.get("center_id") or 0, "role": p["role"],
+                 "kind": p["source_kind"], "name": ""}[order]
+        return group, p["name"], p["id"]
+
+    matches.sort(key=sort_key)
+    return {"people": matches[skip:skip + limit], "total": len(matches),
+            "clinicians": clinicians, "staff_count": sum(p["source_kind"] == "member" for p in people)}
 
 
 async def import_project_people(db, client, actor, project_id, *, evidence_reference=None):
@@ -137,21 +203,53 @@ async def import_project_people(db, client, actor, project_id, *, evidence_refer
             [("source_origin", ASCENDING), ("source_project_id", ASCENDING)],
             name="patient_import_project_scope")
     await _ensure_index(db.users)
+    # Keep disabled staff out of users, authentication and clinical assignment.
+    snapshot_id = _storage_key(origin, f"project:{project_id}")
+    previous = await db.project_roster_archives.find_one({"_id": snapshot_id})
+    known = {p["source_person_ref"] for p in previous["members"]} if previous else set()
+    archives = {}
+
+    def archive(person):
+        # A second project gets its own roster entry, never the first project's access.
+        ref = person["person_key"]
+        archives[ref] = {
+            **_identity(_source_fields(person)), "id": f"archive:{project_id}:{ref}",
+            "source_kind": person["kind"], "source_project_id": project_id, "source_person_ref": ref,
+            "name": person["display_name"] or "姓名待核实", "role": "unassigned",
+            "role_mutable": False, "subject_code": person.get("subject_code"),
+            "practitioners": [], "health_managers": [],
+        }
+
     created = existing = 0
     cursor = None
     for _ in range(100):
         page = await load_people(client, project_id, limit=100, cursor=cursor)
         for person in page["data"]:
             # domain-dispatch: 迁移完成后可删患者导入的 legacy users 分支；医护账号导入仍保留。
+            if person["kind"] == "member" and person["source_account_active"] is False:
+                archive(person)
+                continue
             if canonical and person["kind"] == "subject":
                 if await _import_canonical_subject(db, actor, project_id, origin,
                                                    person, evidence_reference):
                     created += 1
+                elif not await db[IMPORT_LEDGER].find_one({
+                        "source_key": source_key(_source_identity(origin, person)),
+                        "source_origin": origin, "source_project_id": project_id}):
+                    archive(person)
                 else:
                     existing += 1
                 continue
             key = _storage_key(origin, person["person_key"])
-            if await db.users.find_one({"source_person_key": key}, {"_id": 1}):
+            prior = await db.users.find_one({"source_person_key": key}, {"_id": 1, "source_project_id": 1})
+            if prior and prior.get("source_project_id") != project_id:
+                archive(person)
+                continue
+            if prior:
+                # Refresh only source metadata; local roles and care assignments are independent.
+                await db.users.update_one(
+                    {"_id": prior["_id"], "source_origin": origin, "source_project_id": project_id},
+                    {"$set": _source_fields(person)})
                 existing += 1
                 continue
             now = datetime.now(timezone.utc)
@@ -171,8 +269,7 @@ async def import_project_people(db, client, actor, project_id, *, evidence_refer
                 "source_project_id": project_id,
                 "source_kind": person["kind"],
                 "source_person_ref": person["person_key"],
-                "source_subject_id": person.get("subject_id"),
-                "source_subject_code": person.get("subject_code"),
+                **_source_fields(person),
                 "source_patient_id": person.get("source_patient_id"),
                 "source_user_id": person.get("source_user_id"),
                 "oidc_subject": person.get("oidc_subject"),
@@ -185,7 +282,13 @@ async def import_project_people(db, client, actor, project_id, *, evidence_refer
             try:
                 await db.users.insert_one(document)
             except DuplicateKeyError:
-                existing += 1
+                winner = await db.users.find_one({"source_person_key": key})
+                if not winner:
+                    raise
+                if winner.get("source_project_id") != project_id:
+                    archive(person)
+                else:
+                    existing += 1
             else:
                 created += 1
         if not page["page"]["has_more"]:
@@ -193,6 +296,20 @@ async def import_project_people(db, client, actor, project_id, *, evidence_refer
         cursor = page["page"]["next_cursor"]
     else:
         raise HTTPException(502, detail={"code": "SOURCE_ROSTER_TOO_LARGE"})
+    # Publish only after every page succeeds; remove memberships no longer granted.
+    if archives or previous:
+        # A slower import must not overwrite a newer completed roster.
+        revision = previous.get("revision") if previous else None
+        try:
+            await db.project_roster_archives.replace_one(
+                {"_id": snapshot_id, "revision": revision},
+                {"_id": snapshot_id, "revision": ObjectId(), "members": list(archives.values())},
+                upsert=True)
+        except DuplicateKeyError:
+            raise HTTPException(409, detail={"code": "ROSTER_CHANGED",
+                                             "message": "名册已由其他导入更新，请刷新后核实。"}) from None
+        existing += len(archives.keys() & known)
+        created += len(archives.keys() - known)
     return {"created": created, "existing": existing,
             "people": await list_imported_people(db, origin, project_id)}
 

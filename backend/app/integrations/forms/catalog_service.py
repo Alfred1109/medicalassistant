@@ -71,7 +71,13 @@ class Form(RemoteModel):
     current_version: Optional[FormVersion]
 
 
+class SourceMembership(RemoteModel):
+    center_id: Optional[PositiveId]
+    role: Annotated[str, Field(strict=True, min_length=1, max_length=50)]
+
+
 class RosterPerson(RemoteModel):
+    source_memberships: list[SourceMembership] = Field(default_factory=list)
     person_key: Annotated[str, Field(strict=True, pattern=r"^(patient|user):[1-9][0-9]{0,18}$")]
     kind: Literal["subject", "member"]
     display_name: Annotated[str, Field(strict=True, max_length=100)]
@@ -84,6 +90,7 @@ class RosterPerson(RemoteModel):
     source_patient_id: Optional[PositiveId] = None
     source_user_id: Optional[PositiveId] = None
     oidc_subject: Optional[Annotated[str, Field(strict=True, min_length=1, max_length=64)]] = None
+    source_account_active: Optional[Annotated[bool, Field(strict=True)]] = None
     source_roles: list[Annotated[str, Field(strict=True, max_length=50)]] = Field(default_factory=list, max_length=20)
 
 
@@ -158,7 +165,7 @@ def _check_person(row: RosterPerson, project_id: int):
     if row.kind == "subject":
         if prefix != "patient" or row.source_patient_id != int(number) or row.subject_id is None:
             raise ValueError()
-        if row.source_user_id is not None or row.source_roles:
+        if row.source_user_id is not None or row.source_roles or row.source_memberships or row.source_account_active is not None:
             raise ValueError()
     elif prefix != "user" or row.source_user_id != int(number) or row.subject_id is not None:
         raise ValueError()

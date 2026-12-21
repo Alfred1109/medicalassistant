@@ -3,7 +3,7 @@ export interface CatalogPage { limit: number; has_more: boolean; next_cursor: st
 export interface CatalogResult<T> { data: T[]; page: CatalogPage; }
 export interface CatalogProject { project_id: number; name: string; status: string; source: CatalogSource; }
 export interface CatalogCenter { center_id: number; project_id: number; name: string | null; center_code: string; status: string; }
-export interface CatalogSubject { subject_id: number; project_id: number; center_id: number | null; code: string; status: string; }
+export interface CatalogSubject { display_name?: string | null; subject_id: number; project_id: number; center_id: number | null; code: string; status: string; }
 export interface CatalogForm {
   form_id: number; project_id: number; title: string; status: string;
   current_version: null | { form_id: number; family_id: number; version: number; version_state: string; definition_sha256: string | null; };
@@ -35,7 +35,10 @@ export interface FormBindingsResult { items: FormBinding[]; skip: number; limit:
 export type ImportedRole = 'unassigned' | 'patient' | 'doctor' | 'health_manager';
 export interface ImportedPerson {
   role_mutable: boolean;
+  source_memberships?: { center_id: number | null; role: string }[];
+  source_account_active?: boolean | null;
   id: string; name: string; role: ImportedRole; source_kind: 'subject' | 'member';
+  subject_id?: number | null; center_id?: number | null; source_roles?: string[];
   source_person_ref: string; source_project_id: number; subject_code?: string | null;
   practitioners: string[]; health_managers: string[];
 }

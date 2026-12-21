@@ -548,6 +548,15 @@ class CanonicalAccountlessLoopTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.db[PATIENTS].count_documents(
             {"source.patient_id": 15}), 1)
 
+        second = dict(page, data=[dict(page["data"][0], project_id=5, subject_code="P5")])
+        for _ in range(2):
+            other = await import_project_people(self.db, FakeSourceClient({None: second}), actor_admin, 5)
+            record, = other["people"]
+            self.assertEqual(record["subject_code"], "P5")
+            self.assertFalse(record["role_mutable"])
+            self.assertEqual(record["practitioners"], [])
+        self.assertEqual(await self.db[PATIENTS].count_documents({"source.patient_id": 15}), 1)
+
         # 名册列表合并返回（subject 经台账 + clinical，member 经 users）
         people = await list_imported_people(self.db, "https://source.example", 4)
         self.assertEqual({(row["source_kind"], row["name"]) for row in people},

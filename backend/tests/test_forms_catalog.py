@@ -108,6 +108,14 @@ async def test_paginated_subject_params_encoded_and_context_checked():
     response = await get(app, "/projects/2/subjects?center_id=3&status=enrolled&limit=2&cursor=YWJj%3D")
     assert response.status_code == 200
     assert "patient_name" not in response.text
+    assert "display_name" not in response.json()["data"][0]
+    person = dict(subject_id=4, subject_code="SYN-4", center_id=3, source_kind="subject", name="合成甲")
+    rows = [person, dict(person, center_id=None, name="缺中心"), dict(person, center_id=8, name="其他中心"),
+            dict(person, subject_code="OTHER", name="其他编号")]
+    with patch.object(routes, "get_db", return_value=object()), patch.object(
+            routes, "list_imported_people", return_value=rows):
+        named = await get(app, "/projects/2/subjects?center_id=3&status=enrolled&limit=2&cursor=YWJj%3D&include_names=true")
+        assert named.json()["data"][0]["display_name"] == "合成甲"
 
 
 @pytest.mark.anyio
@@ -225,3 +233,23 @@ async def test_source_unpublished_definition_has_clear_error_without_remote_body
     response = await get(app, "/projects/2/forms/6/version")
     assert response.status_code == 409 and "private" not in response.text
     assert response.json()["detail"]["error"] == "FORM_DEFINITION_NOT_PUBLISHED"
+
+
+@pytest.mark.anyio
+async def test_scoped_roster_pages_search_and_off_page_clinician():
+    app, _, _ = fixture(lambda _: pytest.fail("no remote writes"))
+    app.dependency_overrides[routes.get_database] = lambda: object()
+    rows = [dict(id=str(n), name="同名", role="patient", center_id=8,
+                 source_kind="subject", subject_code=f"S{n}") for n in range(21)]
+    rows.append(dict(id="99", name="医生", role="doctor", source_kind="member", source_roles=["crc"]))
+    with patch.object(routes, "list_imported_people", return_value=rows) as load:
+        page = await get(app, "/projects/4/people?kind=subject&center_id=8&skip=20&limit=20")
+        assert page.status_code == 200
+        load.assert_awaited_once_with(load.await_args.args[0], "https://source.example", 4)
+        assert page.json()["total"] == 21 and len(page.json()["people"]) == 1
+        assert page.json()["clinicians"][0]["id"] == "99"
+        assert (await get(app, "/projects/4/people?limit=101")).status_code == 422
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://rp.example") as client:
+            result = await client.post("/api/integrations/forms/catalog/projects/4/people/search",
+                                       json={"search": "CRC"})
+            assert result.json()["people"] == [rows[-1]]

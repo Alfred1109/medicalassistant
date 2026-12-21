@@ -1,17 +1,19 @@
 """Administrator-only directory reader; no mutation or frontend actor claims."""
+import os
+import ssl
 from datetime import datetime, timezone
 from typing import Literal, Optional
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query, Request, Response
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from app.core.auth import get_current_active_user
-from app.db.mongodb import get_database
+from app.db.mongodb import get_database, get_db
 from .client import FormPlatformClient, FormPlatformError
 from . import catalog_service as service
-from .people_import import assign_imported_role, import_project_people, list_imported_people, set_imported_care
+from .people_import import assign_imported_role, import_project_people, list_imported_people, roster_page, set_imported_care
 from .sync_runs import list_runs, load_failed_import, record_run, summarize_runs
 
 router = APIRouter(prefix="/integrations/forms/catalog", tags=["form-catalog"])
@@ -27,9 +29,19 @@ async def require_catalog_admin(current_user=Depends(get_current_active_user)):
 
 def get_catalog_client():
     try:
-        client = FormPlatformClient.from_settings()
+        # An isolated catalog must not redirect fill tasks or change cursors.
+        keys = ("FORM_CATALOG_BASE_URL", "FORM_CATALOG_CLIENT_ID",
+                "FORM_CATALOG_CLIENT_SECRET", "FORM_CATALOG_CERT")
+        if any(k in os.environ for k in keys):
+            if not all(os.getenv(k) for k in keys):
+                raise FormPlatformError("Incomplete catalog configuration")
+            url, identity, secret, cert = (os.environ[k] for k in keys)
+            client = FormPlatformClient(url, identity, secret, timeout_seconds=10,
+                                        verify_tls=ssl.create_default_context(cafile=cert))
+        else:
+            client = FormPlatformClient.from_settings()
         origin = urlsplit(client.source_origin)
-    except FormPlatformError:
+    except (FormPlatformError, OSError, ValueError):
         raise HTTPException(503, detail={"error": "FORM_PLATFORM_NOT_CONFIGURED",
                                          "message": "表单平台目录集成尚未配置"}) from None
     # Administrative patient references require real TLS; never inherit the
@@ -74,9 +86,17 @@ async def subjects(request: Request, response: Response, project_id: int = Path(
                    status: Literal["all", "screening", "enrolled", "completed", "withdrawn"] = "all",
                    limit: int = Query(50, ge=1, le=200),
                    cursor: Optional[str] = Query(None, min_length=1, max_length=2048, pattern=r"^[A-Za-z0-9_-]+={0,2}$"),
-                   _=Depends(require_catalog_admin), client=Depends(get_catalog_client)):
-    _query(request, response, {"limit", "cursor", "center_id", "status"})
-    return await service.subjects(client, project_id, center_id=center_id, status=status, limit=limit, cursor=cursor)
+                   _=Depends(require_catalog_admin), client=Depends(get_catalog_client), include_names: bool = False):
+    _query(request, response, {"limit", "cursor", "center_id", "status", "include_names"})
+    page = await service.subjects(client, project_id, center_id=center_id, status=status, limit=limit, cursor=cursor)
+    if include_names and center_id and page["data"]:
+        # Restrict names to the authorized source page. Never match on names or codes alone.
+        people = await list_imported_people(await get_db(), client.source_origin, project_id)
+        names = {(p["subject_id"], p["subject_code"]): p["name"] for p in people
+                 if p["source_kind"] == "subject" and p.get("center_id") == center_id}
+        for row in page["data"]:
+            row["display_name"] = names.get((row["subject_id"], row["code"]))
+    return page
 
 
 @router.get("/projects/{project_id}/forms")
@@ -121,12 +141,23 @@ class ImportedCareRequest(BaseModel):
     evidence_reference: str = Field(min_length=1, max_length=256)
 
 
+@router.post("/projects/{project_id}/people/search")
 @router.get("/projects/{project_id}/people")
 async def imported_people(request: Request, response: Response, project_id: int = Path(gt=0, le=MAX_ID),
+                          skip: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100),
+                          search: str = Body("", embed=True, max_length=100),
+                          kind: Literal["subject", "member", ""] = "",
+                          role: Literal["patient", "doctor", "health_manager", "unassigned", ""] = "",
+                          center_id: Optional[int] = Query(None, gt=0, le=MAX_ID),
+                          order: Literal["name", "kind", "role", "center"] = "name",
                           _=Depends(require_catalog_admin), client=Depends(get_catalog_client),
                           db=Depends(get_database)):
-    _query(request, response, set())
-    return {"people": await list_imported_people(db, client.source_origin, project_id)}
+    _query(request, response, {"skip", "limit", "kind", "center_id", "role", "order"})
+    people = await list_imported_people(db, client.source_origin, project_id)
+    if not request.query_params and request.method == "GET":
+        return {"people": people}
+    return roster_page(people, skip=skip, limit=limit, search=search, kind=kind,
+                       center_id=center_id, role=role, order=order)
 
 
 async def _import_and_record(db, client, actor, project_id):
