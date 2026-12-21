@@ -1537,7 +1537,7 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
 export default function ClinicianPlanWorkbench({ progress = false }: { progress?: boolean }) {
   const { label: uiLabel } = useInterface();
   const actor = useSelector((state: RootState) => state.auth.user);
-  if (!actor || !['doctor', 'health_manager'].includes(actor.role)) return <Alert severity="error">{uiLabel("医护方案工作台需要医生或健康管理师权限。")}</Alert>;
+  if (!actor || !['doctor', 'health_manager'].includes(actor.role)) return <Alert severity="error">{uiLabel("医护方案工作台需要医生或康复治疗师权限。")}</Alert>;
   return <Workspace key={`${actor.id}:${actor.role}:${progress}`} actor={actor} progress={progress} />;
 }
 function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {

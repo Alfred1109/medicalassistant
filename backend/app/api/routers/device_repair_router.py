@@ -26,7 +26,7 @@ def _ensure_repair_log_read_access(current_user) -> None:
     if current_user.role not in DEVICE_READ_ROLES:
         raise HTTPException(
             status_code=403,
-            detail="权限不足，只有医生、健康管理师或管理员可以查看设备维修记录"
+            detail="权限不足，只有医生、康复治疗师或管理员可以查看设备维修记录"
         )
 
 router = APIRouter(prefix="/device-repairs", tags=["device-repairs"])

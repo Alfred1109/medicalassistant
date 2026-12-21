@@ -148,7 +148,7 @@ async def get_manager_statistics(
             operator_id=current_user.id,
             operator_role="health_manager",
             plan_scope="patients",
-            operator_label="健康管理师",
+            operator_label="康复治疗师",
             followup_service=followup_service,
         )
         statistics["timeRange"] = time_range
@@ -160,5 +160,5 @@ async def get_manager_statistics(
         print(f"获取健康管理师统计数据时出错: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="获取健康管理师统计数据失败，请稍后重试"
+            detail="获取康复治疗师统计数据失败，请稍后重试"
         )

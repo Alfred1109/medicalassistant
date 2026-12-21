@@ -184,7 +184,7 @@ const DataVisualization: React.FC = () => {
                 {statsData.doctorCount ?? '—'}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                {text('包含专科医生和康复师', 'Includes specialists and rehabilitation therapists')}
+                {text('包含专科医生和康复治疗师', 'Includes specialists and rehabilitation therapists')}
               </Typography>
             </CardContent>
           </Card>

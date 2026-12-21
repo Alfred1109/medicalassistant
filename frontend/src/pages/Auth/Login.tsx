@@ -267,7 +267,7 @@ const Login: React.FC = () => {
               >
                 <MenuItem value="patient">{text('患者', 'Patient')}</MenuItem>
                 <MenuItem value="doctor">{text('医生', 'Doctor')}</MenuItem>
-                <MenuItem value="health_manager">{text('健管师', 'Health manager')}</MenuItem>
+                <MenuItem value="health_manager">{text('康复治疗师', 'Rehabilitation therapist')}</MenuItem>
               </TextField>
               <TextField
                 fullWidth
@@ -362,7 +362,7 @@ const Login: React.FC = () => {
                 {text('医生登录', 'Doctor sign-in')}
               </Button>
               <Button variant="contained" color="warning" size="small" onClick={() => handleQuickLogin('health_manager')} disabled={isLoading}>
-                {text('健康管理师登录', 'Health manager sign-in')}
+                {text('康复治疗师登录', 'Rehabilitation therapist sign-in')}
               </Button>
               <Button variant="contained" color="success" size="small" onClick={() => handleQuickLogin('patient')} disabled={isLoading}>
                 {text('患者登录', 'Patient sign-in')}
@@ -420,7 +420,7 @@ const Login: React.FC = () => {
 
               <Box>
                 <Typography variant="subtitle2" color="text.primary">
-                  {text('健康管理师账号:', 'Health manager account:')}
+                  {text('康复治疗师账号:', 'Rehabilitation therapist account:')}
                 </Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>
                   邮箱: {HEALTH_MANAGER_CREDENTIALS.email} <br />

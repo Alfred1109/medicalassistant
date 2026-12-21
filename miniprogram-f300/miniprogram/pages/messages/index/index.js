@@ -180,7 +180,7 @@ Page({
         hasMoreConversations: false, messages: [], messageAnchor: '', historyLoaded: false, activeId: '', draft: '', canSend: false, sending: false,
         mobileListCollapsed: false, activeConversation: null, sendAllowed: false, contacts: [], contactPickerOpen: false,
         contactsLoading: false, contactsError: '', quotingContact: false, quoteRecipient: '', notice: '',
-        error: '请使用已确认身份的患者、医生或健康管理师账号登录。' });
+        error: '请使用已确认身份的患者、医生或康复治疗师账号登录。' });
       this.stopRefresh();
       return;
     }

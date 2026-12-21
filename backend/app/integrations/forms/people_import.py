@@ -19,6 +19,7 @@ from fastapi import HTTPException
 from pymongo import ASCENDING
 from pymongo.errors import DuplicateKeyError
 
+from app.core.permissions import ROLE_PERMISSIONS
 from app.core.patient_access import patient_assignment_field, patient_domain_mode
 from app.db.transactions import run_transaction
 from app.patients.repository import (PATIENTS, ClinicalPatientRepository,
@@ -67,7 +68,9 @@ def _roster_name(record, source):
 
 
 def _public(doc):
+    # An independent local account does not inherit the source login status.
     return {**_identity(doc), "role_mutable": True, "id": str(doc["_id"]), "name": _roster_name(doc, doc), "role": doc.get("role"),
+            "staff_local_link": bool(doc.get("staff_local_link")), "account_active": doc.get("is_active", True),
             "source_kind": doc.get("source_kind"), "source_person_ref": doc.get("source_person_ref"),
             "source_project_id": doc.get("source_project_id"),
             "subject_code": doc.get("source_subject_code"),
@@ -134,14 +137,39 @@ async def _import_canonical_subject(db, actor, project_id, origin, person, evide
         raise
 
 
+def _linked_staff(member, account):
+    return {**_public(account), "member_name": member["name"], "staff_local_link": True,
+            **{k: member[k] for k in ("source_project_id", "source_roles", "source_memberships",
+                                      "source_account_active", "center_id")}}
+
+
+async def _staff_member(db, account, project_id, session=None):
+    origin = account.get("source_origin")
+    if not origin or not project_id:
+        return None
+    snapshot = await db.project_roster_archives.find_one(
+        {"_id": _storage_key(origin, f"project:{project_id}")}, session=session)
+    return next((m for m in (snapshot or {}).get("members", [])
+                 if m.get("linked_account") == str(account["_id"]) and m["source_kind"] == "member"
+                 and m["source_person_ref"] == account.get("source_person_ref")), None)
+
+
 async def list_imported_people(db, origin, project_id):
     people = await _local_people(db, origin, project_id)
     snapshot = await db.project_roster_archives.find_one({"_id": _storage_key(origin, f"project:{project_id}")})
     if not snapshot:
         return people
     local = {p["source_person_ref"]: p for p in people if p["source_kind"] == "member"}
+    ids = [ObjectId(m["linked_account"]) for m in snapshot["members"] if m.get("linked_account")]
+    accounts = {}
+    if ids:
+        accounts = {str(a["_id"]): a async for a in db.users.find({"_id": {"$in": ids}, "source_origin": origin})}
     for archive in snapshot["members"]:
         existing = local.get(archive["source_person_ref"])
+        account = accounts.get(archive.get("linked_account"))
+        if account and account.get("source_person_ref") == archive["source_person_ref"]:
+            people.append(_linked_staff(archive, account))
+            continue
         if existing:
             # A local account retains its independent role and care relationships.
             for field in ("source_roles", "source_memberships", "center_id", "source_account_active"):
@@ -203,7 +231,7 @@ def roster_page(people, *, skip, limit, search, kind, center_id, role, order, pr
                     or any(m["center_id"] == center_id for m in p.get("source_memberships", [])))
                and (not role or role == p["role"])
                and (not needle or any(needle in (v or "").casefold() for v in
-                                      (p["name"], p.get("subject_code"), *p.get("source_roles", []))))]
+                                      (p["name"], p.get("member_name"), p.get("subject_code"), *p.get("source_roles", []))))]
 
     def sort_key(p):
         group = {"center": p.get("center_id") or 0, "role": p["role"],
@@ -236,12 +264,15 @@ async def import_project_people(db, client, actor, project_id, *, evidence_refer
     snapshot_id = _storage_key(origin, f"project:{project_id}")
     previous = await db.project_roster_archives.find_one({"_id": snapshot_id})
     known = {p["source_person_ref"] for p in previous["members"]} if previous else set()
+    linked = {m["source_person_ref"]: m["linked_account"] for m in (previous or {}).get("members", [])
+              if m.get("linked_account")}
     archives = {}
 
     def archive(person):
         # A second project gets its own roster entry, never the first project's access.
         ref = person["person_key"]
         archives[ref] = {
+            **({"linked_account": linked[ref]} if ref in linked else {}),
             **_identity(_source_fields(person)), "id": f"archive:{project_id}:{ref}",
             "source_kind": person["kind"], "source_project_id": project_id, "source_person_ref": ref,
             "name": person["display_name"] or "姓名待核实", "role": "unassigned",
@@ -343,7 +374,7 @@ async def import_project_people(db, client, actor, project_id, *, evidence_refer
             "people": await list_imported_people(db, origin, project_id)}
 
 
-async def assign_imported_role(db, actor, user_id, role, evidence_reference, *, expected_role=None):
+async def assign_imported_role(db, actor, user_id, role, evidence_reference, *, expected_role=None, project_id=None):
     if role not in LOCAL_ROLES:
         raise HTTPException(422, detail={"code": "INVALID_ROLE"})
     if not ObjectId.is_valid(user_id):
@@ -354,6 +385,13 @@ async def assign_imported_role(db, actor, user_id, role, evidence_reference, *, 
         user = await db.users.find_one(selector, session=session)
         if not user:
             raise HTTPException(404, detail={"code": "IMPORTED_PERSON_NOT_FOUND"})
+        if project_id and user.get("source_project_id") != project_id:
+            member = await _staff_member(db, user, project_id, session)
+            if not member:
+                raise HTTPException(409, detail={"code": "DIFFERENT_PROJECT"})
+        if user.get("staff_local_link") and (not project_id or role == "patient"
+                                             or not user.get("is_active") or expected_role is None):
+            raise HTTPException(409, detail={"code": "STAFF_ROLE_INVALID"})
         if expected_role is not None and expected_role != user.get("role"):
             raise HTTPException(409, detail={"code": "IMPORTED_ROLE_CHANGED",
                                              "message": "人员角色已变化，请刷新后重新核实。"})
@@ -381,6 +419,7 @@ async def assign_imported_role(db, actor, user_id, role, evidence_reference, *, 
         changed = await db.users.update_one(
             {"_id": user["_id"], "role": user.get("role")},
             {"$set": {"role": role, "patients": [], "practitioners": [],
+                       "permissions": list(ROLE_PERMISSIONS.get(role, [])),
                        "health_managers": [], "updated_at": now},
              "$push": {"role_reviews": review}}, session=session)
         if changed.matched_count != 1:
@@ -391,6 +430,11 @@ async def assign_imported_role(db, actor, user_id, role, evidence_reference, *, 
         db, change_role,
         error_code="USER_ROLE_CHANGE_TRANSACTION_UNAVAILABLE",
         error_message="角色变更未能安全提交，请重试；数据库必须支持副本集事务")
+    if project_id and updated.get("source_project_id") != project_id:
+        member = await _staff_member(db, updated, project_id)
+        if not member:
+            raise HTTPException(409, detail={"code": "DIFFERENT_PROJECT"})
+        return _linked_staff(member, updated)
     return _public(updated)
 
 
@@ -424,11 +468,15 @@ async def set_imported_care(db, actor, patient_id, practitioner_id, *, assigned,
         clinical = await _imported_person(db, patient_id)
         import_row = None
     practitioner = await _imported_person(db, practitioner_id)
+    if assigned and practitioner.get("is_active") is False:
+        raise HTTPException(409, detail={"code": "STAFF_ACCOUNT_UNAVAILABLE"})
     # 项目归属核对：legacy 在患者文档上，canonical 在导入台账上（临床患者
     # 的 source 口径是全局源患者，无项目维度）。
     patient_project = import_row or clinical
-    if (patient_project.get("source_origin") != practitioner.get("source_origin")
-            or patient_project.get("source_project_id") != practitioner.get("source_project_id")):
+    if (not patient_project.get("source_project_id")
+            or patient_project.get("source_origin") != practitioner.get("source_origin")
+            or (patient_project.get("source_project_id") != practitioner.get("source_project_id")
+                and not await _staff_member(db, practitioner, patient_project.get("source_project_id")))):
         raise HTTPException(409, detail={"code": "DIFFERENT_PROJECT"})
     if (import_row is None and clinical.get("role") != "patient") or (
             import_row is not None and import_row.get("source_kind") != "subject"):
@@ -468,3 +516,75 @@ async def set_imported_care(db, actor, patient_id, practitioner_id, *, assigned,
                               {"$set": {"patients": clinician_links, "updated_at": now}})
     clinical[field] = patient_links
     return _subject_public(clinical, import_row) if import_row is not None else _public(clinical)
+
+
+async def staff_account(db, origin, project_id, actor, payload):
+    """Attach a roster identity only, never a credential, OIDC subject or role."""
+    key = _storage_key(origin, payload.member_ref)
+    snapshot_id = _storage_key(origin, f"project:{project_id}")
+    conflict = HTTPException(409, detail={"code": "STAFF_ACCOUNT_CONFLICT",
+                                        "message": "名册或账号已变化，请刷新后核实。"})
+
+    async def check(session):
+        archive = await db.project_roster_archives.find_one({"_id": snapshot_id}, session=session)
+        member = next((m for m in (archive or {}).get("members", [])
+                       if m["source_person_ref"] == payload.member_ref and m["source_kind"] == "member"
+                       and m["source_project_id"] == project_id), None)
+        if not member or member.get("linked_account"):
+            raise conflict
+        account = None
+        async for candidate in db.users.find({"email": payload.email}, session=session).limit(2):
+            if account is not None:
+                raise HTTPException(409, detail={"code": "AMBIGUOUS_STAFF_ACCOUNT",
+                                                 "message": "邮箱对应多个账号，请先核实账号档案。"})
+            account = candidate
+        if (not account or account.get("is_active") is not True
+                or account.get("role") not in {"doctor", "health_manager", "unassigned"}
+                or account.get("source_person_key") not in (None, key)
+                or (account.get("source_person_key") is None and account.get("source_project_id") is not None)
+                or account.get("source_project_id") == project_id
+                or str(account["_id"]) == str(actor.id)):
+            raise HTTPException(409, detail={"code": "STAFF_ACCOUNT_UNAVAILABLE",
+                                "message": "未找到可关联的有效医护账号，或该账号已有项目身份。"})
+        owner = await db.users.find_one({"source_person_key": key}, session=session)
+        if owner and owner["_id"] != account["_id"]:
+            raise conflict
+        preview = {"account_id": str(account["_id"]), "name": account["name"], "role": account["role"],
+                   "member_name": member["name"], "member_ref": payload.member_ref, "project_id": project_id,
+                   "revision": str(archive["revision"])}
+        return preview, member, archive, account
+
+    if payload.expected is None:
+        return (await check(None))[0]
+
+    await _ensure_index(db.users)
+
+    async def bind(session):
+        preview, member, archive, account = await check(session)
+        if preview != payload.expected.model_dump():
+            raise conflict
+        members = [{**m, "linked_account": preview["account_id"]} if m is member else m
+                   for m in archive["members"]]
+        locked = await db.project_roster_archives.update_one(
+            {"_id": snapshot_id, "revision": archive["revision"]},
+            {"$set": {"revision": ObjectId(), "members": members}}, session=session)
+        if not locked.matched_count:
+            raise conflict
+        now = datetime.now(timezone.utc)
+        fields = {"updated_at": now}
+        if account.get("source_person_key") is None:
+            fields.update(source_person_key=key, source_origin=origin, source_person_ref=payload.member_ref,
+                          source_kind="member", staff_local_link=True)
+        audit = {"actor_id": str(actor.id), "at": now, "project_id": project_id,
+                 "member_ref": payload.member_ref, "origin": origin, "role": account["role"],
+                 "evidence_reference": payload.evidence_reference}
+        result = await db.users.update_one(
+            {"_id": account["_id"], "is_active": True, "role": account["role"],
+             "source_person_key": account.get("source_person_key")},
+            {"$set": fields, "$push": {"staff_link_reviews": audit}}, session=session)
+        if not result.matched_count:
+            raise conflict
+        return _linked_staff(member, {**account, **fields})
+
+    return await run_transaction(db, bind, error_code="STAFF_LINK_UNAVAILABLE",
+                                 error_message="无法确认关联结果，请刷新名册核实。")

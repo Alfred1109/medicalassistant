@@ -111,7 +111,7 @@ def is_health_manager():
         if current_user.role != "health_manager":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="需要健康管理师权限"
+                detail="需要康复治疗师权限"
             )
         return current_user
     return dependency
@@ -133,7 +133,7 @@ def is_medical_staff():
         if current_user.role not in ["doctor", "health_manager"]:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="需要医疗人员(医生或健康管理师)权限"
+                detail="需要医疗人员(医生或康复治疗师)权限"
             )
         return current_user
     return dependency

@@ -128,6 +128,7 @@ async def form_version(request: Request, response: Response,
 
 
 class ImportedRoleRequest(BaseModel):
+    project_id: int | None = Field(default=None, gt=0, le=MAX_ID)
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     role: str = Field(pattern=r"^(unassigned|patient|doctor|health_manager)$")
     expected_role: str | None = Field(default=None, pattern=r"^(unassigned|patient|doctor|health_manager)$")
@@ -215,7 +216,7 @@ async def imported_role(request: Request, response: Response, payload: ImportedR
                         actor=Depends(require_catalog_admin), db=Depends(get_database)):
     _query(request, response, set())
     return await assign_imported_role(db, actor, user_id, payload.role, payload.evidence_reference,
-                                      expected_role=payload.expected_role)
+                                      expected_role=payload.expected_role, project_id=payload.project_id)
 
 
 @router.post("/people/{user_id}/care")
@@ -224,3 +225,34 @@ async def imported_care(request: Request, response: Response, payload: ImportedC
     _query(request, response, set())
     return await set_imported_care(db, actor, user_id, payload.practitioner_id,
                                    assigned=payload.assigned, evidence_reference=payload.evidence_reference)
+
+
+class StaffPreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    account_id: str
+    name: str
+    role: str
+    member_name: str
+    member_ref: str
+    project_id: int
+    revision: str
+
+
+class StaffAccountRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    member_ref: str = Field(pattern=r"^user:[0-9]{1,20}$")
+    email: str = Field(min_length=3, max_length=254)
+    expected: StaffPreview | None = None
+    evidence_reference: str = Field(default="", max_length=256)
+
+
+@router.post("/projects/{project_id}/staff-account")
+async def link_staff_account(request: Request, response: Response, payload: StaffAccountRequest,
+                             project_id: int = Path(gt=0, le=MAX_ID),
+                             actor=Depends(require_catalog_admin), client=Depends(get_catalog_client),
+                             db=Depends(get_database)):
+    from .people_import import staff_account
+    _query(request, response, set())
+    if payload.expected and not payload.evidence_reference:
+        raise HTTPException(422, detail="请填写核实依据")
+    return await staff_account(db, client.source_origin, project_id, actor, payload)

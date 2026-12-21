@@ -35,6 +35,7 @@ export interface FormBinding {
 export interface FormBindingsResult { items: FormBinding[]; skip: number; limit: number; total: number; }
 export type ImportedRole = 'unassigned' | 'patient' | 'doctor' | 'health_manager';
 export interface ImportedPerson {
+  staff_local_link?: boolean; member_name?: string; account_active?: boolean;
   link_state?: 'linked' | 'pending' | 'incomplete';
   role_mutable: boolean;
   source_memberships?: { center_id: number | null; role: string }[];

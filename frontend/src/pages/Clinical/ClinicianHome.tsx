@@ -88,7 +88,7 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
   const dayPath = followupsPath + '?start=' + today + '&end=' + today;
   const visibleFollowups = queues.filter(({ resource }) => resource.loading || resource.error || resource.total);
   const empty = !visibleFollowups.length && alerts.data?.rows.length === 0 && training.data?.total === 0;
-  const name = actor.name?.trim() || text(isManager ? '健康管理师' : '医生', isManager ? 'Care manager' : 'Doctor');
+  const name = actor.name?.trim() || text(isManager ? '康复治疗师' : '医生', isManager ? 'Rehabilitation therapist' : 'Doctor');
 
   const trainingPanel = show('training') && (
     <Box id="clinical-work-training">

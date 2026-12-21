@@ -24,7 +24,7 @@ import AddIcon from '@mui/icons-material/Add';
 import apiClient from '../../services/api';
 import AccountCreateDialog from '../../components/Admin/AccountCreateDialog';
 
-// 健康管理师账号来自 users 集合，由管理员接口维护。
+// 康复治疗师账号来自 users 集合，由管理员接口维护。
 interface HealthManagerRow {
   id?: string;
   name?: string;
@@ -42,7 +42,7 @@ const loadDirectory = (signal: AbortSignal) => apiClient.get<HealthManagerRow[]>
 
 const HealthManagerManagement: React.FC = () => {
   const { label: uiLabel, text } = useInterface();
-  const { rows: managers, isLoading, error, reload } = useAdminDirectory(loadDirectory, '获取健康管理师数据失败');
+  const { rows: managers, isLoading, error, reload } = useAdminDirectory(loadDirectory, '获取康复治疗师数据失败');
   const [byLoad, setByLoad] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterDepartment, setFilterDepartment] = useState<string | null>(null);
@@ -84,7 +84,7 @@ const HealthManagerManagement: React.FC = () => {
       <Box display="flex" justifyContent="center" alignItems="center" height="300px">
         <CircularProgress />
         <Typography variant="body1" sx={{ ml: 2 }}>
-          {uiLabel("健康管理师数据加载中...")}
+          {uiLabel("康复治疗师数据加载中...")}
         </Typography>
       </Box>
     );
@@ -107,11 +107,11 @@ const HealthManagerManagement: React.FC = () => {
     <Box>
       <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} mb={3}>
         <Typography variant="h5" component="h1">
-          {uiLabel("健康管理师管理")}
+          {uiLabel("康复治疗师管理")}
         </Typography>
         <Box textAlign="right">
           <Button variant="contained" color="primary" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
-            {uiLabel("添加健康管理师")}{' '}</Button>
+            {uiLabel("添加康复治疗师")}{' '}</Button>
         </Box>
       </Box>
 
@@ -125,7 +125,7 @@ const HealthManagerManagement: React.FC = () => {
         selected={filterDepartment} onSelect={setFilterDepartment} />}
       <Box mb={2} display="flex" alignItems="center" flexWrap="wrap" gap={1}>
         <TextField
-          size="small" inputProps={{ 'aria-label': text('查找健管师', 'Find care manager') }}
+          size="small" inputProps={{ 'aria-label': text('查找康复治疗师', 'Find rehabilitation therapist') }}
           fullWidth
           placeholder={uiLabel("搜索管理师姓名、科室或专长...")}
           variant="outlined"
@@ -180,10 +180,10 @@ const HealthManagerManagement: React.FC = () => {
                 <TableCell colSpan={7}>
                   <Box sx={{ p: 4, textAlign: 'center' }}>
                     <Typography variant="body1" color="text.secondary">
-                      {uiLabel("暂无健康管理师数据")}
+                      {uiLabel("暂无康复治疗师数据")}
                     </Typography>
                     <Typography variant="caption" color="text.disabled" display="block" sx={{ mt: 1 }}>
-                      {searchTerm || filterDepartment !== null ? '没有符合筛选条件的健康管理师' : '添加健康管理师账号后会显示在这里'}
+                      {searchTerm || filterDepartment !== null ? '没有符合筛选条件的康复治疗师' : '添加康复治疗师账号后会显示在这里'}
                     </Typography>
                   </Box>
                 </TableCell>
@@ -218,7 +218,7 @@ const HealthManagerManagement: React.FC = () => {
           </TableBody>
         </Table>
       </TableContainer>
-      <AccountCreateDialog open={createOpen} title={uiLabel("添加健康管理师")} path="/admin/health-managers" role="health_manager" onClose={() => setCreateOpen(false)} onCreated={reload} />
+      <AccountCreateDialog open={createOpen} title={uiLabel("添加康复治疗师")} path="/admin/health-managers" role="health_manager" onClose={() => setCreateOpen(false)} onCreated={reload} />
     </Box>
   );
 };

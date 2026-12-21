@@ -84,10 +84,10 @@ const viewContent = {
   },
   patient: {
     title: '医患消息',
-    createLabel: '联系医生/健康管理师',
-    emptyText: '暂无会话，点击「联系医生/健康管理师」选择已授权联系人',
+    createLabel: '联系医生/康复治疗师',
+    emptyText: '暂无会话，点击「联系医生/康复治疗师」选择已授权联系人',
     ParticipantIcon: LocalHospitalIcon,
-    roleLabel: (role?: string) => role === 'doctor' ? '医生' : role === 'health_manager' ? '健康管理师' : role || '',
+    roleLabel: (role?: string) => role === 'doctor' ? '医生' : role === 'health_manager' ? '康复治疗师' : role || '',
   },
 };
 
@@ -584,7 +584,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                   <Chip
                     component="span"
                     size="small"
-                    label={other?.role === 'patient' ? text('患者', 'Patient') : other?.role === 'doctor' ? text('医生', 'Doctor') : other?.role === 'health_manager' ? text('健康管理师', 'Care manager') : content.roleLabel(other?.role)}
+                    label={other?.role === 'patient' ? text('患者', 'Patient') : other?.role === 'doctor' ? text('医生', 'Doctor') : other?.role === 'health_manager' ? text('康复治疗师', 'Rehabilitation therapist') : content.roleLabel(other?.role)}
                     variant="outlined"
                   />
                 )}

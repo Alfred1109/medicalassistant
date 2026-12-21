@@ -14,7 +14,7 @@ import { replaceUser, updateUserProfile } from '../../store/slices/authSlice';
 import httpClient from '../../services/httpClient';
 
 const roleNames: Record<string, string> = {
-  patient: '患者', doctor: '医生', health_manager: '健康管理师', admin: '管理员',
+  patient: '患者', doctor: '医生', health_manager: '康复治疗师', admin: '管理员',
 };
 
 const Profile = () => {

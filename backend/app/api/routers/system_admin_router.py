@@ -278,7 +278,7 @@ async def get_health_managers(
         logger.error(f"查询健康管理师列表失败: {e}", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"查询健康管理师列表失败: {e}"
+            detail=f"查询康复治疗师列表失败: {e}"
         )
 
     managers = []
@@ -322,7 +322,7 @@ async def create_health_manager(
         logger.error(f"创建健康管理师账号失败: {e}", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"创建健康管理师账号失败: {e}"
+            detail=f"创建康复治疗师账号失败: {e}"
         )
 
 

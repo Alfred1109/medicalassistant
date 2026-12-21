@@ -69,7 +69,7 @@ export default function PatientDoctorHandoff({ compact = false }: { compact?: bo
       {items.map(contact => (
         <ListItem key={contact.id} disableGutters>
           <ListItemAvatar><Avatar><DoctorIcon /></Avatar></ListItemAvatar>
-          <ListItemText primary={contact.name} secondary={isBackup ? '健康管理师备选联系人' : '已授权医生'} />
+          <ListItemText primary={contact.name} secondary={isBackup ? '康复治疗师备选联系人' : '已授权医生'} />
           <Button size="small" variant={isBackup ? 'outlined' : 'contained'} disabled={openingConversation}
             onClick={() => openConversation(contact)}>
             {openingConversation ? '打开中…' : '打开会话'}
@@ -109,12 +109,12 @@ export default function PatientDoctorHandoff({ compact = false }: { compact?: bo
               {managers.length > 0 && <>
                 {doctors.length > 0 && <Divider sx={{ my: 1 }} />}
                 <Typography variant="subtitle2" color="text.secondary" sx={{ pt: doctors.length ? 0 : 1 }}>
-                  {uiLabel("健康管理师（备选联系人）")}
+                  {uiLabel("康复治疗师（备选联系人）")}
                 </Typography>
                 {renderContacts(managers, true)}
               </>}
               {doctors.length === 0 && managers.length === 0 && !error && (
-                <Typography color="text.secondary" sx={{ py: 2 }}>{uiLabel("当前没有可联系的已授权医生或健康管理师。")}</Typography>
+                <Typography color="text.secondary" sx={{ py: 2 }}>{uiLabel("当前没有可联系的已授权医生或康复治疗师。")}</Typography>
               )}
             </>
           )}

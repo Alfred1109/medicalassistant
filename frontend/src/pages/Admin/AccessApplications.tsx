@@ -13,7 +13,7 @@ import { useAsyncResource } from '../../hooks/useAsyncResource';
 type Status = 'pending' | 'approved' | 'rejected';
 type Candidate = { id: string; name: string };
 interface Application { id: string; requested_role: string; note: string; status: Status; created_at?: string; local_user_id?: string; reason?: string }
-const roles: Record<string, [string, string]> = { patient: ['患者', 'Patient'], doctor: ['医生', 'Doctor'], health_manager: ['健管师', 'Care manager'] };
+const roles: Record<string, [string, string]> = { patient: ['患者', 'Patient'], doctor: ['医生', 'Doctor'], health_manager: ['康复治疗师', 'Rehabilitation therapist'] };
 const states: Record<Status, [string, string]> = { pending: ['待审核', 'Pending'], approved: ['已通过', 'Approved'], rejected: ['已拒绝', 'Rejected'] };
 
 function Review({ row, close, completed, refresh }: { row: Application; close: () => void; completed: () => void; refresh: () => void }) {

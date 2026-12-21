@@ -86,7 +86,7 @@ const HealthRecords: React.FC = () => {
   const planState = { planContext, patientDirectory: workspaceState?.patientDirectory, returnTo: workspaceState?.returnTo };
   const patientsPath = role === 'health_manager' ? '/app/health-manager/patients' : '/app/doctor/patients';
 
-  // 使用API钩子获取患者健康记录（医生与健康管理师各走自己的授权端点）
+  // 使用API钩子获取患者健康记录（医生与康复治疗师各走自己的授权端点）
   const loadRecord = useCallback(async (signal: AbortSignal) => {
     if (!actorId || !patientId) throw Error('需要重新核对当前账号和患者');
     const response = await assignedPatientsApi(role).getPatientHealthRecord(patientId, signal);

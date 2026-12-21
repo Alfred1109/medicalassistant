@@ -11,7 +11,10 @@ interface RosterResult {
   counts?: Record<string,number>; people: ImportedPerson[]; total: number; clinicians: ImportedPerson[]; staff_count: number; }
 interface PageQuery { limit?: number; cursor?: string; }
 
+export interface StaffPreview {account_id:string; name:string; role:ImportedRole; member_name:string; member_ref:string; project_id:number; revision:string}
 export const formCatalog = {
+  previewStaff: (project:number, member_ref:string, email:string) => api.post<StaffPreview>(`${ROOT}/catalog/projects/${project}/staff-account`, {member_ref,email}),
+  linkStaff: (project:number, member_ref:string, email:string, expected:StaffPreview, evidence_reference:string) => api.post<ImportedPerson>(`${ROOT}/catalog/projects/${project}/staff-account`, {member_ref,email,expected,evidence_reference}),
   projects: (query: PageQuery = {}, signal?: AbortSignal) => api.get<CatalogResult<CatalogProject>>(`${ROOT}/catalog/projects`, { params: query, signal }),
   importedPeople: (projectId: number, signal: AbortSignal, params: {
     skip: number; limit: number; search: string; progress: string; kind: string; role: string; center_id?: number; order: string;
@@ -26,7 +29,7 @@ export const formCatalog = {
     api.get<{runs: {id: string; project_id: number; status: string; finished_at: string; created?: number; existing?: number; error_code?: string}[]}>(
       `${ROOT}/catalog/runs`, { params: { project_id }, signal }),
   importPeople: (projectId: number) => api.post<ImportedPeopleResult>(`${ROOT}/catalog/projects/${projectId}/people/import`),
-  assignImportedRole: (userId: string, role: ImportedRole, evidence_reference: string, expected_role: ImportedRole) => api.post<ImportedPerson>(`${ROOT}/catalog/people/${encodeURIComponent(userId)}/role`, { role, evidence_reference, expected_role }),
+  assignImportedRole: (userId: string, role: ImportedRole, evidence_reference: string, expected_role: ImportedRole, project_id: number) => api.post<ImportedPerson>(`${ROOT}/catalog/people/${encodeURIComponent(userId)}/role`, { role, evidence_reference, expected_role, project_id }),
   setImportedCare: (patientId: string, practitionerId: string, assigned: boolean, evidence_reference: string) => api.post<ImportedPerson>(`${ROOT}/catalog/people/${encodeURIComponent(patientId)}/care`, { practitioner_id: practitionerId, assigned, evidence_reference }),
   centers: (projectId: number, query: PageQuery = {}, signal?: AbortSignal) => api.get<CatalogResult<CatalogCenter>>(`${ROOT}/catalog/projects/${projectId}/centers`, { params: query, signal }),
   subjects: (projectId: number, centerId: number, query: PageQuery & { include_names?: boolean } = {}, signal?: AbortSignal) => api.get<CatalogResult<CatalogSubject>>(`${ROOT}/catalog/projects/${projectId}/subjects`, { params: { ...query, center_id: centerId, status: 'all' }, signal }),

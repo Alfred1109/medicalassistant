@@ -33,7 +33,7 @@ test('admin operations keep identity, source, role and organization changes sepa
   page.on('pageerror', e=>errors.push(e.message));
   const extra = {...reference,subject_id:6,patient_archive_id:7};
   let links=[];
-  let bulk=false;
+  let bulk=false, linkedStaff=null;
   const link = {id,local_patient_id:id,reference,status:'verified'};
   const binding = {id,project_id:1,form_id:8,title:form.title,version:2,version_ref:version,purpose:'followup',status:'active'};
   const person = {link_state:'pending',id,name:patient.name,center_id:2,subject_id:3,subject_code:'S3',source_person_ref:'patient:4',role:'patient',source_project_id:1,source_kind:'subject',practitioners:[],health_managers:[]};
@@ -80,12 +80,14 @@ test('admin operations keep identity, source, role and organization changes sepa
     }
     else if(p.endsWith('/people')) {
       let list=p.includes('/1/')?[person,doctor,
-        {...doctor,id:'archive:1:user:7',name:'项目成员甲',center_id:null,role:'unassigned',
+        {...doctor,id:'archive:1:user:7',source_person_ref:'user:7',name:'项目成员甲',center_id:null,role:'unassigned',
           source_roles:['project_manager','cra'],source_memberships:[{center_id:null,role:'project_manager'},{center_id:2,role:'cra'}],source_account_active:false,role_mutable:false},
         ...Array.from({length:19},(_,i)=>({...person,
         id:String(i+10).padStart(24,'0'), role:'unassigned', name:'同名示例', subject_code:'DEMO-'+i, subject_id:null}))]:[];
       const counts={all:list.length,subject:20,member:2,pending:2,linked:0,unassigned:1,incomplete:0};
       if(list.length) list[3]={...person,id:'a2',name:'另一患者',subject_id:6,subject_code:'S6',source_person_ref:'patient:8'};
+      if(list.length && linkedStaff) list[2]=linkedStaff;
+      if(url.searchParams.get('kind')==='member') list=list.filter(p=>p.source_kind==='member');
       if(url.searchParams.get('progress')==='pending') list=list.filter(p=>p.subject_id);
       const skip=Number(url.searchParams.get('skip'));
       json={counts,people:list.slice(skip,skip+20),total:list.length,staff_count:2,clinicians:list.length?[doctor]:[]};
@@ -238,6 +240,31 @@ test('admin operations keep identity, source, role and organization changes sepa
     await button('收起筛选').press('Space');
   }
   await page.getByText('研究协调员（CRC）').waitFor();
+  await button('工作人员 2').click();
+  await button('关联账号').press('Enter');
+  const email=dialog.getByLabel(/康复账号邮箱/);
+  await email.fill('staff@example.test');
+  const preview={account_id:'c'.repeat(24),name:'陈老师',role:'health_manager',member_name:'项目成员甲',member_ref:'user:7',project_id:1,revision:'v1'};
+  respond(preview);
+  await button('核对账号').click();
+  await dialog.getByText(/陈老师 · 康复治疗师/).waitFor();
+  assert.ok(writes.at(-1).p.endsWith('/projects/1/staff-account'));
+  assert.equal(writes.at(-1).data.expected,undefined);
+  assert.ok(await button('确认关联账号').isDisabled());
+  await email.fill('other@example.test');
+  assert.equal(await button('确认关联账号').count(),0);
+  await email.fill('staff@example.test');
+  respond(preview);
+  await button('核对账号').click();
+  await dialog.getByLabel(/变更核实依据/).fill('线下核实');
+  await capture(page,'staff-link');
+  linkedStaff={...doctor,id:preview.account_id,name:preview.name,member_name:preview.member_name,role:preview.role,source_person_ref:preview.member_ref,staff_local_link:true,source_account_active:false};
+  respond(linkedStaff);
+  await button('确认关联账号').click();
+  await page.getByText('已关联康复账号').waitFor();
+  assert.deepEqual(writes.at(-1).data.expected,preview);
+  await capture(page,'staff-linked');
+  await button('全部 22').click();
   bulk=true;
   links=[{...link,local_patient_name:'固定姓名（合成）'}];
   await button('刷新人员').click();
@@ -302,7 +329,7 @@ test('admin operations keep identity, source, role and organization changes sepa
   const management=rosterTable.getByRole('cell',{name:'林医生的人员管理'});
   assert.equal(await management.getAttribute('aria-colspan'),'5');
   assert.equal(await rosterTable.getByRole('row').filter({hasText:'林医生'}).first().getByRole('cell').count(),5);
-  await select(/角色/,/健康管理师/);
+  await select(/角色/,/康复治疗师/);
   await dialog.getByLabel(/变更核实依据/).fill('复核-1');
   await capture(page,'role');
   assert.equal(writes.length,count);

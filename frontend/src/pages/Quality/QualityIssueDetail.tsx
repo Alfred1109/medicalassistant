@@ -149,7 +149,7 @@ export default function QualityIssueDetailDialog({ issueId, actor, onClose, onCh
             <Divider /><Typography variant="h6">{text('分派责任人', 'Assign an owner')}</Typography>
             {directoryError && <Alert severity="error">{directoryError}</Alert>}
             <TextField select label={text('当前获授权的责任医护', 'Authorized care-team assignee')} value={assigneeId} disabled={pending || !assignees.length} onChange={event => setAssigneeId(event.target.value)}>
-              <MenuItem value="">{text('请选择', 'Select')}</MenuItem>{assignees.map(person => <MenuItem key={person.id} value={person.id}>{person.name}（{person.role === 'doctor' ? text('医生', 'Doctor') : text('健康管理师', 'Care manager')}）</MenuItem>)}
+              <MenuItem value="">{text('请选择', 'Select')}</MenuItem>{assignees.map(person => <MenuItem key={person.id} value={person.id}>{person.name}（{person.role === 'doctor' ? text('医生', 'Doctor') : text('康复治疗师', 'Rehabilitation therapist')}）</MenuItem>)}
             </TextField>
             <TextField label={text('分派或确认说明', 'Assignment or confirmation notes')} multiline minRows={2} value={note} disabled={pending} inputProps={{ maxLength: 2000 }} onChange={event => setNote(event.target.value)} />
             <Box><Button disabled={pending || !assigneeId || !note.trim()} onClick={() => mutate('assign')}>{text('确认分派', 'Confirm assignment')}</Button></Box>

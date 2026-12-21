@@ -309,7 +309,7 @@ def _verified_source_snapshot(task, remote):
 async def confirm_task(db, client, task_id: str, operator):
     """Verify a submitted patient-owned answer and atomically attach it to its visit."""
     if operator.role not in PATIENT_ROLES:
-        raise FormIntegrationError("仅医生或健康管理师可核验患者本人填报", error_code="SELF_FILL_ASSIGNMENT_ROLE_REQUIRED", status_code=403)
+        raise FormIntegrationError("仅医生或康复治疗师可核验患者本人填报", error_code="SELF_FILL_ASSIGNMENT_ROLE_REQUIRED", status_code=403)
     task = await _task_for_id(db, task_id)
     if (task.get("operator") or {}).get("user_id") != _actor_id(operator):
         raise FormIntegrationError("只能核验自己分配的患者任务", error_code="SELF_FILL_TASK_FORBIDDEN", status_code=403)
@@ -430,7 +430,7 @@ async def confirm_task(db, client, task_id: str, operator):
 async def create_patient_task(db, client, operator, payload, delegation=None):
     service.require_fill_enabled()
     if operator.role not in PATIENT_ROLES:
-        raise FormIntegrationError("仅医生或健康管理师可分配患者本人填报任务", error_code="SELF_FILL_ASSIGNMENT_ROLE_REQUIRED", status_code=403)
+        raise FormIntegrationError("仅医生或康复治疗师可分配患者本人填报任务", error_code="SELF_FILL_ASSIGNMENT_ROLE_REQUIRED", status_code=403)
     from app.integrations.identity.service import FillDelegation, OidcFailure, OidcUnavailable
     if (not isinstance(delegation, FillDelegation) or delegation.actor_id != _actor_id(operator)
             or delegation.role != operator.role or delegation.client.settings.issuer != client.source_origin):
@@ -943,7 +943,7 @@ async def launch_task(db, client, task_id, patient_actor, *, oidc_client, settin
 
 async def revoke_task(db, client, task_id, operator, *, reason: str):
     if operator.role not in PATIENT_ROLES:
-        raise FormIntegrationError("仅医生或健康管理师可撤销任务", error_code="SELF_FILL_ASSIGNMENT_ROLE_REQUIRED", status_code=403)
+        raise FormIntegrationError("仅医生或康复治疗师可撤销任务", error_code="SELF_FILL_ASSIGNMENT_ROLE_REQUIRED", status_code=403)
     if not isinstance(reason, str) or not reason.strip() or len(reason.strip()) > 500:
         raise FormIntegrationError("撤销原因必填且不超过500字", error_code="INVALID_REVOCATION_REASON", status_code=422)
     task = await _task_for_id(db, task_id)

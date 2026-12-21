@@ -72,7 +72,7 @@ export default function FollowUpHandoffDialog({ record, onSaved, onRefresh }: {
         {!loading && !error && candidates.length === 0 && <Alert severity="info">{text('暂无可接手的医护。', 'No eligible clinician is available.')}</Alert>}
         {candidates.length > 0 && <TextField size="small" select label={text('接手医护', 'Recipient')} value={selected}
           disabled={saving || stale} onChange={event => setSelected(event.target.value)}>
-          {candidates.map(entry => <MenuItem key={entry.id} value={entry.id}>{entry.name} · {entry.role === 'doctor' ? text('医生', 'Doctor') : text('健康管理师', 'Health manager')}</MenuItem>)}
+          {candidates.map(entry => <MenuItem key={entry.id} value={entry.id}>{entry.name} · {entry.role === 'doctor' ? text('医生', 'Doctor') : text('康复治疗师', 'Rehabilitation therapist')}</MenuItem>)}
         </TextField>}
         {candidates.length > 0 && <TextField multiline minRows={2} label={text('移交原因', 'Reason')} value={reason}
           disabled={saving || stale} inputProps={{ maxLength: 500 }} onChange={event => setReason(event.target.value)} />}

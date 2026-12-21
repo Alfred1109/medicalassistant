@@ -482,7 +482,7 @@ const Layout: React.FC = () => {
     },
     health_manager: {
       icon: <HealthManagerIcon />,
-      label: '健康管理师'
+      label: '康复治疗师'
     }
   };
   

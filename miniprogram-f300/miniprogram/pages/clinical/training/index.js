@@ -45,7 +45,7 @@ Page({
     this._generation = 0;
     this._identity = this.identity();
     const patientId = String(options.patientId || '');
-    if (!this._identity) return this.setData({ error: '请先使用已确认的医生或健康管理师账号登录。' });
+    if (!this._identity) return this.setData({ error: '请先使用已确认的医生或康复治疗师账号登录。' });
     if (!patientId) return this.setData({ error: '缺少患者信息，请从授权患者档案进入。' });
     let patientName = String(options.patientName || '');
     try { patientName = decodeURIComponent(patientName); } catch (_) {}

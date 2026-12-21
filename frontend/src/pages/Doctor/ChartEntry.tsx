@@ -209,7 +209,7 @@ function Editor({ chart, url, doctor, historical, switchTo, onSaved, onChange, r
       <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1} flexWrap="wrap">
         <Typography variant="h6" component="h2">{historical ? '历史病历 · 只读' : newVisit ? '新增就诊' : record ? '修订病历' : '首次录入'}</Typography>
         {record && !newVisit && <Typography variant="body2">第 {record.revision} 版 · {record.author_name}
-          （{record.role === 'doctor' ? '医生' : '健康管理师'}） · {new Date(record.at).toLocaleString('zh-CN')}</Typography>}
+          （{record.role === 'doctor' ? '医生' : '康复治疗师'}） · {new Date(record.at).toLocaleString('zh-CN')}</Typography>}
       </Stack>
       {record && revision > 1 && <Box>
         {record.revision > 1 && <Button disabled={busy} onClick={() => switchTo(record.revision - 1)}>上一版</Button>}

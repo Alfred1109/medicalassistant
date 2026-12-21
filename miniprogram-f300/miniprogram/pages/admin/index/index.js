@@ -15,7 +15,7 @@ const webOperations = [
   { title: '人员与机构', links: [
     { title: '账号绑定', path: '/app/admin/account-bindings' },
     { title: '医生管理', path: '/app/admin/doctors' },
-    { title: '健康管理师', path: '/app/admin/health-managers' },
+    { title: '康复治疗师', path: '/app/admin/health-managers' },
     { title: '组织机构', path: '/app/admin/organizations' },
   ] },
   { title: '患者与数据', links: [

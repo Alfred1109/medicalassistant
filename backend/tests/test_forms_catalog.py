@@ -253,3 +253,17 @@ async def test_scoped_roster_pages_search_and_off_page_clinician():
             result = await client.post("/api/integrations/forms/catalog/projects/4/people/search",
                                        json={"search": "CRC"})
             assert result.json()["people"] == [rows[-1]]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("role,status", [("doctor", 403), ("health_manager", 403), ("patient", 403), ("admin", 422)])
+async def test_staff_link_requires_admin_and_evidence(role, status):
+    app, _, calls = fixture(lambda r: httpx.Response(200), role=role)
+    app.dependency_overrides[routes.get_database] = lambda: object()
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://rp.example") as client:
+        response = await client.post("/api/integrations/forms/catalog/projects/4/staff-account",
+            json={"email": "staff@example.test", "member_ref": "user:5", "expected": {
+                "account_id": "a"*24, "name": "甲", "member_name": "甲", "role": "doctor",
+                "member_ref": "user:5", "project_id": 4, "revision": "v1"}})
+    assert response.status_code == status
+    assert not calls

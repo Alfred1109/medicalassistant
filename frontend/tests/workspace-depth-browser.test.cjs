@@ -86,7 +86,7 @@ test('role workflows: scope, explicit handoff, mobile records and exercise targe
   // Every directory must distinguish a malformed reply from an empty list and allow a retry.
   for (const [route, resource, label] of [
     ['admin/doctors', 'admin/doctors', '医生'],
-    ['admin/health-managers', 'admin/health-managers', '健康管理师'],
+    ['admin/health-managers', 'admin/health-managers', '康复治疗师'],
     ['admin/devices', 'devices/', '设备'],
   ]) {
     await page.route('**/api/' + resource, r => r.fulfill({json:{items:[]}}), {times:1});

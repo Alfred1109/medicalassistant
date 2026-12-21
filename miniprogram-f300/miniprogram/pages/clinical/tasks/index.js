@@ -84,7 +84,7 @@ Page({
   syncIdentity() {
     const session = getSession();
     if (!session || !session.identityConfirmed || !session.user || !['doctor', 'health_manager', 'admin'].includes(session.role)) {
-      this.clearState('请登录已确认的管理员、医生或健康管理师账号。');
+      this.clearState('请登录已确认的管理员、医生或康复治疗师账号。');
       return false;
     }
     const actorId = String(session.user.id || session.user.actor_id || '');
@@ -93,7 +93,7 @@ Page({
     if (!actorId || !this.isCurrent(identityKey)) {
       this.clearState('账号已切换，已清除上一账号的问卷任务。');
       this._identityKey = identityKey;
-      const roleLabels = { doctor: '医生', health_manager: '健康管理师', admin: '管理员' };
+      const roleLabels = { doctor: '医生', health_manager: '康复治疗师', admin: '管理员' };
       const context = this._initialContext;
       this._initialContext = null;
       this.setData({ actorId, role: session.role, roleLabel: roleLabels[session.role],

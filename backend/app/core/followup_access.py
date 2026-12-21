@@ -9,7 +9,7 @@ from app.core.patient_access import (
 
 async def ensure_followup_patient_access(db, patient_id, actor, *, write=False, session=None):
     if write and actor.role not in {"doctor", "health_manager"}:
-        raise HTTPException(status_code=403, detail="需要医疗人员(医生或健康管理师)权限")
+        raise HTTPException(status_code=403, detail="需要医疗人员(医生或康复治疗师)权限")
     if actor.role == "patient":
         try:
             await ensure_self_patient_access(db, actor, patient_id, session=session)

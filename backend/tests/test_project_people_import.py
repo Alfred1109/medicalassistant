@@ -1,4 +1,5 @@
 """Project roster import assigns subjects as patients and leaves members unspecified."""
+import os
 import unittest
 from unittest.mock import AsyncMock, patch
 from types import SimpleNamespace
@@ -36,8 +37,12 @@ class Users:
     async def insert_one(self, document):
         self.docs.append(document)
 
-    def find(self, query):
-        rows = [doc for doc in self.docs if all(doc.get(key) == value for key, value in query.items())]
+    def find(self, query, session=None):
+        def matches(doc, key, value):
+            if isinstance(value, dict) and "$in" in value:
+                return doc.get(key) in value["$in"]
+            return doc.get(key) == value
+        rows = [doc for doc in self.docs if all(matches(doc, k, v) for k, v in query.items())]
         return _Cursor(sorted(rows, key=lambda doc: doc.get("name") or ""))
 
     async def update_many(self, query, update, session=None):
@@ -65,6 +70,9 @@ class _Cursor:
 
     def sort(self, *args):
         return self
+
+    def limit(self, count):
+        return _Cursor(self.rows[:count])
 
     def __aiter__(self):
         self._index = 0
@@ -231,3 +239,112 @@ class ProjectPeopleImport(unittest.IsolatedAsyncioTestCase):
             await set_imported_care(db, actor, str(patient["_id"]), str(pending["_id"]),
                                     assigned=True, evidence_reference="责任-3")
         self.assertEqual(pending_error.exception.detail["code"], "CARE_ROLE_MISMATCH")
+
+
+class StaffAccountTests(unittest.IsolatedAsyncioTestCase):
+    async def test_independent_staff_account_requires_per_project_verification(self):
+        from app.integrations.forms.catalog_router import StaffAccountRequest, StaffPreview
+        from app.integrations.forms.people_import import staff_account, list_imported_people, _storage_key
+        db, actor = Database(), SimpleNamespace(id="admin")
+        row = dict(person("member", 8, "档案甲"), source_account_active=False)
+        source = Source({None: {"data": [row, person("subject", 3, "患者")],
+                                "page": {"limit": 100, "has_more": False, "next_cursor": None}}})
+        origin = source.source_origin
+        await import_project_people(db, source, actor, 4)
+        patient = db.users.docs[0]
+        account = {"_id": ObjectId(), "role": "health_manager", "email": "staff@example.test",
+                   "is_active": True, "name": "康复甲", "patients": [], "password_hash": "untouched"}
+        db.users.docs.append(account)
+        request = StaffAccountRequest(email=account["email"], member_ref="user:8")
+        async def link(project=4):
+            return await staff_account(db, origin, project, actor, request)
+        for role, active in [("admin", True), ("patient", True), ("doctor", False)]:
+            account.update(role=role, is_active=active)
+            with self.assertRaises(HTTPException):
+                await link()
+        account.update(role="health_manager", is_active=True)
+        db.users.docs.append(dict(account, _id=ObjectId()))
+        with self.assertRaises(HTTPException) as duplicate:
+            await link()
+        self.assertEqual(duplicate.exception.detail["code"], "AMBIGUOUS_STAFF_ACCOUNT")
+        db.users.docs.pop()
+        request.expected = StaffPreview(**await link())
+        request.evidence_reference = "线下核实"
+        self.assertNotIn("source_person_key", account)
+        async def transaction(database, callback, **kwargs):
+            return await callback(None)
+        with patch("app.integrations.forms.people_import.run_transaction", new=transaction):
+            account.update(role="doctor")
+            with self.assertRaises(HTTPException):
+                await link()
+            account.update(role="health_manager")
+            result = await link()
+            self.assertEqual(result["role"], "health_manager")
+            self.assertFalse(result["source_account_active"])
+            self.assertEqual(account["password_hash"], "untouched")
+            self.assertNotIn("oidc_subject", account)
+            with self.assertRaises(HTTPException):
+                await link()
+            await import_project_people(db, source, actor, 4)
+            people = await list_imported_people(db, origin, 4)
+            self.assertEqual(len(people), 2)
+            self.assertTrue(next(p for p in people if p["source_kind"] == "member")["staff_local_link"])
+            async def assign():
+                return await set_imported_care(db, actor, str(patient["_id"]), str(account["_id"]),
+                                               assigned=True, evidence_reference="核实")
+            self.assertEqual((await assign())["health_managers"], [str(account["_id"])])
+            patient["source_project_id"] = 5
+            with self.assertRaises(HTTPException):
+                await assign()
+            archive = db.project_roster_archives.docs[0]["members"][0].copy()
+            archive.pop("linked_account")
+            archive["source_project_id"] = 5
+            db.project_roster_archives.docs.append({"_id": _storage_key(origin, "project:5"),
+                                                     "revision": ObjectId(), "members": [archive]})
+            with self.assertRaises(HTTPException):
+                await link(5)
+            request.expected = None
+            request.expected = StaffPreview(**await link(5))
+            self.assertEqual((await link(5))["source_project_id"], 5)
+            await assign()
+            self.assertEqual([r["project_id"] for r in account["staff_link_reviews"]], [4, 5])
+
+    @unittest.skipUnless(os.environ.get("REHAB_TEST_MONGO_URI"), "isolated replica set required")
+    async def test_concurrent_staff_confirmation_and_therapist_assignment(self):
+        import asyncio
+        from motor.motor_asyncio import AsyncIOMotorClient
+        from app.core.permissions import ROLE_PERMISSIONS
+        from app.integrations.forms.catalog_router import StaffAccountRequest, StaffPreview
+        from app.integrations.forms.people_import import staff_account
+        uri = os.environ["REHAB_TEST_MONGO_URI"]
+        self.assertTrue(uri.startswith("mongodb://127.0.0.1:"))
+        client = AsyncIOMotorClient(uri, serverSelectionTimeoutMS=4000)
+        self.addCleanup(client.close)
+        self.assertTrue((await client.admin.command("hello")).get("setName"))
+        db = client["staff_test_" + str(ObjectId())]
+        self.addAsyncCleanup(client.drop_database, db.name)
+        actor = SimpleNamespace(id=str(ObjectId()))
+        row = dict(person("member", 8, "档案甲"), source_account_active=False)
+        source = Source({None: {"data": [row, person("subject", 3, "患者")],
+                                "page": {"limit": 100, "has_more": False, "next_cursor": None}}})
+        await import_project_people(db, source, actor, 4)
+        patient = await db.users.find_one({"role": "patient"})
+        request = StaffAccountRequest(email="clinician@example.test", member_ref="user:8")
+        account_id = (await db.users.insert_one({"name": "甲", "email": request.email, "is_active": True,
+                    "role": "doctor", "permissions": ROLE_PERMISSIONS["doctor"]})).inserted_id
+        async def link():
+            return await staff_account(db, source.source_origin, 4, actor, request)
+        request.expected = StaffPreview(**await link())
+        request.evidence_reference = "核实"
+        responses = await asyncio.gather(link(), link(), return_exceptions=True)
+        self.assertEqual(sum(isinstance(item, dict) for item in responses), 1, responses)
+        self.assertEqual([item.status_code for item in responses if isinstance(item, HTTPException)], [409])
+        updated = await assign_imported_role(db, actor, str(account_id), "health_manager", "核实",
+                                             project_id=4, expected_role="doctor")
+        self.assertEqual(updated["role"], "health_manager")
+        clinician = await db.users.find_one({"_id": account_id})
+        self.assertEqual(len(clinician["staff_link_reviews"]), 1)
+        self.assertEqual(clinician["permissions"], ROLE_PERMISSIONS["health_manager"])
+        assigned = await set_imported_care(db, actor, str(patient["_id"]), str(account_id),
+                                          assigned=True, evidence_reference="核实")
+        self.assertEqual(assigned["health_managers"], [str(account_id)])

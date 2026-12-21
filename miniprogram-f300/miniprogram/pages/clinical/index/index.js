@@ -178,7 +178,7 @@ Page({
   },
   syncIdentity(chooseForCapture = false) {
     const identity = this.identityFrom(getSession());
-    if (!identity) { this.clearSensitiveState('请先使用已确认的医生或健康管理师账号登录。'); return false; }
+    if (!identity) { this.clearSensitiveState('请先使用已确认的医生或康复治疗师账号登录。'); return false; }
     if (identity.key !== this._identityKey) {
       this.clearSensitiveState('账号已切换，已清除上一账号的患者资料。');
       this._identityKey = identity.key;

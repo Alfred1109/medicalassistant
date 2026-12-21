@@ -5,7 +5,7 @@ import { useInterface } from '../../interface/InterfaceProvider';
 import apiClient from '../../services/api';
 import { useAdminId } from './useAdminScope';
 
-const roles = { patient: '患者', doctor: '医生', health_manager: '健康管理师' };
+const roles = { patient: '患者', doctor: '医生', health_manager: '康复治疗师' };
 type Account = { id?: string; name?: string; status?: string; is_active?: boolean };
 type Target = { id: string; name: string; role: keyof typeof roles; active: boolean; actor: string };
 

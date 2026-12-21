@@ -42,7 +42,7 @@ export default function HomePage() {
   const roles = [
     text('患者端', 'Patients'),
     text('医生工作台', 'Clinicians'),
-    text('健康管理师', 'Care Managers'),
+    text('康复治疗师', 'Rehabilitation Therapists'),
   ];
 
   return (
@@ -173,8 +173,8 @@ export default function HomePage() {
 
               <Typography sx={{ color: 'text.secondary', maxWidth: '46ch', fontSize: { xs: '0.975rem', sm: '1.05rem' }, lineHeight: 1.7 }}>
                 {text(
-                  '患者、医生和健康管理师在同一个平台查看康复安排、记录训练进展并跟进随访。',
-                  'Patients, doctors, and care managers use RehabAssist to review care plans, record training, and follow up.',
+                  '患者、医生和康复治疗师在同一个平台查看康复安排、记录训练进展并跟进随访。',
+                  'Patients, doctors, and rehabilitation therapists use RehabAssist to review care plans, record training, and follow up.',
                 )}
               </Typography>
 

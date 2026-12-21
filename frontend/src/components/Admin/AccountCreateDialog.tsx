@@ -28,7 +28,7 @@ function AccountForm({ title, path, role, onClose, onCreated }: AccountCreateDia
   const [busy, setBusy] = useState(false);
   const exit = useFormExit(!!(name || email || password), busy, onClose);
   const ready = !!(name.trim() && email.trim() && password.trim());
-  const roleName = { doctor: '医生', patient: '患者', health_manager: '健康管理师' }[role];
+  const roleName = { doctor: '医生', patient: '患者', health_manager: '康复治疗师' }[role];
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();

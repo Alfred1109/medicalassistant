@@ -41,7 +41,7 @@ Page({
     if (this._session !== session) this.setData(emptyDevices);
     this._session = session;
     if (!session?.identityConfirmed) return this.setData({ user: null, role: '', roleLabel: '' });
-    const labels = { patient: '患者', doctor: '医生', health_manager: '健康管理师', admin: '管理员' };
+    const labels = { patient: '患者', doctor: '医生', health_manager: '康复治疗师', admin: '管理员' };
     const role = session.role || (session.user && session.user.role);
     this.setData({ user: session.user, role, roleLabel: labels[role] || role || '用户' });
     if (role === 'patient' && this.data.devicesOpen) this.loadDevices();

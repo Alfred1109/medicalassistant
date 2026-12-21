@@ -18,10 +18,10 @@ import { apiErrorMessage } from '../../services/patientErrors';
 import { RootState } from '../../store';
 import { useInterface } from '../../interface/InterfaceProvider';
 
-// 医护工作统计（医生 GET /doctors/statistics；健康管理师 GET /health-managers/statistics，
+// 医护工作统计（医生 GET /doctors/statistics；康复治疗师 GET /health-managers/statistics，
 // 后端均为真实聚合，见 doctor_router.py / health_manager_router.py）
 // patientCount: 关联患者数；rehabPlans: 康复方案总数/进行中/已完成；
-// followUps: 仅健康管理师端返回（随访总数/已完成/待完成）
+// followUps: 仅康复治疗师端返回（随访总数/已完成/待完成）
 interface WorkStatistics {
   patientCount: number;
   rehabPlans: { total: number; active: number; completed: number };
@@ -38,7 +38,7 @@ interface WorkStatistics {
 
 const Statistics: React.FC = () => {
   const { text } = useInterface();
-  // 医生与健康管理师共用本页面，但统计端点按角色分域（各自后端都有角色守卫）
+  // 医生与康复治疗师共用本页面，但统计端点按角色分域（各自后端都有角色守卫）
   const userRole = useSelector((state: RootState) => state.auth.user?.role);
   const isHealthManager = userRole === 'health_manager';
   const statisticsPath = isHealthManager ? '/health-managers/statistics' : '/doctors/statistics';
@@ -61,7 +61,7 @@ const Statistics: React.FC = () => {
       const list: any[] = Array.isArray(response.data) ? response.data : [];
       setPatientCount(list.length);
 
-      // 工作统计（医生 / 健康管理师各自端点）
+      // 工作统计（医生 / 康复治疗师各自端点）
       const statsRes = await api.get(statisticsPath);
       const reportStats = statsRes.data?.patientSelfReportsThisMonth;
       const reportCounts = ['total', 'completed', 'partial', 'not_done']
@@ -199,7 +199,7 @@ const Statistics: React.FC = () => {
           </Card>
         </Grid>
 
-        {/* 随访统计（仅健康管理师端返回 followUps） */}
+        {/* 随访统计（仅康复治疗师端返回 followUps） */}
         {isHealthManager && (
           <Grid item xs={12} md={6} lg={3}>
             <Card>

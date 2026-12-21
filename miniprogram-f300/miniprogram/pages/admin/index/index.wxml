@@ -132,7 +132,7 @@
     <view wx:if="{{applicationLoading && !applications.length}}" class="empty">正在加载接入申请…</view>
     <view wx:elif="{{!applications.length && !applicationLoading && !applicationError}}" class="empty">当前状态下没有申请。</view>
     <view wx:for="{{applications}}" wx:key="id" class="card">
-      <view class="patient-head"><view class="patient-name">{{item.requested_role === 'patient' ? '患者' : (item.requested_role === 'doctor' ? '医生' : '健康管理师')}}账号申请</view><view class="role-tag">{{item.status === 'approved' ? '已通过' : item.status === 'rejected' ? '已拒绝' : '待审核'}}</view></view>
+      <view class="patient-head"><view class="patient-name">{{item.requested_role === 'patient' ? '患者' : (item.requested_role === 'doctor' ? '医生' : '康复治疗师')}}账号申请</view><view class="role-tag">{{item.status === 'approved' ? '已通过' : item.status === 'rejected' ? '已拒绝' : '待审核'}}</view></view>
       <view class="muted">{{item.note || '申请人未填写说明'}}</view>
       <view class="muted">申请编号：{{item.id}}</view>
       <view class="muted">提交时间：{{item.created_at}}</view>

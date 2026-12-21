@@ -78,7 +78,7 @@ export interface AppRouteNode {
   children?: AppRouteNode[];
 }
 
-// 角色分组：医生 / 健康管理师 / 患者 / 管理员
+// 角色分组：医生 / 康复治疗师 / 患者 / 管理员
 const MEDICAL_ROLES = ['doctor', 'health_manager', 'admin'];
 const ADMIN_ROLES = ['admin'];
 const DOCTOR_ROLES = ['doctor'];
@@ -189,7 +189,7 @@ export const APP_ROUTES: AppRouteNode[] = [
     id: 'health-manager',
     path: 'health-manager',
     allowedRoles: HEALTH_MANAGER_ROLES,
-    menu: { name: '健康管理师', icon: 'healthManager' },
+    menu: { name: '康复治疗师', icon: 'healthManager' },
     children: [
       { id: 'health-manager.index', index: true, hidden: true },
       { id: 'health-manager.tasks', path: 'tasks', menu: { name: '任务中心', icon: 'assignment' } },
@@ -257,7 +257,7 @@ export const APP_ROUTES: AppRouteNode[] = [
       { id: 'admin.access-applications', path: 'access-applications', menu: { name: '接入申请', icon: 'assignment' } },
       { id: 'admin.integration-runs', path: 'integration-runs', menu: { name: '同步记录', icon: 'history' } },
       { id: 'admin.clinical', path: 'clinical', menu: { name: '患者记录', icon: 'folder' } },
-      { id: 'admin.health-managers', path: 'health-managers', menu: { name: '健管师管理', icon: 'healthManager' } },
+      { id: 'admin.health-managers', path: 'health-managers', menu: { name: '康复治疗师管理', icon: 'healthManager' } },
       { id: 'admin.organizations', path: 'organizations', menu: { name: '组织机构', icon: 'business' } },
       { id: 'admin.service-packages', path: 'service-packages', menu: { name: '机构服务包', icon: 'assignment' } },
       { id: 'admin.tags', path: 'tags', menu: { name: '标签管理', icon: 'label' } },

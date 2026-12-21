@@ -252,7 +252,7 @@ async def mini_browser_confirmation(transaction_id: str, request: Request,
     csrf = request.cookies.get(CSRF_COOKIE, "")
     action = html.escape(public_api_url(
         "auth/mini/transactions/" + transaction_id + "/approve"), quote=True)
-    role = {"patient": "患者", "doctor": "医生", "health_manager": "健康管理师", "admin": "管理员"}
+    role = {"patient": "患者", "doctor": "医生", "health_manager": "康复治疗师", "admin": "管理员"}
     role_label = role.get(summary["role"], summary["role"])
     page = f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">

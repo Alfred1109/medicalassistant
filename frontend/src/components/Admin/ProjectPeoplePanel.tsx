@@ -8,17 +8,17 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import {
   Drawer, Chip, Pagination, Alert, Box, Button, MenuItem, Paper, Dialog, DialogActions, DialogTitle, DialogContent, CircularProgress, TextField, Typography,
 } from '@mui/material';
-import { formCatalog, formCatalogError } from '../../services/formCatalog';
+import { type StaffPreview, formCatalog, formCatalogError } from '../../services/formCatalog';
 import type { CatalogCenter, CatalogProject, ImportedPerson, ImportedRole } from '../../types/formCatalog';
 
 const ROLE_LABELS: Record<ImportedRole, string> = {
   unassigned: '未指定',
   patient: '患者',
   doctor: '医生',
-  health_manager: '健康管理师',
+  health_manager: '康复治疗师',
 };
 
-type Change = { kind: 'import' }
+type Change = { kind: 'staff'; person: ImportedPerson } | { kind: 'import' }
   | { kind: 'role'; person: ImportedPerson; role: ImportedRole }
   | { kind: 'care'; person: ImportedPerson; clinician: ImportedPerson; assigned: boolean };
 
@@ -50,7 +50,10 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  usePanelGuard(onGuard, !!evidence, busy);
+  const [email, setEmail] = useState('');
+  const [preview, setPreview] = useState<StaffPreview | null>(null);
+  const checking = change?.kind === 'staff' && !preview;
+  usePanelGuard(onGuard, !!evidence || !!email, busy);
 
   const centerName = (id?: number | null) => id ? centers.find(c => c.center_id === id)?.name || '中心 #' + id : '未提供中心';
   const projectId = project?.project_id;
@@ -102,16 +105,35 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
   }, [roster.data, review, page, total]);
   const clinicians = roster.data?.clinicians ?? people.filter(p => p.role === 'doctor' || p.role === 'health_manager');
   const propose = (next: Change | null) => {
-    setChange(next); setError(''); setNotice(''); setEvidence('');
+    setChange(next); setEmail(''); setPreview(null); setError(''); setNotice(''); setEvidence('');
   };
   const cancel = () => requestChange(() => propose(null));
   const submit = async () => {
     const ref = evidence.trim();
-    if (!project || !change || busy || (change.kind !== 'import' && !ref)) return;
+    if (!project || !change || busy || (checking ? !email.trim() : change.kind !== 'import' && !ref)) return;
     setBusy(true); setError('');
     try {
       let message: string;
-      if (change.kind === 'import') {
+      if (change.kind === 'staff') {
+        const member = change.person;
+        if (!preview) {
+          const { data } = await formCatalog.previewStaff(project.project_id, member.source_person_ref, email.trim());
+          if (data?.member_ref !== member.source_person_ref || data.project_id !== projectId
+              || data.member_name !== member.name || !data.account_id || !data.revision
+              || !['doctor','health_manager','unassigned'].includes(data.role)) {
+            setError('账号或项目人员信息不符，请刷新名册。'); return;
+          }
+          setPreview(data); return;
+        }
+        const { data } = await formCatalog.linkStaff(project.project_id, member.source_person_ref, email.trim(), preview, ref);
+        if (data?.id !== preview.account_id || data.source_project_id !== projectId || !data.staff_local_link
+            || data.source_person_ref !== member.source_person_ref || data.role !== preview.role) {
+          setError('关联回执不符，请刷新名册核实。'); return;
+        }
+        message = member.name + ' 已关联 ' + data.name + '，角色：' + ROLE_LABELS[data.role] + '。可在管理中更改角色。';
+        anchor.current = data.id;
+        setManage(data.id);
+      } else if (change.kind === 'import') {
         const { data } = await formCatalog.importPeople(project.project_id);
         if (!Number.isInteger(data?.created) || !Number.isInteger(data.existing) || !Array.isArray(data.people)
             || data.people.some(p => p.source_project_id !== projectId)) {
@@ -122,7 +144,7 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
       } else {
         const { person } = change;
         const { data } = change.kind === 'role'
-          ? await formCatalog.assignImportedRole(person.id, change.role, ref, person.role)
+          ? await formCatalog.assignImportedRole(person.id, change.role, ref, person.role, project.project_id)
           : await formCatalog.setImportedCare(person.id, change.clinician.id, change.assigned, ref);
         if (data?.id !== person.id || data.source_project_id !== projectId
             || (change.kind === 'role' ? data.role !== change.role
@@ -132,7 +154,7 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
         message = person.name + (change.kind === 'role' ? ' 的角色已更新为' + ROLE_LABELS[change.role]
           : change.assigned ? ' 已指定负责人' : ' 已取消负责关系') + '。';
       }
-      if (change.kind !== 'import') anchor.current = change.person.id;
+      if (change.kind !== 'import' && change.kind !== 'staff') anchor.current = change.person.id;
       propose(null);
       setNotice(message);
       roster.reload();
@@ -145,7 +167,7 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
   };
 
   if (!project) return <Alert severity="info">{uiLabel('先选择一个已授权的来源项目。')}</Alert>;
-  const action = change?.kind === 'role' ? '更改角色' : change?.kind === 'care'
+  const action = change?.kind === 'staff' ? '关联账号' : change?.kind === 'role' ? '更改角色' : change?.kind === 'care'
     ? change.assigned ? '指定负责人' : '取消负责关系' : '导入项目人员';
   return <Box sx={{ overflowWrap: 'anywhere' }}>
     <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5, mb: 1 }}>
@@ -204,7 +226,7 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
         <Box role="cell">
           <Typography variant="subtitle1">{person.name || '未命名人员'}</Typography>
           <Typography variant="body2" color="text.secondary">
-            {person.subject_code || (person.source_kind === 'member' ? '项目成员' : '暂无编号')}
+            {person.member_name ? '项目姓名：' + person.member_name : person.subject_code || (person.source_kind === 'member' ? '项目成员' : '暂无编号')}
           </Typography>
 
         </Box>
@@ -229,8 +251,10 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
         </Box>
         <Box role="cell">{person.source_kind === 'subject' ? <Chip size="small"
           color={person.link_state === 'linked' ? 'success' : 'default'}
-          label={groups[person.link_state || 'incomplete']} /> : '—'}</Box>
+          label={groups[person.link_state || 'incomplete']} /> : person.staff_local_link ? (person.account_active === false ? "康复账号已停用" : "已关联康复账号") : person.role_mutable ? '已有账号' : '待关联账号'}</Box>
         <Box role="cell" sx={{ gridColumn: { xs: '1/-1', md: 'auto' } }}>
+          {person.source_kind === 'member' && !person.role_mutable &&
+            <Button size="small" variant="outlined" onClick={() => propose({kind:'staff',person})}>关联账号</Button>}
           {person.subject_id && person.center_id && <Button size="small" onClick={() => { openReview(person); }}>核实关联</Button>}
           {(person.role_mutable || person.role === 'patient') && <Button size="small" aria-expanded={manage === person.id}
             onClick={() => setManage(manage === person.id ? '' : person.id)}>{manage === person.id ? '收起' : '管理'}</Button>}
@@ -238,9 +262,9 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
       </Box>
       {manage === person.id && <Box role="row" sx={{px:2, bgcolor:'action.hover'}}>
         <Box role="cell" aria-colspan={5} aria-label={person.name + '的人员管理'} sx={{ gridColumn: '1/-1', display: 'grid', gap: 2, py: 1, gridTemplateColumns: { sm: '1fr 2fr' } }}>
-        {person.role_mutable ? <TextField select size="small" label={uiLabel('角色')} value={person.role} disabled={busy}
+        {person.role_mutable ? <TextField select size="small" label={uiLabel('角色')} value={person.role} disabled={busy || person.account_active === false}
           onChange={event => propose({ kind: 'role', person, role: event.target.value as ImportedRole })}>
-          {(Object.keys(ROLE_LABELS) as ImportedRole[]).map(role =>
+          {(Object.keys(ROLE_LABELS) as ImportedRole[]).filter(role => !person.staff_local_link || role !== 'patient').map(role =>
             <MenuItem key={role} disabled={person.role === role} value={role}>{uiLabel(ROLE_LABELS[role])}</MenuItem>)}
         </TextField> : null}
         {person.role === 'patient' && <Box>
@@ -251,8 +275,8 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
               const clinician = clinicians.find(item => item.id === event.target.value);
               if (clinician) propose({ kind: 'care', person, clinician, assigned: !responsible(person).includes(clinician.id) });
             }}>
-            {clinicians.map(item => <MenuItem key={item.id} value={item.id} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
-              {responsible(person).includes(item.id) ? '取消' : '指定'} · {item.name} · {ROLE_LABELS[item.role]} · 尾号 {item.id.slice(-4)}
+            {clinicians.map(item => <MenuItem key={item.id} value={item.id} disabled={item.account_active === false && !responsible(person).includes(item.id)} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+              {responsible(person).includes(item.id) ? '取消' : '指定'} · {item.name} · {ROLE_LABELS[item.role]} · 尾号 {item.id.slice(-4)}{item.account_active === false && " · 已停用"}
             </MenuItem>)}
           </TextField>
         </Box>}
@@ -291,20 +315,29 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
         {error && <Alert severity="error">{error}</Alert>}
         <Typography color="text.secondary">{project.name} · 项目 #{projectId}</Typography>
         {change?.kind === 'import' && <Alert severity="info">本次导入授权项目人员。来源账号已停用的工作人员仅同步名册，不开通登录或授予角色。同名人员不会自动合并，不会发起填报。</Alert>}
-        {change && change.kind !== 'import' && <>
+        {change?.kind === 'staff' && <>
+          <Typography sx={{my:1}}>项目工作人员：{change.person.name} · {change.person.source_person_ref}</Typography>
+          <Typography variant="body2">仅关联独立的康复账号，不启用来源登录，不自动改变角色或分配患者。没有账号时，请先在医生管理或康复治疗师管理中创建。</Typography>
+          <TextField autoFocus fullWidth required type="email" margin="normal" label="康复账号邮箱" disabled={busy}
+            value={email} onChange={e=>{setEmail(e.target.value);setPreview(null);setEvidence('');setError('');}} />
+          {preview && <Alert severity="info" sx={{overflowWrap:'anywhere'}}>请确认是同一人：{preview.name} · {ROLE_LABELS[preview.role]} · 账号尾号 {preview.account_id.slice(-6)}</Alert>}
+        </>}
+        {change && change.kind !== 'import' && change.kind !== 'staff' && <>
           <Typography sx={{ my: 1 }}>{change.person.name} · {change.person.id}</Typography>
           {change.kind === 'role' ? <>
             <Typography>{ROLE_LABELS[change.person.role]} → {ROLE_LABELS[change.role]}</Typography>
-            <Alert severity="warning">更改角色将清空原负责关系，已绑定登录需重新确认。</Alert>
+            <Alert severity="warning">角色对整个账号生效。更改后将使用新角色的默认权限，清空各项目的原负责关系，已绑定登录需重新确认。</Alert>
           </> : <Typography>负责人：{change.clinician.name}（{ROLE_LABELS[change.clinician.role]}）· {change.clinician.id}</Typography>}
+        </>}
+        {change && change.kind !== 'import' && !checking && <>
           <TextField required fullWidth sx={{ mt: 2 }} label={uiLabel('变更核实依据')} disabled={busy} value={evidence}
             inputProps={{ maxLength: 256 }} onChange={e => { setEvidence(e.target.value); setError(''); }} />
         </>}
       </DialogContent>
       <DialogActions>
         <Button onClick={cancel} disabled={busy}>{uiLabel('取消')}</Button>
-        <Button variant="contained" onClick={submit} disabled={busy || (change?.kind !== 'import' && !evidence.trim())}>
-          {uiLabel(busy ? '提交中…' : '确认' + action)}
+        <Button variant="contained" onClick={submit} disabled={busy || (checking ? !email.trim() : change?.kind !== 'import' && !evidence.trim())}>
+          {uiLabel(busy ? '提交中…' : checking ? '核对账号' : '确认' + action)}
         </Button>
       </DialogActions>
     </Dialog>

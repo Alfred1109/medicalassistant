@@ -291,7 +291,7 @@ Page({
     }
   },
   roleLabelFor(role) {
-    const labels = { patient: '患者', doctor: '医生', health_manager: '健康管理师', admin: '管理员' };
+    const labels = { patient: '患者', doctor: '医生', health_manager: '康复治疗师', admin: '管理员' };
     return labels[role] || role || '未知角色';
   },
   openRoleHome(role) {

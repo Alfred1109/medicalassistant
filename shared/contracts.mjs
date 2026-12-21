@@ -6,7 +6,7 @@ export const FOLLOWUP_ROLES = ['patient', 'doctor', 'health_manager', 'admin'];
 
 export const ROLE_LABELS = {
   doctor: '医生',
-  health_manager: '健康管理师',
+  health_manager: '康复治疗师',
   patient: '患者',
   admin: '管理员',
 };

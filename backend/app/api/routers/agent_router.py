@@ -24,7 +24,7 @@ async def require_agent_role(current_user: Any = Depends(get_current_active_user
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"code": "ROLE_NOT_ALLOWED",
-                    "message": "智能助手仅对医疗角色（医生/健康管理师/管理员）开放"},
+                    "message": "智能助手仅对医疗角色（医生/康复治疗师/管理员）开放"},
         )
     return current_user
 
