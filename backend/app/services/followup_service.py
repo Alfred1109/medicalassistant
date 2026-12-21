@@ -600,7 +600,7 @@ class FollowupService:
             raise AppBaseException("未找到该患者的来源预警", status_code=404, error_code="SOURCE_ALERT_NOT_FOUND")
         return str(alert_key)
 
-    async def create_followup_record(self, followup_data: FollowUpRecordCreate) -> FollowUpRecordResponse:
+    async def create_followup_record(self, followup_data: FollowUpRecordCreate, *, session=None) -> FollowUpRecordResponse:
         """创建随访记录
 
         Args:
@@ -654,7 +654,7 @@ class FollowupService:
                 }, session)
             return result
 
-        result = await run_followup_transaction(self.db, store) if direct_assignment else await store()
+        result = await run_followup_transaction(self.db, store) if direct_assignment and session is None else await store(session)
 
         # 更新ID
         followup_record._id = str(result.inserted_id)
@@ -871,7 +871,7 @@ class FollowupService:
 
     # -------- 事务化更新 / 状态流转 --------
 
-    async def _mutate(self, followup_id, operation):
+    async def _mutate(self, followup_id, operation, *, session=None):
         if not ObjectId.is_valid(followup_id):
             return None
 
@@ -882,6 +882,8 @@ class FollowupService:
                 return None
             return await operation(doc, session)
 
+        if session is not None:
+            return await transact(session)
         return await run_followup_transaction(self.db, transact)
 
     @staticmethod
@@ -1454,7 +1456,7 @@ class FollowupService:
     # 状态机无出边），不能从失访认定节点发起复评
     _REEVALUABLE_STATUSES = {"completed", "canceled", "missed", "overdue"}
 
-    async def re_evaluate_followup(self, followup_id, data, *, operator_id=None):
+    async def re_evaluate_followup(self, followup_id, data, *, operator_id=None, session=None):
         """复评 = 新建节点（FU01 S6，设计稿 §4.4）。
 
         - 复制 form_binding / questions / follow_up_type 与责任人、模板、
@@ -1503,7 +1505,7 @@ class FollowupService:
             child = await self.followup_records.find_one(
                 {"_id": ObjectId(child_id)}, session=session)
             return map_followup_record_to_response(followup_from_mongo(child))
-        return await self._mutate(followup_id, operation)
+        return await self._mutate(followup_id, operation, session=session)
 
     async def mark_overdue(self, followup_id, *, operator_id=None, reason=None, expected_version=None):
         """逾期状态转换（D-3 结构先行，阈值口径待 FU03）：open 状态 → overdue。

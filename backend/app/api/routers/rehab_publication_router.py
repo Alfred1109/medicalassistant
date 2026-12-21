@@ -168,3 +168,9 @@ async def coordinate_care(plan_id: str, actor=Depends(get_current_active_user), 
 async def decide_care(plan_id: str, payload: coordination.Decision, actor=Depends(get_current_active_user),
                       db=Depends(get_database)):
     return await coordination.decide(Episodes(db), plan_id, actor, payload)
+
+
+@router.post("/plans/{plan_id}/episode/agent/followup")
+async def schedule_care_visit(plan_id: str, payload: coordination.ScheduleVisit,
+                              actor=Depends(get_current_active_user), db=Depends(get_database)):
+    return await coordination.schedule(Episodes(db), plan_id, actor, payload)

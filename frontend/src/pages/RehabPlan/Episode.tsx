@@ -1,3 +1,4 @@
+import { CareVisit, VisitLink } from './CareVisit';
 import { useDecision } from '../../hooks/useDecision';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Box, Divider, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel,
@@ -62,6 +63,7 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
   const [expired, setExpired] = useState(false);
   const [decision,setDecision] = useState('');
   const [receipt,setReceipt] = useState('');
+  const [createdVisit,setCreatedVisit] = useState('');
   const [outcome,setOutcome] = useState('');
   const [summary,setSummary] = useState('');
   const [dirty, setDirty] = useState(false);
@@ -74,6 +76,9 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
   const analysisResult = useRef<HTMLDivElement>(null);
   const analysisError = useRef<HTMLDivElement>(null);
   const focusAnalysis = useRef(false);
+  useLayoutEffect(() => {
+    if (createdVisit) analysisResult.current?.focus();
+  }, [createdVisit]);
   useLayoutEffect(() => {
     if (!busy && focusAnalysis.current) {
       focusAnalysis.current = false;
@@ -93,16 +98,16 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
   const editable = !task && doctor && !data?.closed && !busy && !decision.trim();
   const change = async (patch: Partial<Assignment>) => {
     if (note.trim() && !await ask('discard', '修改疗程会清空未保存的随访准备记录，继续吗？')) return;
-    setNote(''); setAdvice(undefined); setReceipt(''); setForm({...form, ...patch}); setDirty(true); setBrief(undefined); setSaved(false);
+    setNote(''); setAdvice(undefined); setReceipt(''); setCreatedVisit(''); setForm({...form, ...patch}); setDirty(true); setBrief(undefined); setSaved(false);
   };
   async function analyze() {
     focusAnalysis.current = true;
-    setAdvice(undefined); setReceipt(''); setExpired(false);
+    setAdvice(undefined); setReceipt(''); setCreatedVisit(''); setExpired(false);
     const {data:result} = await api.post<Advice>(url + '/agent', {}, {timeout:20000});
     setAdvice(validateAdvice(result));
   }
   function start(withAnalysis: boolean) {
-    setReviewResult(undefined); setOpen(true); setReceipt(''); setBrief(undefined); setNote(''); setSaved(false);
+    setReviewResult(undefined); setOpen(true); setReceipt(''); setCreatedVisit(''); setBrief(undefined); setNote(''); setSaved(false);
     setExpired(false); setAdvice(undefined); setDecision('');
     void run(async () => {
       await read();
@@ -115,7 +120,7 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
     catch (e) {
       const status = (e as {response?: {status?: number}}).response?.status;
       if (status && [401, 403, 404].includes(status)) {
-        setReceipt(''); setExpired(false); setAdvice(undefined); setDecision(''); setData(undefined); setBrief(undefined); setForm(empty); setNote(''); setDirty(false); setSaved(false);
+        setReceipt(''); setCreatedVisit(''); setExpired(false); setAdvice(undefined); setDecision(''); setData(undefined); setBrief(undefined); setForm(empty); setNote(''); setDirty(false); setSaved(false);
       }
       setError(workbenchError(e, '操作失败，请重试或刷新疗程。'));
     }
@@ -145,7 +150,7 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
       return;
     }
     if (!task) onSaved();
-    setReceipt(''); setReviewResult('unconfirmed');
+    setReceipt(''); setCreatedVisit(''); setReviewResult('unconfirmed');
     setBrief(undefined); setNote('');
     const latest = await read();
     const confirmed = latest.reviews?.some(row => row.current && row.note === note.trim());
@@ -196,7 +201,7 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
                   {time(d.at)} · {d.source === 'model' ? 'AI 排序' : '规则'} · {d.decision === 'use' ? '采纳为参考' : '不采纳'}：{d.note}
                 </Typography>)}
               </Box>}
-              {receipt && <Alert ref={analysisResult} tabIndex={-1} severity="success">{receipt}</Alert>}
+              {receipt && <Alert ref={analysisResult} tabIndex={-1} severity="success">{receipt}{createdVisit && !busy && !dirty && !note.trim() && !outcome && !summary.trim() && <VisitLink patientId={patientId} id={createdVisit} />}</Alert>}
               <Button disabled={busy || dirty || !!decision.trim()} variant="outlined" onClick={() => run(analyze)}>分析全程依据</Button>
               {expired && <Alert ref={analysisResult} tabIndex={-1} severity="warning">
                 依据已变化或该次意见已处理，旧结果已停用。请重新分析后再决定。
@@ -209,6 +214,14 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
                   if (!await discard()) return;
                   setOpen(false); setData(undefined); setDirty(false); onStage(next);
                 } : undefined} />
+                {!task && <CareVisit key={advice.run} advice={advice} url={url} patientId={patientId}
+                  doctor={doctor} label={contextLabel || identity || ('患者编号：' + patientId)}
+                  disabled={busy || dirty || !!decision.trim() || !!note.trim() || !!summary.trim() || !!outcome}
+                  onCreated={(when,id,reassessment) => {
+                    setData({...data, context:{...data.context,next_visit_at:when}});
+                    setAdvice(undefined); setBrief(undefined); setCreatedVisit(id);
+                    setReceipt((reassessment ? '电话复评' : '电话随访') + '已创建，由你负责。重新分析可核对最新状态。');
+                  }} />}
                 <Typography variant="body2">以下意见针对本次全程核对，不会更改方案或代替签认。</Typography>
                 <TextField label="协作意见与理由" disabled={busy} value={decision} multiline inputProps={{maxLength:300}}
                   onChange={e => setDecision(e.target.value)}/>

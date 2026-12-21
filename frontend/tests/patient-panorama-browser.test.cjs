@@ -14,6 +14,7 @@ const patient = 'a'.repeat(24),
 const other = 'b'.repeat(24);
 const name = '林女士（合成病例）';
 const stamp = '2026-12-08T07:30:00Z';
+const appointmentDay = (new Date().getUTCFullYear()+1) + '-06-18';
 
 test(
   'patient panorama keeps clinical evidence and decisions in the selected plan',
@@ -30,6 +31,7 @@ test(
     const errors = [],
       requests = [];
     let invalidPlan = false;
+    let reviewed = false;
     let wrongVisit = false;
     let failScope = false;
     let assessmentWrite;
@@ -208,17 +210,24 @@ test(
           facts: { report_windows: [1, 3], verified: 2, reports: 4, expired_cycles: 1, assessments: 2 },
         };
       }
+      if (p.endsWith('/episode/agent/followup')) {
+        assert.ok(p.includes('/'+second+'/'));
+        assert.deepEqual(route.request().postDataJSON(),{run:'f'.repeat(24),scheduled_date:appointmentDay+'T06:30:00.000Z',description:'核对训练安排',...(reviewed ? {reassess_from:'e'.repeat(24)} : {})});
+        if(requests.filter(q=>q===p).length===1) return route.fulfill({status:503,json:{}});
+        json={patient_id:patient,run:'f'.repeat(24),id:(reviewed ? 'd' : 'e').repeat(24)};
+      }
       if (p.endsWith('/episode/agent')) {
         assert.ok(p.includes('/' + second + '/'));
         json = {
           source: 'rules',
           run: 'f'.repeat(24),
+          ...(reviewed ? {reassessment:true,linked_visit:{id:'e'.repeat(24),status:'completed',date:stamp},visit_draft:'电话核对近期训练情况'} : requests.some(p=>p.endsWith('/agent/followup')) ? {linked_visit:{id:'e'.repeat(24),status:'in_review'}} : {visit_draft:'电话核对训练情况'}),
           references: [],
           items: ['病历', '评估', '方案', '执行', '随访', '质控'].map((title, i) => ({
             title,
             code: ['chart', 'assessment', 'plan', 'execution', 'followup', 'quality'][i],
             attention: i === 0,
-            evidence: '示例核对记录',
+            evidence: i === 3 ? '自报 4 条 · 已核验 2 条 · 到期未验收 1 个' : i === 4 ? '未查到患者后续预约' : '示例核对记录',
             action: '核对资料来源',
           })),
         };
@@ -289,6 +298,35 @@ test(
         animations: 'disabled',
       });
     assert.match(await page.evaluate(() => document.activeElement.textContent), /规则核对/);
+    await page.getByText('起草电话随访').press('Enter');
+    const draft = page.getByRole('dialog', {name:'电话随访草稿'});
+    await draft.getByLabel('计划时间（北京时间）').fill(appointmentDay+'T14:30');
+    await draft.getByLabel('随访说明').fill('核对训练安排');
+    for (const w of [1440,390,320]) await capture('draft',w);
+    const confirm = draft.getByRole('button',{name:'确认创建电话随访'});
+    assert.equal(requests.filter(p=>p.endsWith('/agent/followup')).length,0);
+    await confirm.press('Enter');
+    await draft.getByText(/未确认创建结果/).waitFor();
+    assert.equal(await draft.getByLabel('随访说明').inputValue(),'核对训练安排');
+    await confirm.press('Enter');
+    const receipt = page.getByRole('link',{name:'查看随访记录'});
+    await receipt.waitFor();
+    assert.ok((await receipt.getAttribute('href')).includes('patientId='+patient+'&followUp='+'e'.repeat(24)+'&action=details'));
+    await page.getByText('分析全程依据').click();
+    await page.getByText(/最近关联随访 · 待医护审阅/).waitFor();
+    assert.equal(await page.getByText('起草电话随访').count(),0);
+    assert.equal(await page.getByText('基于上次随访起草复评').count(),0);
+    reviewed = true;
+    await page.getByText('分析全程依据').click();
+    await page.getByText('基于上次随访起草复评').press('Enter');
+    const next = page.getByRole('dialog',{name:'电话复评草稿'});
+    await next.getByLabel('计划时间（北京时间）').fill(appointmentDay+'T14:30');
+    await next.getByLabel('随访说明').fill('核对训练安排');
+    for (const w of [1440,390,320]) await capture('reassess',w);
+    await next.getByRole('button',{name:'确认创建电话复评'}).press('Enter');
+    await page.getByText(/电话复评已创建/).waitFor();
+    await page.waitForFunction(() => document.activeElement.textContent.includes("电话复评已创建") && document.activeElement.getAttribute("role")==="alert");
+    assert.ok((await receipt.getAttribute('href')).includes('followUp='+'d'.repeat(24)));
     await page.keyboard.press('Escape');
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
     await page.getByText('病历 v1', { exact: true }).click();

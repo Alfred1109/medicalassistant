@@ -68,6 +68,128 @@ class PublicationSchemaTests(unittest.TestCase):
 
 @unittest.skipUnless(URI, "set REHAB_TEST_PUBLICATION_MONGO_URI to an isolated local replica set")
 class PublicationMongoTests(unittest.IsolatedAsyncioTestCase):
+    async def test_care_visit_creation_and_review(self):
+        from app.episodes import coordination
+        from app.episodes.domain import Assignment
+        from app.episodes.service import Episodes
+        from app.schemas.followup import CompleteFollowUpRequest, ReviewFollowUpRequest
+        from app.services.followup_service import FollowupService
+        service = Episodes(self.db)
+        await service.save(self.plan, self.doctor, Assignment(request_id=uuid4().hex, revision=0,
+            monitoring="active", evidence=[], goal={"target": "合成目标", "measure": "复评", "due": "2027-01-01"}))
+
+        async def analyze():
+            with patch("app.episodes.coordination.complete_text", side_effect=RuntimeError):
+                return await coordination.coordinate(service, self.plan, self.doctor)
+
+        initial = await analyze()
+        other = await analyze()
+        payload = coordination.ScheduleVisit(run=initial["run"], scheduled_date=datetime.now(timezone.utc)
+            + timedelta(days=2), description=initial["visit_draft"])
+
+        async def send(body):
+            return await coordination.schedule(service, self.plan, self.doctor, body)
+
+        with self.assertRaises(AppBaseException):
+            await coordination.schedule(service, self.plan, self.patient, payload)
+        with self.assertRaises(AppBaseException):
+            await send(payload.model_copy(update={"scheduled_date":datetime.now(timezone.utc)-timedelta(days=1)}))
+        a, b = await asyncio.gather(send(payload), send(payload))
+        self.assertEqual(a, b)
+        app = FastAPI()
+        app.include_router(router, prefix="/api")
+        app.dependency_overrides[get_current_active_user] = lambda: self.doctor
+        app.dependency_overrides[get_database] = lambda: self.db
+        endpoint = "/api/rehabilitation/publications/plans/" + self.plan + "/episode/agent/followup"
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            body = payload.model_dump(mode="json")
+            response = await client.post(endpoint, json=body)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), a)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            for change in ({"patient_id": str(self.other_id)}, {"provider_id": str(self.other_id)},
+                           {"scheduled_date": "2099-01-01T15:00:00"}):
+                self.assertEqual((await client.post(endpoint, json={**body, **change})).status_code, 422)
+        with self.assertRaises(AppBaseException):
+            await send(payload.model_copy(update={"description":"不同内容"}))
+        with self.assertRaises(AppBaseException):
+            await send(payload.model_copy(update={"run":other["run"]}))
+        self.assertEqual(await self.db.followup_records.count_documents({}), 1)
+        self.assertEqual(a["patient_id"], str(self.patient_id))
+        visits = FollowupService(self.db)
+        current = await analyze()
+        self.assertIsNone(current["visit_draft"])
+        self.assertEqual(current["linked_visit"]["status"], "scheduled")
+        await visits.complete_followup(a["id"], CompleteFollowUpRequest(expected_version=0, notes="模拟回访",
+            summary={"conclusion":"已联系","abnormal_findings":"合成异常项目"}),
+                                       operator_id=self.doctor.id)
+        pending = await analyze()
+        self.assertEqual(pending["linked_visit"]["status"], "in_review")
+        self.assertIsNone(pending["visit_draft"])
+        await visits.review_followup(a["id"], ReviewFollowUpRequest(expected_version=1, decision="approved"),
+                                     reviewer_id=self.doctor.id)
+        self.assertEqual((await analyze())["linked_visit"]["status"], "completed")
+        final = await analyze()
+        self.assertTrue(final["linked_visit"]["abnormal"])
+        self.assertNotIn("合成异常项目", str(final))
+        self.assertIn("上次随访", final["visit_draft"])
+        from app.schemas.followup import FollowUpRecordCreate
+        manual = await visits.create_followup_record(FollowUpRecordCreate(
+            patient_id=str(self.patient_id), provider_id=self.doctor.id, follow_up_type="phone",
+            scheduled_date=payload.scheduled_date, description="普通入口已安排"))
+        with self.assertRaises(AppBaseException) as conflict:
+            await send(payload.model_copy(update={"run":final["run"]}))
+        self.assertEqual(conflict.exception.error_code, "CARE_CHANGED")
+        self.assertIsNone((await analyze())["visit_draft"])
+        self.assertNotEqual(manual.id, a["id"])
+        self.assertEqual(await self.db.followup_records.count_documents({}), 2)
+        await self.db.followup_records.update_one({"_id": ObjectId(manual.id)}, {"$set": {"status": "canceled"}})
+        ready = await analyze()
+        self.assertTrue(ready["reassessment"])
+        retry = payload.model_copy(update={"run": ready["run"], "reassess_from": a["id"]})
+        with self.assertRaises(AppBaseException):
+            await send(retry.model_copy(update={"reassess_from": manual.id}))
+        child, again = await asyncio.gather(send(retry), send(retry))
+        self.assertEqual(child, again)
+        original = await visits.get_followup_record(a["id"])
+        linked = await visits.get_followup_record(child["id"])
+        self.assertEqual(original.next_visit_id, child["id"])
+        self.assertEqual(linked.previous_visit_id, a["id"])
+        self.assertEqual(linked.provider_id, self.doctor.id)
+        self.assertEqual((await analyze())["linked_visit"]["id"], child["id"])
+        self.assertEqual(await self.db.followup_records.count_documents({}), 3)
+
+    async def test_coordinator_counts_only_current_recent_training_gaps(self):
+        from app.episodes import coordination
+        from app.episodes.service import Episodes
+        from app.services.rehab_feedback_service import RehabFeedbackService
+        from app.schemas.rehab_feedback import PatientFeedbackCreate
+        shown = await self.published()
+        service = Episodes(self.db)
+        feedback = RehabFeedbackService(self.db)
+        for index, status in ((0,"partial"), (1,"not_done")):
+            await feedback.submit(self.plan, PatientFeedbackCreate(event_id=uuid4(), version_id=shown["version_id"],
+                prescription_item_id=shown["items"][index]["item_id"], execution_status=status,
+                feelings="不应送入模型", performed_at=datetime.now(timezone.utc)-timedelta(minutes=1)), self.patient)
+        event = await self.db.rehab_execution_events.find_one({"plan_id":self.plan,"intervention_type":"exercise"})
+        for change in ({"execution_status":"partial","attachments":[{"content_type":"video/mp4"}]},
+                       {"performed_at":datetime.now(timezone.utc)-timedelta(days=15)},
+                       {"patient_id":str(self.other_id)}, {"prescription_item_id":str(ObjectId())}):
+            await self.db.rehab_execution_events.insert_one({**event, **change, "_id":ObjectId(), "event_id":uuid4().hex,
+                                                            "client_event_id":uuid4().hex})
+        with patch("app.episodes.coordination.complete_text", side_effect=RuntimeError) as model:
+            result = await coordination.coordinate(service, self.plan, self.doctor)
+        items = {row["code"]:row for row in result["items"]}
+        self.assertIn("未执行 1 条，部分执行 1 条", items["execution"]["evidence"])
+        self.assertIn("调整建议", items["plan"]["action"])
+        self.assertNotIn("不应送入模型", str(model.await_args))
+        self.assertEqual((await self.svc.patient_detail(self.plan,self.patient))["items"], shown["items"])
+        draft = await self.draft(content=shown["content"], items=shown["items"])
+        await self.svc.publish(self.plan, self.doctor, self.publish_request(draft, shown["version_id"]))
+        with patch("app.episodes.coordination.complete_text", side_effect=RuntimeError):
+            fresh = await coordination.coordinate(service, self.plan, self.doctor)
+        self.assertNotIn("近 14 天训练自报", str(fresh))
+
     async def asyncSetUp(self):
         self.assertTrue(URI.startswith(("mongodb://127.0.0.1:", "mongodb://localhost:")))
         self.mongo = AsyncIOMotorClient(URI, serverSelectionTimeoutMS=3000)

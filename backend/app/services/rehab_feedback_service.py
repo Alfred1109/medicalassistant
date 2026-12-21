@@ -6,7 +6,7 @@ type. They are observations by the patient, never inferred adherence or diagnosi
 import hashlib
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -507,6 +507,19 @@ class RehabFeedbackService:
                     video_ids=video_ids,
                 )
         return result
+
+    async def training_gaps(self, plan_id, patient_id, version_id, session):
+        """Count self-reports, not missed sessions. Resolve training from frozen items."""
+        now = datetime.now(timezone.utc)
+        rows = await self.events.aggregate([
+            {"$match": {"plan_id": plan_id, "patient_id": patient_id, "version_id": version_id,
+                        "event_type": PATIENT_REPORT, "schema_version": REPORT_SCHEMA,
+                        "performed_at": {"$gte": now - timedelta(days=14), "$lte": now},
+                        "execution_status": {"$in": ["partial", "not_done"]}}},
+            *_training_feedback_version(),
+            {"$group": {"_id": "$execution_status", "count": {"$sum": 1}}},
+        ], session=session).to_list(length=2)
+        return {row["_id"]: row["count"] for row in rows}
 
     async def has_unverified_training(self, plan_id, session):
         rows = await self.events.aggregate([

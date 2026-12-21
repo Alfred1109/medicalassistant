@@ -13,6 +13,9 @@ const targets = {
 type Check = keyof typeof targets;
 type Evidence = { code: Check; title: string; attention: boolean; evidence: string; action: string };
 export type Advice = {
+  visit_draft?: string | null;
+  reassessment?: boolean;
+  linked_visit?: {id?:string; status:string; date?:string} | null;
   run: string;
   source: 'rules' | 'model';
   references: { title: string; version: string }[];
