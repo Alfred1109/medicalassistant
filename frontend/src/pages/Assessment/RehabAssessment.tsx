@@ -1,3 +1,4 @@
+import AssessmentDraft from './AssessmentDraft';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState, useCallback } from 'react';
@@ -128,14 +129,16 @@ function AssessmentWorkspace({ role, accountId }: { role: string; accountId: str
       </Box>
     </Paper>
     {!requested && <PatientDirectoryStart role={role} actorId={accountId} action={text('查看评估', 'Assessments')} onChoose={changePatient} />}
-    {requested && <AssessmentRecords key={requested} patientId={requested} />}
+    {requested && <AssessmentRecords key={requested} patientId={requested} canDraft={role === "doctor" || role === "health_manager"} patient={chosen?.id === requested ? chosen.name : scoped.data?.name || requested} />}
   </Container>;
 }
 
-function AssessmentRecords({ patientId }: { patientId: string }) {
+function AssessmentRecords({ patientId, patient, canDraft }: { patientId: string; patient:string; canDraft:boolean }) {
   const { label: uiLabel } = useInterface();
   const [page, setPage] = useState(0);
   const [assessmentId, setAssessmentId] = useState('');
+  const [draft,setDraft] = useState(false);
+  const close = () => { setDraft(false); setAssessmentId(''); };
   const loadAssessments = useCallback(async (signal: AbortSignal) => {
     const { data } = await api.get<AssessmentRecord[]>(
       `/rehabilitation/patients/${encodeURIComponent(patientId)}/assessments`,
@@ -159,7 +162,7 @@ function AssessmentRecords({ patientId }: { patientId: string }) {
 
   // 格式化时间
   const formatTime = (iso?: string): string =>
-    formatAppDate(iso, 'minute', { empty: '未知时间', invalid: iso ? String(iso) : '未知时间' });
+    formatAppDate(iso, 'minute', { assumeUtc: true, empty: '未知时间', invalid: iso ? String(iso) : '未知时间' });
 
   return (
     <>
@@ -224,8 +227,10 @@ function AssessmentRecords({ patientId }: { patientId: string }) {
         </Card>
 
       {/* 评估详情对话框 */}
-      <Dialog open={Boolean(assessmentId)} onClose={() => setAssessmentId('')} maxWidth="sm" fullWidth>
-        <DialogTitle>{uiLabel("评估详情")}</DialogTitle>
+      <Dialog open={Boolean(assessmentId)} onClose={close} maxWidth={draft ? "md" : "sm"} fullWidth sx={{"& .MuiDialog-paper":{mx:{xs:1,sm:4},width:{xs:"calc(100% - 16px)",sm:"calc(100% - 64px)"}}}} className={draft ? "assessment-print" : undefined} aria-labelledby="assessment-title">
+        {draft && detail ? <AssessmentDraft id={assessmentId} patientId={patientId} patient={patient}
+          phase={assessmentTypeLabels[detail.assessment_type || ""] || "康复评估"} back={() => setDraft(false)} close={close} /> : <>
+        <DialogTitle id="assessment-title">{uiLabel("评估详情")}</DialogTitle>
         <DialogContent>
           {detailLoading && (
             <Box display="flex" justifyContent="center" my={3}>
@@ -250,7 +255,7 @@ function AssessmentRecords({ patientId }: { patientId: string }) {
                   { title: '肌肉力量', lines: renderMetricDict(detail.muscle_strength) },
                   { title: '疼痛指数', lines: renderMetricDict(detail.pain_level) },
                   { title: '功能状态', lines: renderMetricDict(detail.functional_status) },
-                  { title: '评估得分', lines: renderMetricDict(detail.scores) },
+                  { title: '历史计算分（缺项可能含默认值，报告草稿不采用）', lines: renderMetricDict(detail.scores) },
                 ];
                 return groups.map((g) => (
                   <React.Fragment key={g.title}>
@@ -270,10 +275,13 @@ function AssessmentRecords({ patientId }: { patientId: string }) {
               </ListItem>
             </List>
           )}
+          {canDraft && detail && <Typography variant="caption" color="text.secondary">生成时可能由外部模型处理指标类别和变化方向，不发送姓名、项目原文、数值或备注。草稿仅供医护复核。</Typography>}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setAssessmentId('')}>{uiLabel("关闭")}</Button>
+          {canDraft && detail && <Button autoFocus variant="contained" onClick={()=>setDraft(true)}>AI 生成报告</Button>}
+          <Button onClick={close}>{uiLabel("关闭")}</Button>
         </DialogActions>
+        </>}
       </Dialog>
     </>
   );

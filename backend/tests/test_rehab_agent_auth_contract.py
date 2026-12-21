@@ -39,6 +39,66 @@ def make_operator(role="doctor", user_id=OPERATOR_ID):
 
 
 class RehabAgentAuthContractTests(unittest.IsolatedAsyncioTestCase):
+    async def test_assessment_report_scope_and_evidence(self):
+        endpoint = f"/api/rehabilitation/assessments/{ASSESSMENT_ID}/report-draft?patient_id="
+        record = self.rehab_service.get_assessment.return_value
+        record.update(created_at=datetime.utcnow(), plan_id=PLAN_ID, notes="私密备注",
+                      pain_level={}, muscle_strength={"肩": 0}, range_of_motion={"前屈": 91.2},
+                      scores={"pain_level":100, "overall":77})
+        prior = dict(created_at=record["created_at"] - timedelta(days=1), muscle_strength={"肩":0},
+                     range_of_motion={"前屈":90.1}, pain_level={"活动":5}, patient_id=PATIENT_ID, plan_id=PLAN_ID)
+        self.database.rehab_assessments.find_one = AsyncMock(return_value=prior)
+        reply = MagicMock()
+        reply.choices[0].message.content = '{"highlights":["1","0"],"review":["muscle_strength","range_of_motion"]}'
+        with patch("app.services.assessment_report.complete_text", new=AsyncMock(return_value=reply)) as model:
+            self.assertEqual((await self.client.post(endpoint + PLAN_ID, headers=self.auth())).status_code, 404)
+            model.assert_not_awaited()
+            response = await self.client.post(endpoint + PATIENT_ID, headers=self.auth())
+            self.assertEqual(response.status_code, 200, response.text)
+            result = response.json()
+            self.assertEqual(result["source"], "model")
+            self.assertIn("两次均为 0", result["highlights"][0])
+            self.assertIn("肌肉力量记录值持平", result["synthesis"])
+            self.assertIn("缺少功能状态对照", result["synthesis"])
+            self.assertEqual([r["change"] for r in result["rows"]], ["+1.1", "0", None])
+            self.assertIn("疼痛指数", result["missing"])
+            self.assertNotIn("scores", result)
+            for private in (PATIENT_ID, PLAN_ID, "前屈", "私密备注", "91.2"):
+                self.assertNotIn(private, str(model.await_args))
+            scope = self.database.rehab_assessments.find_one.await_args.args[0]
+            self.assertEqual(scope["plan_id"], PLAN_ID)
+            self.assertEqual(scope["patient_id"], PATIENT_ID)
+            self.assertEqual(scope["created_at"]["$lt"],record["created_at"])
+            reply.choices[0].message.content = '{"highlights":["9"],"review":["虚构"]}'
+            fallback = await self.client.post(endpoint+PATIENT_ID, headers=self.auth())
+            self.assertEqual(fallback.json()["source"],"rules")
+            self.assertNotIn("虚构",fallback.text)
+            self.rehab_service.get_assessment.side_effect = [record, dict(record,notes="修改")]
+            self.assertEqual((await self.client.post(endpoint+PATIENT_ID,headers=self.auth())).status_code,409)
+
+    async def test_report_without_plan_and_unassigned_doctor(self):
+        url = f"/api/rehabilitation/assessments/{ASSESSMENT_ID}/report-draft?patient_id={PATIENT_ID}"
+        record = self.rehab_service.get_assessment.return_value
+        record.update(created_at=datetime.utcnow(), plan_id=None, pain_level={"活动": 0})
+        self.database.rehab_assessments.find_one = AsyncMock()
+        with patch("app.services.assessment_report.complete_text", new=AsyncMock(side_effect=TimeoutError)) as model:
+            result = (await self.client.post(url, headers=self.auth())).json()
+            self.assertEqual(result["source"], "rules")
+            self.assertIn("暂无同名数值", result["synthesis"])
+            self.database.rehab_assessments.find_one.assert_not_awaited()
+            self.patient_doc["practitioners"] = ["someone-else"]
+            self.assertEqual((await self.client.post(url, headers=self.auth())).status_code, 403)
+            model.assert_awaited_once()
+
+    async def test_assessment_report_empty_and_patient_denial(self):
+        url = f"/api/rehabilitation/assessments/{ASSESSMENT_ID}/report-draft?patient_id={PATIENT_ID}"
+        with patch("app.services.assessment_report.complete_text", new=AsyncMock()) as model:
+            response = await self.client.post(url,headers=self.auth())
+            self.assertEqual(response.json()["source"], "empty")
+            self.get_user_mock.return_value = make_operator(role="patient")
+            self.assertEqual((await self.client.post(url,headers=self.auth())).status_code,403)
+            model.assert_not_awaited()
+
     def setUp(self):
         self.operator = make_operator()
         self.patient_doc = {"_id": ObjectId(PATIENT_ID), "role": "patient",

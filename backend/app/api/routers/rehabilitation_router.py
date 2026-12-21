@@ -634,3 +634,26 @@ async def list_execution_events(
         plan_id, item_id=item_id,
         operator_id=str(current_user.id), operator_role=current_user.role,
         skip=skip, limit=limit)
+
+
+@router.post("/assessments/{assessment_id}/report-draft")
+async def assessment_report_draft(
+    assessment_id: str, patient_id: str, current_user=Depends(get_current_active_user),
+    db=Depends(get_database), rehab_service=Depends(get_rehabilitation_service),
+):
+    from app.services.assessment_report import baseline, draft
+
+    if current_user.role not in {"doctor", "health_manager"}:
+        raise HTTPException(403, detail="仅医护人员可生成评估草稿")
+
+    async def snapshot():
+        record = await _check_assessment_access(assessment_id, current_user, rehab_service, db)
+        if record.get("deleted") or str(record["patient_id"]) != patient_id:
+            raise HTTPException(404, detail="未找到当前患者的评估")
+        return record, await baseline(db.rehab_assessments, record)
+
+    before = await snapshot()
+    result = await draft(*before)
+    if before != await snapshot():
+        raise HTTPException(409, detail="评估依据已更新，请重新生成")
+    return result

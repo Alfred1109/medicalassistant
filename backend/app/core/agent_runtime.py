@@ -24,7 +24,7 @@ class ModelStep:
         start = monotonic()
         status = "failed"
         try:
-            if settings.AGENT_DISABLE_REASONING and self.name in {"agent_query", "patient_reply"}:
+            if settings.AGENT_DISABLE_REASONING and self.name in {"agent_query", "patient_reply", "assessment_report"}:
                 parameters["reasoning_effort"] = "none"
             if self.tokens is not None:
                 parameters["max_tokens"] = self.tokens
@@ -45,3 +45,4 @@ AGENT_QUERY = ModelStep("agent_query", 60, 1500, 0.7)
 PLAN_ANALYSIS = ModelStep("plan_analysis", 60, 2000, 0.7)
 TRAINING_SUGGESTIONS = ModelStep("training_suggestions", 60, None, 0.2)
 CARE_COORDINATION = ModelStep("care_coordination", 12, 256, 0)
+ASSESSMENT_REPORT = ModelStep("assessment_report", 35, 500, 0.1)
