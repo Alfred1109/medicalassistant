@@ -101,15 +101,21 @@ def get_worker_id() -> Optional[str]:
 # ws_events / ws_presence 幂等初始化（S1：挂在启动序列，等价 ensure_communication_indexes 位置）
 # ---------------------------------------------------------------------------
 
+async def _collection_options(db: Any) -> dict:
+    # Motor versions expose either an async cursor or a synchronous command cursor.
+    cursor = await db.list_collections()
+    if hasattr(cursor, "__aiter__"):
+        return {info["name"]: info.get("options", {}) async for info in cursor}
+    return {info["name"]: info.get("options", {}) for info in cursor}
+
+
 async def ensure_ws_collections(db: Any) -> None:
     """幂等创建 ws_events（capped 1MB）并声明 ws_presence 的 TTL 索引。
 
     capped 集合一经创建不可改容量；若集合已存在但非 capped（例如先被隐式
     insert 创建），只告警不阻断——事件写入仍可用，仅失去回放窗口。
     """
-    # motor 的 list_collections 协程返回 pymongo CommandCursor（同步迭代即可）
-    existing = {info["name"]: info.get("options", {})
-                for info in await db.list_collections()}
+    existing = await _collection_options(db)
     if WS_EVENTS_COLLECTION not in existing:
         try:
             await db.create_collection(
@@ -117,7 +123,7 @@ async def ensure_ws_collections(db: Any) -> None:
             logger.info("事件总线集合已创建: %s (capped, %d bytes)", WS_EVENTS_COLLECTION, WS_EVENTS_CAP_BYTES)
         except Exception as e:
             # 并发 worker 同时创建的竞态：集合已存在即视为成功。
-            names = {info["name"] for info in await db.list_collections()}
+            names = await _collection_options(db)
             if WS_EVENTS_COLLECTION not in names:
                 raise
             logger.info("事件总线集合已由其他 worker 创建: %s", WS_EVENTS_COLLECTION)

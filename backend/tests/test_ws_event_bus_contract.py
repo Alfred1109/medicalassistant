@@ -610,8 +610,8 @@ class WsEventBusMongoTests(unittest.IsolatedAsyncioTestCase):
         await ensure_ws_collections(self.db)
 
         # capped 选项在真实集合上生效（§7-6：1MB）
-        options = {info["name"]: info for info in await self.db.list_collections()}
-        ws_events_options = options[WS_EVENTS_COLLECTION].get("options", {})
+        options = await self.db[WS_EVENTS_COLLECTION].options()
+        ws_events_options = options
         self.assertTrue(ws_events_options.get("capped"))
         self.assertEqual(ws_events_options.get("size"), WS_EVENTS_CAP_BYTES)
 
