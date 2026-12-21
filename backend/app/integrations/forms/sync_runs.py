@@ -35,8 +35,9 @@ async def summarize_runs(db):
     return list(summary.values())
 
 
-async def list_runs(db, limit=50):
-    cursor = db.integration_runs.find({}).sort("finished_at", -1)
+async def list_runs(db, limit=50, *, project_id=None):
+    query = {"project_id": project_id} if project_id is not None else {}
+    cursor = db.integration_runs.find(query).sort("finished_at", -1)
     rows = []
     async for row in cursor:
         rows.append(public_run(row))

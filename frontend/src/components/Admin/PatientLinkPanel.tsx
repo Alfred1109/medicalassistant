@@ -25,7 +25,8 @@ export function PatientLinkConfirmation({ localPatientId, localName, project, ce
   </Box>;
 }
 
-export default function PatientLinkPanel({ requestChange, onGuard, project, center, subject, suggested }: PanelGuard & {
+export default function PatientLinkPanel({ requestChange, onGuard, project, center, subject, suggested, onChanged }: PanelGuard & {
+  onChanged?: () => void;
   suggested?: ImportedPerson | null; project: CatalogProject | null; center: CatalogCenter | null; subject: CatalogSubject | null;
 }) {
   const { label: uiLabel } = useInterface();
@@ -120,7 +121,7 @@ export default function PatientLinkPanel({ requestChange, onGuard, project, cent
         setError('关联回执不符，请先刷新列表核实。'); return;
       }
       setReview(null); setEvidence(''); setVerified(false);
-      setNotice('患者关联已保存。'); setPage(0); setRevision(value => value + 1);
+      setNotice('患者关联已保存。'); setPage(0); setRevision(value => value + 1); onChanged?.();
     } catch (cause) {
       if (isStaleReview(cause)) {
         refreshReference();
@@ -138,7 +139,7 @@ export default function PatientLinkPanel({ requestChange, onGuard, project, cent
         setError('撤销回执不符，请先刷新列表核实。'); return;
       }
       setRevoking(null); setReason('');
-      setNotice('患者关联已撤销，历史记录保留。'); setRevision(value => value + 1);
+      setNotice('患者关联已撤销，历史记录保留。'); setRevision(value => value + 1); onChanged?.();
     } catch (cause) { setError(formCatalogError(cause, '撤销失败，请刷新后重试。')); }
     finally { setBusy(false); }
   };
@@ -153,7 +154,7 @@ export default function PatientLinkPanel({ requestChange, onGuard, project, cent
         setError('追加回执不符，请先刷新列表核实。'); return;
       }
       setContextEvidence(''); setContextVerified(false); setContextLink(null);
-      setNotice('已追加项目患者引用，原关联和历史记录保留。'); setRevision(value => value + 1);
+      setNotice('已追加项目患者引用，原关联和历史记录保留。'); setRevision(value => value + 1); onChanged?.();
     } catch (cause) {
       if (isStaleReview(cause)) refreshReference();
       setError(formCatalogError(cause, '追加结果待核实，请刷新后检查。'));
@@ -193,9 +194,17 @@ export default function PatientLinkPanel({ requestChange, onGuard, project, cent
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{uiLabel("此处保留人工核实记录；实际使用前仍需重新核验来源授权和患者项目上下文。")}</Typography>
       {linksLoading && <CircularProgress size={22} />}
       {linksError && <Alert severity="error" action={<Button onClick={() => setRevision(value => value + 1)}>{uiLabel("重试")}</Button>}>{linksError}</Alert>}
-      {links && <><TableContainer sx={{ overflowX: 'auto' }}><Table size="small" sx={{ minWidth: 620 }}><TableHead><TableRow><TableCell>{uiLabel("康复患者编号")}</TableCell><TableCell>{uiLabel("来源档案")}</TableCell><TableCell>{uiLabel("状态")}</TableCell><TableCell>{uiLabel("操作")}</TableCell></TableRow></TableHead>
+      {links && <><TableContainer sx={{ containerType: 'inline-size' }}><Table size="small" sx={{
+        '@container (max-width: 660px)': {
+          '&, & tbody': { display: 'block' }, '& thead': { position:'absolute', width:'1px', height:'1px', clipPath:'inset(50%)', overflow:'hidden' },
+          '& tr': { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', py: 1.5, borderBottom: 1, borderColor: 'divider' },
+          '& td': { display: 'block', border: 0, p: 0.5, overflowWrap: 'anywhere' },
+          '& td:nth-of-type(3)': { gridArea: '1 / 2' },
+          '& td:nth-of-type(2), & td:last-child': { gridColumn: '1/-1' },
+        }
+      }}><TableHead><TableRow><TableCell>{uiLabel("康复患者编号")}</TableCell><TableCell>{uiLabel("来源档案")}</TableCell><TableCell>{uiLabel("状态")}</TableCell><TableCell>{uiLabel("操作")}</TableCell></TableRow></TableHead>
         <TableBody>{links.items.map(link => <TableRow key={link.id}>
-          <TableCell sx={{ overflowWrap: 'anywhere' }}>{patients.find(p => p.id === link.local_patient_id)?.name || '姓名待核实'}<Typography variant="body2">尾号 {link.local_patient_id.slice(-6)}</Typography></TableCell>
+          <TableCell sx={{ overflowWrap: 'anywhere' }}>{link.local_patient_name || '姓名待核实'}<Typography variant="body2">尾号 {link.local_patient_id.slice(-6)}</Typography></TableCell>
           <TableCell>{uiLabel("来源患者")}{' '}{link.reference.patient_id}{(link.references || [link.reference]).map(item => <Typography key={`${item.project_id}:${item.center_id}:${item.subject_id}`} variant="body2">{uiLabel("项目")}{' '}{item.project_id} {uiLabel("/ 中心")}{' '}{item.center_id} {uiLabel("/ 受试者")}{' '}{item.subject_id}</Typography>)}</TableCell>
           <TableCell><Chip size="small" label={link.status === 'verified' ? '已核实记录' : link.status === 'revoked' ? '已撤销' : link.status} color={link.status === 'verified' ? 'success' : 'default'} /></TableCell>
           <TableCell><Button size="small" disabled={busy || !canAddPatientContext(link, reference)} onClick={() => { clearFeedback(); setContextLink(link); setContextEvidence(''); setContextVerified(false); setError(null); }}>{uiLabel("追加当前项目引用")}</Button><Button size="small" color="error" disabled={busy || link.status !== 'verified'} onClick={() => { clearFeedback(); setRevoking(link); setReason(''); }}>{uiLabel("撤销")}</Button></TableCell>
@@ -211,7 +220,7 @@ export default function PatientLinkPanel({ requestChange, onGuard, project, cent
       </DialogContent><DialogActions><Button disabled={busy} onClick={() => setReview(null)}>{uiLabel("返回核对")}</Button><Button variant="contained" disabled={busy} onClick={() => void save()}>{busy ? '保存中…' : '确认关联'}</Button></DialogActions>
     </Dialog>
     <Dialog sx={formDialogSx} open={Boolean(revoking)} onClose={cancelRevoke} fullWidth maxWidth="sm"><DialogTitle>{uiLabel("撤销患者关联")}</DialogTitle><DialogContent>{error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}{revoking && <Box sx={{ mb: 2 }}>
-        <Typography>康复患者：{revoking.local_patient_id}</Typography>
+        <Typography>康复患者：{revoking.local_patient_name || '姓名待核实'} · {revoking.local_patient_id}</Typography>
         <Typography>来源患者：#{revoking.reference.patient_id} · {revoking.reference.source.environment}</Typography>
         <Typography color="error">将撤销整条关联，涉及以下所有项目引用：</Typography>
         {(revoking.references || [revoking.reference]).map(ref =>
@@ -222,7 +231,7 @@ export default function PatientLinkPanel({ requestChange, onGuard, project, cent
       <Typography sx={{ mb: 2 }}>{uiLabel("撤销后保留历史记录。请填写具体原因，账号及医护分配不会因此改变。")}</Typography><TextField autoFocus fullWidth label={uiLabel("撤销原因")} disabled={busy} value={reason} inputProps={{ maxLength: 256 }} onChange={event => setReason(event.target.value)} /></DialogContent><DialogActions><Button disabled={busy} onClick={cancelRevoke}>{uiLabel("取消")}</Button><Button color="error" disabled={busy || !reason.trim()} onClick={() => void revoke()}>{uiLabel("确认撤销")}</Button></DialogActions></Dialog>
     <Dialog sx={formDialogSx} open={Boolean(contextLink)} onClose={cancelContext} fullWidth maxWidth="sm"><DialogTitle>{uiLabel("核实并追加项目引用")}</DialogTitle><DialogContent>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-      {contextLink && project && center && subject && reference && <PatientLinkConfirmation localPatientId={contextLink.local_patient_id} localName={choices.find(patient => patient.id === contextLink.local_patient_id)?.name || '已关联患者'} project={project} center={center} subject={subject} reference={reference} />}
+      {contextLink && project && center && subject && reference && <PatientLinkConfirmation localPatientId={contextLink.local_patient_id} localName={contextLink.local_patient_name || '已关联患者'} project={project} center={center} subject={subject} reference={reference} />}
       <TextField fullWidth sx={{ mt: 2 }} label={uiLabel("追加引用的核实依据")} disabled={busy} value={contextEvidence} inputProps={{ maxLength: 256 }} onChange={event => { setContextEvidence(event.target.value); setContextVerified(false); }} helperText={uiLabel("仅填写核验记录编号，不粘贴个人敏感资料。")} />
       <FormControlLabel control={<Checkbox disabled={busy} checked={contextVerified} onChange={event => setContextVerified(event.target.checked)} />} label={uiLabel("我已核实本次项目受试者仍对应同一位患者")} />
     </DialogContent><DialogActions><Button disabled={busy} onClick={cancelContext}>{uiLabel("取消")}</Button><Button variant="contained" disabled={busy || !contextVerified || !contextEvidence.trim() || !contextLink || !canAddPatientContext(contextLink, reference)} onClick={() => void addContext()}>{uiLabel("确认追加")}</Button></DialogActions></Dialog>

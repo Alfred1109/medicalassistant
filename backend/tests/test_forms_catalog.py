@@ -242,7 +242,7 @@ async def test_scoped_roster_pages_search_and_off_page_clinician():
     rows = [dict(id=str(n), name="同名", role="patient", center_id=8,
                  source_kind="subject", subject_code=f"S{n}") for n in range(21)]
     rows.append(dict(id="99", name="医生", role="doctor", source_kind="member", source_roles=["crc"]))
-    with patch.object(routes, "list_imported_people", return_value=rows) as load:
+    with patch.object(routes, "annotate_links"), patch.object(routes, "list_imported_people", return_value=rows) as load:
         page = await get(app, "/projects/4/people?kind=subject&center_id=8&skip=20&limit=20")
         assert page.status_code == 200
         load.assert_awaited_once_with(load.await_args.args[0], "https://source.example", 4)

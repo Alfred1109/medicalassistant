@@ -10,15 +10,15 @@ const steps = [
   { path: '/app/admin/integration-runs', label: '导入同步记录' },
 ];
 
-export default function AdminQuestionnaireFlow() {
+export default function AdminQuestionnaireFlow({compact = false}: {compact?: boolean} = {}) {
   const { pathname } = useLocation();
   const { text } = useInterface();
   const role = useSelector((state: RootState) => state.auth.user?.role);
   if (role !== 'admin') return null;
 
-  return <Box component="nav" aria-label={text('问卷接入流程', 'Questionnaire integration flow')} sx={{ mb: 2 }}>
+  return <Box component="nav" aria-label={text('问卷接入流程', 'Questionnaire integration flow')} sx={{ mb: compact ? 0.5 : 2 }}>
     <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-      {steps.map(step => <Button key={step.path} component={Link} to={step.path}
+      {steps.filter(step => !compact || !pathname.startsWith(step.path)).map(step => <Button key={step.path} component={Link} to={step.path}
         variant={pathname.startsWith(step.path) ? 'contained' : 'outlined'} size="small"
         aria-current={pathname.startsWith(step.path) ? 'page' : undefined}>
         {text(step.label, step.label)}

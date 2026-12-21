@@ -13,7 +13,7 @@ from app.core.auth import get_current_active_user
 from app.db.mongodb import get_database, get_db
 from .client import FormPlatformClient, FormPlatformError
 from . import catalog_service as service
-from .people_import import assign_imported_role, import_project_people, list_imported_people, roster_page, set_imported_care
+from .people_import import annotate_links, assign_imported_role, import_project_people, list_imported_people, roster_page, set_imported_care
 from .sync_runs import list_runs, load_failed_import, record_run, summarize_runs
 
 router = APIRouter(prefix="/integrations/forms/catalog", tags=["form-catalog"])
@@ -146,17 +146,19 @@ class ImportedCareRequest(BaseModel):
 async def imported_people(request: Request, response: Response, project_id: int = Path(gt=0, le=MAX_ID),
                           skip: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100),
                           search: str = Body("", embed=True, max_length=100),
+                          progress: Literal["linked", "pending", "unassigned", "incomplete", ""] = "",
                           kind: Literal["subject", "member", ""] = "",
                           role: Literal["patient", "doctor", "health_manager", "unassigned", ""] = "",
                           center_id: Optional[int] = Query(None, gt=0, le=MAX_ID),
                           order: Literal["name", "kind", "role", "center"] = "name",
                           _=Depends(require_catalog_admin), client=Depends(get_catalog_client),
                           db=Depends(get_database)):
-    _query(request, response, {"skip", "limit", "kind", "center_id", "role", "order"})
+    _query(request, response, {"skip", "limit", "kind", "center_id", "role", "order", "progress"})
     people = await list_imported_people(db, client.source_origin, project_id)
     if not request.query_params and request.method == "GET":
         return {"people": people}
-    return roster_page(people, skip=skip, limit=limit, search=search, kind=kind,
+    await annotate_links(db, client.source_origin, project_id, people)
+    return roster_page(people, progress=progress, skip=skip, limit=limit, search=search, kind=kind,
                        center_id=center_id, role=role, order=order)
 
 
@@ -192,10 +194,11 @@ async def integration_summary(request: Request, response: Response, _=Depends(re
 
 
 @router.get("/runs")
-async def integration_runs(request: Request, response: Response, _=Depends(require_catalog_admin),
+async def integration_runs(request: Request, response: Response,
+                           project_id: Optional[int] = Query(None, gt=0, le=MAX_ID), _=Depends(require_catalog_admin),
                            db=Depends(get_database)):
-    _query(request, response, set())
-    return {"runs": await list_runs(db)}
+    _query(request, response, {"project_id"})
+    return {"runs": await list_runs(db, project_id=project_id)}
 
 
 @router.post("/runs/{run_id}/retry")

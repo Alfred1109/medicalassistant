@@ -33,9 +33,10 @@ test('admin operations keep identity, source, role and organization changes sepa
   page.on('pageerror', e=>errors.push(e.message));
   const extra = {...reference,subject_id:6,patient_archive_id:7};
   let links=[];
+  let bulk=false;
   const link = {id,local_patient_id:id,reference,status:'verified'};
   const binding = {id,project_id:1,form_id:8,title:form.title,version:2,version_ref:version,purpose:'followup',status:'active'};
-  const person = {id,name:patient.name,center_id:2,subject_id:3,subject_code:'S3',source_person_ref:'patient:4',role:'patient',source_project_id:1,source_kind:'subject',practitioners:[],health_managers:[]};
+  const person = {link_state:'pending',id,name:patient.name,center_id:2,subject_id:3,subject_code:'S3',source_person_ref:'patient:4',role:'patient',source_project_id:1,source_kind:'subject',practitioners:[],health_managers:[]};
   const doctor = {...person,id:other,name:'林医生',source_roles:['crc'],subject_id:null,subject_code:null,role:'doctor',role_mutable:true,source_kind:'member'};
   await page.route('**/*', async route=>{
     const request=route.request(), url=new URL(request.url());
@@ -64,20 +65,38 @@ test('admin operations keep identity, source, role and organization changes sepa
     else if(p.endsWith('/admin/organizations')) json=[org];
     else if(p.endsWith('/admin/doctors')) json=[{id:other,name:'林医生',status:'在职',is_active:false}];
     else if(p.endsWith('/admin/health-managers')) json=[{id:other,name:'林老师',status:'在职',is_active:true}];
+    else if(bulk && p.endsWith('/admin/patients')) {
+      return route.fulfill({json:url.searchParams.get('skip')==='20'?[{...patient,name:'第二页患者',id:other}]:[patient],headers:{'x-total-count':'21'}});
+    }
     else if(p.endsWith('/admin/patients')) json=[patient];
     else if(p.endsWith('/catalog/projects')) json=catalog(project,{...project,project_id:9,name:'第二项目'});
+    else if(p.endsWith('/catalog/runs')) json={runs:[{id:'r1',project_id:1,finished_at:'2026-12-21T00:00:00Z',status:'succeeded',created:22,existing:0}]};
+    else if(bulk && p.endsWith('/people')) {
+      const skip=Number(url.searchParams.get('skip'));
+      const entry=i=>({...person,id:String(i+10).padStart(24,'0'),name:'同名示例',role_mutable:true,
+        subject_code:'TEST-'+i,subject_id:i+3,source_person_ref:'patient:'+(i+4)});
+      json={people:Array.from({length:20},(_,i)=>entry(i+skip)),total:394,staff_count:15,clinicians:[],
+        next_pending:{page:2,person:entry(20)},counts:{all:394,member:15,subject:379,pending:379,linked:0,unassigned:379}};
+    }
     else if(p.endsWith('/people')) {
-      const list=p.includes('/1/')?[person,doctor,
+      let list=p.includes('/1/')?[person,doctor,
         {...doctor,id:'archive:1:user:7',name:'项目成员甲',center_id:null,role:'unassigned',
           source_roles:['project_manager','cra'],source_memberships:[{center_id:null,role:'project_manager'},{center_id:2,role:'cra'}],source_account_active:false,role_mutable:false},
         ...Array.from({length:19},(_,i)=>({...person,
         id:String(i+10).padStart(24,'0'), role:'unassigned', name:'同名示例', subject_code:'DEMO-'+i, subject_id:null}))]:[];
+      const counts={all:list.length,subject:20,member:2,pending:2,linked:0,unassigned:1,incomplete:0};
+      if(list.length) list[3]={...person,id:'a2',name:'另一患者',subject_id:6,subject_code:'S6',source_person_ref:'patient:8'};
+      if(url.searchParams.get('progress')==='pending') list=list.filter(p=>p.subject_id);
       const skip=Number(url.searchParams.get('skip'));
-      json={people:list.slice(skip,skip+20),total:list.length,staff_count:2,clinicians:list.length?[doctor]:[]};
+      json={counts,people:list.slice(skip,skip+20),total:list.length,staff_count:2,clinicians:list.length?[doctor]:[]};
     }
     else if(p.endsWith('/centers')) json=catalog({project_id:1,center_id:2,name:'市康复中心'});
     else if(p.endsWith('/subjects')) json=catalog({project_id:1,center_id:2,subject_id:3,code:'S3',status:'enrolled'},
       {project_id:1,center_id:2,subject_id:6,code:'S6',status:'enrolled'});
+    else if(bulk && p.endsWith('/patient-reference')) {
+      const n=Number(p.split('/').at(-2));
+      json={...reference,subject_id:n,patient_id:n+1};
+    }
     else if(p.endsWith('/patient-reference')) json=p.includes('/6/')?extra:reference;
     else if(p.endsWith('/patient-links')) json={items:links,total:links.length};
     else if(p.endsWith('/forms')) json=catalog(form);
@@ -219,6 +238,49 @@ test('admin operations keep identity, source, role and organization changes sepa
     await button('收起筛选').press('Space');
   }
   await page.getByText('研究协调员（CRC）').waitFor();
+  bulk=true;
+  links=[{...link,local_patient_name:'固定姓名（合成）'}];
+  await button('刷新人员').click();
+  await button('全部 394').waitFor();
+  const rosterTable=page.getByRole('table',{name:'项目人员名册'});
+  assert.equal(await rosterTable.getByRole('columnheader').count(),5);
+  assert.equal(await rosterTable.getByRole('row').nth(1).getByRole('cell').count(),5);
+  await capture(page,'roster394');
+  const fourteenth=button('核实关联').nth(13);
+  await fourteenth.press('Enter');
+  await page.getByText('固定姓名（合成）').waitFor();
+  await dialog.getByRole('button',{name:'下一页'}).first().click();
+  await page.getByText('第 2 页',{exact:true}).waitFor();
+  await page.getByText('固定姓名（合成）').waitFor();
+  for(const width of [1280,320,390]) {
+    await page.setViewportSize({width,height:844});
+    await dialog.locator('table').evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    assert.ok(await dialog.locator('table').evaluate(el=>el.scrollWidth<=el.parentElement.clientWidth+1));
+    if(process.env.REHAB_REVIEW_SHOTS) await page.screenshot({
+      path:path.join(process.env.REHAB_REVIEW_SHOTS,'history'+width+'.png'),animations:'disabled'});
+  }
+  await button('返回名册').click();
+  await dialog.waitFor({state:'hidden'});
+  const pos=await fourteenth.boundingBox();
+  assert.ok(pos.y>0 && pos.y<844);
+  await button('核实关联').nth(19).click();
+  await dialog.getByLabel('核实依据引用').fill('跨页核实');
+  await button('下一位待关联').click();
+  await button('继续填写').click();
+  assert.equal(await dialog.getByLabel('核实依据引用').inputValue(),'跨页核实');
+  await button('下一位待关联').click();
+  await button('放弃填写').click();
+  await page.getByText('同名示例 · TEST-20').waitFor();
+  await button('返回名册').click();
+  await page.getByText('TEST-20',{exact:true}).waitFor();
+  bulk=false; links=[];
+  await button('全部 394').click();
+  await button('待关联 2').click();
+  await button('核实关联').first().click();
+  await button('下一位待关联').click();
+  await page.getByText(/另一患者 · S6/).waitFor();
+  await button('返回名册').click();
+  await button('全部 22').click();
   await button('下一页').click();
   await page.getByText('DEMO-18').waitFor();
   const search=page.getByRole('searchbox',{name:/姓名/});
@@ -226,7 +288,8 @@ test('admin operations keep identity, source, role and organization changes sepa
   await button('核实关联').click();
   await button('选择同一来源的患者：'+patient.name).click();
   await page.getByRole('combobox',{name:/已有康复患者/}).filter({hasText:/陈女士/}).waitFor();
-  await tab('项目人员');
+  await capture(page,'drawer');
+  await button('返回名册').click();
   assert.equal(await search.inputValue(),'S3');
   await search.fill('');
   await button('导入本项目人员').click();
@@ -235,6 +298,10 @@ test('admin operations keep identity, source, role and organization changes sepa
   await button('确认导入项目人员').click();
   await page.getByText(/新导入 0 人/).waitFor();
   const count=writes.length;
+  await page.getByText('林医生',{exact:true}).first().locator('../..').getByRole('button',{name:'管理'}).click();
+  const management=rosterTable.getByRole('cell',{name:'林医生的人员管理'});
+  assert.equal(await management.getAttribute('aria-colspan'),'5');
+  assert.equal(await rosterTable.getByRole('row').filter({hasText:'林医生'}).first().getByRole('cell').count(),5);
   await select(/角色/,/健康管理师/);
   await dialog.getByLabel(/变更核实依据/).fill('复核-1');
   await capture(page,'role');
@@ -245,6 +312,7 @@ test('admin operations keep identity, source, role and organization changes sepa
   await button('确认更改角色').click();
   await page.getByText(/的角色已更新/).waitFor();
   assert.equal(writes.at(-1).data.expected_role,'doctor');
+  await button('管理').first().click();
   await select(/调整负责人/,/林医生/);
   assert.equal(await dialog.getByLabel(/变更核实依据/).inputValue(),'');
   await dialog.getByLabel(/变更核实依据/).fill('复核-2');
@@ -255,6 +323,8 @@ test('admin operations keep identity, source, role and organization changes sepa
   await select(/来源项目/,/第二项目/);
   await page.getByText(/这个项目还没有导入人员/).waitFor();
   await select(/来源项目/,/社区康复/);
+  await tab('同步记录');
+  await page.getByText('新增 22 人，已有 0 人').waitFor();
   await tab('患者关联');
   await select(/所属中心/,/市康复/);
   await select(/项目受试者/,/S3/);
@@ -299,6 +369,14 @@ test('admin operations keep identity, source, role and organization changes sepa
   await dialog.getByLabel('撤销原因').fill('核对错误');
   await button('取消').click();
   await button('放弃填写').click();
+  await page.getByLabel('核实依据引用').fill('不要带入');
+  await tab('同步记录');
+  await button('放弃填写').click();
+  await page.getByText('新增 22 人，已有 0 人').waitFor();
+  await tab('项目人员');
+  await button('全部 22').waitFor();
+  await tab('患者关联');
+  assert.equal(await page.getByLabel('核实依据引用').inputValue(),'');
   await page.getByLabel('核实依据引用').fill('不要带入');
   await tab('问卷用途');
   await button('放弃填写').click();

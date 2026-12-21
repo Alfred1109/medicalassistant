@@ -13,6 +13,7 @@ export interface PatientReference {
   patient_id: number; patient_archive_id: number;
 }
 export interface PatientLink {
+  local_patient_name?: string | null;
   id: string; local_patient_id: string; reference: PatientReference;
   references?: PatientReference[];
   status: string; verified_at: string; revoked_at?: string | null;
@@ -34,6 +35,7 @@ export interface FormBinding {
 export interface FormBindingsResult { items: FormBinding[]; skip: number; limit: number; total: number; }
 export type ImportedRole = 'unassigned' | 'patient' | 'doctor' | 'health_manager';
 export interface ImportedPerson {
+  link_state?: 'linked' | 'pending' | 'incomplete';
   role_mutable: boolean;
   source_memberships?: { center_id: number | null; role: string }[];
   source_account_active?: boolean | null;

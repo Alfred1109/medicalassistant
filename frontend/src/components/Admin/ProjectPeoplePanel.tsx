@@ -2,9 +2,11 @@ import { formDialogSx } from "../../hooks/useFormExit";
 import { useAsyncResource } from "../../hooks/useAsyncResource";
 import { type PanelGuard, usePanelGuard } from "./useAdminScope";
 import { useInterface } from '../../interface/InterfaceProvider';
-import { useCallback, useState } from 'react';
+import CatalogPageState, { type CatalogPageStateProps } from './CatalogPageState';
+import PatientLinkPanel from './PatientLinkPanel';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Pagination, Alert, Box, Button, MenuItem, Paper, Dialog, DialogActions, DialogTitle, DialogContent, CircularProgress, TextField, Typography,
+  Drawer, Chip, Pagination, Alert, Box, Button, MenuItem, Paper, Dialog, DialogActions, DialogTitle, DialogContent, CircularProgress, TextField, Typography,
 } from '@mui/material';
 import { formCatalog, formCatalogError } from '../../services/formCatalog';
 import type { CatalogCenter, CatalogProject, ImportedPerson, ImportedRole } from '../../types/formCatalog';
@@ -25,16 +27,23 @@ const responsible = (person: ImportedPerson) => [...person.practitioners, ...per
 const sourceRoles: Record<string, string> = {
   project_manager: '项目经理', test_user: '测试用户', cra: '临床监查员（CRA）', crc: '研究协调员（CRC）',
 };
-const initial = { search: '', kind: '', role: '', center: '', order: 'name', page: 1 };
+const groups: Record<string,string> = { all: '全部', subject: '受试者', member: '工作人员', pending: '待关联', linked: '已关联', unassigned: '未分配负责人', incomplete: '资料待补' };
+const initial = { progress: '', search: '', kind: '', role: '', center: '', order: 'name', page: 1 };
 const size = 20;
 
-export default function ProjectPeoplePanel({ project, centers, onReview, onGuard, requestChange }: PanelGuard & {
-  project: CatalogProject | null; centers: CatalogCenter[]; onReview: (person: ImportedPerson) => void;
+export default function ProjectPeoplePanel({ project, centers, centerState, revision, onImported, onGuard, requestChange }: PanelGuard & {
+  project: CatalogProject | null; centers: CatalogCenter[]; centerState: CatalogPageStateProps; revision: number; onImported: () => void;
 }) {
+  const [review, setReview] = useState<ImportedPerson | null>(null);
+  const closeReview = () => requestChange(() => {
+    setReview(null);
+    onGuard({dirty: false, busy: false});
+  });
+  const [manage, setManage] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [filters, setFilters] = useState(initial);
-  const filter = (key: keyof typeof initial, value: string) => setFilters(prev => ({ ...prev, page: 1, [key]: value }));
-  const { search, kind, role, center, order, page } = filters;
+  const filter = (key: Exclude<keyof typeof initial, 'page'>, value: string) => setFilters(prev => ({ ...prev, page: 1, [key]: value }));
+  const { progress, search, kind, role, center, order, page } = filters;
   const { label: uiLabel } = useInterface();
   const [change, setChange] = useState<Change | null>(null);
   const [evidence, setEvidence] = useState('');
@@ -48,16 +57,49 @@ export default function ProjectPeoplePanel({ project, centers, onReview, onGuard
   const load = useCallback(async (signal: AbortSignal) => {
     if (!projectId) return null;
     const { data } = await formCatalog.importedPeople(projectId, signal, {
-      search, kind, role, order, center_id: Number(center) || undefined, skip: (page - 1) * size, limit: size,
+      progress, search, kind, role, order, center_id: Number(center) || undefined, skip: (page - 1) * size, limit: size,
     });
-    if (!Array.isArray(data.people) || [...data.people, ...(data.clinicians || [])].some(person => person.source_project_id !== projectId)) {
+    if (!Array.isArray(data.people) || [...data.people, ...(data.clinicians || []), ...(data.next_pending ? [data.next_pending.person] : [])].some(person => person.source_project_id !== projectId)) {
       throw new Error('项目人员与当前项目不符');
     }
     return data;
-  }, [projectId, filters]);
+  }, [projectId, filters, revision]);
   const roster = useAsyncResource(load, !!project);
   const people = roster.data?.people || [];
   const total = roster.data?.total ?? people.length;
+  const counts = roster.data?.counts;
+  const activeGroup = progress || kind || 'all';
+  const reviewSubject = useMemo(() => review?.subject_id && review.center_id ? {
+    subject_id: review.subject_id, project_id: review.source_project_id, center_id: review.center_id,
+    display_name: review.name, code: review.subject_code || '', status: '导入记录',
+  } : null, [review]);
+  const reviewCenter = centers.find(c => c.center_id === review?.center_id && c.project_id === projectId);
+  const drawer = useRef<HTMLDivElement>(null);
+  const reviewIndex = useRef(0);
+  const openReview = (person: ImportedPerson, targetPage = page) => {
+    anchor.current = person.id;
+    reviewIndex.current = Math.max(0, people.findIndex(p => p.id === person.id));
+    if (targetPage !== page) setFilters(prev => ({ ...prev, page: targetPage }));
+    setReview(person);
+    drawer.current?.scrollTo(0, 0);
+  };
+  const position = people.findIndex(p => p.id === review?.id);
+  const nearby = people.slice(position < 0 ? reviewIndex.current : position + 1)
+    .find(p => p.link_state === 'pending');
+  const next = nearby ? { person: nearby, page } : roster.data?.next_pending;
+  const anchor = useRef('');
+  useEffect(() => {
+    if (!roster.data) return;
+    if (page > 1 && (page - 1) * size >= total) {
+      setFilters(f => ({ ...f, page: Math.max(1, Math.ceil(total / size)) }));
+      return;
+    }
+    if (!anchor.current || review) return;
+    const row = document.getElementById('person-' + anchor.current);
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: 'nearest' });
+    anchor.current = '';
+  }, [roster.data, review, page, total]);
   const clinicians = roster.data?.clinicians ?? people.filter(p => p.role === 'doctor' || p.role === 'health_manager');
   const propose = (next: Change | null) => {
     setChange(next); setError(''); setNotice(''); setEvidence('');
@@ -75,6 +117,7 @@ export default function ProjectPeoplePanel({ project, centers, onReview, onGuard
             || data.people.some(p => p.source_project_id !== projectId)) {
           setError('导入回执不符，请先核对项目人员。'); return;
         }
+        onImported();
         message = '新导入 ' + data.created + ' 人，已存在 ' + data.existing + ' 人。';
       } else {
         const { person } = change;
@@ -89,10 +132,12 @@ export default function ProjectPeoplePanel({ project, centers, onReview, onGuard
         message = person.name + (change.kind === 'role' ? ' 的角色已更新为' + ROLE_LABELS[change.role]
           : change.assigned ? ' 已指定负责人' : ' 已取消负责关系') + '。';
       }
+      if (change.kind !== 'import') anchor.current = change.person.id;
       propose(null);
       setNotice(message);
       roster.reload();
     } catch (cause) {
+      if (change.kind === 'import') onImported();
       setError(formCatalogError(cause, '无法确认结果，请先刷新人员列表核实。'));
     } finally {
       setBusy(false);
@@ -103,19 +148,27 @@ export default function ProjectPeoplePanel({ project, centers, onReview, onGuard
   const action = change?.kind === 'role' ? '更改角色' : change?.kind === 'care'
     ? change.assigned ? '指定负责人' : '取消负责关系' : '导入项目人员';
   return <Box sx={{ overflowWrap: 'anywhere' }}>
-    <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mb: 2 }}>
-      <Typography variant="h6" component="h2" id="roster-start" tabIndex={-1} sx={{ mr: 'auto' }} aria-live="polite">已导入人员{roster.data && ` · ${total} 人`}</Typography>
-      <Button variant="contained" onClick={() => propose({ kind: 'import' })} disabled={busy || roster.loading}>{uiLabel('导入本项目人员')}</Button>
-      <Button onClick={roster.reload} disabled={busy || roster.loading}>{uiLabel('刷新人员')}</Button>
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5, mb: 1 }}>
+      <Typography variant="h6" component="h2" id="roster-start" tabIndex={-1} sx={{ mr: 'auto', fontSize: { xs: '1rem', sm: '1.2rem' } }} aria-live="polite">已导入{roster.data && ` · ${counts?.all ?? total} 人`}</Typography>
+      <Button size="small" aria-label="导入本项目人员" variant={counts?.all ? "outlined" : "contained"} onClick={() => propose({ kind: 'import' })} disabled={busy || roster.loading}><Box component="span" sx={{ display: {xs:'none',sm:'inline'} }}>导入本项目人员</Box><Box component="span" sx={{display:{xs:'inline',sm:'none'}}}>导入人员</Box></Button>
+      <Button size="small" sx={{ minWidth: 40 }} aria-label="刷新人员" onClick={roster.reload} disabled={busy || roster.loading}>{uiLabel('刷新')}</Button>
     </Box>
-    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2,minmax(0,1fr))', lg: '2fr 1fr 1.5fr 1fr 1fr' }, gap: 1.5, mb: 2 }}>
-      <TextField size="small" label="姓名、受试者编号或原职务代码" type="search" value={search}
+    <Box aria-label="项目进度" role="group" sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 1.5 }}>
+      {Object.entries(groups).map(([key,label]) => key === 'incomplete' && !counts?.incomplete && activeGroup !== key ? null :
+        <Chip key={key} color={activeGroup === key ? 'primary' : 'default'} aria-pressed={activeGroup === key}
+          label={label + ' ' + (counts?.[key] ?? '—')} onClick={() => {
+            const byKind = key === 'subject' || key === 'member';
+            setFilters({ ...initial, kind: byKind ? key : '', progress: byKind || key === 'all' ? '' : key });
+          }} />)}
+    </Box>
+    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr) auto', sm: 'repeat(2,minmax(0,1fr))', lg: '2fr 1fr 1.5fr 1fr 1fr' }, gap: 1.5, mb: 2 }}>
+      <TextField size="small" label="姓名、编号或职务代码" type="search" value={search}
         inputProps={{ maxLength: 100 }} onChange={e => filter('search', e.target.value)}
-        sx={{ gridColumn: { xs: '1/-1', lg: 'auto' } }} />
-      <Button aria-expanded={expanded} aria-controls="people-filters" sx={{ display: { xs: 'inline-flex', sm: 'none' }, gridColumn: '1/-1' }}
-        onClick={() => setExpanded(!expanded)}>{expanded ? '收起筛选' : '筛选与排序'}{!expanded && (kind || role || center || order !== 'name') ? '（已设置）' : ''}</Button>
-      <Box id="people-filters" sx={{ display: { xs: expanded ? 'contents' : 'none', sm: 'contents' } }}>
-      <TextField size="small" select label="人员类型" value={kind || 'all'} onChange={e => filter('kind', e.target.value === 'all' ? '' : e.target.value)}>
+        sx={{ gridColumn: { xs: 'auto', sm: '1/-1', lg: 'auto' } }} />
+      <Button aria-label={expanded ? '收起筛选' : '筛选与排序'} aria-expanded={expanded} aria-controls="people-filters" sx={{ display: { xs: 'inline-flex', sm: 'none' }, minWidth: 52, px: 0 }}
+        onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '筛选'}{!expanded && (kind || role || center || order !== 'name') ? ' •' : ''}</Button>
+      <Box id="people-filters" sx={{ display: { xs: expanded ? 'grid' : 'none', sm: 'contents' }, gridColumn: '1/-1', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 1.5 }}>
+      <TextField size="small" select label="人员类型" value={kind || 'all'} onChange={e => setFilters({ ...filters, page: 1, progress: '', kind: e.target.value === 'all' ? '' : e.target.value })}>
         <MenuItem value="all">全部人员</MenuItem><MenuItem value="member">工作人员</MenuItem><MenuItem value="subject">受试者</MenuItem>
       </TextField>
       <TextField size="small" select label="所属中心" value={center || 'all'} onChange={e => filter('center', e.target.value === 'all' ? '' : e.target.value)}>
@@ -132,26 +185,30 @@ export default function ProjectPeoplePanel({ project, centers, onReview, onGuard
       </Box>
     </Box>
     {roster.data?.staff_count === 0 && (total > 0 || kind === 'member') && <Typography variant="body2" sx={{ mb: 1 }}>尚未导入工作人员。请核对来源名册与中心授权，原项目职务不会自动授予康复权限。</Typography>}
+    {counts?.incomplete ? <Alert severity="info">部分旧档案缺少来源标识，请重新导入项目人员补齐，再核实关联。</Alert> : null}
     {notice && <Alert severity="success">{notice}</Alert>}
     {roster.loading && <CircularProgress size={22} />}
     {!!roster.error && <Alert severity="error">{formCatalogError(roster.error, '无法读取本项目人员，请刷新人员列表。')}</Alert>}
-    {roster.data && !people.length && (search || kind || center || role || page > 1
+    {roster.data && !people.length && (progress || search || kind || center || role || page > 1
       ? <Typography>当前条件下没有人员。<Button onClick={() => setFilters(initial)}>重置筛选</Button></Typography>
       : <Typography>{uiLabel('这个项目还没有导入人员。')}</Typography>)}
-    <Paper variant="outlined">
-      {!!people.length && <Box sx={{ display: { xs: 'none', md: 'grid' }, gridTemplateColumns: '1.6fr 1.4fr 1fr 1.6fr', gap: 2, px: 2, py: 1.5, bgcolor: 'action.hover', typography: 'subtitle2' }}>
-        <span>姓名 / 受试者编号</span><span>原项目身份 / 中心</span><span>康复角色</span><span>负责关系</span>
+    <Paper variant="outlined" role="table" aria-label="项目人员名册">
+      {!!people.length && <Box role="row" sx={{ display: 'grid', position: {xs:'absolute', md:'static'},
+        clipPath: {xs:'inset(50%)', md:'none'}, width: {xs:'1px', md:'auto'}, height: {xs:'1px', md:'auto'}, overflow:'hidden',
+        gridTemplateColumns: '1.2fr 1.4fr 1.3fr 1fr 1.3fr', gap: 1, px: 2, py: 1.5, bgcolor: 'action.hover', typography: 'subtitle2' }}>
+        {['姓名 / 受试者编号','原项目身份 / 中心','康复角色 / 负责人','关联状态','操作'].map(label =>
+          <span role="columnheader" key={label}>{label}</span>)}
       </Box>}
-      {people.map(person => <Box key={person.id} sx={{ p: 2, display: 'grid', gap: 2, alignItems: 'center',
-        gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '1.6fr 1.4fr 1fr 1.6fr' }, '& + &': { borderTop: 1, borderColor: 'divider' } }}>
-        <Box>
+      {people.map(person => <Fragment key={person.id}><Box role="row" id={'person-' + person.id} tabIndex={-1} sx={{ px: 2, py: 1.25, display: 'grid', gap: 1, alignItems: 'center',
+        gridTemplateColumns: { xs: 'minmax(0, 1fr) minmax(0, 1fr)', md: '1.2fr 1.4fr 1.3fr 1fr 1.3fr' }, '& + &': { borderTop: 1, borderColor: 'divider' } }}>
+        <Box role="cell">
           <Typography variant="subtitle1">{person.name || '未命名人员'}</Typography>
           <Typography variant="body2" color="text.secondary">
             {person.subject_code || (person.source_kind === 'member' ? '项目成员' : '暂无编号')}
           </Typography>
-          {person.subject_id && person.center_id && <Button size="small" onClick={() => onReview(person)}>核实关联</Button>}
+
         </Box>
-        <Box>
+        <Box role="cell">
           {person.source_memberships?.length ? person.source_memberships.map(m =>
             <Box key={m.role + ':' + m.center_id}>
               <Typography variant="body2">{sourceRoles[m.role] || m.role}</Typography>
@@ -165,11 +222,27 @@ export default function ProjectPeoplePanel({ project, centers, onReview, onGuard
           {person.source_kind === 'member' && person.source_account_active != null &&
             <Typography variant="body2" color="text.secondary">{person.source_account_active ? '来源账号已启用' : '来源账号已停用'}</Typography>}
         </Box>
+        <Box role="cell">
+          <Typography variant="body2">{ROLE_LABELS[person.role]}{!person.role_mutable && ' · 仅档案'}</Typography>
+          {person.role === 'patient' && <Typography variant="body2" color="text.secondary">负责人：{responsible(person).map(id =>
+            clinicians.find(item => item.id === id)?.name || '待核实人员').join('、') || '未指定'}</Typography>}
+        </Box>
+        <Box role="cell">{person.source_kind === 'subject' ? <Chip size="small"
+          color={person.link_state === 'linked' ? 'success' : 'default'}
+          label={groups[person.link_state || 'incomplete']} /> : '—'}</Box>
+        <Box role="cell" sx={{ gridColumn: { xs: '1/-1', md: 'auto' } }}>
+          {person.subject_id && person.center_id && <Button size="small" onClick={() => { openReview(person); }}>核实关联</Button>}
+          {(person.role_mutable || person.role === 'patient') && <Button size="small" aria-expanded={manage === person.id}
+            onClick={() => setManage(manage === person.id ? '' : person.id)}>{manage === person.id ? '收起' : '管理'}</Button>}
+        </Box>
+      </Box>
+      {manage === person.id && <Box role="row" sx={{px:2, bgcolor:'action.hover'}}>
+        <Box role="cell" aria-colspan={5} aria-label={person.name + '的人员管理'} sx={{ gridColumn: '1/-1', display: 'grid', gap: 2, py: 1, gridTemplateColumns: { sm: '1fr 2fr' } }}>
         {person.role_mutable ? <TextField select size="small" label={uiLabel('角色')} value={person.role} disabled={busy}
           onChange={event => propose({ kind: 'role', person, role: event.target.value as ImportedRole })}>
           {(Object.keys(ROLE_LABELS) as ImportedRole[]).map(role =>
             <MenuItem key={role} disabled={person.role === role} value={role}>{uiLabel(ROLE_LABELS[role])}</MenuItem>)}
-        </TextField> : <Typography>{ROLE_LABELS[person.role]} · 仅档案</Typography>}
+        </TextField> : null}
         {person.role === 'patient' && <Box>
           <Typography variant="body2" sx={{ mb: 1 }}>负责人：{responsible(person).map(id =>
             clinicians.find(item => item.id === id)?.name || '待核实人员').join('、') || '未指定'}</Typography>
@@ -183,7 +256,10 @@ export default function ProjectPeoplePanel({ project, centers, onReview, onGuard
             </MenuItem>)}
           </TextField>
         </Box>}
-      </Box>)}
+
+        </Box>
+      </Box>}
+      </Fragment>)}
     </Paper>
     {total > size && <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1, mt: 2 }}>
       <Typography variant="body2">第 {(page - 1) * size + 1}–{Math.min(page * size,total)} 人，共 {total} 人</Typography>
@@ -191,6 +267,24 @@ export default function ProjectPeoplePanel({ project, centers, onReview, onGuard
         getItemAriaLabel={(type, n) => type === 'page' ? `第 ${n} 页` : type === 'next' ? '下一页' : '上一页'}
         onChange={(_, next) => { setFilters({ ...filters, page: next }); document.getElementById('roster-start')?.focus(); }} />
     </Box>}
+    <Drawer anchor="right" open={!!review} onClose={closeReview}
+      PaperProps={{ ref: drawer, role: 'dialog', 'aria-label': '核实患者关联', sx: { width: { xs: '100%', sm: 580 }, maxWidth: '100%', overflowWrap: 'anywhere' } }}>
+      <Box sx={{ p: 2, position: 'sticky', top: 0, zIndex: 2, bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider' }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+          <Button onClick={closeReview}>返回名册</Button>
+          <Button disabled={!next} onClick={() => next && requestChange(() => { openReview(next.person, next.page); })}>下一位待关联</Button>
+        </Box>
+        <Typography variant="subtitle1">{review?.name} · {review?.subject_code}</Typography>
+        <Typography variant="body2">{project.name} · {centerName(review?.center_id)}</Typography>
+      </Box>
+      {review && reviewSubject && reviewCenter ? <Box key={review.id} sx={{ p: 1.5 }}>
+        <PatientLinkPanel project={project} center={reviewCenter} subject={reviewSubject} suggested={review}
+          requestChange={requestChange} onGuard={onGuard} onChanged={roster.reload} />
+      </Box> : review && <Box sx={{p: 2}}>
+        <Typography>请加载受试者所属中心，或核对来源授权。</Typography>
+        <CatalogPageState {...centerState} />
+      </Box>}
+    </Drawer>
     <Dialog open={!!change} onClose={cancel} fullWidth maxWidth="sm" sx={formDialogSx}>
       <DialogTitle>{uiLabel(action)}</DialogTitle>
       <DialogContent>

@@ -172,11 +172,33 @@ async def _local_people(db, origin, project_id):
     return [_public(row) async for row in cursor]
 
 
-def roster_page(people, *, skip, limit, search, kind, center_id, role, order):
+async def annotate_links(db, origin, project_id, people):
+    """Recorded contexts only, not a substitute for live reference verification."""
+    query = {"source_origin": origin, "status": "verified",
+             "$or": [{"references.project_id": project_id}, {"reference.project_id": project_id}]}
+    linked = set()
+    async for row in db.external_patient_links.find(query, {"reference": 1, "references": 1}):
+        for ref in row.get("references") or [row["reference"]]:
+            if ref["project_id"] == project_id:
+                linked.add((ref["center_id"], ref["subject_id"], f'patient:{ref["patient_id"]}'))
+    for person in people:
+        if person["source_kind"] != "subject":
+            continue
+        key = (person.get("center_id"), person.get("subject_id"), person.get("source_person_ref"))
+        person["link_state"] = ("incomplete" if not all(key) else
+                                "linked" if key in linked else "pending")
+
+
+def roster_page(people, *, skip, limit, search, kind, center_id, role, order, progress=""):
+    def in_group(p, group):
+        if group == "unassigned":
+            return p["role"] == "patient" and not (p.get("practitioners") or p.get("health_managers"))
+        return not group or p.get("link_state") == group
+
     needle = search.strip().casefold()
     clinicians = [p for p in people if p["role"] in ("doctor", "health_manager")]
     matches = [p for p in people
-               if (not kind or p["source_kind"] == kind)
+               if in_group(p, progress) and (not kind or p["source_kind"] == kind)
                and (not center_id or p.get("center_id") == center_id
                     or any(m["center_id"] == center_id for m in p.get("source_memberships", [])))
                and (not role or role == p["role"])
@@ -189,7 +211,14 @@ def roster_page(people, *, skip, limit, search, kind, center_id, role, order):
         return group, p["name"], p["id"]
 
     matches.sort(key=sort_key)
-    return {"people": matches[skip:skip + limit], "total": len(matches),
+    counts = {g: sum(in_group(p, g) for p in people)
+              for g in ("pending", "linked", "unassigned", "incomplete")}
+    counts.update(all=len(people), subject=sum(p["source_kind"] == "subject" for p in people))
+    counts["member"] = len(people) - counts["subject"]
+    following = next(({"page": index // limit + 1, "person": matches[index]}
+                      for index in range(skip + limit, len(matches))
+                      if matches[index].get("link_state") == "pending"), None)
+    return {"next_pending": following, "counts": counts, "people": matches[skip:skip + limit], "total": len(matches),
             "clinicians": clinicians, "staff_count": sum(p["source_kind"] == "member" for p in people)}
 
 

@@ -176,6 +176,9 @@ async def list_patient_links(skip: int = Query(0, ge=0), limit: int = Query(20, 
                        "reference": row["reference"], "references": row.get("references", [row["reference"]]),
                        "status": row["status"],
                        "verified_at": row["verified_at"]})
+    names = await LegacyPatientRepository(db).names({r["local_patient_id"] for r in result})
+    for item in result:
+        item["local_patient_name"] = names.get(item["local_patient_id"])
     return {"items": result, "skip": skip, "limit": limit,
             "total": await db.external_patient_links.count_documents({})}
 

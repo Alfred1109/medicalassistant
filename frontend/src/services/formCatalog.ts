@@ -6,13 +6,15 @@ import type {
 } from '../types/formCatalog';
 
 const ROOT = '/integrations/forms';
-interface RosterResult { people: ImportedPerson[]; total: number; clinicians: ImportedPerson[]; staff_count: number; }
+interface RosterResult {
+  next_pending?: { page: number; person: ImportedPerson } | null;
+  counts?: Record<string,number>; people: ImportedPerson[]; total: number; clinicians: ImportedPerson[]; staff_count: number; }
 interface PageQuery { limit?: number; cursor?: string; }
 
 export const formCatalog = {
   projects: (query: PageQuery = {}, signal?: AbortSignal) => api.get<CatalogResult<CatalogProject>>(`${ROOT}/catalog/projects`, { params: query, signal }),
   importedPeople: (projectId: number, signal: AbortSignal, params: {
-    skip: number; limit: number; search: string; kind: string; role: string; center_id?: number; order: string;
+    skip: number; limit: number; search: string; progress: string; kind: string; role: string; center_id?: number; order: string;
   }) => {
     const { search, ...filters } = params;
     const url = `${ROOT}/catalog/projects/${projectId}/people`;
@@ -20,6 +22,9 @@ export const formCatalog = {
     return search.trim() ? api.post<RosterResult>(url + '/search', { search }, { signal, params: filters })
       : api.get<RosterResult>(url, { signal, params: filters });
   },
+  projectRuns: (project_id: number, signal: AbortSignal) =>
+    api.get<{runs: {id: string; project_id: number; status: string; finished_at: string; created?: number; existing?: number; error_code?: string}[]}>(
+      `${ROOT}/catalog/runs`, { params: { project_id }, signal }),
   importPeople: (projectId: number) => api.post<ImportedPeopleResult>(`${ROOT}/catalog/projects/${projectId}/people/import`),
   assignImportedRole: (userId: string, role: ImportedRole, evidence_reference: string, expected_role: ImportedRole) => api.post<ImportedPerson>(`${ROOT}/catalog/people/${encodeURIComponent(userId)}/role`, { role, evidence_reference, expected_role }),
   setImportedCare: (patientId: string, practitionerId: string, assigned: boolean, evidence_reference: string) => api.post<ImportedPerson>(`${ROOT}/catalog/people/${encodeURIComponent(patientId)}/care`, { practitioner_id: practitionerId, assigned, evidence_reference }),

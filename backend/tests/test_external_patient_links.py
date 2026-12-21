@@ -59,6 +59,42 @@ class PatientLinkMongoTests(unittest.IsolatedAsyncioTestCase):
                       subject_id=2, evidence_reference="review-record-1", identity_verified=True)
         return PatientLinkRequest(**(values | overrides))
 
+    async def test_roster_status_and_history_are_independent_of_picker(self):
+        from app.integrations.forms.patient_links import list_patient_links
+        from app.integrations.forms.people_import import annotate_links, roster_page
+        await self.db.users.update_one({"_id": self.patient}, {"$set": {"name": "合成姓名"}})
+        await bind_reviewed_patient(self.db, self.source, self.actor, self.payload())
+        history = await list_patient_links(0, 20, self.actor, self.db)
+        self.assertEqual(history["items"][0]["local_patient_name"], "合成姓名")
+        subject = dict(id="a", name="甲", role="patient", source_kind="subject",
+                       center_id=1, subject_id=2, source_person_ref="patient:102")
+        rows = [subject, dict(subject, id="b", center_id=2), dict(subject, id="c", subject_id=None)]
+        await annotate_links(self.db, self.source.source_origin, 4, rows)
+        page = roster_page(rows, skip=0, limit=1, search="", kind="", center_id=None,
+                           role="", order="name", progress="linked")
+        self.assertEqual(page["people"], [subject])
+        self.assertEqual([p["link_state"] for p in rows], ["linked", "pending", "incomplete"])
+        await self.db.external_patient_links.update_many({}, {"$set": {"status": "revoked"}})
+        await annotate_links(self.db, self.source.source_origin, 4, rows)
+        self.assertEqual(subject["link_state"], "pending")
+
+    async def test_project_runs_and_next_pending_respect_filter_scope(self):
+        from datetime import datetime, timezone
+        from app.integrations.forms.sync_runs import record_run, list_runs
+        from app.integrations.forms.people_import import roster_page
+        for project in (4, 5):
+            await record_run(self.db, kind="people_import", project_id=project,
+                             actor_id=self.actor.id, status="succeeded", started_at=datetime.now(timezone.utc))
+        runs = await list_runs(self.db, project_id=4)
+        self.assertEqual([run["project_id"] for run in runs], [4])
+        rows = [dict(name="同名", id=str(i), role="patient", source_kind="subject", center_id=1,
+                     link_state="pending" if i in (0, 3) else "linked") for i in range(4)]
+        rows.append(dict(rows[0], id="2a", center_id=2))
+        page = roster_page(rows, skip=0, limit=1, search="", kind="", center_id=1, role="", order="name")
+        self.assertEqual(page["next_pending"], {"page": 4, "person": rows[3]})
+        self.assertEqual(page["counts"]["pending"], 3)
+        self.assertEqual(page["total"], 4)
+
     async def test_snapshot_requires_same_source_patient_and_archive(self):
         expected = {"system": "form-platform-11344", "environment": "production",
                     "patient_id": 102, "patient_archive_id": 202}
