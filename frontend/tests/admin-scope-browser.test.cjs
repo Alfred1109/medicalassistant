@@ -53,6 +53,7 @@ test('admin operations keep identity, source, role and organization changes sepa
     if(request.method()!=='GET') {
       const data=request.postDataJSON();
       writes.push({p,data});
+      if(p.endsWith('/staff-account') && writes.at(-2)?.p.endsWith('/admin/health-managers')) return route.fulfill({json:matched});
       if(reply) {
         const current = reply;
         reply = null;
@@ -241,12 +242,30 @@ test('admin operations keep identity, source, role and organization changes sepa
   }
   await page.getByText('研究协调员（CRC）').waitFor();
   await button('工作人员 2').click();
-  await button('关联账号').press('Enter');
   const email=dialog.getByLabel(/康复账号邮箱/);
-  await email.fill('staff@example.test');
   const preview={account_id:'c'.repeat(24),name:'陈老师',role:'health_manager',member_name:'项目成员甲',member_ref:'user:7',project_id:1,revision:'v1'};
-  respond(preview);
-  await button('核对账号').click();
+  const matched={...preview,email:'staff@example.test'};
+  respond(matched);
+  await button('关联账号').press('Enter');
+  await dialog.getByText(/陈老师 · 康复治疗师/).waitFor();
+  assert.equal(await email.inputValue(),matched.email);
+  assert.deepEqual(writes.at(-1).data,{member_ref:'user:7'});
+  await capture(page,'auto-match');
+  await button('取消').click();
+  respond({can_create:true,email:matched.email,member_ref:'user:7',member_name:'项目成员甲',project_id:1});
+  await button('关联账号').click();
+  await button('创建康复账号').click();
+  assert.equal(await dialog.getByLabel(/姓名/).inputValue(),'项目成员甲');
+  assert.equal(await email.inputValue(),matched.email);
+  await select(/康复角色/,/康复治疗师/);
+  await capture(page,'staff-create');
+  await dialog.getByLabel(/初始密码/).fill('demo-local-1234');
+  await dialog.getByLabel(/姓名/).fill(preview.name);
+  respond({id:preview.account_id,role:preview.role,email:matched.email,name:preview.name});
+  const staffCreated=page.waitForRequest(r=>r.url().endsWith('/admin/health-managers')&&r.method()==='POST');
+  await button('确认创建账号').click();
+  await staffCreated;
+  await dialog.getByText(/康复账号已创建，尚未关联/).waitFor();
   await dialog.getByText(/陈老师 · 康复治疗师/).waitFor();
   assert.ok(writes.at(-1).p.endsWith('/projects/1/staff-account'));
   assert.equal(writes.at(-1).data.expected,undefined);
@@ -254,7 +273,7 @@ test('admin operations keep identity, source, role and organization changes sepa
   await email.fill('other@example.test');
   assert.equal(await button('确认关联账号').count(),0);
   await email.fill('staff@example.test');
-  respond(preview);
+  respond(matched);
   await button('核对账号').click();
   await dialog.getByLabel(/变更核实依据/).fill('线下核实');
   await capture(page,'staff-link');

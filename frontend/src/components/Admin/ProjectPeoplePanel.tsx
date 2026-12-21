@@ -1,3 +1,4 @@
+import apiClient from '../../services/api';
 import { formDialogSx } from "../../hooks/useFormExit";
 import { useAsyncResource } from "../../hooks/useAsyncResource";
 import { type PanelGuard, usePanelGuard } from "./useAdminScope";
@@ -52,8 +53,14 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
   const [notice, setNotice] = useState('');
   const [email, setEmail] = useState('');
   const [preview, setPreview] = useState<StaffPreview | null>(null);
+  const [sourceEmail, setSourceEmail] = useState('');
+  const [canCreate, setCanCreate] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [staffName, setStaffName] = useState('');
+  const [staffRole, setStaffRole] = useState('');
+  const [password, setPassword] = useState('');
   const checking = change?.kind === 'staff' && !preview;
-  usePanelGuard(onGuard, !!evidence || !!email, busy);
+  usePanelGuard(onGuard, !!evidence || email !== sourceEmail || creating, busy);
 
   const centerName = (id?: number | null) => id ? centers.find(c => c.center_id === id)?.name || '中心 #' + id : '未提供中心';
   const projectId = project?.project_id;
@@ -105,9 +112,43 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
   }, [roster.data, review, page, total]);
   const clinicians = roster.data?.clinicians ?? people.filter(p => p.role === 'doctor' || p.role === 'health_manager');
   const propose = (next: Change | null) => {
+    setSourceEmail(''); setCanCreate(false); setCreating(false);
+    setStaffName(''); setStaffRole(''); setPassword('');
     setChange(next); setEmail(''); setPreview(null); setError(''); setNotice(''); setEvidence('');
   };
   const cancel = () => requestChange(() => propose(null));
+  const checkStaff = async (member: ImportedPerson, manual?: string, createdId?: string) => {
+    const { data } = await formCatalog.previewStaff(member.source_project_id, member.source_person_ref, manual);
+    if (data?.member_ref !== member.source_person_ref || data.project_id !== member.source_project_id
+        || data.member_name !== member.name || (!manual && !data.email)) {
+      setError('账号或项目人员信息不符，请刷新名册。'); return;
+    }
+    if (!manual && data.email) {
+      setEmail(data.email);
+      setSourceEmail(data.email);
+    }
+    if ('can_create' in data) {
+      if (createdId) { setError('账号已创建，请重新核对后关联。'); return; }
+      setCanCreate(true);
+      setStaffName(member.name === '姓名待核实' ? '' : member.name);
+      return;
+    }
+    const {email: _, ...candidate} = data;
+    if (!candidate.account_id || !candidate.revision || (createdId && createdId !== candidate.account_id)
+        || !['doctor','health_manager','unassigned'].includes(candidate.role)) {
+      setError('账号信息不符，请重新核对。'); return;
+    }
+    setCanCreate(false);
+    setPreview(candidate);
+  };
+  const openStaff = async (person: ImportedPerson) => {
+    propose({kind:'staff',person});
+    setBusy(true);
+    try { await checkStaff(person); }
+    catch (cause) {
+      setError(formCatalogError(cause,'未能自动匹配，请手动核对康复账号。'));
+    } finally { setBusy(false); }
+  };
   const submit = async () => {
     const ref = evidence.trim();
     if (!project || !change || busy || (checking ? !email.trim() : change.kind !== 'import' && !ref)) return;
@@ -116,16 +157,30 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
       let message: string;
       if (change.kind === 'staff') {
         const member = change.person;
+        const manual = sourceEmail && email.trim() === sourceEmail ? undefined : email.trim();
         if (!preview) {
-          const { data } = await formCatalog.previewStaff(project.project_id, member.source_person_ref, email.trim());
-          if (data?.member_ref !== member.source_person_ref || data.project_id !== projectId
-              || data.member_name !== member.name || !data.account_id || !data.revision
-              || !['doctor','health_manager','unassigned'].includes(data.role)) {
-            setError('账号或项目人员信息不符，请刷新名册。'); return;
+          let createdId: string | undefined;
+          if (creating) {
+            if (!staffRole || !staffName.trim() || !password.trim()) return;
+            const path = staffRole === 'doctor' ? '/admin/doctors' : '/admin/health-managers';
+            try {
+              const {data} = await apiClient.post(path, {name:staffName.trim(),email:email.trim(),password,role:staffRole});
+              if (!data?.id || data.role !== staffRole || data.name !== staffName.trim()
+                  || data.email?.toLowerCase() !== email.trim().toLowerCase()) {
+                setError('创建回执不符，请先核对账号，勿重复创建。'); return;
+              }
+              createdId = data.id;
+              setNotice('康复账号已创建，尚未关联。请核对后确认。');
+            } catch {
+              setError('无法确认创建结果，请先核对账号，勿重复创建。'); return;
+            } finally {
+              setPassword(''); setCreating(false); setCanCreate(false);
+            }
           }
-          setPreview(data); return;
+          await checkStaff(member, manual, createdId);
+          return;
         }
-        const { data } = await formCatalog.linkStaff(project.project_id, member.source_person_ref, email.trim(), preview, ref);
+        const { data } = await formCatalog.linkStaff(project.project_id, member.source_person_ref, manual, preview, ref);
         if (data?.id !== preview.account_id || data.source_project_id !== projectId || !data.staff_local_link
             || data.source_person_ref !== member.source_person_ref || data.role !== preview.role) {
           setError('关联回执不符，请刷新名册核实。'); return;
@@ -208,7 +263,7 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
     </Box>
     {roster.data?.staff_count === 0 && (total > 0 || kind === 'member') && <Typography variant="body2" sx={{ mb: 1 }}>尚未导入工作人员。请核对来源名册与中心授权，原项目职务不会自动授予康复权限。</Typography>}
     {counts?.incomplete ? <Alert severity="info">部分旧档案缺少来源标识，请重新导入项目人员补齐，再核实关联。</Alert> : null}
-    {notice && <Alert severity="success">{notice}</Alert>}
+    {notice && !change && <Alert severity="success">{notice}</Alert>}
     {roster.loading && <CircularProgress size={22} />}
     {!!roster.error && <Alert severity="error">{formCatalogError(roster.error, '无法读取本项目人员，请刷新人员列表。')}</Alert>}
     {roster.data && !people.length && (progress || search || kind || center || role || page > 1
@@ -254,7 +309,7 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
           label={groups[person.link_state || 'incomplete']} /> : person.staff_local_link ? (person.account_active === false ? "康复账号已停用" : "已关联康复账号") : person.role_mutable ? '已有账号' : '待关联账号'}</Box>
         <Box role="cell" sx={{ gridColumn: { xs: '1/-1', md: 'auto' } }}>
           {person.source_kind === 'member' && !person.role_mutable &&
-            <Button size="small" variant="outlined" onClick={() => propose({kind:'staff',person})}>关联账号</Button>}
+            <Button size="small" variant="outlined" onClick={() => void openStaff(person)}>关联账号</Button>}
           {person.subject_id && person.center_id && <Button size="small" onClick={() => { openReview(person); }}>核实关联</Button>}
           {(person.role_mutable || person.role === 'patient') && <Button size="small" aria-expanded={manage === person.id}
             onClick={() => setManage(manage === person.id ? '' : person.id)}>{manage === person.id ? '收起' : '管理'}</Button>}
@@ -317,9 +372,24 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
         {change?.kind === 'import' && <Alert severity="info">本次导入授权项目人员。来源账号已停用的工作人员仅同步名册，不开通登录或授予角色。同名人员不会自动合并，不会发起填报。</Alert>}
         {change?.kind === 'staff' && <>
           <Typography sx={{my:1}}>项目工作人员：{change.person.name} · {change.person.source_person_ref}</Typography>
-          <Typography variant="body2">仅关联独立的康复账号，不启用来源登录，不自动改变角色或分配患者。没有账号时，请先在医生管理或康复治疗师管理中创建。</Typography>
-          <TextField autoFocus fullWidth required type="email" margin="normal" label="康复账号邮箱" disabled={busy}
-            value={email} onChange={e=>{setEmail(e.target.value);setPreview(null);setEvidence('');setError('');}} />
+          <Typography variant="body2">仅关联独立的康复账号，不启用来源登录，不自动改变角色或分配患者。</Typography>
+          {busy && !email && <Typography role="status" sx={{mt:2}}>正在核对项目邮箱与康复账号…</Typography>}
+          <TextField fullWidth required type="email" margin="normal" label="康复账号邮箱" disabled={busy || creating}
+            helperText={sourceEmail && email === sourceEmail ? '已从来源项目带入。如需关联其他账号，可修改。' : '请填写要关联的康复账号邮箱。'}
+            value={email} onChange={e=>{setEmail(e.target.value);setPreview(null);setCanCreate(false);setEvidence('');setError('');}} />
+          {canCreate && !creating && <Alert severity="info">未找到此邮箱的康复账号。可修改邮箱，或
+            <Button size="small" onClick={()=>setCreating(true)}>创建康复账号</Button></Alert>}
+          {creating && <>
+            <Alert severity="warning">创建后账号立即生效，仍需单独确认项目关联。使用 OneID 登录还需完成接入绑定。</Alert>
+            <TextField fullWidth required margin="dense" label="姓名" value={staffName} disabled={busy} onChange={e=>setStaffName(e.target.value)} />
+            <TextField fullWidth required margin="dense" select label="康复角色" value={staffRole} disabled={busy} onChange={e=>setStaffRole(e.target.value)}>
+              <MenuItem value="doctor">医生</MenuItem><MenuItem value="health_manager">康复治疗师</MenuItem>
+            </TextField>
+            <TextField fullWidth required margin="dense" type="password" autoComplete="new-password" label="初始密码" value={password}
+              disabled={busy} onChange={e=>setPassword(e.target.value)} />
+            <Button disabled={busy} onClick={()=>{setCreating(false);setPassword('');}}>返回核对</Button>
+          </>}
+          {notice && <Alert severity="success">{notice}</Alert>}
           {preview && <Alert severity="info" sx={{overflowWrap:'anywhere'}}>请确认是同一人：{preview.name} · {ROLE_LABELS[preview.role]} · 账号尾号 {preview.account_id.slice(-6)}</Alert>}
         </>}
         {change && change.kind !== 'import' && change.kind !== 'staff' && <>
@@ -336,8 +406,8 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
       </DialogContent>
       <DialogActions>
         <Button onClick={cancel} disabled={busy}>{uiLabel('取消')}</Button>
-        <Button variant="contained" onClick={submit} disabled={busy || (checking ? !email.trim() : change?.kind !== 'import' && !evidence.trim())}>
-          {uiLabel(busy ? '提交中…' : checking ? '核对账号' : '确认' + action)}
+        <Button variant="contained" onClick={submit} disabled={busy || (creating && (!staffName.trim() || !staffRole || !password.trim())) || (checking ? !email.trim() : change?.kind !== 'import' && !evidence.trim())}>
+          {uiLabel(busy ? '提交中…' : creating ? '确认创建账号' : checking ? '核对账号' : '确认' + action)}
         </Button>
       </DialogActions>
     </Dialog>

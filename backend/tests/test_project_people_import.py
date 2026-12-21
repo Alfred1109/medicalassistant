@@ -348,3 +348,42 @@ class StaffAccountTests(unittest.IsolatedAsyncioTestCase):
         assigned = await set_imported_care(db, actor, str(patient["_id"]), str(account_id),
                                           assigned=True, evidence_reference="核实")
         self.assertEqual(assigned["health_managers"], [str(account_id)])
+
+    async def test_old_archive_resolves_contact_without_reimport_and_rechecks_on_confirm(self):
+        from app.integrations.forms.catalog_router import StaffAccountRequest, StaffPreview
+        from app.integrations.forms.people_import import staff_account
+        db, actor = Database(), SimpleNamespace(id="admin")
+        row = dict(person("member", 8, "档案甲"), source_account_active=False)
+        source = Source({None: {"data": [row], "page": {"limit": 100, "has_more": False, "next_cursor": None}}})
+        await import_project_people(db, source, actor, 4)
+        request = StaffAccountRequest(member_ref="user:8")
+        contact = {"project_id": 4, "member_ref": "user:8", "email": "staff@example.com"}
+        source.staff_contact = AsyncMock(return_value=contact)
+        async def resolve():
+            return await staff_account(db, source.source_origin, 4, actor, request, client=source)
+        missing = await resolve()
+        self.assertTrue(missing["can_create"])
+        self.assertEqual(missing["email"], contact["email"])
+        source.staff_contact.assert_awaited_once_with(4, 8)
+        self.assertNotIn(contact["email"], str(db.project_roster_archives.docs))
+        for bad in (dict(project_id=3), dict(member_ref="user:9"), dict(email=None)):
+            source.staff_contact.return_value = {**contact, **bad}
+            with self.assertRaises(HTTPException):
+                await resolve()
+        source.staff_contact.return_value = contact
+        account = {"_id": ObjectId(), "role": "doctor", "email": contact["email"],
+                   "is_active": True, "name": "甲"}
+        db.users.docs.append(account)
+        preview = await resolve()
+        self.assertEqual(preview.pop("email"), contact["email"])
+        request.expected = StaffPreview(**preview)
+        request.evidence_reference = "线下核实"
+        async def transaction(database, callback, **kwargs):
+            return await callback(None)
+        with patch("app.integrations.forms.people_import.run_transaction", new=transaction):
+            source.staff_contact.return_value = {**contact, "email": "other@example.com"}
+            with self.assertRaises(HTTPException):
+                await resolve()
+            self.assertNotIn("source_person_key", account)
+            source.staff_contact.return_value = contact
+            self.assertEqual((await resolve())["id"], str(account["_id"]))

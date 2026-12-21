@@ -13,8 +13,8 @@ interface PageQuery { limit?: number; cursor?: string; }
 
 export interface StaffPreview {account_id:string; name:string; role:ImportedRole; member_name:string; member_ref:string; project_id:number; revision:string}
 export const formCatalog = {
-  previewStaff: (project:number, member_ref:string, email:string) => api.post<StaffPreview>(`${ROOT}/catalog/projects/${project}/staff-account`, {member_ref,email}),
-  linkStaff: (project:number, member_ref:string, email:string, expected:StaffPreview, evidence_reference:string) => api.post<ImportedPerson>(`${ROOT}/catalog/projects/${project}/staff-account`, {member_ref,email,expected,evidence_reference}),
+  previewStaff: (project:number, member_ref:string, email?:string) => api.post<(StaffPreview & {email?:string}) | {can_create:true; email:string; member_ref:string; member_name:string; project_id:number}>(`${ROOT}/catalog/projects/${project}/staff-account`, {member_ref,email}),
+  linkStaff: (project:number, member_ref:string, email:string|undefined, expected:StaffPreview, evidence_reference:string) => api.post<ImportedPerson>(`${ROOT}/catalog/projects/${project}/staff-account`, {member_ref,email,expected,evidence_reference}),
   projects: (query: PageQuery = {}, signal?: AbortSignal) => api.get<CatalogResult<CatalogProject>>(`${ROOT}/catalog/projects`, { params: query, signal }),
   importedPeople: (projectId: number, signal: AbortSignal, params: {
     skip: number; limit: number; search: string; progress: string; kind: string; role: string; center_id?: number; order: string;

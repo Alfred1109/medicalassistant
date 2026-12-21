@@ -518,26 +518,41 @@ async def set_imported_care(db, actor, patient_id, practitioner_id, *, assigned,
     return _subject_public(clinical, import_row) if import_row is not None else _public(clinical)
 
 
-async def staff_account(db, origin, project_id, actor, payload):
+async def staff_account(db, origin, project_id, actor, payload, *, client=None):
     """Attach a roster identity only, never a credential, OIDC subject or role."""
     key = _storage_key(origin, payload.member_ref)
     snapshot_id = _storage_key(origin, f"project:{project_id}")
     conflict = HTTPException(409, detail={"code": "STAFF_ACCOUNT_CONFLICT",
                                         "message": "名册或账号已变化，请刷新后核实。"})
 
-    async def check(session):
+    async def roster_entry(session):
         archive = await db.project_roster_archives.find_one({"_id": snapshot_id}, session=session)
         member = next((m for m in (archive or {}).get("members", [])
                        if m["source_person_ref"] == payload.member_ref and m["source_kind"] == "member"
                        and m["source_project_id"] == project_id), None)
         if not member or member.get("linked_account"):
             raise conflict
+        return archive, member
+
+    email = payload.email
+    if email is None:
+        from .catalog_service import staff_email
+        # Resolve even older imports live; do not persist addresses or call HTTP inside transactions.
+        await roster_entry(None)
+        email = await staff_email(client, project_id, payload.member_ref)
+
+    async def check(session):
+        archive, member = await roster_entry(session)
         account = None
-        async for candidate in db.users.find({"email": payload.email}, session=session).limit(2):
+        async for candidate in db.users.find({"email": email}, session=session).limit(2):
             if account is not None:
                 raise HTTPException(409, detail={"code": "AMBIGUOUS_STAFF_ACCOUNT",
                                                  "message": "邮箱对应多个账号，请先核实账号档案。"})
             account = candidate
+        owner = await db.users.find_one({"source_person_key": key}, session=session)
+        if not account and not owner and payload.expected is None:
+            return {"can_create": True, "email": email, "member_ref": payload.member_ref,
+                    "member_name": member["name"], "project_id": project_id}, member, archive, None
         if (not account or account.get("is_active") is not True
                 or account.get("role") not in {"doctor", "health_manager", "unassigned"}
                 or account.get("source_person_key") not in (None, key)
@@ -546,7 +561,6 @@ async def staff_account(db, origin, project_id, actor, payload):
                 or str(account["_id"]) == str(actor.id)):
             raise HTTPException(409, detail={"code": "STAFF_ACCOUNT_UNAVAILABLE",
                                 "message": "未找到可关联的有效医护账号，或该账号已有项目身份。"})
-        owner = await db.users.find_one({"source_person_key": key}, session=session)
         if owner and owner["_id"] != account["_id"]:
             raise conflict
         preview = {"account_id": str(account["_id"]), "name": account["name"], "role": account["role"],
@@ -555,7 +569,8 @@ async def staff_account(db, origin, project_id, actor, payload):
         return preview, member, archive, account
 
     if payload.expected is None:
-        return (await check(None))[0]
+        result = (await check(None))[0]
+        return {**result, "email": email} if payload.email is None else result
 
     await _ensure_index(db.users)
 

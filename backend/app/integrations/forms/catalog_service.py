@@ -6,7 +6,7 @@ binding is created here; every response is reduced to its documented fields.
 from typing import Annotated, Literal, Optional
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, ValidationError
 
 from .client import AuthorizationRejected, FormPlatformClient, FormPlatformError, FormPlatformUnavailable
 
@@ -74,6 +74,25 @@ class Form(RemoteModel):
 class SourceMembership(RemoteModel):
     center_id: Optional[PositiveId]
     role: Annotated[str, Field(strict=True, min_length=1, max_length=50)]
+
+
+class StaffContact(RemoteModel):
+    project_id: PositiveId
+    member_ref: str
+    email: EmailStr | None
+
+
+async def staff_email(client, project_id, member_ref):
+    body = await _fetch(client.staff_contact(project_id, int(member_ref.split(":")[1])))
+    try:
+        contact = StaffContact.model_validate(body)
+    except ValidationError:
+        raise _invalid_response() from None
+    if contact.project_id != project_id or contact.member_ref != member_ref:
+        raise _invalid_response()
+    if not contact.email or contact.email.lower().endswith("@source-import.invalid"):
+        raise HTTPException(409, detail="来源没有可用邮箱，请手动核对康复账号。")
+    return contact.email
 
 
 class RosterPerson(RemoteModel):

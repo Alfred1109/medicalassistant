@@ -241,7 +241,7 @@ class StaffPreview(BaseModel):
 class StaffAccountRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     member_ref: str = Field(pattern=r"^user:[0-9]{1,20}$")
-    email: str = Field(min_length=3, max_length=254)
+    email: str | None = Field(default=None, min_length=3, max_length=254)
     expected: StaffPreview | None = None
     evidence_reference: str = Field(default="", max_length=256)
 
@@ -255,4 +255,4 @@ async def link_staff_account(request: Request, response: Response, payload: Staf
     _query(request, response, set())
     if payload.expected and not payload.evidence_reference:
         raise HTTPException(422, detail="请填写核实依据")
-    return await staff_account(db, client.source_origin, project_id, actor, payload)
+    return await staff_account(db, client.source_origin, project_id, actor, payload, client=client)

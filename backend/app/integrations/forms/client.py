@@ -245,6 +245,9 @@ class FormPlatformClient:
             params["center_id"] = center_id
         return await self._request("GET", f"/integration/v1/projects/{project_id}/subjects", params=params)
 
+    async def staff_contact(self, project_id: int, user_id: int) -> Dict[str, Any]:
+        return await self._request("GET", f"/integration/v1/projects/{project_id}/staff/{user_id}/contact")
+
     async def list_people(self, project_id: int, *, limit: int = 50,
                           cursor: Optional[str] = None) -> Dict[str, Any]:
         return await self._request("GET", f"/integration/v1/projects/{project_id}/people",
