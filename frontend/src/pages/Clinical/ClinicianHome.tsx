@@ -200,7 +200,7 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
             <Typography id="clinical-tasks-title" variant="h6" component="h2" fontWeight={700}>
               {tasks ? category[1] : text('待处理工作', 'Work to do')}
             </Typography>
-            {!tasks && !review.loading && !overdue.loading && !training.loading && <WorkBrief
+            {!tasks && !review.loading && !overdue.loading && !training.loading && <WorkBrief taskPath={taskPath}
               scope={isManager ? 'health_manager' : 'doctor'}
               facts={{ review:review.error ? null : review.total, overdue:overdue.error ? null : overdue.total,
                 training:training.data?.total ?? null }} />}

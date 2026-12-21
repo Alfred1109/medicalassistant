@@ -1,3 +1,4 @@
+import { loadAgentCatalog } from '../../services/agentCatalog';
 import { API_COLLECTION_PATHS } from '../../config/apiPaths';
 import httpClient from '../../services/httpClient';
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
@@ -14,6 +15,7 @@ export interface Tool {
 
 // Define the agent interface
 export interface Agent {
+  builtin?: boolean;
   _id: string;
   name: string;
   description: string;
@@ -74,8 +76,7 @@ export const fetchAgents = createAsyncThunk<Agent[], void, ThunkApiConfig>(
   'agents/fetchAgents',
   async (_, { rejectWithValue }) => {
     try {
-      const response = await httpClient.get(API_COLLECTION_PATHS.AGENTS);
-      return response.data;
+      return await loadAgentCatalog();
     } catch (error: any) {
       return rejectWithValue(error.response?.data?.message || '获取助手列表失败');
     }

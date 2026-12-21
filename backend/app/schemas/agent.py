@@ -29,6 +29,7 @@ class AgentUpdate(BaseModel):
     metadata: Optional[Dict[str, Any]] = None
     
 class AgentResponse(BaseModel):
+    builtin: bool = False
     id: str = Field(..., alias="_id")
     name: str
     description: str
@@ -43,7 +44,8 @@ class AgentResponse(BaseModel):
         pass
         
 class AgentQuery(BaseModel):
-    query: str
+    previous_id: Optional[str] = Field(None, pattern=r"^[a-f0-9]{24}$")
+    query: str = Field(min_length=1, max_length=6000, pattern=r"\S")
     parameters: Optional[Dict[str, Any]] = {}
     user_id: Optional[str] = None
     

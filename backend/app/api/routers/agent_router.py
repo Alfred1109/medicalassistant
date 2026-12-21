@@ -1,7 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Query, Depends, HTTPException, status
 from typing import List, Dict, Any, Optional
 
-from app.schemas.agent import AgentCreate, AgentUpdate, AgentResponse, AgentQueryResponse
+from app.schemas.agent import AgentCreate, AgentUpdate, AgentQuery, AgentResponse, AgentQueryResponse
 from app.services.agent_service import AgentService
 from app.api.dependencies import get_agent_service
 from app.core.auth import get_current_active_user
@@ -76,20 +76,22 @@ async def delete_agent(
 @router.post("/{agent_id}/query", response_model=AgentQueryResponse)
 async def query_agent(
     agent_id: str,
-    query: Dict[str, Any],
+    query: AgentQuery,
     current_user: Any = Depends(require_agent_role),
     agent_service: AgentService = Depends(get_agent_service)
 ):
     """Send a query to the agent and get a response"""
-    response = await agent_service.process_query(agent_id, query)
+    response = await agent_service.process_query(
+        agent_id, query.model_dump(), actor=current_user
+    )
     if not response:
         raise HTTPException(status_code=404, detail="Agent not found or query processing failed")
     return response
 
 @router.get("/", response_model=List[AgentResponse])
 async def list_agents(
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1),
     current_user: Any = Depends(require_agent_role),
     agent_service: AgentService = Depends(get_agent_service)
 ):

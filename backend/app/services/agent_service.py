@@ -8,11 +8,12 @@ import json
 import requests
 
 from app.core.config import settings
-from app.core.exceptions import ExternalServiceException
+from app.core.exceptions import AppBaseException, ExternalServiceException
+from app.services.agent_catalog import builtin_agents
 from app.core.llm import LLMConfigurationError, require_llm_api_key
 from app.core.agent_runtime import AGENT_QUERY, PLAN_ANALYSIS
 from app.core.llm_transport import complete_text
-from app.schemas.agent import AgentCreate, AgentUpdate, AgentQuery
+from app.schemas.agent import AgentCreate, AgentUpdate
 
 class AgentService:
     def __init__(self, db: AsyncIOMotorDatabase):
@@ -32,6 +33,8 @@ class AgentService:
         
     async def get_agent_by_id(self, agent_id: str) -> Optional[Dict[str, Any]]:
         """Get agent by ID"""
+        if agent_id.startswith("builtin-"):
+            return builtin_agents().get(agent_id)
         try:
             agent = await self.collection.find_one({"_id": ObjectId(agent_id)})
             if agent:
@@ -68,8 +71,11 @@ class AgentService:
             
     async def list_agents(self, skip: int = 0, limit: int = 100) -> List[Dict[str, Any]]:
         """List all agents with pagination"""
-        cursor = self.collection.find().skip(skip).limit(limit)
-        agents = []
+        catalog = list(builtin_agents().values())
+        agents = catalog[skip:skip + limit]
+        if len(agents) == limit:
+            return agents
+        cursor = self.collection.find().sort("_id", 1).skip(max(0, skip - len(catalog))).limit(limit - len(agents))
         
         async for agent in cursor:
             agent["_id"] = str(agent["_id"])
@@ -99,63 +105,65 @@ class AgentService:
             return None
         return None
         
-    async def process_query(self, agent_id: str, query_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """Process a query with the specified agent"""
+    async def _history(self, previous_id, scope):
+        # Follow explicit parent links, never "last question by this user".
+        history = []
+        for _ in range(4):
+            if not previous_id:
+                break
+            row = await self.db.agent_interactions.find_one({
+                "_id": ObjectId(previous_id), **scope,
+            }) if scope["actor_id"] else None
+            if not row:
+                raise AppBaseException("对话上下文已变更，请开始新对话", 409, "AGENT_CONTEXT_CHANGED")
+            history[:0] = [
+                {"role": "user", "content": row["query"]},
+                {"role": "assistant", "content": row["response"]},
+            ]
+            previous_id = row.get("previous_id")
+        return history
+
+    async def process_query(self, agent_id: str, query_data: Dict[str, Any], *, actor=None):
         require_llm_api_key()
         agent = await self.get_agent_by_id(agent_id)
         if not agent:
             return None
-        
+        scope = {
+            "agent_id": agent_id, "actor_id": str(getattr(actor, "id", "") or ""),
+            "role": getattr(actor, "role", None),
+            "organization_id": getattr(actor, "organization_id", None),
+            "agent_revision": agent.get("updated_at"),
+        }
+        query = query_data["query"].strip()
+        previous = query_data.get("previous_id")
+        history = await self._history(previous, scope)
+        messages = [
+            {"role": "system", "content": agent.get("system_prompt") or "你是一个医疗康复助手，可以帮助患者回答康复相关的问题。"},
+            *history,
+            {"role": "user", "content": query},
+        ]
         try:
-            
-            # 获取用户查询文本
-            user_query = query_data.get("query", "")
-            
-            # 从代理配置获取系统提示词
-            system_prompt = agent.get("system_prompt", "你是一个医疗康复助手，可以帮助患者回答康复相关的问题。")
-            
-            # 准备消息
-            messages = [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_query}
-            ]
-            
-            # 调用API
             completion = await AGENT_QUERY.invoke(complete_text, messages, top_p=0.95)
-            
-            # 获取响应内容
-            ai_response = completion.choices[0].message.content
-            
-            # 构建响应对象
-            response = {
-                "response": ai_response,
-                "thinking": f"处理查询: '{user_query}' 使用代理ID: {agent_id}",
-                "metadata": {
-                    "model": settings.LLM_API_MODEL,
-                    "agent_id": agent_id,
-                    "timestamp": datetime.utcnow().isoformat()
-                }
-            }
-            
-            # 记录交互
-            await self.db.agent_interactions.insert_one({
-                "agent_id": agent_id,
-                "query": user_query,
-                "response": ai_response,
-                "timestamp": datetime.utcnow()
-            })
-            
-            return response
-        
+            answer = completion.choices[0].message.content
+            if not isinstance(answer, str) or not answer.strip():
+                raise ValueError("empty reply")
         except LLMConfigurationError:
             raise
-        except Exception as e:
-            # LLM 调用失败必须显式暴露，不得返回模拟回复冒充成功（REH02）
-            raise ExternalServiceException(
-                message=f"LLM处理查询失败: {str(e)}",
-                service_name="llm",
-            )
-            
+        except Exception:
+            raise ExternalServiceException(message="模型未返回有效答复", service_name="llm") from None
+
+        now = datetime.utcnow()
+        turn_id = ObjectId()
+        await self.db.agent_interactions.insert_one({
+            "_id": turn_id, **scope, "previous_id": previous,
+            "query": query, "response": answer, "timestamp": now,
+        })
+        return {
+            "response": answer,
+            "metadata": {"model": settings.LLM_API_MODEL, "agent_id": agent_id,
+                         "turn_id": str(turn_id), "timestamp": now.isoformat()},
+        }
+
     async def generate_agent_parameters(self, config_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """Generate agent parameters configuration using LLM"""
         require_llm_api_key()

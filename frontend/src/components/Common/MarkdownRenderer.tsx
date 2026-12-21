@@ -102,11 +102,13 @@ const MarkdownContainer = styled(Box)(({ theme }) => ({
 
 interface MarkdownRendererProps {
   content: string;
+  textOnlyLinks?: boolean;
   variant?: 'default' | 'card';
 }
 
 const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ 
   content, 
+  textOnlyLinks = false,
   variant = 'default' 
 }) => {
   const { label: uiLabel } = useInterface();
@@ -124,6 +126,7 @@ const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeHighlight]}
         components={{
+          ...(textOnlyLinks ? { img: () => null, a: ({ children }: React.PropsWithChildren) => <>{children}</> } : {}),
           // 自定义组件渲染
           p: ({ children }) => (
             <Typography variant="body1" component="p" gutterBottom>

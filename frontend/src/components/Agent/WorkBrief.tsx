@@ -1,26 +1,21 @@
+import MarkdownRenderer from "../Common/MarkdownRenderer";
 import { useRef, useState } from 'react';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { AutoAwesomeOutlined } from '@mui/icons-material';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { useInterface } from '../../interface/InterfaceProvider';
-import { API_COLLECTION_PATHS } from '../../config/apiPaths';
+import { loadAgentCatalog } from '../../services/agentCatalog';
+import { Link } from 'react-router-dom';
 import http from '../../services/httpClient';
 
 type Props = {
+  taskPath?: string;
   scope: 'admin' | 'doctor' | 'health_manager';
   // No free text, patient objects, clinical readings or task identifiers cross this boundary.
   facts: Partial<Record<'applications' | 'returned' | 'sync' | 'answers' | 'overdue' | 'review' | 'training', number | boolean | null>>;
 };
 
-type Assistant = { _id: string; name: string };
-
-async function loadAssistants(signal: AbortSignal) {
-  const { data } = await http.get<Assistant[]>(API_COLLECTION_PATHS.AGENTS, { signal });
-  if (!Array.isArray(data)) throw Error('Invalid assistants');
-  return data.filter(row => /^[a-f0-9]{24}$/i.test(row?._id) && typeof row.name === 'string' && row.name.trim());
-}
-
-export default function WorkBrief({ scope, facts }: Props) {
+export default function WorkBrief({ scope, facts, taskPath }: Props) {
   const { text } = useInterface();
   const labels = {
     applications: text('待审接入申请', 'Access requests'), returned: text('退回材料', 'Returned materials'),
@@ -43,13 +38,13 @@ export default function WorkBrief({ scope, facts }: Props) {
     'Use only these dashboard aggregates. List handoff checks and gaps. Unknown is not zero. Do not add different units, infer risks, give medical advice or claim actions were taken.',
   )].join('\n');
   // Refreshes replace the entire draft, never an answer based on different facts.
-  return <BriefDialog key={query} query={query} />;
+  return <BriefDialog key={query} query={query} taskPath={taskPath} />;
 }
 
-function BriefDialog({ query }: {query:string}) {
+function BriefDialog({ query, taskPath }: {query:string; taskPath?:string}) {
   const {text} = useInterface();
   const [open,setOpen] = useState(false);
-  const assistants = useAsyncResource(loadAssistants, open);
+  const assistants = useAsyncResource(loadAgentCatalog, open);
   const [id,setId] = useState('');
   const [busy,setBusy] = useState(false);
   const [answer,setAnswer] = useState('');
@@ -84,8 +79,8 @@ function BriefDialog({ query }: {query:string}) {
       <DialogTitle>{title}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
-          <Typography variant="body2">{text('以下是即将发给所选助手的全部提问。模型服务将处理提问，系统会保存问答记录。不会自动处置任务。',
-            'This is the full question. The model will process it and the system records the exchange. No tasks will be changed.')}</Typography>
+          <Typography variant="body2">{text('以下是即将发给所选助手的全部提问。提问可能由外部模型处理，系统会保存问答记录。不会自动处置任务。',
+            'This is the full question. An external model may process it and the system records the exchange. No tasks will be changed.')}</Typography>
           <Typography sx={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',bgcolor:'action.hover',p:1.5}}>{query}</Typography>
           {assistants.loading && <Typography role="status">{text('正在读取助手…','Loading assistants…')}</Typography>}
           {!!assistants.error && <Alert severity="warning" action={<Button onClick={assistants.reload}>{text('重试','Retry')}</Button>}>
@@ -99,7 +94,11 @@ function BriefDialog({ query }: {query:string}) {
           {answer && <DraftAnswer title={text('AI 候选 · 请与原始队列核对','AI draft · verify against source queues')} answer={answer} />}
         </Stack>
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ flexWrap: 'wrap' }}>
+        {answer && taskPath && <>
+          <Button component={Link} to={taskPath + '?queue=training'}>{text('核对训练','Check training')}</Button>
+          <Button component={Link} to={taskPath + '?queue=followups'}>{text('核对随访','Check visits')}</Button>
+        </>}
         <Button autoFocus disabled={busy} onClick={close}>{text('返回工作台','Back to workspace')}</Button>
         {!answer && <Button variant="contained" disabled={busy || !id} onClick={() => void send()}>
           {busy ? text('生成中…','Generating…') : failure ? text('重新发送','Send again') : text('确认发送','Confirm and send')}
@@ -110,8 +109,8 @@ function BriefDialog({ query }: {query:string}) {
 }
 
 function DraftAnswer({title,answer}:{title:string; answer:string}) {
-  return <Stack role="status" spacing={1}>
+  return <Stack role="status" spacing={1} sx={{overflowWrap:'anywhere'}}>
     <Typography fontWeight={700}>{title}</Typography>
-    <Typography sx={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{answer}</Typography>
+    <MarkdownRenderer textOnlyLinks content={answer} />
   </Stack>;
 }

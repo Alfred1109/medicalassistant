@@ -24,6 +24,8 @@ class ModelStep:
         start = monotonic()
         status = "failed"
         try:
+            if settings.AGENT_DISABLE_REASONING and self.name in {"agent_query", "patient_reply"}:
+                parameters["reasoning_effort"] = "none"
             if self.tokens is not None:
                 parameters["max_tokens"] = self.tokens
             result = await asyncio.wait_for(provider(

@@ -167,6 +167,8 @@ class Settings(BaseSettings):
     LLM_API_KEY: Optional[SecretStr] = None
     LLM_API_BASE_URL: str = "https://ark.cn-beijing.volces.com/api/v3"
     LLM_API_MODEL: str = "deepseek-v3-241226"
+    # Opt in only for compatible providers (e.g. local Qwen via Ollama).
+    AGENT_DISABLE_REASONING: bool = False
     
     # 系统日志级别
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO")

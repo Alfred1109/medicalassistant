@@ -1,7 +1,7 @@
 import { useDecision } from '../../hooks/useDecision';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
-import React, { useEffect } from 'react';
+import React from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import {
@@ -12,9 +12,7 @@ import {
   Grid,
   Paper,
   Typography,
-  Card,
-  CardContent,
-  TextField,
+
   CircularProgress,
   Divider,
   List,
@@ -25,37 +23,31 @@ import {
   ArrowBack as ArrowBackIcon, 
   Edit as EditIcon,
   Delete as DeleteIcon,
-  Send as SendIcon 
+
 } from '@mui/icons-material';
 
-// 导入markdown渲染组件
-import MarkdownRenderer from '../../components/Common/MarkdownRenderer';
+import ClinicalConversation from '../../components/Agent/ClinicalConversation';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import http from '../../services/httpClient';
 
 // 导入store类型
 import { RootState, AppDispatch } from '../../store';
-import { fetchAgentById, deleteAgent, queryAgent } from '../../store/slices/agentSlice';
+import { deleteAgent, Agent } from '../../store/slices/agentSlice';
 
 const AgentDetail = () => {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const dispatch = useDispatch<AppDispatch>();
   
-  const { selectedAgent, loading, error, queryResponse } = useSelector((state: RootState) => state.agents);
-  
-  // 查询输入状态
-  const [query, setQuery] = React.useState('');
-  
-  useEffect(() => {
-    if (id && id !== 'undefined') {
-      // 获取助手详情
-      dispatch(fetchAgentById(id));
-    } else {
-      // 如果ID无效，重定向到助手列表页面
-      navigate('/app/agents');
-    }
-  }, [dispatch, id, navigate]);
-  
+  const actor = useSelector((state: RootState) => state.auth.user);
+  const scope = JSON.stringify([actor?.id, actor?.role, id]);
+  const load = React.useCallback(async (signal: AbortSignal) => {
+    const { data } = await http.get<Agent>('/agents/' + id, { signal });
+    if (data._id !== id) throw Error();
+    return data;
+  }, [id, scope]);
+  const { data: selectedAgent, loading, error, reload } = useAsyncResource(load);
   const { ask, prompt } = useDecision(id);
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
 
@@ -73,14 +65,6 @@ const AgentDetail = () => {
     }
   };
   
-  const handleSubmitQuery = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (id && query.trim()) {
-      dispatch(queryAgent({ id, query }));
-      setQuery('');
-    }
-  };
-  
   if (loading && !selectedAgent) {
     return (
       <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
@@ -95,7 +79,8 @@ const AgentDetail = () => {
     return (
       <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
         <Paper sx={{ p: 4, textAlign: 'center' }}>
-          <Typography color="error">{error}</Typography>
+          <Typography color="error">{text('未能加载助手','Could not load assistant')}</Typography>
+          <Button onClick={reload}>{text('重试','Retry')}</Button>
           <Button 
             variant="contained" 
             onClick={() => navigate('/app/agents')} 
@@ -126,7 +111,7 @@ const AgentDetail = () => {
   return (
     <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
       {prompt}
-      <Box display="flex" alignItems="center" mb={4}>
+      <Box display="flex" alignItems="center" flexWrap="wrap" gap={1} mb={3}>
         <Button
           startIcon={<ArrowBackIcon />}
           onClick={() => navigate('/app/agents')}
@@ -136,6 +121,7 @@ const AgentDetail = () => {
         <Typography variant="h4" component="h1" sx={{ flexGrow: 1 }}>
           {selectedAgent.name}
         </Typography>
+        {!selectedAgent.builtin && <>
         <Button
           variant="outlined"
           color="primary"
@@ -152,23 +138,25 @@ const AgentDetail = () => {
           onClick={handleDelete}
         >
           {uiLabel("删除")}{' '}</Button>
+        </>}
       </Box>
       {deleteError && <Alert severity="error" sx={{ mb: 2 }}>{deleteError}</Alert>}
       
       <Grid container spacing={3}>
-        <Grid item xs={12} md={6}>
-          <Paper sx={{ p: 3, mb: 3 }}>
+        <Grid item xs={12} md={4}>
+          <Paper sx={{ p: 2 }}>
             <Typography variant="h6" gutterBottom>{uiLabel("助手信息")}</Typography>
             <Divider sx={{ mb: 2 }} />
             
             <Typography variant="body1" gutterBottom>
-              <strong>{uiLabel("类型：")}</strong> {selectedAgent.type}
+              <strong>{uiLabel("类型：")}</strong> {selectedAgent.builtin ? text('内置助手','Built-in') : selectedAgent.type || text('自建助手','Custom')}
             </Typography>
             
             <Typography variant="body1" gutterBottom>
               <strong>{uiLabel("描述：")}</strong> {selectedAgent.description}
             </Typography>
             
+            {!selectedAgent.builtin && <>
             <Typography variant="body1" gutterBottom>
               <strong>{uiLabel("创建时间：")}</strong> {formatAppDate(selectedAgent.created_at, 'locale', { invalid: 'Invalid Date' })}
             </Typography>
@@ -176,6 +164,7 @@ const AgentDetail = () => {
             <Typography variant="body1" gutterBottom>
               <strong>{uiLabel("更新时间：")}</strong> {formatAppDate(selectedAgent.updated_at, 'locale', { invalid: 'Invalid Date' })}
             </Typography>
+            </>}
           </Paper>
           
           {selectedAgent.parameters && Object.keys(selectedAgent.parameters).length > 0 && (
@@ -197,58 +186,9 @@ const AgentDetail = () => {
           )}
         </Grid>
         
-        <Grid item xs={12} md={6}>
-          <Paper sx={{ p: 3 }}>
-            <Typography variant="h6" gutterBottom>{uiLabel("与助手对话")}</Typography>
-            <Divider sx={{ mb: 2 }} />
-            
-            <Box 
-              component="form" 
-              onSubmit={handleSubmitQuery}
-              sx={{ 
-                display: 'flex',
-                mb: 2
-              }}
-            >
-              <TextField
-                fullWidth
-                variant="outlined"
-                placeholder={uiLabel("输入您的问题...")}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                disabled={loading}
-                sx={{ mr: 1 }}
-              />
-              <Button
-                type="submit"
-                variant="contained"
-                color="primary"
-                disabled={loading || !query.trim()}
-                startIcon={<SendIcon />}
-              >
-                {uiLabel("发送")}
-              </Button>
-            </Box>
-            
-            {loading && (
-              <Box display="flex" justifyContent="center" my={2}>
-                <CircularProgress size={24} />
-              </Box>
-            )}
-            
-            {error && (
-              <Typography color="error" sx={{ my: 2 }}>
-                {error}
-              </Typography>
-            )}
-            
-            {queryResponse && (
-              <Card variant="outlined" sx={{ mt: 2 }}>
-                <CardContent>
-                  <MarkdownRenderer content={queryResponse} />
-                </CardContent>
-              </Card>
-            )}
+        <Grid item xs={12} md={8}>
+          <Paper sx={{ p: { xs: 2, md: 3 } }}>
+            <ClinicalConversation key={scope} id={selectedAgent._id} />
           </Paper>
         </Grid>
       </Grid>
@@ -256,4 +196,4 @@ const AgentDetail = () => {
   );
 };
 
-export default AgentDetail; 
+export default AgentDetail;

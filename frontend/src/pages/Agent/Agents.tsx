@@ -2,7 +2,7 @@ import { useInterface } from '../../interface/InterfaceProvider';
 import React from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
-import { Box, Button, Container, Grid, Paper, Typography } from '@mui/material';
+import { Alert, Box, Button, Container, Grid, Paper, Typography } from '@mui/material';
 import { Add as AddIcon } from '@mui/icons-material';
 import { createSelector } from 'reselect';
 
@@ -16,11 +16,12 @@ const selectAgents = createSelector(
 );
 
 const Agents = () => {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
   const dispatch = useDispatch<AppDispatch>();
   
   // 使用记忆化选择器
   const agents = useSelector(selectAgents);
+  const { loading, error } = useSelector((state: RootState) => state.agents);
   
   React.useEffect(() => {
     // 加载代理列表
@@ -43,7 +44,10 @@ const Agents = () => {
         </Button>
       </Box>
 
-      {agents.length === 0 ? (
+      {error ? <Alert severity="warning" action={<Button onClick={() => dispatch(fetchAgents())}>
+        {text('重试','Retry')}</Button>}>{text('助手目录加载失败','Could not load the catalog')}</Alert>
+        : loading ? <Typography role="status">{text('正在加载助手…','Loading assistants…')}</Typography>
+        : agents.length === 0 ? (
         <Paper sx={{ p: 4, textAlign: 'center' }}>
           <Typography variant="body1">
             {uiLabel("您目前还没有智能助手。点击\"新建助手\"按钮开始创建。")}
@@ -54,6 +58,7 @@ const Agents = () => {
           {agents.map((agent: any, index: number) => (
             <Grid item xs={12} md={6} lg={4} key={agent._id || `agent-${index}`}>
               <Paper sx={{ p: 3, height: '100%' }}>
+                <Typography variant="caption" color="primary">{agent.builtin ? text('内置助手','Built-in') : text('自建助手','Custom')}</Typography>
                 <Typography variant="h6">{agent.name}</Typography>
                 <Typography variant="body2" color="text.secondary">
                   {agent.description}
@@ -65,7 +70,7 @@ const Agents = () => {
                     variant="outlined" 
                     size="small"
                   >
-                    {uiLabel("查看详情")}{' '}</Button>
+                    {text("进入对话","Open chat")}{' '}</Button>
                 </Box>
               </Paper>
             </Grid>
