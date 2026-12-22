@@ -41,6 +41,7 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       if (pathname.startsWith('/assets/')) return route.fulfill({ path: path.join(dist, pathname) });
       if (!pathname.startsWith('/api/')) return route.fulfill({ path: path.join(dist, 'index.html') });
       let json = [];
+      if (pathname.endsWith('/users/me')) json = {id:'layout-'+role,role,name,is_active:true};
       if (display && pathname === '/api/settings/me') json = {
         ui_revision: 1, ui: display,
         platform: { revision: 0, role_palette: role === 'patient' ? 'peach' : 'professional',
@@ -146,12 +147,14 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         colleague=false;
         const categories=page.getByRole('navigation',{name:'任务分类'});
         await categories.getByText('随访处理').click();
+        assert.equal(await page.getByRole('link',{name:'随访准备助手'}).getAttribute('href'),'/medical/app/agents/builtin-followup');
         await page.getByText('暂无待审阅或逾期随访。').waitFor();
         await categories.getByText('监测预警').click();
         await page.getByText('暂无待处置预警。').waitFor();
         await categories.getByText('疗程跟踪').click();
         await page.getByText('领取 30 分钟').waitFor();
         await categories.getByText('训练核验').click();
+        assert.equal(await page.getByRole('link',{name:'训练反馈助手'}).getAttribute('href'),'/medical/app/agents/builtin-training');
         await page.getByText('示例患者 · 步行训练').waitFor();
         await page.reload();
         await page.getByText('示例患者 · 步行训练').waitFor();
@@ -191,6 +194,9 @@ test('shared Web entry opens the correct workspace and responsive navigation for
             await p.locator('nav [aria-current=page]').tap();
             assert.ok((await control.boundingBox()).height >= 44, label + ' touch height');
           }
+          // Sample the final palette, not an intermediate CSS transition frame.
+          if (!tabs && p === page) await p.locator('header nav a[aria-current=page]').evaluate(
+            el => Promise.allSettled(el.getAnimations().map(animation => animation.finished)));
           const state = await p.evaluate(() => {
             const css = selector => {
               const el = document.querySelector(selector);
@@ -207,7 +213,7 @@ test('shared Web entry opens the correct workspace and responsive navigation for
               }),
               overflow: document.documentElement.scrollWidth - innerWidth,
               primary: css('main .MuiButton-containedPrimary'),
-              selected: css('.MuiDrawer-paper .Mui-selected'),
+              selected: css('header nav a[aria-current=page]'),
               accent: getComputedStyle(document.documentElement).getPropertyValue('--rehab-nav-ink').trim(),
             };
           });
@@ -254,6 +260,39 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       }
       await checkDirectoryEntry(mobile, role, home);
     }
+    await page.goto(origin + '/medical/app/' + home);
+    await page.getByRole('link', {name:'我的',exact:true}).press('Enter');
+    const hub = page.getByRole('navigation', {name:'全部功能',exact:true});
+    await hub.waitFor();
+    assert.equal(await page.locator('.MuiDrawer-root').count(), 0);
+    const tiles = hub.locator('section a');
+    const links = await tiles.evaluateAll(nodes => nodes.map(a => ({
+      path:a.pathname, icon:!!a.querySelector('svg'), title:a.textContent.trim(),
+    })));
+    assert.ok(links.every(item => item.icon && item.title));
+    assert.ok(links.some(item => item.path === '/medical/app/' + home));
+    for (const [other, {home:root}] of Object.entries(roles)) {
+      const prefix = '/medical/app/' + root.split('/')[0] + '/';
+      assert.equal(links.some(item => item.path.startsWith(prefix)), role === other, role + ' sees ' + prefix);
+    }
+    await page.setViewportSize({width:320,height:850});
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const search = page.getByRole('searchbox',{name:'搜索菜单'});
+    await search.fill('不存在的菜单项');
+    await page.getByText('没有匹配的功能').waitFor();
+    await page.getByRole('button',{name:'清除搜索'}).press('Enter');
+    await hub.waitFor();
+    await page.getByRole('button',{name:'个人资料',exact:true}).press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'profile-details');
+    assert.equal(await hub.count(), 0);
+    await page.getByRole('main').getByRole('button',{name:'我的',exact:true}).press('Enter');
+    await hub.locator('section a[href="/medical/app/' + home + '"]').click();
+    await page.waitForURL('**/medical/app/' + home);
+    await page.waitForFunction(() => window.scrollY === 0, null, {timeout:2000});
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.getByRole('link',{name:'我的',exact:true}).click();
+    await hub.waitFor();
+    await page.waitForFunction(() => window.scrollY === 0, null, {timeout:2000});
     assert.deepEqual(errors, []);
   })));
 });

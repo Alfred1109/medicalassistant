@@ -327,7 +327,7 @@ export default function PatientPanorama({
           ))}
       </Paper>
       <Stack spacing={2} sx={{ minWidth: 0, gridColumn: { md: 2 }, gridRow: { md: '1 / span 2' } }}>
-        <Paper component="aside" variant="outlined" aria-label={text('当前疗程', 'Episode')} sx={section}>
+        <Paper id="episode-assistance" tabIndex={-1} component="aside" variant="outlined" aria-label={text('当前疗程', 'Episode')} sx={section}>
           <Stack spacing={2}>
             <Typography component="h2" variant="h6">
               {text('方案与疗程', 'Plan and episode')}

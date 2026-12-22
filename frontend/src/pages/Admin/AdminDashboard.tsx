@@ -1,9 +1,9 @@
 import WorkspaceLead from '../../components/common/WorkspaceLead';
 import WorkBrief from '../../components/Agent/WorkBrief';
 import { listReferences } from '../../services/contentRegister';
-import { useCallback, useState } from 'react';
-import { Alert, Box, Button, Card, CardActionArea, Chip, CircularProgress, Divider, InputAdornment, Paper, Stack, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
-import { ArrowForward, AssignmentTurnedInOutlined, FolderSharedOutlined, Inventory2Outlined, Refresh, Search } from '@mui/icons-material';
+import { useCallback } from 'react';
+import { Alert, Box, Button, Card, CardActionArea, Chip, CircularProgress, Divider, Paper, Stack, Typography } from '@mui/material';
+import { ArrowForward, AssignmentTurnedInOutlined, FolderSharedOutlined, Inventory2Outlined, Refresh } from '@mui/icons-material';
 import { alpha } from '@mui/material/styles';
 import { Link, Outlet } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -11,7 +11,7 @@ import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { analyticsService } from '../../services/analyticsService';
 import httpClient from '../../services/httpClient';
-import { menuPathFor, NAV_SECTIONS, resolveNavEntry } from '../../config/appRoutes';
+import { menuPathFor } from '../../config/appRoutes';
 import type { RootState } from '../../store';
 
 export default function AdminDashboard() {
@@ -23,14 +23,10 @@ export function AdminHome() {
   return actor ? <AdminHomeForAccount key={actor.id} /> : null;
 }
 
-const groups = NAV_SECTIONS.filter(group => group.roles?.includes('admin')).map(resolveNavEntry);
 const syncPath = '/integrations/forms/change-sync';
 
 function AdminHomeForAccount() {
-  const { text, label, preferences } = useInterface();
-  const theme = useTheme();
-  const compact = useMediaQuery(theme.breakpoints.down('lg'));
-  const [serviceQuery, setServiceQuery] = useState('');
+  const { text, preferences } = useInterface();
   const overview = useAsyncResource(useCallback((signal: AbortSignal) => analyticsService.getStatsOverview(signal), []));
   const queue = useAsyncResource(useCallback(async (signal: AbortSignal) => {
     const { data } = await httpClient.get('/auth/access-applications/summary', { signal });
@@ -81,20 +77,6 @@ function AdminHomeForAccount() {
   const empty = !checking && !unavailable && pending.length === 0;
   const numbers = new Intl.NumberFormat(preferences.language);
   const refreshing = checking || overview.loading;
-  const query = serviceQuery.trim().toLocaleLowerCase(preferences.language);
-  const serviceGroups = groups.map(group => ({
-    title: label(group.name), id: group.path,
-    links: (group.children ?? []).map(link => ({ name: label(link.name), path: link.path })),
-  })).map(group => ({
-    ...group,
-    links: group.title.toLocaleLowerCase(preferences.language).includes(query) ? group.links :
-      group.links.filter(link => link.name.toLocaleLowerCase(preferences.language).includes(query)),
-  })).filter(group => group.links.length);
-  if (compact) {
-    const patientGroupIndex = serviceGroups.findIndex(group => group.links.some(link => link.path === menuPathFor('admin.patients')));
-    if (patientGroupIndex > 0) serviceGroups.unshift(...serviceGroups.splice(patientGroupIndex, 1));
-  }
-
   return <Stack spacing={{ xs: 2, md: 2.5 }} sx={{ maxWidth: 1440, mx: 'auto' }}>
     <WorkspaceLead role="admin">
       <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
@@ -185,40 +167,10 @@ function AdminHomeForAccount() {
         </Box>
       </Box>
 
-      <Box component="nav" aria-label={text('全部管理业务', 'Administration services')} sx={{ gridArea: 'services', minWidth: 0 }}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} alignItems={{ sm: 'center' }} justifyContent="space-between" sx={{ mb: 1.5 }}>
-          <Typography component="h2" variant="h6" fontWeight={700}>{text('全部管理业务', 'Administration services')}</Typography>
-          <TextField
-            size="small"
-            type="search"
-            label={text('查找管理业务', 'Find a service')}
-            value={serviceQuery}
-            onChange={event => setServiceQuery(event.target.value)}
-            onKeyDown={event => { if (event.key === 'Escape') setServiceQuery(''); }}
-            InputProps={{ startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> }}
-            sx={{ bgcolor: 'background.paper', minWidth: { sm: 260 } }}
-          />
-        </Stack>
-        {!serviceGroups.length && <Paper variant="outlined" sx={{ p: 2 }}>
-          <Typography role="status" color="text.secondary">{text('未找到匹配的业务。', 'No matching services.')}</Typography>
-          <Button onClick={() => setServiceQuery('')}>{text('清除搜索', 'Clear search')}</Button>
-        </Paper>}
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' }, gap: 1.5, alignItems: 'start' }}>
-          {serviceGroups.map(group => <Card key={group.id} variant="outlined" component="section" sx={{
-            borderRadius: 1.5, boxShadow: 'none',
-          }}>
-            <Typography component="h3" variant="subtitle2" fontWeight={700} sx={{ px: 2, py: 1.25, bgcolor: 'background.paper' }}>
-              {group.title}
-            </Typography>
-            <Divider />
-            {group.links.map(link => <CardActionArea component={Link} to={link.path} key={link.path}
-              sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, px: 2, py: 1, minHeight: 44,
-                borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
-              <Typography variant="body2">{link.name}</Typography>
-              <ArrowForward sx={{ fontSize: 16 }} color="action" />
-            </CardActionArea>)}
-          </Card>)}
-        </Box>
+      <Box sx={{ gridArea: 'services' }}>
+        <Button variant="outlined" component={Link} to="/app/profile" endIcon={<ArrowForward />}>
+          {text('我的 · 全部功能', 'All tools')}
+        </Button>
       </Box>
 
       <Paper variant="outlined" component="section" aria-busy={overview.loading} aria-labelledby="admin-overview-heading" sx={{ gridArea: 'overview', overflow: 'hidden' }}>

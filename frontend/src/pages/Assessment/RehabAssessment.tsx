@@ -1,3 +1,4 @@
+import PatientCareLinks from '../../components/common/PatientCareLinks';
 import AssessmentDraft from './AssessmentDraft';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 import { useInterface } from '../../interface/InterfaceProvider';
@@ -128,6 +129,7 @@ function AssessmentWorkspace({ role, accountId }: { role: string; accountId: str
           onChange={changePatient} />
       </Box>
     </Paper>
+    <PatientCareLinks role={role} accountId={accountId} patientId={requested} />
     {!requested && <PatientDirectoryStart role={role} actorId={accountId} action={text('查看评估', 'Assessments')} onChoose={changePatient} />}
     {requested && <AssessmentRecords key={requested} patientId={requested} canDraft={role === "doctor" || role === "health_manager"} patient={chosen?.id === requested ? chosen.name : scoped.data?.name || requested} />}
   </Container>;

@@ -44,6 +44,11 @@ test('clinician controls follow-up context and retains a failed question', {
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     if (process.env.REHAB_REVIEW_SHOTS) await page.screenshot({path:path.join(process.env.REHAB_REVIEW_SHOTS,name+'.png'),animations:'disabled'});
   }
+  await page.goto(origin+'/medical/app/doctor/tasks?queue=followups');
+  await page.getByRole('link',{name:'随访准备助手'}).click();
+  await page.getByRole('button',{name:'返回任务'}).click();
+  await page.waitForURL('**/doctor/tasks?queue=followups');
+  assert.equal(queries.length,0);
   await page.goto(origin+'/medical/app/agents');
   await page.getByText(agent.name,{exact:true}).waitFor();
   await page.getByText('末页自建助手',{exact:true}).waitFor();
@@ -52,6 +57,11 @@ test('clinician controls follow-up context and retains a failed question', {
   const box = page.getByRole('textbox',{name:/输入问题|继续追问/});
   const button = name=>page.getByRole('button',{name,exact:true});
   await box.waitFor();
+  await button('整理记录').press('Enter');
+  assert.match(await box.inputValue(), /随访要点/);
+  assert.equal(queries.length,0);
+  assert.ok(await button('查找缺失信息').isDisabled());
+  await box.fill('');
   assert.equal(await button('删除').count(),0);
   for (const [i,q] of ['患者自述：两次步行，第二次没走完。周五下午方便接电话，还未预约。请列出两条需要确认的问题。','刚才患者说什么时候方便接电话？是否已经预约？请用一句话回答。'].entries()) {
     await box.fill(q);
@@ -64,6 +74,29 @@ test('clinician controls follow-up context and retains a failed question', {
   for (const width of [390,320]) {
     await page.setViewportSize({width,height:844});
     await shot('dialogue'+width);
+    const dock = await page.locator('[data-role-dock]').boundingBox();
+    const send = await button('发送').boundingBox();
+    assert.ok(send.y + send.height < dock.y, 'composer is above mobile navigation at ' + width);
+    const history = page.getByRole('log');
+    // When all turns fit, End scrolls the page instead of the transcript.
+    if (await history.evaluate(el => el.scrollHeight <= el.clientHeight)) continue;
+    await history.focus();
+    await history.evaluate(el => {
+      el.scrollTop = el.scrollHeight;
+      delete el.dataset.homeSettled;
+      el.addEventListener('scrollend', () => { el.dataset.homeSettled = 'true'; }, {once:true});
+    });
+    await page.keyboard.press('Home');
+    await page.locator('[role=log][data-home-settled=true]').waitFor();
+    await page.waitForFunction(() => document.querySelector('[role=log]').scrollTop === 0);
+    await page.setViewportSize({width,height:780});
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await history.evaluate(el=>el.scrollTop),0);
+    await page.keyboard.press('End');
+    await page.waitForFunction(() => {
+      const log = document.querySelector('[role=log]');
+      return log.scrollTop + log.clientHeight >= log.scrollHeight - 1;
+    });
   }
   await button('新对话').click();
   await button('放弃修改').click();

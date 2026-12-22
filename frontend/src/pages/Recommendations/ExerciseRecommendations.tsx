@@ -1,3 +1,4 @@
+import PatientCareLinks from '../../components/common/PatientCareLinks';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { useState, useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
@@ -46,23 +47,38 @@ const difficultyLabels: Record<string, string> = {
   hard: '困难',
 };
 
-function StaffRecommendations({ role, accountId }: { role: string; accountId: string }) {
-  const { label: uiLabel } = useInterface();
-  const dispatch = useDispatch<AppDispatch>();
-  const [searchParams, setSearchParams] = useSearchParams();
+type Staff = { role: string; accountId: string };
 
-  // URL ?patientId= 优先，医护也可从各自授权的患者目录中选择。
-  const patientId = searchParams.get('patientId') || '';
+function StaffRecommendations({ role, accountId }: Staff) {
+  const [params, setParams] = useSearchParams();
+  const patientId = params.get('patientId') || '';
   const [chosen, setChosen] = useState<PatientOption | null>(null);
-  const scoped = useScopedPatientOption(role, accountId, chosen?.id === patientId ? '' : patientId);
+  const selected = chosen?.id === patientId ? chosen : null;
+  const scoped = useScopedPatientOption(role, accountId, selected ? '' : patientId);
+  const handlePatientChange = (patient: PatientOption | null) => {
+    setChosen(patient);
+    setParams(patient ? { patientId: patient.id } : {});
+  };
+
+  // Reset inputs, requests and save receipts together, including on browser Back.
+  return <PatientRecommendations key={patientId} role={role} accountId={accountId}
+    patientId={patientId} patient={selected ?? scoped.data} onChange={handlePatientChange} />;
+}
+
+function PatientRecommendations({ role, accountId, patientId, patient, onChange }: Staff & {
+  patientId: string; patient: PatientOption | null; onChange: (patient: PatientOption | null) => void;
+}) {
+  const { label: uiLabel, text } = useInterface();
+  const dispatch = useDispatch<AppDispatch>();
   const [draftNotice, setDraftNotice] = useState('');
 
   // 过滤条件（均为可选，后端对应可选查询参数）
   const [condition, setCondition] = useState('');
   const [goal, setGoal] = useState('');
 
-  const [criteria, setCriteria] = useState({ condition: '', goal: '' });
+  const [criteria, setCriteria] = useState<{ condition: string; goal: string } | null>(null);
   const load = useCallback(async (signal: AbortSignal) => {
+    if (!criteria) return [];
     const request = dispatch(getRecommendations({ patientId, ...criteria }));
     const abort = () => request.abort();
     signal.addEventListener('abort', abort, { once: true });
@@ -72,17 +88,9 @@ function StaffRecommendations({ role, accountId }: { role: string; accountId: st
       return result;
     } finally { signal.removeEventListener('abort', abort); }
   }, [dispatch, patientId, criteria]);
-  const { data, loading, error } = useAsyncResource(load, !!patientId);
+  const { data, loading, error } = useAsyncResource(load, !!patientId && !!criteria);
   const recommendations = data ?? [];
   const submitCriteria = () => setCriteria({ condition: condition.trim(), goal: goal.trim() });
-
-  // 选中患者即以默认条件发起查询，并同步 URL
-  const handlePatientChange = (patient: PatientOption | null) => {
-    setChosen(patient);
-    setSearchParams(patient ? { patientId: patient.id } : {});
-    setDraftNotice('');
-    submitCriteria();
-  };
 
   const hasPatient = !!patientId;
 
@@ -102,13 +110,14 @@ function StaffRecommendations({ role, accountId }: { role: string; accountId: st
         <Grid container spacing={2} alignItems="center">
           <Grid item xs={12} sm={4}>
             <PatientSelect fullWidth label={uiLabel("选择患者")} role={role} actorId={accountId}
-              value={patientId ? (chosen?.id === patientId ? chosen : scoped.data ?? { id: patientId, name: patientId }) : undefined}
-              onChange={handlePatientChange} />
+              value={patientId ? (patient ?? { id: patientId, name: patientId }) : undefined}
+              onChange={onChange} />
           </Grid>
           <Grid item xs={12} sm={3}>
             <TextField
               fullWidth
               label={uiLabel("病症（可选）")}
+              disabled={!hasPatient}
               value={condition}
               onChange={(e) => setCondition(e.target.value)}
             />
@@ -117,6 +126,7 @@ function StaffRecommendations({ role, accountId }: { role: string; accountId: st
             <TextField
               fullWidth
               label={uiLabel("康复目标（可选）")}
+              disabled={!hasPatient}
               value={goal}
               onChange={(e) => setGoal(e.target.value)}
             />
@@ -137,9 +147,9 @@ function StaffRecommendations({ role, accountId }: { role: string; accountId: st
       </Paper>
 
       {/* 未选择患者 */}
-      {!hasPatient ? (
+      {!hasPatient || !criteria ? (
         <Paper sx={{ p: 4, textAlign: 'center' }}>
-          <Typography variant="body1">请先选择患者以获取训练推荐</Typography>
+          <Typography variant="body1">{hasPatient ? text('核对患者和目标后，点击「查询推荐」。', 'Check the patient and goal, then request recommendations.') : text('请先选择患者以获取训练推荐', 'Select a patient first.')}</Typography>
         </Paper>
       ) : (
         <>
@@ -233,15 +243,6 @@ function StaffRecommendations({ role, accountId }: { role: string; accountId: st
                           </Button>}
                           <Button
                             variant="contained"
-                            color="primary"
-                            component={Link}
-                            to={`/app/exercises/${exerciseId}`}
-                            disabled={!exerciseId}
-                          >
-                            开始训练
-                          </Button>
-                          <Button
-                            variant="outlined"
                             component={Link}
                             to={`/app/exercises/${exerciseId}`}
                             disabled={!exerciseId}
@@ -259,8 +260,10 @@ function StaffRecommendations({ role, accountId }: { role: string; accountId: st
       )}
 
       {draftNotice && <Alert severity="info" sx={{ mt: 2 }}>{draftNotice}</Alert>}
-      {!goal.trim() && (role === 'doctor' || role === 'health_manager') && <Alert severity="info" sx={{ mt: 2 }}>填写康复目标后，才能把一条建议存成未发布草稿。</Alert>}
-      <Button component={Link} to="/app/rehab-progress" sx={{ mt: 2 }}>查看训练反馈与周期验收</Button>
+      {hasPatient && !goal.trim() && (role === 'doctor' || role === 'health_manager') && <Alert severity="info" sx={{ mt: 2 }}>填写康复目标后，才能把一条建议存成未发布草稿。</Alert>}
+      {role === 'admin'
+        ? <Button component={Link} to="/app/rehab-plans" sx={{ mt: 2 }}>{uiLabel('康复计划')}</Button>
+        : <PatientCareLinks role={role} accountId={accountId} patientId={patientId} />}
     </Container>
   );
 }
@@ -268,5 +271,5 @@ function StaffRecommendations({ role, accountId }: { role: string; accountId: st
 export default function ExerciseRecommendations() {
   const actor = useSelector((state: RootState) => state.auth.user);
   if (actor?.role === 'patient') return <PatientPlanList />;
-  return actor ? <StaffRecommendations key={`${actor.role}:${actor.id}`} role={actor.role} accountId={actor.id} /> : null;
+  return actor ? <StaffRecommendations key={JSON.stringify([actor.role, actor.id])} role={actor.role} accountId={actor.id} /> : null;
 }

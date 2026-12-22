@@ -1,3 +1,5 @@
+import PatientSelect from '../../components/common/PatientSelect';
+import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 import ChartEntry from "./ChartEntry";
 import React, { useCallback, useState } from 'react';
 import { Link, useLocation, useParams, useNavigate } from 'react-router-dom';
@@ -96,21 +98,18 @@ const HealthRecords: React.FC = () => {
     useAsyncResource(loadRecord, Boolean(patientId) && (role === 'doctor' || role === 'health_manager'));
   const error = loadError instanceof Error ? loadError : loadError ? new Error('获取健康记录失败') : null;
 
-  // 如果没有提供patientId，返回错误信息
   if (!patientId) {
-    return (
-      <Box p={3}>
-        <Typography color="error">{text('错误：未提供患者ID', 'Error: no patient ID was provided')}</Typography>
-        <Button 
-          variant="contained" 
-          startIcon={<ArrowBackIcon />}
-          onClick={() => navigate(patientsPath)}
-          sx={{ mt: 2 }}
-        >
-          {text('返回患者列表', 'Back to patients')}
-        </Button>
-      </Box>
-    );
+    if (!actorId || (role !== 'doctor' && role !== 'health_manager')) return null;
+    const openRecord = (patient: { id: string } | null) => {
+      if (patient) navigate(location.pathname.replace(/\/$/, '') + '/' + encodeURIComponent(patient.id) + location.search);
+    };
+    return <Box>
+      <Typography variant="h5" component="h1" gutterBottom>{text('健康档案', 'Health record')}</Typography>
+      <PatientSelect role={role} actorId={actorId} label={text('选择患者', 'Select a patient')}
+        sx={{ maxWidth: 420 }} fullWidth onChange={openRecord} />
+      <PatientDirectoryStart role={role} actorId={actorId} action={text('查看健康档案', 'View health record')}
+        onChoose={openRecord} />
+    </Box>;
   }
 
   // 处理重试请求

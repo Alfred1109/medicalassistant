@@ -288,6 +288,17 @@ test(
       ),
     );
     for (const w of [1440, 390, 320]) await capture('selected', w);
+    const selectedName = page.getByRole('combobox',{name:'选择患者'});
+    assert.equal(await selectedName.inputValue(),name);
+    assert.ok(await selectedName.evaluate(el => el.scrollWidth <= el.clientWidth), 'patient name fits at 320px');
+    await page.setViewportSize({width:375,height:667});
+    await page.evaluate(()=>window.scrollTo(0,0));
+    const task = await page.getByText('打开随访审阅',{exact:true}).boundingBox();
+    const dock = await page.locator('[data-role-dock]').boundingBox();
+    assert.ok(task.y >= 0 && task.y + task.height < dock.y);
+    await page.setViewportSize({width:320,height:844});
+    await page.getByRole('button',{name:'疗程与 AI 协作'}).press('Enter');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'episode-assistance');
     await page.getByText('打开协作助手与疗程').press('Enter');
     assert.equal(requests.filter((p) => p.endsWith('/agent')).length, 0);
     await page.getByText('分析全程依据').click();

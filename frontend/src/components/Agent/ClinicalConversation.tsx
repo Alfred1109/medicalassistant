@@ -8,7 +8,7 @@ import MarkdownRenderer from '../Common/MarkdownRenderer';
 
 type Turn = { id: string; question: string; answer: string };
 
-export default function ClinicalConversation({ id }: { id: string }) {
+export default function ClinicalConversation({ id, task }: { id: string; task?: string }) {
   const { text } = useInterface();
   const [turns, setTurns] = useState<Turn[]>([]);
   const [query, setQuery] = useState('');
@@ -16,13 +16,29 @@ export default function ClinicalConversation({ id }: { id: string }) {
   const [failure, setFailure] = useState('');
   const active = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const log = useRef<HTMLDivElement>(null);
   const latest = useRef<HTMLDivElement>(null);
   const exit = useFormExit(!!query.trim(), busy, () => {});
   const reset = useDecision(id);
   useEffect(() => () => active.current?.abort(), []);
   useEffect(() => {
-    if (turns.length) latest.current?.scrollIntoView({ block: 'nearest' });
+    const pane = log.current;
+    const reply = latest.current;
+    if (pane && reply) {
+      // Scroll only the transcript; keep the composer and the page in place.
+      pane.scrollTop += reply.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+    }
   }, [turns]);
+
+  const starter = id === 'builtin-followup'
+    ? text('请从以下脱敏记录中整理随访要点，区分已确认事项和待追问问题：', 'Summarize confirmed facts and follow-up questions from these de-identified notes: ')
+    : id === 'builtin-training'
+      ? text('请整理以下训练记录，区分完成情况、困难和待核实事项：', 'Summarize progress, difficulties and open questions from this training log: ')
+      : text('请整理以下脱敏记录，区分事实和待核实事项：', 'Separate facts and open questions from these de-identified notes: ');
+  const starters = [
+    [text('整理记录', 'Summarize notes'), starter],
+    [text('查找缺失信息', 'Find missing details'), text('请列出以下记录缺失的信息和需要确认的问题，不要推测：', 'List missing details and questions to confirm without guessing: ')],
+  ];
 
   async function send(event: React.FormEvent) {
     event.preventDefault();
@@ -54,22 +70,37 @@ export default function ClinicalConversation({ id }: { id: string }) {
     }
   }
 
-  return <Stack spacing={2} sx={{ overflowWrap: 'anywhere' }}>
+  return <Stack spacing={1.5} sx={{ overflowWrap: 'anywhere' }}>
     {exit.prompt}{reset.prompt}
     <Stack direction="row" justifyContent="space-between" alignItems="center">
-      <Typography variant="h6">{text('与助手对话','Conversation')}</Typography>
+      <Typography component="h2" variant="h6">{turns.length ? text(`已对话 ${turns.length} 轮`, `Turns: ${turns.length}`) : text('开始对话','Start a conversation')}</Typography>
       {!!turns.length && <Button disabled={busy} onClick={async () => {
         if (await reset.ask('discard', text('结束当前对话并清空输入？已保存的问答记录不会删除。','End this conversation and clear the input? Saved records remain.'))) {
           setTurns([]); setFailure(''); setQuery(''); input.current?.focus();
         }
       }}>{text('新对话','New chat')}</Button>}
     </Stack>
-    <Typography variant="body2" color="text.secondary">{text(
+    <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6 }}>{text(
       '输入及最近 4 轮对话可能由外部模型处理。请勿输入可识别患者的信息。问答会保存，离开后不接续，换患者请开新对话。',
       'An external model may process your input and up to four prior turns. Exchanges are recorded; leaving ends this session. Omit identifiers and start fresh for each patient.')}</Typography>
-    <Stack role="log" spacing={2}>
+    {!turns.length && task && <Typography variant="body2">{task}</Typography>}
+    {!turns.length && <Stack direction="row" flexWrap="wrap" gap={1}>
+      {starters.map(([label, prompt]) => <Button key={label} variant="outlined" disabled={busy || !!query}
+        sx={{ minHeight: 44 }} onClick={() => { setQuery(prompt); input.current?.focus(); }}>
+        {label}
+      </Button>)}
+    </Stack>}
+    <Stack ref={log} role="log" aria-label={text('对话记录','Conversation history')} tabIndex={turns.length ? 0 : -1}
+      spacing={2} sx={{
+        '--chat-chrome': '24rem',
+        '@container workspace (max-width: 20rem)': { '--chat-chrome': '29rem' },
+        maxHeight: 'clamp(10rem, calc(100dvh - var(--top-bar, 64px) - var(--bottom-bar, 0px) - var(--chat-chrome)), 40rem)',
+        overflowY: 'auto', overflowAnchor: 'none',
+        '&& :is(h1,h2,h3,h4,h5,h6)': { typography: 'subtitle1', fontWeight: 700, mt: 1.5, mb: 0.5 },
+        '&& :is(p,li)': { lineHeight: 1.75 }, '&& pre': { whiteSpace: 'pre-wrap' }, pr: 0.5, '& > *': { flexShrink: 0 },
+        '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
       {turns.map((turn, i) => <Stack spacing={1} key={turn.id}>
-        <Paper variant="outlined" sx={{ p: 2, alignSelf: 'end', maxWidth: '92%', bgcolor: 'action.hover', whiteSpace: 'pre-wrap' }}>{turn.question}</Paper>
+        <Paper variant="outlined" sx={{ p: 1.5, alignSelf: 'end', maxWidth: '90%', bgcolor: 'primary.light', border: 0, borderBottomRightRadius: 2, whiteSpace: 'pre-wrap' }}>{turn.question}</Paper>
         <div ref={i === turns.length - 1 ? latest : null}>
           <Typography variant="caption" color="primary">{text('AI 草稿 · 非诊疗意见，请核对原始记录','AI draft · not medical advice; verify records')}</Typography>
           <MarkdownRenderer textOnlyLinks content={turn.answer} />
@@ -77,11 +108,11 @@ export default function ClinicalConversation({ id }: { id: string }) {
       </Stack>)}
     </Stack>
     {failure && <Alert severity="warning">{failure}</Alert>}
-    <Stack component="form" onSubmit={send} spacing={1}>
-      <TextField multiline minRows={2} maxRows={8} inputRef={input} inputProps={{ maxLength: 6000 }}
+    <Stack component="form" onSubmit={send} direction="row" alignItems="end" spacing={1} sx={{ pt: 1.5, borderTop: 1, borderColor: "divider" }}>
+      <TextField fullWidth size="small" multiline minRows={2} maxRows={5} inputRef={input} inputProps={{ maxLength: 6000 }}
         label={turns.length ? text('继续追问','Follow up') : text('输入问题或脱敏记录','Question or de-identified notes')}
         value={query} disabled={busy} onChange={e => setQuery(e.target.value)} />
-      <Button sx={{ alignSelf: 'end' }} type="submit" variant="contained" disabled={busy || !query.trim()}>
+      <Button sx={{ minHeight: 44 }} type="submit" variant="contained" disabled={busy || !query.trim()}>
         {busy ? text('正在生成…','Generating…') : text('发送','Send')}
       </Button>
     </Stack>

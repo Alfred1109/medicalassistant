@@ -339,7 +339,7 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'patient.documents.detail': <ConsentDocumentView />,
   admin: <AdminDashboard />,
   'admin.index': <AdminHome />,
-  'admin.workspace': <AdminHome />,
+  'admin.workspace': <Navigate to="/app/admin" replace />,
   'admin.doctors': <DoctorManagement />,
   'admin.patients': <AdminPatientManagement />,
   'admin.patient-links': <PatientLinks />,

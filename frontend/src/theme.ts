@@ -86,6 +86,7 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
   return createTheme({
     spacing: compactMode ? 6 : 8,
     palette: {
+      ...(workspace && { divider: tokens.line }),
       mode: dark ? 'dark' : 'light',
       primary: primaryPalette,
       secondary: secondaryPalette,
@@ -197,8 +198,8 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
           root: {
             overflowWrap:'anywhere',
             textTransform: 'none',
-            borderRadius: isSoftLight ? 12 : 8,
-            minHeight: !workspace || isSoftLight ? 44 : undefined,
+            borderRadius: workspace ? 10 : isSoftLight ? 12 : 8,
+            minHeight: !workspace || isSoftLight ? 44 : 36,
             '@media (pointer: coarse)': { minHeight: 44 },
             '&:active': { boxShadow: 'none', filter: 'brightness(0.93)' },
             boxShadow: 'none',
@@ -347,6 +348,15 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
               },
               '.MuiTextField-root > .MuiInputLabel-outlined + .MuiOutlinedInput-root legend': { display:'none' },
               '.MuiFormControl-root': { maxWidth:'100%' },
+            },
+            // The shell owns page gutters; embedded form containers keep their own spacing.
+            'main > .MuiContainer-root': { paddingInline: 0, marginBlock: 0 },
+            'main .MuiPaper-root:is(.MuiPaper-elevation1, .MuiPaper-elevation2, .MuiPaper-elevation3):not(.MuiAlert-root, .MuiAppBar-root)': {
+              boxShadow: 'none', backgroundImage: 'none', border: '1px solid ' + tokens.line,
+            },
+            'main .MuiPaper-root:not(.MuiPaper-rounded)': { borderRadius: 0 },
+            'main :is(button, a, input, textarea, [tabindex]):focus-visible': {
+              scrollMarginBlockEnd: 'var(--bottom-bar, 0px)',
             },
             'main h1.MuiTypography-root': { ...pageTitle, overflowWrap:'anywhere', textWrap:'balance' },
             'main h2.MuiTypography-root': { ...responsive('section'), fontWeight:weights.strong, lineHeight:leading.heading },

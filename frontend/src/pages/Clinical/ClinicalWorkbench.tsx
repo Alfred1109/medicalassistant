@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 import PatientSelect from '../../components/common/PatientSelect';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -94,6 +95,7 @@ export default function ClinicalWorkbench() {
 function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['user']> }) {
   const { text } = useInterface();
   const location = useLocation();
+  const [toolsPatient, setToolsPatient] = useState('');
   const [showId, setShowId] = useState(false);
   const [chosen, setChosen] = useState<PatientOption | null>(null);
   const routeState = location.state as { patientDirectory?: PatientDirectoryContext; workspacePatient?: PatientOption } | null;
@@ -271,11 +273,13 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
   const actions = [
     [text('病历录入与查阅', 'Visit notes'), destinations.chart],
     [text('ICF 评估', 'ICF assessment'), destinations.assessment],
+    [text('康复评估报告', 'Assessment reports'), '/app/rehab-assessment?patientId=' + patientQuery],
     [text('康复训练方案', 'Rehabilitation plan'), destinations.plan],
     [text('训练进度', 'Training progress'), destinations.progress],
     [text('患者随访', 'Patient follow-ups'), destinations.visits],
   ];
   const secondaryActions = [
+    [text('训练推荐', 'Exercise recommendations'), '/app/exercise-recommendations?patientId=' + patientQuery],
     [text('健康档案', 'Health record'), `${workspacePath}/health-records/${patientQuery}`],
     [text('数据监测', 'Monitoring'), `${workspacePath}/monitoring/${patientQuery}${chosenPlan ? `?planId=${encodeURIComponent(chosenPlan.id)}` : ""}`],
     [text('患者设备', 'Patient devices'), `${workspacePath}/devices?patientId=${patientQuery}`],
@@ -325,43 +329,80 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
     [text('随访时间待核对', 'Follow-ups missing a valid time'), portrait.missing_followup_time],
   ] as const : [];
 
-  return <Box>
+  return <Box sx={{ maxWidth: 1440, mx: "auto" }}>
     {returnDirectory && <Button component={Link} to={`${workspacePath}/patients`}
       state={{ patientDirectory: returnDirectory }} size="small" sx={{ mb: 1 }}>
       {text('返回患者目录', 'Back to patient directory')}
     </Button>}
-    <Stack direction={{xs:"column", sm:"row"}} flexWrap="wrap" gap={1} alignItems={{xs:"stretch", sm:"center"}} sx={{mb:1.5}}>
-    <Typography variant="h5" component="h1">
-      {isCareStaff ? text('患者工作区', 'Patient workspace') : text('患者记录', 'Clinical records')}
-    </Typography>
-    {(isCareStaff || actor.role === 'admin') && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{flex:{xs:'none', sm:'1 1 300px'},minWidth:0}}>
+    <WorkspaceHeading title={isCareStaff ? text('患者工作区', 'Patient workspace')
+      : actor.role === 'patient' ? text('康复历程', 'Rehabilitation journey') : text('患者记录', 'Clinical records')}>
+    {(isCareStaff || actor.role === 'admin') && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{flex:{xs:'1 1 100%', sm:'1 1 340px'},minWidth:0}}>
       <PatientSelect size="small" label={text('选择患者', 'Select a patient')} role={actor.role} actorId={actor.id}
         value={selected ? { id: selected, name: selectedPatientName } : undefined}
-        sx={{ width: { xs: '100%', sm: 340 } }} onChange={choosePatient} />
+        sx={{ width: { xs: '100%', sm: 340 }, ml: { sm: 'auto' } }} onChange={choosePatient} />
       {actor.role === 'admin' && !selected && !showId &&
         <Button onClick={() => setShowId(true)}>{text('按完整编号打开', 'Open by full ID')}</Button>}
       {actor.role === 'admin' && (selected || showId) && <TextField size="small" label={text('患者编号', 'Patient ID')} value={patientId}
         onChange={event => handlePatientChange(event.target.value)} />}
     </Stack>}
-    </Stack>
-    {selected && isCareStaff && <Paper variant="outlined" sx={{ mb: 2, p: { xs: 1.5, sm: 2 }, display:'flex', alignItems:'center', flexWrap:'wrap', columnGap:2, rowGap:0.5 }}>
-      <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 1, overflowWrap:'anywhere' }}>
-        {text('当前患者：', 'Current patient: ')}{selectedPatientName}
-      </Typography>
-      {chosenPlan && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-        {text('当前方案：', 'Selected plan: ')}{chosenPlan.name}
-      </Typography>}
-      <Stack component="nav" aria-label={text('患者康复流程','Patient care steps')} direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
-        {actions.map(([label, to]) => <Button key={to} sx={{minHeight:40, bgcolor:'action.hover'}} component={Link} to={to}
-          state={journey}>{label}</Button>)}
-      </Stack>
-      <Box>
-        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-          {secondaryActions.map(([label, to]) => <Button key={to} sx={{color:'text.primary',minHeight:36}} size="small" component={Link} to={to}
-            state={journey}>{label}</Button>)}
+    </WorkspaceHeading>
+      {careStepDetails && <Paper component="section" aria-label={text('患者康复进度', 'Patient rehabilitation status')}
+        variant="outlined" sx={{ mb: 2, p: { xs: 1.5, sm: 2 }, borderLeft: '4px solid', borderLeftColor: `${careTone}.main` }}>
+        <Stack spacing={1.5} direction={{xs:'column',lg:'row'}} alignItems={{lg:'center'}} justifyContent="space-between">
+          <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1.5}>
+            <Box sx={{ minWidth: 0 }}>
+              {isCareStaff && chosenPlan && <Typography variant="body2" color="text.secondary" mb={0.5}>
+                {text('当前方案：', 'Selected plan: ')}{chosenPlan.name}
+              </Typography>}
+              {!isCareStaff && <Typography variant="body2" color="text.secondary">{text('当前办理状态', 'Current care status')}</Typography>}
+              <Typography component="h2" variant="h6" sx={{ mt: 0.25, overflowWrap: 'anywhere' }}>{careStepDetails.stage}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{careStepDetails.next}</Typography>
+            </Box>
+            {isCareStaff && <Button component={Link} variant="contained" to={careStepDetails.href}
+              state={journey} sx={{ minHeight: 44, alignSelf: { xs: 'stretch', sm: 'center' }, flexShrink: 0 }}>{careStepDetails.label}</Button>}
+          </Stack>
+          <Box component="dl" aria-label={text('随访概况', 'Follow-up overview')} sx={{ m: 0, display:'flex',flexWrap:'wrap',gap:1.5 }}>
+            {careMetrics.map(([label, value]) => (
+              <Box key={label} sx={{display:'flex',alignItems:'baseline',gap:0.5}}>
+                <Typography component="dt" variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{label}</Typography>
+                <Typography component="dd" variant="body1" fontWeight={700} sx={{ m: 0, fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>
+              </Box>
+            ))}
+          </Box>
         </Stack>
+      </Paper>}
+    {selected && isCareStaff && <Box key={selected} sx={{ mb: 2 }}>
+      <Box component="nav" aria-label={text('患者康复流程','Patient care steps')} sx={{
+        display:'grid', gap:0.75, gridTemplateColumns:'repeat(2, minmax(0, 1fr))',
+        '@container workspace (min-width: 26rem)': { gridTemplateColumns:'repeat(3, minmax(0, 1fr))' },
+        '@container workspace (min-width: 52rem)': { gridTemplateColumns:'repeat(6, minmax(0, 1fr))' },
+      }}>
+        {actions.map(([label, to], index) => <Button key={to} component={Link} to={to} state={journey}
+          size="small" sx={{ minHeight:44, px:0.5, minWidth:0, lineHeight:1.4, bgcolor:'background.paper',
+            border:1, borderColor:'divider', color:'text.primary', gap:0.75 }}>
+          <Box component="span" aria-hidden="true" sx={{ color:'primary.main', fontVariantNumeric:'tabular-nums' }}>
+            {index + 1}
+          </Box>{label}
+        </Button>)}
       </Box>
-    </Paper>}
+      <Stack direction="row" flexWrap="wrap" alignItems="center" justifyContent="space-between" mt={0.5}>
+        <Button size="small" sx={{ minHeight: 44 }} aria-expanded={toolsPatient === selected} aria-controls="patient-tools"
+          onClick={() => setToolsPatient(toolsPatient === selected ? '' : selected)}>
+          {toolsPatient === selected ? text('收起工具','Hide tools') : text('更多患者工具','More patient tools')}
+        </Button>
+        {chosenPlan && patientDataReady && tab === 'portrait' && <Button size="small" sx={{ minHeight: 44 }} onClick={() => {
+          const target = document.getElementById('episode-assistance');
+          target?.focus({ preventScroll: true });
+          target?.scrollIntoView({ block: 'center' });
+        }}>{text('疗程与 AI 协作','Episode and AI')}</Button>}
+      </Stack>
+      <Box id="patient-tools" component="nav" aria-label={text('患者相关工具','Patient tools')}
+        sx={{ display: toolsPatient === selected ? 'grid' : 'none', gap: 1,
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 8rem), 1fr))' }}>
+        {secondaryActions.map(([label, to]) => <Button key={to} component={Link} to={to} state={journey}
+          variant="outlined" size="small" sx={{ minHeight: 44 }}>{label}</Button>)}
+      </Box>
+    </Box>}
     {contextError && <Alert severity="warning" sx={{ mb: 2 }}>{contextError}
       <Button size="small" onClick={() => setContextRevision(value => value + 1)}>重试</Button>
     </Alert>}
@@ -378,34 +419,12 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
     {!selected && clinical && <PatientDirectoryStart role={actor.role} actorId={actor.id}
       action={isCareStaff ? text('打开工作区', 'Open workspace') : text('查看记录', 'View record')} onChoose={choosePatient} />}
     {selected && <Tabs aria-label={text('患者资料', 'Patient information')} value={tab} onChange={handleTabChange}
-      variant="scrollable" scrollButtons="auto" sx={{ mb: 2 }}>
+      variant="scrollable" scrollButtons="auto" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
       <Tab value="portrait" label={isCareStaff ? text('患者画像','Patient overview') : text('画像', 'Overview')} /><Tab value="education" label={text('宣教', 'Education')} />
       <Tab value="reports" label={text('报告', 'Reports')} /><Tab value="voice" label={text('语音', 'Voice')} />
       <Tab value="indicators" label={text('指标', 'Indicators')} /><Tab value="scope" label={text('项目范围', 'Project scope')} />
     </Tabs>}
     {patientDataReady && tab === 'portrait' && portrait && <Stack spacing={2}>
-      {careStepDetails && <Paper component="section" aria-label={text('患者康复进度', 'Patient rehabilitation status')}
-        variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, borderLeft: '4px solid', borderLeftColor: `${careTone}.main` }}>
-        <Stack spacing={1.5} direction={{xs:'column',lg:'row'}} alignItems={{lg:'center'}} justifyContent="space-between">
-          <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1.5}>
-            <Box sx={{ minWidth: 0 }}>
-              {!isCareStaff && <Typography variant="body2" color="text.secondary">{text('当前办理状态', 'Current care status')}</Typography>}
-              <Typography component="h2" variant="h6" sx={{ mt: 0.25, overflowWrap: 'anywhere' }}>{careStepDetails.stage}</Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{careStepDetails.next}</Typography>
-            </Box>
-            {isCareStaff && <Button component={Link} variant="contained" to={careStepDetails.href}
-              state={journey} sx={{ alignSelf: { xs: 'stretch', sm: 'center' }, flexShrink: 0 }}>{careStepDetails.label}</Button>}
-          </Stack>
-          <Box component="dl" aria-label={text('随访概况', 'Follow-up overview')} sx={{ m: 0, display:'flex',flexWrap:'wrap',gap:1.5 }}>
-            {careMetrics.map(([label, value]) => (
-              <Box key={label} sx={{display:'flex',alignItems:'baseline',gap:0.5}}>
-                <Typography component="dt" variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{label}</Typography>
-                <Typography component="dd" variant="body1" fontWeight={700} sx={{ m: 0, fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>
-              </Box>
-            ))}
-          </Box>
-        </Stack>
-      </Paper>}
       {isCareStaff && <PatientPanorama key={selected} patientId={selected} patientName={portrait.patient.name}
         doctor={actor.role==='doctor'} base={workspacePath} plans={available} selected={chosenPlan?.id || ''}
         state={journey} onSelect={id=>{

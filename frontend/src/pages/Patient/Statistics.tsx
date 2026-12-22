@@ -123,12 +123,12 @@ const PatientStatistics: React.FC<{ account: string }> = ({ account }) => {
       {feedback.data && <Grid item xs={12}>
         <Paper sx={{ p: 3 }}>
           <Typography variant="h6" gutterBottom>{text('本页自报次数', 'Self-reports on this page')}</Typography>
-          <Box sx={{ width: '100%', height: 220 }}>
+          <Box sx={{ width: '100%', height: 220, overflow: 'clip' }}>
             <ResponsiveContainer>
               <BarChart data={chartRows}>
                 <XAxis dataKey="name" interval={0} tick={{ fontSize: 12 }} />
                 <YAxis width={40} allowDecimals={false} />
-                <Tooltip />
+                <Tooltip isAnimationActive={false} />
                 <Bar isAnimationActive={false} dataKey="count" name={text('次数', 'Count')} fill="var(--rehab-chart)" />
               </BarChart>
             </ResponsiveContainer>

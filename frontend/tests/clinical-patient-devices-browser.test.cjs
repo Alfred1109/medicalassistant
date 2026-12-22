@@ -603,6 +603,7 @@ async function withDeviceFixture(browserBinary, run) {
       await waitForText(browser, '病历录入与查阅');
       await waitForExpr(browser, `document.querySelector('nav[aria-label="角色导航"] a[href$="/rehab-plans?patientId=p1"]') !== null`,
         '全局康复入口保留当前患者');
+      await clickElement(browser, 'button', {exact:'更多患者工具'});
       await clickElement(browser, 'a', { exact: '患者设备' });
       await waitForText(browser, '患者设备管理');
       await waitForExpr(browser,
@@ -817,7 +818,8 @@ test('医护患者设备管理页真实浏览器验收（Chromium + 实际前端
       await waitForText(browser, '患者二');
       assert.ok(state.calls.some(call => call.path === '/api/health-managers/patients' && call.query.q === '患者二' && call.query.skip === '0'));
       await clickElement(browser, 'button[aria-label="打开患者工作区"]');
-      await waitForText(browser, '当前患者：患者二');
+      await waitForExpr(browser, `[...document.querySelectorAll('input[role=combobox]')].some(input=>input.value==='患者二')`, '已选中患者二');
+      await clickElement(browser, 'button', {exact:'更多患者工具'});
       await waitForText(browser, '病历录入与查阅');
       await clickElement(browser, 'a', { exact: '患者设备' });
       await waitForText(browser, '合成手环');
@@ -876,18 +878,16 @@ test('医护患者设备管理页真实浏览器验收（Chromium + 实际前端
     try {
       await seedSession('doctor');
       await navigate(browser, `${base}${DEPLOY_PREFIX}/app/doctor`);
-      const menuClosed = `document.querySelector('button[aria-label="打开菜单"]').getAttribute('aria-expanded') === 'false'`;
-      const drawerInPlace = `Math.abs(document.querySelector('.MuiDrawer-paper').getBoundingClientRect().left) < 0.5`;
-      await clickElement(browser, 'button[aria-label="打开菜单"]');
-      await waitForExpr(browser, drawerInPlace, '导航菜单展开');
-      await clickElement(browser, 'button[aria-label="关闭菜单"]');
-      await waitForExpr(browser, menuClosed, '菜单关闭');
-      await clickElement(browser, 'button[aria-label="打开菜单"]');
+      await clickElement(browser, 'nav a', { exact: '我的' });
+      await waitForExpr(browser, `location.pathname.endsWith('/app/profile')`, '我的页面');
+      await clickElement(browser, 'nav a', { exact: '工作台' });
+      await waitForExpr(browser, `location.pathname.endsWith('/app/doctor')`, '工作台');
+      await clickElement(browser, 'nav a', { exact: '我的' });
       await clickElement(browser, 'input[aria-label="搜索菜单"]');
       await browser.session.send('Input.insertText', { text: '患者工作区' });
-      await clickElement(browser, '.MuiListItemButton-root', { exact: '患者工作区' });
+      await clickElement(browser, 'main nav a', { exact: '患者工作区' });
       await waitForExpr(browser, `location.pathname.endsWith('/app/doctor/clinical')`, '患者工作区');
-      await waitForExpr(browser, menuClosed, '跳转后菜单关闭');
+      await waitForExpr(browser, `!document.querySelector('input[aria-label="搜索菜单"]')`, '跳转后离开我的页面');
       assert.equal(await evaluate(browser, 'document.documentElement.scrollWidth - document.documentElement.clientWidth'), 0);
 
       await seedSession('admin');

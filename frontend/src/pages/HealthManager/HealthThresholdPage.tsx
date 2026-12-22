@@ -2,16 +2,13 @@ import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import Divider from '@mui/material/Divider';
 import Paper from '@mui/material/Paper';
-import Breadcrumbs from '@mui/material/Breadcrumbs';
 import Link from '@mui/material/Link';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
 import PatientSelect from '../../components/common/PatientSelect';
 import { useScopedPatientOption } from '../../hooks/usePatientOptions';
-import HomeIcon from '@mui/icons-material/Home';
 import MonitorHeartIcon from '@mui/icons-material/MonitorHeart';
-import TuneIcon from '@mui/icons-material/Tune';
 
 // 导入健康阈值管理组件
 import HealthThresholdManagement from '../../components/HealthManager/HealthThresholdManagement';
@@ -27,35 +24,13 @@ const HealthThresholdPage = () => {
 
   return (
     <Box>
-      {/* 面包屑导航 */}
-      <Breadcrumbs aria-label="breadcrumb" sx={{ mb: 2 }}>
-        <Link
-          component={RouterLink}
-          to="/app/health-manager"
-          underline="hover"
-          sx={{ display: 'flex', alignItems: 'center' }}
-        >
-          <HomeIcon sx={{ mr: 0.5 }} fontSize="inherit" />
-          {text('首页', 'Home')}
-        </Link>
-        <Link
-          component={RouterLink}
-          to="/app/health-manager/monitoring"
-          underline="hover"
-          sx={{ display: 'flex', alignItems: 'center' }}
-        >
-          <MonitorHeartIcon sx={{ mr: 0.5 }} fontSize="inherit" />
-          {text('健康监测', 'Monitoring')}
-        </Link>
-        <Typography
-          sx={{ display: 'flex', alignItems: 'center' }}
-          color="text.primary"
-        >
-          <TuneIcon sx={{ mr: 0.5 }} fontSize="inherit" />
-          {text('阈值', 'Thresholds')}
-          {patientId && ` - ${scoped.data?.name || (scoped.loading ? text('加载中…', 'Loading...') : patientId)}`}
-        </Typography>
-      </Breadcrumbs>
+      <Link component={RouterLink} underline="hover"
+        to={'/app/health-manager/monitoring' + (patientId ? '/' + encodeURIComponent(patientId) : '')}
+        sx={{ display: 'inline-flex', alignItems: 'center', mb: 2, gap: 1 }}>
+        <MonitorHeartIcon fontSize="small" />
+        {text('返回健康监测', 'Back to monitoring')}
+        {patientId && scoped.data?.name && ' · ' + scoped.data.name}
+      </Link>
 
       <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 3 } }}>
         <Typography component="h1" variant="h5" gutterBottom>

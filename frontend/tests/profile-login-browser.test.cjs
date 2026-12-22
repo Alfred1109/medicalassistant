@@ -47,6 +47,7 @@ test('profile offers password changes only to native password holders', {
       return route.fulfill({ json });
     });
     await page.goto(origin + '/medical/app/profile');
+    await page.getByRole('button', { name: '个人资料', exact: true }).click();
     await page.getByRole('heading', { name: '个人资料', level: 1 }).waitFor({ timeout: 6000 });
     const change = page.getByRole('button', { name: '修改密码' });
     assert.equal(await change.count(), mode === 'legacy' ? 1 : 0);

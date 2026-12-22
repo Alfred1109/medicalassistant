@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useState, useEffect } from 'react';
 import { useSelector } from 'react-redux';
@@ -222,8 +223,7 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
 
   return (
     <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
-      <Typography variant="h4" component="h1" gutterBottom>
-        {uiLabel("系统设置")}{' '}</Typography>
+      <WorkspaceHeading title={uiLabel(platformEntry ? "平台设置" : "个人设置")} />
       
       <Card>
         <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>

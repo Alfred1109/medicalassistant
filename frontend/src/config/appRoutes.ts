@@ -168,7 +168,7 @@ export const APP_ROUTES: AppRouteNode[] = [
       { id: 'doctor.index', index: true, hidden: true },
       { id: 'doctor.knowledge', path: 'knowledge', hidden: true },
       { id: 'doctor.tasks', path: 'tasks', menu: { name: '任务中心', icon: 'assignment' } },
-      { id: 'doctor.patients', path: 'patients', menu: { name: '患者管理', icon: 'patient' } },
+      { id: 'doctor.patients', path: 'patients', menu: { name: '患者列表', icon: 'patient' } },
       { id: 'doctor.health-records', path: 'health-records/:patientId?', hidden: true },
       { id: 'doctor.follow-ups', path: 'follow-ups', menu: { name: '随访管理', icon: 'eventNote' } },
       { id: 'doctor.form-fill', path: 'form-fill', menu: { name: '问卷填报', icon: 'assignment' } },
@@ -193,7 +193,7 @@ export const APP_ROUTES: AppRouteNode[] = [
     children: [
       { id: 'health-manager.index', index: true, hidden: true },
       { id: 'health-manager.tasks', path: 'tasks', menu: { name: '任务中心', icon: 'assignment' } },
-      { id: 'health-manager.patients', path: 'patients', menu: { name: '患者管理', icon: 'patient' } },
+      { id: 'health-manager.patients', path: 'patients', menu: { name: '患者列表', icon: 'patient' } },
       { id: 'health-manager.health-records', path: 'health-records/:patientId?', hidden: true },
       { id: 'health-manager.health-data-timeline', path: 'health-data-timeline/:patientId?', menu: { name: '健康数据时间线', icon: 'timeline' } },
       { id: 'health-manager.thresholds', path: 'thresholds/:patientId?', menu: { name: '健康数据阈值', icon: 'tune' } },
@@ -222,9 +222,9 @@ export const APP_ROUTES: AppRouteNode[] = [
       { id: 'patient.todos', path: 'todos', menu: { name: '待办中心', icon: 'assignment' } },
       { id: 'patient.questionnaires', path: 'questionnaires', menu: { name: '我的问卷', icon: 'assignment' } },
       { id: 'patient.questionnaires.detail', path: 'questionnaires/:taskId', hidden: true },
-      { id: 'patient.health-records', path: 'health-records', menu: { name: '健康档案', icon: 'folder' } },
+      { id: 'patient.health-records', path: 'health-records', menu: { name: '我的健康', icon: 'folder' } },
       { id: 'patient.service-packages', path: 'service-packages', menu: { name: '机构服务包', icon: 'assignment' } },
-      { id: 'patient.clinical', path: 'clinical', menu: { name: '康复记录', icon: 'folder' } },
+      { id: 'patient.clinical', path: 'clinical', menu: { name: '康复历程', icon: 'folder' } },
       { id: 'patient.daily-records', path: 'daily-records', menu: { name: '日常记录', icon: 'eventNote' } },
       { id: 'patient.devices', path: 'devices', menu: { name: '设备绑定', icon: 'devices' } },
       { id: 'patient.communications', path: 'communications', menu: { name: '医患沟通', icon: 'chat' } },
@@ -247,7 +247,7 @@ export const APP_ROUTES: AppRouteNode[] = [
     menu: { name: '管理员', icon: 'admin' },
     children: [
       { id: 'admin.index', index: true, hidden: true },
-      { id: 'admin.workspace', path: 'workspace', menu: { name: '管理工作台', icon: 'dashboard' } },
+      { id: 'admin.workspace', path: 'workspace', hidden: true },
       { id: 'admin.doctors', path: 'doctors', menu: { name: '医生管理', icon: 'doctor' } },
       { id: 'admin.patients', path: 'patients', menu: { name: '患者管理', icon: 'patient' } },
       { id: 'admin.patient-links', path: 'patient-links', menu: { name: '患者与问卷来源', icon: 'assignment' } },
@@ -304,7 +304,7 @@ export const NAV_BASE: NavEntry[] = [
       { routeId: 'rehab-assessment' },
       { routeId: 'rehab-progress', roles: [...DOCTOR_ROLES, ...HEALTH_MANAGER_ROLES, ...PATIENT_ROLES] },
       { routeId: 'exercises' },
-      { routeId: 'exercise-recommendations', roles: PATIENT_ROLES },
+      { routeId: 'exercise-recommendations', name: '训练咨询', roles: PATIENT_ROLES },
       { routeId: 'patient.education', roles: PATIENT_ROLES },
     ],
   },
@@ -346,7 +346,6 @@ export const NAV_SECTIONS: NavGroup[] = [
     roles: ADMIN_ROLES,
     path: '/app/admin/operations',
     children: [
-      { routeId: 'admin.workspace' },
       { routeId: 'admin.clinical' },
       { routeId: 'admin.service-packages' },
       { routeId: 'admin.visualization' },
@@ -391,7 +390,7 @@ export const NAV_SECTIONS: NavGroup[] = [
     children: [
       { routeId: 'admin.tags' },
       { routeId: 'agents' },
-      { routeId: 'admin.settings', name: '系统设置', icon: 'tune' },
+      { routeId: 'admin.settings', name: '平台设置', icon: 'tune' },
       { routeId: 'admin.permission-audit', name: '权限审计', icon: 'admin' },
       { routeId: 'admin.audit-logs' },
     ],
@@ -516,7 +515,6 @@ export function resolveRoutePaths(
 }
 
 export const APP_ROUTE_PATHS: Record<string, string> = resolveRoutePaths();
-export const APP_ROUTE_IDS: string[] = flattenRoutes().map(node => node.id);
 
 /** 路由节点的菜单元数据（按 id 查找） */
 export function routeMenuMeta(id: string): RouteMenuMeta | undefined {

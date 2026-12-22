@@ -200,6 +200,12 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
             <Typography id="clinical-tasks-title" variant="h6" component="h2" fontWeight={700}>
               {tasks ? category[1] : text('待处理工作', 'Work to do')}
             </Typography>
+            {tasks && show('followups') && <Button component={Link} to="/app/agents/builtin-followup" state={{ fromTasks: true }}>
+              {text('随访准备助手', 'Follow-up assistant')}
+            </Button>}
+            {tasks && show('training') && <Button component={Link} to="/app/agents/builtin-training" state={{ fromTasks: true }}>
+              {text('训练反馈助手', 'Training assistant')}
+            </Button>}
             {!tasks && !review.loading && !overdue.loading && !training.loading && <WorkBrief taskPath={taskPath}
               scope={isManager ? 'health_manager' : 'doctor'}
               facts={{ review:review.error ? null : review.total, overdue:overdue.error ? null : overdue.total,

@@ -1,6 +1,6 @@
 import { useInterface } from '../interface/InterfaceProvider';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Box, Typography, Container, Paper, Alert, Button, Stack } from '@mui/material';
+import { Box, Typography, Container, Alert, Button, Stack } from '@mui/material';
 import { useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import type { RootState } from '../store';
@@ -127,11 +127,7 @@ const NotificationWorkspace: React.FC<{ role?: string }> = ({ role }) => {
   };
 
   return (
-    <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
-      <Paper elevation={3} sx={{ p: 3 }}>
-        <Typography variant="h4" component="h1" gutterBottom>
-          {uiLabel("通知中心")}{' '}</Typography>
-        
+    <Container maxWidth="lg" disableGutters>
         {error && (
           <Alert severity="error" sx={{ mb: 2 }} action={<Button onClick={fetchNotifications}>{uiLabel("重试")}</Button>}>
             {error}
@@ -151,12 +147,11 @@ const NotificationWorkspace: React.FC<{ role?: string }> = ({ role }) => {
             onNotificationClick={openNotification}
           />
         </Box>
-        <Stack direction="row" spacing={2} justifyContent="flex-end" alignItems="center" sx={{ mt: 2 }}>
+        <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} justifyContent="flex-end" alignItems="center" sx={{ mt: 2 }}>
           <Button disabled={loading || page === 0} onClick={() => setPage(value => value - 1)}>{uiLabel("上一页")}</Button>
           <Typography variant="body2">第 {page + 1} 页</Typography>
           <Button disabled={loading || notifications.length < PAGE_SIZE} onClick={() => setPage(value => value + 1)}>{uiLabel("下一页")}</Button>
         </Stack>
-      </Paper>
     </Container>
   );
 };

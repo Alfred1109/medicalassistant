@@ -93,7 +93,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
   onNotificationClick,
   onSettingsClick
 }) => {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
   const [currentTab, setCurrentTab] = useState<string>('all');
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [filterMenuAnchorEl, setFilterMenuAnchorEl] = useState<null | HTMLElement>(null);
@@ -316,12 +316,12 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
   
   return (
     <Paper sx={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <Box sx={{ p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: 1, borderColor: 'divider' }}>
+      <Box sx={{ p: 2, display: 'flex', flexWrap: 'wrap', gap: 1, justifyContent: 'space-between', alignItems: 'center', borderBottom: 1, borderColor: 'divider' }}>
         <Box display="flex" alignItems="center">
-          <Badge badgeContent={unreadCount} color="error" sx={{ mr: 1 }}>
-            <NotificationsIcon />
-          </Badge>
-          <Typography variant="h6">{uiLabel("通知中心")}</Typography>
+          <Typography component="h1" variant="h5">{uiLabel("通知中心")}</Typography>
+          <Typography variant="body2" color="text.secondary" ml={1}>
+            {text('本页未读', 'Unread on page')} · {unreadCount}
+          </Typography>
         </Box>
         <Box>
           <Tooltip title={uiLabel("过滤")}>
@@ -492,7 +492,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
         sx={{ px: 2, borderBottom: 1, borderColor: 'divider' }}
       >
         <Tab
-          icon={<Badge badgeContent={unreadCount} color="error"><NotificationsIcon /></Badge>}
+          icon={<NotificationsIcon />}
           iconPosition="start"
           label={uiLabel("全部")}
           value="all"

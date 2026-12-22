@@ -12,6 +12,7 @@ export default function PatientAssistantRecommendations() {
   if (role !== 'patient') return <ExerciseRecommendations />;
   return (
     <Stack spacing={2}>
+      <Typography component="h2" variant="h5">{text('训练咨询', 'Training support')}</Typography>
       <Paper variant="outlined" sx={{ p: 2 }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ xs: 'stretch', sm: 'center' }} justifyContent="space-between">
           <Typography variant="body2" color="text.secondary">

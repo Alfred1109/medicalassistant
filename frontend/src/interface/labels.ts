@@ -1,4 +1,10 @@
 export const englishLabels: Readonly<Record<string, string>> = {
+  '个人设置': 'Personal settings',
+  '平台设置': 'Platform settings',
+  '患者列表': 'Patient list',
+  '我的健康': 'My health',
+  '康复历程': 'Rehabilitation journey',
+  '训练咨询': 'Training support',
   '当前阈值': 'Current thresholds',
   '健康': 'Health',
   '机构与人员': 'Organizations and people',

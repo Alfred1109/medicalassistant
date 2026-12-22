@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useEffect, useState } from 'react';
 import {
   Alert, Box, Button, Chip, CircularProgress, InputAdornment, Paper, Stack,
@@ -56,7 +57,7 @@ function PatientDirectory({ role, actorId }: { role: string; actorId: string }) 
   };
 
   return <Stack spacing={2} sx={{ p: { xs: 0, sm: 1 }, maxWidth: 1180, mx: 'auto' }}>
-    <Typography component="h1" variant="h5" fontWeight={700}>{text('患者管理', 'Patient management')}</Typography>
+    <WorkspaceHeading title={text('患者列表', 'Patient list')} />
     <Box component="form" onSubmit={event => {
       event.preventDefault();
       if (searchChanged) {

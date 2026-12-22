@@ -26,7 +26,7 @@ const Profile = loaded.exports.default;
 
 function render(user, mode = 'oidc') {
   const store = configureStore({ reducer: () => ({ auth: { user, mode } }) });
-  const router = createMemoryRouter([{ path: "/", element: React.createElement(Profile) }]);
+  const router = createMemoryRouter([{ path: "/", element: React.createElement(Profile) }], { initialEntries: ['/?view=account'] });
   try {
     return renderToStaticMarkup(React.createElement(Provider, { store }, React.createElement(RouterProvider, { router })));
   } finally {

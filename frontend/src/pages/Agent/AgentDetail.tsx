@@ -1,15 +1,15 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useDecision } from '../../hooks/useDecision';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import {
   Alert,
   Box,
   Button,
   Container,
-  Grid,
   Paper,
   Typography,
 
@@ -41,6 +41,10 @@ const AgentDetail = () => {
   const dispatch = useDispatch<AppDispatch>();
   
   const actor = useSelector((state: RootState) => state.auth.user);
+  const fromTasks = useLocation().state?.fromTasks === true;
+  const queue = id === 'builtin-followup' ? 'followups' : id === 'builtin-training' ? 'training' : null;
+  const taskPath = fromTasks && queue && (actor?.role === 'doctor' || actor?.role === 'health_manager')
+    ? (actor.role === 'doctor' ? '/app/doctor' : '/app/health-manager') + '/tasks?queue=' + queue : null;
   const scope = JSON.stringify([actor?.id, actor?.role, id]);
   const load = React.useCallback(async (signal: AbortSignal) => {
     const { data } = await http.get<Agent>('/agents/' + id, { signal });
@@ -109,18 +113,15 @@ const AgentDetail = () => {
   }
   
   return (
-    <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
+    <Container maxWidth={false} disableGutters sx={{ maxWidth: 1040, mx: "auto" }}>
       {prompt}
-      <Box display="flex" alignItems="center" flexWrap="wrap" gap={1} mb={3}>
+      <WorkspaceHeading title={selectedAgent.name}>
         <Button
           startIcon={<ArrowBackIcon />}
-          onClick={() => navigate('/app/agents')}
-          sx={{ mr: 2 }}
+          onClick={() => navigate(taskPath || '/app/agents')}
+          sx={{ flexShrink: 0 }}
         >
-          {uiLabel("返回")}{' '}</Button>
-        <Typography variant="h4" component="h1" sx={{ flexGrow: 1 }}>
-          {selectedAgent.name}
-        </Typography>
+          {taskPath ? text("返回任务", "Back to tasks") : uiLabel("返回")}{' '}</Button>
         {!selectedAgent.builtin && <>
         <Button
           variant="outlined"
@@ -139,14 +140,16 @@ const AgentDetail = () => {
         >
           {uiLabel("删除")}{' '}</Button>
         </>}
-      </Box>
+      </WorkspaceHeading>
       {deleteError && <Alert severity="error" sx={{ mb: 2 }}>{deleteError}</Alert>}
       
-      <Grid container spacing={3}>
-        <Grid item xs={12} md={4}>
-          <Paper sx={{ p: 2 }}>
-            <Typography variant="h6" gutterBottom>{uiLabel("助手信息")}</Typography>
-            <Divider sx={{ mb: 2 }} />
+      <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2, md: 3 } }}>
+        <ClinicalConversation key={scope} id={selectedAgent._id} task={selectedAgent.builtin ? selectedAgent.description : undefined} />
+      </Paper>
+      <Box component="details" key={scope} sx={{ overflowWrap: 'anywhere', mt: 1,
+        '& summary': { cursor: 'pointer', color: 'primary.main', py: 1.5 } }}>
+        <summary>{uiLabel('助手信息')}</summary>
+          <Paper variant="outlined" sx={{ p: 2 }}>
             
             <Typography variant="body1" gutterBottom>
               <strong>{uiLabel("类型：")}</strong> {selectedAgent.builtin ? text('内置助手','Built-in') : selectedAgent.type || text('自建助手','Custom')}
@@ -184,14 +187,7 @@ const AgentDetail = () => {
               </List>
             </Paper>
           )}
-        </Grid>
-        
-        <Grid item xs={12} md={8}>
-          <Paper sx={{ p: { xs: 2, md: 3 } }}>
-            <ClinicalConversation key={scope} id={selectedAgent._id} />
-          </Paper>
-        </Grid>
-      </Grid>
+      </Box>
     </Container>
   );
 };

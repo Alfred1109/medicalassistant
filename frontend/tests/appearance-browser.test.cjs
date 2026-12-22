@@ -118,7 +118,7 @@ test('appearance separates platform defaults from per-account overrides and pres
   await other.waitForSelector('html[data-reading=comfortable]');
   assert.deepEqual(accounts.admin.ui,{});
   for(const role of ['doctor','health_manager','patient']) {
-    const page=await open(role,role==='patient'?'profile':'settings');
+    const page=await open(role,role==='patient'?'profile?view=account':'settings');
     await page.getByText('个人外观',{exact:true}).waitFor();
     await page.waitForSelector('html[data-palette=candy]');
     assert.equal(await button(page,'平台默认').count(),0);

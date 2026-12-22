@@ -1,3 +1,5 @@
+import { useSearchParams } from 'react-router-dom';
+import ProfileMenu from "../../components/Layout/ProfileMenu";
 import AppearancePanel, { useAppearanceGuard } from '../../interface/AppearancePanel';
 import AccountCenter from './AccountCenter';
 import { useInterface } from '../../interface/InterfaceProvider';
@@ -19,6 +21,11 @@ const roleNames: Record<string, string> = {
 
 const Profile = () => {
   const { label: uiLabel } = useInterface();
+  const [params, setParams] = useSearchParams();
+  const details = params.get('view') === 'account';
+  useEffect(() => {
+    if (details) document.getElementById('profile-details')?.focus();
+  }, [details]);
   const guard = useAppearanceGuard();
   const dispatch = useDispatch<AppDispatch>();
   const user = useSelector((state: RootState) => state.auth.user);
@@ -36,8 +43,12 @@ const Profile = () => {
   const [avatarUrl, setAvatarUrl] = useState('');
 
   useEffect(() => {
-    httpClient.get('/users/me').then(({ data }) => dispatch(replaceUser(data))).catch(() => undefined);
-  }, [dispatch]);
+    const controller = new AbortController();
+    httpClient.get('/users/me', { signal: controller.signal }).then(({ data }) => {
+      if (!controller.signal.aborted && data?.id && data.id === user?.id && data.role) dispatch(replaceUser(data));
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [dispatch, user?.id]);
 
   useEffect(() => {
     if (!user) return;
@@ -101,9 +112,24 @@ const Profile = () => {
     return <Container maxWidth="lg" sx={{ mt: 4 }}><Alert severity="warning">当前没有已验证的账号资料，请重新登录后查看。</Alert></Container>;
   }
 
+  if (!details) return (
+    <Container maxWidth="lg" disableGutters sx={{ mb: 4 }}>
+      <Paper sx={{ display:"flex", gap:1.5, flexWrap:"wrap", alignItems:"center", p:2 }}>
+        <Avatar src={avatarUrl} sx={{ width:{xs:40,sm:52}, height:{xs:40,sm:52} }}>{user.name?.trim().slice(0,1)}</Avatar>
+        <Box sx={{ flex:1, minWidth:60, overflowWrap:"anywhere" }}>
+          <Typography variant="h6" component="h1">{user.name || uiLabel("我的")}</Typography>
+          <Typography variant="body2" color="text.secondary">{uiLabel(roleNames[user.role] || user.role)}</Typography>
+        </Box>
+        <Button sx={{ px:1 }} onClick={() => setParams({ view: 'account' })}>{uiLabel("个人资料")}</Button>
+      </Paper>
+      <ProfileMenu role={user.role} />
+    </Container>
+  );
+
   return (
-    <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
-      <Typography variant="h4" component="h1" gutterBottom>{uiLabel("个人资料")}</Typography>
+    <Container maxWidth="lg" disableGutters sx={{ mb: 4 }}>
+      <Button onClick={() => setParams({})}>{uiLabel('我的')}</Button>
+      <Typography variant="h4" component="h1" id="profile-details" tabIndex={-1} sx={{ scrollMarginTop:"calc(var(--top-bar, 64px) + 16px)" }} gutterBottom>{uiLabel("个人资料")}</Typography>
       {message && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setMessage('')}>{message}</Alert>}
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
       <Alert severity="info" sx={{ mb: 3 }}>
