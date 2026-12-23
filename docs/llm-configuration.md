@@ -16,7 +16,7 @@
 
 ## 医护问答与交接（G2：跨页对话与任务核对）
 
-[六个内置助手](../backend/app/services/agent_catalog.py)共享同一个模型配置，区别是任务说明和回答要求，并非六个独立模型。内置助手只读，不覆盖自建助手。只有服务商支持 `reasoning_effort=none` 时才考虑设置 `AGENT_DISABLE_REASONING=true`，默认关闭，仅影响通用助手问答和患者回复。
+[六个内置助手](../backend/app/services/agent_catalog.py)共享同一个模型配置，区别是任务说明和回答要求，并非六个独立模型。内置助手只读，不覆盖自建助手。只有服务商支持 `reasoning_effort=none` 时才考虑设置 `AGENT_DISABLE_REASONING=true`，默认关闭。启用后作用于通用助手问答、患者回复、评估报告摘要和全程协作排序；不改变模型步骤的时间限制，也不替代规则校验。
 
 医护追问只提交当前问题和上一轮编号。[服务端](../backend/app/services/agent_service.py)按账号、角色、机构、助手及版本回查最近四轮，不接受客户端指定的历史正文。问答会保存，但离开详情页后不会自动接续；换患者须点“新对话”。不要输入身份信息。此入口不自动查询病历，回答中的来源描述不能替代原始记录。
 

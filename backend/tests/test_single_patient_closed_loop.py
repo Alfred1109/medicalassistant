@@ -36,6 +36,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import httpx
+from pydantic import SecretStr
 from bson import ObjectId
 
 from followup_transaction_fake import FakeTransactionClient
@@ -962,6 +963,20 @@ class SinglePatientClosedLoopSourceTests(fill_base.OidcFillInterop):
             "status": "draft", "notes": "internal note", "metadata": {"private": "do not leak"}})
         self.assertEqual(plan_response.status_code, 200, plan_response.text)
         plan_id = plan_response.json()["_id"]
+        local_model = os.environ.get("REHAB_TEST_LOOPBACK_MODEL")
+
+        def model_settings():
+            # Never send the synthetic case to a configured production provider.
+            return patch.multiple(settings, LLM_API_BASE_URL="http://127.0.0.1:11434/v1",
+                                  LLM_API_KEY=SecretStr("local-test") if local_model else None,
+                                  LLM_API_MODEL=local_model or "offline")
+
+        assessments = "/api/rehabilitation/assessments"
+        scope = {"patient_id": str(patient_id), "plan_id": plan_id}
+        baseline = await self.http.post(assessments, headers=headers, json={
+            **scope, "assessment_type": "initial", "pain_level": {"活动": 4}, "muscle_strength": {"肩": 2}})
+        self.assertEqual(baseline.status_code, 200, baseline.text)
+
         saved = await self.http.put(
             f"/api/rehabilitation/publications/plans/{plan_id}/draft", json={
                 "request_id": uuid4().hex,
@@ -1075,6 +1090,20 @@ class SinglePatientClosedLoopSourceTests(fill_base.OidcFillInterop):
             "expected_version": recorded.json()["mutation_version"], "decision": "approved"}, headers=headers)
         self.assertEqual(approved.status_code, 200, approved.text)
 
+        followup = await self.http.post(assessments, headers=headers, json={
+            **scope, "assessment_type": "follow_up", "pain_level": {"活动": 3}, "muscle_strength": {"肩": 3}})
+        self.assertEqual(followup.status_code, 200, followup.text)
+        report_path = f"{assessments}/{followup.json()['_id']}/report-draft?patient_id={patient_id}"
+        self.assertEqual((await patient_http.post(report_path, headers=patient_headers)).status_code, 403)
+        with model_settings():
+            report = await self.http.post(report_path, headers=headers)
+        self.assertEqual(report.status_code, 200, report.text)
+        draft = report.json()
+        self.assertEqual(draft["source"], "model" if local_model else "rules")
+        self.assertEqual(draft["baseline_status"], "matched")
+        self.assertCountEqual([(row["domain"], row["prior"], row["value"], row["trend"]) for row in draft["rows"]],
+                              [("pain_level", 4, 3, "down"), ("muscle_strength", 2, 3, "up")])
+
         publication_path = f"/api/rehabilitation/publications/plans/{plan_id}"
         episode_path = publication_path + "/episode"
         episode = await self.http.get(episode_path, headers=headers)
@@ -1125,10 +1154,47 @@ class SinglePatientClosedLoopSourceTests(fill_base.OidcFillInterop):
         early = await self.http.post(publication_path + "/complete", json=completion_request, headers=headers)
         self.assertEqual(early.status_code, 409, early.text)
         self.assertIn("REHAB_COMPLETION_CYCLES_PENDING", early.text)
+        # Same patient, same plan: an interrupted decision is reusable only until
+        # the evidence changes.
+        agent_path = episode_path + "/agent"
+
+        async def analyze():
+            with model_settings():
+                response = await self.http.post(agent_path, headers=headers)
+            self.assertEqual(response.status_code, 200, response.text)
+            result = response.json()
+            self.assertEqual(result["source"], "model" if local_model else "rules")
+            self.assertCountEqual([item["code"] for item in result["items"]],
+                                  ["chart", "assessment", "plan", "execution", "followup", "quality"])
+            return result
+
+        before_review = await analyze()
+        resume_path = agent_path + "/" + before_review["run"]
+        resumed = await self.http.get(resume_path, headers=headers)
+        self.assertEqual(resumed.json()["advice"], before_review)
+        self.assertEqual((await patient_http.get(resume_path, headers=patient_headers)).status_code, 403)
         feedback_id = feedback.json()["feedback"]["id"]
         verified = await self.http.post(f"/api/rehabilitation/plans/{plan_id}/patient-feedback/{feedback_id}/review",
             json={"expected_revision": 0, "status": "verified", "note": "合成训练视频核验"}, headers=headers)
         self.assertEqual(verified.status_code, 200, verified.text)
+
+        stale_run = await self.http.get(resume_path, headers=headers)
+        self.assertEqual(stale_run.json()["status"], "changed")
+        self.assertNotIn("advice", stale_run.json())
+        opinion = {"run": before_review["run"], "decision": "use", "note": "已核对本次训练反馈"}
+        rejected = await self.http.post(agent_path + "/decision", headers=headers, json=opinion)
+        self.assertEqual(rejected.status_code, 409, rejected.text)
+        refreshed = await analyze()
+        opinion["run"] = refreshed["run"]
+        receipt = await self.http.post(agent_path + "/decision", headers=headers, json=opinion)
+        self.assertEqual(receipt.status_code, 200, receipt.text)
+        self.assertTrue(receipt.json()["recorded"])
+        retry = await self.http.post(agent_path + "/decision", headers=headers, json=opinion)
+        self.assertEqual(retry.json(), receipt.json())
+        # Accepting a reference does not accept the cycle or sign off the plan.
+        blocked = await self.http.post(publication_path + "/complete", json=completion_request, headers=headers)
+        self.assertEqual(blocked.status_code, 409, blocked.text)
+        self.assertIn("REHAB_COMPLETION_CYCLES_PENDING", blocked.text)
 
         class AfterCycleEnd(datetime):
             @classmethod

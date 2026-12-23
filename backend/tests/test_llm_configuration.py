@@ -9,6 +9,7 @@ from jose import jwt
 from pydantic import SecretStr
 
 from app.core.config import Settings, settings
+from app.core.agent_runtime import CARE_COORDINATION
 from app.api.dependencies import get_agent_service, get_rehabilitation_service
 from app.core.llm import LLMConfigurationError, require_llm_api_key
 from app.db.mongodb import get_database
@@ -32,6 +33,17 @@ class LLMConfigurationTests(unittest.IsolatedAsyncioTestCase):
     def assert_no_writes(self):
         for name in ("agent_interactions", "llm_generations", "rehab_plans"):
             getattr(self.db, name).insert_one.assert_not_awaited()
+
+    async def test_coordination_only_disables_reasoning_when_configured(self):
+        for disabled in (False, True):
+            with self.subTest(disabled=disabled), patch.object(settings, "AGENT_DISABLE_REASONING", disabled):
+                provider = AsyncMock()
+                await CARE_COORDINATION.invoke(provider, messages=[])
+                params = provider.await_args.kwargs
+                if disabled:
+                    self.assertEqual(params["reasoning_effort"], "none")
+                else:
+                    self.assertNotIn("reasoning_effort", params)
 
     async def test_default_has_no_credential_and_secret_representation_is_redacted(self):
         self.assertIsNone(Settings.model_fields["LLM_API_KEY"].default)

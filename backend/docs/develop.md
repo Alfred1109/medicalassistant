@@ -22,3 +22,12 @@ REHAB_TEST_PUBLICATION_MONGO_URI="$uri" REHAB_TEST_CANONICAL_PUBLICATION_URI="$u
 | 真实业务链 | 发布后患者才能查看、患者不能读医护病历、回收答卷重新确认、训练验收后方可结案 |
 
 完整本机联调需按[闭环测试](../tests/test_single_patient_closed_loop.py)准备相邻问卷工程、TLS 和隔离数据库，再执行 `REHAB_TEST_CLOSED_LOOP=1 .venv/bin/python -m pytest -q -rs tests/test_single_patient_closed_loop.py`。区分未启用、跳过、模拟外部返回及实测成功。常规全套和浏览器测试见[仓库入口](../../README.md)。
+
+同一双应用演练还校验初评与复评对照、患者不能生成医护草稿、训练核验使旧协作意见失效、重新分析及重复采纳只返回同一回执。默认在报告和全程协作路径禁用外部模型，校验规则回退。若要验证实际模型，在本机已有兼容模型服务时运行：
+
+```bash
+AGENT_DISABLE_REASONING=true REHAB_TEST_CLOSED_LOOP=1 REHAB_TEST_LOOPBACK_MODEL=qwen3.8:27b-fast \
+  .venv/bin/python -m pytest -q -rs tests/test_single_patient_closed_loop.py
+```
+
+模型名称可替换；以上示例要求提供方支持关闭推理。演练固定请求本机 127.0.0.1:11434 的 OpenAI 兼容接口，使用合成病例和测试凭据，不读取正式服务凭据发起模型请求。指定模型时报告和两次全程协作必须返回模型结果，降级不能算作通过。随访准备清单仍单独模拟离线。
