@@ -295,6 +295,7 @@ class FollowUpRecordResponse(FollowUpBase, TimestampModel):
     id: str
     mutation_version: int = 0
     provider_handed_off: bool = False
+    review_responsible_ids: List[str] = Field(default_factory=list)
     source_review_required: Optional[str] = None
     created_by: str
     status: FollowUpStatus

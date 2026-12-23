@@ -27,6 +27,7 @@ export interface FollowUpRecord {
   source_review_required?: string | null;
   mutation_version: number;
   provider_handed_off?: boolean;
+  review_responsible_ids?: string[];
   notes?: string | null;
   description: string;
   created_at: string;

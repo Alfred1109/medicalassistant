@@ -510,6 +510,19 @@ class FollowupServiceContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.follow_up_result, "improved")
         self.assertEqual(response.next_follow_up_id, doc["next_follow_up_id"])
 
+    async def test_legacy_display_provider_does_not_gain_review_rights(self):
+        doc = FollowUpRecord(patient_id=PATIENT_ID, created_by=DOCTOR_ID, status="in_review",
+                             scheduled_date=datetime.utcnow(), notes="存量随访").to_mongo()
+        provider = str(ObjectId())
+        doc["metadata"] = {"provider_id": provider}
+        self.followup_records.docs[doc["_id"]] = doc
+        response = await self.service.get_followup_record(str(doc["_id"]))
+        self.assertEqual(response.provider_id, provider)
+        self.assertEqual(response.review_responsible_ids, [DOCTOR_ID])
+        doc.update(provider_id=provider, provider_assignment_verified=True)
+        assigned = await self.service.get_followup_record(str(doc["_id"]))
+        self.assertEqual(assigned.review_responsible_ids, [provider])
+
     async def test_legacy_metadata_fields_still_map_with_fallback(self):
         """存量文档（e7e8706 缝合层约定 metadata.*，无顶层正式字段）读取回退仍生效。"""
         next_id = str(ObjectId())

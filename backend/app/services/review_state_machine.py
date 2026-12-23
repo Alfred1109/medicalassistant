@@ -22,45 +22,30 @@ review_history 追加、导出门闩判定。域差异以参数/回调表达：
 review_assessment 的简化形态（无 reviewed_snapshot/review_history）通过
 不传 snapshot_of/history_event 表达，与原实现字段集逐字一致。
 """
-from copy import deepcopy
-
 from fastapi import HTTPException
 
-# 三处实现同源的 review 事件 action 标识
-REVIEW_ACTION = "review"
+from app.core.review_policy import (
+    REVIEW_ACTION as REVIEW_ACTION, append_review_history as append_review_history,
+    export_gate as export_gate, matches_version, required_note, review_changes,
+    review_event as review_event,
+)
 
 
 def review_note(note):
-    """备注必填校验（REVIEW_NOTE_REQUIRED 三处同源）：strip 后为空即 422。"""
-    text = (note or "").strip()
-    if not text:
-        raise HTTPException(422, detail={"code": "REVIEW_NOTE_REQUIRED"})
-    return text
+    try:
+        return required_note(note)
+    except ValueError as exc:
+        raise HTTPException(422, detail={"code": "REVIEW_NOTE_REQUIRED"}) from exc
 
 
 def check_review_version(expected_version, current_version, *, code, message):
     """提交前版本预检：expected 必须是 int 且等于当前版本，否则 409。"""
-    if type(expected_version) is not int or expected_version != current_version:
+    if not matches_version(expected_version, current_version):
         raise review_conflict(code, message)
 
 
 def review_conflict(code, message):
     return HTTPException(409, detail={"code": code, "message": message})
-
-
-def review_event(actor_id, note, accepted, at, extra=None):
-    """review_history 事件基座（action/actor_id/note/accepted 四键三处同源），
-    域专属字段（clinical 的 content_revision/snapshot）经 extra 追加。"""
-    event = {"action": REVIEW_ACTION, "at": at, "actor_id": actor_id,
-             "note": note, "accepted": accepted}
-    if extra:
-        event.update(extra)
-    return event
-
-
-def append_review_history(row, event):
-    """既有历史深拷贝后追加事件（不改动 row 内嵌列表的原对象）。"""
-    return deepcopy(row.get("review_history") or []) + [event]
 
 
 async def commit_versioned_change(collection, row, *, expected_version, changes,
@@ -74,8 +59,7 @@ async def commit_versioned_change(collection, row, *, expected_version, changes,
     """
     stored = row.get(version_field)
     current = 0 if stored is None else stored
-    if (type(current) is not int or current < 0 or type(expected_version) is not int
-            or expected_version != current):
+    if not matches_version(expected_version, current):
         raise conflict_error()
     selector = {"_id": row["_id"], version_field: stored if allow_missing_version else expected_version}
     update = {"$set": {**changes, version_field: expected_version + 1}}
@@ -103,24 +87,9 @@ async def commit_review(collection, row, *, expected_version, accepted, note,
       即并发已变化，抛 409（code/message 由调用方域决定）。调用方必须已通过
       check_review_version 预检——预检与 CAS 双保险语义与原始实现一致。
     """
-    values = {"review_status": "reviewed" if accepted else "rejected",
-              "review_note": note, "reviewer_id": actor_id, "reviewed_at": now,
-              "mutation_version": expected_version + 1, "updated_at": now}
-    if snapshot_of is not None:
-        snapshot = snapshot_of(row)
-        values["reviewed_snapshot"] = snapshot if accepted else None
-    if history_event is not None:
-        values["review_history"] = history_event
-    if extra_set:
-        values.update(extra_set)
+    values = review_changes(
+        row, expected_version=expected_version, accepted=accepted, note=note, actor_id=actor_id,
+        now=now, snapshot_of=snapshot_of, history_event=history_event, extra_set=extra_set)
     await commit_versioned_change(collection, row, expected_version=expected_version,
         changes=values, conflict_error=lambda: review_conflict(code, message))
     return values
-
-
-def export_gate(row, snapshot):
-    """导出门闩判定：review_status == reviewed 且 reviewed_snapshot 与当前
-    内容快照一致（内容在审核后被改动即关闭导出）。ICF 报告的 exportable
-    投影与 _require_exportable、clinical 的 _reviewed_findings 门闩共用本判定。"""
-    return (row.get("review_status") == "reviewed"
-            and row.get("reviewed_snapshot") == snapshot)

@@ -200,6 +200,19 @@ def _exclusive_provider(doc):
     return bool(doc.get("handoff_operation") or doc.get("provider_assignment_verified"))
 
 
+def _review_responsible_ids(doc):
+    """Legacy display metadata alone does not confer review rights."""
+    if _exclusive_provider(doc):
+        provider = _followup_provider(doc)
+        return [provider] if provider else []
+    return sorted({str(doc[key]) for key in ("provider_id", "created_by") if doc.get(key)})
+
+
+def _review_responsible(doc, reviewer_id, reviewer_role):
+    """Responsibility only; access, evidence and version checks remain mandatory."""
+    return reviewer_role == "admin" or (bool(reviewer_id) and str(reviewer_id) in _review_responsible_ids(doc))
+
+
 def _request_fingerprint(kind, payload):
     # BSON 编码统一日期为UTC毫秒，与实际Mongo持久化精度保持一致。
     return sha256(encode({"kind": kind, "payload": payload})).hexdigest()
@@ -329,6 +342,7 @@ def map_followup_record_to_response(followup_record: FollowUpRecord) -> FollowUp
         updated_at=followup_record.updated_at,
         status=followup_record.status,
         mutation_version=getattr(followup_record, "mutation_version", 0) or 0,
+        review_responsible_ids=_review_responsible_ids(vars(followup_record)),
         provider_handed_off=bool(getattr(followup_record, "handoff_operation", None)
                                   or getattr(followup_record, "provider_assignment_verified", False)),
         actual_date=followup_record.actual_date,
@@ -420,7 +434,7 @@ class FollowupService:
             "scheduled_date": {"$gt": now, "$lte": now + timedelta(hours=24)}}).sort(
                 [("scheduled_date", 1), ("_id", 1)])
 
-    async def current_followup_snapshot(self, patient_id: str, *, now=None):
+    async def current_followup_snapshot(self, patient_id: str, *, now=None, actor=None):
         """Return the portrait follow-up projection and its summary from one read.
 
         Soft-deleted nodes are excluded here, at the shared service boundary, so
@@ -434,6 +448,10 @@ class FollowupService:
                 [("scheduled_date", 1), ("_id", 1)])
         rows = await cursor.to_list(length=None)
         followups = [followup_display_state(row, effective_now) for row in rows]
+        if actor and actor.role in ("doctor", "health_manager"):
+            for doc, item in zip(rows, followups):
+                if item["status"] == "in_review":
+                    item["responsible"] = _review_responsible(doc, actor.id, actor.role)
         return {
             "followups": followups,
             "missing_followup_time": sum(1 for row in followups if row["display_state"] == "missing_time"),
@@ -1256,9 +1274,7 @@ class FollowupService:
                 return map_followup_record_to_response(followup_from_mongo(doc))
             if version != data.expected_version:
                 raise followup_conflict("随访内容已更新，请重新读取后审阅")
-            permitted = {_followup_provider(doc)} if _exclusive_provider(doc) else {
-                _as_optional_str(doc.get("provider_id")), _as_optional_str(doc.get("created_by"))}
-            if reviewer_role != "admin" and str(reviewer_id) not in permitted:
+            if not _review_responsible(doc, reviewer_id, reviewer_role):
                 raise AppBaseException("只有责任医护本人或管理员可以审阅该随访",
                                        status_code=403, error_code="FOLLOWUP_REVIEW_FORBIDDEN")
             if _exclusive_provider(doc) and reviewer_role != "admin":

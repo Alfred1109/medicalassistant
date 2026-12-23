@@ -27,6 +27,10 @@ const selfSnapshotHash = evidence => createHash('sha256').update(stableJson({
   answers: evidence.answers,
 })).digest('hex');
 test('review eligibility requires current medical role, review state and responsible practitioner', () => {
+  const legacy = { ...record, review_responsible_ids: [record.created_by] };
+  assert.equal(domain.canReviewFollowUp(legacy, { id: record.provider_id, role: 'doctor' }), false);
+  assert.equal(domain.canReviewFollowUp(legacy, { id: record.created_by, role: 'doctor' }), true);
+  assert.equal(domain.canReviewFollowUp({ ...legacy, review_responsible_ids: [] }, { id: record.created_by, role: 'doctor' }), false);
   assert.equal(domain.canReviewFollowUp(record, { id: 'doctor-1', role: 'doctor' }), true);
   assert.equal(domain.canReviewFollowUp(record, { id: 'doctor-2', role: 'health_manager' }), true);
   const handedOff = { ...record, provider_handed_off: true };
