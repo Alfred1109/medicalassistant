@@ -1,6 +1,6 @@
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.exceptions import RequestValidationError
 import time
 import uuid
@@ -32,6 +32,24 @@ _exercise_media = FilePath(__file__).resolve().parents[1] / "data" / "exercise-m
 _exercise_media.mkdir(parents=True, exist_ok=True)
 app.mount("/media/exercises", StaticFiles(directory=_exercise_media), name="exercise-media")
 
+
+def _restore_slash_prefix(request: Request, response):
+    """Some ASGI stacks build slash redirects from the stripped path alone."""
+    prefix = request.scope.get("root_path")
+    if not prefix or response.status_code != 307 or "endpoint" in request.scope:
+        return
+    path = request.url.path
+    if path == prefix or path.startswith(prefix + "/"):
+        return
+    target = path.rstrip("/") if path.endswith("/") else path + "/"
+    # Only repair the router's exact same-origin slash toggle, never an auth redirect.
+    expected = RedirectResponse(str(request.url.replace(path=target)))
+    if response.headers.get("location") == expected.headers["location"]:
+        response.headers["location"] = RedirectResponse(
+            str(request.url.replace(path=prefix + target))
+        ).headers["location"]
+
+
 # 异常处理中间件
 @app.middleware("http")
 async def add_process_time_header(request: Request, call_next):
@@ -44,6 +62,7 @@ async def add_process_time_header(request: Request, call_next):
     
     try:
         response = await call_next(request)
+        _restore_slash_prefix(request, response)
         
         process_time = time.time() - start_time
         logger.info(f"Request completed: {request.method} {request.url.path} - {response.status_code} [{process_time:.4f}s] [ID: {request_id}]")

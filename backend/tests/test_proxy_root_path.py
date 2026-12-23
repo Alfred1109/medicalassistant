@@ -5,10 +5,29 @@ from unittest.mock import patch
 import httpx
 
 from app.core.config import Settings
-from app.main import app
+from fastapi import Request
+from fastapi.responses import RedirectResponse
+from app.main import app, _restore_slash_prefix
 
 
 class ProxyRootPathTests(unittest.IsolatedAsyncioTestCase):
+    def test_only_unprefixed_router_slash_redirect_is_repaired(self):
+        scope = dict(type="http", scheme="https", server=("care.test", 443), headers=[],
+                     root_path="/medical", path="/api/users/", query_string=b"x=a%2Fb&x=2")
+        target = "https://care.test/api/users?x=a%2Fb&x=2"
+        response = RedirectResponse(target)
+        _restore_slash_prefix(Request(scope), response)
+        self.assertEqual(response.headers["location"], "https://care.test/medical/api/users?x=a%2Fb&x=2")
+        for overrides, location in [
+            ({}, "https://other.test/api/users?x=a%2Fb&x=2"),
+            ({}, "https://care.test/medical/api/users?x=a%2Fb&x=2"),
+            ({"path": "/medical/api/users/"}, target),
+            ({"endpoint": object()}, target),
+        ]:
+            response = RedirectResponse(location)
+            _restore_slash_prefix(Request({**scope, **overrides}), response)
+            self.assertEqual(response.headers["location"], location)
+
     async def test_root_deployment_keeps_root_locations_and_ignores_public_prefix_header(self):
         with patch.object(app, "root_path", ""):
             async with httpx.AsyncClient(app=app, base_url="https://care.test") as client:
