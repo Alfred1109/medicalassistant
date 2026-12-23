@@ -168,12 +168,6 @@ class FollowUpFillTask:
 IntegrationFillTask = FollowUpFillTask
 
 
-def hash_embed_token(token: str) -> str:
-    """计算令牌哈希；旧协议 URL 仍可能包含明文凭证。"""
-    import hashlib
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
-
-
 def has_source_change(doc: Dict[str, Any], response_id: Any) -> bool:
     attention = doc.get("source_attention")
     return (response_id is not None and isinstance(attention, dict) and attention.get("response_id") is not None

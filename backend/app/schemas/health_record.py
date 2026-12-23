@@ -22,14 +22,6 @@ class RecordType(str, Enum):
     OTHER = "other"                           # 其他
 
 
-# 健康档案可见性枚举
-class RecordVisibility(str, Enum):
-    ALL = "all"
-    DOCTOR_ONLY = "doctor_only"
-    PATIENT_ONLY = "patient_only"
-    MEDICAL_STAFF = "medical_staff"
-
-
 # ------------ 基础模型 ------------
 
 # 附件模型
@@ -273,17 +265,6 @@ class LabResultData(BaseModel):
 
 
 # 时间线相关模型定义
-class TimelineItemType(str, Enum):
-    """时间线项目类型"""
-    HEALTH_RECORD = "health_record"  # 健康档案
-    FOLLOW_UP = "follow_up"  # 随访记录
-    VITAL_SIGN = "vital_sign"  # 生命体征
-    LAB_RESULT = "lab_result"  # 实验室检查结果
-    MEDICATION = "medication"  # 用药记录
-    REHABILITATION = "rehabilitation"  # 康复计划
-    EXERCISE = "exercise"  # 康复练习
-
-
 class HealthTimelineItem(BaseModel):
     """健康时间线项目"""
     id: str

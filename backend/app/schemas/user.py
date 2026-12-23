@@ -81,23 +81,6 @@ class PermissionAssignment(BaseModel):
     user_id: str
     permissions: List[str]
     
-# 登录请求模型
-class UserLogin(BaseModel):
-    email: EmailStr
-    password: str
-
-# Token数据模型
-class TokenData(BaseModel):
-    user_id: str
-    
-# Token负载模型
-class TokenPayload(BaseModel):
-    sub: Optional[str] = None
-    exp: Optional[int] = None
-    email: Optional[str] = None
-    role: Optional[str] = None
-    permissions: Optional[List[str]] = None
-    
 # Token响应模型
 class Token(BaseModel):
     access_token: str
@@ -150,36 +133,6 @@ class PatientResponse(UserResponse):
 class AdminResponse(UserResponse):
     admin_level: str = "regular"
     managed_organizations: Optional[List[str]] = []
-
-# 用户医疗信息
-class UserMedicalInfo(BaseModel):
-    height: Optional[float] = None
-    weight: Optional[float] = None
-    medical_conditions: Optional[List[str]] = None
-    allergies: Optional[List[str]] = None
-    medications: Optional[List[dict]] = None
-    blood_type: Optional[str] = None
-    chronic_diseases: Optional[List[str]] = None
-    surgery_history: Optional[List[Dict[str, Any]]] = None
-    family_history: Optional[Dict[str, List[str]]] = None
-
-# 应用于用户的组织关系
-class UserOrganizationRelation(BaseModel):
-    user_id: str
-    organization_id: str
-    role: str  # 在组织中的角色
-    department: Optional[str] = None
-    joined_at: datetime = Field(default_factory=datetime.utcnow)
-    
-# 用户会话信息
-class UserSession(BaseModel):
-    user_id: str
-    session_id: str
-    ip_address: str
-    user_agent: str
-    login_time: datetime
-    expires_at: datetime
-    is_active: bool = True
 
 # 组织机构模型（用于导入）
 class Organization(BaseModel):

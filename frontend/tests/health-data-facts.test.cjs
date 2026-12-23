@@ -8,8 +8,7 @@ const { renderToStaticMarkup } = require('react-dom/server');
 const filename = path.join(__dirname, '.health-data-facts.compiled.cjs');
 const code = buildSync({ stdin: { contents: `export * from './utils/healthDataFacts';
   export * from './utils/healthDataTimeline';
-  export { default as QualityNotice } from './components/common/HealthDataQualityNotice';
-  export { default as Visualization } from './components/HealthManager/HealthDataVisualization';`,
+  export { default as QualityNotice } from './components/common/HealthDataQualityNotice';`,
   resolveDir: path.resolve(__dirname, '../src'), loader: 'ts' },
   bundle: true, packages: 'external', platform: 'node', format: 'cjs', write: false }).outputFiles[0].text;
 const loaded = new Module(filename, module); loaded.filename = filename;
@@ -74,10 +73,6 @@ test('flagged and malformed values remain inspectable and cannot enter unflagged
   assert.equal(points[0].rawValue, 999);
   const html = renderToStaticMarkup(React.createElement(domain.QualityNotice, { observations: points }));
   for (const text of ['999', 'out_of_range:heart_rate', 'future_flag', '无法识别的质量标记', '未纳入趋势', '不代表临床诊断']) assert.ok(html.includes(text), text);
-  const visualization = renderToStaticMarkup(React.createElement(domain.Visualization, { data: rows }));
-  assert.ok(visualization.includes('999'));
-  assert.ok(visualization.includes('质量标记'));
-  assert.ok(visualization.includes('心率'));
 });
 
 test('laboratory result_value and BSON timestamps retain their own source meanings', () => {

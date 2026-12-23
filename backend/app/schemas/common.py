@@ -126,10 +126,3 @@ class HealthCheck(BaseModel):
             datetime: lambda dt: dt.isoformat()
         }
     )
-
-
-class ErrorDetail(BaseModel):
-    """错误详情"""
-    loc: List[Union[str, int]] = []
-    msg: str
-    type: str 

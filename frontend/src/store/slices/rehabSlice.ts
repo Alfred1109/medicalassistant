@@ -137,21 +137,6 @@ export const createExercise = createAsyncThunk<Exercise, ExerciseFormValues, Thu
   }
 );
 
-// 后端要求用 { exercise_ids: [...] } 作为请求体
-export const getRecommendedExercises = createAsyncThunk(
-  'rehab/getRecommendedExercises',
-  async ({ patientId, condition, goal, agentId }: RecommendationRequest, { rejectWithValue }) => {
-    try {
-      const response = await httpClient.get(`/rehabilitation/exercises/recommendations`, {
-        params: { patient_id: patientId, condition, goal, agent_id: agentId },
-      });
-      return response.data;
-    } catch (error: any) {
-      return rejectWithValue(error.response?.data?.detail || '获取运动推荐失败');
-    }
-  }
-);
-
 export const addExercisesToPlan = createAsyncThunk<
   RehabPlan,
   { planId: string; exerciseIds: string[] },

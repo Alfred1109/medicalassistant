@@ -25,11 +25,6 @@ from app.models.agent import Agent
 # 通信域唯一真实实现见 app/services/communication_service.py（结构 B）。
 
 
-class CRUDServiceException(Exception):
-    """CRUD服务异常基类"""
-    pass
-
-
 # 患者列表分页契约（T59 预适配）：canonical ClinicalPatientRepository.list_assigned
 # 强制 1≤limit≤200（超限抛 INVALID_PATIENT_PAGINATION）。显式分页参数在两域执行
 # 同一约束与同一错误码，使前端分页消费在域切换前后行为一致；缺省（不传参）

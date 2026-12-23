@@ -3,8 +3,6 @@
 提供内存缓存和缓存装饰器
 """
 import time
-import hashlib
-import json
 from typing import Any, Dict, Optional, Tuple
 import asyncio
 
@@ -73,19 +71,3 @@ class Cache:
 
 # 全局缓存实例
 cache = Cache()
-
-
-def generate_cache_key(prefix: str, *args, **kwargs) -> str:
-    """生成缓存键"""
-    # 将参数转换为JSON字符串
-    key_parts = [prefix]
-    
-    if args:
-        key_parts.append(json.dumps(args, sort_keys=True))
-    
-    if kwargs:
-        key_parts.append(json.dumps(kwargs, sort_keys=True))
-    
-    # 使用md5生成缓存键
-    key = hashlib.md5("".join(key_parts).encode()).hexdigest()
-    return f"{prefix}:{key}"

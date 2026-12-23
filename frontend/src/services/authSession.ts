@@ -102,15 +102,6 @@ export function csrfHeaders(method = 'GET'): Record<string, string> {
   return { [CSRF_HEADER]: decodeURIComponent(value) };
 }
 
-export async function authRequestOptions(method = 'GET', url = API_BASE_URL) {
-  const config = await getAuthConfig();
-  if (config.mode === 'oidc') {
-    assertSameOrigin(url);
-    return { withCredentials: true, headers: csrfHeaders(method) };
-  }
-  return {};
-}
-
 export async function authenticatedWebSocketUrl(url: string): Promise<string> {
   const config = await getAuthConfig();
   const result = new URL(url.replace(/^http/, 'ws'), window.location.origin.replace(/^http/, 'ws'));

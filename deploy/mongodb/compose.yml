@@ -16,11 +16,18 @@ services:
     volumes:
       - data:/data/db
       - ./init-replica.js:/opt/rehab/init-replica.js:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "if (!db.hello().isWritablePrimary) quit(1)"]
-      interval: 2s
+      start_period: 45s
+      start_interval: 2s
+      interval: 30s
       timeout: 5s
-      retries: 30
+      retries: 3
     restart: unless-stopped
 
 volumes:
