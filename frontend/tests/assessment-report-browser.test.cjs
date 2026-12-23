@@ -30,7 +30,8 @@ test('clinical report stays scoped and separates drafts from source data',{skip:
    if(p.endsWith('/report-draft')){
      calls++;
      assert.equal(url.searchParams.get('patient_id'),patient);
-     json={id,patient_id:patient,date:record.created_at,source:'rules',rows:[{title:'疼痛指数',label:'活动时',prior:5,value:3,change:'-2'}],
+     json={id,patient_id:patient,date:record.created_at,previous_date:'2026-12-01T01:00:00Z',baseline_status:'matched',source:'rules',rows:[{title:'疼痛指数',label:'活动时',prior:5,value:3,change:'-2'},
+       {title:'功能状态',label:'穿衣',prior:0,value:null,change:null}],
        highlights:['疼痛指数 · 活动时：由 5 变为 3（-2）。'],questions:['两次测量条件是否相同？'],missing:['功能状态']};
      if(process.env.REHAB_REPORT_SAMPLE)json=JSON.parse(require('node:fs').readFileSync(process.env.REHAB_REPORT_SAMPLE,'utf8'));
      if(calls===2)json={...json,patient_id:'other'};
@@ -49,6 +50,7 @@ test('clinical report stays scoped and separates drafts from source data',{skip:
  const generate=page.getByRole('button',{name:'AI 生成报告'});
  await generate.press('Enter');
  await page.getByRole('table',{name:'指标对照'}).waitFor();
+ if(!process.env.REHAB_REPORT_SAMPLE) await page.getByText(/前次有记录、本次无有效数值：功能状态 · 穿衣/).waitFor();
  assert.equal(calls,1);
  for(const w of [1440,390,320])await shot('report',w);
  await page.emulateMedia({media:'print'});

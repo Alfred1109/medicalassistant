@@ -264,6 +264,7 @@ export default function RehabReports({ context }: { context: Context }) {
     rehabReports.list({ patient_id: patientId, plan_id: planId, skip: page * 20 }, controller.signal)
       .then(({ data }) => {
         if (controller.signal.aborted) return;
+        if (!Array.isArray(data?.items)) throw new Error("Invalid report list");
         setRows(data.items);
         setState({ loading: false, error: '', more: data.has_more });
       })

@@ -135,6 +135,22 @@ class Database:
 
 
 class ClinicalWorkspaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_handoff_switches_review_action_without_hiding_patient_task(self):
+        db = Database()
+        patient, doctor = ObjectId(), ObjectId()
+        actor = SimpleNamespace(id=doctor, role="doctor")
+        db.users.docs.extend([{"_id": patient, "role": "patient", "name": "甲", "source_project_id": 7,
+                              "practitioners": [str(doctor)]},
+                             {"_id": doctor, "role": "doctor", "source_project_id": 7}])
+        visit = {"_id": ObjectId(), "patient_id": str(patient), "status": "in_review",
+                 "created_by": str(doctor), "provider_id": str(ObjectId())}
+        db.followup_records.docs.append(visit)
+        for handed_off, kind in [(False, "review"), (True, "review_details")]:
+            visit["provider_assignment_verified"] = handed_off
+            result = await portrait(db, actor, str(patient))
+            self.assertEqual(result["patient_tasks"], {"review_count": 1, "next": {
+                "kind": kind, "id": str(visit["_id"])}})
+
     async def test_portrait_keeps_missing_time_and_void_plans_visible(self):
         db = Database()
         patient_id = ObjectId()
@@ -161,6 +177,8 @@ class ClinicalWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["followups"][0]["actual_time"], "missing")
         self.assertEqual(result["missing_followup_time"], 1)
         self.assertEqual(result["followups"][1]["display_state"], "overdue")
+        self.assertEqual(result["patient_tasks"], {"review_count": 0, "next": {
+            "kind": "attention", "id": result["followups"][1]["id"]}})
         self.assertEqual(result["overdue_followups"], 1)
         self.assertTrue(result["followups"][2]["void"])
         self.assertTrue(result["plans"][0]["void"])

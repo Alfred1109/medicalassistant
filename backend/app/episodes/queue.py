@@ -4,7 +4,7 @@ from bson import ObjectId
 from app.episodes.context import facts, task_digest
 from app.core.exceptions import AppBaseException
 from app.core.patient_access import assigned_scope_ids
-from app.episodes.domain import SIGNALS
+from app.episodes.domain import SIGNALS, pending_stages
 from app.episodes.scope import closed
 from app.services.rehab_publication_service import utc_iso, now_utc, error
 
@@ -40,6 +40,7 @@ async def pending(service, actor, after):
                           "patient_name": patient.get("name"), "plan_id": plan_id, "patient_id": row["patient_id"],
                           "name": plan.get("name") or "未命名方案",
                           "checked_at": utc_iso(row["checked_at"]), "due": row["goal"]["due"],
+                          "stages": pending_stages(row["pending"]),
                           "tasks": [SIGNALS[code] for code in row["pending"]]})
         return {"items": items, "after": None}
     return await service.publication._run(read)

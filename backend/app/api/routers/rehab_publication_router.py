@@ -164,6 +164,11 @@ async def coordinate_care(plan_id: str, actor=Depends(get_current_active_user), 
     return await coordination.coordinate(Episodes(db), plan_id, actor)
 
 
+@router.get("/plans/{plan_id}/episode/agent/{run}")
+async def resume_care(plan_id: str, run: str, actor=Depends(get_current_active_user), db=Depends(get_database)):
+    return await coordination.resume(Episodes(db), plan_id, actor, run)
+
+
 @router.post("/plans/{plan_id}/episode/agent/decision")
 async def decide_care(plan_id: str, payload: coordination.Decision, actor=Depends(get_current_active_user),
                       db=Depends(get_database)):

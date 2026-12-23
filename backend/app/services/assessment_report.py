@@ -16,8 +16,16 @@ DOMAINS = {
 }
 
 
+def baseline_blocker(record):
+    if not record.get("plan_id"):
+        return "no_plan"
+    if not isinstance(record.get("created_at"), datetime):
+        return "no_date"
+    return None
+
+
 async def baseline(collection, record):
-    if not isinstance(record.get("created_at"), datetime) or not record.get("plan_id"):
+    if baseline_blocker(record):
         return None
     return await collection.find_one({
         "patient_id": record["patient_id"], "plan_id": record["plan_id"],
@@ -117,6 +125,7 @@ async def draft(current, previous):
         "id": str(current["_id"]), "patient_id": str(current["patient_id"]),
         "date": utc_iso(current["created_at"]) if isinstance(current.get("created_at"), datetime) else None,
         "previous_date": utc_iso(previous["created_at"]) if previous else None,
+        "baseline_status": "matched" if previous else baseline_blocker(current) or "no_prior",
         "source": source, "rows": rows, "highlights": highlights, "synthesis": synthesis(rows, review),
         "missing": [title for key, (title, _) in DOMAINS.items() if not metrics(current, key)],
         "questions": [DOMAINS[key][1] for key in review], "notes": current.get("notes"),

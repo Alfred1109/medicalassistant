@@ -34,6 +34,7 @@ test('clinician controls follow-up context and retains a failed question', {
     if (p.endsWith('/'+agent._id)) json=agent;
     if (p.endsWith('/query')) {
       queries.push(req.postDataJSON());
+      if (queries.length===5) return route.fulfill({status:409,json:{error:'AGENT_CONTEXT_CHANGED'}});
       if (queries.length===3) return route.fulfill({status:503,json:{error:'UNAVAILABLE'}});
       json={response:'待核对通话时间',metadata:{agent_id:agent._id,turn_id:String(queries.length).repeat(24)}};
     }
@@ -109,6 +110,24 @@ test('clinician controls follow-up context and retains a failed question', {
   await page.getByRole('main').getByRole('button',{name:'返回',exact:true}).click();
   await button('继续填写').click();
   assert.equal(await box.inputValue(),'新的独立问题');
+
+  await button('发送').click();
+  await button('新对话').waitFor();
+  await box.fill('请核对原始记录');
+  await button('发送').click();
+  const recover = button('保留问题，开启新对话');
+  await recover.waitFor();
+  assert.ok(await button('发送').isDisabled());
+  assert.equal(await page.getByRole('log').getByText('待核对通话时间').count(), 1);
+  await shot('expired');
+  await recover.press('Enter');
+  assert.equal(await box.inputValue(), '请核对原始记录');
+  assert.equal(queries.length, 5);
+  assert.ok(queries[4].previous_id);
+  await button('发送').press('Enter');
+  await button('新对话').waitFor();
+  assert.equal(queries[5].previous_id, undefined);
+  assert.equal(queries[5].query, '请核对原始记录');
 
   await page.reload();
   for (const [label, queue, heading] of [['核对训练','training','训练核验'],['核对随访','followups','随访处理']]) {

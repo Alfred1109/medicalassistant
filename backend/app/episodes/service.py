@@ -1,5 +1,7 @@
 """Episode assignments are explicit and versioned; clinical records stay at source."""
 from bson import ObjectId
+from app.episodes.coordination import latest_run
+from app.episodes.domain import plan_overview
 from app.episodes.context import approved, digest, task_digest, facts, patient_context
 from app.episodes.scope import closed, evidence_filter
 from app.services.rehab_draft_generation import reviewed_basis
@@ -47,6 +49,10 @@ class Episodes:
                                   for c in courses],
                       "closed": closed(plan),
                       "assignment": None, "requires_binding": False}
+            if not skip:
+                latest = await latest_run(self.db, plan_id, actor, session)
+                if latest and not latest.get("choice") and latest.get("role") == actor.role:
+                    result["pending_analysis"] = {"run": str(latest["_id"]), "at": utc_iso(latest["at"])}
             result["decisions"] = [{"note": event["choice"]["note"], "decision": event["choice"]["decision"],
                                     "at": utc_iso(event["decided_at"]), "source": event["source"]}
                                    async for event in self.db.care_agent_runs.find(
@@ -58,6 +64,7 @@ class Episodes:
             result["assignment"] = {key: link[key] for key in (
                 "episode_id", "revision", "goal", "evidence", "monitoring", "outcome", "conclusion")}
             result["facts"] = await facts(self.db, plan, link, session)
+            result["overview"] = plan_overview(result["facts"])
             result["reviews"] = [{"at": utc_iso(row["at"]), "note": row["note"],
                                   "current": row.get("task_digest") == task_digest(result["facts"])}
                                  async for row in self.db.episode_reviews.find(

@@ -1,5 +1,6 @@
 import { Box, Button, Divider, Stack, Typography } from '@mui/material';
 import type { PlanStage } from '../../utils/clinicalNavigation';
+import { ReportPeriods, type Periods } from './ReportPeriods';
 
 const targets = {
   chart: { stage: 'basis', label: '核对病历' },
@@ -13,6 +14,7 @@ const targets = {
 type Check = keyof typeof targets;
 type Evidence = { code: Check; title: string; attention: boolean; evidence: string; action: string };
 export type Advice = {
+  periods?: Periods | null;
   visit_draft?: string | null;
   reassessment?: boolean;
   linked_visit?: {id?:string; status:string; date?:string} | null;
@@ -53,6 +55,7 @@ export function CoordinationReview({ advice, stage, onStage }: {
     return <Box key={item.code} sx={{ py: 1 }}>
       <Typography fontWeight={600}>{item.title}{item.attention && ' · 需关注'}</Typography>
       <Typography variant="body2" color="text.secondary">{item.evidence}</Typography>
+      {item.code === 'execution' && advice.periods && <ReportPeriods periods={advice.periods} />}
       <Typography variant="body2">{item.action}</Typography>
       {onStage && !current.includes(item.code) && <Button size="small" onClick={() => onStage(target.stage)}>
         {target.label}

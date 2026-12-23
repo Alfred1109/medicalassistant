@@ -57,6 +57,7 @@ class RehabAgentAuthContractTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code, 200, response.text)
             result = response.json()
             self.assertEqual(result["source"], "model")
+            self.assertEqual(result["baseline_status"], "matched")
             self.assertIn("两次均为 0", result["highlights"][0])
             self.assertIn("肌肉力量记录值持平", result["synthesis"])
             self.assertIn("缺少功能状态对照", result["synthesis"])
@@ -84,6 +85,7 @@ class RehabAgentAuthContractTests(unittest.IsolatedAsyncioTestCase):
         with patch("app.services.assessment_report.complete_text", new=AsyncMock(side_effect=TimeoutError)) as model:
             result = (await self.client.post(url, headers=self.auth())).json()
             self.assertEqual(result["source"], "rules")
+            self.assertEqual(result["baseline_status"], "no_plan")
             self.assertIn("暂无同名数值", result["synthesis"])
             self.database.rehab_assessments.find_one.assert_not_awaited()
             self.patient_doc["practitioners"] = ["someone-else"]

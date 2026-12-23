@@ -349,8 +349,20 @@ function PatientCycles({ planId }: { planId: string }) {
   </Stack></Paper>;
 }
 
+function FeedbackReview({ record }: { record: PatientRehabFeedback }) {
+  const { label } = useInterface();
+  const review = record.clinical_review;
+  if (record.intervention_type !== 'exercise' || record.execution_status === 'not_done' || !review) return null;
+  return <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+    {label('医护核验：')}{label(review.status === 'verified' ? '通过' :
+      review.status === 'return_for_supplement' ? '退回补充' : '待核验')}
+    {review.note && ' · ' + review.note}
+  </Typography>;
+}
+
 function PatientProgressSummary({ plan, accountId }: { plan: PublishedRehabPlan; accountId: string }) {
   const { label: uiLabel } = useInterface();
+  const location = useLocation();
   const load = useCallback(async (signal: AbortSignal) => {
     const { data } = await rehabPublications.feedback(plan.id, 0, 5, signal);
     if (!Array.isArray(data.items) || !data.items.every(row => validPatientFeedback(row, plan.id, accountId))
@@ -368,11 +380,17 @@ function PatientProgressSummary({ plan, accountId }: { plan: PublishedRehabPlan;
         {patientDomainErrorCopy(error) ?? uiLabel("暂时无法读取训练反馈。")}
       </Alert>}
       {data?.items.length === 0 && <Typography color="text.secondary">{uiLabel("暂无执行反馈。")}</Typography>}
-      {data?.items.map(row => <Box key={row.id}>
+      {data?.items.map(row => <Box key={row.id} sx={{ overflowWrap: "anywhere" }}>
         <Typography variant="body2" color="text.secondary">{feedbackReference(row, plan)} · {dateText(row.performed_at)}</Typography>
         <DietDiaryDetails meal={row.diet_log} />
         <MedicationDoseDetails dose={row.medication_log} />
         {row.feelings && <Typography variant="body2">{row.feelings}</Typography>}
+        <FeedbackReview record={row} />
+        {row.clinical_review?.status === 'return_for_supplement' && <Button component={RouterLink}
+          to={'/app/rehab-plans/' + plan.id + '#feedback-' + row.id}
+          state={{ returnTo: location.pathname + location.search, returnPlan: plan.id }}>
+          {uiLabel('去补交')}
+        </Button>}
       </Box>)}
     </Stack></Paper>
   </Stack>;
@@ -602,7 +620,7 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
         {record.intervention_type === 'exercise' && record.execution_status !== 'not_done' && (record.attachments || []).some(item => item.content_type.startsWith('video/')) && (
           <PoseAnalysisCard planId={plan.id} feedbackId={record.id} compact />
         )}
-        {record.intervention_type === 'exercise' && record.execution_status !== 'not_done' && record.clinical_review && <Typography variant="body2">{uiLabel("医护核验：")}{record.clinical_review.status === 'verified' ? uiLabel("通过") : record.clinical_review.status === 'return_for_supplement' ? uiLabel("退回补充") : uiLabel("待核验")}{record.clinical_review.note ? ` · ${record.clinical_review.note}` : ''}</Typography>}
+        <FeedbackReview record={record} />
         {record.supplements?.map(supplement => <Box key={supplement.id} sx={{ mt: 1 }}><Typography variant="body2">{uiLabel("补充于")}{' '}{dateText(supplement.submitted_at)}：{supplement.note}</Typography><FeedbackAttachments planId={plan.id} items={supplement.attachments} /></Box>)}
         {record.clinical_review?.status === 'return_for_supplement' && <Button component={RouterLink}
           to={'#feedback-' + record.id} state={state}>{uiLabel("去补交")}</Button>}

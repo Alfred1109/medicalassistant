@@ -10,6 +10,7 @@ from app.core.agent_runtime import CARE_COORDINATION
 from app.core.config import settings
 from app.core.llm_transport import complete_text
 from app.episodes.context import digest, facts, patient_context
+from app.episodes.domain import report_periods
 from app.episodes.scope import closed
 from app.services.rehab_feedback_service import RehabFeedbackService
 from app.services.rehab_publication_service import error, now_utc, utc_iso
@@ -109,6 +110,54 @@ def checks(state):
     return items
 
 
+async def latest_run(db, plan_id, actor, session):
+    # Never fall back to an older pending run after handling a newer one.
+    return await db.care_agent_runs.find_one(
+        {"plan_id": plan_id, "actor_id": str(actor.id)},
+        sort=[("at", -1), ("_id", -1)], session=session)
+
+
+def _result(summary, run, state, actor):
+    draft = visit_draft(state) if actor.role == "doctor" else None
+    return {**summary, "run": str(run), "linked_visit": state["linked_visit"],
+            "periods": report_periods(state["progress"]) if state["progress"] else None,
+            "visit_draft": draft, "reassessment": bool(draft and can_reassess(state))}
+
+
+async def _changes(db, row, state, actor, session):
+    """None means current; an empty list means a change outside the visible checks."""
+    items = checks(state)
+    previous = row["items"]
+    changed = [item["title"] for item in items.values() if item not in previous]
+    if (row["basis"] != digest(state) or changed or len(previous) != len(items)
+            or row.get("role", actor.role) != actor.role):
+        return changed
+    if row.get("references"):
+        if actor.role != "doctor" or row.get("lookup") not in ("form", "exercise"):
+            return ["已审资料"]
+        from app.clinical.content_registry import followup_references
+        refs = await followup_references(db, actor, row["lookup"], session)
+        if refs != row["references"]:
+            return ["已审资料"]
+    return None
+
+
+async def resume(service, plan_id, actor, run):
+    """Read-only: recheck access, current evidence and the approved reference scope."""
+    async def read(session):
+        state = await snapshot(service, plan_id, actor, session)
+        row = await latest_run(service.db, plan_id, actor, session)
+        if not row or str(row["_id"]) != run or row.get("choice") or row.get("role") != actor.role:
+            return {"status": "unavailable"}
+        changes = await _changes(service.db, row, state, actor, session)
+        if changes is not None:
+            return {"status": "changed", "stages": changes}
+        summary = {key: row[key] for key in ("source", "items", "references")}
+        return {"status": "current", "patient_id": state["patient_id"], "plan_id": plan_id,
+                "advice": _result(summary, run, state, actor)}
+    return await service.publication._run(read)
+
+
 async def coordinate(service, plan_id, actor):
     pub = service.publication
     before = await pub._run(lambda session: snapshot(service, plan_id, actor, session))
@@ -137,10 +186,9 @@ async def coordinate(service, plan_id, actor):
         summary = {"source": source, "items": [items[k] for k in order], "references": refs}
         row = await service.db.care_agent_runs.insert_one({
             **summary, "plan_id": plan_id, "actor_id": str(actor.id), "at": now_utc(),
+            "role": actor.role, "lookup": lookup,
             "basis": digest(before), "model": settings.LLM_API_MODEL if source == "model" else None}, session=session)
-        draft = visit_draft(before) if actor.role == "doctor" else None
-        return {**summary, "run": str(row.inserted_id), "linked_visit": before["linked_visit"],
-                "visit_draft": draft, "reassessment": bool(draft and can_reassess(before))}
+        return _result(summary, row.inserted_id, before, actor)
     return await pub._run(record)
 
 
@@ -154,7 +202,7 @@ async def decide(service, plan_id, actor, payload):
         choice = payload.model_dump(exclude={"run"})
         if row.get("choice") == choice:
             return {"recorded": True, "at": utc_iso(row["decided_at"])}
-        if row.get("choice") or row["basis"] != digest(current):
+        if row.get("choice") or await _changes(service.db, row, current, actor, session) is not None:
             raise error("CARE_CHANGED", "已处理或依据变化，请重新分析")
         stamp = now_utc()
         await service.db.care_agent_runs.update_one(query, {"$set": {
@@ -242,7 +290,7 @@ async def schedule(service, plan_id, actor, payload):
             raise error("CARE_NOT_FOUND", "未找到本人的协作记录", 404)
         if row.get("visit_id") and row.get("visit_request") == request and row.get("visit_patient") == pid:
             return {"id": row["visit_id"], "patient_id": pid, "run": payload.run}
-        if row.get("choice") or row["basis"] != digest(state) or not visit_draft(state):
+        if row.get("choice") or not visit_draft(state) or await _changes(service.db, row, state, actor, session) is not None:
             raise error("CARE_CHANGED", "已处理或依据变化，请重新分析")
         if when <= now_utc():
             raise error("CARE_DATE", "请选择未来的随访时间", 422)

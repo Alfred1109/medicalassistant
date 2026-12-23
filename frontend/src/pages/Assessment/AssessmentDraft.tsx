@@ -8,6 +8,7 @@ import { apiErrorMessage } from '../../services/patientErrors';
 
 type Row = {title:string; label:string; value:number|null; prior:number|null; change:string|null};
 type Report = {
+  baseline_status?: 'matched'|'no_plan'|'no_date'|'no_prior';
   id:string; patient_id:string; date:string|null; previous_date:string|null; notes?:string;
   source:'model'|'rules'|'empty'; synthesis:string; highlights:string[]; questions:string[]; missing:string[]; rows:Row[];
 };
@@ -39,6 +40,11 @@ export default function AssessmentDraft({id, patientId, patient, phase, back, cl
   useLayoutEffect(() => { title.current?.focus(); }, []);
   const count = r?.rows.filter(x=>x.value != null).length ?? 0;
   const paired = r?.rows.filter(x=>x.change != null).length ?? 0;
+  const gaps = r?.rows.filter(x=>x.value == null && x.prior != null) ?? [];
+  const baseline = r?.previous_date ? '同方案上次记录 '+date(r.previous_date)
+    : r?.baseline_status === 'no_plan' ? '本次未关联方案，不跨方案对照'
+    : r?.baseline_status === 'no_date' ? '本次时间缺失，无法确定前次记录'
+    : '无可用的同方案前次记录';
   const heading = (title:string) => <Typography variant="subtitle1" component="h3" fontWeight={700}>{title}</Typography>;
   return <>
     <GlobalStyles styles={printStyles}/>
@@ -50,14 +56,15 @@ export default function AssessmentDraft({id, patientId, patient, phase, back, cl
       {r && <Stack spacing={2}>
         <Box>
           <Typography fontWeight={700}>{patient} · {phase}</Typography>
-          <Typography variant="body2" color="text.secondary">本次记录 {date(r.date)} · {r.previous_date ?
-            '同方案上次记录 '+date(r.previous_date) : '无可用的同方案前次记录'}</Typography>
+          <Typography variant="body2" color="text.secondary">本次记录 {date(r.date)}</Typography>
+          <Typography variant="body2" color="text.secondary">{baseline}</Typography>
         </Box>
         {r.source==='rules' && <Alert severity="info">未采用 AI 编排，以下按原始记录整理。</Alert>}
         <Box sx={{p:2,borderRadius:2,bgcolor:'action.hover',borderLeft:3,borderColor:'primary.main'}}>
           {heading('评估摘要')}
           <Typography variant="body2" sx={{mb:1}}>本次记录 {count} 项，其中 {paired} 项有同名对照。{r.source==='model' && 'AI 编排重点，数值取自原始记录。'}</Typography>
           {r.synthesis && <Typography fontWeight={600} mb={1}>{r.synthesis}</Typography>}
+          {!!gaps.length && <Typography variant="body2" mb={1}>前次有记录、本次无有效数值：{gaps.map(x=>x.title+' · '+x.label).join('、')}。请复核缺项，不计算差值。</Typography>}
           {r.highlights.map((line,i)=><Typography key={i} sx={{lineHeight:1.8}}>{line}</Typography>)}
           {!count && <Typography>缺少可用的量化指标，暂不能描述变化。</Typography>}
         </Box>

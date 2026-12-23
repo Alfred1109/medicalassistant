@@ -24,15 +24,25 @@ export function contentForm(content: Partial<Record<keyof FormContent, string | 
     start_date: localDateInput(content.start_date), end_date: localDateInput(content.end_date),
     frequency: content.frequency || '', patient_instructions: 'patient_instructions' in content ? content.patient_instructions || '' : '' };
 }
-export function contentPayload(value: FormContent): DraftContent {
-  if (!value.name.trim() || !value.description.trim() || !value.goal.trim() || !value.start_date) {
-    throw new Error('请填写方案名称、说明、目标和开始时间。');
-  }
+export function draftContentIssue(value: FormContent): string {
+  const missing = [
+    !value.name.trim() && '方案名称', !value.description.trim() && '方案说明',
+    !value.goal.trim() && '康复目标', !value.start_date && '开始时间',
+  ].filter(Boolean);
+  if (missing.length) return '请填写' + missing.join('、') + '。';
   const start = new Date(value.start_date);
   const end = value.end_date ? new Date(value.end_date) : null;
   if (!Number.isFinite(start.getTime()) || (end && (!Number.isFinite(end.getTime()) || end < start))) {
-    throw new Error('请检查开始和结束时间。');
+    return '请检查开始和结束时间。';
   }
+  return '';
+}
+
+export function contentPayload(value: FormContent): DraftContent {
+  const issue = draftContentIssue(value);
+  if (issue) throw new Error(issue);
+  const start = new Date(value.start_date);
+  const end = value.end_date ? new Date(value.end_date) : null;
   return { name: value.name.trim(), description: value.description.trim(), goal: value.goal.trim(),
     start_date: start.toISOString(), end_date: end?.toISOString() || null, frequency: value.frequency.trim() || null,
     patient_instructions: value.patient_instructions.trim() || null };

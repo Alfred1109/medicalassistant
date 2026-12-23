@@ -91,9 +91,10 @@ function syntheticServer(bundle) {
         patient: { id, name: '迟到患者不得显示' }, recorded_at: 'now', followups: [], plans: [], timeline: [],
         missing_followup_time: 0, overdue_followups: 0,
       }); resolve(); }; });
-      const followups = id === 'patient-a' ? [{ id: reviewFollowupId, status: 'in_review', scheduled_time: 'present',
+      const followups = ['patient-a','handoff'].includes(id) ? [{ id: reviewFollowupId, status: 'in_review', scheduled_time: 'present',
         actual_time: 'present', void: false, display_state: 'recorded' }] : [];
       return json(res, 200, { patient: { id, name: `合成患者 ${id}` }, recorded_at: 'now', followups, plans: [], timeline: [],
+        patient_tasks: { review_count: followups.length, next: followups.length ? {kind:id === 'handoff' ? 'review_details' : 'review',id:reviewFollowupId} : null },
         missing_followup_time: 0, overdue_followups: 0 });
     }
     if (/^\/medical\/api\/clinical\/patients\/[^/]+\/voice$/.test(url.pathname)) {
@@ -190,6 +191,11 @@ test('admin clinical workbench loads tabs independently and ignores stale patien
     const doctorPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
     doctorPage.setDefaultTimeout(8000);
     await doctorPage.goto(`${origin}/medical/app/doctor/clinical?role=doctor&patientId=patient-a`);
+    const handedOff = await browser.newPage();
+    await handedOff.goto(`${origin}/medical/app/doctor/clinical?role=doctor&patientId=handoff`);
+    const details = handedOff.getByRole('region',{name:'患者康复进度'}).getByRole('link');
+    assert.equal(await details.getAttribute('href'), `/medical/app/doctor/follow-ups?patientId=handoff&followUp=${reviewFollowupId}&action=details`);
+    await handedOff.close();
     const review = doctorPage.getByRole('link', { name: '打开随访审阅' });
     await review.waitFor();
     assert.equal(await review.getAttribute('href'), `/medical/app/doctor/follow-ups?patientId=patient-a&followUp=${reviewFollowupId}&action=review`);

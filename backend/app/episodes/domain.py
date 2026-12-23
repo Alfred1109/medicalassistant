@@ -1,5 +1,5 @@
 """Pure follow-up preparation policy. Signals never assert an outcome."""
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -54,6 +54,37 @@ SIGNALS = {
     "due": "已到目标复核日期，请准备随访",
     "publication": "尚无生效的发布版本",
 }
+
+
+# Stable workflow destinations, independent of translated text and model output.
+_SIGNAL_STAGE = {
+    "facts": "basis", "safety": "publish", "publication": "publish",
+    "review": "progress", "cycle": "progress",
+    "stale": "basis", "missing": "basis", "due": "followup",
+}
+
+
+def pending_stages(pending):
+    return list(dict.fromkeys(_SIGNAL_STAGE[code] for code in pending if code in _SIGNAL_STAGE))
+
+
+def plan_overview(facts):
+    """Current review reasons, not outstanding queue items or clinical outcomes."""
+    pending = facts["signals"]
+    steps = [{"stage": stage, "reasons": [
+        {"code": code, "text": SIGNALS[code]} for code in pending if _SIGNAL_STAGE.get(code) == stage
+    ]} for stage in pending_stages(pending)]
+    return {"steps": steps, "periods": report_periods(facts)}
+
+
+def report_periods(facts):
+    end = date.fromisoformat(facts["window_end_exclusive"])
+    periods = []
+    for offset, count in zip((28, 14), facts["report_windows"], strict=True):
+        start = end - timedelta(days=offset)
+        periods.append({"start": start.isoformat(), "through": (start + timedelta(days=13)).isoformat(),
+                        "count": count})
+    return periods
 
 
 def signals(facts, today):

@@ -9,8 +9,21 @@ import { careDestinations, type CareRouteState } from '../../utils/clinicalNavig
 import type { Chart } from '../Doctor/ChartEntry';
 import PatientIntakePanel from './PatientIntakePanel';
 import Episode, { readEpisode } from '../RehabPlan/Episode';
+import { ReviewSteps } from '../RehabPlan/PlanOverview';
+import { ReportPeriods } from '../RehabPlan/ReportPeriods';
+
+export function planStageLabel(plan: Plan, text: (zh: string, en: string) => string) {
+  switch (plan.care_stage) {
+    case 'completed': return text('已结束', 'Ended');
+    case 'active': return text('已发布 · 执行中', 'Published · in progress');
+    case 'draft': return text('未发布', 'Unpublished');
+    case 'unknown': return text('状态待核实', 'Check status');
+    default: return plan.published ? text('已发布', 'Published') : text('未发布', 'Unpublished');
+  }
+}
 
 export type Plan = {
+  care_stage?: 'completed' | 'active' | 'draft' | 'void' | 'unknown';
   id: string;
   name?: string;
   status: string;
@@ -64,6 +77,15 @@ function FunctionHistory({ patientId, href, state }: { patientId: string; href: 
     ),
   );
   const [all, setAll] = useState(false);
+  const comparisons = result.data?.map(row => {
+    const [latest, previous] = row.points;
+    const conflict = latest?.value === null || previous?.value === null;
+    const comparable = !conflict && previous && latest && Date.parse(latest.at) > Date.parse(previous.at);
+    const changed = comparable && latest.value !== previous.value;
+    return { row, priority: conflict ? 0 : changed ? 1 : 2,
+      label: conflict ? text('需核对', 'Check records') : !comparable ? text('暂无可比记录', 'No comparison')
+        : changed ? text('限定值变化', 'Qualifier changed') : text('限定值相同', 'Same qualifier') };
+  }).sort((a, b) => a.priority - b.priority);
   const sources: Record<string, string> = {
     manual: text('手工', 'Manual'),
     followup: text('随访', 'Follow-up'),
@@ -89,11 +111,14 @@ function FunctionHistory({ patientId, href, state }: { patientId: string; href: 
       {result.data?.length === 0 && (
         <Typography mt={1}>{text('暂无已审核的数值记录。', 'No reviewed numeric records.')}</Typography>
       )}
-      {result.data?.slice(0, all ? undefined : 3).map((row) => (
+      {comparisons?.slice(0, all ? undefined : 3).map(({row, label, priority}) => (
         <Box key={row.code + ':' + row.source} sx={{ mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
+          <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap">
           <Typography fontWeight={600}>
             {row.name} {row.code !== row.name && row.code} · {sources[row.source] || row.source}
           </Typography>
+          <Typography variant="body2" color={priority === 0 ? 'warning.dark' : 'text.secondary'}>{label}</Typography>
+          </Stack>
           <Box
             sx={{
               display: 'grid',
@@ -174,9 +199,13 @@ function PlanContext({
               {data.facts && (
                 <Typography variant="body2">
                   {text('训练自报', 'Reports')} {data.facts.reports} · {text('已核验', 'Verified')}{' '}
-                  {data.facts.verified} · {text('到期待验收周期', 'Cycles due')} {data.facts.expired_cycles}
+                  {data.facts.verified} · <Box component="span" sx={{whiteSpace:'nowrap'}}>{text('到期待验收周期', 'Cycles due')} {data.facts.expired_cycles}</Box>
                 </Typography>
               )}
+              {data.overview && <>
+                <ReportPeriods periods={data.overview.periods} />
+                {!data.closed && !closure && <ReviewSteps steps={data.overview.steps} patientId={patientId} planId={plan.id} state={state} />}
+              </>}
               {closure ? (
                 <Alert severity="info">
                   {text('疗程已结案', 'Episode concluded')} · {date(closure.at)}
@@ -185,7 +214,9 @@ function PlanContext({
                 </Alert>
               ) : (
                 data.closed && (
-                  <Typography>{text('方案已结束，疗程尚未结案。', 'Plan ended. Episode not concluded.')}</Typography>
+                  <Typography>{data.course?.ready
+                    ? text('各方案已结束，医生可在下方疗程中核对复评与结案依据。', 'Plans ended. The doctor can check reassessment and closure evidence below.')
+                    : text('方案已结束，疗程尚未结案。', 'Plan ended. Episode not concluded.')}</Typography>
                 )
               )}
             </>
@@ -205,10 +236,10 @@ function PlanContext({
             {text('全程协作助手', 'Care assistant')}
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            {text(
-              '按所选方案核对病历、评估、方案、执行、随访与质控。打开后可主动分析，不会自动发布。',
-              'Review six stages for this plan. Analysis is on demand; no automatic publication.',
-            )}
+            {!data.overview && data.facts?.pending_review && text('本方案有训练反馈待核验。', 'Training feedback needs review. ')}
+            {text('可按当前方案分析病历、评估、执行与随访依据。建议需人工核对，不会自动发布。',
+              'Analyze the chart, assessment, training and follow-up evidence for this plan. Review suggestions before use; nothing is published automatically.')}
+
           </Typography>
         </>
       )}
@@ -358,11 +389,7 @@ export default function PatientPanorama({
                 {plans.map((p) => (
                   <MenuItem key={p.id} value={p.id} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
                     {p.name || text('未命名方案', 'Untitled plan')} ·{' '}
-                    {p.status === 'completed'
-                      ? text('已结束', 'Ended')
-                      : p.published
-                        ? text('已发布', 'Published')
-                        : text('未发布', 'Unpublished')}{' '}
+                    {planStageLabel(p, text)}{' '}
                     · {p.id.slice(-6)}
                   </MenuItem>
                 ))}

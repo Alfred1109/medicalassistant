@@ -43,6 +43,7 @@ test('patient follows a published exercise, submits feedback and can revisit the
   let visitFailed = true;
   const visit = { id:'9'.repeat(24), patient_id:'8'.repeat(24), follow_up_type:'phone', scheduled_date:'2026-12-13T02:00:00Z', status:'scheduled' };
   let multiple = true;
+  let malformedReports = true;
   let beyondFirstPage = false;
   let partial = true;
   const second = {...plan, id:'c'.repeat(24), content:{name:'日常生活能力与上肢活动训练 · 第二阶段',goal:'独立完成日常穿衣动作'}};
@@ -84,7 +85,7 @@ test('patient follows a published exercise, submits feedback and can revisit the
         items:Array.from({length:5},(_,i)=>({...prior,id:String(i+1).repeat(24)})),total:6,
         status_counts:{active:1,completed:5},skip:0,limit:5}});
       if (multiple) return route.fulfill({json:{items:[prior,second,plan],total:3,status_counts:{active:2,completed:1},skip:0,limit:5}});
-      return route.fulfill({ json: { items: [currentPlan()], total: 1, status_counts: { active: completed ? 0 : 1, completed: completed ? 1 : 0 }, skip: 0, limit: 5 } });
+      return route.fulfill({ json: { items: [currentPlan()], total: 1, status_counts: { active: completed ? 0 : 1, completed: completed ? 1 : 0 }, skip: 0, limit: Number(url.searchParams.get('limit')) } });
     }
     if (relative === '/api/rehabilitation/publications/my-plans/' + plan.id) return route.fulfill({ json: currentPlan() });
     if (relative === '/api/rehabilitation/plans/' + plan.id + '/patient-feedback') {
@@ -97,9 +98,11 @@ test('patient follows a published exercise, submits feedback and can revisit the
         exactLookups.push(url.searchParams.get('feedback_id'));
         return route.fulfill({ json: { items: [feedback], total: 1 } });
       }
+      if (url.searchParams.get('limit') === '5') return route.fulfill({json:{items:[feedback],total:1}});
       // Neither history's first page nor the first pending page has this task.
       return route.fulfill({ json: { items: [], total: 0 } });
     }
+    if (relative === '/api/rehabilitation/reports') return route.fulfill({json:malformedReports ? [] : {items:[],has_more:false}});
     if (relative === '/api/rehabilitation/plans/' + plan.id + '/training-cycles') return route.fulfill({ json: { items: [] } });
     if (relative === '/api/health-records/patient-context') return route.fulfill({ json: { patient_id: 'patient-entity' } });
     if (relative === '/api/health-records/timeline/patient-entity') {
@@ -116,6 +119,26 @@ test('patient follows a published exercise, submits feedback and can revisit the
   });
 
   const home = origin + prefix + '/app/patient/main-dashboard';
+  multiple = false;
+  await page.goto(origin + prefix + '/app/rehab-progress?expanded=' + plan.id);
+  await page.getByText('演示记录',{exact:true}).waitFor();
+  await page.getByText('暂时无法读取康复报告。').waitFor();
+  malformedReports = false;
+  await page.getByRole('button',{name:'重试',exact:true}).click();
+  await page.getByText('医护尚未发布本方案的康复报告。').waitFor();
+  for (const width of [1280,390,320]) {
+    await page.setViewportSize({width,height:840});
+    await page.getByText('演示记录',{exact:true}).evaluate(el=>el.scrollIntoView({block:'center'}));
+    await capture('patient-review'+width);
+  }
+  await page.getByText('医护核验：退回补充 · 请补拍演示动作').waitFor();
+  await page.getByRole('link',{name:'去补交'}).press('Enter');
+  await page.waitForFunction(id => document.activeElement?.id === 'feedback-' + id, feedback.id);
+  assert.deepEqual(exactLookups.splice(0),[feedback.id]);
+  await page.getByRole('button',{name:'返回康复进度'}).click();
+  await page.getByRole('link',{name:'去补交'}).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('expanded'),plan.id);
+  multiple = true; await page.setViewportSize({width:390,height:844});
   await page.goto(home);
   await page.getByRole('heading', {name:'康复方案进行中'}).waitFor();
   await page.getByRole('link',{name:'补交训练视频'}).waitFor();

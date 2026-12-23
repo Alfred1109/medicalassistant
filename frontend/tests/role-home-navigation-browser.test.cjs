@@ -58,7 +58,7 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         if (inboxFails) return route.fulfill({status:503,json:{detail:'unavailable'}});
         json = {items:[{patient_name:'示例患者',patient_id:'patient-a',plan_id:'plan-a',
           name:'步行耐力与日常活动能力训练 · 第二阶段',due:'2026-12-01',checked_at:'2026-12-01T08:00:00Z',
-          tasks:['有训练反馈待核验','已到目标复核日期，请准备随访'],digest:'a'.repeat(64),revision:claimRevision,
+          stages:['progress','followup'],tasks:['有训练反馈待核验','已到目标复核日期，请准备随访'],digest:'a'.repeat(64),revision:claimRevision,
           owner:colleague ? {mine:false,name:'演示同事',until:'2026-12-01T08:30:00Z'} : claimed?{mine:true,until:'2026-12-01T08:30:00Z'}:null}],after:null};
       }
       if (pathname.endsWith('/plans/plan-a/episode/task')) {
@@ -130,6 +130,9 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         await page.getByRole('button',{name:'刷新待办'}).press('Enter');
         await page.getByText('领取 30 分钟').waitFor();
         assert.equal(await page.getByText('打开方案',{exact:true}).getAttribute('href'),'/medical/app/rehab-plans?patientId=patient-a&planId=plan-a');
+        const stages = page.getByRole('group', { name: '待核对环节' });
+        assert.equal(await stages.getByRole('link',{name:'训练执行'}).getAttribute('href'), '/medical/app/rehab-plans?patientId=patient-a&planId=plan-a&stage=progress');
+        assert.equal(await stages.getByRole('link',{name:'随访安排'}).getAttribute('href'), '/medical/app/rehab-plans?patientId=patient-a&planId=plan-a&stage=followup');
         for (const width of [1440,390,320]) {
           await page.setViewportSize({width,height:width===1440?960:844});
           assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

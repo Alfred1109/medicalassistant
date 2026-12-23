@@ -289,6 +289,8 @@ test('doctor chooses an approved reassessment, sees the cycle gate and completes
   await page.getByLabel('协作意见与理由').fill('待医护复核');
   await page.getByText('采纳为参考').click();
   await page.getByText(/协作意见已留痕/).waitFor();
+  await page.getByRole('button',{name:'核对调整草稿'}).waitFor();
+  await capture('adopted390');
   await page.getByText('我的近期协作记录').click();
   await page.getByText(/采纳为参考：待医护复核/).waitFor();
   await page.getByRole('button',{name:'准备随访清单'}).click();
@@ -319,7 +321,15 @@ test('doctor chooses an approved reassessment, sees the cycle gate and completes
   await confirm.click();
   await page.getByText('请先验收方案中尚未验收的训练周期').waitFor();
   await page.getByRole('button',{name:'回到训练周期核验'}).click();
+  await page.getByLabel('周期验收记录').fill('旧版本暂存意见');
+  cycle.revision++;
+  await page.getByRole('button',{name:'刷新反馈'}).click();
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('textarea')).some(el => el.labels?.[0]?.textContent.includes('周期验收记录') && el.value === ''));
   await page.getByLabel('周期验收记录').fill('周期记录已核对');
+  await tab('复评结案').click();
+  await capture('cycle-guard');
+  await page.getByRole('dialog',{name:'有未提交的训练周期修改'}).getByRole('button',{name:'继续编辑'}).press('Enter');
+  assert.equal(await page.getByLabel('周期验收记录').inputValue(),'周期记录已核对');
   await page.getByRole('button',{name:'完成本周期验收'}).click();
   await page.getByText('无法核实周期回执，请重新读取训练周期。').waitFor();
   assert.equal(await page.getByLabel('周期验收记录').inputValue(),'周期记录已核对');

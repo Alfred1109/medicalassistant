@@ -51,6 +51,7 @@ async def monitor(db):
                 await db.clinical_chart_versions.create_index([("patient_id", 1), ("revision", -1)])
                 await db.clinical_fact_versions.create_index([("patient_id", 1), ("record.version", -1)])
                 await db.care_agent_runs.create_index([("plan_id", 1), ("actor_id", 1), ("decided_at", -1)])
+                await db.care_agent_runs.create_index([("plan_id", 1), ("actor_id", 1), ("at", -1), ("_id", -1)])
                 indexed = True
             async for row in db.episode_plans.find({"monitoring": "active"},
                     {"revision": 1, "confirmed_by": 1}).batch_size(50):

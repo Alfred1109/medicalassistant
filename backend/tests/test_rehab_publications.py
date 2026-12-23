@@ -1020,6 +1020,9 @@ class PublicationMongoTests(unittest.IsolatedAsyncioTestCase):
         link = await self.db.episode_plans.find_one({"_id": self.plan_id})
         await reconcile(self.db, link)
         task = (await pending(service, self.doctor, None))["items"][0]
+        self.assertIn("followup", task["stages"])
+        self.assertIn("basis", task["stages"])
+        self.assertEqual(len(task["stages"]), len(set(task["stages"])))
         payload = TakeTask(action="claim", revision=task["revision"], digest=task["digest"])
         results = await asyncio.gather(*(take_task(service, self.plan, self.doctor, payload) for _ in range(2)),
                                        return_exceptions=True)
@@ -1035,11 +1038,47 @@ class PublicationMongoTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(str(self.patient_id), str(call.await_args))
         self.assertNotIn("合成目标", str(call.await_args))
         decision = coordination.Decision(run=result["run"], decision="dismiss", note="待复核")
+        episode = await service.read(self.plan, self.doctor)
+        self.assertEqual(result["periods"], episode["overview"]["periods"])
+        self.assertIn("basis", [step["stage"] for step in episode["overview"]["steps"]])
+        self.assertEqual([p["count"] for p in episode["overview"]["periods"]], episode["facts"]["report_windows"])
+        pending_run = episode["pending_analysis"]
+        self.assertEqual(pending_run["run"], result["run"])
+        app = FastAPI()
+        app.include_router(router, prefix="/api")
+        app.dependency_overrides[get_current_active_user] = lambda: self.doctor
+        app.dependency_overrides[get_database] = lambda: self.db
+        path = f"/api/rehabilitation/publications/plans/{self.plan}/episode/agent/{result['run']}"
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            reply = await client.get(path)
+            self.assertEqual(reply.json()["advice"], result)
+            self.assertEqual(reply.headers["cache-control"], "no-store")
+        with self.assertRaises(AppBaseException):
+            await coordination.resume(service, self.plan, self.patient, result["run"])
+        with patch("app.episodes.coordination.complete_text") as unused:
+            resumed = await coordination.resume(service, self.plan, self.doctor, result["run"])
+            self.assertEqual(resumed["advice"], result)
+            unused.assert_not_called()
+        self.assertEqual(await coordination.resume(service, self.plan, self.doctor, str(ObjectId())),
+                         {"status": "unavailable"})
+        query = {"_id": ObjectId(result["run"])}
+        await self.db.care_agent_runs.update_one(query, {"$set": {
+            "references": [{"title": "已撤回", "version": "1"}], "lookup": "form"}})
+        with patch("app.clinical.content_registry.followup_references", return_value=[]):
+            self.assertEqual(await coordination.resume(service, self.plan, self.doctor, result["run"]),
+                             {"status": "changed", "stages": ["已审资料"]})
+            with self.assertRaises(AppBaseException):
+                await coordination.decide(service, self.plan, self.doctor, decision)
+        await self.db.care_agent_runs.update_one(query, {"$set": {"references": [], "lookup": None}})
         await chart(self.db, self.doctor, str(self.patient_id), ChartEntry(revision=0, request_id=uuid4().hex,
             visit_date="2026-01-01", source="document", complaint="私密病历", allergies="unknown"))
         with self.assertRaises(AppBaseException) as stale:
             await coordination.decide(service, self.plan, self.doctor, decision)
         self.assertEqual(stale.exception.error_code, "CARE_CHANGED")
+        changed = await coordination.resume(service, self.plan, self.doctor, result["run"])
+        self.assertEqual(changed["status"], "changed")
+        self.assertIn("病历", changed["stages"])
+        self.assertNotIn("advice", changed)
         with patch("app.episodes.coordination.complete_text", side_effect=RuntimeError):
             fallback = await coordination.coordinate(service, self.plan, self.doctor)
         self.assertEqual(fallback["source"], "rules")
@@ -1047,6 +1086,10 @@ class PublicationMongoTests(unittest.IsolatedAsyncioTestCase):
         for _ in range(2):
             await coordination.decide(service, self.plan, self.doctor, decision.model_copy(update={"run":fallback["run"]}))
         self.assertEqual(await self.db.care_agent_runs.count_documents({"choice.decision":"dismiss"}), 1)
+        self.assertNotIn("pending_analysis", await service.read(self.plan, self.doctor))
+        for run in (result["run"], fallback["run"]):
+            self.assertEqual(await coordination.resume(service, self.plan, self.doctor, run),
+                             {"status": "unavailable"})
         self.assertEqual(await self.db.episode_reviews.count_documents({}), 0)
 
     async def test_panorama_read_projections_on_mongo(self):

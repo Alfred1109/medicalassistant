@@ -5,7 +5,7 @@ import { useAsyncResource } from '../../hooks/useAsyncResource';
 import type { PatientOption } from '../../hooks/usePatientOptions';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { rehabClinicalWorkbench } from '../../services/rehabClinicalWorkbench';
-import { careDestinations, careRouteState, planReturn, scopedPlanContext } from '../../utils/clinicalNavigation';
+import { careDestinations, careRouteState, patientWorkspaceReturn, planReturn, scopedPlanContext } from '../../utils/clinicalNavigation';
 
 type Props = {
   actor: { id: string; role: string };
@@ -31,6 +31,8 @@ export default function PatientJourneyBar({ actor, patient, current }: Props) {
   const journey = careRouteState(actor, patientId, state?.patientDirectory, state?.returnTo, plan.data ? hint : undefined);
   const to = careDestinations(actor.role, patientId, journey.planContext);
   const resume = planReturn(patientId, journey.planContext);
+  // A return location restores the selected plan only in the workspace, never as visit evidence.
+  const back = hint ? journey.returnTo : patientWorkspaceReturn(actor.role, patientId, state?.returnTo);
   return <Paper component="nav" aria-label={text('患者康复流程', 'Patient care steps')} variant="outlined"
     sx={{ p: 1.5, mb: 2, overflowWrap: 'anywhere' }}>
     <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} gap={1}>
@@ -42,7 +44,7 @@ export default function PatientJourneyBar({ actor, patient, current }: Props) {
         </Typography>}
       </div>
       <Stack direction="row" flexWrap="wrap" useFlexGap gap={0.5} sx={{ '& a': { minHeight: 40 } }}>
-        <Button component={Link} to={journey.returnTo} state={journey}>
+        <Button component={Link} to={back} state={journey}>
           {current === 'assessment' ? text('返回患者工作区', 'Return to patient workspace') : text('返回该患者工作区', 'Return to patient workspace')}
         </Button>
         {current === 'visits' && <Button component={Link} to={to.assessment} state={journey}>{text('ICF 评估', 'ICF assessment')}</Button>}

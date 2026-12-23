@@ -68,8 +68,10 @@ test(
       revision: 1,
       digest: '1'.repeat(64),
       tasks: ['有训练反馈待核验'],
+      stages: ['progress', 'progress', 'invalid'],
     };
     const facts = { revision: 1, reports: 1, verified: 0, expired_cycles: 0 };
+    let analysis, changed = false, resumedPatient = pid;
     page.on('pageerror', (e) => errors.push(e.message));
     await page.context().addCookies([{ name: '__Host-rehab_csrf', value: 'token', url: origin, secure: true }]);
     await page.route('**/*', async (route) => {
@@ -97,6 +99,7 @@ test(
         json = {
           plan_id: planId,
           context: { patient_id: wrongPatient ? 'other' : pid },
+          pending_analysis: analysis && { run: analysis.run, at: now },
           closed: false,
           facts,
           assignment: {
@@ -111,7 +114,7 @@ test(
           courses: [],
         };
       if (p.endsWith('/episode/agent'))
-        json = {
+        json = analysis = {
           run: '1'.repeat(24),
           source: 'rules',
           references: [],
@@ -123,6 +126,9 @@ test(
             action: '核对依据',
           })),
         };
+      if (analysis && p.endsWith('/episode/agent/' + analysis.run))
+        json = changed ? { status: 'changed', stages: ['病历'] }
+          : { status: 'current', plan_id: planId, patient_id: resumedPatient, advice: analysis };
       if (p.endsWith('/episode/brief'))
         json = {
           source: 'rules',
@@ -213,6 +219,13 @@ test(
     await button('AI 协作与清单核对').waitFor();
     for (const width of [1440, 390, 320]) await shot('work', width);
     await link('全部疗程待办').click();
+    const stages = page.getByRole('group', { name: '待核对环节' });
+    await stages.waitFor();
+    assert.equal(await stages.getByRole('link').count(), 1);
+    await stages.getByRole('link', { name: '训练执行' }).press('Enter');
+    await page.waitForURL('**?patientId=' + pid + '&planId=' + planId + '&stage=progress');
+    await link('返回任务中心').click();
+    assert.equal(writes.length, 0);
     await button('AI 协作与清单核对').press('Enter');
     await page.getByText(/操作失败，请重试或刷新疗程/).waitFor();
     assert.equal(await button('分析全程依据').count(), 0);
@@ -225,8 +238,27 @@ test(
     await shot('advice', 320);
     await button('核验训练').click();
     await page.waitForURL('**&stage=progress');
+    await button('AI 协作 · 分析训练执行').press('Enter');
+    await page.getByText(/已接续.*未再次调用模型/).waitFor();
+    await page.getByText('当前环节 · 训练执行').waitFor();
+    await shot('continued', 390);
+    await page.keyboard.press('Escape');
     await link('返回任务中心').click();
     await button('AI 协作与清单核对').click();
+    await button('核对依据并继续').waitFor();
+    await shot('pending', 320);
+    resumedPatient = 'another';
+    await button('核对依据并继续').press('Enter');
+    await page.getByText(/操作失败，请重试或刷新疗程/).waitFor();
+    assert.equal(await button('核验训练').count(), 0);
+    resumedPatient = pid;
+    await button('刷新疗程').click();
+    await page.getByRole('button', { name: '核对依据并继续', disabled: false }).waitFor();
+    changed = true;
+    await button('核对依据并继续').press('Enter');
+    await page.getByText(/病历已变化，旧分析已停用/).waitFor();
+    assert.equal(await button('核验训练').count(), 0);
+    await shot('changed', 320);
     assert.equal(writes.length, 1, JSON.stringify(writes));
     await button('准备随访清单').click();
     await page.getByLabel('随访准备记录（仅医护）').fill('核对清单，另需核验视频');

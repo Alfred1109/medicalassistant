@@ -6,6 +6,8 @@ import { useInterface } from '../../interface/InterfaceProvider';
 import api from '../../services/httpClient';
 
 import Episode from './Episode';
+import { stageReview } from './CoordinationReview';
+import { planStage, type PlanStage } from '../../utils/clinicalNavigation';
 import { taskSource } from '../../utils/clinicalTasks';
 
 type Item = {
@@ -19,6 +21,7 @@ type Item = {
   due: string;
   checked_at: string;
   tasks: string[];
+  stages?: PlanStage[];
 };
 
 export default function EpisodeInbox({
@@ -162,10 +165,12 @@ export default function EpisodeInbox({
             <Typography>{text('本页没有可查看的待办。', 'No tasks on this page.')}</Typography>
           )}
           {data?.items.slice(0, preview ? 2 : undefined).map((item) => {
+            const stages = Array.isArray(item.stages)
+              ? [...new Set(item.stages.filter(stage => planStage(stage) === stage))] : [];
             const state = source?.(item.patient_id, item.plan_id);
             const params = new URLSearchParams({ patientId: item.patient_id, planId: item.plan_id });
             return (
-              <Box key={item.patient_id + ':' + item.plan_id} component="article">
+              <Box key={item.patient_id + ':' + item.plan_id} component="article" sx={{ minWidth: 0 }}>
                 <Divider sx={{ mb: 1 }} />
                 <Typography
                   component={preview ? 'h4' : 'h3'}
@@ -175,20 +180,32 @@ export default function EpisodeInbox({
                 >
                   {item.patient_name || text('姓名未记录', 'Name unavailable')} · {item.name}
                 </Typography>
-                <Typography variant="body2">
+                <Typography variant="body2" color="text.secondary">
                   {text('患者编号', 'Patient ID')} {item.patient_id}
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
                   {text('复核日期', 'Review due')} {item.due} · {text('检查于', 'Checked')}{' '}
                   {new Date(item.checked_at).toLocaleString(language)}
                 </Typography>
-                <Box component="ul" sx={{ my: 1, pl: 2.5 }}>
+                <Box component="ul" sx={{ my: 1, pl: 2.5, borderLeft: 3, borderColor: 'primary.main', py: 0.5 }}>
                   {item.tasks.map((task) => (
                     <Typography component="li" key={task} variant="body2">
                       {task}
                     </Typography>
                   ))}
                 </Box>
+                {stages.length > 0 && (
+                  <Stack direction="row" gap={1} flexWrap="wrap" mb={1}
+                    role="group" aria-label={text('待核对环节', 'Stages to review')}>
+                    {stages.map(stage => (
+                      <Button key={stage} component={Link} state={state}
+                        to={'/app/rehab-plans?' + params + '&stage=' + stage}
+                        variant="outlined" sx={{ minHeight: 44 }}>
+                        {text(stageReview[stage].label, stage)}
+                      </Button>
+                    ))}
+                  </Stack>
+                )}
                 {item.owner && (
                   <Typography variant="body2">
                     {text('领取人：', 'Claimed by: ')}
@@ -202,7 +219,7 @@ export default function EpisodeInbox({
                   useFlexGap
                   gap={0.5}
                   alignItems="center"
-                  sx={{ '& .MuiButton-root': { minHeight: 40 } }}
+                  sx={{ '& .MuiButton-root': { minHeight: 44 } }}
                 >
                   {embedded && (
                     <Episode

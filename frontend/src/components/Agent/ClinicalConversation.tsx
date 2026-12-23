@@ -13,6 +13,7 @@ export default function ClinicalConversation({ id, task }: { id: string; task?: 
   const [turns, setTurns] = useState<Turn[]>([]);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
+  const [expired, setExpired] = useState(false);
   const [failure, setFailure] = useState('');
   const active = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -43,7 +44,7 @@ export default function ClinicalConversation({ id, task }: { id: string; task?: 
   async function send(event: React.FormEvent) {
     event.preventDefault();
     const question = query.trim();
-    if (!question || active.current) return;
+    if (!question || expired || active.current) return;
     const request = new AbortController();
     active.current = request;
     setBusy(true);
@@ -61,6 +62,10 @@ export default function ClinicalConversation({ id, task }: { id: string; task?: 
     } catch (error: any) {
       if (request.signal.aborted) return;
       const code = error.response?.data?.error;
+      if (error.response?.status === 409 && turns.length && code === 'AGENT_CONTEXT_CHANGED') {
+        setExpired(true);
+        return;
+      }
       setFailure(code === 'LLM_NOT_CONFIGURED' ? text('模型尚未配置，请联系管理员。','Contact an administrator to configure the model.')
         : error.response?.status === 409 ? text('对话依据已变更，请刷新助手后重新提问。','Reload this assistant before continuing.')
         : text('未确认回复，问题已保留。请求可能已处理，不会自动重发。','Reply unconfirmed. Your question is preserved and will not be resent automatically.'));
@@ -76,7 +81,7 @@ export default function ClinicalConversation({ id, task }: { id: string; task?: 
       <Typography component="h2" variant="h6">{turns.length ? text(`已对话 ${turns.length} 轮`, `Turns: ${turns.length}`) : text('开始对话','Start a conversation')}</Typography>
       {!!turns.length && <Button disabled={busy} onClick={async () => {
         if (await reset.ask('discard', text('结束当前对话并清空输入？已保存的问答记录不会删除。','End this conversation and clear the input? Saved records remain.'))) {
-          setTurns([]); setFailure(''); setQuery(''); input.current?.focus();
+          setTurns([]); setExpired(false); setFailure(''); setQuery(''); input.current?.focus();
         }
       }}>{text('新对话','New chat')}</Button>}
     </Stack>
@@ -107,12 +112,20 @@ export default function ClinicalConversation({ id, task }: { id: string; task?: 
         </div>
       </Stack>)}
     </Stack>
+    {expired && <Alert severity="warning">
+      {text('原对话依据已变更，不能继续追问。请核对上方记录，新对话不会带入历史内容。', 'Context changed. Review the messages above. A new chat will not include previous turns.')}
+      <Button sx={{ display: 'block', minHeight: 44 }} onClick={() => {
+        setTurns([]);
+        setExpired(false);
+        input.current?.focus();
+      }}>{text('保留问题，开启新对话', 'Keep question and start a new chat')}</Button>
+    </Alert>}
     {failure && <Alert severity="warning">{failure}</Alert>}
     <Stack component="form" onSubmit={send} direction="row" alignItems="end" spacing={1} sx={{ pt: 1.5, borderTop: 1, borderColor: "divider" }}>
       <TextField fullWidth size="small" multiline minRows={2} maxRows={5} inputRef={input} inputProps={{ maxLength: 6000 }}
-        label={turns.length ? text('继续追问','Follow up') : text('输入问题或脱敏记录','Question or de-identified notes')}
+        label={expired ? text('已保留的问题','Saved question') : turns.length ? text('继续追问','Follow up') : text('输入问题或脱敏记录','Question or de-identified notes')}
         value={query} disabled={busy} onChange={e => setQuery(e.target.value)} />
-      <Button sx={{ minHeight: 44 }} type="submit" variant="contained" disabled={busy || !query.trim()}>
+      <Button sx={{ minHeight: 44 }} type="submit" variant="contained" disabled={expired || busy || !query.trim()}>
         {busy ? text('正在生成…','Generating…') : text('发送','Send')}
       </Button>
     </Stack>

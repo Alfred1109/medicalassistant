@@ -17,6 +17,7 @@ from bson import ObjectId
 from fastapi import HTTPException
 from pymongo import ReturnDocument
 
+from app.clinical.care_progress import patient_tasks, plan_stage
 from app.core.clinical_scope import clinical_scope, _center_id, _active_center_grants
 from app.core.csv_export import csv_cell
 from app.core.fences import AccountFenceStore, FenceMismatch, PatientFenceStore, legacy_document_fence
@@ -105,7 +106,7 @@ async def portrait(db, actor, patient_id):
     patient, pid, scope = await _patient_scope(db, actor, patient_id)
     _require_clinical_scope(scope)
     now = _now()
-    followup = await FollowupService(db).current_followup_snapshot(pid, now=now)
+    followup = await FollowupService(db).current_followup_snapshot(pid, now=now, actor=actor)
     followups = followup["followups"]
     plans = []
     async for row in db.rehab_plans.find({"patient_id": pid}):
@@ -116,6 +117,7 @@ async def portrait(db, actor, patient_id):
                 "published_time": _time_state(row.get("published_at"))}
         if not void and actor.role in ("doctor", "health_manager"):
             plan["name"] = row.get("name") or ""
+        plan["care_stage"] = plan_stage(plan)
         plans.append(plan)
     timeline = [{"kind": "followup", "id": row["id"], "state": row["display_state"]} for row in followups]
     timeline.extend({"kind": "plan", "id": row["id"], "state": "void" if row["void"] else "published" if row["published"] else "draft"}
@@ -127,7 +129,7 @@ async def portrait(db, actor, patient_id):
     async for row in db.voice_notes.find({"patient_id": pid}, {"transcription_status": 1}):
         timeline.append({"kind": "voice", "id": str(row["_id"]), "state": _transcription_status(row)})
     return {"recorded_at": now, "patient": _patient_public(patient, pid),
-            **followup, "plans": plans, "timeline": timeline}
+            **followup, "patient_tasks": patient_tasks(followups), "plans": plans, "timeline": timeline}
 
 
 async def create_material(db, actor, title, body):

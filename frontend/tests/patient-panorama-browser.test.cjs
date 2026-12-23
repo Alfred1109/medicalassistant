@@ -31,6 +31,9 @@ test(
     const errors = [],
       requests = [];
     let invalidPlan = false;
+    let invalidEpisode = false;
+    let generatedDraft;
+    let ended = false;
     let reviewed = false;
     let wrongVisit = false;
     let failScope = false;
@@ -73,6 +76,12 @@ test(
         json = invalidPlan ? {...planRecord,patient_id:other,name:'不属于本人的方案'} : planRecord;
       if (p.endsWith('/plans/' + second + '/draft'))
         json = {plan_id:second, publication_revision:0, draft:null, published:null, published_version_id:null};
+    if (p.endsWith('/draft/generate')) {
+      generatedDraft = route.request().postDataJSON();
+      return route.fulfill({status:503,json:{detail:'候选暂不可用'}});
+    }
+      if (p.endsWith('/draft/generation-basis')) json={visit_name:'合成随访',basis:{followup_id:'f'.repeat(24),version:1,review_id:'r',source:'manual_entry'}};
+      if (p.endsWith('/generation-rules')) json={items:[],total:0};
       if (p.endsWith('/patient-feedback') || p.endsWith('/training-cycles')) json = {items:[],total:0};
       if (p.endsWith('/followup-workbench')) {
         const items = wrongVisit ? [{id:'f'.repeat(24),patient_id:other,patient_name:'其他患者的随访'}] : [];
@@ -102,6 +111,7 @@ test(
         json = {
           patient: { id: patient, name, source_project_id: 8 },
           recorded_at: stamp,
+          patient_tasks: { review_count: 1, next: { kind: 'review', id: 'f'.repeat(24) } },
           followups: [
             {
               id: 'f'.repeat(24),
@@ -112,8 +122,8 @@ test(
             },
           ],
           plans: [
-            { id: first, name: '步行耐力训练', published: true, status: 'active' },
-            { id: second, name: '日常生活活动与上肢功能训练', status: 'draft', published: false },
+            { id: first, care_stage: 'active', name: '步行耐力训练', published: true, status: 'active' },
+            { id: second, care_stage: 'draft', name: '日常生活活动与上肢功能训练', status: 'draft', published: false },
           ],
           timeline: [],
           missing_followup_time: 0,
@@ -185,16 +195,18 @@ test(
               ],
             },
             { code: 'd540', name: '穿衣', source: 'followup', points: [{ at: stamp, value: 1 }] },
+            { code: 'd550', name: '进食', source: 'manual', points: [{ at: stamp, value: null }] },
           ],
         };
       if (p.endsWith('/episode')) {
         const plan = p.split('/').at(-2);
         json = {
           plan_id: plan,
-          context: { patient_id: invalidPlan ? 'another' : patient },
+          context: { patient_id: invalidPlan || invalidEpisode ? 'another' : patient },
           visits: [],
           courses: [],
-          closed: false,
+          closed: ended,
+          course: ended ? {ready:true, members:[]} : undefined,
           assignment: {
             episode_id: 'e'.repeat(24),
             revision: 1,
@@ -207,7 +219,12 @@ test(
               due: '2026-12-20',
             },
           },
-          facts: { report_windows: [1, 3], verified: 2, reports: 4, expired_cycles: 1, assessments: 2 },
+          facts: { report_windows: [1, 3], verified: 2, reports: 4, expired_cycles: 1, assessments: 2, pending_review: plan === second, stale:ended },
+          overview: plan === second ? {
+            periods: [{start:'2026-11-10',through:'2026-11-23',count:1},{start:'2026-11-24',through:'2026-12-07',count:3}],
+            steps: [{stage:'progress',reasons:[{code:'review',text:'有训练反馈待核验'},{code:'cycle',text:'有已到期的训练周期待验收'}]},
+              {stage:'publish',reasons:[{code:'publication',text:'尚无生效的发布版本'}]}],
+          } : undefined,
         };
       }
       if (p.endsWith('/episode/agent/followup')) {
@@ -216,11 +233,16 @@ test(
         if(requests.filter(q=>q===p).length===1) return route.fulfill({status:503,json:{}});
         json={patient_id:patient,run:'f'.repeat(24),id:(reviewed ? 'd' : 'e').repeat(24)};
       }
+      if (p.endsWith('/episode/agent/decision')) {
+        assert.deepEqual(route.request().postDataJSON(),{run:'f'.repeat(24),decision:'use',note:'核对调整依据'});
+        json={recorded:true,at:stamp};
+      }
       if (p.endsWith('/episode/agent')) {
         assert.ok(p.includes('/' + second + '/'));
         json = {
           source: 'rules',
           run: 'f'.repeat(24),
+          periods: [{start:'2026-11-10',through:'2026-11-23',count:1},{start:'2026-11-24',through:'2026-12-07',count:3}],
           ...(reviewed ? {reassessment:true,linked_visit:{id:'e'.repeat(24),status:'completed',date:stamp},visit_draft:'电话核对近期训练情况'} : requests.some(p=>p.endsWith('/agent/followup')) ? {linked_visit:{id:'e'.repeat(24),status:'in_review'}} : {visit_draft:'电话核对训练情况'}),
           references: [],
           items: ['病历', '评估', '方案', '执行', '随访', '质控'].map((title, i) => ({
@@ -270,18 +292,37 @@ test(
       await page.getByRole('option', { name: title }).click();
     };
     await page.getByText('步行 d450 · 手工').waitFor();
+    await page.getByText('限定值变化',{exact:true}).waitFor();
+    await page.getByText('暂无可比记录',{exact:true}).waitFor();
+    await page.getByText('同一时间记录不一致',{exact:true}).waitFor();
     await page.getByText('示例过敏原').waitFor();
     await page.getByText('病历已更新，原确认仍有效，请医生复核。').waitFor();
+    const patientTask = page.getByRole('region', { name: '患者康复进度' });
+    const stage = page.getByRole('region', { name: '方案进度' });
+    const taskHref = await patientTask.getByRole('link').getAttribute('href');
     await choose(/步行耐力/);
+    assert.match(await stage.innerText(), /执行中/);
+    assert.ok((await stage.getByRole('link').getAttribute('href')).includes('planId=' + first));
     await page.getByText('完成步行耐力复评').waitFor();
     invalidPlan = true;
     await choose(/日常生活活动/);
+    assert.match(await stage.innerText(), /未发布/);
+    assert.ok((await stage.getByRole('link').getAttribute('href')).includes('planId=' + second));
+    assert.equal(await patientTask.getByRole('link').getAttribute('href'), taskHref);
+    assert.doesNotMatch(await patientTask.innerText(), /当前方案|上肢功能/);
+    assert.match(await patientTask.innerText(), /患者随访/);
     await page.getByText('疗程未加载，请核对访问权限或重试。').waitFor();
+    assert.equal(await page.getByText(/增加 2 条/).count(), 0);
     assert.equal(await page.getByText('完成步行耐力复评').count(), 0);
     assert.ok(await page.getByText('打开协作助手与疗程').isDisabled());
     invalidPlan = false;
     await page.getByRole('complementary', { name: '当前疗程' }).getByText('重试', { exact: true }).press('Enter');
     await page.getByText('独立完成日常穿衣动作').waitFor();
+    await page.getByText(/增加 2 条/).waitFor();
+    const checks = page.getByRole('region', { name: '本方案核对提示' });
+    assert.equal(await checks.getByRole('link').count(), 2);
+    assert.equal(await checks.getByRole('link', {name:'训练执行'}).getAttribute('href'),
+      '/medical/app/rehab-plans?patientId=' + patient + '&planId=' + second + '&stage=progress');
     assert.ok(
       (await page.getByText('打开方案', { exact: true }).getAttribute('href')).endsWith(
         'patientId=' + patient + '&planId=' + second,
@@ -299,10 +340,12 @@ test(
     await page.setViewportSize({width:320,height:844});
     await page.getByRole('button',{name:'疗程与 AI 协作'}).press('Enter');
     assert.equal(await page.evaluate(()=>document.activeElement.id),'episode-assistance');
+    await checks.getByText('有训练反馈待核验').waitFor();
     await page.getByText('打开协作助手与疗程').press('Enter');
     assert.equal(requests.filter((p) => p.endsWith('/agent')).length, 0);
     await page.getByText('分析全程依据').click();
     await page.getByText('病历 · 需关注').waitFor();
+    await page.getByRole('dialog').getByText(/增加 2 条/).waitFor();
     if (process.env.REHAB_HOME_EVIDENCE)
       await page.screenshot({
         path: path.join(process.env.REHAB_HOME_EVIDENCE, 'assistant320.png'),
@@ -358,6 +401,7 @@ test(
     await picker.click();
     await page.getByRole('option', { name: /王先生/ }).click();
     await page.getByText('暂无已审核的数值记录。').waitFor();
+    assert.equal(await page.getByText(/增加 2 条/).count(), 0);
     await page.getByText('暂无就诊记录。').waitFor();
     assert.equal(new URL(page.url()).searchParams.get('planId'), null);
     for (const old of ['示例过敏原', '独立完成日常穿衣动作', '步行 d450 · 手工', '打开协作助手与疗程'])
@@ -390,11 +434,63 @@ test(
     await step('返回康复方案').click();
     await act('放弃填写').click();
     await page.waitForURL('**/rehab-plans?patientId=' + patient + '&planId=' + second + '&stage=basis');
+    invalidEpisode = true;
+    await act('按已审阅依据生成草稿').press('Enter');
+    await page.getByText(/合成随访/).waitFor();
+    await act('重试读取疗程').waitFor();
+    assert.equal(await act('填入草稿康复目标').count(),0);
+    invalidEpisode = false;
+    await act('重试读取疗程').press('Enter');
+    await page.getByText('核对训练反馈与评估').press('Enter');
+    await page.getByText(/增加 2 条/).waitFor();
+    await page.getByText(/本方案自报 4 条，其中已核验 2 条/).waitFor();
+    if (process.env.REHAB_HOME_EVIDENCE) for (const width of [1280,390,320]) {
+      await page.setViewportSize({width,height:844});
+      await act('收起生成设置').evaluate(el=>el.scrollIntoView({block:'start'}));
+      await page.screenshot({path:path.join(process.env.REHAB_HOME_EVIDENCE,'generation'+width+'.png'),animations:'disabled'});
+    }
+    await act('填入草稿康复目标').press('Enter');
+    await page.getByText('草稿目标与疗程一致').waitFor();
+    assert.equal(await act('填入草稿康复目标').count(),0);
+    assert.ok(!requests.some(p => p.includes('/draft/generate')));
+    await page.getByText(/请填写方案说明、开始时间/).waitFor();
+    await page.getByRole('combobox',{name:/生成方式/}).click();
+    await page.getByRole('option',{name:'AI 辅助运动候选'}).click();
+    const summary = page.getByRole('textbox',{name:/去标识摘要/});
+    assert.equal(await summary.inputValue(),'');
+    await summary.fill('已核对训练反馈');
+    assert.ok(await act('生成待审核候选').isDisabled());
+    await act('继续编辑草稿').click();
+    const goal = page.getByRole('textbox',{name:/康复目标/});
+    assert.equal(await goal.inputValue(),'独立完成日常穿衣动作');
+    await goal.fill('医生手填目标');
+    await page.getByRole('textbox',{name:/方案说明/}).fill('合成说明');
+    await page.getByLabel(/开始时间/).fill('2026-12-01T08:00');
+    await page.getByRole('tab',{name:'核对依据'}).click();
+    await page.getByText(/草稿目标不同/).waitFor();
+    assert.equal(await act('填入草稿康复目标').count(),0);
+    assert.equal(await summary.inputValue(),'已核对训练反馈');
+    assert.ok(await act('生成待审核候选').isEnabled());
+    await Promise.all([page.waitForResponse(r => r.url().endsWith('/draft/generate')), act('生成待审核候选').click()]);
+    assert.equal(generatedDraft.content.goal,'医生手填目标');
+    assert.equal(generatedDraft.reviewed_summary,'已核对训练反馈');
+    assert.doesNotMatch(JSON.stringify(generatedDraft),/独立完成日常穿衣动作|依据本次随访记录逐项复核|report_windows/);
+    assert.equal(await summary.inputValue(),'已核对训练反馈');
+    assert.equal(await act('填入草稿康复目标').count(),0);
+    await act('收起生成设置').click();
     await page.getByRole('link',{name:'查看患者 ICF 评估'}).click();
+    await act('放弃修改').click();
     await step('训练进度').click();
     await page.waitForURL('**/rehab-progress?patientId=' + patient + '&planId=' + second);
     await page.getByRole('link',{name:'查看患者随访',exact:true}).waitFor();
     for (const width of [1280,390,320]) await capture('execution',width);
+    await act('AI 协作 · 分析训练执行').press('Enter');
+    await page.getByLabel('协作意见与理由').fill('核对调整依据');
+    await act('采纳为参考').click();
+    await act('核对调整草稿').press('Enter');
+    await page.waitForURL('**/rehab-plans?patientId=' + patient + '&planId=' + second + '&stage=edit');
+    await page.getByRole('textbox',{name:/康复目标/}).waitFor();
+    await page.goBack();
     await page.getByRole('link',{name:'查看患者随访',exact:true}).click();
     await step('返回康复方案').waitFor();
     await act('已逾期').click();
@@ -484,6 +580,28 @@ test(
     assert.equal(await step('返回康复方案').count(), 0);
     assert.ok((await step('训练进度').getAttribute('href')).endsWith('?patientId=' + patient));
     wrongVisit = true;
+    await page.goto(origin + '/medical/app/doctor/clinical?patientId=' + patient + '&planId=' + second);
+    await page.getByText('独立完成日常穿衣动作').waitFor();
+    await patientTask.getByRole('link').click();
+    await page.getByText(/随访与当前患者或记录不符/).waitFor();
+    await page.getByRole('dialog').getByRole('button',{ name:'关闭',exact:true }).click();
+    await step('返回该患者工作区').waitFor();
+    assert.equal(await journey.getByText(/参考方案/).count(), 0);
+    assert.ok(!(await step('训练进度').getAttribute('href')).includes('planId'));
+    await step('返回该患者工作区').click();
+    await page.getByText('独立完成日常穿衣动作').waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('planId'), second);
+    await checks.getByRole('link', {name:'训练执行'}).press('Enter');
+    await page.waitForURL('**/rehab-plans?patientId=' + patient + '&planId=' + second + '&stage=progress');
+    await act('AI 协作 · 分析训练执行').waitFor();
+    await page.goBack();
+    await checks.getByRole('link', {name:'发布依据'}).waitFor();
+    ended = true;
+    await page.reload();
+    await page.getByText(/各方案已结束，医生可在下方疗程中核对/).waitFor();
+    await page.getByText('评估依据已变化，请重新核对。').waitFor();
+    assert.equal(await checks.count(), 0);
+    ended = false;
     for (const action of ['details','review']) {
       await page.goto(origin+'/medical/app/doctor/follow-ups?patientId='+patient+'&followUp='+'f'.repeat(24)+'&action='+action);
       await page.getByText(/随访与当前患者或记录不符/).waitFor();
