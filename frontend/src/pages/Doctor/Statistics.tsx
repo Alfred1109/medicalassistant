@@ -167,7 +167,7 @@ const Statistics: React.FC = () => {
               )}
               <Divider sx={{ my: 1 }} />
               <Typography variant="body2" color="text.secondary">
-                {text('本人负责的康复计划，进行中/已完成（总数 ', 'Plans assigned to you, active/completed (total ')}{workStats?.rehabPlans.total ?? 0}{text('，来源：', ', source: ')}{statisticsPath}）
+                {text('本人负责的康复计划，进行中/已完成（总数 ', 'Plans assigned to you, active/completed (total ')}{workStats?.rehabPlans.total ?? 0}）
               </Typography>
             </CardContent>
           </Card>
@@ -192,9 +192,6 @@ const Statistics: React.FC = () => {
                 {workStats ? <>{text('自报完成 ', 'Completed ')}{workStats.patientSelfReportsThisMonth.completed}{text('，部分完成 ', ', partially completed ')}{workStats.patientSelfReportsThisMonth.partial}{text('，未完成 ', ', not completed ')}{workStats.patientSelfReportsThisMonth.not_done}{text('。按执行时间统计：', '. Execution dates: ')}{workStats.patientSelfReportsThisMonth.periodStart} {text('至', 'to')} {workStats.patientSelfReportsThisMonth.periodEnd}。</>
                   : text('自报统计暂不可用。', 'Self-report statistics are unavailable.')}
               </Typography>
-              <Typography variant="caption" color="text.secondary" component="div">
-                {text('来源：', 'Source: ')}{statisticsPath}{text('；计数代表患者自述，不代表已核验训练场次。', '; counts reflect patient reports, not verified training sessions.')}
-              </Typography>
             </CardContent>
           </Card>
         </Grid>
@@ -218,7 +215,7 @@ const Statistics: React.FC = () => {
                 )}
                 <Divider sx={{ my: 1 }} />
                 <Typography variant="body2" color="text.secondary">
-                  {text('本人负责患者的随访记录，已完成/待完成（总数 ', 'Follow-ups for your patients, completed/pending (total ')}{workStats?.followUps?.total ?? 0}{text('，来源：', ', source: ')}{statisticsPath}）
+                  {text('本人负责患者的随访记录，已完成/待完成（总数 ', 'Follow-ups for your patients, completed/pending (total ')}{workStats?.followUps?.total ?? 0}）
                 </Typography>
               </CardContent>
             </Card>
@@ -249,11 +246,6 @@ const Statistics: React.FC = () => {
                 ? text('本月没有逐次用药自报，因此不计算服药比例。', 'No dose self-reports this month, so no medication rate is calculated.')
                 : text(`本月用药自报已服 ${workStats.medicationSelfReportsThisMonth.taken} / 共 ${workStats.medicationSelfReportsThisMonth.total}，已服比例 ${Math.round(workStats.medicationSelfReportsThisMonth.takenRate * 100)}%。`, `Medication self-reports taken ${workStats.medicationSelfReportsThisMonth.taken} of ${workStats.medicationSelfReportsThisMonth.total} (${Math.round(workStats.medicationSelfReportsThisMonth.takenRate * 100)}%).`)}
             </Typography>
-            <Box sx={{ mt: 2 }}>
-              <Alert severity="info">
-                {text('柱状图是本月患者自报次数，不是已核验训练场次，也不换算分钟。数据来自 ', 'The bars count this month’s patient self-reports. They are not verified sessions and are not converted to minutes. Source: ')}{statisticsPath}
-              </Alert>
-            </Box>
           </Paper>
         </Grid>
       </Grid>

@@ -107,17 +107,15 @@ export default function QualityMonitoringPanel({ filters, source, patientNames, 
       </Stack>
     </Stack>
     {exportError && <Alert severity="error">{exportError}</Alert>}
-    <Typography variant="body2" color="text.secondary">{text('随访按计划时间统计；方案按创建时间统计，发布情况表示这些方案当前的状态。页面不据此判定临床达标、疗效、逾期或失访。', 'Follow-ups are grouped by scheduled time; plans by creation time. Publication reflects their current state. This page does not determine clinical outcomes, overdue status, or loss to follow-up.')}</Typography>
     {loading && <CircularProgress size={24} aria-label={text('正在加载过程监测', 'Loading process monitoring')} />}
     {error && <Alert severity="error" action={<Button onClick={() => setReload(value => value + 1)}>{text('重试', 'Retry')}</Button>}>{error}</Alert>}
     {summary && visibleOverview && <>
       <Typography variant="body2" color="text.secondary">{text('统计生成时间：', 'Generated: ')}{qualityTime(visibleOverview.generated_at)}{text('（本地时区：', ' (local time zone: ')}{Intl.DateTimeFormat().resolvedOptions().timeZone}）</Typography>
-      <Typography variant="body2" color="text.secondary">{visibleOverview.scope_kind === 'all_source_records' ? text('管理员范围包含全部来源记录，也包含无法核实患者引用的记录。', 'The administrator scope includes all source records, including records with unresolved patient references.') : visibleOverview.scope_kind === 'selected_patient' ? text('统计范围为指定患者。', 'Scope: selected patient.') : text('统计范围为当前启用且分配给您的患者。', 'Scope: active patients assigned to you.')}{text('两类来源分别实时读取，结果可能有时间差，并非同一时刻的数据库快照。', ' The two sources are read separately, so results may differ in time and are not a single database snapshot.')}</Typography>
+      <Typography variant="body2" color="text.secondary">{visibleOverview.scope_kind === 'all_source_records' ? text('全部来源记录', 'All source records') : visibleOverview.scope_kind === 'selected_patient' ? text('指定患者', 'Selected patient') : text('负责的在管患者', 'Assigned active patients')}</Typography>
       <Grid container spacing={1.5}>{[
         [text('筛选范围内记录', 'Filtered records'), summary.selected_total], [text('当前完整读取范围记录', 'All records in current scope'), summary.scope_total],
-        [text('缺失时间', 'Missing dates'), summary.missing_date_count], [text('时间格式异常', 'Invalid dates'), summary.invalid_date_count], [text('患者引用待核实', 'Unresolved patient references'), summary.unresolved_patient_count],
+        [text('缺失时间（全量）', 'Missing dates (all)'), summary.missing_date_count], [text('时间格式异常（全量）', 'Invalid dates (all)'), summary.invalid_date_count], [text('患者引用待核实（全量）', 'Unresolved patient references (all)'), summary.unresolved_patient_count],
       ].map(([label, count]) => <Grid item xs={6} md={3} key={String(label)}><Paper variant="outlined" sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">{label}</Typography><Typography variant="h5">{count}</Typography></Paper></Grid>)}</Grid>
-      <Alert severity="info">{text('缺失时间、时间格式异常及患者引用待核实数量覆盖当前完整读取范围，不受日期筛选限制；无有效日期的记录不能被放进具体日期窗口。', 'Missing or invalid timestamps and unresolved patient references are counted across the full available scope, regardless of date filters. Records without valid dates cannot be assigned to a date window.')}</Alert>
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">{summary.by_status.map(item => <Chip key={item.status} label={`${statusText(source, item.status)}：${item.count}`} />)}</Stack>
       {source === 'followup' && <Typography>{text('待医护审阅：', 'Awaiting care-team review: ')}{visibleOverview.followups.in_review_count}</Typography>}
       {source === 'followup' && visibleOverview.followups.completion && <Alert severity="info">
@@ -127,7 +125,6 @@ export default function QualityMonitoringPanel({ filters, source, patientNames, 
         {text('当前筛选范围的过程统计与 ICF 按计划时间升序前 500 条取样范围可能不同。', 'The filtered process counts may differ from the ICF sample of the first 500 items ordered by scheduled time.')}
       </Alert>}
       {source === 'rehab_plan' && <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">{visibleOverview.plans.publication_states.map(item => <Chip key={item.state} label={`${publicationLabels[item.state] || item.state}：${item.count}`} />)}</Stack>}
-      {source === 'rehab_plan' && <Typography variant="body2" color="text.secondary">{text('发布统计核对发布引用及必要结构，不替代完整内容核验或临床审核。', 'Publication counts check references and required structure; they do not replace full content verification or clinical review.')}</Typography>}
     </>}
     {visibleResult && <>
       {visibleResult.items.length === 0 ? <Alert severity="info">{text('当前筛选没有过程记录。此结果不代表患者没有风险。', 'No process records match these filters. This does not indicate that the patient has no risks.')}</Alert> : <TableContainer component={Paper} variant="outlined"><Table size="small" sx={{ minWidth: 720 }} aria-label={text('质控过程事实明细', 'Quality process details')}>

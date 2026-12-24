@@ -102,7 +102,6 @@ function Directory() {
       <Typography variant="h5" component="h1">{uiLabel('组织机构管理')}</Typography>
       <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setNotice(''); setCreating(true); }}>{uiLabel('添加机构')}</Button>
     </Box>
-    <Typography color="text.secondary" sx={{ mb: 2 }}>{uiLabel('维护机构资料和启停状态。项目人员的角色与负责关系请在「患者与问卷来源」中管理。')}</Typography>
     {notice && <Alert severity="success">{notice}</Alert>}
     {data && <DirectoryGroups title={text('机构类型', 'Organization type')} values={data.map(row => row.type)}
       label={value => uiLabel(types[value] || value)} selected={kind} onSelect={setKind} />}

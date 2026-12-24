@@ -68,8 +68,6 @@ function QualityWorkspace({ actor }: {actor: {id: string; role: string}}) {
   const scopeKey = JSON.stringify(filters);
   return <Container maxWidth="xl"><Stack spacing={2}>
     <Typography variant="h4" component="h1">{text('过程质控工作台', 'Quality Workbench')}</Typography>
-    <Typography color="text.secondary" variant="body2">{text('查看真实业务过程，人工核实问题并跟踪整改与复核。正式质控报告使用经签认的项目规则。', 'Review operational records, verify issues, and track remediation and review. Clinical quality reports use signed project criteria.')}</Typography>
-    {!medical && <Alert severity="info">{text('管理员可查看当前记录与处置历史；问题登记、分派和复核由当前获授权的医护操作。', 'Administrators can view records and history. Authorized care staff handle issue registration, assignment, and review.')}</Alert>}
     <Tabs value={tab} onChange={(_, value) => setTab(value)} aria-label={text('质控工作区', 'Quality workspace')} sx={{
       '& .MuiTabs-flexContainer, & .MuiTabs-list': {display:'grid',gridTemplateColumns:{xs:'repeat(2,minmax(0,1fr))',md:'repeat(4,minmax(0,1fr))'}},
       '& .MuiTab-root': {minWidth:0,maxWidth:'none',px:0.5,overflowWrap:'anywhere'},
@@ -91,7 +89,6 @@ function QualityWorkspace({ actor }: {actor: {id: string; role: string}}) {
         <TextField label={text('结束日期（选填）', 'End date (optional)')} type="date" size="small" value={endDate} onChange={event => setEndDate(event.target.value)} InputLabelProps={{ shrink: true }} /></>}
         <Button variant="contained" onClick={apply}>{text('应用筛选', 'Apply filters')}</Button><Button onClick={clear}>{text('清除筛选', 'Clear filters')}</Button>
       </Stack>
-      {processTab && <Typography variant="body2" color="text.secondary">{text('日期按本地日历日查询，包含所选结束日。日期筛选仅作用过程事实与统计报告。', 'Dates use local calendar days and include the selected end date. Date filters apply only to process facts and reports.')}</Typography>}
       {filterError && <Alert severity="error">{filterError}</Alert>}
     </Stack></Paper></Box>}
     {tab === 'indicators' && <ClinicalQualityPanel actor={actor} />}

@@ -111,7 +111,6 @@ function BindingWorkspace() {
   };
   return <Box sx={{ maxWidth: 760, overflowWrap: 'anywhere' }}>
     <Typography variant="h5" component="h1" gutterBottom>{uiLabel('账号绑定管理')}</Typography>
-    <Typography color="text.secondary">{uiLabel('管理临床患者与登录账号的关系。外部问卷档案请在「患者与问卷来源」中关联。')}</Typography>
     <Tabs value={Number(disable)} onChange={(_, next) => exit.requestChange(() => { reset(); setDisable(!!next); })}>
       <Tab label={uiLabel('创建绑定')} /><Tab label={uiLabel('停用绑定')} />
     </Tabs>

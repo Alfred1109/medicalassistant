@@ -210,11 +210,6 @@ const Login: React.FC = () => {
           <Typography component="h1" variant="h5" fontWeight={700} gutterBottom>
             {awaitingLinkage ? text('申请康复平台接入', 'Request platform access') : text('登录康复平台', 'Sign in to RehabAssist')}
           </Typography>
-          {!awaitingLinkage && (
-            <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6 }}>
-              {text('与问卷系统共用 MedVault 账号。', 'RehabAssist and the questionnaire system share your MedVault account.')}
-            </Typography>
-          )}
         </Box>
 
         {(error || callbackFailed || returnedWithoutSession) && (
@@ -336,9 +331,6 @@ const Login: React.FC = () => {
       <Box sx={{ mb: 3 }}>
         <Typography component="h1" variant="h5" fontWeight={700} gutterBottom>
           {text('登录康复平台', 'Sign in to RehabAssist')}
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6 }}>
-          {text('使用邮箱和密码登录。', 'Sign in with your email address and password.')}
         </Typography>
       </Box>
 

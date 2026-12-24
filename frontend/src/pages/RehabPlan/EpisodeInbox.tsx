@@ -128,18 +128,11 @@ export default function EpisodeInbox({
       )}
       {open && (
         <Stack spacing={1.5} sx={{ mt: 2, overflowWrap: 'anywhere' }}>
-          {preview ? (
+          {preview && (
             <Typography variant="body2" color="text.secondary">
               {text(
-                '仅展示前两份未核对清单，按方案查看最新依据。',
-                'First two pending checklists. Open a plan for current evidence.',
-              )}
-            </Typography>
-          ) : (
-            <Typography variant="body2">
-              {text(
-                '仅显示已开启跟踪且未核对的清单。约每 5 分钟检查一次，进入方案后以最新资料为准。',
-                'Unreviewed checklists for active tracking only. Checked about every 5 minutes. Open the plan for current information.',
+                '待核对 · 前两份',
+                'First two pending checklists',
               )}
             </Typography>
           )}

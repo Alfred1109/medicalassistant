@@ -9,7 +9,6 @@
   <view wx:if="{{loaded && !messages.length && !error}}" class="empty-card">
     <image class="art-empty" mode="aspectFit" aria-hidden="true" src="/art/assistant.svg" />
     <view class="empty-title">您好，我是您的康复助手</view>
-    <view class="empty-hint">您可以直接打字问我：今天的康复训练怎么做、动作注意事项或日常恢复疑问。</view>
   </view>
   <view id="message-{{index}}" wx:for="{{messages}}" wx:key="id" class="{{item.role === 'user' ? 'ask' : 'reply'}}">
     <view wx:if="{{item.role !== 'user'}}" class="speaker"><image aria-hidden="true" src="/pages/patient/home/icons/assistant.svg" />康复助手</view>
@@ -19,10 +18,10 @@
   <view id="chat-error" wx:if="{{error}}" class="error">{{error}}</view>
   <button wx:if="{{!loaded && !busy}}" bindtap="reload">重新读取对话</button>
   <button wx:if="{{version}}" class="detach-btn" disabled="{{busy}}" bindtap="detach">已引用当前发布方案 · 点击移除</button>
-  <view wx:if="{{version && draft}}" class="dialogue-note">助手只引用方案摘要，具体动作要求请向医护确认。</view>
+  <view wx:if="{{version && draft}}" class="dialogue-note">仅引用方案摘要</view>
   <view class="dialogue-note">模型服务会处理本次提问和相关对话。请勿输入姓名、证件号或联系方式。</view>
   <view wx:if="{{version && loaded && !busy && !draft}}">
-    <view class="label">只引用方案日期、类别和日程摘要，不含完整病历。选一个问题，编辑后再发送。</view>
+    <view class="label">仅引用方案摘要</view>
     <button wx:for="{{questions}}" wx:key="*this" class="question" data-index="{{index}}" bindtap="prepareQuestion">{{item}}</button>
   </view>
   <role-nav current="assistant" theme-class="{{themeClass}}">

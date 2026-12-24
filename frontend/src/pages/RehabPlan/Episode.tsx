@@ -241,7 +241,6 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
             <Divider />
             <Stack spacing={1}>
               <Typography component="h3" variant="subtitle1">全程协作助手</Typography>
-              <Typography variant="body2">按已保存资料核对六个阶段。建议仅供参考，不会执行处方或完成待办。</Typography>
               {!!data.decisions?.length && <Box component="details">
                 <summary style={{cursor:'pointer'}}>我的近期协作记录</summary>
                 {data.decisions.map((d,i) => <Typography key={i} variant="body2" mt={1}>
@@ -285,7 +284,6 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
                     setAdvice(undefined); setBrief(undefined); setCreatedVisit(id);
                     setReceipt({ message: (reassessment ? '电话复评' : '电话随访') + '已创建，由你负责。重新分析可核对最新状态。' });
                   }} />}
-                <Typography variant="body2">以下意见针对本次全程核对，不会更改方案或代替签认。</Typography>
                 <TextField label="协作意见与理由" disabled={busy} value={decision} multiline inputProps={{maxLength:300}}
                   onChange={e => setDecision(e.target.value)}/>
                 <Box>{['use','dismiss'].map(choice => <Button key={choice} disabled={busy || !decision.trim()}

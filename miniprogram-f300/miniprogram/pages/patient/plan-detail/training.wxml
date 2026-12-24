@@ -2,7 +2,7 @@
   <view class="training">
     <block wx:if="{{!ready}}">
       <view class="shoot-title"><view class="lens" aria-hidden="true"></view>拍一段完整动作</view>
-      <view class="session-copy">固定手机，保持全身入镜。支持的设备会实时提醒你调整取景。</view>
+      <view class="session-copy">固定手机，保持全身入镜</view>
       <button class="primary" disabled="{{busy}}" bindtap="openRecorder">开始训练 · 打开相机</button>
       <view class="training-actions">
         <button disabled="{{busy}}" bindtap="chooseTrainingVideo">选择已有视频</button>

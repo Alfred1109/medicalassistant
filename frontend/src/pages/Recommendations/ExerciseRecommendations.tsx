@@ -103,7 +103,7 @@ function PatientRecommendations({ role, accountId, patientId, patient, onChange 
             {uiLabel("训练推荐")}{' '}</Typography>
         </Box>
         <Typography variant="body1" color="text.secondary" paragraph>
-          按病症和目标询问本机已配置的文本模型。结果是参考建议，不是已签署的训练处方。
+          AI 建议，非处方
         </Typography>
 
         {/* 查询控件：患者（必填，后端 patient_id 必填） + 病症/目标（可选过滤） */}

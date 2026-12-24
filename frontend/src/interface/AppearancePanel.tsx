@@ -135,9 +135,6 @@ export default function AppearancePanel({ admin = false, platformEntry = false, 
             </Box>} />;
         })}
       </RadioGroup>
-      {values.palette === 'role' && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-        {text('患者使用蜜桃奶酪鼠尾草，工作人员使用专业工作台。','Peach & Sage for patients, Professional for staff.')}
-      </Typography>}
     </Box>
     <Box sx={{ display: 'grid', gap: 2.5, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 310px), 1fr))' }}>
       {option('theme', text('显示模式','Display mode'), modes)}
@@ -146,9 +143,6 @@ export default function AppearancePanel({ admin = false, platformEntry = false, 
       {option('compactMode', text('紧凑模式','Compact spacing'), flag)}
       {option('enableAnimations', text('动画效果','Animations'), flag)}
     </Box>
-    <Typography variant="body2" color="text.secondary">
-      {text('阅读模式不随配色改变。跟随系统字号使用浏览器默认文字大小。设备开启减弱动态时，优先减少动画。','Text size is independent of color. System text size uses the browser default. Reduced motion takes priority.')}
-    </Typography>
     {result === 'saved' && <Alert severity="success">{platform
       ? text('平台默认已保存。其他账号下次加载工作台时生效。','Defaults saved. Other accounts will see changes on reload.')
       : text('个人外观已保存。','Personal appearance saved.')}</Alert>}

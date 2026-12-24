@@ -20,7 +20,7 @@
       <view class="reply"><view class="speaker"><image aria-hidden="true" src="/pages/patient/home/icons/assistant.svg" />{{agents[index].name}}</view><text user-select>{{item.response}}</text></view>
     </view>
     <view id="chat-error" wx:if="{{error}}" class="notice error" role="alert">{{error}}</view>
-    <view wx:if="{{agents.length}}" class="dialogue-note">AI 回复仅供参考，不会下发方案或发送给患者。</view>
+    <view wx:if="{{agents.length}}" class="dialogue-note">AI 回复仅供参考</view>
   </block>
   <role-nav current="assistant" theme-class="{{themeClass}}">
     <view wx:if="{{agents.length}}" class="write-bar">

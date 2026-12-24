@@ -168,7 +168,6 @@ export default function ClinicalQualityPanel({ actor }: { actor: { id: string; r
     <Paper variant="outlined" sx={{ p: 2 }}>
       <Stack spacing={2}>
         <Typography variant="h6">正式质控报告</Typography>
-        <Typography color="text.secondary">选择来源项目。项目和中心编号与问卷台账一致。报告按签认口径统计，可按档案编号追溯。</Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
           <Text label="来源项目编号" value={query} onChange={setQuery} />
           <Button onClick={changeProject} disabled={busy} variant="contained">查询项目</Button>
@@ -240,14 +239,12 @@ export default function ClinicalQualityPanel({ actor }: { actor: { id: string; r
               {draftField('qualifier', '达标限定值（0–4）')}{draftField('attainment', '达标率下限（0–1）')}
               {draftField('points', '改善最低点数（−4 至 4）')}{draftField('improvement', '改善率下限（0–1）')}
             </Stack>
-            <Typography variant="caption" color="text.secondary">按同一患者和类目计算。评估缺失、非数字、时间无法区分时计入缺失项，改善按首次减末次。</Typography>
           </Stack>}
           <FormControlLabel label="随访完成、逾期和失访" control={<Switch checked={draft.followup} onChange={(_, value) => putDraft('followup', value)} />} />
           {draft.followup && <>
             <Stack direction={{ xs: 'column', md: 'row' }} spacing={1}>
               {draftField('completion', '完成率下限（0–1）')}{draftField('overdue', '逾期率上限（0–1）')}{draftField('lost', '失访率上限（0–1）')}
             </Stack>
-            <Typography variant="caption" color="text.secondary">按计划时间选定随访。作废及无法识别状态不计入分母，软删除记录排除。统计采用报告截取时的节点状态。</Typography>
           </>}
           <Button variant="contained" disabled={busy || !draft.title.trim() || !draft.evidence.trim() || !(draft.icf || draft.followup)} onClick={() => void action(async () => {
             const { data } = await api.post<Rule>(`${ROOT}/rules`, {

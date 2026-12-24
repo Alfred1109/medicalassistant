@@ -25,17 +25,14 @@ export default function HomePage() {
     {
       icon: <FactCheckOutlined />,
       title: text('康复计划和待办', 'Rehabilitation plans and tasks'),
-      detail: text('查看医护发布的方案，填写问卷并提交训练反馈。', 'Follow plans published by your care team, complete questionnaires, and report your training.'),
     },
     {
       icon: <CalendarMonthOutlined />,
       title: text('随访和医患沟通', 'Follow-ups and messages'),
-      detail: text('查看随访安排，联系已建立诊疗关系的医护人员。', 'See your follow-up schedule and message your care team.'),
     },
     {
       icon: <MonitorHeartOutlined />,
       title: text('健康档案和设备记录', 'Health records and device readings'),
-      detail: text('查看已记录的健康资料和已上传的设备读数。', 'Review recorded health information and uploaded device readings.'),
     },
   ];
 
@@ -171,12 +168,6 @@ export default function HomePage() {
                 {text('随访和训练，随时掌握', 'Your care plan, at a glance')}
               </Typography>
 
-              <Typography sx={{ color: 'text.secondary', maxWidth: '46ch', fontSize: { xs: '0.975rem', sm: '1.05rem' }, lineHeight: 1.7 }}>
-                {text(
-                  '患者、医生和康复治疗师在同一个平台查看康复安排、记录训练进展并跟进随访。',
-                  'Patients, doctors, and rehabilitation therapists use RehabAssist to review care plans, record training, and follow up.',
-                )}
-              </Typography>
 
               <Box sx={{ pt: 0.5, width: { xs: '100%', sm: 'auto' } }}>
                 {signedIn ? (
@@ -317,7 +308,7 @@ export default function HomePage() {
             <Box component="img" src={campus} alt="" aria-hidden="true" width={400} height={168}
               sx={{ width:'100%', maxWidth:330, height:'auto', alignSelf:'center', mb:1.5 }} />
             <Stack spacing={2}>
-              {features.map(({ icon, title, detail }) => (
+              {features.map(({ icon, title }) => (
                 <Box
                   key={title}
                   sx={(theme) => ({
@@ -327,7 +318,7 @@ export default function HomePage() {
                     bgcolor: alpha(theme.palette.background.default, theme.palette.mode === 'dark' ? 0.45 : 0.6),
                     display: 'flex',
                     gap: 1.75,
-                    alignItems: 'flex-start',
+                    alignItems: "center",
                     transition: 'border-color 0.2s ease, transform 0.2s ease',
                     '&:hover': {
                       borderColor: alpha(theme.palette.primary.main, 0.35),
@@ -352,9 +343,6 @@ export default function HomePage() {
                     <Typography component="h2" variant="subtitle1" sx={{ fontWeight: 700, color: 'text.primary', lineHeight: 1.35 }}>
                       {title}
                     </Typography>
-                    <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.4, lineHeight: 1.6 }}>
-                      {detail}
-                    </Typography>
                   </Box>
                 </Box>
               ))}
@@ -362,14 +350,6 @@ export default function HomePage() {
           </Paper>
         </Box>
 
-        <Box sx={{ pt: 3, px: { xs: 0.5, sm: 1 } }}>
-          <Typography variant="body2" color="text.secondary">
-            {text(
-              '登录后按账号角色进入对应工作台，患者只可访问本人获授权的资料。',
-              'Sign in to open the workspace for your role. Patients can access their own authorized records.',
-            )}
-          </Typography>
-        </Box>
       </Container>
     </Box>
   );

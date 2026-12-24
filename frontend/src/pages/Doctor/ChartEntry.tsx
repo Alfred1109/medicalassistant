@@ -245,7 +245,6 @@ function Editor({ chart, url, doctor, historical, switchTo, onSaved, onChange, r
       <Typography variant="subtitle1" component="h2">检查与康复情况</Typography>
       <Box sx={pair}>{field('findings','查体与辅助检查')}{field('diagnosis','已记录的诊断及依据')}</Box>
       {field('function','功能受限、康复经过与诉求')}
-      <Typography variant="body2" color="text.secondary">仅供授权医护查阅。此处为病历摘要，不会自动更新禁忌规则、处方或患者自报。</Typography>
       {!reviewing && (error || conflict) && <Alert severity="error">{error || '版本冲突，请重新核对。'}
         {conflict && <Button onClick={async () => await discard() && reload()}>放弃本次修改并刷新</Button>}
       </Alert>}

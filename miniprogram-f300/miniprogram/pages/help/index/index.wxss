@@ -1,0 +1,10 @@
+.page { padding: var(--gutter); min-height: 100vh; box-sizing: border-box; }
+.card { margin-bottom: 18rpx; background: var(--surface); padding: 0 28rpx; }
+.search-row, button { display: flex; align-items: center; justify-content: space-between; }
+.search { flex: 1; min-width: 0; }
+.page button.topic, .page button.clear { width: 100%; max-width: none; margin: 0; padding: 22rpx 0; text-align: left; background: transparent; }
+button text, .clear { color: var(--accent); }
+.page button.clear { width: auto; min-width: 96rpx; justify-content: center; }
+.title { font-weight: 600; padding-top: 24rpx; }
+.entries { padding-bottom: 26rpx; }
+.entries view { margin-top: 14rpx; overflow-wrap: anywhere; }

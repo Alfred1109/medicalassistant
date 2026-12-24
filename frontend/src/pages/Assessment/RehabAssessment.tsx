@@ -90,7 +90,6 @@ function PatientReports() {
   const { data, error, loading, reload } = useAsyncResource(load);
   return <Container maxWidth="lg"><Stack spacing={2}>
     <Typography variant="h5" component="h1">{uiLabel("康复评估报告")}</Typography>
-    <Typography color="text.secondary">{uiLabel("查看当前已通过医护审核的本人报告和确认结果。")}</Typography>
     {loading && <CircularProgress size={24} aria-label={uiLabel("正在读取报告")} />}
     {!!error && <Alert severity="error" action={<Button onClick={reload}>{uiLabel("重试")}</Button>}>
       {apiErrorMessage(error, '无法读取报告')}

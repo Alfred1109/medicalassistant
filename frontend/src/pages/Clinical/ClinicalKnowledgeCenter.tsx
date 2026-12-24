@@ -42,9 +42,6 @@ function KnowledgeForDoctor() {
   return <Stack spacing={2.5} sx={{ maxWidth: 1000, mx: 'auto', width: '100%' }}>
     <Box component="header">
       <Typography variant="h4" component="h1" fontWeight={700}>{text('知识中心', 'Knowledge center')}</Typography>
-      <Typography color="text.secondary" variant="body2" sx={{ mt: 0.75 }}>
-        {text('查阅我的宣教内容和常用资料。', 'Review your education materials and resources.')}
-      </Typography>
     </Box>
     <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
       <Tabs value={tab} onChange={(_, value) => setTab(value)} aria-label={text('知识中心分类', 'Knowledge categories')}>
@@ -56,7 +53,6 @@ function KnowledgeForDoctor() {
         <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} gap={1.5} justifyContent="space-between">
           <Box>
             <Typography component="h2" variant="h6" fontWeight={700}>{text('我的宣教内容', 'My education content')}</Typography>
-            <Typography variant="body2" color="text.secondary">{text('包含本人创建的课程和材料。', 'Courses and materials created by you.')}</Typography>
           </Box>
           <TextField size="small" type="search" label={text('搜索宣教内容', 'Search education')} value={query}
             onChange={event => setQuery(event.target.value)} sx={{ minWidth: { sm: 240 } }} />
@@ -85,9 +81,6 @@ function KnowledgeForDoctor() {
               {course.lessons.map(lesson => <Box key={lesson.id}>
                 <Typography variant="subtitle2">{lesson.title}</Typography>
                 <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{lesson.body}</Typography>
-                {lesson.media?.length > 0 && <Typography variant="caption" color="text.secondary">
-                  {text('附件可在患者工作区查看。', 'Attachments are available in the patient workspace.')}
-                </Typography>}
               </Box>)}
             </Stack>}
           </Paper>;
@@ -111,11 +104,10 @@ function KnowledgeForDoctor() {
         </Button></Box>
       </Stack> : <Stack spacing={1.5} sx={{ p: { xs: 2, sm: 2.5 } }}>
         {[
-          { title: text('问卷与量表', 'Questionnaires'), detail: text('查看任务，选择患者后分配问卷。', 'Review tasks and assign questionnaires.'), to: '/app/doctor/form-fill' },
-          { title: text('康复练习库', 'Exercise library'), detail: text('查看已有康复练习及指导内容。', 'Review rehabilitation exercises and guidance.'), to: '/app/exercises' },
-        ].map(item => <Paper key={item.to} variant="outlined" sx={{ p: 2 }}>
+          { title: text('问卷与量表', 'Questionnaires'), to: '/app/doctor/form-fill' },
+          { title: text('康复练习库', 'Exercise library'), to: '/app/exercises' },
+        ].map(item => <Paper key={item.to} variant="outlined" sx={{ p: 2, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <Typography component="h2" fontWeight={700}>{item.title}</Typography>
-          <Typography variant="body2" color="text.secondary">{item.detail}</Typography>
           <Button component={Link} to={item.to} size="small">{text('查看', 'Open')}</Button>
         </Paper>)}
       </Stack>}

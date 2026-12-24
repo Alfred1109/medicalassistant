@@ -79,7 +79,7 @@ export default function AssessmentDraft({id, patientId, patient, phase, back, cl
               <TableCell align="right">{row.change ?? '—'}</TableCell>
             </TableRow>)}</TableBody>
           </Table>
-          <Typography variant="caption" color="text.secondary">差值为本次减前次。— 表示无对应数值。同名不代表测量条件一致，请核对单位和量表后解读。</Typography>
+          <Typography variant="caption" color="text.secondary">差值＝本次 − 前次</Typography>
         </Box>}
         {r.notes && <Box>{heading('本次评估备注 · 原文')}<Typography whiteSpace="pre-wrap">{r.notes}</Typography></Box>}
         <Box>{heading('复评与核对事项')}

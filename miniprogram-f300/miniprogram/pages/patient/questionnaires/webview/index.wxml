@@ -3,7 +3,7 @@
   <image wx:if="{{error}}" class="art-empty" mode="aspectFit" aria-hidden="true" src="/art/bridge.svg" />
   <view class="title">{{taskStatus || '无法打开问卷'}}</view>
   <view wx:if="{{error}}" class="message" aria-live="polite">{{error}}</view>
-  <view wx:else class="message success" aria-live="polite">返回问卷列表查看本次提交状态。</view>
+  <view wx:else class="message success" aria-live="polite">返回问卷列表查提交状态</view>
   <view class="actions">
     <button wx:if="{{canRetry}}" class="primary" loading="{{retrying}}" disabled="{{retrying}}" bindtap="retryLaunch">重新获取填写入口</button>
     <button class="secondary" bindtap="close">返回问卷列表</button>

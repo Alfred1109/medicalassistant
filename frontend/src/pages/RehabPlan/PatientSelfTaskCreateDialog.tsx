@@ -62,9 +62,6 @@ export default function PatientSelfTaskCreateDialog({ open, patientId, planId, o
   return <Dialog open={open} onClose={close} fullWidth maxWidth="sm">
     <DialogTitle>{uiLabel("为当前患者新建自填问卷任务")}</DialogTitle>
     <DialogContent>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        {uiLabel("患者固定为当前康复方案患者。问卷只显示来源端已核实且当前可分配的候选项。")}{' '}</Typography>
-      <Alert severity="info" sx={{ mb: 2 }}>{uiLabel("问卷先加入当前方案草稿。发布方案后，患者才能在方案和问卷待办中看到。")}</Alert>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {loading ? <Box display="flex" justifyContent="center"><CircularProgress size={28} /></Box> : <>
         {patient && <>

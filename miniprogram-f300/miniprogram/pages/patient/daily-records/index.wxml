@@ -1,7 +1,7 @@
 <view class="page {{themeClass}}">
-  <view class="heading"><view class="entry-heading art-heading"><view class="title">日常记录</view><image class="art-side" mode="aspectFit" aria-hidden="true" src="/art/sprout.svg" /></view><view class="subtitle">记录你当天的身体感受和训练情况。</view></view>
+  <view class="heading"><view class="entry-heading art-heading"><view class="title">日常记录</view><image class="art-side" mode="aspectFit" aria-hidden="true" src="/art/sprout.svg" /></view></view>
   <view class="card">
-    <view class="section-title">{{editingRecordId ? '编辑记录' : '新增记录'}}</view><view class="form-hint">带“必填”的项目需要填写后才能保存。</view>
+    <view class="section-title">{{editingRecordId ? '编辑记录' : '新增记录'}}</view>
     <picker mode="date" value="{{date}}" bindchange="onDateChange"><view class="field">日期：{{date}}</view></picker>
     <view class="label">疼痛程度（0–10）<text class="required">必填</text></view>
     <view class="quick-chips">
@@ -23,7 +23,6 @@
     <view wx:if="{{dayError}}" class="error">{{dayError}}</view>
     <view class="switch-row"><view>当天完成了康复训练</view><switch checked="{{exerciseCompleted}}" color="{{accentColor}}" bindchange="onExerciseChange" /></view>
     <navigator class="plan-reference" url="/pages/patient/plans/index">查看方案执行记录 ›</navigator>
-    <view class="meta">这里是当天的自评，不会替代方案中的训练反馈。</view>
     <view class="label">备注<text class="required">必填</text></view><textarea class="textarea" maxlength="2000" placeholder="记录其他身体变化或情况" value="{{note}}" bindinput="onNoteInput" />
     <view wx:if="{{error}}" class="error">{{error}}</view><view wx:if="{{success}}" class="success">{{success}}</view>
     <button class="primary" loading="{{saving}}" disabled="{{saving || deletingRecordId || deleteConfirming}}" bindtap="saveRecord">{{editingRecordId ? '保存修改' : '保存记录'}}</button>

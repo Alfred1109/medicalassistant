@@ -1,8 +1,7 @@
 <view class="page {{themeClass}}">
   <view class="heading">
     <view class="entry-heading"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/followups.svg" /><view class="title">{{detailMode ? '随访详情' : '随访安排'}}</view></view>
-    <view wx:if="{{!detailMode}}" class="subtitle">查看康复团队为你安排的联系和复诊计划。</view>
-    <button wx:else class="followup-list-link" bindtap="showAllFollowups">全部随访 ›</button>
+    <button wx:if="{{detailMode}}" class="followup-list-link" bindtap="showAllFollowups">全部随访 ›</button>
   </view>
   <view wx:if="{{!detailMode}}" class="filter-tabs" role="tablist" aria-label="随访状态">
     <button class="filter-tab {{followupFilter === 'all' ? 'selected' : ''}}" role="tab" aria-selected="{{followupFilter === 'all'}}" data-filter="all" bindtap="selectFilter">全部</button>

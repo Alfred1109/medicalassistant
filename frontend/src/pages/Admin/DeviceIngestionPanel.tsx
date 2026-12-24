@@ -259,7 +259,7 @@ const DeviceIngestionPanel: React.FC<{
               <ToggleButtonGroup size="small" exclusive value={rangeDays} onChange={(_, value) => value !== null && setRangeDays(value)}>
                 {[7, 30, 90, 0].map(days => <ToggleButton key={days} value={days}>{days ? days + ' 天' : '全部'}</ToggleButton>)}
               </ToggleButtonGroup>
-              <Typography variant="caption" color="text.secondary">该范围应用于读数与原始归档；最多显示 100 条自动读数，归档可分页；采集编号可查询全部日期。</Typography>
+              <Typography variant="caption" color="text.secondary">最多显示 100 条</Typography>
             </Stack>
 
             {/* 质量报告摘要 */}
@@ -361,9 +361,6 @@ const DeviceIngestionPanel: React.FC<{
                   {uiLabel("开始采集会话")}
                 </Button>
               </Stack>
-              <Typography variant="caption" color="text.secondary">
-                {uiLabel("可选方案和运动项由该设备绑定患者当前发布内容自动加载；采集数据仍作为设备观测保存，不登记为训练完成。")}
-              </Typography>
               {activeSession && (
                 <Alert severity="info" sx={{ mt: 2 }}>
                   {uiLabel("进行中会话")}{' '}{activeSession._id}{uiLabel("（方案关联：")}

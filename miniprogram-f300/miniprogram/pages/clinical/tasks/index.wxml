@@ -69,7 +69,6 @@
   <view wx:if="{{createOpen}}" class="modal-mask"><view class="modal">
     <view class="title">{{taskMode === 'patient' ? '分配患者自填问卷' : '新建医护代填任务'}}</view>
     <view wx:if="{{error}}" class="notice error">{{error}}</view>
-    <view class="muted">患者与问卷只从已审核的关联中选择；服务端会再次核验范围、版本和源身份。</view>
     <view wx:if="{{candidateLoading}}" class="muted">正在读取可用关联…</view>
     <view wx:elif="{{!error && candidates.length === 0}}" class="empty">当前没有已审核的患者和问卷关联。</view>
     <block wx:if="{{candidates.length}}">

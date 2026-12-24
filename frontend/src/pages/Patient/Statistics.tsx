@@ -98,15 +98,12 @@ const PatientStatistics: React.FC<{ account: string }> = ({ account }) => {
 
   return <Box>
     <Typography variant="h5" component="h1" gutterBottom>{text('我的康复数据', 'My rehabilitation data')}</Typography>
-    <Alert severity="info" sx={{ mb: 3 }}>
-      {text('训练按本页已发布方案上的自报次数统计：已完成计入分子，部分完成和未完成计入分母。系统不记录训练分钟。随访完成率只计已完成，作废记录不进入分母。', 'Exercise counts use self-reports on this page of published plans: completed reports form the numerator, and partial or missed reports stay in the denominator. Duration in minutes is not recorded. Follow-up completion counts only completed visits and excludes voided records.')}
-    </Alert>
     <Grid container spacing={3}>
       <Grid item xs={12} md={6}>
         <Card><CardContent>
           <Typography variant="h6">{text('已发布康复方案', 'Published rehabilitation plans')}</Typography>
           <Typography variant="h3" color="primary" sx={{ my: 1 }}>{loading ? '…' : error ? '—' : planPage?.total}</Typography>
-          <Typography color="text.secondary">{text(`仅统计医护发布且当前对本人可见的方案；进行中 ${planPage?.status_counts.active ?? '—'}，已完成 ${planPage?.status_counts.completed ?? '—'}。`, `Only plans published by your care team and visible to you are counted; active ${planPage?.status_counts.active ?? '—'}, completed ${planPage?.status_counts.completed ?? '—'}.`)}</Typography>
+          <Typography color="text.secondary">{text(`进行中 ${planPage?.status_counts.active ?? '—'}，已完成 ${planPage?.status_counts.completed ?? '—'}。`, `Active ${planPage?.status_counts.active ?? '—'}, completed ${planPage?.status_counts.completed ?? '—'}.`)}</Typography>
           <Button component={Link} to="/app/rehab-plans" sx={{ mt: 1 }}>{text('查看方案和执行反馈', 'View plans and feedback')}</Button>
         </CardContent></Card>
       </Grid>

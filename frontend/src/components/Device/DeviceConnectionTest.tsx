@@ -279,12 +279,6 @@ const DeviceConnectionTest: React.FC<DeviceConnectionTestProps> = ({
           </Alert>
         )}
 
-        {deviceId && !testInProgress && !testCompleted && (
-          <Alert severity="info" sx={{ mb: 2 }}>
-            此工具将通过后端接口检查设备的真实状态（在线/离线、电量、最后同步时间）和数据读取链路。
-            点击"开始测试"按钮开始检查。
-          </Alert>
-        )}
 
         {testInProgress && (
           <Box mb={3}>

@@ -38,9 +38,6 @@ const Register: React.FC = () => {
         <Typography component="h1" variant="h5" fontWeight={700} gutterBottom>
           {text('创建康复平台账号', 'Create a RehabAssist account')}
         </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.65 }}>
-          {text('康复平台与问卷系统共用此账号。', 'RehabAssist and the questionnaire system share this account.')}
-        </Typography>
       </Box>
 
       {registrationUrl ? (

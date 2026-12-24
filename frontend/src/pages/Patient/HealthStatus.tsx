@@ -154,9 +154,6 @@ const HealthStatus: React.FC = () => {
 
         <Stack spacing={1}>
           <Typography variant="h6" component="h2">{text('健康预警（只读）', 'Health alerts (read only)')}</Typography>
-          <Typography variant="body2" color="text.secondary">
-            {text('预警由健康数据超出阈值时自动产生，处理与消除由医护人员操作。', 'Alerts are created when health values exceed configured thresholds. Your care team manages and resolves them.')}
-          </Typography>
           {!loading && !error && alerts.length === 0 && (
             <Alert severity="success">{text('当前没有健康预警记录。', 'There are no health alerts.')}</Alert>
           )}

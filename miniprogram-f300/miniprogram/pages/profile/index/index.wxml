@@ -27,7 +27,7 @@
     </view>
     <view class="card theme-card">
       <view class="section-title">个人外观</view>
-      <view class="hint" aria-live="polite">{{themeError || (themeBusy ? '正在同步外观…' : (themeSaved ? '外观已保存。' : '选择后自动保存，与当前账号的网页端同步。'))}}</view>
+      <view wx:if="{{themeError || themeBusy || themeSaved}}" class="hint" aria-live="polite">{{themeError || (themeBusy ? "正在同步外观…" : "外观已保存。")}}</view>
       <button wx:if="{{themeError}}" class="secondary" bindtap="reloadTheme">重新读取</button>
       <view class="theme-label">界面配色</view>
       <view class="theme-options">
@@ -49,9 +49,9 @@
           disabled="{{themeBusy || !!themeError}}" class="theme-option {{readingChoice === item.id ? 'active' : ''}}"
           aria-label="{{item.label}}{{readingChoice === item.id ? '，已选中' : ''}}">{{item.label}}{{readingChoice === item.id ? ' ✓' : ''}}</button>
       </view>
-      <view class="hint">跟随系统字号使用微信提供的文字大小。配色和明暗不影响阅读模式。</view>
     </view>
     <view class="account-actions card">
+      <navigator url="/pages/help/index/index" class="shortcut"><text class="shortcut-title">使用帮助</text><text class="arrow">›</text></navigator>
       <button class="logout" bindtap="logout">退出登录</button>
     </view>
   </view>

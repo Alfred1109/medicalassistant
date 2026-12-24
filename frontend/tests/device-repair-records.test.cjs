@@ -49,6 +49,7 @@ test('device management hosts the repair records tab without a create entry', ()
   assert.match(panel, /getDetail/);
   assert.match(panel, /getDeviceSummary/);
   // 后端无登记端点，前端如实不提供新建登记
-  assert.match(panel, /无手工登记入口|没有维修登记/);
+  assert.doesNotMatch(panel, /新增维修|登记维修|新建维修/);
+  assert.match(fs.readFileSync(path.join(root, 'src/pages/Profile/helpTopics.ts'), 'utf8'), /维修记录由系统自动登记，只能查看/);
   assert.doesNotMatch(panel, /\.post\(|\.put\(|\.delete\(/);
 });

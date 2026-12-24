@@ -304,7 +304,7 @@ export default function EducationCoursePanel({ patientId, onMaterialsChange }: {
       <CourseCards courses={assigned.courses} />
     </>}
     <Typography fontWeight={600}>新建课程</Typography>
-    <Typography variant="body2" color="text.secondary">一节课可以包含正文、图片和视频。图片不超过 4MB，视频不超过 12MB。</Typography>
+    <Typography variant="body2" color="text.secondary">图片 ≤ 4 MB，视频 ≤ 12 MB</Typography>
     {message?.target === 'editor' && <Alert severity={message.severity}>{message.text}</Alert>}
     <TextField size="small" label="课程标题" value={title} onChange={event => setTitle(event.target.value)} />
     <TextField size="small" label="课程简介" value={summary} onChange={event => setSummary(event.target.value)} />

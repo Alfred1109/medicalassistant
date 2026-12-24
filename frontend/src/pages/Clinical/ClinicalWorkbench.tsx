@@ -521,7 +521,6 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
       <RehabReports key={selected} context={{ patientId: selected, role: actor.role }} />
     </Box>}
     {patientDataReady && tab === 'reports' && <Stack spacing={2}>
-      <Alert severity="info">{text('带文字的报告会摘录数值。扫描页需要配置视觉模型。摘录的数值须经人工审核后才参与对照。', 'Numbers are extracted from text reports. Scanned pages require a vision model. Extracted values are used for comparison after human review.')}</Alert>
       <TextField size="small" type="date" label="报告日期" value={reportDate} InputLabelProps={{ shrink: true }} onChange={event => setReportDate(event.target.value)} />
       <Button variant="outlined" component="label">上传报告
         <input hidden type="file" accept="application/pdf,image/jpeg,image/png" onChange={async event => {
@@ -552,7 +551,6 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
       </Stack>}
       {reports.filter(row => !reportId || row.id === reportId).map(row => <Box key={row.id}>
         <Typography>{row.filename}，日期 {row.report_date}，识别状态：{row.parse_status === 'model_suggested' ? '已摘录，待审核' : '未自动识别'}，审核：{row.review_status === 'pending' ? '待人工审核' : row.review_status === 'reviewed' ? row.review_current ? '已审核当前内容' : '历史审核，需重新核实当前内容' : '已退回'}</Typography>
-        <Typography color="text.secondary">从原文抽出的数字还不是已确认指标。人工填写的项目标明来自原件。</Typography>
         {(row.extracted_values || []).map(item => <Typography key={`${row.id}-x-${item.label}-${item.value}`}>{item.label} {item.value} {item.unit}（{item.source}）</Typography>)}
         {(row.findings || []).map(item => <Typography key={`${row.id}-${item.label}`}>{item.label} {item.value} {item.unit}（{item.source}）</Typography>)}
         {row.review_note && <Typography color="text.secondary">{row.review_note}</Typography>}
@@ -581,8 +579,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
       </Box>)}
     </Stack>}
     {patientDataReady && tab === 'voice' && <Stack spacing={2}>
-      <Alert severity="info">{text('浏览器识别的文字待确认。听取原声并保存后，才算完成人工转写。', 'Browser speech recognition is a suggestion. Review the recording and save the text to complete transcription.')}</Alert>
-      <Alert severity="info">录音前需要同意保存这段语音。系统保存原声。浏览器识别出的文字标为待确认，听原声核对后再保存。</Alert>
+      <Alert severity="info">录音将保存原声，需本人同意。</Alert>
       <Button size="small" variant={consent ? 'contained' : 'outlined'} onClick={() => setConsent(true)}>同意保存本次录音</Button>
       <Button variant="outlined" disabled={!consent || !selected} onClick={async () => {
         try {

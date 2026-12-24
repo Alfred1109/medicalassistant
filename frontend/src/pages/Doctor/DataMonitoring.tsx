@@ -488,9 +488,6 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
           </Box>
 
           {tabValue < 2 && <>
-            <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 1 }}>
-              {text('数据来自健康档案中的体征和化验记录，非实时同步。可刷新获取最新记录。', 'Vitals and lab results come from the health record. Refresh to see updates.')}
-            </Typography>
             <HealthDataQualityNotice observations={healthObservationsData}
               label={type => VITAL_TYPES.find(item => item.type === type)?.label || type} />
           </>}
@@ -746,14 +743,6 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                 </Paper>
               </Grid>
 
-              <Grid item xs={12}>
-                <Paper sx={{ p: 3 }}>
-                  <Typography variant="h6" gutterBottom>服药依从性</Typography>
-                  <Alert severity="info">
-                    服药比例按本月用药自报的已服次数除以已服加跳过。没有逐次用药自报时不显示比例。汇总在康复统计分析。
-                  </Alert>
-                </Paper>
-              </Grid>
             </Grid>
           </TabPanel>
 
@@ -782,7 +771,6 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                   <Typography color="text.secondary">{text('开始：', 'Start: ')}{rehabPlan.startDate}{rehabPlan.endDate !== '-' && ' — ' + rehabPlan.endDate}
                     {' · '}{text('训练项目：', 'Exercises: ')}{rehabPlan.exerciseCount ?? '—'}
                     {rehabPlan.frequency && ' · ' + rehabPlan.frequency}</Typography>
-                  <Typography variant="body2">{text('训练反馈来自患者自报，不等同于医护核验。', 'Training feedback is self-reported, not clinician verified.')}</Typography>
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
                     <Button variant="contained" component={Link} to={'/app/rehab-progress?' + planQuery}>{text('查看训练反馈与周期', 'Feedback and cycles')}</Button>
                     <Button component={Link} to={'/app/rehab-plans?' + planQuery}>{text('打开方案', 'Open plan')}</Button>

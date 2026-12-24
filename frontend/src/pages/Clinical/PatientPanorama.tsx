@@ -101,12 +101,6 @@ function FunctionHistory({ patientId, href, state }: { patientId: string; href: 
           {text('查看 ICF 评估', 'Review ICF')}
         </Button>
       </Stack>
-      <Typography variant="body2" color="text.secondary">
-        {text(
-          '按类目与来源对照最近两次已审核的数值限定值，不代表疗效。',
-          'Latest two reviewed numeric qualifiers by code and source. Not an outcome.',
-        )}
-      </Typography>
       <ReadState resource={result} label={text('功能记录', 'Function history')} />
       {result.data?.length === 0 && (
         <Typography mt={1}>{text('暂无已审核的数值记录。', 'No reviewed numeric records.')}</Typography>

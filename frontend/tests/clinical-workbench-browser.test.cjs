@@ -148,12 +148,12 @@ test('admin clinical workbench loads tabs independently and ignores stale patien
     assert.equal(await page.getByRole('link', { name: '打开随访审阅' }).count(), 0, 'admin can inspect the stage without a clinician action');
 
     await page.getByRole('tab', { name: '报告', exact: true }).click();
-    await page.getByText('带文字的报告会摘录数值', { exact: false }).waitFor();
+    await page.getByLabel('报告日期').waitFor();
     assert.equal(app.calls.filter(call => call.resource === 'reports').length, 1);
     await page.getByRole('tab', { name: '语音', exact: true }).click();
     await page.getByText(/这份患者资料暂时无法打开/).waitFor();
     await page.getByRole('tab', { name: '报告', exact: true }).click();
-    await page.getByText('带文字的报告会摘录数值', { exact: false }).waitFor();
+    await page.getByLabel('报告日期').waitFor();
     assert.equal(await page.getByText(/这份患者资料暂时无法打开/).count(), 0, 'voice failure does not hide the healthy reports tab');
     await page.getByRole('tab', { name: '语音', exact: true }).click();
     await page.getByRole('button', { name: '重试' }).click();

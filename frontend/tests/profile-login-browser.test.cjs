@@ -47,6 +47,26 @@ test('profile offers password changes only to native password holders', {
       return route.fulfill({ json });
     });
     await page.goto(origin + '/medical/app/profile');
+    await page.getByRole('link', { name: '使用帮助' }).press('Enter');
+    const search = page.getByRole('searchbox', { name: '搜索帮助' });
+    await search.waitFor();
+    if (process.env.REHAB_BROWSER_ARTIFACT_DIR) await page.screenshot({ animations: "disabled",
+      path: path.join(process.env.REHAB_BROWSER_ARTIFACT_DIR, "help-index-" + mode + ".png") });
+    await page.locator('summary').filter({hasText:'评估与检查报告'}).press('Enter');
+    await page.getByText(/带文字的报告会摘录数值/).waitFor();
+    for (const width of [1280, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await search.fill('摘录');
+      await page.getByText(/带文字的报告会摘录数值/).waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      if (process.env.REHAB_BROWSER_ARTIFACT_DIR) await page.screenshot({ animations: 'disabled',
+        path: path.join(process.env.REHAB_BROWSER_ARTIFACT_DIR, 'help-' + width + '.png') });
+      await search.fill('不存在的词');
+      await page.getByText('没有匹配的帮助内容').waitFor();
+      await search.press('Escape');
+      await page.getByText('登录与个人资料').waitFor();
+    }
+    await page.getByRole('button', { name: '我的', exact: true }).first().click();
     await page.getByRole('button', { name: '个人资料', exact: true }).click();
     await page.getByRole('heading', { name: '个人资料', level: 1 }).waitFor({ timeout: 6000 });
     const change = page.getByRole('button', { name: '修改密码' });

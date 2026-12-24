@@ -94,9 +94,6 @@ const Education: React.FC = () => {
           <Typography variant="h5" component="h1">{text('我的宣教课程', 'My education courses')}</Typography>
           {unread > 0 && <Chip label={text(`未读 ${unread}`, `${unread} unread`)} color="warning" size="small" />}
         </Box>
-        <Typography variant="body2" color="text.secondary">
-          {text('以下课程和材料由负责的医护人员分配。课程按课时学习，图片和视频在课时里打开。', 'Courses and materials below were assigned by your care team. Open each lesson for its text, pictures, and video.')}
-        </Typography>
         {loading && <Box role="status"><CircularProgress size={24} aria-label={text('正在加载宣教材料', 'Loading educational materials')} /></Box>}
         {error && <Alert severity="error">{error}</Alert>}
         {!loading && !error && materials.length === 0 && courses.length === 0 && (

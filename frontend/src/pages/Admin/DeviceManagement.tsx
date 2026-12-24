@@ -134,9 +134,6 @@ const DeviceManagement: React.FC = () => {
         <Typography variant="h5" component="h1">
           {uiLabel("设备管理")}
         </Typography>
-        <Typography variant="caption" color="text.secondary">
-          {text("设备绑定和解绑由患者端办理。", "Patients link and unlink their devices.")}
-        </Typography>
       </Box>
 
       {/* T77：设备列表 / 维修记录两个视图（维修记录为后端只读端点消费） */}

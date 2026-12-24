@@ -24,9 +24,9 @@ global.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () =
 loaded._compile(compiled, filename);
 const Profile = loaded.exports.default;
 
-function render(user, mode = 'oidc') {
+function render(user, mode = 'oidc', view = 'account') {
   const store = configureStore({ reducer: () => ({ auth: { user, mode } }) });
-  const router = createMemoryRouter([{ path: "/", element: React.createElement(Profile) }], { initialEntries: ['/?view=account'] });
+  const router = createMemoryRouter([{ path: "/", element: React.createElement(Profile) }], { initialEntries: ['/?view=' + view] });
   try {
     return renderToStaticMarkup(React.createElement(Provider, { store }, React.createElement(RouterProvider, { router })));
   } finally {
@@ -44,8 +44,10 @@ test('each role sees its actual logged-in identity without fabricated profile fi
     assert.ok(html.includes('真实账号-' + role));
     assert.ok(html.includes(role + '@example.invalid'));
     assert.ok(html.includes('未提供'));
-    assert.ok(html.includes('姓名、电话、简介和头像保存在本系统'));
-    assert.ok(html.includes('统一登录账号的密码在问卷系统里修改'));
+    const help = render(user(role), 'oidc', 'help');
+    assert.ok(help.includes('姓名、电话、简介和头像保存在本系统'));
+    assert.ok(!html.includes('姓名、电话、简介和头像保存在本系统'));
+    assert.ok(help.includes('MedVault 账号请在问卷系统修改密码'));
     for (const text of ['张三', 'zhangsan@example.com', '138****1234', '10年康复医学经验']) {
       assert.equal(html.includes(text), false, text);
     }
@@ -77,6 +79,6 @@ test('local accounts explain the local password boundary', () => {
   assert.equal(render(doctor).includes('修改密码'), false);
   const html = render(doctor, 'legacy');
   assert.ok(html.includes('修改密码'));
-  assert.ok(html.includes('这个账号有本地密码，可以在这里修改'));
+  assert.ok(render(doctor, 'legacy', 'help').includes('本地密码在个人资料里修改'));
   assert.equal(html.includes('本地密码已更新'), false);
 });

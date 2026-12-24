@@ -167,7 +167,6 @@ export default function PatientLinkPanel({ requestChange, onGuard, project, cent
     {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
     <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, mb: 3 }}>
       <Typography variant="h6" gutterBottom>{uiLabel("核实并关联现有康复患者")}</Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{uiLabel("每位患者保留一个主关联。患者已有主关联时，请在下方记录中追加同一患者的新项目引用。")}</Typography>
       {!subject && <Typography color="text.secondary" sx={{ mb: 2 }}>{uiLabel("请先选择来源项目、中心和受试者代码。")}</Typography>}
       {referenceLoading && <CircularProgress size={20} />}
       {referenceError && <Alert severity="error" action={<Button onClick={() => setReferenceRevision(value => value + 1)}>{uiLabel("重试")}</Button>} sx={{ mb: 2 }}>{referenceError}</Alert>}
@@ -191,7 +190,6 @@ export default function PatientLinkPanel({ requestChange, onGuard, project, cent
     </Paper>
     <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 } }}>
       <Typography variant="h6" gutterBottom>{uiLabel("全部项目 · 已记录的患者关联")}</Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{uiLabel("此处保留人工核实记录；实际使用前仍需重新核验来源授权和患者项目上下文。")}</Typography>
       {linksLoading && <CircularProgress size={22} />}
       {linksError && <Alert severity="error" action={<Button onClick={() => setRevision(value => value + 1)}>{uiLabel("重试")}</Button>}>{linksError}</Alert>}
       {links && <><TableContainer sx={{ containerType: 'inline-size' }}><Table size="small" sx={{

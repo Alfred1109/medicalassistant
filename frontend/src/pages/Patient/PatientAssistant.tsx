@@ -81,9 +81,6 @@ function Conversation({ version, initialQuestion, onBack }: { initialQuestion:st
       <PatientDoctorHandoff compact />
     </Stack>
     <Stack ref={history} spacing={1.5} sx={{ minHeight: 110, flex: '1 0 110px', overflowY: 'auto' }}>
-      {loaded && !messages.length && <Typography color="text.secondary">
-        {text('可以问我训练安排或随访准备。对话不会自动发给医护。', 'Ask about training or follow-ups. Chats are not automatically shared with clinicians.')}
-      </Typography>}
       {busy && <Typography role="status">{text('正在处理…', 'Working…')}</Typography>}
       {!loaded && !busy && <Button onClick={() => void request('read')}>{text('重新读取对话', 'Reload conversation')}</Button>}
       {before && <Button disabled={busy} onClick={() => void request('older')}>{text('查看更早对话', 'Load older messages')}</Button>}
@@ -92,7 +89,7 @@ function Conversation({ version, initialQuestion, onBack }: { initialQuestion:st
         <Typography sx={{whiteSpace:'pre-wrap', overflowWrap:'anywhere'}}>{m.content}</Typography>
       </Paper>)}
     </Stack>
-    {attach && initialQuestion && <Typography variant="body2">{text("助手只引用方案摘要，具体动作要求请向医护确认。","Only a plan summary is shared. Confirm specific instructions with your care team.")}</Typography>}
+    {attach && initialQuestion && <Typography variant="body2">{text("仅引用方案摘要","Only the plan summary is shared.")}</Typography>}
     {error && <Alert severity="error">{error}</Alert>}
     {attach && <Button disabled={busy} onClick={() => setAttach(false)}>{text('已引用当前发布方案 · 移除', 'Published plan attached · Remove')}</Button>}
     <Typography variant="body2" color="text.secondary">{text('模型服务会处理本次提问和相关对话。请勿输入姓名、证件号或联系方式。', 'The model processes your question and related conversation. Please omit names, ID numbers and contact details.')}</Typography>

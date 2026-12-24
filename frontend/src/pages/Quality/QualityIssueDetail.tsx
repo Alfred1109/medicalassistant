@@ -43,7 +43,6 @@ export function CreateQualityIssueDialog({ fact, onClose, onCreated }: {
   };
   return <Dialog open onClose={pending ? undefined : onClose} maxWidth="sm" fullWidth>
     <DialogTitle>{text('人工登记过程问题', 'Register a process issue')}</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
-      <Alert severity="info">{text('请根据已核实的来源登记问题。页面统计不会自动判定临床异常。', 'Register issues from verified sources. Page statistics do not automatically determine clinical abnormalities.')}</Alert>
       <Typography variant="body2">{text('来源：', 'Source: ')}{fact.source_type === 'followup' ? text('随访记录', 'Follow-up') : text('康复方案', 'Rehabilitation plan')} · {fact.source_id}</Typography>
       <TextField label={text('问题标题', 'Issue title')} required value={title} disabled={pending} inputProps={{ maxLength: 200 }} onChange={event => setTitle(event.target.value)} />
       <TextField label={text('核实情况与问题说明', 'Verified details and issue description')} required multiline minRows={3} value={description} disabled={pending} inputProps={{ maxLength: 5000 }} onChange={event => setDescription(event.target.value)} />
@@ -169,7 +168,6 @@ export default function QualityIssueDetailDialog({ issueId, actor, onClose, onCh
             <Box><Button variant="contained" disabled={pending || !note.trim()} onClick={() => mutate('review')}>{text('提交复核结论', 'Submit review')}</Button></Box>
           </>}
         </>}
-        {!medical && <Alert severity="info">{text('当前角色仅可查看处置记录，处理操作由获授权的医护完成。', 'Your role can view the issue history. Authorized care staff handle it.')}</Alert>}
         <Divider /><Typography variant="h6">{text('处置历史', 'Handling history')}</Typography>
         {issue.timeline.length === 0 && <Typography>{text('暂无历史记录。', 'No history yet.')}</Typography>}
         {issue.timeline.map((entry, index) => <Paper variant="outlined" key={`${entry.version}:${index}`} sx={{ p: 2 }}>

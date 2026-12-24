@@ -131,16 +131,16 @@
 
   <view wx:if="{{!selectedPatientId && viewMode === 'patients'}}" class="card">
     <view wx:if="{{chooseForSchedule}}" class="notice schedule-notice">
-      <text>先选择本次随访的患者。</text>
+      <text>选择随访患者</text>
       <button class="secondary small" bindtap="backToPatients">取消</button>
     </view>
-    <view wx:if="{{chooseForCapture}}" class="muted">请选择佩戴 Veepoo 手表的患者。</view>
+    <view wx:if="{{chooseForCapture}}" class="muted">选择手表佩戴者</view>
     <view class="directory-search">
       <input class="input" confirm-type="search" maxlength="100" placeholder="姓名、患者编号或诊断" value="{{patientKeyword}}" bindinput="onPatientSearch" bindconfirm="searchPatients" />
       <button class="primary small" bindtap="searchPatients">搜索</button>
     </view>
     <view wx:if="{{patientLoading}}" class="muted">正在读取患者目录…</view>
-    <view wx:elif="{{patientSearchPending}}" class="empty">点击搜索查看患者。</view>
+    <view wx:elif="{{patientSearchPending}}" class="empty">请搜索患者</view>
     <view wx:elif="{{patients.length === 0}}" class="empty"><image wx:if="{{!error}}" class="art-empty" mode="aspectFit" aria-hidden="true" src="/art/folder.svg" />{{error ? '暂时无法读取患者目录，请下拉重试。' : (patientKeyword ? '没有找到可访问的匹配患者。' : '当前账号没有可访问的患者。')}}</view>
     <view wx:for="{{patients}}" wx:key="id" class="patient-row" hover-class="patient-row-hover" data-id="{{item.id}}" bindtap="selectPatient" aria-role="button">
       <view class="patient-name">{{item.name}}</view>
@@ -244,13 +244,12 @@
 
   <view wx:if="{{createOpen}}" class="modal-mask">
     <view class="modal">
-      <view class="section-title">安排随访</view>
+      <view class="section-title">手工随访（不含问卷）</view>
       <view wx:if="{{error}}" class="notice error">{{error}}</view>
       <picker range="{{typeOptions}}" range-key="label" value="{{typeIndex}}" bindchange="onTypeChange"><view class="picker">随访方式：{{typeOptions[typeIndex].label}}　›</view></picker>
       <picker mode="date" value="{{scheduledDate}}" bindchange="onScheduledDate"><view class="picker">计划日期：{{scheduledDate}}　›</view></picker>
       <picker mode="time" value="{{scheduledTime}}" bindchange="onScheduledTime"><view class="picker">计划时间：{{scheduledTime}}　›</view></picker>
       <textarea class="textarea" maxlength="2000" placeholder="填写本次随访说明" value="{{description}}" bindinput="onDescriptionInput" />
-      <view class="muted">本小程序安排的是无问卷手工随访节点；如需问卷任务，请在系统工作台创建。</view>
       <view class="actions"><button class="secondary" disabled="{{busy}}" bindtap="closeCreate">取消</button><button class="primary" disabled="{{busy}}" loading="{{busy}}" bindtap="createFollowup">保存计划</button></view>
     </view>
   </view>
@@ -258,7 +257,6 @@
     <view class="modal">
       <view class="section-title">录入随访结果</view>
       <view wx:if="{{error}}" class="notice error">{{error}}</view>
-      <view class="muted">提交后记录进入待审阅状态。</view>
       <view wx:for="{{completionTarget.questions}}" wx:key="question_id" class="answer-row">
         <view>{{item.question_text}}{{item.required ? '（必填）' : ''}}</view>
         <input class="input" data-index="{{index}}" placeholder="填写回答" bindinput="onAnswerInput" />
@@ -304,7 +302,6 @@
     <view class="modal">
       <view class="section-title">安排复评</view>
       <view wx:if="{{error}}" class="notice error">{{error}}</view>
-      <view class="muted">系统会复制原节点的随访方式、责任人、提醒配置及问卷绑定，并建立复评链。</view>
       <picker mode="date" value="{{reevaluateDate}}" bindchange="onReevaluateDate"><view class="picker">计划日期：{{reevaluateDate}}　›</view></picker>
       <textarea class="textarea" maxlength="500" placeholder="复评原因（可选）" value="{{reevaluateReason}}" bindinput="onReevaluateReason" />
       <view class="actions"><button class="secondary" disabled="{{busy}}" bindtap="closeReevaluate">取消</button><button class="primary" disabled="{{busy}}" loading="{{busy}}" bindtap="submitReevaluate">创建复评节点</button></view>

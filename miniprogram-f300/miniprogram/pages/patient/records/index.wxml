@@ -17,7 +17,7 @@
           <view class="patient-link-text">日常记录</view><view aria-hidden="true" class="patient-link-arrow"/>
         </button>
         <button class="patient-link" hover-class="patient-pressed" bindtap="openReports">
-          <view class="patient-link-text">我的检查报告<text class="patient-link-detail">上传报告并查看医护审核结果</text></view>
+          <view class="patient-link-text">我的检查报告</view>
           <view aria-hidden="true" class="patient-link-arrow"/>
         </button>
       </view>

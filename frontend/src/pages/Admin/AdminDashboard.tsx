@@ -53,13 +53,10 @@ function AdminHomeForAccount() {
   ];
   const clinicalShortcuts = [
     { title: text('查看患者康复进度', 'Review patient rehabilitation'),
-      description: text('按患者查看记录、阶段和随访', 'Patient records, care status and follow-ups'),
       to: menuPathFor('admin.clinical'), Icon: FolderSharedOutlined },
     { title: text('分配机构服务包', 'Assign institutional packages'),
-      description: text('核对有效期、分配记录和当前权益', 'Eligibility, assignment history and current entitlements'),
       to: menuPathFor('admin.service-packages'), Icon: Inventory2Outlined },
     { title: text('提交医学内容审核', 'Submit clinical content for review'),
-      description: text('登记来源与版本，查看医生审核意见', 'Register sources and versions and review clinician decisions'),
       to: menuPathFor('content-review'), Icon: AssignmentTurnedInOutlined },
   ];
   const tasks = [
@@ -146,7 +143,7 @@ function AdminHomeForAccount() {
           {text('康复业务入口', 'Rehabilitation workflows')}
         </Typography>
         <Box sx={{ display: 'grid', gap: { xs: 0.75, md: 1.25 }, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' } }}>
-          {clinicalShortcuts.map(({ title, description, to, Icon }) => <Card variant="outlined" key={to} sx={{ borderRadius: 1.5, boxShadow: 'none' }}>
+          {clinicalShortcuts.map(({ title, to, Icon }) => <Card variant="outlined" key={to} sx={{ borderRadius: 1.5, boxShadow: 'none' }}>
             <CardActionArea component={Link} to={to} sx={{
               display: 'grid', gridTemplateColumns: { xs: 'auto minmax(0,1fr) auto', sm:'minmax(0,1fr)', md:'auto minmax(0,1fr) auto' },
               gap: 1, alignItems: 'center', justifyItems: { xs: 'start', sm:'center', md: 'start' },
@@ -159,7 +156,6 @@ function AdminHomeForAccount() {
               </Box>
               <Box sx={{ overflowWrap: 'anywhere' }}>
                 <Typography fontWeight={700} variant="body2">{title}</Typography>
-                <Typography color="text.secondary" variant="caption" sx={{ display: { xs: 'none', md: 'block' } }}>{description}</Typography>
               </Box>
               <ArrowForward fontSize="small" color="action" aria-hidden sx={{ display: { xs:'block', sm: 'none', md: 'block' } }} />
             </CardActionArea>

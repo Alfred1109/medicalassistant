@@ -68,9 +68,6 @@ function Registry({ admin }: { admin: boolean }) {
       <Typography variant="h5" component="h1">{text('医学内容审核登记', 'Clinical content review register')}</Typography>
       {admin && <Button variant="contained" onClick={() => setSelected('new')}>{text('新建登记', 'New entry')}</Button>}
     </Stack>
-    <Typography variant="body2" color="text.secondary">
-      {text('登记材料的来源、版本、使用权限和审核意见。审核结果仅在登记册中生效。', 'Record references, versions, usage rights and review decisions. Decisions apply within this register.')}
-    </Typography>
     <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
       <TextField size="small" select label={text('状态', 'Status')} value={status} sx={{ minWidth: 180 }}
         onChange={event => { changeList(event.target.value as ReferenceStatus | ''); }}>

@@ -72,7 +72,7 @@
     </view>
     <view class="card prescription-list" id="prescription-items">
       <view class="section-title">处方内容（{{plan.items.length}} 项）</view>
-      <view wx:if="{{!plan.completion && plan.items.length}}" class="hint">点击项目展开，切换时保留草稿，离开本页后不保存。</view>
+      <view wx:if="{{!plan.completion && plan.items.length}}" class="hint">离开本页将丢失草稿</view>
       <view wx:if="{{!plan.items.length}}" class="empty">此方案暂无处方项目。</view>
       <view wx:for="{{plan.items}}" wx:key="item_id" id="instruction-{{index}}" class="item">
         <button class="drawer-head {{expandedId === item.item_id ? 'active' : ''}}" bindtap="toggleDrawer" data-index="{{index}}" disabled="{{submitting || recognizing}}" aria-expanded="{{expandedId === item.item_id}}">
@@ -130,7 +130,6 @@
       <block wx:else>
       <view class="section-title">记录执行反馈</view>
       <view wx:if="{{feedbackItems.length > 1}}" class="hint">切换项目可保留草稿，离开本页后不保存。</view>
-      <view class="hint">提交后由医护查看，个人记录不代表已核验。</view>
       <block wx:if="{{feedbackItems.length}}">
         <picker range="{{statusOptions}}" value="{{selectedStatusIndex}}" disabled="{{submitting}}" bindchange="onStatusChange"><view class="picker">执行情况：{{statusOptions[selectedStatusIndex]}}</view></picker>
         <block wx:if="{{feedbackItems[selectedItemIndex].intervention_type === 'diet'}}">
@@ -152,7 +151,7 @@
               <view class="body">{{meal.draft.food_and_portions}}</view>
               <template is="nutrition" data="{{estimate: meal.draft.estimate}}"/>
               <view wx:for="{{meal.draft.comparison}}" wx:key="*this" class="meta">{{item}}</view>
-              <view class="hint">照片无法准确反映份量和用油。修改食物会清除估算，可重新识别。</view>
+              <view class="hint">修改食物将清除估算</view>
               <button wx:if="{{!meal.accepted}}" class="retry" disabled="{{recognizing || submitting}}" bindtap="acceptMeal">确认并填入本餐</button>
               <button class="retry" disabled="{{recognizing || submitting}}" bindtap="discardMeal">不使用估算</button>
             </view>

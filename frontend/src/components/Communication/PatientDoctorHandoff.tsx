@@ -87,9 +87,6 @@ export default function PatientDoctorHandoff({ compact = false }: { compact?: bo
         <Box sx={{ display: 'flex', alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between', gap: 2, flexDirection: { xs: 'column', sm: 'row' } }}>
           <Box>
             <Typography variant="subtitle1">{uiLabel("需要医生帮助？")}</Typography>
-            <Typography variant="body2" color="text.secondary">
-              {uiLabel("选择已授权联系人，进入医患消息收件箱后由你手动发送内容。助手对话不会自动分享。")}
-            </Typography>
           </Box>
           <Button variant="contained" color="primary" startIcon={<ManagerIcon />} onClick={loadContacts}>
             {uiLabel("转人工 / 联系医生")}

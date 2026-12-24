@@ -267,9 +267,6 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
           <Box>
             <Typography variant="h6" gutterBottom>
               {uiLabel("账户安全")}{' '}</Typography>
-            <Alert severity="info" sx={{ mb: 2 }}>
-              {uiLabel("双重验证和信任设备由问卷系统账号负责，本系统不另发一套验证码。本地密码在个人资料里修改。")}
-            </Alert>
             <FormGroup>
               <FormControlLabel
                 control={
@@ -303,9 +300,6 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
               </Select>
             </FormControl>
 
-            <Alert severity="info" sx={{ mt: 3, mb: 2 }}>
-              {uiLabel("会话时长作用于新的登录。统一登录会按这里的上限缩短本系统会话；问卷系统自己的会话不在这里改。")}
-            </Alert>
             <Box sx={{ display: 'flex', gap: 2 }}>
               <Button variant="contained" startIcon={<SaveIcon />} disabled={userRole !== 'admin'} onClick={saveOperations}>
                 {uiLabel("保存安全设置")}{' '}</Button>
@@ -355,7 +349,6 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
               <ListItem>
                 <ListItemText
                   primary={uiLabel("离线数据")}
-                  secondary={uiLabel("临床记录不保存离线副本，避免把过期内容当成当前记录。")}
                 />
                 <ListItemSecondaryAction>
                   <Chip label={uiLabel("不离线")} size="small" />

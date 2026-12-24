@@ -37,12 +37,6 @@ const HealthThresholdPage = () => {
           {text('健康数据阈值管理', 'Health thresholds')}
           {patientId && ` - ${text('患者专属阈值', 'Patient-specific')}`}
         </Typography>
-        <Typography variant="body2" color="text.secondary" paragraph>
-          {text('在此页面，您可以管理健康数据的正常、警告和危险阈值范围。', 'Manage normal, warning, and danger thresholds for health data here.')}
-          {patientId
-            ? text('当前设置将仅应用于指定患者，优先级高于通用阈值。', 'These settings apply only to this patient and take priority over general thresholds.')
-            : text('当前设置为通用阈值，适用于所有未设置专属阈值的患者。', 'These general settings apply to patients without individual thresholds.')}
-        </Typography>
         {actor && <PatientSelect key={actor.id} role={actor.role} actorId={actor.id} size="small"
           label={text('患者专属阈值', 'Patient-specific thresholds')}
           value={patientId ? (scoped.data ?? (scoped.loading ? undefined : { id: patientId, name: patientId })) : undefined}

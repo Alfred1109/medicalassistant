@@ -427,12 +427,6 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         {text('无法核对当前患者，请重试或重新选择患者。','Unable to verify this patient. Retry or select another patient.')}
       </Alert>}
       {currentUser && directoryPatient && <PatientJourneyBar actor={currentUser} patient={directoryPatient} current="visits" />}
-      <Box component="details" sx={{ mb:1, '& summary': { cursor:'pointer', color:'primary.main', lineHeight:'44px' } }}>
-        <summary>{text('随访流程与状态说明', 'Workflow and status definitions')}</summary>
-        <Typography variant="body2" color="text.secondary" paragraph>
-        {text('查看并管理患者的随访计划。手工录入后进入待审阅，责任医护审阅通过后完成随访。当前口径：计划时间过后 1 天仍未完成记为逾期；计划时间过后 30 天且已向患者提醒至少 3 次仍无响应记为失访。管理员可调整这些天数。医护仍可写明原因手工标记逾期、认定失访，或恢复已失访的随访。', 'View and manage patient follow-up plans. Manual entries await review and are complete after clinical approval. Current rule: a visit becomes overdue one day after its scheduled time, and lost after 30 days with at least 3 patient reminders. An administrator can change these numbers. Clinicians can also record reasons to mark a follow-up overdue or lost, or restore a lost follow-up.')}
-      </Typography>
-      </Box>
       {statusCounts && Object.keys(statusCounts).length > 0 && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           {text('当前范围统计：', 'Current scope: ')}

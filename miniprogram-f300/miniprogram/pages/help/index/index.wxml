@@ -1,0 +1,16 @@
+<view class="page {{themeClass}}">
+  <view class="card search-row">
+    <input class="search" aria-label="搜索帮助" placeholder="搜索帮助" value="{{query}}" bindinput="search" confirm-type="search" />
+    <button class="clear" wx:if="{{query}}" bindtap="clear">清空</button>
+  </view>
+  <view wx:if="{{!topics.length}}" aria-live="polite">没有匹配的帮助内容</view>
+  <view class="card" wx:for="{{topics}}" wx:key="title">
+    <button class="topic" wx:if="{{!searching}}" aria-expanded="{{expanded === item.title}}" data-title="{{item.title}}" bindtap="toggle">
+      {{item.title}}<text aria-hidden="true">{{expanded === item.title ? '−' : '＋'}}</text>
+    </button>
+    <view wx:else class="title">{{item.title}}</view>
+    <view wx:if="{{searching || expanded === item.title}}" class="entries">
+      <view wx:for="{{item.entries}}" wx:for-item="entry" wx:key="*this">{{entry}}</view>
+    </view>
+  </view>
+</view>

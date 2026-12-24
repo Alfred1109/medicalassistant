@@ -60,8 +60,5 @@ export default function PatientJourneyBar({ actor, patient, current }: Props) {
     {!!plan.error && <Alert severity="warning" action={<Button onClick={plan.reload}>{text('重试', 'Retry')}</Button>}>
       {text('原方案未核实，已切回患者范围。可从方案列表重新选择。', 'Plan not verified. Select a plan from this patient’s list.')}
     </Alert>}
-    {plan.data && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-      {text('本页按患者显示记录，不自动关联参考方案。', 'Records are patient-wide and are not linked to this plan automatically.')}
-    </Typography>}
   </Paper>;
 }

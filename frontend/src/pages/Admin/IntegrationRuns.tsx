@@ -225,7 +225,6 @@ export default function IntegrationRuns() {
     <AdminQuestionnaireFlow />
     <AnswerChanges />
     <Typography variant="h5" gutterBottom>{uiLabel("同步记录")}</Typography>
-    <Alert severity="info" sx={{ mb: 2 }}>{uiLabel("这里只记录已经执行过的项目人员导入。失败的导入可以再执行一次；成功记录不能拿来重放。")}</Alert>
     {summary.map(item => <Typography key={item.project_id}>{uiLabel("项目")}{' '}{item.project_id}{uiLabel("：共")}{' '}{item.attempts} {uiLabel("次，最近成功")}{' '}{item.last_success ? '有' : '无'}{uiLabel("，最近失败")}{' '}{item.last_failure?.error_code || '无'}</Typography>)}
     {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
     <TableContainer tabIndex={0} role="region" aria-label={uiLabel("同步记录")}>

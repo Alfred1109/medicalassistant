@@ -255,7 +255,7 @@ export default function DeviceCaptureArchive({ deviceId, rangeDays }: { deviceId
           {archiveDetail && !Array.isArray(archiveDetail.value) && <Typography>{displayReadingValue(archiveDetail)}</Typography>}
           {archiveDetail && isEcg(archiveDetail) && <Box component="details">
             <summary>{text('原始数据与设备信息', 'Raw data and device information')}</summary>
-            <Typography variant="caption" color="text.secondary">预览最多显示前 50 条记录，每个心电包显示前 30 个采样点。</Typography>
+            <Typography variant="caption" color="text.secondary">预览上限：50 条，每包 30 点</Typography>
             <Typography component="pre" variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 360, overflow: 'auto', bgcolor: 'action.hover', p: 1.5 }}>
               {JSON.stringify(archivePreview(archiveDetail), null, 2)}
             </Typography>

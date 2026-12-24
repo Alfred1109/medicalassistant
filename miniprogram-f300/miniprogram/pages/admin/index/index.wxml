@@ -65,7 +65,7 @@
         <view class="staff-grid">
           <button wx:for="{{mobileOperations}}" wx:key="title" aria-label="{{item.title}}，{{item.detail}}" data-view="{{item.view}}" data-intent="{{item.intent}}" bindtap="openMobileOperation" hover-class="staff-press">
             <view class="staff-symbol {{item.color}}" aria-hidden="true"><view class="staff-icon {{item.icon}}"></view></view>
-            <view class="attention-copy"><text class="attention-title">{{item.title}}</text><text class="attention-detail">{{item.detail}}</text></view>
+            <view class="attention-copy"><text class="attention-title">{{item.title}}</text></view>
           </button>
         </view>
       </view>
@@ -79,7 +79,6 @@
       </view>
       <view wx:if="{{webOperations.length}}" class="business-intro">
         <view class="section-title">电脑端业务</view>
-        <view class="muted">复制链接后在电脑浏览器打开。</view>
       </view>
       <view wx:for="{{webOperations}}" wx:key="title" class="card">
         <view class="section-title">{{item.title}}</view>

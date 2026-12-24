@@ -178,9 +178,6 @@ const RehabPlanForm: React.FC = () => {
       )}
       
       <Paper sx={{ p: 4 }}>
-        <Alert severity="info" sx={{ mb: 2 }}>
-          {uiLabel("AI 生成与签署发布已移至医护康复计划工作台。")}
-        </Alert>
           <Box component="form" onSubmit={handleManualSubmit} noValidate>
             <Grid container spacing={3}>
               <Grid item xs={12}>

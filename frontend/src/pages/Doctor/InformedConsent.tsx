@@ -125,9 +125,6 @@ const InformedConsent: React.FC = () => {
 
   return <Box>
     <Typography variant="h5" component="h1" gutterBottom>{text('知情同意书管理', 'Informed Consent')}</Typography>
-    <Typography color="text.secondary" sx={{ mb: 3 }}>
-      {text('使用医护编写的模板发起知情同意。患者可在网页或小程序查看正文并回应。', 'Use a care-team template to request consent. Patients can review and respond on the web or in the mini program.')}
-    </Typography>
     {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
     {notice && <Alert severity="success" sx={{ mb: 2 }}>{notice}</Alert>}
     <Tabs value={view} onChange={(_, next) => setView(next)} variant="scrollable" scrollButtons="auto" sx={{mb:2}} aria-label={text('文档与知情同意','Documents and consent')}>

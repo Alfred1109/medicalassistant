@@ -369,7 +369,6 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
       <Typography variant="h5" component="h1" gutterBottom>
         {patientId ? text(`${patientName || '当前患者'}的设备`, `Devices for ${patientName || 'current patient'}`) : text('设备绑定与管理', 'Device binding and management')}
       </Typography>
-      <Alert severity="info" sx={{ mb: 2 }}>{text('设备登记不代表已经连接。Veepoo 手表读数可由已配置的采集小程序上传；其他设备请以实际接入情况为准。', 'Registering a device does not mean it is connected. Veepoo watch readings can be uploaded by a configured collection mini program; other devices depend on their actual integrations.')}</Alert>
 
       {/* 主标签页切换 */}
       <Paper sx={{ mb: 3 }}>

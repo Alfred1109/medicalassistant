@@ -31,7 +31,7 @@
         <view class="section-title">本次心电波形</view>
         <canvas id="pending-ecg-waveform" canvas-id="pending-ecg-waveform" class="waveform"
           aria-label="本次手表心电原始波形概览"></canvas>
-        <view class="muted">{{pendingWaveformError || '按采样顺序展示，幅度为相对刻度。'}}</view>
+        <view class="muted">{{pendingWaveformError || '相对幅度'}}</view>
       </view>
       <view class="result-facts">
         <view class="result-datum"><text>保存到</text><text>{{user.role === 'patient' ? '我的健康档案' : (pendingOwner.patientName || selectedPatientName) + '的档案'}}{{user.role !== 'patient' && patients[patientIndex].reference ? ' · ' + patients[patientIndex].reference : ''}}</text></view>

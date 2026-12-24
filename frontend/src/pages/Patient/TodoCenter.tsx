@@ -19,9 +19,6 @@ function PatientTodos() {
     <Stack spacing={2}>
       <Box>
         <Typography variant="h5" component="h1">{text('待办中心', 'To-do center')}</Typography>
-        <Typography color="text.secondary" variant="body2" sx={{ mt: 0.5 }}>
-          {text('查看待补交的训练视频、待填写问卷和待签署的知情同意。', 'Find requested training evidence, pending questionnaires and consent documents.')}
-        </Typography>
       </Box>
       {loading && <Box role="status"><CircularProgress size={24} aria-label={text('正在加载待办事项', 'Loading to-do items')} /></Box>}
       {!!error && <Alert severity="error" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>{text('待办事项加载失败，请稍后重试。', 'Could not load to-do items. Please try again.')}</Alert>}

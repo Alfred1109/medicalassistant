@@ -52,10 +52,8 @@ export default function AccountCenter({ oneid, patient }: { oneid:boolean; patie
       {data && <>
         <Typography>OneID 绑定：{!data.bindings.length ? '未绑定' : data.bindings.map(b =>
           (b.active ? '已审核' : '未启用或需复核') + (b.verified ? ' · ' + new Date(b.verified).toLocaleDateString() : '')).join('；')}</Typography>
-        {!data.bindings.length && <Typography variant="body2">从 OneID 登录入口提交接入申请，由管理员核对现有账号。不会按姓名或邮箱自动合并。</Typography>}
         {patient && <Typography>本人档案：{data.patient_id || '尚无可用的本人关联，请联系负责医护'}</Typography>}
         <Divider/>
-        <Typography variant="body2">按登录会话列出，并非设备在线状态。到期时间为本地上限；退出浏览器也会退出其关联的小程序。</Typography>
         {!data.sessions.length && <Typography>暂无可单独管理的会话</Typography>}
         {data.sessions.map(s => <Stack key={s.id} direction="row" alignItems="center" flexWrap="wrap" gap={1}>
           <Stack flex={1} minWidth={160}>

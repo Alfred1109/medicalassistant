@@ -1,5 +1,5 @@
 <view class="page {{themeClass}}">
-  <view class="heading"><view class="entry-heading"><image aria-hidden="true" src="/pages/patient/home/icons/questionnaires.svg" /><view class="title">我的问卷</view></view><view class="subtitle">这里只显示医护分配给你的问卷。</view></view>
+  <view class="heading"><view class="entry-heading"><image aria-hidden="true" src="/pages/patient/home/icons/questionnaires.svg" /><view class="title">我的问卷</view></view></view>
   <view wx:if="{{!taskDetail}}" class="task-filters">
     <button wx:for="{{filters}}" wx:key="value" class="task-filter {{statusFilter === item.value ? 'selected' : ''}}"
       data-status="{{item.value}}" disabled="{{opening}}" bindtap="selectStatus">{{item.label}}</button>

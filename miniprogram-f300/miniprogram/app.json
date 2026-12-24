@@ -26,6 +26,7 @@
     "pages/clinical/tasks/webview/index",
     "pages/messages/index/index",
     "pages/profile/index/index",
+    "pages/help/index/index",
     "pages/patient/consents/index",
     "pages/patient/consent-detail/index"
   ],

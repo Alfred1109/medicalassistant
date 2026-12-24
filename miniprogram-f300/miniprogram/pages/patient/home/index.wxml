@@ -17,7 +17,6 @@
         <view class="title">{{userName}}，你好</view>
         <view class="hero-subtitle" wx:if="{{todoLoaded && !todoError && !todoWarning}}">{{todos.length ? '有 ' + todos.length + ' 项待办' : '查看方案与近期随访'}}</view>
         <view class="hero-subtitle" wx:elif="{{todoLoading && !todoLoaded}}">正在读取待办…</view>
-        <view class="hero-subtitle" wx:else>查看待办和当前康复方案</view>
       </view>
 
       <view class="scene-side"><button class="heading-link" data-key="notifications" bindtap="openSection"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/notifications.svg" />通知</button><image class="role-scene" aria-hidden="true" mode="aspectFit" src="/shared/patient.svg" /></view>

@@ -102,11 +102,6 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
         }
         {!patientId && !busy && <PatientDirectoryStart role={role} actorId={actorId}
           action={text('进入评估', 'Open assessment')} onChoose={patient => setPatient(patient.id)} />}
-        {role === 'admin' && (
-          <Alert severity="warning">
-            {text('管理员可查看评估。评估录入、审核与预警评估由获授权医护操作。', 'Administrators can view assessments. Authorized care staff enter and review assessments and alerts.')}
-          </Alert>
-        )}
         {error && <Alert severity="error">{error}</Alert>}
         {message && <Alert severity="success">{message}</Alert>}
         <Paper variant="outlined">
@@ -288,6 +283,7 @@ function AssessmentTab({ patientId, medical, run, write, onMessage, onDirty }: T
 // ---------------- 指标与预警 ----------------
 
 function MetricsTab({ patientId, medical, run, write, onMessage, onDirty }: TabProps) {
+  const { text } = useInterface();
   const [metrics, setMetrics] = useState<IcfMetricsResult | null>(null);
   const [configs, setConfigs] = useState<IcfMetricConfig[]>([]);
   const [includeDisabled, setIncludeDisabled] = useState(false);
@@ -332,12 +328,10 @@ function MetricsTab({ patientId, medical, run, write, onMessage, onDirty }: TabP
     <Stack spacing={2}>
       {patientId && (
         <Stack direction="row" spacing={1}>
-          <Button variant="outlined" onClick={compute}>计算指标</Button>
+          <Button variant="outlined" onClick={compute}>{text("试算指标", "Preview metrics")}</Button>
         </Stack>
       )}
-      <Typography variant="body2" color="text.secondary">
-        本页使用待确认的阈值进行试算。已签认口径可在质控工作台生成报告。
-      </Typography>
+      {patientId && <Typography variant="body2" color="text.secondary">{text("阈值待确认 · 随访样本取计划时间前 500 条，作废不计，未知按未完成计", "Unconfirmed thresholds · First 500 by scheduled date; voided excluded, unknown counted as incomplete")}</Typography>}
       {metrics?.metrics.map(metric => (
         <Paper key={metric.metric_key} variant="outlined" sx={{ p: 2 }}>
           <Stack direction="row" spacing={1} alignItems="center">
@@ -363,7 +357,6 @@ function MetricsTab({ patientId, medical, run, write, onMessage, onDirty }: TabP
           <Typography variant="body2" color="text.secondary">{config.description}</Typography>
           <Typography variant="body2">阈值参数：{JSON.stringify(config.params)}</Typography>
           {config.metric_key === 'followup_completion_rate' && <Stack spacing={1} sx={{ mt: 1 }}>
-            <Typography variant="body2" color="text.secondary">当前口径：排除作废节点，其他未终态及未知状态均按未完成计入分母；兼容历史完成状态。ICF 保留按计划时间升序前 500 条的既有取样（含空时间排序），未对总体完成率作推断。</Typography>
             <TextField size="small" type="number" label="完成率预警阈值（0—1）" inputProps={{ min: 0, max: 1, step: 0.05 }}
               disabled={!medical}
               value={followupRates[config.id] ?? String(config.params.min_rate ?? 0.8)}

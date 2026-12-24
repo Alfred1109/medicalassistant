@@ -12,7 +12,7 @@
       <view class="row title"><text>{{detail.kind}}</text><text class="saved">已保存</text></view>
       <canvas wx:if="{{sampleCount > 1}}" id="ecg-waveform" canvas-id="ecg-waveform" class="waveform" aria-label="单次心电采集的原始波形概览"></canvas>
       <view wx:if="{{renderError || sampleCount < 2}}" class="status">{{renderError || '这条记录没有足够的波形采样点。'}}</view>
-      <view wx:else class="hint">{{sampleCount}} 个采样点，按采样顺序展示，幅度为相对刻度。</view>
+      <view wx:else class="hint">{{sampleCount}} 个采样点 · 相对幅度</view>
     </view>
     <view wx:if="{{detail}}" class="card">
       <view wx:if="{{!patient}}" class="datum"><text>采集编号</text><text selectable="true">{{detail.captureId}}</text></view>

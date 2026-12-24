@@ -176,10 +176,6 @@ const DeviceRepairRecords: React.FC<{ devices: DeviceOption[] }> = ({ devices })
 
   return (
     <Box>
-      <Alert severity="info" sx={{ mb: 2 }}>
-        维修记录为系统自动登记的只读历史（后端仅提供查询端点，无手工登记入口）。
-        非 admin 角色只能看到其归属患者设备的记录。
-      </Alert>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
         <TextField
           select size="small" label={uiLabel("按设备筛选")} sx={{ minWidth: 220 }} value={deviceId}

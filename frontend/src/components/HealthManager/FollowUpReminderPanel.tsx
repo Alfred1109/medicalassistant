@@ -16,8 +16,7 @@ export function FollowUpReminderSummary({ runtime, history, runtimeError, histor
   return <Stack spacing={1.5}>
     {runtimeError && <Alert severity="error">{runtimeError}</Alert>}
     {info && <Alert severity={info.severity}>{info.text}</Alert>}
-    {runtime && <Typography variant="body2" color="text.secondary">{uiLabel("最近检查：")}{reminderTime(runtime.last_checked_at)}{uiLabel("；最近成功：")}{reminderTime(runtime.last_success_at)}</Typography>}
-    <Typography variant="body2" color="text.secondary">{uiLabel("以下结果仅表示是否已生成站内通知，不代表收件人已收到或阅读。时间按本地时区（")}{zone}{uiLabel("）显示；历史记录可能对应调整前的安排。")}</Typography>
+    {runtime && <Typography variant="body2" color="text.secondary">{zone} · {uiLabel("最近检查：")}{reminderTime(runtime.last_checked_at)}{uiLabel("；最近成功：")}{reminderTime(runtime.last_success_at)}</Typography>}
     {historyError && <Alert severity="error">{historyError}</Alert>}
     {history && history.items.length === 0 && <Alert severity="info">{uiLabel("本页暂无提醒处理记录，不能据此认定已生成通知。")}</Alert>}
     {history && (['patient', 'provider'] as const).filter(slot => !history.items.some(item => item.slot === slot)).map(slot => <Typography key={slot} variant="body2" color="text.secondary">{slot === 'patient' ? uiLabel("患者") : '责任医护'}：{history.total > history.items.length ? '本页未包含该类收件人的处理记录。' : '暂无处理记录；尚不能确认未生成的具体原因。'}</Typography>)}
@@ -25,7 +24,7 @@ export function FollowUpReminderSummary({ runtime, history, runtimeError, histor
       <TableHead><TableRow><TableCell>{uiLabel("收件人类型")}</TableCell><TableCell>{uiLabel("处理结果")}</TableCell><TableCell>{uiLabel("计划时间")}</TableCell><TableCell>{uiLabel("检查时间")}</TableCell></TableRow></TableHead>
       <TableBody>{history.items.map((item, index) => <TableRow key={`${item.slot}:${item.planned_at}:${item.checked_at}:${index}`}>
         <TableCell>{item.slot === 'patient' ? uiLabel("患者") : item.slot === 'provider' ? '责任医护' : '未识别的收件人类型'}</TableCell>
-        <TableCell>{item.status === 'persisted' ? '已生成站内通知' : item.status === 'skipped' || item.status === 'failed' ? <><Typography variant="body2">{item.status === 'failed' ? '生成失败，计划时间前会自动重试' : '未生成通知'}</Typography><Typography variant="caption" color="text.secondary">{reminderReason(item.reason)}</Typography></> : '未识别的处理结果，请核查'}</TableCell>
+        <TableCell>{item.status === 'persisted' ? <span title={uiLabel('不代表收件人已收到或阅读')}>已生成站内通知</span> : item.status === 'skipped' || item.status === 'failed' ? <><Typography variant="body2">{item.status === 'failed' ? '生成失败，计划时间前会自动重试' : '未生成通知'}</Typography><Typography variant="caption" color="text.secondary">{reminderReason(item.reason)}</Typography></> : '未识别的处理结果，请核查'}</TableCell>
         <TableCell>{reminderTime(item.planned_at)}</TableCell><TableCell>{reminderTime(item.checked_at)}</TableCell>
       </TableRow>)}</TableBody>
     </Table></TableContainer>}

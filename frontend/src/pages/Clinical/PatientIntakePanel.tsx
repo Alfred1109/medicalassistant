@@ -89,7 +89,6 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
   return <Paper component="section" aria-label={text('肾病入组资料', 'Kidney care intake')} variant="outlined" sx={{ p: 2 }}>
     <Stack spacing={1}>
       <Typography component="h2" variant="h6">{text('肾病入组资料', 'Kidney care intake')}</Typography>
-      <Typography variant="body2" color="text.secondary">{text('资料来自患者自报，医护核对结果另行保存。', 'The patient reports these details. The review is recorded separately.')}</Typography>
       {loading && <Typography role="status">{text('正在读取入组资料…', 'Loading intake…')}</Typography>}
       {Boolean(loadError) && <Alert severity="warning" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>
         {patientDomainErrorCopy(loadError) || text('暂时无法读取入组资料。', 'Could not load intake.')}

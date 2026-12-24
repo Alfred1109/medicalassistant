@@ -90,10 +90,6 @@ export function WeeklyHealthSummary({ summary, onTimeline }: {
       </Box>)}
     </Box>
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} gap={1}>
-      <Typography variant="body2" color="text.secondary">{text(
-        '来源为健康时间线中的当前记录。记录天数只反映平台收录情况。',
-        'Source: current health timeline records. The number of days reflects recorded entries.',
-      )}</Typography>
       <Button size="small" onClick={onTimeline} sx={{ flexShrink: 0 }}>{text('查看健康时间线', 'View health timeline')}</Button>
     </Stack>
   </Stack>;

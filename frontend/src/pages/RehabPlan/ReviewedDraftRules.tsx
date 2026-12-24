@@ -64,9 +64,6 @@ export default function ReviewedDraftRules({ basis, disabled }: { basis: Generat
   return <Paper variant="outlined" sx={{ p: 2 }}>
     <Stack spacing={1.5}>
       <Typography variant="subtitle1">{label('我的临床签认规则')}</Typography>
-      <Typography variant="body2" color="text.secondary">
-        {label('从正式临床依据录入一条候选。规则按当前问卷定义、题目编号与已审阅答卷的文本值精确匹配。')}
-      </Typography>
       {error && <Alert severity="error">{error}</Alert>}
       {scope?.questions.length ? <>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5}>

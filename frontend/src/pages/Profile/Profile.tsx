@@ -1,6 +1,7 @@
+import HelpPage from './HelpPage';
 import { Link, useSearchParams } from 'react-router-dom';
 import { getRoleHomePath } from '../../config/appRoutes';
-import { AppsOutlined, ChevronRight, ManageAccountsOutlined, TuneOutlined, ArrowBackOutlined } from '@mui/icons-material';
+import { HelpOutline, AppsOutlined, ChevronRight, ManageAccountsOutlined, TuneOutlined, ArrowBackOutlined } from '@mui/icons-material';
 import ProfileMenu from "../../components/Layout/ProfileMenu";
 import AppearancePanel, { useAppearanceGuard } from '../../interface/AppearancePanel';
 import AccountCenter from './AccountCenter';
@@ -114,6 +115,7 @@ const Profile = () => {
     return <Container maxWidth="lg" sx={{ mt: 4 }}><Alert severity="warning">当前没有已验证的账号资料，请重新登录后查看。</Alert></Container>;
   }
 
+  if (params.get('view') === 'help') return <HelpPage onBack={() => setParams({})} />;
   const staff = user.role === 'doctor' || user.role === 'health_manager';
   const personal = staff || user.role === 'patient';
   if (!details) return (
@@ -130,13 +132,14 @@ const Profile = () => {
         {[
           { name:text('个人设置','Personal settings'), path:'/app/settings', icon:<TuneOutlined /> },
           { name:text('全部功能','All tools'), path:staff ? getRoleHomePath(user.role) + '?view=tools' : '/app/patient/discover', icon:<AppsOutlined /> },
+          { name:text('使用帮助','Help'), path:'/app/profile?view=help', icon:<HelpOutline /> },
         ].map(({name,path,icon}) => <Button key={path} fullWidth component={Link} to={path}
           sx={{ justifyContent:'flex-start', gap:1.5, p:1.5, color:'text.primary', textAlign:'left',
             '&:focus-visible':{outline:'2px solid',outlineColor:'primary.main'}, '&:active':{bgcolor:'action.selected'} }}>
           <Box sx={{ display:'grid', placeItems:'center', width:42, height:42, borderRadius:2, color:'primary.main', bgcolor:'action.selected' }}>{icon}</Box>
           <Box sx={{flex:1}}>{name}</Box><ChevronRight color="action" />
         </Button>)}
-      </Paper> : <ProfileMenu role={user.role} />}
+      </Paper> : <><Button startIcon={<HelpOutline />} component={Link} to="/app/profile?view=help">{text('使用帮助','Help')}</Button><ProfileMenu role={user.role} /></>}
     </Container>
   );
 
@@ -146,9 +149,6 @@ const Profile = () => {
       <Typography variant="h4" component="h1" id="profile-details" tabIndex={-1} sx={{ scrollMarginTop:"calc(var(--top-bar, 64px) + 16px)" }} gutterBottom>{uiLabel("个人资料")}</Typography>
       {message && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setMessage('')}>{message}</Alert>}
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
-      <Alert severity="info" sx={{ mb: 3 }}>
-        姓名、电话、简介和头像保存在本系统。邮箱不能在这里改。{canChangePassword ? '这个账号有本地密码，可以在这里修改。' : mode === 'oidc' ? '统一登录账号的密码在问卷系统里修改。' : '当前账号没有可修改的本地密码。'}
-      </Alert>
       <Grid container spacing={3}>
         <Grid item xs={12} md={4}>
           <Paper sx={{ p: 3, textAlign: 'center' }}>
@@ -198,7 +198,7 @@ const Profile = () => {
       <Dialog open={canChangePassword && passwordOpen} onClose={() => setPasswordOpen(false)} fullWidth>
         <DialogTitle>{uiLabel("修改密码")}</DialogTitle>
         <DialogContent>
-          <Alert severity="info" sx={{ mt: 1 }}>修改本地密码后，所有设备都需要重新登录。OneID 密码不受影响。</Alert>
+          <Alert severity="info" sx={{ mt: 1 }}>修改本地密码后，所有设备都需要重新登录。MedVault 密码不受影响。</Alert>
           <TextField fullWidth margin="normal" type="password" label="当前密码" value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} />
           <TextField fullWidth margin="normal" type="password" label="新密码" value={newPassword} onChange={event => setNewPassword(event.target.value)} />
         </DialogContent>

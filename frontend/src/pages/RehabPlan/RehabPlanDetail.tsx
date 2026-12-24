@@ -156,7 +156,7 @@ const RehabPlanDetail: React.FC = () => {
       </Box>
 
       <Alert severity="info" sx={{ my: 2 }} action={<Button color="inherit" component={Link} to="/app/rehab-plans">{uiLabel("打开新版方案工作台")}</Button>}>
-        {uiLabel("旧方案不再由医护人员登记训练完成。患者执行情况只记录在新版已发布方案的患者自述中。")}
+        {uiLabel("旧方案只读")}
       </Alert>
       <Box sx={{ pt: 2 }}>
         <Grid container spacing={3}>

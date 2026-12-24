@@ -1,7 +1,7 @@
 import { recordTable } from '../../components/common/recordTable';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Checkbox, CircularProgress, FormControlLabel, Paper, Stack, Table,
-  TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, Typography } from '@mui/material';
+  TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow } from '@mui/material';
 import { qualityApi } from '../../services/quality';
 import type { QualityIssue, QualityPage } from '../../types/quality';
 import { issueStatusLabels, qualityError, qualityTime } from '../../utils/quality';
@@ -57,7 +57,6 @@ export default function QualityIssueList({ patientId, actor, patientNames, onOpe
       {actor.role !== 'admin' && <FormControlLabel control={<Checkbox checked={mine} onChange={event => { setMine(event.target.checked); setPage(0); }} />} label={text('只看分派给我', 'Assigned to me')} />}
       <Button disabled={loading} onClick={() => setReload(value => value + 1)}>{text('刷新问题列表', 'Refresh issues')}</Button>
     </Stack>
-    <Typography variant="body2" color="text.secondary">{text('问题均由医护人工核实登记。此列表使用患者与状态筛选，过程统计的日期筛选不限制问题历史。', 'Issues are verified and registered by care staff. This list filters by patient and status; date filters in process reports do not limit issue history.')}</Typography>
     {loading && <CircularProgress size={24} aria-label={text('正在加载过程问题', 'Loading issues')} />}{error && <Alert severity="error" action={<Button onClick={() => setReload(value => value + 1)}>{text('重试', 'Retry')}</Button>}>{error}</Alert>}
     {visible && <>
       {visible.items.length === 0 ? <Alert severity="info">{text('当前范围暂无可查看问题，不能据此判定没有历史问题或过程已达标。', 'No issues are available in this scope. This does not establish that there is no history or that the process met its target.')}</Alert> : <TableContainer component={Paper} variant="outlined"><Table sx={[{minWidth:650}, recordTable]} size="small" aria-label={text('人工问题处置列表', 'Issue handling list')}>

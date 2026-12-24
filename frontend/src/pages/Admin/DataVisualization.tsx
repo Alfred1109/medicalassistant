@@ -143,10 +143,7 @@ const DataVisualization: React.FC = () => {
         </Box>
       </Box>
 
-      {/* 数据说明（后端 analytics 域已诚实化：全部真实聚合，无随机模拟值） */}
-      <Alert severity="info" sx={{ mb: 3 }}>
-        {text('筛选与导出仅适用于下方分析图表。概览显示建档总数：患者按性别、医生按科室、方案按记录状态。下方临床记录使用已保存的随访、自报、方案发布状态和设备上传。系统不计算康复有效率和满意度。', 'Filters and export apply only to the analysis charts below. The overview counts created records: patients by sex, doctors by department, and plans by stored status. The clinical section uses saved follow-ups, self-reports, plan publication, and device uploads. Effectiveness and satisfaction are not calculated.')}
-      </Alert>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{text('概览为总数 · 仅图表可筛选和导出', 'Overview totals · Filters and exports apply to charts only')}</Typography>
 
       {overview.loading && <Typography role="status">{text('正在读取概览…', 'Loading overview…')}</Typography>}
       {!!overview.error && <Alert severity="error" sx={{ mb: 3 }} action={<Button onClick={overview.reload}>{text('重试概览', 'Retry overview')}</Button>}>
@@ -182,9 +179,6 @@ const DataVisualization: React.FC = () => {
               </Typography>
               <Typography variant="h4" component="div">
                 {statsData.doctorCount ?? '—'}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                {text('包含专科医生和康复治疗师', 'Includes specialists and rehabilitation therapists')}
               </Typography>
             </CardContent>
           </Card>
@@ -399,9 +393,6 @@ const DataVisualization: React.FC = () => {
                 {text('患者所在地', 'Patient locations')}
               </Typography>
               <Divider sx={{ mb: 2 }} />
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                {text('按患者资料里的城市、地区或地址汇总。没有填写的计入「未填写」，不会补造城市。', 'Grouped by city, region, or address in patient profiles. Blank locations are counted as “Not provided”; no locations are inferred.')}
-              </Typography>
               {regionData.length === 0 ? <Typography>{text('还没有可汇总的患者资料。', 'No patient location data is available yet.')}</Typography> : regionData.map(row => (
                 <Typography key={row.name}>{row.name}：{row.value}</Typography>
               ))}

@@ -83,9 +83,6 @@ function FollowUpHistory({ accountId }: { accountId: string }) {
           <EventNoteIcon color="primary" />
           <Typography variant="h5" component="h1">{text('我的随访', 'My follow-ups')}</Typography>
         </Box>
-        <Typography variant="body2" color="text.secondary">
-          {text('查看医护为你安排的随访。如需调整时间或补填信息，请联系负责的医护人员。', 'View follow-ups arranged by your care team. Contact them to change an appointment or complete missing information.')}
-        </Typography>
         <Tabs variant="fullWidth" aria-label={text('随访状态', 'Follow-up status')} value={statusTab} onChange={(_e, next: 'all' | 'pending' | 'completed') => setSearchParams(queryFor(next, 0))} sx={{ borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { minWidth: 0, px: 0.5 } }}>
           <Tab value="all" label={text('全部', 'All')} />
           <Tab value="pending" label={text('待随访', 'Pending')} />

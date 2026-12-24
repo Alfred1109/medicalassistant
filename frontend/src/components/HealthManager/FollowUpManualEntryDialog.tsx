@@ -60,7 +60,6 @@ export default function FollowUpManualEntryDialog({ followUpId, onClose, onSaved
       <TextField label={uiLabel("实际日期")} type="datetime-local" value={actualDate} onChange={event => setActualDate(event.target.value)} InputLabelProps={{ shrink: true }} required disabled={loading || submitting} />
       <TextField label={uiLabel("随访结果")} multiline minRows={3} value={result} onChange={event => setResult(event.target.value)} required disabled={loading || submitting} />
       <TextField label={uiLabel("备注")} multiline minRows={2} value={notes} onChange={event => setNotes(event.target.value)} disabled={loading || submitting} />
-      <Alert severity="info">{uiLabel("提交后进入待医护审阅，审阅通过后才算完成随访。")}</Alert>
     </Stack></DialogContent>
     <DialogActions><Button onClick={() => setReload(value => value + 1)} disabled={loading || submitting}>{uiLabel("重新加载节点")}</Button><Button onClick={onClose} disabled={submitting}>{uiLabel("取消")}</Button><Button variant="contained" onClick={() => void submit()} disabled={!writable || stale || loading || submitting}>{uiLabel("提交手工录入")}</Button></DialogActions>
   </Dialog>;

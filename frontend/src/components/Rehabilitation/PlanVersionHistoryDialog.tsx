@@ -326,9 +326,6 @@ const PlanVersionHistoryDialog: React.FC<{ planId: string; open: boolean; onClos
                 </Paper>
               )}
 
-              <Typography variant="caption" color="text.secondary">
-                {uiLabel("版本由系统在保存/发布时对方案内容做白名单快照；本页为只读历史，修改请在方案工作台进行。")}
-              </Typography>
             </Stack>
           )}
         </Stack>

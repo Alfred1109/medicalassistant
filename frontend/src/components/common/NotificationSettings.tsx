@@ -80,8 +80,6 @@ export default function NotificationSettings() {
 
   return <Card><CardContent><Stack spacing={2}>
     <Typography variant="h6">{text('通知设置', 'Notification settings')}</Typography>
-    <Alert severity="info">{text('通知中心保留全部记录。以下开关控制哪些事件通过所选方式提醒。邮件需要管理员已配置发信账号。',
-      'Your inbox keeps all notifications. Choose which events alert you through the channels below. Email requires a configured mail account.')}</Alert>
     {result && <Alert severity={result === 'saved' ? 'success' : result === 'permission' ? 'warning' : 'error'}>{feedback[result]}</Alert>}
     <FormGroup>
       <Typography variant="subtitle1">{text('提醒方式', 'Delivery channels')}</Typography>

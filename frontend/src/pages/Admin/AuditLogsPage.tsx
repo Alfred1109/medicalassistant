@@ -19,9 +19,6 @@ const AuditLogsPage: React.FC = () => {
         <Typography variant="h4" component="h1" gutterBottom>
           {text('系统审计日志', 'System audit logs')}
         </Typography>
-        <Typography variant="body2" color="text.secondary" paragraph>
-          {text('查看系统所有操作记录，包括登录、数据修改、权限变更等活动', 'Review system activity, including sign-ins, data changes, and permission updates.')}
-        </Typography>
         <Box sx={{ mt: 3 }}>
           <AuditLogList />
         </Box>

@@ -176,7 +176,7 @@ function ReportScheduleWorkspace({ actorId }: { actorId: string }) {
   return <Container maxWidth="lg"><Stack spacing={2.5}>
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
       <Box><Typography variant="h5" component="h1">{uiLabel("定时报表")}</Typography>
-        <Typography color="text.secondary">{uiLabel("系统按设定的 UTC 时间生成报表，授权账号可在这里下载 HTML 文件。")}</Typography></Box>
+        </Box>
       <Stack direction="row" spacing={1}>
         <Button onClick={() => { schedules.reload(); runs.reload(); }}>{uiLabel("刷新")}</Button>
         <Button variant="contained" onClick={() => edit()} disabled={!catalog.length}>{uiLabel("新建计划")}</Button>

@@ -20,7 +20,7 @@ export function FormBindingConfirmation({ project, form, purpose }: { project: C
     <Typography>{uiLabel("问卷：")}{form.title}（#{form.form_id}）</Typography>
     <Typography>{uiLabel("正式版本：")}{form.current_version?.version}</Typography>
     <Typography>{uiLabel("用途：")}{FORM_PURPOSE_LABELS[purpose]}</Typography>
-    <Alert severity="info">{uiLabel("记录该项目使用的问卷版本和用途。实际使用时仍需核验中心、患者及操作者授权。")}</Alert>
+    <Typography color="text.secondary">{uiLabel("仍需核验中心、患者及操作者授权")}</Typography>
   </Box>;
 }
 
@@ -142,7 +142,6 @@ export default function FormBindingPanel({ requestChange, onGuard, project }: Pa
     </Paper>
     <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 } }}>
       <Typography variant="h6" gutterBottom>{uiLabel("全部项目 · 已记录的问卷用途")}</Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{uiLabel("此处保留已核实的用途记录；实际使用前仍需重新核验来源授权和问卷当前版本。")}</Typography>
       {listLoading && <CircularProgress size={22} />}
       {listError && <Alert severity="error" action={<Button onClick={() => setRevision(value => value + 1)}>{uiLabel("重试")}</Button>}>{listError}</Alert>}
       {bindings && <><TableContainer sx={{ overflowX: 'auto' }}><Table size="small" sx={{ minWidth: 620 }}><TableHead><TableRow><TableCell>{uiLabel("项目 / 问卷")}</TableCell><TableCell>{uiLabel("版本 / 用途")}</TableCell><TableCell>{uiLabel("状态")}</TableCell><TableCell>{uiLabel("操作")}</TableCell></TableRow></TableHead><TableBody>{bindings.items.map(binding => <TableRow key={binding.id}>

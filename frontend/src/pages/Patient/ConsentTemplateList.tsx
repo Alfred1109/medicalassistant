@@ -12,7 +12,6 @@ const ConsentTemplateList: React.FC = () => {
   }, [text]);
   return <Box>
     <Typography component="h1" variant="h5" gutterBottom>{text('知情同意模板', 'Consent templates')}</Typography>
-    <Alert severity="info" sx={{ my: 2 }}>{text('这里只显示已经保存的模板。模板由医生或管理员编写，页面不会预置法律文本。', 'Only saved templates appear here. Doctors or administrators create templates; this page does not supply legal text.')}</Alert>
     {error && <Alert severity="error">{error}</Alert>}
     {rows.length === 0 && !error && <Typography color="text.secondary">{text('还没有模板。', 'There are no templates yet.')}</Typography>}
     {rows.map(row => <Typography key={row.id}>{row.title}</Typography>)}

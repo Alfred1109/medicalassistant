@@ -124,7 +124,6 @@ const PatientManagement: React.FC = () => {
       </Box>
 
       <Stack direction="row" flexWrap="wrap" alignItems="center" justifyContent="space-between" mb={2}>
-        <Typography color="text.secondary" variant="body2">{text('这里管理登录账号。未开通账号的患者也可能有临床档案。', 'This list manages logins. A patient can have a clinical record without an account.')}</Typography>
         <Button component={Link} to="/app/admin/clinical">{text('打开患者档案目录', 'Open patient records')}</Button>
       </Stack>
       <Paper sx={{ p: 2, mb: 3 }}>

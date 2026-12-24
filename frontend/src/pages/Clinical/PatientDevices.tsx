@@ -59,6 +59,5 @@ function PatientDevicesWorkspace({ actorId, role }: { actorId: string; role: str
     </Stack>
     {selected && <DeviceBinding key={selected.id} patientId={selected.id}
       patientName={selected.name} onManagingChange={setManaging} />}
-    {!patientId && <Alert severity="info">{text('选择患者后显示该患者的设备。', 'Select a patient to view their devices.')}</Alert>}
   </Box>;
 }
