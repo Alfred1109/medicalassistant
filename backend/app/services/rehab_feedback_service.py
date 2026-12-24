@@ -3,6 +3,8 @@
 Reports use rehab_execution_events with a protected event namespace and explicit
 type. They are observations by the patient, never inferred adherence or diagnosis.
 """
+from __future__ import annotations
+
 import hashlib
 import json
 import uuid
