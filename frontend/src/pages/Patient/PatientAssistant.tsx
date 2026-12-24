@@ -92,6 +92,7 @@ function Conversation({ version, initialQuestion, onBack }: { initialQuestion:st
         <Typography sx={{whiteSpace:'pre-wrap', overflowWrap:'anywhere'}}>{m.content}</Typography>
       </Paper>)}
     </Stack>
+    {attach && initialQuestion && <Typography variant="body2">{text("助手只引用方案摘要，具体动作要求请向医护确认。","Only a plan summary is shared. Confirm specific instructions with your care team.")}</Typography>}
     {error && <Alert severity="error">{error}</Alert>}
     {attach && <Button disabled={busy} onClick={() => setAttach(false)}>{text('已引用当前发布方案 · 移除', 'Published plan attached · Remove')}</Button>}
     <Typography variant="body2" color="text.secondary">{text('模型服务会处理本次提问和相关对话。请勿输入姓名、证件号或联系方式。', 'The model processes your question and related conversation. Please omit names, ID numbers and contact details.')}</Typography>
@@ -121,6 +122,6 @@ export default function PatientAssistant({ onBack }: { onBack: () => void }) {
   const version = /^[a-f0-9]{24}$/i.test(v) ? v : '';
   const { state } = useLocation();
   const initialQuestion = version && state?.actorId === user?.id && state?.version === version && typeof state.actionName === 'string'
-    ? '关于「' + state.actionName.slice(0, 150) + '」，请帮我解释方案中的动作要求。' : '';
+    ? '关于「' + state.actionName.slice(0, 150) + '」，有哪些通用注意事项需要向医护确认？' : '';
   return user?.role === 'patient' ? <Conversation initialQuestion={initialQuestion} onBack={onBack} key={user.id + ':' + version} version={version}/> : null;
 }

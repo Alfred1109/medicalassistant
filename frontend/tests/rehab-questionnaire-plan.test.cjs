@@ -62,7 +62,7 @@ test('clinician can create or switch a questionnaire task and patient questionna
   assert.match(workbench, /index === questionnaireTargetIndex/);
   assert.match(workbench, /hasQuestionnaireItems/);
   const patient = fs.readFileSync(path.join(root, 'src/pages/RehabPlan/PatientPlans.tsx'), 'utf8');
-  assert.match(patient, /if \(item\.intervention_type === 'questionnaire'\) return <QuestionnairePlanItem\b/);
+  assert.match(patient, /item\.intervention_type === 'questionnaire' \? <QuestionnairePlanItem item=\{item\} \/> : <>/);
   assert.match(patient, /component=\{RouterLink\} to=\{.\$\{patientQuestionnairePath\}\//);
   const scope = fs.readFileSync(path.join(root, 'src/utils/patientRehabScope.ts'), 'utf8');
   assert.match(scope, /plan\.items\.every/);

@@ -57,6 +57,7 @@ test('patient follows a published exercise, submits feedback and can revisit the
   let completed = false;
   const currentPlan = () => completed ? { ...plan, completion: { completed_at: '2026-11-15T09:00:00Z', note: '演示结案' } } : plan;
   const submitted = [];
+  let rejectFirst = true;
   const exactLookups = [];
   let showTrainingHistory = false;
   const timelineFilters = [];
@@ -98,6 +99,10 @@ test('patient follows a published exercise, submits feedback and can revisit the
     if (relative === '/api/rehabilitation/plans/' + plan.id + '/patient-feedback') {
       if (route.request().method() === 'POST') {
         assert.equal(route.request().headers()['x-csrf-token'], 'training-fixture');
+        if (rejectFirst) {
+          rejectFirst = false;
+          return route.fulfill({status:422,json:{detail:'invalid time'}});
+        }
         submitted.push(route.request().postDataJSON());
         return route.fulfill({ status: 201, json: { created: true } });
       }
@@ -263,6 +268,10 @@ test('patient follows a published exercise, submits feedback and can revisit the
   await page.getByRole('link',{name:'执行记录',exact:true}).press('Enter');
   await page.getByText('演示记录',{exact:true}).waitFor();
   await capture('journal');
+  await page.evaluate(()=>document.documentElement.style.zoom='1.25');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+  await capture('journal-zoom');
+  await page.evaluate(()=>document.documentElement.style.zoom='');
   await page.getByLabel('执行日期（北京时间）').fill('2026-11-02');
   await page.getByText('暂无符合条件的执行记录。').waitFor();
   await page.getByText('清除筛选').click();
@@ -284,7 +293,13 @@ test('patient follows a published exercise, submits feedback and can revisit the
   await trainer.getByRole('button', { name: '记录反馈', exact: true }).click();
   assert.equal(await page.getByRole('textbox',{name:'您的感受或遇到的问题'}).inputValue(), '本次未训练');
   await page.getByRole('button', { name: '提交反馈', exact: true }).click();
+  await page.getByText('反馈内容或执行时间不符合要求，请检查后重试。').waitFor();
+  assert.equal(await page.getByRole('textbox',{name:'您的感受或遇到的问题'}).inputValue(),'本次未训练');
+  await capture('retry');
+  await page.getByLabel('执行时间').filter({visible:true}).fill('2026-11-03T15:00');
+  await page.getByRole('button', { name: '提交反馈', exact: true }).click();
   await page.getByText('反馈已提交，医护可以查看。').waitFor();
+  await capture('retried');
   assert.equal(await exercise.getAttribute('aria-expanded'),'false');
   assert.equal(submitted.length, 1);
   assert.equal(submitted[0].version_id, plan.version_id);

@@ -24,7 +24,7 @@ Page({
     this.getOpenerEventChannel?.()?.on?.('askAction', data => {
       if (source && source === owner() && version && data.version === version && this.data.version === version &&
           !this.data.draft && typeof data.name === 'string') {
-        this.setData({ draft: '关于「' + data.name.slice(0, 150) + '」，请帮我解释方案中的动作要求。' });
+        this.setData({ draft: '关于「' + data.name.slice(0, 150) + '」，有哪些通用注意事项需要向医护确认？' });
       }
     });
     this.setData({ version: /^[a-f0-9]{24}$/i.test(version) ? version : '' });

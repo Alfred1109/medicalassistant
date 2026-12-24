@@ -57,7 +57,7 @@ test('role workflows: scope, explicit handoff, mobile records and exercise targe
     if (p.endsWith('/quality/issues')) json = {items:[{id:'issue1',patient_id:'p1',status:'pending_review',title:'待核实的记录',updated_at:'2026-12-01T10:00:00Z'}],total:1,limit:20,skip:0};
     if (p.endsWith('/patient-assistant/conversation')) json = {messages:[],next_before:null};
     if (p.endsWith('/my-plans/' + version)) json = {id:version,version_id:version,publication_revision:1,published_at:'2026-11-01T08:00:00Z',content:{name:'演示方案'},
-      items:['第一项','第二项'].map((name,i)=>({name,item_id:String(i+1).repeat(24),intervention_type:'exercise'}))};
+      items:['第一项','第二项'].map((name,i)=>({name,item_id:String(i+1).repeat(24),intervention_type:'exercise'})).concat({name:'随访问卷',item_id:'3'.repeat(24),intervention_type:'questionnaire',questionnaire_task_id:'4'.repeat(24),questionnaire_status:'assigned'})};
     if (/patient-feedback|training-cycles/.test(p)) json = {items:[],total:0};
     return route.fulfill({json});
   });
@@ -138,6 +138,13 @@ test('role workflows: scope, explicit handoff, mobile records and exercise targe
   role='patient';
   await open('rehab-plans/' + version);
   const secondDrawer = page.getByRole('button',{name:/第二项/});
+  await page.getByRole('button',{name:/随访问卷/}).tap();
+  const task = page.getByRole('link',{name:'打开问卷'});
+  await task.waitFor();
+  assert.ok((await task.getAttribute('href')).endsWith('/patient/questionnaires/' + '4'.repeat(24)));
+  assert.equal(await page.getByRole('button',{name:'提交反馈'}).count(),0);
+  assert.equal(await page.getByRole('combobox',{name:'执行情况'}).count(),0);
+  await show('questionnaire');
   await secondDrawer.tap();
   assert.equal(await secondDrawer.getAttribute('aria-expanded'),'true');
   assert.equal(await page.locator('[aria-expanded=true][aria-controls^=panel-]').count(),1);
@@ -148,6 +155,8 @@ test('role workflows: scope, explicit handoff, mobile records and exercise targe
   await button('返回方案').tap();
   await page.getByRole('link',{name:'对此动作有疑问？'}).tap();
   assert.match(await page.getByRole('textbox',{name:'向康复助手提问'}).inputValue(),/第二项/);
+  await page.getByText(/助手只引用方案摘要/).waitFor();
+  await show('question-boundary');
   await page.goBack();
   await page.getByRole('link',{name:'问问助手'}).tap();
   await button('下次随访时，有哪些安排需要向医护确认？').tap();
