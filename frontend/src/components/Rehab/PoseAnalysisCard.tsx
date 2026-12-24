@@ -9,6 +9,46 @@ const ASSESSMENT_META: Record<PoseEvaluation['assessment'], { label: string; col
   unverified_quality: { label: '画面质量待改善', color: 'default' },
 };
 
+function SamplingDetails({ item }: { item: PoseAnalysisResult }) {
+  const meta = item.video_meta;
+  if (item.status !== 'completed' || !meta?.sampled_frames || meta.detected_frames == null) return null;
+  const labels: Record<string, string> = { shoulder: '肩', elbow: '肘', hip: '髋', knee: '膝' };
+  const pairs = Object.entries(item.quality?.paired_angle_gaps || {}).filter(([key, pair]) => labels[key] && pair.samples >= 3);
+  return <>
+    <Typography variant="caption" color="text.secondary">
+      服务器采样 {meta.sampled_frames} 帧，其中 {meta.detected_frames} 帧检测到人体
+      {meta.sample_limit_reached && ` · 仅分析到第 ${meta.last_sample_sec} 秒，未覆盖全程`}
+    </Typography>
+    {pairs.length > 0 && <Box>
+      <Typography variant="caption">同帧左右关节角度平均绝对差（二维画面，不判定异常）</Typography>
+      <Stack direction="row" gap={1} flexWrap="wrap">
+        {pairs.map(([key, pair]) => <Chip key={key} size="small" label={`${labels[key]} ${pair.mean_abs_deg}° · ${pair.samples} 帧`} />)}
+      </Stack>
+    </Box>}
+  </>;
+}
+
+function SkeletonPreview({ planId, mediaId }: { planId: string; mediaId: string }) {
+  const [image, setImage] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const toggle = async () => {
+    if (image) return setImage('');
+    setLoading(true);
+    setFailed(false);
+    try {
+      const { data } = await rehabPublications.posePreview(planId, mediaId);
+      if (!data.image?.startsWith('data:image/jpeg;base64,')) throw new Error();
+      setImage(data.image);
+    } catch { setFailed(true); }
+    finally { setLoading(false); }
+  };
+  return <>
+    <Button size="small" disabled={loading} onClick={toggle}>{image ? '收起骨架画面' : failed ? '重试读取骨架画面' : '查看骨架叠加帧'}</Button>
+    {image && <Box component="img" alt="训练视频骨架叠加帧" src={image} sx={{ maxWidth: '100%', maxHeight: 360, objectFit: 'contain' }} />}
+  </>;
+}
+
 export function PoseAnalysisCard({
   planId,
   feedbackId,
@@ -86,7 +126,8 @@ export function PoseAnalysisCard({
       {items.map(item => {
         const evalData = item.evaluation;
         const badge = evalData ? ASSESSMENT_META[evalData.assessment] : null;
-        const romEntries = Object.entries(item.joint_rom || {}).slice(0, compact ? 3 : 6);
+        const romEntries = Object.entries(item.joint_rom || {}).sort((a, b) => b[1].range_deg - a[1].range_deg).slice(0, compact ? 3 : 6);
+        const main = romEntries.find(([, rom]) => rom.motion_cycles)?.[1];
         return (
           <Paper
             key={item.media_id}
@@ -119,6 +160,7 @@ export function PoseAnalysisCard({
                 )}
               </Stack>
 
+              <SamplingDetails item={item} />
               {evalData?.summary && (
                 <Typography variant="body2">{evalData.summary}</Typography>
               )}
@@ -127,6 +169,10 @@ export function PoseAnalysisCard({
                 <Typography variant="caption" color="error">失败原因：{item.error}</Typography>
               )}
 
+              {item.status === 'completed' && item.has_preview && <SkeletonPreview key={item.media_id + item.updated_at} planId={planId} mediaId={item.media_id} />}
+              {item.quality?.person_detected && main && Boolean(main.motion_cycles) &&
+                <Typography variant="body2">{main.label}约 {main.motion_cycles} 次往返（仅采样片段，不代表完成次数）</Typography>}
+              {compact && item.quality?.warnings?.[0] && <Typography variant="caption">{item.quality.warnings[0]}</Typography>}
               {!compact && evalData?.key_findings && evalData.key_findings.length > 0 && (
                 <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
                   {evalData.key_findings.map((finding, idx) => (

@@ -53,7 +53,7 @@ test('communication deep-link errors leave the selected ID active and expose a r
   assert.match(source, /setActiveId\(conversationId\);/);
   assert.match(source, /setMessages\(\[\]\);\s*setMessagesError\(null\);/);
   assert.match(source, /if \(revision !== openRevision\.current\) return;/);
-  assert.match(source, /const requestedConversationId = searchParams\.get\('conversation'\);/);
+  assert.match(source, /const requestedConversationId = patientId \? null : searchParams\.get\('conversation'\);/);
   assert.match(source, /void openConversation\(requestedConversationId\);/);
   assert.match(source, /onClick=\{\(\) => activeId && openConversation\(activeId\)\}/);
   assert.match(source, /重新选择联系人/);

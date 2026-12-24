@@ -1,9 +1,9 @@
 import { Box, ButtonBase } from '@mui/material';
 import {
-  AssignmentOutlined, ChatBubbleOutline,
-  DashboardOutlined, FitnessCenterOutlined, HomeOutlined, PeopleOutline, PersonOutline,
+  ChatBubbleOutline, AppsOutlined,
+  DashboardOutlined, FitnessCenterOutlined, PeopleOutline, PersonOutline,
 } from '@mui/icons-material';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { menuPathFor } from '../../config/appRoutes';
 import { useInterface } from '../../interface/InterfaceProvider';
 
@@ -12,18 +12,15 @@ function clinicalTabs(base: string) {
   return [
     { id: base + '.index', cn: '工作台', en: 'Workspace', icon: DashboardOutlined },
     { id: base + '.patients', cn: '患者', en: 'Patients', icon: PeopleOutline },
-    { id: base + '.tasks', cn: '任务', en: 'Tasks', icon: AssignmentOutlined },
-    { id: 'rehab-plans', cn: '康复', en: 'Rehab', icon: FitnessCenterOutlined },
     profile,
   ];
 }
 
 const roleTabs = {
   patient: [
-    { id: 'patient.main-dashboard', cn: '首页', en: 'Home', icon: HomeOutlined },
-    { id: 'patient.todos', cn: '待办', en: 'Tasks', icon: AssignmentOutlined },
-    { id: 'rehab-plans', cn: '方案', en: 'Plans', icon: FitnessCenterOutlined },
-    { id: 'patient.communications', cn: '消息', en: 'Messages', icon: ChatBubbleOutline },
+    { id: 'patient.main-dashboard', cn: '康复', en: 'Rehab', icon: FitnessCenterOutlined },
+    { id: 'patient.communications', cn: '联系', en: 'Contact', icon: ChatBubbleOutline },
+    { id: 'patient.discover', cn: '发现', en: 'Discover', icon: AppsOutlined },
     profile,
   ],
   doctor: clinicalTabs('doctor'),
@@ -35,19 +32,25 @@ export function hasWorkspaceTabs(role: string): role is keyof typeof roleTabs {
 }
 
 export function workspaceTabTitle(role: keyof typeof roleTabs, pathname: string) {
-  return roleTabs[role].find(({ id }) => {
+  const tabs = roleTabs[role];
+  const exact = tabs.find(({ id }) => {
     const path = menuPathFor(id);
     return path === pathname || (!id.endsWith('.index') && pathname.startsWith(path + '/'));
   });
+  if (exact) return exact;
+  if (pathname === '/app/settings') return profile;
+  if (role === 'patient') {
+    if (['patient.assistant', 'patient.contact-doctor'].some(id => pathname === menuPathFor(id))) return tabs[1];
+    if (['patient.todos', 'patient.questionnaires', 'patient.documents', 'patient.follow-ups', 'notifications', 'rehab-plans'].some(id => pathname === menuPathFor(id) || pathname.startsWith(menuPathFor(id) + '/'))) return tabs[0];
+    return tabs[2];
+  }
+  const base = menuPathFor(tabs[0].id);
+  return ['/clinical', '/communications', '/devices', '/health-records', '/icf', '/monitoring'].some(path => pathname === base + path || pathname.startsWith(base + path + '/')) ? tabs[1] : tabs[0];
 }
 
 export default function RoleWorkspaceNavigation({ role, mobile }: { role: keyof typeof roleTabs; mobile: boolean }) {
   const { text } = useInterface();
-  const { pathname, search } = useLocation();
-  // Carry only the explicitly selected patient, never a previous plan or an action.
-  const patient = role !== 'patient' && pathname === menuPathFor(roleTabs[role][0].id) + '/clinical'
-    ? new URLSearchParams(search).get('patientId') : null;
-  const rehabSearch = patient ? '?' + new URLSearchParams({patientId:patient}) : '';
+  const { pathname } = useLocation();
   return (
     <Box component="nav" data-role-dock={mobile || undefined} aria-label={text('角色导航', 'Role navigation')} sx={mobile ? {
       position: 'fixed', bottom: 0, insetInline: 0, zIndex: theme => theme.zIndex.appBar,
@@ -55,8 +58,8 @@ export default function RoleWorkspaceNavigation({ role, mobile }: { role: keyof 
       pb: 'env(safe-area-inset-bottom)',
     } : { display: 'flex', gap: 0.5, ml: 3 }}>
       {roleTabs[role].map(({ id, cn, en, icon: Icon }) => (
-        <ButtonBase key={id} component={NavLink}
-          to={menuPathFor(id) + (id === 'rehab-plans' ? rehabSearch : '')} end={id.endsWith('.index')}
+        <ButtonBase key={id} component={Link}
+          to={menuPathFor(id)} aria-current={workspaceTabTitle(role, pathname)?.id === id ? 'page' : undefined}
           sx={{
             flexDirection: mobile ? 'column' : 'row', gap: mobile ? 0.25 : 0.75,
             flex: mobile ? '1 0 auto' : undefined, maxWidth:'100%', minHeight: mobile ? 58 : 40, minWidth: 0,

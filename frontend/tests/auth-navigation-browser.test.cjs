@@ -18,9 +18,9 @@ const palettes = [
   { id: 'candy', label: '梦幻糖果色', oneIdButton: 'rgb(158, 43, 91)' },
 ];
 const screens = [
-  { id: 'login', label: '登录', route: '/auth/login', action: '使用 OneID 登录' },
+  { id: 'login', label: '登录', route: '/auth/login', action: '使用 MedVault 账号登录' },
   { id: 'register', label: '注册入口', route: '/auth/register', action: '前往注册' },
-  { id: 'callback', label: '回跳失败', route: '/auth/oidc/complete?error=OIDC_VALIDATION_FAILED', action: '使用 OneID 登录' },
+  { id: 'callback', label: '回跳失败', route: '/auth/oidc/complete?error=OIDC_VALIDATION_FAILED', action: '使用 MedVault 账号登录' },
 ];
 const viewports = [[320, 568], [390, 844], [1366, 900]];
 
@@ -101,7 +101,7 @@ test('OneID direct entry, callback and pending linkage stay on the correct scree
     };
     await page.route('**/*', serveFixture);
 
-    const login = page.getByRole('link', { name: '使用 OneID 登录' });
+    const login = page.getByRole('link', { name: '使用 MedVault 账号登录' });
     const task = '/app/admin/audit-logs?severity=warning#recent';
     await page.goto(origin + prefix + task);
     await login.waitFor();

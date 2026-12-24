@@ -1,7 +1,7 @@
 import React from 'react';
 import { formatAppDate } from '../../utils/dateTime';
 import { useSelector } from 'react-redux';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useMatch, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiErrorMessage } from '../../services/patientErrors';
 import {
   Box,
@@ -27,6 +27,8 @@ import {
   Chip,
   IconButton,
 } from '@mui/material';
+import SmartToyOutlined from '@mui/icons-material/SmartToyOutlined';
+import PatientAssistant from '../Patient/PatientAssistant';
 import SendIcon from '@mui/icons-material/Send';
 import PersonIcon from '@mui/icons-material/Person';
 import LocalHospitalIcon from '@mui/icons-material/LocalHospital';
@@ -97,6 +99,17 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
   const content = viewContent[view];
   const { ParticipantIcon } = content;
   const currentUser = useSelector((state: RootState) => state.auth.user);
+
+  const navigate = useNavigate();
+  const assistantEntry = useMatch('/app/patient/assistant');
+  const isPatient = view === 'patient' && currentUser?.role === 'patient';
+  const assistantOpen = isPatient && !searchParams.has('conversation') &&
+    (Boolean(assistantEntry) || searchParams.get('channel') === 'assistant');
+  // Keep an opened assistant's unsent draft in this account's memory, never in the clinician composer.
+  const [assistantVisited, setAssistantVisited] = React.useState(assistantOpen);
+  React.useEffect(() => {
+    if (assistantOpen) setAssistantVisited(true);
+  }, [assistantOpen]);
 
   const [conversations, setConversations] = React.useState<ConversationDto[]>([]);
   const [conversationsLoading, setConversationsLoading] = React.useState(true);
@@ -361,9 +374,18 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
     return () => window.clearInterval(timer);
   }, [currentUser, loadConversations, loadUnreadTotal]);
 
+  const { patientId } = useParams();
   const selectConversationLink = (id: string | null) => {
+    if (assistantEntry) {
+      const params = new URLSearchParams(searchParams);
+      if (id) params.set('conversation', id);
+      else params.delete('conversation');
+      navigate({ pathname: '/app/patient/communications', search: params.toString() }, { replace: true });
+      return;
+    }
     setSearchParams(previous => {
       const next = new URLSearchParams(previous);
+      next.delete('channel');
       if (id) next.set('conversation', id);
       else next.delete('conversation');
       return next;
@@ -371,8 +393,8 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
   };
 
   // The URL identifies the conversation. All read/write access stays with the chat API.
-  const requestedConversationId = searchParams.get('conversation');
-  React.useEffect(() => {
+  const requestedConversationId = patientId ? null : searchParams.get('conversation');
+  React.useLayoutEffect(() => {
     if (!currentUser || requestedConversationId === activeIdRef.current) return;
     if (requestedConversationId && /^[a-f\d]{24}$/i.test(requestedConversationId)) {
       void openConversation(requestedConversationId);
@@ -498,30 +520,57 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
     });
   };
 
-  const openContacts = async () => {
+  const target = !isPatient ? patientId : undefined;
+  const contactRevision = React.useRef(0);
+  const openContacts = async (filter?: string) => {
+    const revision = ++contactRevision.current;
     setCreateOpen(true);
     setContactsLoading(true);
     setCreateError(null);
     setContacts([]);
     try {
-      setContacts(await chatApi.getCareContacts());
+      const rows = await chatApi.getCareContacts();
+      if (revision !== contactRevision.current) return;
+      const matches = rows.filter(row => row.role === 'patient' && row.patient_id === filter);
+      setContacts(filter ? (matches.length === 1 ? matches : []) : rows);
     } catch (error) {
+      if (revision !== contactRevision.current) return;
       setCreateError(apiErrorMessage(error, text('加载联系人失败', 'Could not load contacts.')));
     } finally {
-      setContactsLoading(false);
+      if (revision === contactRevision.current) setContactsLoading(false);
     }
+  };
+
+  React.useLayoutEffect(() => {
+    if (target) void openContacts(target);
+    else setCreateOpen(false);
+    return () => { contactRevision.current++; };
+  }, [target]);
+
+  const closeContacts = () => {
+    if (creating) return;
+    contactRevision.current++;
+    setCreateOpen(false);
+    if (target) navigate('..', { relative: 'path', replace: true });
   };
 
   const handleCreateConversation = async (contact: CareContactDto) => {
     if (creating) return;
+    const revision = contactRevision.current;
     setCreating(true);
     setCreateError(null);
     try {
       const { id } = await chatApi.createAuthorizedConversation(contact.id);
-      setCreateOpen(false);
       await loadConversations(true);
-      selectConversationLink(id);
+      if (revision !== contactRevision.current) return;
+      setCreateOpen(false);
+      if (target) {
+        navigate({ pathname: '..', search: '?conversation=' + encodeURIComponent(id) }, {
+          relative: 'path', replace: true, state: { contactPatient: target, actorId: currentUser?.id },
+        });
+      } else selectConversationLink(id);
     } catch (error) {
+      if (revision !== contactRevision.current) return;
       setCreateError(apiErrorMessage(error, text('创建会话失败', 'Could not create the conversation.')));
     } finally {
       setCreating(false);
@@ -612,8 +661,9 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
     );
   };
 
+  const showingThread = assistantOpen || Boolean(activeId);
   return (
-    <Box>
+    <Box sx={{ width: '100%', maxWidth: isPatient ? 900 : 1180, mx: 'auto' }}>
       <Box sx={{ display: 'flex', alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between', mb: 2, gap: 1, flexDirection: { xs: 'column', sm: 'row' } }}>
         <Typography variant="h5" component="h1">
           {text(content.title, view === 'patient' ? 'Doctor messages' : 'Patient messages')}
@@ -622,23 +672,32 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
           )}
         </Typography>
         <Box>
-          {view === 'patient' ? <>
-            <Button component={Link} to="/app/patient/assistant" sx={{ mr: 1 }}>
-              {text('康复助手', 'Rehab assistant')}
-            </Button>
-            <PatientDoctorHandoff compact />
-          </> : <Button variant="outlined" startIcon={<AddIcon />} onClick={() => void openContacts()} sx={{ mr: 1 }}>
+          {view === 'patient' ? (!assistantOpen && <PatientDoctorHandoff compact />) : <Button variant="outlined" startIcon={<AddIcon />} onClick={() => void openContacts()} sx={{ mr: 1 }}>
             {text(content.createLabel, 'New conversation')}
           </Button>}
           <Button startIcon={<RefreshIcon />} onClick={() => { loadConversations(); loadUnreadTotal(); }}>
-            {text('刷新', 'Refresh')}
+            {isPatient ? text('刷新列表', 'Refresh list') : text('刷新', 'Refresh')}
           </Button>
         </Box>
       </Box>
 
       <Grid container spacing={3}>
-        <Grid item xs={12} md={4} sx={{ display: { xs: activeId ? 'none' : 'block', md: 'block' }, minWidth: 0 }}>
+        <Grid item xs={12} md={4} sx={{ display: { xs: showingThread ? 'none' : 'block', md: 'block' }, minWidth: 0 }}>
           <Paper sx={{ height: '70vh', overflow: 'auto' }}>
+            {isPatient && <>
+              <ListItemButton selected={assistantOpen} aria-pressed={assistantOpen} sx={{ py: 1.5 }}
+                onClick={() => {
+                  const next = new URLSearchParams(searchParams);
+                  next.delete('conversation');
+                  next.set('channel', 'assistant');
+                  setSearchParams(next, { replace: true });
+                }}>
+                <ListItemAvatar><Avatar sx={{ bgcolor: 'primary.main' }}><SmartToyOutlined /></Avatar></ListItemAvatar>
+                <ListItemText primary={text('康复助手', 'Rehab assistant')}
+                  secondary={text('AI 对话 · 不自动转发', 'Private AI chat')} />
+              </ListItemButton>
+              <Divider />
+            </>}
             {conversationsLoading ? (
               <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
                 <CircularProgress />
@@ -666,8 +725,13 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
           </Paper>
         </Grid>
 
-        <Grid item xs={12} md={8} sx={{ display: { xs: activeId ? 'block' : 'none', md: 'block' }, minWidth: 0 }}>
-          <Paper sx={{ height: { xs: 'calc(100dvh - 190px)', sm: '70vh' }, minHeight: { xs: 360, sm: 480 }, display: 'flex', flexDirection: 'column' }}>
+        <Grid item xs={12} md={8} sx={{ display: { xs: showingThread ? 'block' : 'none', md: 'block' }, minWidth: 0 }}>
+          {isPatient && (assistantVisited || assistantOpen) && (
+            <Paper hidden={!assistantOpen} sx={{ height: { xs: 'calc(100dvh - 240px)', md: '70vh' }, minHeight: 420, overflow: 'auto' }}>
+              <PatientAssistant onBack={() => selectConversationLink(null)} />
+            </Paper>
+          )}
+          {!assistantOpen && <Paper sx={{ height: { xs: 'calc(100dvh - 240px)', sm: '70vh' }, minHeight: { xs: 360, sm: 480 }, display: 'flex', flexDirection: 'column' }}>
             {!activeId ? (
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
                 <Typography color="text.secondary">{text('从左侧选择一个会话开始沟通', 'Select a conversation to start chatting')}</Typography>
@@ -919,30 +983,31 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                 </Box>
               </>
             )}
-          </Paper>
+          </Paper>}
         </Grid>
       </Grid>
 
-      <Dialog open={createOpen} onClose={() => !creating && setCreateOpen(false)} fullWidth maxWidth="xs">
-        <DialogTitle>{text('选择已授权患者', 'Choose an authorized patient')}</DialogTitle>
+      <Dialog open={createOpen} onClose={closeContacts} fullWidth maxWidth="xs">
+        <DialogTitle>{target ? text('确认联系患者', 'Confirm patient') : text('选择已授权患者', 'Choose an authorized patient')}</DialogTitle>
         <DialogContent>
           {contactsLoading && <CircularProgress size={24} />}
           {createError && <Alert severity="error" action={
-            <Button color="inherit" onClick={() => void openContacts()}>{text('重试', 'Retry')}</Button>
+            <Button color="inherit" onClick={() => void openContacts(target)}>{text('重试', 'Retry')}</Button>
           }>{createError}</Alert>}
           {!contactsLoading && !createError && contacts.length === 0 && (
-            <Typography color="text.secondary">{text('当前没有已授权联系人。', 'No authorized contacts.')}</Typography>
+            <Typography color="text.secondary">{target ? text('该患者暂无可用的授权联系账号。', 'No authorized account for this patient.') : text('当前没有已授权联系人。', 'No authorized contacts.')}</Typography>
           )}
           <List disablePadding>
             {contacts.map(contact => (
               <ListItemButton key={contact.id} disabled={creating} onClick={() => void handleCreateConversation(contact)}>
                 <ListItemText primary={contact.name} secondary={content.roleLabel(contact.role)} />
+                {target && <Typography color="primary">{text('发起沟通', 'Start chat')}</Typography>}
               </ListItemButton>
             ))}
           </List>
         </DialogContent>
         <DialogActions>
-          <Button disabled={creating} onClick={() => setCreateOpen(false)}>{text('关闭', 'Close')}</Button>
+          <Button disabled={creating} onClick={closeContacts}>{text('关闭', 'Close')}</Button>
         </DialogActions>
       </Dialog>
     </Box>

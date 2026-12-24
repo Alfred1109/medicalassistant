@@ -42,7 +42,7 @@ export function MedicationDoseDetails({ dose }: { dose?: MedicationDoseEntry | n
 
 export function MedicationDoseForm({ plan, itemId, times, newRequestId, onSaved, onUnavailable }: {
   plan: PublishedRehabPlan; itemId: string; times: string[]; newRequestId: () => string;
-  onSaved: () => void; onUnavailable: () => void;
+  onSaved: (saved: boolean) => void; onUnavailable: () => void;
 }) {
   const { text } = useInterface();
   const now = Date.now();
@@ -73,12 +73,12 @@ export function MedicationDoseForm({ plan, itemId, times, newRequestId, onSaved,
       });
       setTime(''); setStatus('');
       setNotice({ error: false, text: text('该次用药记录已保存。', 'Dose report saved.') });
-      onSaved();
+      onSaved(true);
     } catch (failure) {
       const response = (failure as { response?: { status?: number; data?: { error?: string; detail?: { error?: string } } } })?.response;
       if (response?.status === 403 || response?.status === 404) { onUnavailable(); return; }
       const alreadyRecorded = (response?.data?.error || response?.data?.detail?.error) === 'REHAB_MEDICATION_SLOT_RECORDED';
-      if (alreadyRecorded) onSaved();
+      if (alreadyRecorded) onSaved(false);
       setNotice({ error: true, text: alreadyRecorded
         ? text('该次用药已有记录，请在下方查看。', 'A report is already saved for this dose. Check your history below.')
         : text('用药记录未保存，请核对已发布的方案和时点后重试。', 'Could not save. Check the published plan and dose time, then retry.') });

@@ -57,7 +57,12 @@ export interface PatientRehabAttachment {
   name: string;
 }
 
+export interface MealEstimate { kcal: number; protein_g: number; fat_g: number; carbs_g: number }
+export interface MealDraft { food_and_portions: string; estimate: MealEstimate; comparison: string[] }
+
 export interface DietDiaryEntry {
+  estimate?: MealEstimate;
+  estimate_confirmed?: true;
   meal_type: 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'other';
   food_and_portions: string;
 }
@@ -90,6 +95,7 @@ export interface PatientTrainingCycle {
 }
 
 export interface PoseJointRom {
+  motion_cycles?: number | null;
   label: string;
   min_deg: number;
   max_deg: number;
@@ -101,6 +107,7 @@ export interface PoseJointRom {
 }
 
 export interface PoseQuality {
+  paired_angle_gaps?: Record<string, { samples: number; mean_abs_deg: number }>;
   person_detected: boolean;
   full_body_visible: boolean;
   detection_rate: number;
@@ -120,6 +127,7 @@ export interface PoseEvaluation {
 }
 
 export interface PoseAnalysisResult {
+  has_preview?: boolean;
   media_id: string;
   plan_id: string;
   patient_id: string;
@@ -128,7 +136,8 @@ export interface PoseAnalysisResult {
   exercise_name: string;
   body_part: string;
   status: 'pending' | 'processing' | 'completed' | 'failed';
-  video_meta?: { duration_sec?: number; fps?: number; width?: number; height?: number; sampled_frames?: number; detected_frames?: number } | null;
+  video_meta?: { duration_sec?: number; fps?: number; width?: number; height?: number; sampled_frames?: number; detected_frames?: number;
+    sample_limit_reached?: boolean; last_sample_sec?: number | null } | null;
   quality?: PoseQuality | null;
   joint_rom?: Record<string, PoseJointRom> | null;
   evaluation?: PoseEvaluation | null;
@@ -144,6 +153,18 @@ export const rehabPublications = {
     api.get<PublishedRehabPage>(`${root}/my-plans`, { params: { skip, limit }, signal }),
   myPlan: (planId: string, signal?: AbortSignal) =>
     api.get<PublishedRehabPlan>(`${root}/my-plans/${encodeURIComponent(planId)}`, { signal }),
+  mealDraft: (planId: string, version: string, item: string, photo: File, correction: string) => {
+    const body = new FormData();
+    body.append('file', photo);
+    body.append('version_id', version);
+    body.append('item_id', item);
+    body.append('correction', correction);
+    return api.post<MealDraft>(`/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/meal-draft`, body, {
+      headers: { 'Content-Type': 'multipart/form-data' }, timeout: 55000,
+    });
+  },
+  posePreview: (planId: string, mediaId: string) => api.get<{ image: string }>(
+    `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/media/${encodeURIComponent(mediaId)}/pose-preview`),
   uploadFeedbackMedia: (planId: string, file: File) => {
     const body = new FormData();
     body.append('file', file);
@@ -160,8 +181,8 @@ export const rehabPublications = {
     api.post<{ feedback: PatientRehabFeedback; created: boolean }>(
       `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback`, body),
   feedback: (planId: string, skip: number, limit: number, signal?: AbortSignal,
-             filter?: { feedback_id: string } | { review_status: 'return_for_supplement' }) =>
-    api.get<{ items: PatientRehabFeedback[]; total: number }>(
+             filter?: { journal: true; category?: string; day?: string } | { feedback_id: string } | { review_status: 'return_for_supplement' }) =>
+    api.get<{ items: PatientRehabFeedback[]; total: number; week?: { records: number; completed: number; training_days: number } }>(
       `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback`, { params: { skip, limit, ...filter }, signal }),
   supplement: (planId: string, feedbackId: string, body: { event_id: string; note: string; media_ids: string[] }) =>
     api.post(`/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/${encodeURIComponent(feedbackId)}/supplements`, body),

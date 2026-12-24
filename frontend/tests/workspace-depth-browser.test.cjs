@@ -137,11 +137,19 @@ test('role workflows: scope, explicit handoff, mobile records and exercise targe
 
   role='patient';
   await open('rehab-plans/' + version);
-  await page.getByRole('link',{name:/第二项.*查看安排/}).tap();
-  await page.waitForFunction(() => document.activeElement.id.endsWith('2'.repeat(24)));
-  await page.getByRole('link',{name:'查看我的反馈'}).tap();
+  const secondDrawer = page.getByRole('button',{name:/第二项/});
+  await secondDrawer.tap();
+  assert.equal(await secondDrawer.getAttribute('aria-expanded'),'true');
+  assert.equal(await page.locator('[aria-expanded=true][aria-controls^=panel-]').count(),1);
+  await page.getByRole('link',{name:'执行记录'}).tap();
   await page.waitForFunction(() => document.activeElement.id==='execution-history');
-  await page.getByRole('link',{name:'就此方案提问'}).tap();
+  await page.getByRole('heading',{name:'执行记录'}).waitFor();
+  assert.equal(await secondDrawer.isVisible(),false);
+  await button('返回方案').tap();
+  await page.getByRole('link',{name:'对此动作有疑问？'}).tap();
+  assert.match(await page.getByRole('textbox',{name:'向康复助手提问'}).inputValue(),/第二项/);
+  await page.goBack();
+  await page.getByRole('link',{name:'问问助手'}).tap();
   await button('下次随访时，有哪些安排需要向医护确认？').tap();
   const draft = page.getByRole('textbox',{name:'向康复助手提问'});
   assert.match(await draft.inputValue(),/下次随访/);

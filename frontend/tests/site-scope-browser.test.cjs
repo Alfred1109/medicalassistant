@@ -118,7 +118,7 @@ test('statistics, monitoring and report scopes recover independently', {
       await page.getByText(/已完成 100 \/ 共 101/).waitFor();
       await capture('recovered');
       await page.getByRole('link',{name:'查看方案与我的执行反馈'}).click();
-      await page.getByText('就此方案提问').waitFor();
+      await page.getByText('问问助手').waitFor();
       await page.getByText('返回我的康复数据').click();
       await page.locator('#plan-'+plan+':focus').waitFor();
     } else if (role === 'admin') {

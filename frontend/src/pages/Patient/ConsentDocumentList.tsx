@@ -1,6 +1,7 @@
+import { DriveFileRenameOutline, ChevronRight } from '@mui/icons-material';
 import InformedConsent from '../Doctor/InformedConsent';
 import { useCallback } from 'react';
-import { Alert, Box, Button, CircularProgress, Container, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, Paper, ButtonBase, CircularProgress, Container, Stack, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -18,15 +19,22 @@ function DocumentList() {
   }, []);
   const { data, loading, error, reload } = useAsyncResource(load);
   return <Container maxWidth="md" sx={{ py: 3 }}><Stack spacing={2}>
-    <Typography variant="h5" component="h1">{text('知情同意文档', 'Informed consent documents')}</Typography>
+    <Typography variant="h5" component="h1" sx={{display:"flex",alignItems:"center",gap:1}}><DriveFileRenameOutline color="primary" />{text('知情同意文档', 'Informed consent documents')}</Typography>
     {loading && <CircularProgress size={24} aria-label={text('正在加载文档', 'Loading documents')} />}
     {!!error && <Alert severity="error" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>{text('无法读取知情同意文档。', 'Unable to load consent documents.')}</Alert>}
-    {data?.length === 0 && <Typography color="text.secondary">{text('暂无知情同意文档。', 'No consent documents yet.')}</Typography>}
-    {data?.map(row => <Box key={row.id}>
-      <Button component={Link} to={`/app/patient/documents/${encodeURIComponent(row.id)}`}>
-        {row.title}（{row.status === 'signed' ? text('已签署', 'Signed') : row.status === 'declined' ? text('已拒绝', 'Declined') : row.status === 'pending' ? text('待签署', 'Pending signature') : row.status}）
-      </Button>
-    </Box>)}
+    {data?.length === 0 && <Alert severity="info">{text('暂无知情同意文档。', 'No consent documents yet.')}</Alert>}
+    {data?.map(row => <Paper key={row.id} variant="outlined">
+      <ButtonBase component={Link} to={`/app/patient/documents/${encodeURIComponent(row.id)}`}
+        sx={{width:'100%',textAlign:'left',p:2,gap:1,flexWrap:'wrap',borderRadius:'inherit',
+          '&:hover':{bgcolor:'action.hover'},'&:active':{bgcolor:'action.selected'},
+          '&:focus-visible':{outline:'2px solid',outlineColor:'primary.main'}}}>
+        <Box component="span" sx={{flex:'1 1 9rem',overflowWrap:'anywhere',fontWeight:600}}>{row.title}</Box>
+        <Chip size="small" color={row.status === 'pending' ? 'primary' : row.status === 'signed' ? 'success' : 'default'}
+          label={row.status === 'signed' ? text('已签署','Signed') : row.status === 'declined' ? text('已拒绝','Declined')
+            : row.status === 'pending' ? text('待签署','Pending signature') : row.status} />
+        <ChevronRight color="action" />
+      </ButtonBase>
+    </Paper>)}
   </Stack></Container>;
 }
 

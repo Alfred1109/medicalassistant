@@ -62,7 +62,7 @@ test('the three-column editor saves selected fields and intervention order throu
   });
 
   await page.goto(origin + '/medical/app/rehab-plans?patientId=patient-a');
-  await page.getByRole('button', { name: '管理内容、发布与患者反馈' }).click();
+  await page.getByRole('button', { name: '管理方案' }).click();
   await page.getByRole('tab', { name: '编辑草稿' }).click();
   const types = page.getByRole('region', { name: '干预类型' });
   const order = page.getByRole('region', { name: '方案干预顺序' });

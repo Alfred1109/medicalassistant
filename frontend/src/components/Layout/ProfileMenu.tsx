@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { Box, Button, ButtonBase, Chip, InputAdornment, Paper, TextField, Typography } from '@mui/material';
 import {
+  SmartToyOutlined, SupportAgentOutlined, SearchOffOutlined, AppsOutlined,
   FactCheckOutlined, QuizOutlined, DriveFileRenameOutline, ScienceOutlined, MedicalInformationOutlined,
   Dashboard as DashboardIcon,
   FitnessCenter as FitnessCenterIcon,
@@ -31,6 +32,7 @@ import {
   DirectionsRun as DirectionsRunIcon,
   Favorite as FavoriteIcon,
   TrendingUp as TrendingUpIcon,
+  NotificationsOutlined,
   Assignment as AssignmentIcon,
   Link as LinkIcon,
   Search as SearchIcon,
@@ -71,7 +73,10 @@ const MENU_ICONS: Record<MenuIconKey, React.ReactElement> = {
 };
 
 const distinctIcons: Record<string, React.ReactElement> = {
+  [menuPathFor('patient.assistant')]: <SmartToyOutlined />,
+  [menuPathFor('patient.contact-doctor')]: <SupportAgentOutlined />,
   [menuPathFor('patient.todos')]: <FactCheckOutlined />,
+  [menuPathFor('notifications')]: <NotificationsOutlined />,
   [menuPathFor('patient.questionnaires')]: <QuizOutlined />,
   [menuPathFor('patient.documents')]: <DriveFileRenameOutline />,
   [menuPathFor('doctor.documents')]: <DriveFileRenameOutline />,
@@ -101,7 +106,11 @@ export default function ProfileMenu({ role }: { role: string }) {
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
   const recent = recentPaths.flatMap(path => navigationLinks.filter(item => item.path === path && !common.includes(item)));
-  const matches = (name: string) => [label(name), name].some(value => value.toLowerCase().includes(query));
+  const aliases: Record<string, string> = {
+    '健康教育':'宣教材料 健康课堂', '我的设备':'设备绑定', '患者工作区':'患者操作台', '康复计划':'康复方案', '康复方案':'康复计划', '智能问答':'AI 助手',
+    '康复助手':'智能助手', '待办中心':'全部待办', '医患沟通':'消息 联系医护', '任务中心':'全部任务',
+  };
+  const matches = (name: string) => [label(name), name, aliases[name] ?? ''].some(value => value.toLowerCase().includes(query));
   const results = [...common.filter(item => matches(item.name)), ...groups.flatMap(group =>
     matches(group.name) ? group.items : group.items.filter(item => matches(item.name)))];
   const tiles = (items: ResolvedNavItem[]) => (
@@ -111,7 +120,11 @@ export default function ProfileMenu({ role }: { role: string }) {
         <ButtonBase key={item.path} component={Link} to={item.path} sx={{
           flexDirection:'column', gap:1, px:0.5, py:1, borderRadius:2, justifyContent:'flex-start',
           fontSize:'0.875rem', lineHeight:1.4, overflowWrap:'anywhere', textAlign:'center', textWrap:'balance',
-          '&:hover':{ bgcolor:'action.hover' }, '&:focus-visible':{ outline:'2px solid', outlineColor:'primary.main' },
+          '&:hover':{ bgcolor:'action.hover' }, '&:active':{ bgcolor:'action.selected' },
+          '@media (prefers-reduced-motion: no-preference)': {
+            '& svg':{ transition:'transform 150ms' }, '&:hover svg':{transform:'translateY(-2px)'},
+            '&:active svg':{transform:'scale(.92)'},
+          }, '&:focus-visible':{ outline:'2px solid', outlineColor:'primary.main' },
         }}>
           <Box sx={{ display:'grid', placeItems:'center', width:44, height:44, borderRadius:3,
             color:'primary.main', bgcolor:'action.selected' }}>{iconFor(item)}</Box>
@@ -123,9 +136,9 @@ export default function ProfileMenu({ role }: { role: string }) {
   );
 
   return <Paper component="nav" aria-label={query ? text('菜单搜索结果','Menu search results') : text('全部功能','All tools')}
-    sx={{ p:{ xs:1.5, sm:3 }, my:2 }}>
+    sx={{ p:{ xs:1.5, sm:3 }, my:2, maxWidth:1180, mx:'auto' }}>
     <Box sx={{ display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:1 }}>
-      <Typography variant="h6" component="h2">{text('全部功能','All tools')}</Typography>
+      <Typography variant="h6" component={role === 'admin' ? 'h2' : 'h1'} sx={{display:'flex',alignItems:'center',gap:1}}><AppsOutlined color="primary" />{text('全部功能','All tools')}</Typography>
       <TextField type="search" size="small" placeholder={text('搜索菜单','Search menu')}
         sx={{ width:{ xs:'100%', sm:300 } }} value={search} onChange={event => setSearch(event.target.value)}
         onKeyDown={event => { if (event.key === 'Escape') setSearch(''); }}
@@ -133,7 +146,7 @@ export default function ProfileMenu({ role }: { role: string }) {
         InputProps={{ startAdornment:<InputAdornment position="start"><SearchIcon /></InputAdornment> }} />
     </Box>
     {query ? <Box sx={{ mt:2 }}>
-      {results.length ? tiles(results) : <Typography role="status">{text('没有匹配的功能','No matching tools')}</Typography>}
+      {results.length ? tiles(results) : <Typography role="status" sx={{display:"flex",alignItems:"center",gap:1,p:2}}><SearchOffOutlined color="action" />{text('没有匹配的功能','No matching tools')}</Typography>}
       <Button onClick={() => setSearch('')}>{text('清除搜索','Clear search')}</Button>
     </Box> : <>
       {recent.length > 0 && <Box sx={{ display:'flex', alignItems:'center', gap:1, flexWrap:'wrap', mt:1.5 }}>
@@ -143,7 +156,7 @@ export default function ProfileMenu({ role }: { role: string }) {
       </Box>}
       {[...groups, {name:text('常用入口','Shortcuts'), items:common}].map(group => (
         <Box component="section" key={group.name} sx={{ mt:2, pt:2, borderTop:1, borderColor:'divider' }}>
-          <Typography variant="subtitle1" component="h3" fontWeight={700} mb={1}>{label(group.name)}</Typography>
+          <Typography variant="subtitle1" component={role === "admin" ? "h3" : "h2"} fontWeight={700} mb={1}>{label(group.name)}</Typography>
           {tiles(group.items)}
         </Box>
       ))}

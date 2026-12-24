@@ -163,7 +163,7 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
       await page.getByRole('option',{name:/另一位患者/}).click();
       await page.waitForURL('**/exercise-recommendations?patientId=patient-b');
       assert.equal(await page.getByRole('textbox',{name:/康复目标/}).inputValue(),'');
-      assert.equal(await next.getByText('康复训练方案').getAttribute('href'),'/medical/app/rehab-plans?patientId=patient-b');
+      assert.equal(await next.getByText('康复方案').getAttribute('href'),'/medical/app/rehab-plans?patientId=patient-b');
       assert.deepEqual(recommendations, ['patient-a']);
       await page.goBack();
       await page.waitForURL('**/exercise-recommendations?patientId=patient-a');
@@ -185,7 +185,7 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
   await page.getByRole('button',{name:'查看此方案全部训练反馈'}).click();
   await page.waitForFunction(() => !new URL(location.href).searchParams.has('feedbackId'));
   await page.goto(origin+'/medical/app/rehab-plans?patientId=patient-a');
-  await page.getByRole('button',{name:'管理内容、发布与患者反馈'}).click();
+  await page.getByRole('button',{name:'管理方案'}).click();
   assert.equal(new URL(page.url()).searchParams.get('planId'),item._id);
   await page.reload();
   await page.getByRole('tab',{name:'编辑草稿'}).click();
@@ -193,7 +193,7 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
   await page.getByRole('tab',{name:'确认发布',exact:true}).click();
   assert.equal(await page.getByRole('button',{name:'确认并签署发布方案'}).isDisabled(),true);
   await page.getByRole('button',{name:'返回方案列表'}).click();
-  await page.getByRole('button',{name:'管理内容、发布与患者反馈'}).waitFor();
+  await page.getByRole('button',{name:'管理方案'}).waitFor();
   assert.equal(new URL(page.url()).searchParams.get('patientId'),'patient-a');
   assert.equal(new URL(page.url()).searchParams.has('planId'),false);
 });

@@ -530,13 +530,13 @@ test(
     await page.waitForURL('**/rehab-plans?patientId=' + patient + '&planId=' + second + '&stage=followup');
     await page.getByRole('link',{name:'返回患者工作区'}).click();
     await page.getByText('独立完成日常穿衣动作').waitFor();
-    assert.match(await step('康复训练方案').getAttribute('href'), /&stage=followup$/);
+    assert.match(await step('康复方案').getAttribute('href'), /&stage=followup$/);
     await choose(/步行耐力/);
     await page.getByText('完成步行耐力复评').waitFor();
-    assert.ok((await step('康复训练方案').getAttribute('href')).endsWith('&planId='+first));
+    assert.ok((await step('康复方案').getAttribute('href')).endsWith('&planId='+first));
     await choose(/日常生活活动/);
     await page.getByText('独立完成日常穿衣动作').waitFor();
-    assert.ok((await step('康复训练方案').getAttribute('href')).endsWith('&planId='+second));
+    assert.ok((await step('康复方案').getAttribute('href')).endsWith('&planId='+second));
     invalidPlan = true;
     await step('患者随访').click();
     await journey.getByText(/原方案未核实/).waitFor();
@@ -560,7 +560,7 @@ test(
     await journey.getByText(/王先生/).waitFor();
     assert.equal(await score.inputValue(),'');
     assert.equal(await step('返回康复方案').count(),0);
-    assert.ok((await step('康复训练方案').getAttribute('href')).endsWith('?patientId='+other));
+    assert.ok((await step('康复方案').getAttribute('href')).endsWith('?patientId='+other));
     await step('患者随访').click();
     await journey.getByText(/王先生/).waitFor();
     await page.getByRole('combobox',{name:/患者范围/}).click();

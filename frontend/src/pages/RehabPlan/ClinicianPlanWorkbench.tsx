@@ -1,3 +1,4 @@
+import { FactCheck, EditNote, Publish, FitnessCenter, Forum, TaskAlt, History, FolderShared, Assignment, Add, Refresh } from '@mui/icons-material';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 import { useDecision } from '../../hooks/useDecision';
 import { matchesTrainingCycle, matchesTrainingReview } from '../../shared/contracts';
@@ -1122,16 +1123,16 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
           mt: 1, borderBottom: 1, borderColor: 'divider',
           '& .MuiTabs-flexContainer': { display: 'grid', gridTemplateColumns: { xs: 'repeat(3,minmax(0,1fr))', md: 'repeat(6,minmax(0,1fr))' } },
           '& .MuiTabs-indicator': { display: 'none' },
-          '& .MuiTab-root': { minWidth: 0, px: 0.5, py: 1, borderBottom: '3px solid transparent' },
+          '& .MuiTab-root': { minWidth: 0, minHeight: 52, px: 0.5, py: 1, borderBottom: '3px solid transparent' },
           '& .Mui-selected': { borderColor: 'primary.main', bgcolor: 'action.selected', fontWeight: 700 },
           '& .Mui-focusVisible': { outline: '2px solid currentColor', outlineOffset: -3 },
         }}>
-        <Tab disabled={pending} value="basis" label={uiLabel('核对依据')} />
-        <Tab disabled={pending} value="edit" label={uiLabel('编辑草稿')} />
-        <Tab disabled={pending} value="publish" label={uiLabel('确认发布')} />
-        <Tab disabled={pending} value="progress" label={uiLabel('训练反馈')} />
-        <Tab disabled={pending} value="followup" label={text('患者随访','Follow-up')} />
-        <Tab disabled={pending} value="completion" label={text('复评结案','Reassessment')} />
+        <Tab icon={<FactCheck fontSize="small" />} iconPosition="start" disabled={pending} value="basis" label={uiLabel('核对依据')} />
+        <Tab icon={<EditNote fontSize="small" />} iconPosition="start" disabled={pending} value="edit" label={uiLabel('编辑草稿')} />
+        <Tab icon={<Publish fontSize="small" />} iconPosition="start" disabled={pending} value="publish" label={uiLabel('确认发布')} />
+        <Tab icon={<FitnessCenter fontSize="small" />} iconPosition="start" disabled={pending} value="progress" label={uiLabel('训练反馈')} />
+        <Tab icon={<Forum fontSize="small" />} iconPosition="start" disabled={pending} value="followup" label={text('患者随访','Follow-up')} />
+        <Tab icon={<TaskAlt fontSize="small" />} iconPosition="start" disabled={pending} value="completion" label={text('复评结案','Reassessment')} />
       </Tabs>}
       {snapshot && !progress && <Stack direction="row" gap={1} flexWrap="wrap" sx={{mt:1.5}}><Chip label={snapshot.published_version_id ? '已发布 · 患者可见' : '未发布 · 患者不可见'} color={snapshot.published_version_id ? 'success' : 'default'} />
           {snapshot.draft && <Chip label={`草稿第 ${snapshot.draft.version_no} 版`} />}{completionNote && <Chip label={text("结案未提交","Unsaved conclusion")} color="warning" />}{dirty && <Chip label={uiLabel("有未保存修改")} color="warning" />}</Stack>}
@@ -1167,18 +1168,21 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
           {text('继续办理随访与复评','Continue to follow-up and reassessment')}
         </Button>}
         {!progress && !snapshot.published?.completion && <>
-        {stage === 'basis' && <Box>
+        {stage === 'basis' && <Box sx={{display:'grid', gap:1.5, gridTemplateColumns:{xs:'1fr',sm:'repeat(2,minmax(0,1fr))'}, '& > h3':{gridColumn:'1/-1'}}}>
           <Typography variant="h6" component="h3">{text('患者评估与随访依据','Assessments and visits')}</Typography>
-          <Button component={Link} to={destinations.chart} state={journeyState}>
+          <Button variant="outlined" startIcon={<FolderShared />} component={Link} to={destinations.chart} state={journeyState}>
             {text('核对患者病历','Review patient chart')}
           </Button>
-          <Button component={Link} to={destinations.assessment} state={journeyState}>
+          <Button variant="outlined" startIcon={<Assignment />} component={Link} to={destinations.assessment} state={journeyState}>
             {text('查看患者 ICF 评估','View patient ICF assessments')}
           </Button>
-          <Button component={Link} to={destinations.visits} state={journeyState}>
+          <Button variant="outlined" startIcon={<Forum />} component={Link} to={destinations.visits} state={journeyState}>
             {text('核对随访依据','Review follow-up evidence')}
           </Button>
-          {snapshot.published_version_id && <Button variant="contained" onClick={() => setStage('progress')}>
+          {editing && (snapshot.draft || !snapshot.published_version_id) && <Button disabled={pending} startIcon={<EditNote />} variant="contained" onClick={() => setStage('edit')}>
+            {snapshot.draft ? text('继续编辑草稿','Continue editing') : text('开始编辑草稿','Start editing')}
+          </Button>}
+          {snapshot.published_version_id && <Button disabled={pending} variant={snapshot.draft ? "outlined" : "contained"} startIcon={<FitnessCenter />} onClick={() => setStage('progress')}>
             {text('查看执行与核验','Review training')}
           </Button>}
         </Box>}
@@ -1471,11 +1475,27 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
   </Paper>;
 }
 
+function PlanStatus({ plan }: { plan: ClinicalPlan }) {
+  const { label, text } = useInterface();
+  if (plan.status === 'completed') return <Chip size="small" label={label('已结案')} />;
+  if (plan.status === 'archived') return <Chip size="small" label={label('已归档')} />;
+  if (plan.status === 'cancelled' || plan.status === 'canceled') return <Chip size="small" label={label('已取消')} />;
+  const draft = plan.active_draft_version_id || (!plan.published_version_id && plan.status === 'draft');
+  return <>
+    {plan.published_version_id ? <Chip size="small" color="success" label={label('已发布')} />
+      : plan.has_publication_history ? <Chip size="small" label={text('已撤回','Withdrawn')} />
+      : !draft && <Chip size="small" label={plan.published_version_id === null || plan.has_publication_history === false
+        ? text('未发布','Unpublished') : label('需核对发布状态')} />}
+    {draft && <Chip size="small" color="info" label={text('草稿','Draft')} />}
+  </>;
+}
+
 function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreating }: {
   actor: Actor; patient: PatientOption; progress: boolean; initialPlanId?: string; startCreating?: boolean;
 }) {
   const { label: uiLabel } = useInterface();
   const [plans, setPlans] = useState<ClinicalPlan[]>([]);
+  const [morePlans, setMorePlans] = useState(false);
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const rawPage = Number(params.get('page'));
@@ -1508,12 +1528,13 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
   const showList = !initialPlanId || Boolean(deepLinkError);
   useEffect(() => {
     if (!showList) return;
-    const controller = new AbortController(); setPlans([]); setLoading(true); setError('');
-    api.plans(patient.id, page * LIMIT, LIMIT, controller.signal).then(({ data }) => {
+    const controller = new AbortController(); setPlans([]); setMorePlans(false); setLoading(true); setError('');
+    api.plans(patient.id, page * LIMIT, LIMIT + 1, controller.signal).then(({ data }) => {
       if (controller.signal.aborted) return;
       if (!Array.isArray(data) || data.some(plan => plan.patient_id !== patient.id || !plan._id)) throw new Error('invalid plan scope');
       if (!data.length && page) { setPage(() => 0); return; }
-      setPlans(data);
+      setPlans(data.slice(0, LIMIT));
+      setMorePlans(data.length > LIMIT);
     }).catch(failure => { if (!controller.signal.aborted) setError(workbenchError(failure, '方案列表加载失败，请重试。')); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
@@ -1555,22 +1576,26 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
   return <Stack spacing={2}>
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
       <Typography variant="h6">{uiLabel('康复方案')} · {patient.name}</Typography>
-      <Stack direction="row" spacing={1}><Button onClick={() => setReload(value => value + 1)} disabled={loading}>{uiLabel("刷新列表")}</Button>
-        {!progress && <Button variant="contained" onClick={() => { setForm(emptyContent()); setSourceNote(''); setUncertain(false); setCreateError(''); setCreating(true); }}>{uiLabel("新建方案草稿")}</Button>}</Stack>
+      <Stack direction="row" spacing={1}><Button startIcon={<Refresh />} onClick={() => setReload(value => value + 1)} disabled={loading}>{uiLabel("刷新列表")}</Button>
+        {!progress && <Button startIcon={<Add />} variant="contained" onClick={() => { setForm(emptyContent()); setSourceNote(''); setUncertain(false); setCreateError(''); setCreating(true); }}>{uiLabel("新建方案草稿")}</Button>}</Stack>
     </Stack>
     {loading && <CircularProgress size={24} aria-label={uiLabel("正在加载方案列表")} />}{error && <Alert severity="error">{error}</Alert>}
     {deepLinkError && <Alert severity="error">{deepLinkError}</Alert>}
     {!loading && !error && !plans.length && <Alert severity="info">{uiLabel("该患者暂无康复方案。")}</Alert>}
     {plans.map(plan => <Card variant="outlined" key={plan._id}><CardContent><Stack spacing={1}>
-      <Typography variant="h6">{plan.name}</Typography><Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{plan.description}</Typography>
-      <Typography variant="body2" color="text.secondary">{uiLabel("目标：")}{plan.goal || uiLabel("未填写")}{uiLabel("；发布情况以管理页核验结果为准。")}</Typography>
-      <Box><Button onClick={() => selectPlan(plan)}>{progress ? uiLabel("查看训练反馈与周期") : uiLabel("管理内容、发布与患者反馈")}</Button>
-        {!progress && <Button onClick={() => setVersionHistoryPlan(plan)}>{uiLabel("版本历史")}</Button>}</Box>
+      <Stack direction="row" gap={1} flexWrap="wrap" alignItems="center">
+        <Typography variant="h6" sx={{overflowWrap:'anywhere'}}>{plan.name}</Typography>
+        <PlanStatus plan={plan} />
+      </Stack>
+      {plan.goal && <Typography>{uiLabel("目标：")}{plan.goal}</Typography>}
+      {plan.description && <Typography color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{plan.description}</Typography>}
+      <Stack direction="row" gap={1} flexWrap="wrap"><Button variant="contained" startIcon={<FactCheck />} onClick={() => selectPlan(plan)}>{progress ? uiLabel("查看训练反馈与周期") : uiLabel("管理方案")}</Button>
+        {!progress && <Button startIcon={<History />} onClick={() => setVersionHistoryPlan(plan)}>{uiLabel("版本历史")}</Button>}</Stack>
     </Stack></CardContent></Card>)}
-    <Stack direction="row" spacing={2} alignItems="center" justifyContent="flex-end">
+    {(page > 0 || morePlans) && <Stack direction="row" spacing={2} alignItems="center" justifyContent="flex-end">
       <Button disabled={loading || !page} onClick={() => setPage(value => value - 1)}>{uiLabel("上一页")}</Button><Typography>第 {page + 1} 页</Typography>
-      <Button disabled={loading || plans.length < LIMIT} onClick={() => setPage(value => value + 1)}>{uiLabel("下一页")}</Button>
-    </Stack>
+      <Button disabled={loading || !morePlans} onClick={() => setPage(value => value + 1)}>{uiLabel("下一页")}</Button>
+    </Stack>}
     {versionHistoryPlan && (
       <PlanVersionHistoryDialog
         planId={versionHistoryPlan._id}
@@ -1644,7 +1669,7 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
         {uiLabel("返回患者工作区")}
       </Button>}
     </Stack>
-    {!searchParams.has('planId') && <Typography color="text.secondary">{progress ? uiLabel("选择患者和方案，查看训练反馈、视频核验与周期验收。") : uiLabel("选择患者，填写并确认方案内容后发布。患者只能查看已发布内容，草稿调整不会直接改变患者看到的安排。")}</Typography>}
+    {!searchParams.has('planId') && <Typography color="text.secondary">{progress ? uiLabel("选择患者和方案，查看训练反馈、视频核验与周期验收。") : uiLabel("只有确认发布后，患者才能看到方案调整。")}</Typography>}
     {!progress && !patientId && <EpisodeInbox key={actor.id} actor={actor} />}
     {scoped.loading && <CircularProgress size={24} aria-label={uiLabel("正在加载患者")} />}
     {!!scoped.error && <Alert severity="error" action={<Stack direction="row">

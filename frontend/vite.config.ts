@@ -37,7 +37,6 @@ export default defineConfig(({ mode }) => {
         output: {
           manualChunks: {
             react: ['react', 'react-dom'],
-            mui: ['@mui/material', '@mui/icons-material'],
             router: ['react-router-dom'],
             redux: ['@reduxjs/toolkit', 'react-redux'],
           },

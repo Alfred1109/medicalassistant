@@ -205,14 +205,14 @@ const Login: React.FC = () => {
             })}
           >
             <VerifiedUserOutlined sx={{ fontSize: 15 }} />
-            <span>{awaitingLinkage ? text('身份已验证 · 待关联', 'Verified · Pending Linkage') : text('OneID 统一登录', 'OneID Sign-In')}</span>
+            <span>{awaitingLinkage ? text('身份已验证 · 待关联', 'Verified · Pending Linkage') : text('MedVault 统一登录', 'MedVault Sign-In')}</span>
           </Box>
           <Typography component="h1" variant="h5" fontWeight={700} gutterBottom>
             {awaitingLinkage ? text('申请康复平台接入', 'Request platform access') : text('登录康复平台', 'Sign in to RehabAssist')}
           </Typography>
           {!awaitingLinkage && (
             <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6 }}>
-              {text('可使用问卷系统的用户名和密码登录。', 'Sign in with your questionnaire username and password.')}
+              {text('与问卷系统共用 MedVault 账号。', 'RehabAssist and the questionnaire system share your MedVault account.')}
             </Typography>
           )}
         </Box>
@@ -302,7 +302,7 @@ const Login: React.FC = () => {
             endIcon={<ArrowForward />}
             sx={{ minHeight: 48 }}
           >
-            {text('使用 OneID 登录', 'Sign in with OneID')}
+            {text('使用 MedVault 账号登录', 'Sign in with your MedVault account')}
           </Button>
         )}
 

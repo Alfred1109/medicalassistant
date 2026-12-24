@@ -35,12 +35,13 @@ import {
 import { getRoleHomePath, ResolvedNavItem } from '../../config/appRoutes';
 import { Button } from '@mui/material';
 import { NavLink } from 'react-router-dom';
-import { Apps, HomeOutlined } from '@mui/icons-material';
+import { Apps, HomeOutlined, PeopleOutline, ChatBubbleOutline, MedicalInformationOutlined } from '@mui/icons-material';
 import { roleMenu } from './ProfileMenu';
 import { AppDispatch, RootState } from '../../store';
 import { signOut } from '../../store/slices/authSlice';
 import { useDraftExitRequest } from './DraftExitGuard';
 import AdminWorkspaceTabs from './AdminWorkspaceTabs';
+import { menuPathFor } from '../../config/appRoutes';
 import RoleWorkspaceNavigation, { hasWorkspaceTabs, workspaceTabTitle } from './RoleWorkspaceNavigation';
 import { showSnackbar } from '../../store/slices/uiSlice';
 import NotificationPusher from '../common/NotificationPusher';
@@ -72,11 +73,15 @@ const Layout: React.FC = () => {
   const location = useLocation();
   const navigationType = useNavigationType();
   const previousPath = React.useRef(location.pathname);
+  const previousTools = React.useRef(false);
   React.useLayoutEffect(() => {
     const from = previousPath.current;
     previousPath.current = location.pathname;
+    const leavingTools = previousTools.current;
+    previousTools.current = location.search === '?view=tools';
     // Only reset after a committed menu navigation, not on Back or a cancelled draft exit.
-    if (navigationType !== "POP" && !location.hash && [from, location.pathname].includes("/app/profile")) {
+    if (navigationType !== "POP" && !location.hash && (leavingTools || previousTools.current ||
+      [from, location.pathname].some(path => path === "/app/profile" || path === menuPathFor("patient.discover")))) {
       window.scrollTo(0, 0);
     }
   }, [location, navigationType]);
@@ -120,6 +125,13 @@ const Layout: React.FC = () => {
 
   const { navigationLinks } = useMemo(() => roleMenu(userRole), [userRole]);
   const roleHome = getRoleHomePath(userRole);
+  const section = location.pathname.slice(roleHome.length + 1).split('/')[0];
+  const patientNav = (userRole === 'doctor' || userRole === 'health_manager') &&
+    location.pathname.startsWith(roleHome + '/') && ['patients', 'communications', 'clinical'].includes(section);
+  const patientId = section === 'clinical' ? new URLSearchParams(location.search).get('patientId') : null;
+  const contactPath = section === 'communications' && location.state?.actorId === user?.id
+    ? location.state?.contactPatient : null;
+
   const activeNavigation = navigationLinks.reduce<ResolvedNavItem | undefined>((best, item) => {
     if (item.path === roleHome) return best;
     const matches = location.pathname === item.path || location.pathname.startsWith(item.path + '/');
@@ -368,11 +380,11 @@ const Layout: React.FC = () => {
         }}
       >
         {userRole === 'admin' && !isMobile && <AdminWorkspaceTabs key={user?.id} home={roleHome} active={activeNavigation} />}
-        {(userRole !== 'admin' || isMobile) && activeNavigation && !(Boolean(currentTab) && location.pathname === activeNavigation.path) && (
+        {(userRole !== 'admin' || isMobile) && !patientNav && activeNavigation && !(currentTab && location.pathname === menuPathFor(currentTab.id)) && (
           <Breadcrumbs aria-label={text('当前位置', 'Current location')} sx={{ mb: 2, minWidth: 0 }}
             separator="›">
             <MuiLink component={Link} to={roleHome} underline="hover" color="text.secondary" variant="body2">
-              {text('工作台', 'Workspace')}
+              {userRole === 'patient' ? text('康复', 'Rehab') : text('工作台', 'Workspace')}
             </MuiLink>
             {location.pathname === activeNavigation.path
               ? <Typography variant="body2" color="text.primary" aria-current="page">{label(activeNavigation.name)}</Typography>
@@ -381,6 +393,21 @@ const Layout: React.FC = () => {
               </MuiLink>}
           </Breadcrumbs>
         )}
+        {patientNav && <Box component="nav" aria-label={text('患者导航', 'Patient navigation')}
+          sx={{ display: 'flex', gap: 0.5, mb: 2, mx: 'auto', maxWidth: 1180, flexWrap: 'wrap' }}>
+          {[
+            ['patients', text('患者列表', 'Patient list'), ''],
+            ['communications', text('消息', 'Messages'), patientId ? '/' + encodeURIComponent(patientId) : ''],
+            ['clinical', text('患者操作台', 'Patient workspace'), contactPath ? '?patientId=' + encodeURIComponent(contactPath) : ''],
+          ].map(([key, title, suffix]) => (
+            <Button key={key} component={Link} to={section === key ? location : roleHome + '/' + key + suffix}
+              onClick={event => { if (section === key) event.preventDefault(); }}
+              startIcon={key === 'patients' ? <PeopleOutline /> : key === 'communications' ? <ChatBubbleOutline /> : <MedicalInformationOutlined />}
+              aria-current={section === key ? 'page' : undefined}
+              variant={section === key ? 'contained' : 'text'}
+              sx={{ minHeight: 48, flex: { xs: '1 1 0', sm: 'none' }, px: 1, flexDirection:{xs:'column',sm:'row'}, '& .MuiButton-startIcon':{mx:{xs:0,sm:0.75}}, overflowWrap:'anywhere' }}>{title}</Button>
+          ))}
+        </Box>}
         <Outlet context={{ recentPaths }} />
       </Box>
       {workspaceRole && isMobile && <RoleWorkspaceNavigation role={workspaceRole} mobile />}

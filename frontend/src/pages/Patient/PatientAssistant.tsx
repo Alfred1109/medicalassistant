@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Container, Paper, Stack, TextField, Typography } from '@mui/material';
-import { useSearchParams } from 'react-router-dom';
+import { Alert, Button, IconButton, Paper, Stack, TextField, Typography } from '@mui/material';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
 import httpClient from '../../services/httpClient';
@@ -10,12 +11,12 @@ import PatientDoctorHandoff from '../../components/Communication/PatientDoctorHa
 const path = '/patient-assistant/conversation';
 interface Message { id: string; role: 'user' | 'assistant'; content: string; plan_version_id?: string }
 interface History { messages: Message[]; next_before: string | null }
-function Conversation({ version }: { version: string }) {
+function Conversation({ version, initialQuestion, onBack }: { initialQuestion:string; version: string; onBack: () => void }) {
   const { text } = useInterface();
   const [messages, setMessages] = useState<Message[]>([]);
   const [before, setBefore] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState(initialQuestion);
   const [attach, setAttach] = useState(Boolean(version));
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(true);
@@ -66,18 +67,31 @@ function Conversation({ version }: { version: string }) {
     void request('read');
     return () => { active.current?.abort(); active.current = null; };
   }, []);
-  return <Container maxWidth="md"><Stack spacing={2} sx={{ py: 2 }}>
-    <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" gap={1}>
-      <Typography component="h1" variant="h5">{text('康复助手', 'Rehabilitation assistant')}</Typography>
+  const history = useRef<HTMLDivElement>(null);
+  const latest = messages[messages.length - 1]?.id;
+  useEffect(() => {
+    if (history.current) history.current.scrollTop = history.current.scrollHeight;
+  }, [latest]);
+  return <Stack spacing={1.5} sx={{ p: { xs: 1.5, sm: 2 }, height: '100%' }}>
+    <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
+      <IconButton aria-label={text('返回会话列表', 'Back to conversations')} onClick={onBack} sx={{ display: { md: 'none' } }}>
+        <ArrowBackIcon />
+      </IconButton>
+      <Typography component="h2" variant="subtitle1" sx={{ flexGrow: 1 }}>{text('康复助手', 'Rehabilitation assistant')}</Typography>
       <PatientDoctorHandoff compact />
     </Stack>
-    {busy && <Typography role="status">{text('正在处理…', 'Working…')}</Typography>}
-    {!loaded && !busy && <Button onClick={() => void request('read')}>{text('重新读取对话', 'Reload conversation')}</Button>}
-    {before && <Button disabled={busy} onClick={() => void request('older')}>{text('查看更早对话', 'Load older messages')}</Button>}
-    {messages.map(m => <Paper variant="outlined" key={m.id} sx={{p:2, alignSelf:m.role === 'user' ? 'end':'start', maxWidth:'95%'}}>
-      <Typography variant="caption">{m.role === 'user' ? text('我','Me') : text('康复助手','Assistant')}</Typography>
-      <Typography sx={{whiteSpace:'pre-wrap', overflowWrap:'anywhere'}}>{m.content}</Typography>
-    </Paper>)}
+    <Stack ref={history} spacing={1.5} sx={{ minHeight: 110, flex: '1 0 110px', overflowY: 'auto' }}>
+      {loaded && !messages.length && <Typography color="text.secondary">
+        {text('可以问我训练安排或随访准备。对话不会自动发给医护。', 'Ask about training or follow-ups. Chats are not automatically shared with clinicians.')}
+      </Typography>}
+      {busy && <Typography role="status">{text('正在处理…', 'Working…')}</Typography>}
+      {!loaded && !busy && <Button onClick={() => void request('read')}>{text('重新读取对话', 'Reload conversation')}</Button>}
+      {before && <Button disabled={busy} onClick={() => void request('older')}>{text('查看更早对话', 'Load older messages')}</Button>}
+      {messages.map(m => <Paper variant="outlined" key={m.id} sx={{p:1.5, bgcolor: m.role === 'user' ? 'action.selected' : 'background.paper', alignSelf:m.role === 'user' ? 'end':'start', maxWidth:'95%'}}>
+        <Typography variant="caption">{m.role === 'user' ? text('我','Me') : text('康复助手','Assistant')}</Typography>
+        <Typography sx={{whiteSpace:'pre-wrap', overflowWrap:'anywhere'}}>{m.content}</Typography>
+      </Paper>)}
+    </Stack>
     {error && <Alert severity="error">{error}</Alert>}
     {attach && <Button disabled={busy} onClick={() => setAttach(false)}>{text('已引用当前发布方案 · 移除', 'Published plan attached · Remove')}</Button>}
     <Typography variant="body2" color="text.secondary">{text('模型服务会处理本次提问和相关对话。请勿输入姓名、证件号或联系方式。', 'The model processes your question and related conversation. Please omit names, ID numbers and contact details.')}</Typography>
@@ -92,18 +106,21 @@ function Conversation({ version }: { version: string }) {
           }}>{question}</Button>)}
       </Stack>
     </Stack>}
-    <TextField inputRef={inputRef} multiline minRows={2} value={input} disabled={!loaded || busy}
+    <TextField inputRef={inputRef} multiline minRows={2} maxRows={5} value={input} disabled={!loaded || busy}
       inputProps={{maxLength:1200}} label={text('向康复助手提问','Ask the rehabilitation assistant')}
       onChange={e => setInput(e.target.value)} />
     <Button variant="contained" disabled={!loaded || busy || !input.trim()} onClick={() => void request('send')}>
       {text('发送','Send')}</Button>
-  </Stack></Container>;
+  </Stack>;
 }
 
-export default function PatientAssistant() {
+export default function PatientAssistant({ onBack }: { onBack: () => void }) {
   const user = useSelector((s:RootState) => s.auth.user);
   const [params] = useSearchParams();
   const v = params.get('version') || '';
   const version = /^[a-f0-9]{24}$/i.test(v) ? v : '';
-  return user?.role === 'patient' ? <Conversation key={user.id + ':' + version} version={version}/> : null;
+  const { state } = useLocation();
+  const initialQuestion = version && state?.actorId === user?.id && state?.version === version && typeof state.actionName === 'string'
+    ? '关于「' + state.actionName.slice(0, 150) + '」，请帮我解释方案中的动作要求。' : '';
+  return user?.role === 'patient' ? <Conversation initialQuestion={initialQuestion} onBack={onBack} key={user.id + ':' + version} version={version}/> : null;
 }

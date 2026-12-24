@@ -1,3 +1,4 @@
+import { EditCalendarOutlined, MenuBookOutlined, SmartToyOutlined, NotificationsOutlined, ChevronRight, FactCheckOutlined, FitnessCenterOutlined } from '@mui/icons-material';
 import WorkspaceLead from '../../components/common/WorkspaceLead';
 import React from 'react';
 import UpcomingFollowUp from './UpcomingFollowUp';
@@ -84,8 +85,8 @@ function PatientHome() {
   const todosPanel = (
     <Paper component="section" aria-labelledby="patient-todos-title" sx={{ p: { xs: 2, sm: 2.5 }, mb: 2, ...(taskAction && focusStyle) }}>
       <Stack direction="row" flexWrap="wrap" useFlexGap justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-        <Typography id="patient-todos-title" component="h2" variant="h6">{text('待办', 'Tasks')}</Typography>
-        <Button component={Link} to="/app/patient/todos" state={homeReturn} size="small">
+        <Typography id="patient-todos-title" component="h2" variant="h6" sx={{display:"flex",alignItems:"center",gap:1}}><FactCheckOutlined color="primary" />{text('待办', 'Tasks')}</Typography>
+        <Button component={Link} to="/app/patient/todos" state={homeReturn} size="small" endIcon={<ChevronRight />} sx={{minHeight:44}}>
           {text('全部待办', 'All tasks')}
         </Button>
       </Stack>
@@ -106,8 +107,8 @@ function PatientHome() {
   const plansPanel = (
     <Paper component="section" aria-labelledby="patient-plan-title" sx={{ p: { xs: 2, sm: 2.5 }, mb: 2, ...(highlightPlan && focusStyle) }}>
       <Stack direction="row" flexWrap="wrap" useFlexGap justifyContent="space-between" alignItems="center" gap={1} mb={1}>
-        <Typography id="patient-plan-title" component="h2" variant="h6">{text('当前方案', 'Current plan')}</Typography>
-        <Button component={Link} to="/app/rehab-plans" state={homeReturn} size="small">
+        <Typography id="patient-plan-title" component="h2" variant="h6" sx={{display:"flex",alignItems:"center",gap:1}}><FitnessCenterOutlined color="primary" />{text('当前方案', 'Current plan')}</Typography>
+        <Button component={Link} to="/app/rehab-plans" state={homeReturn} size="small" endIcon={<ChevronRight />} sx={{minHeight:44}}>
           {text('查看全部方案','All plans')}
         </Button>
       </Stack>
@@ -159,6 +160,9 @@ function PatientHome() {
             todoItems.length ? text(`你有 ${todoItems.length} 项健康任务待处理`, `You have ${todoItems.length} health tasks`) :
               text('查看康复方案和近期随访', 'Review your plans and upcoming visits')}
         </Typography>
+        <Button component={Link} to="/app/notifications" variant="outlined" startIcon={<NotificationsOutlined />} sx={{mt:1,minHeight:44}}>
+          {text('通知', 'Notifications')}
+        </Button>
       </WorkspaceLead>
 
       <Box mt={2}>{highlightPlan ? plansPanel : todosPanel}</Box>
@@ -170,12 +174,12 @@ function PatientHome() {
       <Typography component="h2" variant="h6" sx={{ mb: 1.5, mt: 1 }}>{text('常用功能', 'Quick actions')}</Typography>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' }, gap: 1.5 }}>
         {[
-          { id: 'patient.daily-records' as const, mark: '记', title: text('日常记录', 'Daily log'), desc: text('疼痛、心情与睡眠', 'Pain, mood & sleep'), bg: 'var(--rehab-sage-soft)', fg: 'var(--rehab-sage)' },
-          { id: 'patient.education' as const, mark: '课', title: text('健康课堂', 'Education'), desc: text('医护分配的课程', 'Assigned lessons'), bg: 'var(--rehab-butter-soft)', fg: 'var(--rehab-butter)' },
-          { id: 'patient.assistant' as const, mark: '问', title: text('康复助手', 'Assistant'), desc: text('提问与康复咨询', 'Ask rehab questions'), bg: 'var(--rehab-mist-soft)', fg: 'var(--rehab-mist)' },
+          { id: 'patient.daily-records' as const, mark: <EditCalendarOutlined />, title: text('日常记录', 'Daily log'), desc: text('疼痛、心情与睡眠', 'Pain, mood & sleep'), bg: 'var(--rehab-sage-soft)', fg: 'var(--rehab-sage)' },
+          { id: 'patient.education' as const, mark: <MenuBookOutlined />, title: text('健康教育', 'Education'), desc: text('医护分配的课程', 'Assigned lessons'), bg: 'var(--rehab-butter-soft)', fg: 'var(--rehab-butter)' },
+          { id: 'patient.assistant' as const, mark: <SmartToyOutlined />, title: text('康复助手', 'Assistant'), desc: text('提问与康复咨询', 'Ask rehab questions'), bg: 'var(--rehab-mist-soft)', fg: 'var(--rehab-mist)' },
         ].map(item => (
           <Paper key={item.id} component={Link} to={menuPathFor(item.id)} state={homeReturn}
-            sx={{ p: 2, display: 'flex', flexDirection: { xs: 'row', sm: 'column' }, alignItems: { xs: 'center', sm: 'flex-start' }, gap: 1.25, textDecoration: 'none', color: 'text.primary', '@media (prefers-reduced-motion: no-preference)': { transition: 'transform 0.15s', '&:hover': { transform: 'translateY(-2px)' } } }}>
+            sx={{ p: 2, display: 'flex', flexDirection: { xs: 'row', sm: 'column' }, alignItems: { xs: 'center', sm: 'flex-start' }, gap: 1.25, textDecoration: 'none', '&:focus-visible': {outline:'2px solid',outlineColor:'primary.main'}, '&:active':{bgcolor:'action.selected'}, color: 'text.primary', '@media (prefers-reduced-motion: no-preference)': { transition: 'transform 0.15s', '&:hover': { transform: 'translateY(-2px)' } } }}>
             <Box sx={{ width: 42, height: 42, borderRadius: 2.5, display: 'grid', placeItems: 'center', bgcolor: item.bg, color: item.fg, fontWeight: 700, fontSize: '1.05rem', flexShrink: 0 }}>
               {item.mark}
             </Box>

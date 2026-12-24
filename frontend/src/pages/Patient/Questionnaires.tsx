@@ -1,3 +1,4 @@
+import { QuizOutlined, ChevronRight, RefreshOutlined, ArrowBackOutlined } from '@mui/icons-material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, CardContent, Chip, CircularProgress, Container, Stack, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
@@ -59,7 +60,7 @@ function QuestionnaireList() {
     {data && data.items.length === 0 && <Alert severity="info">{page ? text('当前页暂无问卷任务。', 'No questionnaire tasks on this page.') : text('医护尚未分配问卷任务。', 'Your care team has not assigned any questionnaire tasks.')}</Alert>}
     {data?.items.map(task => <Card key={task.id} variant="outlined"><CardContent>
       <TaskInfo task={task} />
-      <Button component={Link} sx={{ mt: 1 }} to={`${patientQuestionnairePath}/${task.id}?page=${page}`}>{text('查看任务', 'View task')}</Button>
+      <Button variant="outlined" endIcon={<ChevronRight />} component={Link} sx={{ mt: 1, minHeight:44 }} to={`${patientQuestionnairePath}/${task.id}?page=${page}`}>{text('查看任务', 'View task')}</Button>
     </CardContent></Card>)}
     {(page > 0 || (data && data.total > PAGE_SIZE)) && <Stack direction="row" spacing={2} alignItems="center">
       <Button onClick={() => setSearchParams(page > 1 ? { page: String(page - 1) } : {})} disabled={loading || page === 0}>{text('上一页', 'Previous')}</Button>
@@ -122,7 +123,7 @@ function QuestionnaireDetail({ taskId }: { taskId: string }) {
   };
 
   return <Stack spacing={2} alignItems="flex-start">
-    <Button component={Link} to={page ? `${patientQuestionnairePath}?page=${page}` : patientQuestionnairePath}>{text('返回我的问卷', 'Back to my questionnaires')}</Button>
+    <Button startIcon={<ArrowBackOutlined />} component={Link} to={page ? `${patientQuestionnairePath}?page=${page}` : patientQuestionnairePath}>{text('返回我的问卷', 'Back to my questionnaires')}</Button>
     {loading && <CircularProgress size={24} aria-label={text('正在读取问卷任务', 'Loading questionnaire task')} />}
     {!!error && <Alert severity="error" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>
       {apiErrorMessage(error, text('无法读取这项问卷任务。', 'Could not load this questionnaire task.'))}
@@ -134,7 +135,7 @@ function QuestionnaireDetail({ taskId }: { taskId: string }) {
       {canLaunch && <Button variant="contained" disabled={launching} onClick={() => void launch()}>
         {launching ? text('正在打开', 'Opening...') : data.status === 'active' ? text('继续填写', 'Continue') : text('开始填写', 'Start')}
       </Button>}
-      {data && <Button onClick={reload} disabled={launching}>{text('刷新提交状态', 'Refresh submission status')}</Button>}
+      {data && <Button startIcon={<RefreshOutlined />} onClick={reload} disabled={launching}>{text('刷新提交状态', 'Refresh submission status')}</Button>}
     </Stack>
   </Stack>;
 }
@@ -145,7 +146,7 @@ export default function Questionnaires() {
   const mode = useSelector((state: RootState) => state.auth.mode);
   const { taskId } = useParams();
   return <Container maxWidth="md"><Stack spacing={2}>
-    <Typography variant="h5" component="h1">{text('我的问卷', 'My questionnaires')}</Typography>
+    <Typography variant="h5" component="h1" sx={{display:"flex",alignItems:"center",gap:1}}><QuizOutlined color="primary" />{text('我的问卷', 'My questionnaires')}</Typography>
     {mode !== 'oidc' ? <Alert severity="info">{text('请使用患者本人的 OneID 登录后填写问卷。', 'Sign in with the patient’s own OneID account to complete questionnaires.')}</Alert> :
       taskId ? validQuestionnaireTaskId(taskId) ? <QuestionnaireDetail key={`${actor?.id}:${taskId}`} taskId={taskId.toLowerCase()} />
         : <Alert severity="error" action={<Button component={Link} to={patientQuestionnairePath}>{text('返回问卷', 'Back to questionnaires')}</Button>}>{text('问卷任务标识无效。', 'Invalid questionnaire task ID.')}</Alert>

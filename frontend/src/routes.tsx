@@ -5,37 +5,38 @@ import { RootState } from './store';
 import { CircularProgress, Box } from '@mui/material';
 
 // Layout
-import Layout from './components/Layout/Layout';
+const Layout = React.lazy(() => import('./components/Layout/Layout'));
 import { APP_ROUTES, AppRouteNode, getRoleHomePath } from './config/appRoutes';
 import { clearLoginReturn, readLoginReturn, rememberLoginReturn } from './services/authSession';
 
 // IndexPage - 新添加的入口页面
-import IndexPage from './pages/IndexPage';
+const IndexPage = React.lazy(() => import('./pages/IndexPage'));
 import HomePage from './pages/HomePage';
 
 // Auth Pages
-import AuthPage from './pages/Auth/AuthPage';
-import Login from './pages/Auth/Login';
-import Register from './pages/Auth/Register';
+const AuthPage = React.lazy(() => import('./pages/Auth/AuthPage'));
+const Login = React.lazy(() => import('./pages/Auth/Login'));
+const Register = React.lazy(() => import('./pages/Auth/Register'));
 
 // App Pages
-import Dashboard from './pages/Dashboard';
-import RehabPlans from './pages/RehabPlan/RehabPlans';
-import RehabPlanDetail from './pages/RehabPlan/RehabPlanDetail';
-import RehabPlanForm from './pages/RehabPlan/RehabPlanForm';
-import { PatientPlanList, PatientPlanDetail } from './pages/RehabPlan/PatientPlans';
-import ClinicianPlanWorkbench from './pages/RehabPlan/ClinicianPlanWorkbench';
-import Agents from './pages/Agent/Agents';
-import AgentDetail from './pages/Agent/AgentDetail';
-import AgentForm from './pages/Agent/AgentForm';
-import Profile from './pages/Profile/Profile';
-import NotFound from './pages/NotFound';
+const Dashboard = React.lazy(() => import('./pages/Dashboard'));
+const RehabPlans = React.lazy(() => import('./pages/RehabPlan/RehabPlans'));
+const RehabPlanDetail = React.lazy(() => import('./pages/RehabPlan/RehabPlanDetail'));
+const RehabPlanForm = React.lazy(() => import('./pages/RehabPlan/RehabPlanForm'));
+const PatientPlanList = React.lazy(() => import('./pages/RehabPlan/PatientPlans').then(module => ({ default: module.PatientPlanList })));
+const PatientPlanDetail = React.lazy(() => import('./pages/RehabPlan/PatientPlans').then(module => ({ default: module.PatientPlanDetail })));
+const ClinicianPlanWorkbench = React.lazy(() => import('./pages/RehabPlan/ClinicianPlanWorkbench'));
+const Agents = React.lazy(() => import('./pages/Agent/Agents'));
+const AgentDetail = React.lazy(() => import('./pages/Agent/AgentDetail'));
+const AgentForm = React.lazy(() => import('./pages/Agent/AgentForm'));
+const Profile = React.lazy(() => import('./pages/Profile/Profile'));
+const NotFound = React.lazy(() => import('./pages/NotFound'));
 
 // 通知中心组件
-import NotificationsPage from './pages/NotificationsPage';
-import FollowUpDetailPage from './pages/FollowUpDetailPage';
-import QualityControlWorkbench from './pages/Quality/QualityControlWorkbench';
-import ContentReviewRegistry from './pages/Clinical/ContentReviewRegistry';
+const NotificationsPage = React.lazy(() => import('./pages/NotificationsPage'));
+const FollowUpDetailPage = React.lazy(() => import('./pages/FollowUpDetailPage'));
+const QualityControlWorkbench = React.lazy(() => import('./pages/Quality/QualityControlWorkbench'));
+const ContentReviewRegistry = React.lazy(() => import('./pages/Clinical/ContentReviewRegistry'));
 
 function RehabPlansEntry() {
   const role = useSelector((state: RootState) => state.auth.user?.role);
@@ -49,85 +50,86 @@ function RehabPlanDetailEntry() {
 }
 
 // 康复练习库页面
-import Exercises from './pages/Exercise/Exercises';
-import ExerciseDetail from './pages/Exercise/ExerciseDetail';
-import ExerciseForm from './pages/Exercise/ExerciseForm';
+const Exercises = React.lazy(() => import('./pages/Exercise/Exercises'));
+const ExerciseDetail = React.lazy(() => import('./pages/Exercise/ExerciseDetail'));
+const ExerciseForm = React.lazy(() => import('./pages/Exercise/ExerciseForm'));
 
 // 新增角色页面
-import DoctorDashboard from './pages/Doctor/DoctorDashboard';
-import ClinicianHome from './pages/Clinical/ClinicianHome';
-import ClinicalKnowledgeCenter from './pages/Clinical/ClinicalKnowledgeCenter';
-import PatientManagement from './pages/Doctor/PatientManagement';
-import HealthRecords from './pages/Doctor/HealthRecords';
-import FollowUpManagement from './pages/Doctor/FollowUpManagement';
-import DataMonitoring from './pages/Doctor/DataMonitoring';
-import Communication from './pages/Doctor/Communication';
-import Statistics from './pages/Doctor/Statistics';
-import InformedConsent from './pages/Doctor/InformedConsent';
+const DoctorDashboard = React.lazy(() => import('./pages/Doctor/DoctorDashboard'));
+const ClinicianHome = React.lazy(() => import('./pages/Clinical/ClinicianHome'));
+const ClinicalKnowledgeCenter = React.lazy(() => import('./pages/Clinical/ClinicalKnowledgeCenter'));
+const PatientManagement = React.lazy(() => import('./pages/Doctor/PatientManagement'));
+const HealthRecords = React.lazy(() => import('./pages/Doctor/HealthRecords'));
+const FollowUpManagement = React.lazy(() => import('./pages/Doctor/FollowUpManagement'));
+const DataMonitoring = React.lazy(() => import('./pages/Doctor/DataMonitoring'));
+const Communication = React.lazy(() => import('./pages/Doctor/Communication'));
+const Statistics = React.lazy(() => import('./pages/Doctor/Statistics'));
+const InformedConsent = React.lazy(() => import('./pages/Doctor/InformedConsent'));
 
 // 表单平台（113.44）嵌入填报（首轮隔离联调）
-import FormFillEmbedPage from './pages/Integration/FormFillEmbedPage';
-import FormFillTasksPage from './pages/Integration/FormFillTasksPage';
+const FormFillEmbedPage = React.lazy(() => import('./pages/Integration/FormFillEmbedPage'));
+const FormFillTasksPage = React.lazy(() => import('./pages/Integration/FormFillTasksPage'));
 
-import HealthManagerDashboard from './pages/HealthManager/HealthManagerDashboard';
-import HealthDataTimelinePage from './pages/HealthManager/HealthDataTimelinePage';
-import HealthThresholdPage from './pages/HealthManager/HealthThresholdPage';
+const HealthManagerDashboard = React.lazy(() => import('./pages/HealthManager/HealthManagerDashboard'));
+const HealthDataTimelinePage = React.lazy(() => import('./pages/HealthManager/HealthDataTimelinePage'));
+const HealthThresholdPage = React.lazy(() => import('./pages/HealthManager/HealthThresholdPage'));
 
-import PatientDashboard from './pages/Patient/PatientDashboard';
-import PatientMainDashboard from './pages/Patient/PatientMainDashboard';
-import PatientHealthRecords from './pages/Patient/HealthRecords';
-import PatientServicePackages from './pages/Patient/ServicePackages';
-import DailyRecords from './pages/Patient/DailyRecords';
-import DeviceBinding from './pages/Patient/DeviceBinding';
-import PatientDevices from './pages/Clinical/PatientDevices';
-import PatientCommunication from './pages/Patient/Communication';
-import PatientStatistics from './pages/Patient/Statistics';
-import PatientEducation from './pages/Patient/Education';
-import PatientHealthStatus from './pages/Patient/HealthStatus';
-import PatientMyFollowUps from './pages/Patient/MyFollowUps';
-import DoctorContact from './pages/Patient/DoctorContact';
-import PatientAssistant from './pages/Patient/PatientAssistant';
-import PatientAssistantRecommendations from './pages/Patient/PatientAssistantRecommendations';
+const ProfileMenu = React.lazy(() => import('./components/Layout/ProfileMenu'));
+const PatientDashboard = React.lazy(() => import('./pages/Patient/PatientDashboard'));
+const PatientMainDashboard = React.lazy(() => import('./pages/Patient/PatientMainDashboard'));
+const PatientHealthRecords = React.lazy(() => import('./pages/Patient/HealthRecords'));
+const PatientServicePackages = React.lazy(() => import('./pages/Patient/ServicePackages'));
+const DailyRecords = React.lazy(() => import('./pages/Patient/DailyRecords'));
+const DeviceBinding = React.lazy(() => import('./pages/Patient/DeviceBinding'));
+const PatientDevices = React.lazy(() => import('./pages/Clinical/PatientDevices'));
+const PatientCommunication = React.lazy(() => import('./pages/Patient/Communication'));
+const PatientStatistics = React.lazy(() => import('./pages/Patient/Statistics'));
+const PatientEducation = React.lazy(() => import('./pages/Patient/Education'));
+const PatientHealthStatus = React.lazy(() => import('./pages/Patient/HealthStatus'));
+const PatientMyFollowUps = React.lazy(() => import('./pages/Patient/MyFollowUps'));
+const DoctorContact = React.lazy(() => import('./pages/Patient/DoctorContact'));
+const PatientAssistantRecommendations = React.lazy(() => import('./pages/Patient/PatientAssistantRecommendations'));
 
 // 知情同意文档相关页面
-import ConsentDocumentList from './pages/Patient/ConsentDocumentList';
-import ConsentDocumentView from './pages/Patient/ConsentDocumentView';
-import Questionnaires from './pages/Patient/Questionnaires';
-import TodoCenter from './pages/Patient/TodoCenter';
-import ReportSchedules from './pages/Admin/ReportSchedules';
-import ConsentTemplateList from './pages/Patient/ConsentTemplateList';
+const ConsentDocumentList = React.lazy(() => import('./pages/Patient/ConsentDocumentList'));
+const ConsentDocumentView = React.lazy(() => import('./pages/Patient/ConsentDocumentView'));
+const Questionnaires = React.lazy(() => import('./pages/Patient/Questionnaires'));
+const TodoCenter = React.lazy(() => import('./pages/Patient/TodoCenter'));
+const ReportSchedules = React.lazy(() => import('./pages/Admin/ReportSchedules'));
+const ConsentTemplateList = React.lazy(() => import('./pages/Patient/ConsentTemplateList'));
 
-import AdminDashboard, { AdminHome } from './pages/Admin/AdminDashboard';
-import DoctorManagement from './pages/Admin/DoctorManagement';
-import AdminPatientManagement from './pages/Admin/PatientManagement';
-import PatientLinks from './pages/Admin/PatientLinks';
-import AccountBindings from './pages/Admin/AccountBindings';
-import AccessApplications from './pages/Admin/AccessApplications';
-import ResearchTasks from './pages/Admin/ResearchTasks';
-import IntegrationRuns from './pages/Admin/IntegrationRuns';
-import ClinicalWorkbench from './pages/Clinical/ClinicalWorkbench';
-import IcfWorkbenchPage from './pages/Clinical/IcfWorkbenchPage';
-import HealthManagerManagement from './pages/Admin/HealthManagerManagement';
-import OrganizationManagement from './pages/Admin/OrganizationManagement';
-import AdminServicePackages from './pages/Admin/ServicePackages';
-import TagManagement from './pages/Admin/TagManagement';
-import DeviceManagement from './pages/Admin/DeviceManagement';
-import DataVisualization from './pages/Admin/DataVisualization';
-import AuditLogsPage from './pages/Admin/AuditLogsPage';
-import PermissionAuditLog from './components/Admin/PermissionAuditLog';
+const AdminDashboard = React.lazy(() => import('./pages/Admin/AdminDashboard'));
+const AdminHome = React.lazy(() => import('./pages/Admin/AdminDashboard').then(module => ({ default: module.AdminHome })));
+const DoctorManagement = React.lazy(() => import('./pages/Admin/DoctorManagement'));
+const AdminPatientManagement = React.lazy(() => import('./pages/Admin/PatientManagement'));
+const PatientLinks = React.lazy(() => import('./pages/Admin/PatientLinks'));
+const AccountBindings = React.lazy(() => import('./pages/Admin/AccountBindings'));
+const AccessApplications = React.lazy(() => import('./pages/Admin/AccessApplications'));
+const ResearchTasks = React.lazy(() => import('./pages/Admin/ResearchTasks'));
+const IntegrationRuns = React.lazy(() => import('./pages/Admin/IntegrationRuns'));
+const ClinicalWorkbench = React.lazy(() => import('./pages/Clinical/ClinicalWorkbench'));
+const IcfWorkbenchPage = React.lazy(() => import('./pages/Clinical/IcfWorkbenchPage'));
+const HealthManagerManagement = React.lazy(() => import('./pages/Admin/HealthManagerManagement'));
+const OrganizationManagement = React.lazy(() => import('./pages/Admin/OrganizationManagement'));
+const AdminServicePackages = React.lazy(() => import('./pages/Admin/ServicePackages'));
+const TagManagement = React.lazy(() => import('./pages/Admin/TagManagement'));
+const DeviceManagement = React.lazy(() => import('./pages/Admin/DeviceManagement'));
+const DataVisualization = React.lazy(() => import('./pages/Admin/DataVisualization'));
+const AuditLogsPage = React.lazy(() => import('./pages/Admin/AuditLogsPage'));
+const PermissionAuditLog = React.lazy(() => import('./components/Admin/PermissionAuditLog'));
 
 // 康复评估相关页面
-import RehabAssessment from './pages/Assessment/RehabAssessment';
-import RehabProgress from './pages/Assessment/RehabProgress';
+const RehabAssessment = React.lazy(() => import('./pages/Assessment/RehabAssessment'));
+const RehabProgress = React.lazy(() => import('./pages/Assessment/RehabProgress'));
 
 // 训练推荐相关页面
 
 // 系统设置页面
-import SystemSettings from './pages/Settings/SystemSettings';
+const SystemSettings = React.lazy(() => import('./pages/Settings/SystemSettings'));
 
 // 加载中组件
 export const LoadingFallback = () => (
-  <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>
+  <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>
     <CircularProgress />
   </Box>
 );
@@ -317,6 +319,7 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'health-manager.form-fill.detail': <FormFillEmbedPage />,
   patient: <PatientDashboard />,
   'patient.index': <Navigate to="/app/patient/main-dashboard" replace />,
+  'patient.discover': <ProfileMenu role="patient" />,
   'patient.main-dashboard': <PatientMainDashboard />,
   'patient.todos': <TodoCenter />,
   'patient.questionnaires': <Questionnaires />,
@@ -326,7 +329,7 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'patient.clinical': <ClinicalWorkbench />,
   'patient.daily-records': <DailyRecords />,
   'patient.devices': <DeviceBinding />,
-  'patient.assistant': <PatientAssistant />,
+  'patient.assistant': <PatientCommunication />,
   'patient.communications': <PatientCommunication />,
   'patient.contact-doctor': <DoctorContact />,
   'patient.statistics': <PatientStatistics />,
@@ -366,9 +369,10 @@ function renderConfiguredRoutes(nodes: AppRouteNode[]): React.ReactNode {
     if (page === undefined) {
       throw new Error(`路由 ${node.id} 没有对应页面`);
     }
+    const content = <React.Suspense fallback={<LoadingFallback />}>{page}</React.Suspense>;
     const element = node.allowedRoles
-      ? <RoleRoute allowedRoles={node.allowedRoles}>{page}</RoleRoute>
-      : page;
+      ? <RoleRoute allowedRoles={node.allowedRoles}>{content}</RoleRoute>
+      : content;
     if (node.index) {
       return <Route key={node.id} index element={element} />;
     }

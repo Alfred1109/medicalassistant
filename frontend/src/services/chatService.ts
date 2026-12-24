@@ -98,6 +98,7 @@ export interface ConversationDto {
 }
 
 export interface CareContactDto {
+  patient_id?: string;
   id: string;
   name: string;
   role: 'doctor' | 'health_manager' | 'patient';

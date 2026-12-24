@@ -9,11 +9,11 @@ const dist = process.env.REHAB_WEB_DIST || path.resolve(__dirname, '../dist');
 const roles = {
   admin: { home: 'admin', heading: '管理工作台', name: '示例管理员' },
   doctor: { home: 'doctor', heading: '患者工作', name: '示例医生',
-    tabs: [['工作台','doctor'],['患者','doctor/patients'],['任务','doctor/tasks'],['康复','rehab-plans'],['我的','profile']] },
+    tabs: [['工作台','doctor'],['患者','doctor/patients'],['我的','profile']] },
   health_manager: { home: 'health-manager', heading: '患者工作', name: '示例健管师',
-    tabs: [['工作台','health-manager'],['患者','health-manager/patients'],['任务','health-manager/tasks'],['康复','rehab-plans'],['我的','profile']] },
+    tabs: [['工作台','health-manager'],['患者','health-manager/patients'],['我的','profile']] },
   patient: { home: 'patient/main-dashboard', heading: '待办', name: '示例患者',
-    tabs: [['首页','patient/main-dashboard'],['待办','patient/todos'],['方案','rehab-plans'],['消息','patient/communications'],['我的','profile']] },
+    tabs: [['康复','patient/main-dashboard'],['联系','patient/communications'],['发现','patient/discover'],['我的','profile']] },
 };
 
 const roleWorkers = process.env.REHAB_SERIAL_BROWSER_SCENARIOS === '1' ? 1 : 4;
@@ -79,6 +79,14 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       if (pathname.endsWith('/clinical/education')) json = { courses: [], materials: role === 'patient' ? [{
         id: 'material', title: '开始康复训练前的准备', status: 'assigned' }] : [] };
       if (pathname.endsWith('/patient-assistant/conversation')) json = { messages: [], next_before: null };
+      if (pathname.endsWith('/integrations/forms/patient-self/tasks')) json = {
+        items:[{ id:'a'.repeat(24), status:'assigned', remoteRefs:{questionnaire_id:1}, questionnaireTitle:'本周康复自评' }],
+        total:1, skip:0, limit:Number(url.searchParams.get('limit')),
+      };
+      if (pathname.endsWith('/consent/documents')) json = { documents: [
+        {id:'first', title:'康复训练知情同意书', status:'pending'},
+        {id:'second', title:'健康随访知情同意书', status:'signed'},
+      ] };
       if (pathname.endsWith('/communications/contacts')) json = [{ id: 'doctor', role: 'doctor', name: '示例医生' }];
       return route.fulfill({ json });
     };
@@ -91,15 +99,16 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       const nav = page.getByRole('navigation', { name: '角色导航', exact: true });
       if (tabs) {
         await nav.waitFor();
-        assert.deepEqual(await nav.getByRole('link').allTextContents(), tabs.map(([title]) => title));
-        for (const [title, route] of tabs) {
-          assert.equal(await nav.getByRole('link', { name: title, exact: true }).getAttribute('href'), '/medical/app/' + route);
-        }
-        assert.equal(await nav.locator('[aria-current=page]').textContent(), tabs[0][0]);
         await page.waitForFunction(mobile => {
           const element = document.querySelector('nav[aria-label="角色导航"]');
           return element && (getComputedStyle(element).position === 'fixed') === mobile;
         }, width === 390);
+        const expected = tabs;
+        assert.deepEqual(await nav.getByRole('link').allTextContents(), expected.map(([title]) => title));
+        for (const [title, route] of expected) {
+          assert.equal(await nav.getByRole('link', { name: title, exact: true }).getAttribute('href'), '/medical/app/' + route);
+        }
+        assert.equal(await nav.locator('[aria-current=page]').textContent(), expected[0][0]);
         const rect = await nav.boundingBox();
         assert.ok(width === 390 ? rect.y > 700 && rect.y + rect.height <= 845 : rect.y < 100, JSON.stringify({ role, width, rect }));
       }
@@ -120,10 +129,65 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         for (const title of role==='doctor'?['知识中心','AI 助手']:['医患沟通','随访管理'])
           await tools.getByRole('link',{name:title,exact:true}).waitFor();
       }
-      const [label, route] = tabs[clinical ? 2 : 1];
-      await nav.getByRole('link', { name: label, exact: true }).click();
+      if (clinical) {
+        await page.getByRole('main').getByRole('link',{name:'全部功能',exact:true}).click();
+        await page.getByRole('navigation',{name:'全部功能'}).waitFor();
+        await page.getByRole('link',{name:'返回工作台',exact:true}).press('Enter');
+        await nav.getByRole('link',{name:'患者',exact:true}).click();
+        for (const [name, target] of [['消息','communications'],['患者操作台','clinical']]) {
+          const link = page.getByRole('main').getByRole('link',{name, exact:true});
+          assert.equal(await link.getAttribute('href'), '/medical/app/'+home+'/'+target);
+        }
+        if (screenshots) await page.screenshot({path:path.join(screenshots,role+'-directory-390.png')});
+        const messages = origin + '/medical/app/' + home + '/communications';
+        const sent = [];
+        await page.route('**/api/communications/contacts', r => r.fulfill({json:[
+          {id:'entity', patient_id:'other', name:'其他患者', role:'patient'},
+          {id:'account', patient_id:'entity', name:'目标患者', role:'patient'},
+        ]}));
+        await page.route('**/api/communications/authorized-conversations', r => {
+          sent.push(r.request().postDataJSON().participant_id);
+          return r.fulfill({json:{id:'a'.repeat(24)}});
+        });
+        await page.goto(messages + '/unknown?conversation=' + 'b'.repeat(24));
+        const dialog = page.getByRole('dialog');
+        await dialog.getByText('该患者暂无可用的授权联系账号。').waitFor();
+        await page.keyboard.press('Escape');
+        await page.waitForURL(messages);
+        await page.goto(messages + '/entity');
+        await dialog.getByText('目标患者').waitFor();
+        assert.equal(await dialog.getByText('其他患者').count(), 0);
+        assert.deepEqual(sent, []);
+        if (screenshots) await page.screenshot({path:path.join(screenshots,role+'-contact-390.png')});
+        await dialog.getByText('目标患者').click();
+        await page.waitForURL('**/*?conversation=' + 'a'.repeat(24));
+        assert.deepEqual(sent,['account']);
+        const workspace = page.getByRole('navigation',{name:'患者导航'}).getByRole('link',{name:'患者操作台'});
+        assert.equal(await workspace.getAttribute('href'), '/medical/app/'+home+'/clinical?patientId=entity');
+        await nav.getByRole('link',{name:'工作台'}).click();
+      }
+      const route = clinical ? home + '/tasks' : 'patient/todos';
+      if (!clinical) {
+        await nav.getByRole('link',{name:'发现'}).click();
+        await page.getByRole('navigation',{name:'全部功能'}).waitFor();
+        await page.getByRole('navigation',{name:'全部功能'}).getByRole('link',{name:'通知',exact:true}).waitFor();
+        if (screenshots) await page.screenshot({path:path.join(screenshots,'discover-390.png')});
+        await page.getByRole('link',{name:'知情同意文档',exact:true}).press('Enter');
+        await page.getByText('待签署',{exact:true}).waitFor();
+        assert.equal(await nav.locator('[aria-current=page]').textContent(),'康复');
+        assert.equal(await page.getByRole('link',{name:/康复训练知情同意书/}).getAttribute('href'),'/medical/app/patient/documents/first');
+        if (screenshots) await page.screenshot({path:path.join(screenshots,'documents-390.png')});
+        await nav.getByRole('link',{name:'发现'}).click();
+        await page.getByRole('link',{name:'我的问卷',exact:true}).click();
+        await page.getByRole('heading',{name:'我的问卷',exact:true}).waitFor();
+        await page.getByRole('link',{name:'查看任务',exact:true}).waitFor();
+        if (screenshots) await page.screenshot({path:path.join(screenshots,'questionnaires-390.png')});
+        await nav.getByRole('link',{name:'康复'}).click();
+        await page.getByRole('main').getByRole('link',{name:'通知',exact:true}).waitFor();
+      }
+      await page.getByRole('main').getByRole('link',{name:clinical ? '全部任务' : '全部待办', exact:true}).click();
       await page.waitForURL('**/medical/app/' + route);
-      assert.equal(await nav.locator('[aria-current=page]').textContent(), label);
+      assert.equal(await nav.locator('[aria-current=page]').textContent(), clinical ? '工作台' : '康复');
       if (clinical) {
         await page.getByText('待办加载失败，请刷新重试。').waitFor();
         inboxFails=false;
@@ -164,7 +228,7 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         await page.goBack();
         await page.getByText('领取 30 分钟').waitFor();
       }
-      await nav.getByRole('link', { name: tabs[0][0], exact: true }).click();
+      await nav.getByRole('link', { name: clinical ? '工作台' : '康复', exact: true }).click();
       await page.getByRole('heading', { name: heading, exact: true }).waitFor();
     }
     const mobile = await browser.newPage({ isMobile: true, hasTouch: true, viewport: {width: 390, height: 844} });
@@ -264,7 +328,16 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       await checkDirectoryEntry(mobile, role, home);
     }
     await page.goto(origin + '/medical/app/' + home);
-    await page.getByRole('link', {name:'我的',exact:true}).press('Enter');
+    await page.getByRole('link', {name:role === 'patient' ? '发现' : '我的',exact:true}).press('Enter');
+    const staff = role === 'doctor' || role === 'health_manager';
+    const openTools = async () => {
+      if (staff) await page.getByRole('main').getByRole('link',{name:'全部功能', exact:true}).press('Enter');
+    };
+    if (staff) {
+      await page.getByRole('button',{name:'个人资料'}).waitFor();
+      if (screenshots) await page.screenshot({path:path.join(screenshots,role+'-profile.png')});
+    }
+    await openTools();
     const hub = page.getByRole('navigation', {name:'全部功能',exact:true});
     await hub.waitFor();
     assert.equal(await page.locator('.MuiDrawer-root').count(), 0);
@@ -272,6 +345,10 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     const links = await tiles.evaluateAll(nodes => nodes.map(a => ({
       path:a.pathname, icon:!!a.querySelector('svg'), title:a.textContent.trim(),
     })));
+    assert.equal(new Set(links.map(item=>item.path)).size,links.length);
+    assert.equal(links.some(item=>item.path.endsWith('/knowledge')), role === 'doctor');
+    if (staff) assert.ok(links.some(item=>item.path.endsWith('/devices')));
+    if (screenshots) await page.screenshot({path:path.join(screenshots,role+'-tools.png')});
     assert.ok(links.every(item => item.icon && item.title));
     assert.ok(links.some(item => item.path === '/medical/app/' + home));
     for (const [other, {home:root}] of Object.entries(roles)) {
@@ -280,20 +357,25 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     }
     await page.setViewportSize({width:320,height:850});
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (role === 'patient') await page.getByRole('link',{name:'发现',exact:true}).click();
     const search = page.getByRole('searchbox',{name:'搜索菜单'});
     await search.fill('不存在的菜单项');
     await page.getByText('没有匹配的功能').waitFor();
     await page.getByRole('button',{name:'清除搜索'}).press('Enter');
     await hub.waitFor();
+    if (role !== 'admin') await page.getByRole('link',{name:'我的',exact:true}).click();
     await page.getByRole('button',{name:'个人资料',exact:true}).press('Enter');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'profile-details');
     assert.equal(await hub.count(), 0);
     await page.getByRole('main').getByRole('button',{name:'我的',exact:true}).press('Enter');
+    if (role === 'patient') await page.getByRole('link',{name:'发现',exact:true}).click();
+    await openTools();
     await hub.locator('section a[href="/medical/app/' + home + '"]').click();
     await page.waitForURL('**/medical/app/' + home);
     await page.waitForFunction(() => window.scrollY === 0, null, {timeout:2000});
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    await page.getByRole('link',{name:'我的',exact:true}).click();
+    await page.getByRole('link',{name:role === 'patient' ? '发现' : '我的',exact:true}).click();
+    await openTools();
     await hub.waitFor();
     await page.waitForFunction(() => window.scrollY === 0, null, {timeout:2000});
     assert.deepEqual(errors, []);

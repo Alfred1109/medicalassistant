@@ -1,3 +1,8 @@
+import {
+  MedicalInformationOutlined, FactCheckOutlined, AssessmentOutlined, FitnessCenterOutlined,
+  TrendingUpOutlined, EventNoteOutlined, TipsAndUpdatesOutlined, FolderOutlined, MonitorHeartOutlined,
+  DevicesOutlined, ChatBubbleOutline, ExpandMore, ExpandLess, AutoAwesomeOutlined,
+} from '@mui/icons-material';
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 import PatientSelect from '../../components/common/PatientSelect';
@@ -258,19 +263,19 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
     chosenPlan && (previousPlan?.planId === chosenPlan.id ? previousPlan : { planId: chosenPlan.id, stage: 'basis' }));
   const destinations = careDestinations(actor.role, selected, journey.planContext);
   const actions = [
-    [text('病历录入与查阅', 'Visit notes'), destinations.chart],
-    [text('ICF 评估', 'ICF assessment'), destinations.assessment],
-    [text('康复评估报告', 'Assessment reports'), '/app/rehab-assessment?patientId=' + patientQuery],
-    [text('康复训练方案', 'Rehabilitation plan'), destinations.plan],
-    [text('训练进度', 'Training progress'), destinations.progress],
-    [text('患者随访', 'Patient follow-ups'), destinations.visits],
+    { label:text('病历录入与查阅', 'Visit notes'), to:destinations.chart, Icon:MedicalInformationOutlined },
+    { label:text('ICF 评估', 'ICF assessment'), to:destinations.assessment, Icon:FactCheckOutlined },
+    { label:text('康复评估报告', 'Assessment reports'), to:'/app/rehab-assessment?patientId=' + patientQuery, Icon:AssessmentOutlined },
+    { label:text('康复方案', 'Rehabilitation plan'), to:destinations.plan, Icon:FitnessCenterOutlined },
+    { label:text('训练进度', 'Training progress'), to:destinations.progress, Icon:TrendingUpOutlined },
+    { label:text('患者随访', 'Patient follow-ups'), to:destinations.visits, Icon:EventNoteOutlined },
   ];
   const secondaryActions = [
-    [text('训练推荐', 'Exercise recommendations'), '/app/exercise-recommendations?patientId=' + patientQuery],
-    [text('健康档案', 'Health record'), `${workspacePath}/health-records/${patientQuery}`],
-    [text('数据监测', 'Monitoring'), `${workspacePath}/monitoring/${patientQuery}${chosenPlan ? `?planId=${encodeURIComponent(chosenPlan.id)}` : ""}`],
-    [text('患者设备', 'Patient devices'), `${workspacePath}/devices?patientId=${patientQuery}`],
-    [text('医患沟通', 'Care messages'), `${workspacePath}/communications/${patientQuery}`],
+    { label:text('训练推荐', 'Exercise recommendations'), to:'/app/exercise-recommendations?patientId=' + patientQuery, Icon:TipsAndUpdatesOutlined },
+    { label:text('健康档案', 'Health record'), to:`${workspacePath}/health-records/${patientQuery}`, Icon:FolderOutlined },
+    { label:text('数据监测', 'Monitoring'), to:`${workspacePath}/monitoring/${patientQuery}${chosenPlan ? `?planId=${encodeURIComponent(chosenPlan.id)}` : ""}`, Icon:MonitorHeartOutlined },
+    { label:text('患者设备', 'Patient devices'), to:`${workspacePath}/devices?patientId=${patientQuery}`, Icon:DevicesOutlined },
+    { label:text('医患沟通', 'Care messages'), to:`${workspacePath}/communications/${patientQuery}`, Icon:ChatBubbleOutline },
   ];
   const patientJourney = { ...journey, planContext: undefined };
   const careStep = portrait?.patient_tasks?.next;
@@ -369,25 +374,27 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
         '@container workspace (min-width: 26rem)': { gridTemplateColumns:'repeat(3, minmax(0, 1fr))' },
         '@container workspace (min-width: 52rem)': { gridTemplateColumns:'repeat(6, minmax(0, 1fr))' },
       }}>
-        {actions.map(([label, to], index) => <Button key={to} component={Link} to={to} state={journey}
-          size="small" sx={{ minHeight:44, px:0.5, minWidth:0, lineHeight:1.4, bgcolor:'background.paper',
+        {actions.map(({label, to, Icon}, index) => <Button key={to} component={Link} to={to} state={journey}
+          size="small" sx={{ minHeight:72, px:0.5, minWidth:0, lineHeight:1.4, bgcolor:'background.paper',
+            flexDirection:'column', position:'relative', '&:hover':{borderColor:'primary.main',bgcolor:'action.hover'},
+            '&:focus-visible':{outline:'2px solid',outlineColor:'primary.main'}, '&:active':{bgcolor:'action.selected'},
             border:1, borderColor:'divider', color:'text.primary', gap:0.75 }}>
-          <Box component="span" aria-hidden="true" sx={{ color:'primary.main', fontVariantNumeric:'tabular-nums' }}>
+          <Box component="span" aria-hidden="true" sx={{position:'absolute',top:5,left:8,fontWeight:600,color:'text.secondary',fontVariantNumeric:'tabular-nums'}}>
             {index + 1}
-          </Box>{label}
+          </Box><Icon color="primary" />{label}
         </Button>)}
       </Box>
       <Stack direction="row" flexWrap="wrap" alignItems="center" justifyContent="space-between" mt={0.5}>
-        <Button size="small" sx={{ minHeight: 44 }} aria-expanded={toolsPatient === selected} aria-controls="patient-tools"
+        <Button size="small" sx={{ minHeight: 44 }} endIcon={toolsPatient === selected ? <ExpandLess /> : <ExpandMore />} aria-expanded={toolsPatient === selected} aria-controls="patient-tools"
           onClick={() => setToolsPatient(toolsPatient === selected ? '' : selected)}>
           {toolsPatient === selected ? text('收起工具','Hide tools') : text('更多患者工具','More patient tools')}
         </Button>
-        {chosenPlan && patientDataReady && tab === 'portrait' && <Button size="small" sx={{ minHeight: 44 }} onClick={focusEpisode}>{text('疗程与 AI 协作','Episode and AI')}</Button>}
+        {chosenPlan && patientDataReady && tab === 'portrait' && <Button size="small" startIcon={<AutoAwesomeOutlined />} sx={{ minHeight: 44 }} onClick={focusEpisode}>{text('疗程与 AI 协作','Episode and AI')}</Button>}
       </Stack>
       <Box id="patient-tools" component="nav" aria-label={text('患者相关工具','Patient tools')}
         sx={{ display: toolsPatient === selected ? 'grid' : 'none', gap: 1,
           gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 8rem), 1fr))' }}>
-        {secondaryActions.map(([label, to]) => <Button key={to} component={Link} to={to} state={journey}
+        {secondaryActions.map(({label, to, Icon}) => <Button startIcon={<Icon />} key={to} component={Link} to={to} state={journey}
           variant="outlined" size="small" sx={{ minHeight: 44 }}>{label}</Button>)}
       </Box>
     </Box>}

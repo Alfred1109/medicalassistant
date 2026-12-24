@@ -1,3 +1,4 @@
+import AutoAwesome from '@mui/icons-material/AutoAwesome';
 import { ReportPeriods } from './ReportPeriods';
 import { CareVisit, VisitLink } from './CareVisit';
 import type { Overview } from './PlanOverview';
@@ -213,7 +214,7 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
   return <>
     {prompt}
     <Button disabled={disabled} onClick={() => start(false)} variant={contextLabel ? 'outlined' : 'text'}>{task?.label ?? (contextLabel ? '打开协作助手与疗程' : '疗程目标与随访准备')}</Button>
-    {stage && <Button disabled={disabled} variant="outlined" onClick={() => start(true)}>
+    {stage && <Button startIcon={<AutoAwesome />} sx={{bgcolor:"action.hover"}} disabled={disabled} variant="outlined" onClick={() => start(true)}>
       AI 协作 · 分析{stageReview[stage].label}
     </Button>}
     <Dialog open={open} onClose={close} fullWidth maxWidth="sm" aria-labelledby={titleId}>

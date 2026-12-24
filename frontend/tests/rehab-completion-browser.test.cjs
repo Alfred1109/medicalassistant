@@ -22,7 +22,7 @@ test('doctor chooses an approved reassessment, sees the cycle gate and completes
   const start = '2026-12-01T08:00:00+08:00';
   const note = '末次复评已核对，保留后续安排';
   const plan = { _id: 'plan-a', patient_id: patient.id, name: '康复方案演练',
-    description: '方案说明', goal: '演练目标', start_date: start };
+    published_version_id: version, description: '方案说明', goal: '演练目标', start_date: start };
   let assignment = null;
   let reviews = [];
   let complete = false;
@@ -216,7 +216,9 @@ test('doctor chooses an approved reassessment, sees the cycle gate and completes
   assert.match(page.url(),/patientId=patient-a&planId=plan-a/);
   await page.setViewportSize({width:1280,height:900});
   await page.goto(origin + '/medical/app/rehab-plans?patientId=patient-a');
-  await page.getByRole('button', { name: '管理内容、发布与患者反馈' }).click();
+  await page.getByText('已发布', {exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'下一页',exact:true}).count(),0);
+  await page.getByRole('button', { name: '管理方案' }).click();
   const episode = page.getByRole('button', {name:'疗程目标与随访准备'});
   async function capture(name) {
     if (!process.env.REHAB_EPISODE_SHOTS) return;

@@ -33,7 +33,7 @@ const Register: React.FC = () => {
           })}
         >
           <PersonAddOutlined sx={{ fontSize: 15 }} />
-          <span>{text('OneID 账号注册', 'OneID Registration')}</span>
+          <span>{text('MedVault 账号注册', 'MedVault Registration')}</span>
         </Box>
         <Typography component="h1" variant="h5" fontWeight={700} gutterBottom>
           {text('创建康复平台账号', 'Create a RehabAssist account')}

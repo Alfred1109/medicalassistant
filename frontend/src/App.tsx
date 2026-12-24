@@ -28,7 +28,11 @@ const App: React.FC = () => {
 
   return (
     <>
-      <DraftExitProvider><Outlet /></DraftExitProvider>
+      <DraftExitProvider>
+        <React.Suspense fallback={<LoadingFallback />}>
+          <Outlet />
+        </React.Suspense>
+      </DraftExitProvider>
       <Snackbar
         open={snackbar.open}
         autoHideDuration={snackbar.duration || 6000}

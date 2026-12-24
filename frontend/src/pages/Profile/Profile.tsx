@@ -1,4 +1,6 @@
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { getRoleHomePath } from '../../config/appRoutes';
+import { AppsOutlined, ChevronRight, ManageAccountsOutlined, TuneOutlined, ArrowBackOutlined } from '@mui/icons-material';
 import ProfileMenu from "../../components/Layout/ProfileMenu";
 import AppearancePanel, { useAppearanceGuard } from '../../interface/AppearancePanel';
 import AccountCenter from './AccountCenter';
@@ -20,7 +22,7 @@ const roleNames: Record<string, string> = {
 };
 
 const Profile = () => {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
   const [params, setParams] = useSearchParams();
   const details = params.get('view') === 'account';
   useEffect(() => {
@@ -112,23 +114,35 @@ const Profile = () => {
     return <Container maxWidth="lg" sx={{ mt: 4 }}><Alert severity="warning">当前没有已验证的账号资料，请重新登录后查看。</Alert></Container>;
   }
 
+  const staff = user.role === 'doctor' || user.role === 'health_manager';
+  const personal = staff || user.role === 'patient';
   if (!details) return (
-    <Container maxWidth="lg" disableGutters sx={{ mb: 4 }}>
+    <Container maxWidth={personal ? "sm" : "lg"} disableGutters sx={{ mb: 4 }}>
       <Paper sx={{ display:"flex", gap:1.5, flexWrap:"wrap", alignItems:"center", p:2 }}>
         <Avatar src={avatarUrl} sx={{ width:{xs:40,sm:52}, height:{xs:40,sm:52} }}>{user.name?.trim().slice(0,1)}</Avatar>
         <Box sx={{ flex:1, minWidth:60, overflowWrap:"anywhere" }}>
           <Typography variant="h6" component="h1">{user.name || uiLabel("我的")}</Typography>
           <Typography variant="body2" color="text.secondary">{uiLabel(roleNames[user.role] || user.role)}</Typography>
         </Box>
-        <Button sx={{ px:1 }} onClick={() => setParams({ view: 'account' })}>{uiLabel("个人资料")}</Button>
+        <Button startIcon={<ManageAccountsOutlined />} sx={{ px:1, minHeight:44 }} onClick={() => setParams({ view: 'account' })}>{uiLabel("个人资料")}</Button>
       </Paper>
-      <ProfileMenu role={user.role} />
+      {personal ? <Paper sx={{ mt:2, p:1 }}>
+        {[
+          { name:text('个人设置','Personal settings'), path:'/app/settings', icon:<TuneOutlined /> },
+          { name:text('全部功能','All tools'), path:staff ? getRoleHomePath(user.role) + '?view=tools' : '/app/patient/discover', icon:<AppsOutlined /> },
+        ].map(({name,path,icon}) => <Button key={path} fullWidth component={Link} to={path}
+          sx={{ justifyContent:'flex-start', gap:1.5, p:1.5, color:'text.primary', textAlign:'left',
+            '&:focus-visible':{outline:'2px solid',outlineColor:'primary.main'}, '&:active':{bgcolor:'action.selected'} }}>
+          <Box sx={{ display:'grid', placeItems:'center', width:42, height:42, borderRadius:2, color:'primary.main', bgcolor:'action.selected' }}>{icon}</Box>
+          <Box sx={{flex:1}}>{name}</Box><ChevronRight color="action" />
+        </Button>)}
+      </Paper> : <ProfileMenu role={user.role} />}
     </Container>
   );
 
   return (
     <Container maxWidth="lg" disableGutters sx={{ mb: 4 }}>
-      <Button onClick={() => setParams({})}>{uiLabel('我的')}</Button>
+      <Button startIcon={<ArrowBackOutlined />} onClick={() => setParams({})}>{uiLabel('我的')}</Button>
       <Typography variant="h4" component="h1" id="profile-details" tabIndex={-1} sx={{ scrollMarginTop:"calc(var(--top-bar, 64px) + 16px)" }} gutterBottom>{uiLabel("个人资料")}</Typography>
       {message && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setMessage('')}>{message}</Alert>}
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}

@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Alert, Box, Button, Stack, Typography } from '@mui/material';
 import { useInterface } from '../../interface/InterfaceProvider';
 
@@ -10,16 +10,20 @@ const trainingStages = [
 
 type TrainingStage = typeof trainingStages[number]['id'];
 
-export default function PatientTrainingGuide({ arrangement, videoUrl, imageUrls = [], feedback }: {
+export default function PatientTrainingGuide({ arrangement, videoUrl, imageUrls = [], feedback, feedbackRequest }: {
   arrangement: ReactNode;
   videoUrl?: string | null;
   imageUrls?: string[];
   feedback?: ReactNode;
+  feedbackRequest?: string;
 }) {
   const { label: uiLabel } = useInterface();
   const guideId = useId();
   const stepButtons = useRef<Partial<Record<TrainingStage, HTMLButtonElement | null>>>({});
   const [stage, setStage] = useState<TrainingStage>('arrangement');
+  useEffect(() => {
+    if (feedbackRequest) setStage('feedback');
+  }, [feedbackRequest]);
   const [videoError, setVideoError] = useState(false);
   const current = stage === 'feedback' && !feedback ? 'arrangement' : stage;
   const stages = feedback ? trainingStages : trainingStages.slice(0, 2);

@@ -1,3 +1,6 @@
+import ProfileMenu from '../../components/Layout/ProfileMenu';
+import { getRoleHomePath } from '../../config/appRoutes';
+import { AppsOutlined, ArrowBackOutlined } from '@mui/icons-material';
 import WorkspaceLead from '../../components/common/WorkspaceLead';
 import WorkBrief from '../../components/Agent/WorkBrief';
 import { useCallback } from 'react';
@@ -37,6 +40,16 @@ const OVERDUE = { status: 'overdue' };
 
 export default function ClinicianHome({ tasks = false }: { tasks?: boolean }) {
   const actor = useSelector((state: RootState) => state.auth.user);
+  const [params] = useSearchParams();
+  const { text } = useInterface();
+  if (actor && !tasks && params.get('view') === 'tools') {
+    return <Box sx={{ maxWidth: 1180, mx: 'auto' }}>
+      <Button component={Link} to={getRoleHomePath(actor.role)} startIcon={<ArrowBackOutlined />}>
+        {text('返回工作台', 'Back to workspace')}
+      </Button>
+      <ProfileMenu role={actor.role} />
+    </Box>;
+  }
   return actor ? <ClinicianDashboard key={actor.role + ':' + actor.id + ':' + tasks} actor={actor} tasks={tasks} /> : null;
 }
 
@@ -130,10 +143,14 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
           </Box>
           {!tasks && (
             <Button component={Link} to={isManager ? dayPath : taskPath} variant="contained" sx={{minHeight:44}} endIcon={<ArrowForwardIcon />}>
-              {isManager ? text('今日随访', 'Today’s visits') : text('疗程待办', 'Episode tasks')}
+              {isManager ? text('今日随访', 'Today’s visits') : text('全部任务', 'All tasks')}
             </Button>
           )}
         </Stack>
+        {!tasks && <Stack direction="row" gap={1} flexWrap="wrap" mt={1}>
+          {isManager && <Button component={Link} to={taskPath} startIcon={<AssignmentIcon />}>{text('全部任务', 'All tasks')}</Button>}
+          <Button component={Link} to="?view=tools" variant="outlined" startIcon={<AppsOutlined />}>{text('全部功能', 'All tools')}</Button>
+        </Stack>}
       </WorkspaceLead>
 
       {tasks ? (

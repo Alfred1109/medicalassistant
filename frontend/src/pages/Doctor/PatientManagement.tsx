@@ -1,12 +1,13 @@
-import WorkspaceHeading from '../../components/common/WorkspaceHeading';
+import { visuallyHidden } from '@mui/utils';
 import { useEffect, useState } from 'react';
 import {
   Alert, Box, Button, Chip, CircularProgress, InputAdornment, Paper, Stack,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
+import { PersonSearchOutlined, PeopleOutline } from '@mui/icons-material';
 import SearchIcon from '@mui/icons-material/Search';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { usePatientDirectory } from '../../hooks/usePatientDirectory';
 import { patientDomainErrorCopy } from '../../services/patientErrors';
@@ -57,7 +58,7 @@ function PatientDirectory({ role, actorId }: { role: string; actorId: string }) 
   };
 
   return <Stack spacing={2} sx={{ p: { xs: 0, sm: 1 }, maxWidth: 1180, mx: 'auto' }}>
-    <WorkspaceHeading title={text('患者列表', 'Patient list')} />
+    <Typography component="h1" sx={visuallyHidden}>{text('患者列表', 'Patient list')}</Typography>
     <Box component="form" onSubmit={event => {
       event.preventDefault();
       if (searchChanged) {
@@ -79,10 +80,17 @@ function PatientDirectory({ role, actorId }: { role: string; actorId: string }) 
     {Boolean(error) && <Alert severity="error" action={<Button color="inherit" onClick={reload}>{text('重试', 'Retry')}</Button>}>
       {patientDomainErrorCopy(error) ?? text('患者列表加载失败，请重试。', 'Could not load patients. Please retry.')}
     </Alert>}
-    {data && !patients.length && <Typography color="text.secondary" sx={{ py: 3 }}>
+    {data && !patients.length && !loading && !searchChanged && !error && <Paper role="status" variant="outlined" sx={{ textAlign:"center", py:5, px:2 }}>
+      <Box sx={{display:"grid",placeItems:"center",width:64,height:64,mx:"auto",mb:2,borderRadius:"50%",bgcolor:"action.selected",color:"primary.main"}}>
+        {keyword ? <PersonSearchOutlined fontSize="large" /> : <PeopleOutline fontSize="large" />}
+      </Box>
+      <Typography>
       {keyword ? text('没有找到可访问的患者。', 'No matching patients in your directory.')
         : text('当前账号还没有关联患者。', 'Your account has no assigned patients.')}
-    </Typography>}
+      </Typography>
+      {keyword ? <Button variant="outlined" sx={{mt:2}} onClick={() => {setSearchTerm(''); setKeyword(''); setPage(0);}}>
+        {text('清除搜索','Clear search')}</Button> : <Button component={Link} to={basePath} sx={{mt:2}}>{text('返回工作台','Back to workspace')}</Button>}
+    </Paper>}
     {patients.length > 0 && <>
       <TableContainer component={Paper} variant="outlined" sx={{ display: { xs: 'none', md: 'block' } }}>
         <Table>

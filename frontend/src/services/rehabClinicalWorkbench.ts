@@ -2,6 +2,7 @@ import api from './httpClient';
 import type { PublishedRehabCourse, PublishedRehabItem, PublishedRehabPlan, PatientRehabFeedback } from './rehabPublications';
 
 export interface ClinicalPlan {
+  published_version_id?: string | null; active_draft_version_id?: string | null; has_publication_history?: boolean;
   _id: string; name: string; patient_id: string; description?: string; goal?: string;
   start_date?: string; end_date?: string | null; frequency?: string | null; status?: string;
 }

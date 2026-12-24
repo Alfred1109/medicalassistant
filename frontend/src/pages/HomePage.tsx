@@ -144,7 +144,7 @@ export default function HomePage() {
                 icon={<VerifiedUserOutlined sx={{ fontSize: '16px !important' }} />}
                 label={
                   mode === 'oidc'
-                    ? text('OneID 统一身份认证', 'OneID Single Sign-On')
+                    ? text('MedVault 统一身份认证', 'MedVault Single Sign-On')
                     : text('临床康复与随访协作', 'Clinical Rehabilitation & Follow-Up')
                 }
                 sx={(theme) => ({

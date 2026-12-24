@@ -1,6 +1,6 @@
-import { MenuItem, TextField, Typography } from '@mui/material';
+import { Box, Chip, Stack, MenuItem, TextField, Typography } from '@mui/material';
 import { useInterface } from '../../interface/InterfaceProvider';
-import type { DietDiaryEntry } from '../../services/rehabPublications';
+import type { DietDiaryEntry, MealEstimate } from '../../services/rehabPublications';
 
 const meals: Record<DietDiaryEntry['meal_type'], [string, string]> = {
   breakfast: ['早餐', 'Breakfast'],
@@ -32,7 +32,19 @@ export function DietDiaryDetails({ meal }: { meal?: DietDiaryEntry | null }) {
   const { text } = useInterface();
   if (!meal) return null;
   const [zh, en] = meals[meal.meal_type] ?? meals.other;
-  return <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+  return <Stack spacing={1}><Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
     <strong>{text(zh, en)}</strong>{' · '}{meal.food_and_portions}
-  </Typography>;
+  </Typography>{meal.estimate && <Nutrition estimate={meal.estimate} />}</Stack>;
+}
+
+export function Nutrition({ estimate }: { estimate: MealEstimate }) {
+  const { text } = useInterface();
+  return <Box>
+    <Typography variant="subtitle2">{text('本餐估算', 'Meal estimate')} · {estimate.kcal} kcal</Typography>
+    <Stack direction="row" gap={1} flexWrap="wrap" sx={{ mt: 1 }}>
+      <Chip size="small" label={text('蛋白质', 'Protein') + ' ' + estimate.protein_g + ' g'} />
+      <Chip size="small" label={text('脂肪', 'Fat') + ' ' + estimate.fat_g + ' g'} />
+      <Chip size="small" label={text('碳水', 'Carbs') + ' ' + estimate.carbs_g + ' g'} />
+    </Stack>
+  </Box>;
 }

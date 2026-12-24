@@ -50,7 +50,7 @@ export default function PatientJourneyBar({ actor, patient, current }: Props) {
         {current === 'visits' && <Button component={Link} to={to.assessment} state={journey}>{text('ICF 评估', 'ICF assessment')}</Button>}
         {!plan.loading && <>
           <Button component={Link} to={resume || to.plan} state={journey} sx={{ bgcolor: 'action.hover' }}>
-            {resume ? text('返回康复方案', 'Return to plan') : text('康复训练方案', 'Rehabilitation plans')}
+            {resume ? text('返回康复方案', 'Return to plan') : text('康复方案', 'Rehabilitation plans')}
           </Button>
           <Button component={Link} to={to.progress} state={journey}>{text('训练进度', 'Training progress')}</Button>
         </>}

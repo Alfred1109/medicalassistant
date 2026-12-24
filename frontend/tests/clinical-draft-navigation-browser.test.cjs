@@ -49,7 +49,7 @@ test('the clinical editor protects dirty drafts across links, history and browse
 
   await page.goto(origin + '/medical/app/rehab-plans?patientId=patient-a');
   const openPlan = async () => {
-    await page.getByRole('button', { name: '管理内容、发布与患者反馈' }).click();
+    await page.getByRole('button', { name: '管理方案' }).click();
     await page.getByRole('tab', { name: '编辑草稿' }).click();
   };
   const description = page.getByLabel('方案说明');
@@ -95,12 +95,12 @@ test('the clinical editor protects dirty drafts across links, history and browse
   await page.getByRole('button', { name: '保存医护草稿', exact: true }).last().click();
   await page.getByText('草稿已保存，患者尚看不到这次修改。').waitFor();
   await page.getByRole('button', { name: '返回方案列表' }).click();
-  await page.getByRole('button', { name: '管理内容、发布与患者反馈' }).waitFor();
+  await page.getByRole('button', { name: '管理方案' }).waitFor();
   await openPlan();
   await description.fill('放弃后退前的修改');
   await page.evaluate(() => window.history.back());
   await dirtyDialog.getByRole('button', { name: '放弃修改' }).click();
-  await page.getByRole('button', { name: '管理内容、发布与患者反馈' }).waitFor();
+  await page.getByRole('button', { name: '管理方案' }).waitFor();
   await openPlan();
   await description.fill('再次修改');
   await page.getByRole('link', { name: '返回患者工作区' }).click();
