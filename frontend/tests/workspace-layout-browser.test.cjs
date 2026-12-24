@@ -90,7 +90,7 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
   ]) {
     assert.equal(await directory.getByRole('link', { name: label, exact: true }).getAttribute('href'), '/medical' + path);
   }
-  assert.equal(await directory.getByRole('link', { name: '进度报告', exact: true }).count(), 0);
+  assert.equal(await directory.getByRole('link', { name: '康复报告', exact: true }).count(), 0);
   const serviceSearch = directory.getByRole('searchbox', { name: '搜索菜单' });
   await serviceSearch.fill('权限审计');
   assert.equal(await directory.getByRole('link').count(), 1);

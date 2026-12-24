@@ -30,6 +30,10 @@ test(
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const errors = [],
       requests = [];
+    let therapist = false;
+    let showProgress = false;
+    let aiFailed = true;
+    let outcomeDraft;
     let invalidPlan = false;
     let invalidEpisode = false;
     let generatedDraft;
@@ -57,7 +61,7 @@ test(
           authenticated: true,
           identity_state: 'bound',
           clinical_access: true,
-          user: { id: 'doctor-a', role: 'doctor', name: '示例医生', is_active: true },
+          user: therapist ? {id:'therapist-a',role:'health_manager',name:'示例康复治疗师',is_active:true} : { id: 'doctor-a', role: 'doctor', name: '示例医生', is_active: true },
         };
       if (p.endsWith('/doctors/patients'))
         json = [
@@ -83,6 +87,36 @@ test(
       if (p.endsWith('/draft/generation-basis')) json={visit_name:'合成随访',basis:{followup_id:'f'.repeat(24),version:1,review_id:'r',source:'manual_entry'}};
       if (p.endsWith('/generation-rules')) json={items:[],total:0};
       if (p.endsWith('/patient-feedback') || p.endsWith('/training-cycles')) json = {items:[],total:0};
+      if (p.endsWith('/rehabilitation/reports')) json = {items:[],has_more:false};
+      if (p.endsWith('/rehabilitation/reports/patients/'+patient)) {
+        const period = route.request().postDataJSON();
+        assert.equal(period.kind,'outcome');
+        outcomeDraft = { ...period,id:'synthetic',plan_name:planTitle,status:'draft',revision:1,
+          conclusion:'',next_steps:'',snapshot:{patient_name:name,plan_name:planTitle,goal:'独立完成穿衣',
+            measurements:[],followup_count:1,questionnaire_count:2,feedback_count:5,verified_feedback_count:2,
+            accepted_cycle_count:1,comparisons:[{source:'plan',title:'疼痛指数',label:'左肩',
+              prior:7,value:3,change:'-4',from:period.start_date,to:period.end_date}] }};
+        json = outcomeDraft;
+      }
+      if (p.endsWith('/synthetic/compose')) {
+        assert.equal(url.searchParams.get('revision'),'1');
+        if (aiFailed) return route.fulfill({status:503,json:{message:'AI 暂不可用，请重试。'}});
+        json = {conclusion:'疼痛记录值较前降低。',next_steps:'复核测量条件。'};
+      }
+      if (p.endsWith('/synthetic/publish')) {
+        const review = route.request().postDataJSON();
+        assert.equal(review.conclusion,'两次记录采用相同量表，疼痛评分下降。');
+        json = {...outcomeDraft,...review,status:'published',revision:2};
+      }
+      if (showProgress && p.endsWith('/patient-feedback')) {
+        const items = ['pending','verified','return_for_supplement','verified'].map((status,i) => ({
+          id:'feedback-'+i,plan_id:second,version_id:'published',intervention_type:'exercise',
+          execution_status:'completed',performed_at:new Date(Date.parse(stamp)-[0,1,1,4][i]*86400000).toISOString(),
+          clinical_review:{status,revision:0},attachments:[],
+        }));
+        items.push({...items[0],id:'skipped',execution_status:'not_done'});
+        json = {items,total:items.length};
+      }
       if (p.endsWith('/followup-workbench')) {
         const items = wrongVisit ? [{id:'f'.repeat(24),patient_id:other,patient_name:'其他患者的随访'}] : [];
         json = {items,total:items.length,skip:0,limit:10};
@@ -484,6 +518,48 @@ test(
     await page.waitForURL('**/rehab-progress?patientId=' + patient + '&planId=' + second);
     await page.getByRole('link',{name:'查看患者随访',exact:true}).waitFor();
     for (const width of [1280,390,320]) await capture('execution',width);
+    await page.getByText('等待首次执行反馈').waitFor();
+    showProgress = true;
+    await act('刷新反馈').click();
+    await page.getByText('有训练记录待核验',{exact:true}).waitFor();
+    for (const width of [1280,390,320]) await capture('feedback',width);
+    await page.getByRole('button',{name:/历史方案干预反馈.*待核验/}).press('Enter');
+    await page.getByLabel('本次核验意见').fill('请补充');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button',{name:/历史方案干预反馈.*继续核验/}).click();
+    assert.equal(await page.getByLabel('本次核验意见').inputValue(),'请补充');
+    await page.getByLabel('本次核验意见').fill('');
+    await page.keyboard.press('Escape');
+    await page.getByRole('tab',{name:'周期验收'}).click();
+    await act('设置训练周期').click();
+    await page.getByLabel('周期名称').fill('第二期');
+    await page.keyboard.press('Escape');
+    await act('继续编辑周期').click();
+    assert.equal(await page.getByLabel('周期名称').inputValue(),'第二期');
+    await page.getByLabel('周期名称').fill('');
+    await page.keyboard.press('Escape');
+    await page.getByRole('tab',{name:'康复报告'}).click();
+    await page.getByText('该患者暂无康复报告。').waitFor();
+    await act('康复效果').click();
+    await act('AI 生成效果报告').click();
+    await page.getByText('AI 暂不可用，请重试。').waitFor();
+    aiFailed = false;
+    await act('AI 重新起草').press('Enter');
+    await page.getByText(/AI 草稿尚未保存/).waitFor();
+    const conclusion = page.getByRole('textbox',{name:'本期结论'});
+    assert.equal(await conclusion.inputValue(),'疼痛记录值较前降低。');
+    for (const width of [1280,390,320]) {
+      await page.getByText("本期前后对照").evaluate(el => el.closest(".MuiDialogContent-root").scrollTop=0);
+      await capture('outcome',width);
+      assert.ok(await page.locator('[role=dialog]').evaluate(el => el.scrollWidth <= el.clientWidth));
+    }
+    await conclusion.fill('两次记录采用相同量表，疼痛评分下降。');
+    await act('复核发布').click();
+    await act('确认发布').click();
+    await act('下载 PDF').waitFor();
+    await act('关闭').click();
+    await page.getByRole('tab',{name:'执行反馈'}).click();
+    showProgress = false;
     await act('AI 协作 · 分析训练执行').press('Enter');
     await page.getByLabel('协作意见与理由').fill('核对调整依据');
     await act('采纳为参考').click();
@@ -608,6 +684,17 @@ test(
       await page.getByText(/随访记录与当前患者不符/).waitFor();
       assert.equal(await page.getByText(/不匹配的随访|其他患者的随访/).count(),0);
     }
+    therapist = true;
+    showProgress = true;
+    await page.goto(origin+'/medical/app/rehab-progress?patientId='+patient+'&planId='+second);
+    await page.getByText('有训练记录待核验',{exact:true}).waitFor();
+    await capture('therapist',1280);
+    await page.getByText('康复治疗师',{exact:true}).first().waitFor();
+    await capture('therapist',390);
+    await page.getByRole('tab',{name:'康复报告'}).click();
+    await act('生成阶段报告').click();
+    await page.getByRole('dialog',{name:'生成阶段报告'}).waitFor();
+    await page.keyboard.press('Escape');
     assert.deepEqual(errors, []);
   },
 );

@@ -134,6 +134,50 @@ async def _exercise_report_api():
             output = await request("GET", report + "/pdf", "patient")
             assert output.status_code == 200 and output.content.startswith(b"%PDF-")
             assert output.headers["cache-control"] == "no-store"
+
+            from unittest.mock import AsyncMock, patch
+            outcome = {**period, "kind": "outcome"}
+            created = await request("POST", f"/patients/{patient}", "manager", json=outcome)
+            assert created.status_code == 200, created.text
+            path = "/" + created.json()["id"]
+            assert path != report and not created.json()["snapshot"]["comparisons"]
+            assert (await request("POST", path + "/compose?revision=1", "manager")).status_code == 422
+            assert (await request("POST", path + "/compose?revision=1", "patient")).status_code == 403
+            assert (await request("POST", path + "/compose?revision=1", "outside")).status_code == 403
+            for kind, day, value in [("initial", 2, 7), ("follow_up", 20, 3)]:
+                await db.rehab_assessments.insert_one({"patient_id":patient,"plan_id":str(plan),
+                    "assessment_type":kind,"created_at":at.replace(day=day),"pain_level":{"左膝":value}})
+                await db.icf_assessments.insert_one({"patient_id":patient,"assessed_at":at.replace(day=day),
+                    "source":"manual","items":[{"name":"步行","code":"d450","qualifier_kind":"numeric","qualifier":value//2}]})
+                result = await db.rehab_execution_events.insert_one({**event, "performed_at":at.replace(day=day),
+                    "attachments":[{"id":kind,"content_type":"video/mp4"}],
+                    "version_id":str(publication),"prescription_item_id":"a","intervention_type":"exercise","execution_status":"completed"})
+                await db.rehab_pose_analyses.insert_one({"patient_id":patient,"plan_id":str(plan),
+                    "feedback_id":str(result.inserted_id),"prescription_item_id":"a","status":"completed",
+                    "media_id":kind,"evaluation":{"assessment":"adequate"},
+                    "quality":{"person_detected":True,"warnings":[]},"joint_rom":{"knee":{"range_deg":value*10,"samples":12}}})
+            assert (await request("POST", path + "/compose?revision=1", "manager")).status_code == 409
+            updated = await request("POST", f"/patients/{patient}", "manager", json={**outcome,"refresh_revision":1})
+            assert [x["change"] for x in updated.json()["snapshot"]["comparisons"]] == ["-4","-2","-40"]
+            with patch("app.services.rehab_outcomes.complete_text", new_callable=AsyncMock) as model:
+                model.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+                    content='{"conclusion":"疼痛记录值降低。","next_steps":"复核测量条件。"}'))])
+                ai = await request("POST", path + "/compose?revision=2", "manager")
+                assert ai.status_code == 200, ai.text
+                assert "左膝" not in str(model.call_args) and patient not in str(model.call_args)
+                async def change_evidence(**kwargs):
+                    await db.rehab_assessments.update_one({"assessment_type":"initial"}, {"$set":{"pain_level.左膝":6}})
+                    return model.return_value
+
+                model.side_effect = change_evidence
+                assert (await request("POST", path + "/compose?revision=2", "doctor")).status_code == 409
+                await db.rehab_assessments.update_one({"assessment_type":"initial"}, {"$set":{"pain_level.左膝":7}})
+                model.side_effect = TimeoutError()
+                assert (await request("POST", path + "/compose?revision=2", "doctor")).status_code == 503
+            assert (await request("GET", path, "doctor")).json()["conclusion"] == ""
+            assert (await request("POST", path + "/publish", "doctor", json={**ai.json(),"expected_revision":2})).status_code == 200
+            assert (await request("GET", path + "/pdf", "patient")).content.startswith(b"%PDF-")
+            assert (await request("POST", path + "/compose?revision=2", "doctor")).status_code == 409
     finally:
         await mongo.drop_database(db.name)
         mongo.close()

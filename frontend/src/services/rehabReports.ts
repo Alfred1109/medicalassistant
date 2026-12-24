@@ -1,6 +1,7 @@
 import api from './httpClient';
 
 export interface RehabReportSummary {
+  kind?: 'progress' | 'outcome';
   id: string;
   plan_id: string;
   plan_name: string;
@@ -12,6 +13,8 @@ export interface RehabReportSummary {
 }
 export interface RehabReport extends RehabReportSummary {
   snapshot: {
+    comparisons?: Array<{source:'plan'|'icf'|'video'; title:string; label:string;
+      from:string; to:string; prior:number; value:number; change:string}>;
     patient_name: string;
     plan_name: string;
     goal: string;
@@ -27,6 +30,7 @@ export interface RehabReport extends RehabReportSummary {
   next_steps: string;
 }
 export interface ReportPeriod {
+  kind?: RehabReportSummary['kind'];
   plan_id: string;
   start_date: string;
   end_date: string;
@@ -49,6 +53,8 @@ export const rehabReports = {
     `${patientPath(patientId)}/plans`, { signal }),
   detail: (id: string, signal: AbortSignal) => api.get<RehabReport>(reportPath(id), { signal }),
   generate: (patientId: string, period: ReportPeriod) => api.post<RehabReport>(patientPath(patientId), period),
+  compose: (id: string, revision: number) => api.post<Pick<RehabReport,'conclusion'|'next_steps'>>(
+    reportPath(id) + '/compose', null, { params:{ revision }, timeout:45000 }),
   save: (id: string, review: ReportReview) => api.put<RehabReport>(`${reportPath(id)}/draft`, review),
   publish: (id: string, review: ReportReview) => api.post<RehabReport>(`${reportPath(id)}/publish`, review),
   pdf: (id: string) => api.get<Blob>(`${reportPath(id)}/pdf`, { responseType: 'blob' }),

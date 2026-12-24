@@ -1,3 +1,4 @@
+import ProgressOverview, { trainingReview } from './ProgressOverview';
 import { Chip, LinearProgress } from '@mui/material';
 import { FitnessCenter, Restaurant, Medication, Psychology, Assignment, MonitorHeart, School, Healing, AutoAwesome, ArrowBack, Refresh, History, ExpandMore, ChevronRight } from '@mui/icons-material';
 import { useInterface } from '../../interface/InterfaceProvider';
@@ -238,7 +239,7 @@ function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable }: { pl
           <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{draft.food_and_portions}</Typography>
           <Nutrition estimate={draft.estimate} />
           {draft.comparison?.map(line => <Typography variant="body2" key={line}>{line}</Typography>)}
-          <Typography variant="caption">{text('照片无法准确反映份量和用油。修改食物会清除估算，可重新识别。', 'Portions and cooking oil are uncertain. Editing clears the estimate; you can run it again.')}</Typography>
+          <Typography variant="caption">{text('修改食物将清除估算', 'Editing clears the estimate.')}</Typography>
           {!accepted && <Button disabled={pending} variant="contained" onClick={() => { changed(); setFoods(draft.food_and_portions); setAccepted(true); }}>{text('确认并填入本餐', 'Confirm and use')}</Button>}
           <Button disabled={pending} onClick={() => { changed(); clearEstimate(); }}>{text('不使用估算', 'Discard estimate')}</Button>
         </Stack>}
@@ -499,8 +500,8 @@ function PatientCycles({ planId }: { planId: string }) {
 
 function FeedbackReview({ record }: { record: PatientRehabFeedback }) {
   const { label } = useInterface();
-  const review = record.clinical_review;
-  if (record.intervention_type !== 'exercise' || record.execution_status === 'not_done' || !review) return null;
+  const review = trainingReview(record);
+  if (!review) return null;
   return <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
     {label('医护核验：')}{label(review.status === 'verified' ? '通过' :
       review.status === 'return_for_supplement' ? '退回补充' : '待核验')}
@@ -518,29 +519,43 @@ function PatientProgressSummary({ plan, accountId }: { plan: PublishedRehabPlan;
     return data;
   }, [plan.id, accountId]);
   const { data, loading, error, reload } = useAsyncResource(load);
+  const firstReturn = data?.items.find(row => trainingReview(row)?.status === 'return_for_supplement');
+  const supplement = (row: PatientRehabFeedback) => <Box>
+    <Button variant="contained" component={RouterLink} to={'/app/rehab-plans/' + plan.id + '#feedback-' + row.id}
+      state={{ returnTo: location.pathname + location.search, returnPlan: plan.id }}>{uiLabel('去补交')}</Button>
+  </Box>;
   return <Stack spacing={1.5}>
-    <RehabReports context={{ planId: plan.id, role: 'patient' }} />
-    <PatientCycles planId={plan.id} />
-    <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={1}>
-      <Typography variant="h6">{uiLabel("最近反馈")}{data ? `（共 ${data.total} 条）` : ''}</Typography>
+    {!loading && !error && data && data.total > 0 && <ProgressOverview rows={data.items} total={data.total} patient
+      action={firstReturn && <Stack spacing={1}>
+        <Typography variant="body2">{feedbackReference(firstReturn,plan)} · {dateText(firstReturn.performed_at)}</Typography>
+        <FeedbackReview record={firstReturn} />
+        {supplement(firstReturn)}
+      </Stack>} />}
+    <Box sx={{ display:'grid', gridTemplateColumns:{xs:'minmax(0,1fr)',md:'minmax(0,1.3fr) minmax(0,1fr)'},gap:2 }}>
+    <Stack spacing={1}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap">
+        <Typography variant="h6">{uiLabel("最近反馈")}</Typography>
+        <Button component={RouterLink} to={'/app/rehab-plans/' + plan.id + '#execution-history'}
+          state={{ fromProgress:true, returnTo: location.pathname + location.search, returnPlan: plan.id }} endIcon={<ChevronRight />}>全部执行记录</Button>
+      </Stack>
       {loading && <CircularProgress size={20} aria-label={uiLabel("正在加载反馈")} />}
       {!!error && <Alert severity="error" action={<Button onClick={reload}>{uiLabel("重试")}</Button>}>
         {patientDomainErrorCopy(error) ?? uiLabel("暂时无法读取训练反馈。")}
       </Alert>}
-      {data?.items.length === 0 && <Typography color="text.secondary">{uiLabel("暂无执行反馈。")}</Typography>}
-      {data?.items.map(row => <Box key={row.id} sx={{ overflowWrap: "anywhere" }}>
+      {data?.total === 0 && <Typography color="text.secondary">{uiLabel("暂无执行反馈。")}</Typography>}
+      {data?.items.map(row => <Box key={row.id} sx={{ overflowWrap: "anywhere", borderLeft:3, borderColor:trainingReview(row)?.status === "return_for_supplement" ? "warning.main" : "divider", pl:1.5, py:0.5 }}>
         <Typography variant="body2" color="text.secondary">{feedbackReference(row, plan)} · {dateText(row.performed_at)}</Typography>
         <DietDiaryDetails meal={row.diet_log} />
         <MedicationDoseDetails dose={row.medication_log} />
         {row.feelings && <Typography variant="body2">{row.feelings}</Typography>}
-        <FeedbackReview record={row} />
-        {row.clinical_review?.status === 'return_for_supplement' && <Button component={RouterLink}
-          to={'/app/rehab-plans/' + plan.id + '#feedback-' + row.id}
-          state={{ returnTo: location.pathname + location.search, returnPlan: plan.id }}>
-          {uiLabel('去补交')}
-        </Button>}
+        {row === firstReturn ? <Typography variant="body2" color="text.secondary">待补交</Typography> : <FeedbackReview record={row} />}
+        {row !== firstReturn && trainingReview(row)?.status === 'return_for_supplement' && supplement(row)}
       </Box>)}
-    </Stack></Paper>
+    </Stack>
+    <Stack spacing={1.5}>
+      <RehabReports context={{ planId: plan.id, role: "patient" }} />
+      <PatientCycles planId={plan.id} />
+    </Stack></Box>
   </Stack>;
 }
 
@@ -557,7 +572,7 @@ function PatientPlanListForActor({ progress, accountId }: { progress: boolean; a
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedPage = Number(searchParams.get('page'));
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 1 && requestedPage <= 501 ? requestedPage - 1 : 0;
-  const expandedPlan = progress ? searchParams.get('expanded') || '' : '';
+  const expandedPlan = progress ? (searchParams.get('expanded') ?? (items.find(plan => !plan.completion) ?? items[0])?.id) : '';
   const setPage = useCallback((nextPage: number) => setSearchParams(previous => {
     const next = new URLSearchParams(previous);
     if (nextPage === 0) next.delete('page');
@@ -591,9 +606,8 @@ function PatientPlanListForActor({ progress, accountId }: { progress: boolean; a
   }, [items, loading, location.state]);
 
   return <Container maxWidth="md"><Stack spacing={2}>
-    <Typography component="h1" variant="h4">{progress ? uiLabel("康复进度报告") : uiLabel("我的康复方案")}</Typography>
-    {progress ? <Typography color="text.secondary">{uiLabel("按方案查看本人执行反馈、训练周期和医护验收记录。")}</Typography>
-      : <Box><Button component={RouterLink} to="/app/patient/todos" startIcon={<Assignment />} endIcon={<ChevronRight />}>{uiLabel('查看待办')}</Button></Box>}
+    <Typography component="h1" variant="h4">{progress ? uiLabel("康复报告") : uiLabel("我的康复方案")}</Typography>
+    {!progress && <Box><Button component={RouterLink} to="/app/patient/todos" startIcon={<Assignment />} endIcon={<ChevronRight />}>{uiLabel('查看待办')}</Button></Box>}
     {loading && <CircularProgress size={24} aria-label={uiLabel("正在加载方案")} />}
     {error && <Alert severity="error" action={<Button onClick={() => setReload(value => value + 1)}>{uiLabel("重试")}</Button>}>{error}</Alert>}
     {!loading && !error && items.length === 0 && <Alert severity="info">{uiLabel("暂无医护发布的康复方案。")}</Alert>}
@@ -601,12 +615,16 @@ function PatientPlanListForActor({ progress, accountId }: { progress: boolean; a
       const group = items.filter(plan => Boolean(plan.completion) === history);
       if (!group.length) return null;
       return <Stack key={String(history)} spacing={1.5}>
-        <Typography variant="h6" component="h2">{uiLabel(history ? '历史方案' : '当前方案')}</Typography>
+        {(!progress || history) && <Typography variant="h6" component="h2">{uiLabel(history ? '历史方案' : '当前方案')}</Typography>}
         {group.map(plan => {
           const training = !history && !progress && plan.items.some(item => item.intervention_type === 'exercise');
-          const open = (hash = '') => navigate('/app/rehab-plans/' + plan.id + hash, {
-            state: { returnTo: location.pathname + location.search, returnPlan: plan.id },
-          });
+          const open = (hash = '') => {
+            const back = new URLSearchParams(location.search);
+            if (progress) back.set('expanded',plan.id);
+            navigate('/app/rehab-plans/' + plan.id + hash, {
+              state: { returnTo: location.pathname + (back.size ? '?' + back : ''), returnPlan: plan.id },
+            });
+          };
           return <Card variant="outlined" key={plan.id} id={'plan-card-' + plan.id} tabIndex={-1} sx={{ scrollMarginTop: 96 }}><CardContent><Stack spacing={1}>
             <Stack direction="row" gap={1} justifyContent="space-between" alignItems="center">
               <Typography variant="h6" component="h3" sx={{overflowWrap:'anywhere'}}>{plan.content.name || uiLabel("康复方案")}</Typography>
@@ -614,23 +632,23 @@ function PatientPlanListForActor({ progress, accountId }: { progress: boolean; a
             </Stack>
             <Typography variant="body2" color="text.secondary">{uiLabel("发布时间：")}{dateText(plan.published_at)}</Typography>
             {plan.content.goal && <Typography>{uiLabel("目标：")}{plan.content.goal}</Typography>}
-            <Stack direction="row" gap={1} flexWrap="wrap">
+            {!progress && <Stack direction="row" gap={1} flexWrap="wrap">
               {(Object.keys(categories) as RehabInterventionType[]).map(type => {
                 const count = plan.items.filter(item => item.intervention_type === type).length;
                 const Icon = categoryIcons[type];
                 return count ? <Chip key={type} size="small" icon={<Icon />} label={uiLabel(categories[type]) + ' · ' + count} /> : null;
               })}
-            </Stack>
-            <Stack direction="row" gap={1} flexWrap="wrap" pt={1}>
+            </Stack>}
+            <Stack direction="row" gap={1} flexWrap="wrap" pt={progress ? 0 : 1}>
               {training && <Button variant="contained" startIcon={<FitnessCenter />} onClick={() => open('#patient-feedback')}>{uiLabel('记录训练')}</Button>}
               {progress && <Button onClick={() => setSearchParams(previous => {
                 const next = new URLSearchParams(previous);
-                if (expandedPlan === plan.id) next.delete('expanded');
+                if (expandedPlan === plan.id) next.set('expanded', '');
                 else next.set('expanded', plan.id);
                 return next;
               }, { replace: true })}
               aria-expanded={expandedPlan === plan.id}>{expandedPlan === plan.id ? uiLabel("收起进度") : uiLabel("查看进度")}</Button>}
-              <Button variant={training || history || progress ? "outlined" : "contained"} onClick={() => open()}>{progress ? uiLabel("查看方案和全部反馈") : uiLabel("查看方案")}</Button></Stack>
+              <Button variant={training || history || progress ? "outlined" : "contained"} onClick={() => open()}>{uiLabel("查看方案")}</Button></Stack>
             {progress && expandedPlan === plan.id && <PatientProgressSummary key={plan.id} plan={plan} accountId={accountId} />}
           </Stack></CardContent></Card>;
         })}
@@ -757,9 +775,10 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
 
   return <Container maxWidth="md"><Stack spacing={2}>
     {journal ? <Box><Button startIcon={<ArrowBack />} onClick={() => {
-      if (location.state?.fromPlan) navigate(-1);
+      if (location.state?.fromProgress) navigate(destination, {replace:true,state:{returnPlan:state?.returnPlan}});
+      else if (location.state?.fromPlan) navigate(-1);
       else navigate(location.pathname, {replace:true, state});
-    }}>{uiLabel("返回方案")}</Button></Box> : <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1}><Button startIcon={<ArrowBack />} onClick={() => navigate(destination, { state: { returnPlan: state?.returnPlan } })}>
+    }}>{uiLabel(location.state?.fromProgress ? "返回康复进度" : "返回方案")}</Button></Box> : <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1}><Button startIcon={<ArrowBack />} onClick={() => navigate(destination, { state: { returnPlan: state?.returnPlan } })}>
       {uiLabel(destination.startsWith('/app/patient/main-dashboard') ? "返回首页" : destination.startsWith('/app/patient/statistics') ? "返回我的康复数据" : destination === '/app/patient/todos' ? "返回待办" : destination.startsWith('/app/rehab-progress') ? "返回康复进度" : "返回我的方案")}
     </Button><Button startIcon={<Refresh />} disabled={loading} onClick={() => setReload(value => value + 1)}>{uiLabel("刷新方案")}</Button></Stack>}
     {loading && <CircularProgress size={24} aria-label={uiLabel("正在加载方案")} />}

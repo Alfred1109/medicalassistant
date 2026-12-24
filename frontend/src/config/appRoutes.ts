@@ -154,7 +154,7 @@ export const APP_ROUTES: AppRouteNode[] = [
   {
     id: 'rehab-progress',
     path: 'rehab-progress',
-    menu: { name: '进度报告', icon: 'trendingUp' },
+    menu: { name: '康复报告', icon: 'trendingUp' },
   },
   { id: 'profile', path: 'profile', hidden: true },
   { id: 'settings', path: 'settings', hidden: true },

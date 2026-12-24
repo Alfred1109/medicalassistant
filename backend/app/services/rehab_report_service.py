@@ -4,6 +4,7 @@ from hashlib import sha256
 from math import isfinite
 from zoneinfo import ZoneInfo
 
+from app.services import rehab_outcomes
 from app.episodes.scope import evidence_filter
 from app.core.patient_access import resolve_self_patient_entity
 from app.core.patient_identity import identity_candidates
@@ -86,7 +87,7 @@ class RehabReportService:
 
     @staticmethod
     def _summary(row):
-        return {"id": row["_id"], **{key: row[key] for key in (
+        return {"id": row["_id"], "kind": row.get("kind", "progress"), **{key: row[key] for key in (
             "plan_id", "start_date", "end_date", "status", "revision")},
             "plan_name": row["snapshot"]["plan_name"],
             "published_at": utc_iso(row["published_at"]) if row.get("published_at") else None}
@@ -108,7 +109,28 @@ class RehabReportService:
             raise error("REHAB_REPORT_NOT_FOUND", "康复报告不存在", 404)
         return self._detail(row)
 
-    async def _snapshot(self, plan, patient, start, end, session):
+    async def compose(self, report_id, actor, revision):
+        self._staff(actor)
+
+        async def check(session):
+            row = await self._read(report_id, session)
+            plan = await self.publication._plan(row["plan_id"], session)
+            if str(plan["patient_id"]) != row["patient_id"]:
+                raise error("REHAB_REPORT_PLAN_MISMATCH", "方案归属已变化", 409)
+            patient = await self.publication._authorize(plan, actor, session, write=True)
+            if row.get("kind") != "outcome" or row["status"] != "draft" or row["revision"] != revision:
+                raise error("REHAB_REPORT_REVISION", "请重新打开效果报告草稿")
+            current = await self._snapshot(plan, patient, row["start_date"], row["end_date"], session, "outcome")
+            if current != row["snapshot"]:
+                raise error("REHAB_REPORT_SOURCE_CHANGED", "资料已变化，请重新取数")
+            return current
+
+        snapshot = await run_rehab_transaction(self.db, check)
+        suggestion = await rehab_outcomes.compose(snapshot)
+        await run_rehab_transaction(self.db, check)
+        return suggestion
+
+    async def _snapshot(self, plan, patient, start, end, session, kind="progress"):
         version = await self.publication._published(plan, session)
         content = public_content(version["snapshot"])
         plan_id = str(plan["_id"])
@@ -152,7 +174,8 @@ class RehabReportService:
         cycle_count = await self.db.rehab_training_cycles.count_documents(
             {"plan_id": plan_id, "start_date": {"$gte": start}, "end_date": {"$lte": end},
              "status": "accepted"}, session=session)
-        return {**({"episode_id": plan["episode_id"], "followup_scope": "plan"} if references is not None else {}),
+        extra = {"comparisons": await rehab_outcomes.comparisons(self.db, events, session)} if kind == "outcome" else {}
+        return {**extra, **({"episode_id": plan["episode_id"], "followup_scope": "plan"} if references is not None else {}),
                 "patient_name": str(patient.get("name") or "患者"), "plan_name": content["name"],
                 "goal": content["goal"], "publication_id": str(version["_id"]),
                 "followup_count": followup_count, "questionnaire_count": questionnaire_count,
@@ -162,7 +185,8 @@ class RehabReportService:
     async def generate(self, patient_id, actor, payload):
         self._staff(actor)
         start, end = payload.start_date.isoformat(), payload.end_date.isoformat()
-        report_id = sha256(f"{patient_id}:{payload.plan_id}:{start}:{end}".encode()).hexdigest()
+        key = f"{patient_id}:{payload.plan_id}:{start}:{end}"
+        report_id = sha256((key if payload.kind == "progress" else key + ":outcome").encode()).hexdigest()
 
         async def write(session):
             plan = await self.publication._plan(payload.plan_id, session)
@@ -175,11 +199,11 @@ class RehabReportService:
             if payload.refresh_revision is not None:
                 if not row or row["status"] != "draft" or row["revision"] != payload.refresh_revision:
                     raise error("REHAB_REPORT_REVISION", "报告已变化，请重新打开")
-            snapshot = await self._snapshot(plan, patient, start, end, session)
+            snapshot = await self._snapshot(plan, patient, start, end, session, payload.kind)
             if row:
                 row = await self._update(row, {"snapshot": snapshot}, session)
             else:
-                row = {"_id": report_id, "plan_id": payload.plan_id, "patient_id": patient_id,
+                row = {"_id": report_id, "kind": payload.kind, "plan_id": payload.plan_id, "patient_id": patient_id,
                        "start_date": start, "end_date": end, "snapshot": snapshot,
                        "conclusion": "", "next_steps": "", "revision": 1, "status": "draft",
                        "created_by": str(actor.id), "created_at": now_utc(), "updated_at": now_utc()}
@@ -219,7 +243,9 @@ class RehabReportService:
                 raise error("REHAB_REPORT_REVISION", "报告已变化，请重新打开")
             changes = {**notes, "updated_by": str(actor.id)}
             if publish:
-                snapshot = await self._snapshot(plan, patient, row["start_date"], row["end_date"], session)
+                snapshot = await self._snapshot(plan, patient, row["start_date"], row["end_date"], session, row.get("kind", "progress"))
+                if not snapshot.get("comparisons", True):
+                    raise error("REPORT_EVIDENCE_MISSING", "缺少可对照记录，不能发布效果报告", 422)
                 if snapshot != row["snapshot"]:
                     raise error("REHAB_REPORT_SOURCE_CHANGED", "报告资料已变化，请重新取数并核对后发布")
                 changes.update(status="published", published_by=str(actor.id), published_at=now_utc())

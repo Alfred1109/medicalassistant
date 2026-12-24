@@ -39,6 +39,12 @@ async def detail(report_id: str, actor=Depends(get_current_active_user), svc=Dep
     return await svc.detail(report_id, actor)
 
 
+@router.post("/{report_id}/compose")
+async def compose(report_id: str, revision: int = Query(ge=1),
+                  actor=Depends(get_current_active_user), svc=Depends(service)):
+    return await svc.compose(report_id, actor, revision)
+
+
 @router.put("/{report_id}/draft")
 async def save(report_id: str, body: ReportReview,
                actor=Depends(get_current_active_user), svc=Depends(service)):

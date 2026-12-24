@@ -11,7 +11,7 @@ import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useBlocker, useLocation, useSearchParams, type BlockerFunction } from 'react-router-dom';
-import { Alert, Box, Button, Card, CardContent, Checkbox, Chip, CircularProgress, Container, Dialog,
+import { Drawer, Alert, Box, Button, Card, CardContent, Checkbox, Chip, CircularProgress, Container, Dialog,
   DialogActions, DialogContent, DialogTitle, Divider, FormControlLabel, MenuItem, Paper, Stack,
   Tab, Tabs, TablePagination, TextField, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
@@ -32,7 +32,8 @@ import PlanVersionHistoryDialog from '../../components/Rehabilitation/PlanVersio
 import PatientSelfTaskCreateDialog from './PatientSelfTaskCreateDialog';
 import ReviewedDraftRules from './ReviewedDraftRules';
 import PlanCompletion from './PlanCompletion';
-import { RehabReportAction } from './RehabReports';
+import ProgressOverview, { trainingReview } from './ProgressOverview';
+import RehabReports, { RehabReportAction } from './RehabReports';
 import { formIntegrationService, type PatientSelfTask } from '../../services/formIntegrationService';
 import { patientQuestionnaireStatus, patientQuestionnaireTitle, validQuestionnaireTaskId } from '../../utils/patientSelfQuestionnaire';
 
@@ -501,8 +502,8 @@ function SignatureRecord({ signature }: { signature: PublicationSignature }) {
 
 const cycleNoteKey = (cycle: TrainingCycle) => cycle.id + ':' + cycle.revision;
 
-function TrainingCycles({ planId, patientId, role, refreshToken, onReviewState, readOnly = false }: {
-  planId: string; patientId: string; role: string; refreshToken: number; readOnly?: boolean; onReviewState: (state: ReviewState) => void;
+function TrainingCycles({ compact, planId, patientId, role, refreshToken, onReviewState, readOnly = false }: {
+  compact?: boolean; planId: string; patientId: string; role: string; refreshToken: number; readOnly?: boolean; onReviewState: (state: ReviewState) => void;
 }) {
   const { label: uiLabel } = useInterface();
   const [cycles, setCycles] = useState<TrainingCycle[]>([]);
@@ -515,6 +516,7 @@ function TrainingCycles({ planId, patientId, role, refreshToken, onReviewState, 
   const [end, setEnd] = useState('');
   const [editingCycle, setEditingCycle] = useState<TrainingCycle | null>(null);
   const [note, setNote] = useState<Record<string, string>>({});
+  const [formOpen, setFormOpen] = useState(false);
   const cycleFormChanged =
     title !== (editingCycle?.title ?? '') || start !== (editingCycle?.start_date ?? '') || end !== (editingCycle?.end_date ?? '');
   const hasAcceptanceNote = cycles.some(cycle => cycle.status === 'open' && note[cycleNoteKey(cycle)]?.trim());
@@ -543,7 +545,7 @@ function TrainingCycles({ planId, patientId, role, refreshToken, onReviewState, 
         return;
       }
       cycleAttempt.current = null;
-      setTitle(''); setStart(''); setEnd(''); setReload(value => value + 1);
+      setFormOpen(false); setTitle(''); setStart(''); setEnd(''); setReload(value => value + 1);
     } catch (failure) { setError(workbenchError(failure, '训练周期创建失败，请检查日期是否与已有周期重叠。')); }
     finally { setPending(false); }
   };
@@ -559,7 +561,7 @@ function TrainingCycles({ planId, patientId, role, refreshToken, onReviewState, 
         return;
       }
       cycleAttempt.current = null;
-      setEditingCycle(null); setTitle(''); setStart(''); setEnd(''); setReload(value => value + 1);
+      setEditingCycle(null); setFormOpen(false); setTitle(''); setStart(''); setEnd(''); setReload(value => value + 1);
     } catch (failure) { setError(workbenchError(failure, '训练周期未更新。开始后的周期或已有训练反馈的周期不能调整。')); }
     finally { setPending(false); }
   };
@@ -581,9 +583,33 @@ function TrainingCycles({ planId, patientId, role, refreshToken, onReviewState, 
     finally { setPending(false); }
   };
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
-  return <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={1.5}>
-    <Typography variant="h6">{uiLabel("训练周期与统一验收")}</Typography>
-      <Typography variant="body2" color="text.secondary">{uiLabel("训练周期由医护单独设置，按北京时间自然日计算。最后一天结束后，且周期内所有需核验的训练视频均已通过，才能提交统一验收记录。")}</Typography>
+  const form = <>
+    <TextField label={uiLabel("周期名称")} value={title} disabled={pending} inputProps={{ maxLength: 120 }} onChange={event => { cycleAttempt.current = null; setTitle(event.target.value); }} />
+    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+      <TextField label={uiLabel("开始日期")} type="date" value={start} disabled={pending} InputLabelProps={{ shrink: true }} onChange={event => { cycleAttempt.current = null; setStart(event.target.value); }} />
+      <TextField label={uiLabel("结束日期")} type="date" value={end} disabled={pending} InputLabelProps={{ shrink: true }} onChange={event => { cycleAttempt.current = null; setEnd(event.target.value); }} />
+    </Stack>
+    <Box><Button variant="outlined" disabled={pending || !title.trim() || !start || !end || end < start}
+      onClick={editingCycle ? update : create}>{editingCycle ? '保存周期调整' : '保存训练周期'}</Button>
+      {editingCycle && <Button disabled={pending} onClick={() => { cycleAttempt.current = null; setEditingCycle(null); setFormOpen(false); setTitle(''); setStart(''); setEnd(''); }}>{uiLabel("取消调整")}</Button>}</Box></>;
+  return <Paper variant="outlined" sx={{ p: compact ? 0 : 2, ...(compact && {border:0}) }}><Stack spacing={1.5}>
+    <Stack direction="row" flexWrap="wrap" alignItems="center" justifyContent="space-between">
+      <Typography variant="h6">{uiLabel("训练周期与统一验收")}</Typography>
+      {compact && !readOnly && <Button variant="outlined" startIcon={<Add />} disabled={pending} onClick={() => setFormOpen(true)}>
+        {cycleFormChanged || editingCycle ? '继续编辑周期' : '设置训练周期'}
+      </Button>}
+    </Stack>
+    {compact && !readOnly && <Drawer anchor="right" open={formOpen} onClose={() => !pending && setFormOpen(false)}
+      PaperProps={{role:'dialog','aria-label':'训练周期设置',sx:{width:'min(100vw, 480px)',p:2.5}}}>
+      <Stack spacing={2.5}>
+        <Stack direction="row" alignItems="center" justifyContent="space-between">
+          <Typography variant="h6">{editingCycle ? '调整训练周期' : '设置训练周期'}</Typography>
+          <Button disabled={pending} onClick={() => setFormOpen(false)}>收起</Button>
+        </Stack>
+        {error && <Alert severity="error">{error}</Alert>}
+        {form}
+      </Stack>
+    </Drawer>}
     {error && <Alert severity="error" action={<Button disabled={pending || loading} onClick={() => setReload(value => value + 1)}>重新读取训练周期</Button>}>{error}</Alert>}{loading && <CircularProgress size={22} aria-label={uiLabel("正在读取训练周期")} />}
     {!loading && !error && !cycles.length && <Typography color="text.secondary">{uiLabel("尚未设置训练周期。")}</Typography>}
     {cycles.map(cycle => {
@@ -595,7 +621,7 @@ function TrainingCycles({ planId, patientId, role, refreshToken, onReviewState, 
           <Chip size="small" label={cycle.status === 'accepted' ? '已验收' : ended ? '周期已结束' : uiLabel("进行中")} color={cycle.status === 'accepted' ? 'success' : 'default'} /></Stack>
         <Typography variant="body2">{uiLabel("周期：")}{cycle.start_date} 至 {cycle.end_date}</Typography>
         {!readOnly && cycle.status === 'open' && cycle.start_date > today && cycle.feedback_count === 0 &&
-          <Box><Button size="small" disabled={pending || cycleFormChanged} onClick={() => { cycleAttempt.current = null; setEditingCycle(cycle); setTitle(cycle.title); setStart(cycle.start_date); setEnd(cycle.end_date); }}>{uiLabel("调整周期")}</Button></Box>}
+          <Box><Button size="small" disabled={pending || cycleFormChanged} onClick={() => { cycleAttempt.current = null; setFormOpen(true); setEditingCycle(cycle); setTitle(cycle.title); setStart(cycle.start_date); setEnd(cycle.end_date); }}>{uiLabel("调整周期")}</Button></Box>}
         {typeof cycle.feedback_count === 'number' && <Typography variant="body2">{uiLabel("训练反馈")}{' '}{cycle.feedback_count} {uiLabel("条 · 已核验")}{' '}{cycle.verified_count ?? 0} {uiLabel("条 · 待核验")}{' '}{pendingReviews ?? '—'} 条</Typography>}
         {cycle.acceptance && <><Typography variant="body2">{uiLabel("验收时间：")}{dateText(cycle.acceptance.accepted_at)}</Typography>
           <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{uiLabel("验收记录：")}{cycle.acceptance.note}</Typography></>}
@@ -604,20 +630,13 @@ function TrainingCycles({ planId, patientId, role, refreshToken, onReviewState, 
         }} /></Box>}
         {!readOnly && cycle.status === 'open' && <><TextField label={uiLabel("周期验收记录")} multiline minRows={2} value={note[cycleNoteKey(cycle)] || ''} disabled={pending || !ended}
           inputProps={{ maxLength: 2000 }} onChange={event => { cycleAttempt.current = null; setNote(value => ({ ...value, [cycleNoteKey(cycle)]: event.target.value })); }} />
-          {!ended && <Typography variant="caption" color="text.secondary">{uiLabel("周期最后一天结束后，才能进行统一验收。")}</Typography>}
-          {pendingReviews !== undefined && pendingReviews > 0 && <Alert severity="info">{uiLabel("还有")}{' '}{pendingReviews} {uiLabel("条训练反馈待核验，请完成核验后再验收。")}</Alert>}
+          {!ended && <Typography variant="caption" color="text.secondary">{uiLabel("周期结束后可验收（北京时间）")}</Typography>}
+          {pendingReviews !== undefined && pendingReviews > 0 && <Alert severity="info">{uiLabel("还有")}{' '}{pendingReviews} {uiLabel("条训练反馈待核验")}</Alert>}
           <Box><Button variant="contained" disabled={pending || !mayAccept || !(note[cycleNoteKey(cycle)] || '').trim()} onClick={() => accept(cycle)}>{uiLabel("完成本周期验收")}</Button></Box></>}
       </Stack></Paper>;
     })}
-    {!readOnly && <><Divider /><Typography variant="subtitle1">{editingCycle ? '调整训练周期' : '设置训练周期'}</Typography>
-    <TextField label={uiLabel("周期名称")} value={title} disabled={pending} inputProps={{ maxLength: 120 }} onChange={event => { cycleAttempt.current = null; setTitle(event.target.value); }} />
-    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-      <TextField label={uiLabel("开始日期")} type="date" value={start} disabled={pending} InputLabelProps={{ shrink: true }} onChange={event => { cycleAttempt.current = null; setStart(event.target.value); }} />
-      <TextField label={uiLabel("结束日期")} type="date" value={end} disabled={pending} InputLabelProps={{ shrink: true }} onChange={event => { cycleAttempt.current = null; setEnd(event.target.value); }} />
-    </Stack>
-    <Box><Button variant="outlined" disabled={pending || !title.trim() || !start || !end || end < start}
-      onClick={editingCycle ? update : create}>{editingCycle ? '保存周期调整' : '保存训练周期'}</Button>
-      {editingCycle && <Button disabled={pending} onClick={() => { cycleAttempt.current = null; setEditingCycle(null); setTitle(''); setStart(''); setEnd(''); }}>{uiLabel("取消调整")}</Button>}</Box></>}
+    {!readOnly && !compact && <><Divider /><Typography variant="subtitle1">{editingCycle ? '调整训练周期' : '设置训练周期'}</Typography>
+    {form}</>}
   </Stack></Paper>;
 }
 
@@ -631,8 +650,9 @@ function useReviewState(report: (state: ReviewState) => void, saving: boolean, e
   }, [report, saving, editing]);
 }
 
-function FeedbackList({ planId, feedbackId, publication, refreshCycles, onReviewState }: {
+function FeedbackList({ panels, planId, feedbackId, publication, refreshCycles, onReviewState }: {
   onReviewState: (state: ReviewState) => void;
+  panels?: { cycles: React.ReactNode; reports: React.ReactNode };
   planId: string; feedbackId?: string; publication: DraftState['published']; refreshCycles: () => void }) {
   const { label: uiLabel } = useInterface();
   const [rows, setRows] = useState<ClinicalFeedback[]>([]);
@@ -641,6 +661,8 @@ function FeedbackList({ planId, feedbackId, publication, refreshCycles, onReview
   const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [tab, setTab] = useState(0);
+  const [selected, setSelected] = useState('');
   const [readyVideos, setReadyVideos] = useState<Record<string, boolean>>({});
   const videosFor = (row: ClinicalFeedback) => [
     ...(row.attachments || []), ...(row.supplements || []).flatMap(entry => entry.attachments || []),
@@ -680,7 +702,9 @@ function FeedbackList({ planId, feedbackId, publication, refreshCycles, onReview
     return () => controller.abort();
   }, [planId, page, reload, feedbackId]);
   const labels = { completed: '已执行', partial: '部分执行', not_done: '未执行' };
+  const closeRecord = () => { setSelected(''); setReadyVideos({}); };
   const refreshFeedback = () => {
+    closeRecord();
     setReload(value => value + 1);
     refreshCycles();
   };
@@ -702,16 +726,11 @@ function FeedbackList({ planId, feedbackId, publication, refreshCycles, onReview
     } catch (failure) { setError(workbenchError(failure, '视频核验未保存，请刷新反馈后重试。')); }
     finally { setReviewing(false); }
   };
-  return <Stack spacing={1.5}>
-    <Stack direction="row" justifyContent="space-between"><Typography variant="h6">{uiLabel("患者执行反馈")}</Typography>
-      <Button onClick={refreshFeedback} disabled={loading || reviewing}>{uiLabel("刷新反馈")}</Button></Stack>
-    <Typography color="text.secondary" variant="body2">{uiLabel("反馈为患者自述，可能对应调整前的方案，不替代医护评估。")}</Typography>
-    {loading && <CircularProgress size={24} aria-label={uiLabel("正在加载患者反馈")} />}{error && <Alert severity="error">{error}</Alert>}
-    {!loading && !error && rows.length === 0 && <Typography>{uiLabel("暂无患者反馈。")}</Typography>}
-    {rows.map(row => <Paper variant="outlined" sx={{ p: 2 }} key={row.id}>
-      <Typography fontWeight="medium">{publication?.version_id === row.version_id
-        ? publication.items.find(item => item.item_id === row.prescription_item_id)?.name || '当前方案干预反馈'
-        : '历史方案干预反馈'}</Typography>
+  const recordName = (row: ClinicalFeedback) => publication?.version_id === row.version_id
+    ? publication.items.find(item => item.item_id === row.prescription_item_id)?.name || '当前方案干预反馈'
+    : '历史方案干预反馈';
+  const details = (row: ClinicalFeedback) => <Paper variant="outlined" sx={{ p: 2 }} key={row.id}>
+      <Typography fontWeight="medium">{recordName(row)}</Typography>
       {!row.medication_log && <Typography>{labels[row.execution_status] || '执行情况未识别'} · {dateText(row.performed_at)}</Typography>}
       <DietDiaryDetails meal={row.diet_log} />
       <MedicationDoseDetails dose={row.medication_log} />
@@ -736,9 +755,54 @@ function FeedbackList({ planId, feedbackId, publication, refreshCycles, onReview
           <Stack direction="row" spacing={1}><Button disabled={reviewing || !canVerify(row) || !(reviewNotes[reviewKey(row)] || '').trim()} onClick={() => review(row, 'verified')}>{uiLabel("核验通过")}</Button>
             <Button color="warning" disabled={reviewing || !(reviewNotes[reviewKey(row)] || '').trim()} onClick={() => review(row, 'return_for_supplement')}>{uiLabel("退回补充")}</Button></Stack></>}
       </Stack>}
-    </Paper>)}
+    </Paper>;
+  return <Stack spacing={1.5}>
+    {panels && <>
+      {!loading && !error && <ProgressOverview rows={rows} total={total} page={page} />}
+      <Tabs value={tab} onChange={(_, value) => setTab(value)} aria-label="进度明细" variant="fullWidth"
+        sx={{borderBottom:1,borderColor:'divider','& .MuiTab-root':{minWidth:0,px:0.25}}}>
+        {['执行反馈','周期验收','康复报告'].map((title,i) => <Tab key={title} label={title} id={'progress-tab-'+i} aria-controls={'progress-panel-'+i} />)}
+      </Tabs>
+      <div hidden={tab !== 1} role="tabpanel" id="progress-panel-1" aria-labelledby="progress-tab-1">{panels.cycles}</div>
+      <div hidden={tab !== 2} role="tabpanel" id="progress-panel-2" aria-labelledby="progress-tab-2">{panels.reports}</div>
+    </>}
+    <div hidden={!!panels && tab !== 0} role={panels ? 'tabpanel' : undefined} id="progress-panel-0" aria-labelledby={panels ? 'progress-tab-0' : undefined}>
+    <Stack spacing={1.5}>
+    <Stack direction="row" justifyContent="space-between"><Typography variant="h6">{uiLabel("患者执行反馈")}</Typography>
+      <Button onClick={refreshFeedback} disabled={loading || reviewing}>{uiLabel("刷新反馈")}</Button></Stack>
+    {loading && <CircularProgress size={24} aria-label={uiLabel("正在加载患者反馈")} />}{error && <Alert severity="error">{error}</Alert>}
+    {!panels && !loading && !error && rows.length === 0 && <Typography>{uiLabel("暂无患者反馈。")}</Typography>}
+    {rows.map(row => {
+      const name = recordName(row);
+      if (!panels) return details(row);
+      const status = trainingReview(row)?.status;
+      return <Box key={row.id}>
+        <Button fullWidth onClick={() => setSelected(row.id)} aria-haspopup="dialog"
+          sx={{justifyContent:'space-between',flexWrap:'wrap',textAlign:'left',gap:1,p:1.5,border:1,borderColor:'divider'}}>
+          <Box component="span" sx={{overflowWrap:'anywhere'}}>{name}
+            <Typography component="span" display="block" variant="body2" color="text.secondary">
+              {dateText(row.performed_at)} · {labels[row.execution_status]}
+            </Typography>
+          </Box>
+          <Chip component="span" size="small" color={status === 'verified' ? 'success' : status ? 'warning' : 'default'}
+            label={reviewNotes[reviewKey(row)]?.trim() ? '继续核验' : status === 'pending' ? '待核验' : status === 'verified' ? '已通过' : status === 'return_for_supplement' ? '待补交' : '查看记录'} />
+        </Button>
+        {selected === row.id && <Drawer open anchor="right" onClose={() => !reviewing && closeRecord()}
+          PaperProps={{role:'dialog','aria-label':'执行记录详情',sx:{width:'min(100vw, 580px)',p:2}}}>
+          <Stack spacing={2}>
+            <Stack direction="row" alignItems="center" justifyContent="space-between">
+              <Typography variant="h6">执行记录详情</Typography>
+              <Button disabled={reviewing} onClick={closeRecord}>收起</Button>
+            </Stack>
+            {error && <Alert severity="error">{error}</Alert>}
+            {details(row)}
+          </Stack>
+        </Drawer>}
+      </Box>;
+    })}
     {total > LIMIT && <TablePagination component="div" count={total} page={page} rowsPerPage={LIMIT} rowsPerPageOptions={[]}
       onPageChange={(_, next) => setPage(next)} labelDisplayedRows={({ from, to, count }) => `${from}-${to} 共 ${count}`} />}
+    </Stack></div>
   </Stack>;
 }
 
@@ -773,9 +837,6 @@ function GenerationContext({ planId, patientId, draftGoal, disabled, onUse }: {
       </Typography>
       <EpisodeFacts data={data} />
     </Box>}
-    {(target || data.facts) && <Typography variant="caption" color="text.secondary">
-      {text('疗程资料仅供核对，不自动发送给模型。', 'Course data is not automatically sent to the model.')}
-    </Typography>}
   </Stack>;
 }
 
@@ -1098,6 +1159,15 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
     if (blocker.state === 'blocked') blocker.proceed();
     else pendingLocalExit?.();
   };
+  const planActions = <Box><Button disabled={pending || loading} onClick={() => {
+        const reloadDraft = () => { setCompletionDraft({ publication: '', note: '' }); setReload(value => value + 1); };
+        if (unsaved) confirmLocalExit(reloadDraft);
+        else reloadDraft();
+      }}>{uiLabel("重新加载方案")}</Button>
+        {!progress && <Button disabled={pending || loading} onClick={() => setHistoryOpen(true)}>{uiLabel("版本历史")}</Button>}</Box>;
+  const cycles = !feedbackId && <TrainingCycles compact={progress} key={plan._id}
+    planId={plan._id} patientId={plan.patient_id} role={isDoctor ? 'doctor' : 'health_manager'}
+    onReviewState={setCycleState} refreshToken={cycleRefresh} readOnly={Boolean(snapshot?.published?.completion)} />;
   return <Paper component="section" variant="outlined" sx={{ p: {xs: 1.5, md: 3} }}>
     {prompt}
     <Stack spacing={2}>
@@ -1149,24 +1219,8 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
         {snapshot.completion_reassessment_id && <Button component={Link} size="small"
           state={journeyState} to={`/app/follow-ups/${encodeURIComponent(snapshot.completion_reassessment_id)}`}>{uiLabel('查看末次复评记录')}</Button>}
       </Alert>}
-      <Box><Button disabled={pending || loading} onClick={() => {
-        const reloadDraft = () => { setCompletionDraft({ publication: '', note: '' }); setReload(value => value + 1); };
-        if (unsaved) confirmLocalExit(reloadDraft);
-        else reloadDraft();
-      }}>{uiLabel("重新加载方案")}</Button>
-        {!progress && <Button disabled={pending || loading} onClick={() => setHistoryOpen(true)}>{uiLabel("版本历史")}</Button>}</Box>
+      {!progress && planActions}
       {snapshot && <>
-        {progress && <Stack direction="row" useFlexGap flexWrap="wrap">
-          <Button component={Link} to={planReturn(patientId, journeyState.planContext) || destinations.plan} state={journeyState}>
-            {text('返回康复方案', 'Return to plan')}
-          </Button>
-          <Button component={Link} to={destinations.assessment} state={journeyState}>{text('核对 ICF 评估','Review ICF')}</Button>
-          <Button component={Link} to={destinations.visits} state={journeyState}>{text('查看患者随访','Patient visits')}</Button>
-        </Stack>}
-        {progress && !snapshot.published?.completion && <Button component={Link}
-          to={'/app/rehab-plans?' + new URLSearchParams({patientId, planId, stage:'followup'})} state={journeyState}>
-          {text('继续办理随访与复评','Continue to follow-up and reassessment')}
-        </Button>}
         {!progress && !snapshot.published?.completion && <>
         {stage === 'basis' && <Box sx={{display:'grid', gap:1.5, gridTemplateColumns:{xs:'1fr',sm:'repeat(2,minmax(0,1fr))'}, '& > h3':{gridColumn:'1/-1'}}}>
           <Typography variant="h6" component="h3">{text('患者评估与随访依据','Assessments and visits')}</Typography>
@@ -1188,7 +1242,6 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
         </Box>}
         {stage === 'followup' && <Stack alignItems="flex-start" spacing={1}>
           <Typography component="h3" variant="h6">{text('随访与复评准备','Prepare for follow-up')}</Typography>
-          <Typography>{text('先在“疗程目标与随访准备”中核对目标和清单，再安排或审阅患者随访。患者的随访记录不会自动关联本方案。','Check the episode goals and checklist, then schedule or review visits. Visits are not automatically linked to this plan.')}</Typography>
           <Button variant="contained" component={Link} to={destinations.visits} state={journeyState}>
             {text('安排或审阅随访','Schedule or review visits')}
           </Button>
@@ -1333,7 +1386,6 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
               maxHeight: { md: 'calc(100vh - 100px)' }, overflowY: 'auto',
             }}>
               <Typography variant="subtitle1" fontWeight="medium" gutterBottom>{uiLabel('方案内容')} · {items.length}</Typography>
-              {!items.length && <Typography variant="body2" color="text.secondary">{uiLabel('选择干预类型后，在此安排方案内容。')}</Typography>}
               <Stack spacing={1}>
                 {items.map((item, index) => <Box key={item.item_id || `new-${index}`} sx={{ border: 1, borderColor: selectedItem === index ? 'primary.main' : 'divider', borderRadius: 1, p: 0.75 }}>
                   <Button fullWidth disabled={pending || needsReload} aria-pressed={selectedItem === index} onClick={() => setSelectedItem(index)} sx={{ textAlign: 'left', justifyContent: 'space-between', gap: 1, overflowWrap: 'anywhere' }}>
@@ -1361,7 +1413,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
                   setSelectedItem(Math.max(0, Math.min(selectedItem, items.length - 2))); changed();
                 }} /> : <Paper variant="outlined" sx={{ p: 2 }}>
                   <Typography variant="subtitle1">{uiLabel('干预配置')}</Typography>
-                  <Typography variant="body2" color="text.secondary">{uiLabel('选择方案中的干预后，填写执行内容和要求。')}</Typography>
+                  <Typography variant="body2" color="text.secondary">{uiLabel('请选择干预项目')}</Typography>
                 </Paper>}
             </Box>
           </Box>
@@ -1445,11 +1497,31 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
           <Button onClick={() => setStage('completion')}>{text('核对复评与结案条件','Check completion requirements')}</Button>
         </Box>}
         {(stage === 'progress' || snapshot.published?.completion) && <>{feedbackId && <Button onClick={showAllFeedback}>{uiLabel('查看此方案全部训练反馈')}</Button>}
-        {!feedbackId && <TrainingCycles key={`${plan._id}:training-cycles`} planId={plan._id}
-          patientId={plan.patient_id} role={isDoctor ? 'doctor' : 'health_manager'}
-          onReviewState={setCycleState} refreshToken={cycleRefresh} readOnly={Boolean(snapshot.published?.completion)} />}
-        <FeedbackList onReviewState={setFeedbackState} feedbackId={feedbackId} key={`${plan._id}:${snapshot.published_version_id}`} planId={plan._id} publication={snapshot.published}
+        {!progress && cycles}
+        <FeedbackList panels={progress && !feedbackId ? {
+          cycles,
+          reports: <Stack spacing={2}>
+            <Stack direction="row" gap={1} flexWrap="wrap">
+              <Button component={Link} startIcon={<FolderShared />} to={destinations.chart} state={journeyState}>核对患者病历</Button>
+              <Button component={Link} startIcon={<Assignment />} to={destinations.assessment} state={journeyState}>{text('核对 ICF 评估','Review ICF')}</Button>
+            </Stack>
+            <RehabReports context={{planId:plan._id,patientId:plan.patient_id,role:isDoctor ? 'doctor' : 'health_manager'}} />
+          </Stack>,
+        } : undefined} onReviewState={setFeedbackState} feedbackId={feedbackId} key={`${plan._id}:${snapshot.published_version_id}`} planId={plan._id} publication={snapshot.published}
           refreshCycles={() => setCycleRefresh(value => value + 1)} /></>}
+        {progress && <Stack direction="row" alignItems="center" flexWrap="wrap" sx={{borderTop:1,borderColor:'divider',pt:1}}>
+          {planActions}
+          {feedbackId && <Button component={Link} to={destinations.assessment} state={journeyState}>{text('核对 ICF 评估','Review ICF')}</Button>}
+          <Button component={Link} to={planReturn(patientId, journeyState.planContext) || destinations.plan} state={journeyState}>
+            {text('返回康复方案', 'Return to plan')}
+          </Button>
+          <Button component={Link} to={destinations.visits} state={journeyState}>{text('查看患者随访','Patient visits')}</Button>
+        {!snapshot.published?.completion && <Button component={Link}
+          to={'/app/rehab-plans?' + new URLSearchParams({patientId, planId, stage:'followup'})} state={journeyState}>
+          {text('继续办理随访与复评','Continue to follow-up and reassessment')}
+        </Button>}
+
+        </Stack>}
       </>}
     </Stack>
     <Dialog open={Boolean(pendingLocalExit) || blocker.state === 'blocked'} onClose={keepEditing} aria-labelledby="discard-plan-draft-title">
@@ -1605,7 +1677,7 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
     )}
     <Dialog open={creating} fullWidth maxWidth="sm" onClose={() => { if (!pending) setCreating(false); }}>
       <DialogTitle>{uiLabel("新建方案草稿")} · {patient.name}</DialogTitle><DialogContent dividers>
-        <Stack spacing={2}><Typography variant="body2">{uiLabel("填写经核实的方案基本信息，保存后继续配置四类干预。草稿不会直接展示给患者。")}</Typography>
+        <Stack spacing={2}>
           <Button disabled={pending || uncertain} onClick={async () => {
             setCreateError('');
             try {
@@ -1658,9 +1730,9 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
     else next.delete('patientId');
     setSearchParams(next, { replace: !!prevPatientId, state: id === prevPatientId ? location.state : null });
   };
-  return <Container maxWidth="lg" sx={{ py: 3 }}><Stack spacing={2.5}>
-    <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1}>
-      <Typography variant="h4" component="h1">{progress ? uiLabel("康复进度报告") : uiLabel("康复方案工作台")}</Typography>
+  return <Container maxWidth="lg" sx={{ py:progress ? {xs:1,sm:3} : 3 }}><Stack spacing={progress ? 1.5 : 2.5}>
+    <Stack direction={progress ? 'row' : { xs: 'column', sm: 'row' }} flexWrap="wrap" justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1}>
+      <Typography variant="h4" component="h1">{progress ? uiLabel("康复报告") : uiLabel("康复方案工作台")}</Typography>
       {back && <Button component={Link} to={back.to} state={back.state}>
         {uiLabel(back.home ? '返回工作台' : '返回任务中心')}
       </Button>}
@@ -1669,7 +1741,6 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
         {uiLabel("返回患者工作区")}
       </Button>}
     </Stack>
-    {!searchParams.has('planId') && <Typography color="text.secondary">{progress ? uiLabel("选择患者和方案，查看训练反馈、视频核验与周期验收。") : uiLabel("只有确认发布后，患者才能看到方案调整。")}</Typography>}
     {!progress && !patientId && <EpisodeInbox key={actor.id} actor={actor} />}
     {scoped.loading && <CircularProgress size={24} aria-label={uiLabel("正在加载患者")} />}
     {!!scoped.error && <Alert severity="error" action={<Stack direction="row">

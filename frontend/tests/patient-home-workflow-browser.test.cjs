@@ -46,6 +46,13 @@ test('patient follows a published exercise, submits feedback and can revisit the
   const visit = { id:'9'.repeat(24), patient_id:'8'.repeat(24), follow_up_type:'phone', scheduled_date:'2026-12-13T02:00:00Z', status:'scheduled' };
   let multiple = true;
   let malformedReports = true;
+  let released = false;
+  const outcome = {id:'published-outcome',kind:'outcome',status:'published',plan_name:plan.content.name,
+    start_date:'2026-11-01',end_date:'2026-11-20',conclusion:'同一量表的疼痛记录值降低。',next_steps:'复评时核对活动状态。',
+    snapshot:{patient_name:'演示患者',plan_name:plan.content.name,goal:'独立穿衣',measurements:[],followup_count:1,
+      questionnaire_count:1,feedback_count:5,verified_feedback_count:2,accepted_cycle_count:1,
+      comparisons:[{source:'plan',title:'疼痛指数',label:'左肩',prior:7,value:3,change:'-4',from:'2026-11-02',to:'2026-11-18'}]}};
+
   let beyondFirstPage = false;
   let partial = true;
   const second = {...plan, id:'c'.repeat(24), content:{name:'日常生活能力与上肢活动训练 · 第二阶段',goal:'独立完成日常穿衣动作'}};
@@ -119,7 +126,8 @@ test('patient follows a published exercise, submits feedback and can revisit the
       // Neither history's first page nor the first pending page has this task.
       return route.fulfill({ json: { items: [], total: 0 } });
     }
-    if (relative === '/api/rehabilitation/reports') return route.fulfill({json:malformedReports ? [] : {items:[],has_more:false}});
+    if (relative === '/api/rehabilitation/reports') return route.fulfill({json:malformedReports ? [] : {items:released ? [outcome] : [],has_more:false}});
+    if (relative === '/api/rehabilitation/reports/published-outcome') return route.fulfill({json:outcome});
     if (relative === '/api/rehabilitation/plans/' + plan.id + '/training-cycles') return route.fulfill({ json: { items: [] } });
     if (relative === '/api/health-records/patient-context') return route.fulfill({ json: { patient_id: 'patient-entity' } });
     if (relative === '/api/health-records/timeline/patient-entity') {
@@ -162,6 +170,9 @@ test('patient follows a published exercise, submits feedback and can revisit the
     await page.setViewportSize({width,height:840});
     await page.getByText('演示记录',{exact:true}).evaluate(el=>el.scrollIntoView({block:'center'}));
     await capture('patient-review'+width);
+    await page.evaluate(() => window.scrollTo(0,0));
+    await capture('progress'+width);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
   await page.getByText('医护核验：退回补充 · 请补拍演示动作').waitFor();
   showTrainingHistory = true;
@@ -178,6 +189,26 @@ test('patient follows a published exercise, submits feedback and can revisit the
   await page.getByRole('button',{name:'返回康复进度'}).click();
   await page.getByRole('link',{name:'去补交'}).waitFor();
   assert.equal(new URL(page.url()).searchParams.get('expanded'),plan.id);
+  await page.getByRole('link',{name:'全部执行记录'}).press('Enter');
+  await page.getByRole('heading',{name:'执行记录',exact:true}).waitFor();
+  await page.getByRole('button',{name:'返回康复进度'}).press('Enter');
+  await page.getByRole('button',{name:'收起进度'}).click();
+  await page.getByRole('button',{name:'查看进度'}).waitFor();
+  await page.getByRole('button',{name:'查看方案',exact:true}).click();
+  await page.getByRole('button',{name:'返回康复进度'}).click();
+  await page.getByRole('link',{name:'去补交'}).waitFor();
+  released = true;
+  await page.reload();
+  await page.getByRole('button',{name:'查看报告'}).click();
+  await page.getByText(outcome.conclusion).waitFor();
+  assert.equal(await page.getByRole('button',{name:/AI 重新起草|复核发布/}).count(),0);
+  for (const width of [1280,390,320]) {
+    await page.setViewportSize({width,height:840});
+    await capture('outcome'+width);
+    assert.ok(await page.locator('[role=dialog]').evaluate(el => el.scrollWidth <= el.clientWidth));
+  }
+  await page.keyboard.press('Escape');
+  released = false;
   multiple = true; await page.setViewportSize({width:390,height:844});
   await page.goto(home);
   await page.getByRole('heading', {name:'康复方案进行中'}).waitFor();

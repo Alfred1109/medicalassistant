@@ -1,4 +1,5 @@
 """Patient rehabilitation report requests."""
+from typing import Literal
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -7,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 class ReportPeriod(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    kind: Literal["progress", "outcome"] = "progress"
     plan_id: str = Field(pattern=r"^[a-f0-9]{24}$")
     start_date: date
     end_date: date

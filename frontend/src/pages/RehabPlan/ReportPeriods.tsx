@@ -18,8 +18,5 @@ export function ReportPeriods({ periods }: { periods: Periods }) {
       <Typography variant="body2">{p.start} – {p.through}</Typography>
       <Typography variant="body2" fontWeight={700}>{p.count}{text(' 条', '')}</Typography>
     </Stack>)}
-    <Typography variant="caption" color="text.secondary">
-      {text('按北京时间统计完整日期。条数不代表依从性或疗效。', 'Full days in China time. Counts do not measure adherence or outcomes.')}
-    </Typography>
   </Box>;
 }
