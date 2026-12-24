@@ -184,6 +184,25 @@ def extract_frame_angles(landmarks: List[Any], width: int, height: int) -> Dict[
     return angles
 
 
+def motion_cycles(points):
+    """Count complete excursions, not prescribed repetitions. Skip sparse/noisy tracks."""
+    if len(points) < 5 or any(b[1] - a[1] > 0.6 for a, b in zip(points, points[1:])):
+        return None
+    low, high = np.percentile([p[0] for p in points], [10, 90])
+    if high - low < 20:
+        return None
+    margin = (high - low) * 0.2
+    side = 0
+    crossings = 0
+    for angle, _ in points:
+        current = -1 if angle <= low + margin else 1 if angle >= high - margin else 0
+        if current and current != side:
+            if side:
+                crossings += 1
+            side = current
+    return crossings // 2 if crossings >= 2 else None
+
+
 def summarize_joint_rom(frame_records: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     """Aggregate min, max, range, and peak timestamp for each joint across sampled frames."""
     series: Dict[str, List[Tuple[float, float]]] = {}
@@ -198,6 +217,7 @@ def summarize_joint_rom(frame_records: List[Dict[str, Any]]) -> Dict[str, Dict[s
         min_val, min_ts = min(points, key=lambda p: p[0])
         max_val, max_ts = max(points, key=lambda p: p[0])
         summary[joint] = {
+            "motion_cycles": motion_cycles(points) if joint != "trunk_lean" else None,
             "label": JOINT_LABELS_ZH.get(joint, joint),
             "min_deg": round(min_val, 1),
             "max_deg": round(max_val, 1),
@@ -208,6 +228,24 @@ def summarize_joint_rom(frame_records: List[Dict[str, Any]]) -> Dict[str, Dict[s
             "samples": len(values),
         }
     return summary
+
+
+def paired_angle_gaps(records: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Compare only simultaneous 2D observations. Not a symmetry grade."""
+    gaps = {}
+    for joint in ("shoulder", "elbow", "hip", "knee"):
+        left, right = f"left_{joint}", f"right_{joint}"
+        differences = []
+        for record in records:
+            angles = record["angles"]
+            if left in angles and right in angles:
+                differences.append(abs(angles[left] - angles[right]))
+        if len(differences) >= 3:
+            gaps[joint] = {
+                "samples": len(differences),
+                "mean_abs_deg": round(sum(differences) / len(differences), 1),
+            }
+    return gaps
 
 
 def assess_video_quality(
@@ -557,6 +595,7 @@ def analyze_video_file(
         detected_frames = 0
         upper_visible_frames = 0
         lower_visible_frames = 0
+        preview = None
         frame_idx = 0
 
         with mp_vision.PoseLandmarker.create_from_options(options) as landmarker:
@@ -585,6 +624,13 @@ def analyze_video_file(
                     if any(_landmark_visible(landmarks[i]) for i in (LM_LEFT_KNEE, LM_RIGHT_KNEE, LM_LEFT_ANKLE, LM_RIGHT_ANKLE)):
                         lower_visible_frames += 1
                     angles = extract_frame_angles(landmarks, width, height)
+                    if angles:
+                        points = {str(i): [round(landmarks[i].x, 5), round(landmarks[i].y, 5)]
+                                  for i in (*range(11, 17), *range(23, 29))
+                                  if _landmark_visible(landmarks[i])
+                                  and 0 <= landmarks[i].x <= 1 and 0 <= landmarks[i].y <= 1}
+                        if len(points) >= 3 and (not preview or len(points) > len(preview["points"])):
+                            preview = {"frame": frame_idx, "points": points}
                     frame_records.append({"timestamp_sec": round(timestamp_sec, 2), "angles": angles})
 
                 frame_idx += 1
@@ -593,6 +639,9 @@ def analyze_video_file(
 
     duration_sec = round(total_frames / native_fps, 2) if total_frames > 0 else round(frame_idx / native_fps, 2)
     video_meta = {
+        "engine": "mediapipe_pose_2d",
+        "last_sample_sec": round((sampled_frames - 1) * frame_step / native_fps, 2) if sampled_frames else None,
+        "sample_limit_reached": sampled_frames >= max_frames and frame_idx < total_frames,
         "duration_sec": duration_sec,
         "fps": round(native_fps, 2),
         "width": width,
@@ -601,11 +650,14 @@ def analyze_video_file(
         "detected_frames": detected_frames,
     }
     quality = assess_video_quality(sampled_frames, detected_frames, upper_visible_frames, lower_visible_frames)
+    if quality["person_detected"]:
+        quality["paired_angle_gaps"] = paired_angle_gaps(frame_records)
     joint_rom = summarize_joint_rom(frame_records)
     evaluation = evaluate_pose_from_metrics(
         joint_rom, quality, exercise_name=exercise_name, body_part=body_part
     )
     return {
+        "preview": preview,
         "video_meta": video_meta,
         "quality": quality,
         "joint_rom": joint_rom,

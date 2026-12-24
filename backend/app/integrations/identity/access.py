@@ -43,7 +43,14 @@ def mini_bearer_route(method, path):
         return True
     if method in {"GET", "POST"} and path == "/api/clinical/patient-reports":
         return True
+    if method == "POST" and re.fullmatch(
+            r"/api/agents/builtin-(?:followup|training|handoff|education|review|communication)/query", path):
+        return True
+    if method == "POST" and re.fullmatch(
+            r"/api/rehabilitation/publications/plans/[0-9a-fA-F]{24}/episode/agent", path):
+        return True
     if method == "GET" and path in {
+            "/api/agents/mini/catalog", "/api/rehabilitation/publications/my-training-day",
             "/api/users/me", "/api/doctors/patients", "/api/health-managers/patients",
             "/api/admin/patients", "/api/admin/clinical-patients",
             "/api/auth/access-applications", "/api/auth/access-applications/summary",
@@ -91,10 +98,13 @@ def mini_bearer_route(method, path):
             r"/api/rehabilitation/plans/[0-9a-fA-F]{24}/patient-feedback", path):
         return True
     if method == "POST" and re.fullmatch(
-            r"/api/rehabilitation/plans/[0-9a-fA-F]{24}/patient-feedback/media", path):
+            r"/api/rehabilitation/plans/[0-9a-fA-F]{24}/patient-feedback/(?:media|meal-draft)", path):
         return True
     if method == "GET" and re.fullmatch(
-            r"/api/rehabilitation/plans/[0-9a-fA-F]{24}/patient-feedback/media/[a-f0-9]{32}", path):
+            r"/api/rehabilitation/plans/[0-9a-fA-F]{24}/patient-feedback/media/[a-f0-9]{32}(?:/pose-preview)?", path):
+        return True
+    if method == "GET" and re.fullmatch(
+            r"/api/rehabilitation/plans/[0-9a-fA-F]{24}/patient-feedback/[0-9a-fA-F]{24}/pose-analyses", path):
         return True
     if method == "POST" and re.fullmatch(
             r"/api/rehabilitation/plans/[0-9a-fA-F]{24}/patient-feedback/[0-9a-fA-F]{24}/(?:supplements|review)", path):

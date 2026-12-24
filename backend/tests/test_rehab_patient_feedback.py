@@ -123,6 +123,20 @@ class FeedbackReplicaTests(unittest.IsolatedAsyncioTestCase):
                 "bound_event_id": None, "created_at": datetime.now(timezone.utc)}}, upsert=True)
         return await self.service.submit(str(self.plan), payload, actor or self.actor)
 
+    async def test_execution_journal_filters_before_paging_and_counts_distinct_training_days(self):
+        now = datetime.now(ZoneInfo("Asia/Shanghai"))
+        for status in ("partial", "completed", "not_done"):
+            await self.submit(self.payload(execution_status=status, performed_at=now))
+        path = f"/api/rehabilitation/plans/{self.plan}/patient-feedback"
+        params = {"journal": "true", "day": now.date().isoformat(), "category": "exercise", "limit": 1}
+        page = (await self.client.get(path, params=params)).json()
+        self.assertEqual((page["total"], len(page["items"])), (3, 1))
+        self.assertEqual(page["week"], {"completed": 1, "records": 3, "training_days": 1})
+        for change in ({"category": "diet"}, {"day": (now.date() - timedelta(days=1)).isoformat()}):
+            other = (await self.client.get(path, params={**params, **change})).json()
+            self.assertEqual(other["total"], 0)
+            self.assertEqual(other["week"], page["week"])
+
     async def test_concurrent_identical_submit_is_one_immutable_report_and_no_derived_progress(self):
         payload = self.payload()
         results = await asyncio.gather(*(self.submit(payload) for _ in range(5)))
@@ -139,6 +153,60 @@ class FeedbackReplicaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(plan["updated_at"], datetime(2026, 1, 1))
         self.assertNotIn("execution_status", plan)
         self.assertNotIn("completed_exercises", plan)
+
+    async def test_photo_draft_is_private_correctable_and_never_submits_by_itself(self):
+        from io import BytesIO
+        from PIL import Image
+        from app.schemas.rehab_feedback import MealDraft
+        diet = str(ObjectId())
+        await self.db.rehab_plan_versions.update_one({"_id": self.version}, {
+            "$set": {"snapshot.description": "演示方案", "snapshot.goal": "记录饮食",
+                     "snapshot.start_date": datetime.now(timezone.utc),
+                     "publication_revision": 1, "published_at": datetime.now(timezone.utc)},
+            "$push": {"items_snapshot": {"item_id": diet, "name": "午餐", "intervention_type": "diet",
+                "diet_fields": {"energy_target": {"value": 500, "unit": "kcal", "period": "meal"},
+                    "nutrient_targets": {"protein_g": {"value": 70, "unit": "g", "period": "day"}}}}}})
+        stream = BytesIO()
+        Image.new("RGB", (20, 20)).save(stream, "PNG")
+        url = f"/api/rehabilitation/plans/{self.plan}/patient-feedback"
+        data = {"item_id": diet, "version_id": str(self.version)}
+        files = {"file": ("meal.png", stream.getvalue(), "image/png")}
+        raw = '{"food_and_portions":"示例餐一份","estimate":{"kcal":400,"protein_g":20,"fat_g":12,"carbs_g":53}}'
+        with patch("app.services.meal_recognition.vision_configuration", return_value=("fake", "", "")), \
+             patch("app.services.meal_recognition.complete_vision") as model:
+            model.return_value = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=raw))])
+            denied = await self.client.post(url + "/meal-draft", data={**data, "item_id": str(self.item)}, files=files)
+            self.assertEqual(denied.status_code, 409, denied.text)
+            owner = self.actor
+            self.actor = SimpleNamespace(role="patient", id=str(self.other))
+            self.assertIn((await self.client.post(url + "/meal-draft", data=data, files=files)).status_code, (403, 404))
+            self.assertIn((await self.client.get(url + "/" + str(ObjectId()) + "/pose-analyses")).status_code, (403, 404))
+            self.actor = owner
+            self.assertEqual((await self.client.post(url + "/meal-draft", data=data,
+                files={"file": ("fake.jpg", b"not an image", "image/jpeg")})).status_code, 422)
+            model.assert_not_called()
+            result = await self.client.post(url + "/meal-draft", data=data, files=files)
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertEqual(result.headers["cache-control"], "no-store")
+            self.assertEqual(result.json()["comparison"], ["能量目标 500 kcal · 估算差值 -100.0 kcal"])
+            self.assertEqual(await self.db.rehab_execution_events.count_documents({}), 0)
+            self.assertEqual(await self.db.patient_feedback_media.count_documents({}), 0)
+            model.return_value.choices[0].message.content = "{}"
+            self.assertEqual((await self.client.post(url + "/meal-draft", data=data, files=files)).status_code, 422)
+        meal = {"meal_type": "lunch", **MealDraft.model_validate_json(raw).model_dump()}
+        with self.assertRaises(ValidationError):
+            self.payload(diet_log=meal)
+        meal["estimate_confirmed"] = True
+        picture = uuid4().hex
+        await self.db.patient_feedback_media.insert_one({"_id": picture, "plan_id": str(self.plan),
+            "patient_id": str(self.patient), "content_type": "image/png", "bound_event_id": None})
+        body = self.payload(diet_log=meal, media_ids=[picture], prescription_item_id=diet).model_dump(mode="json")
+        response = await self.client.post(url, json=body)
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.json()["feedback"]["diet_log"], meal)
+        self.assertEqual((await self.client.post(url, json=body)).status_code, 200)
+        body["diet_log"]["estimate"]["kcal"] = 405
+        self.assertEqual((await self.client.post(url, json=body)).status_code, 409)
 
     async def test_patient_meal_receipt_is_visible_to_assigned_clinician_and_scoped_to_a_diet_item(self):
         path = f"/api/rehabilitation/plans/{self.plan}/patient-feedback"

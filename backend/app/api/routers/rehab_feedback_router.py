@@ -1,6 +1,7 @@
+from datetime import date
 """Patient feedback is separate from editing or publishing clinical plans."""
 from typing import Literal
-from fastapi import APIRouter, Depends, File, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 
 from app.core.auth import get_current_active_user
@@ -10,6 +11,8 @@ from app.schemas.rehab_feedback import (ClinicalFeedbackReview, FeedbackAttachme
     PoseAnalysisResponse, PoseReanalyzeRequest)
 from app.schemas.rehab_training_cycle import (TrainingCycleAcceptance, TrainingCycleCreate,
     TrainingCycleUpdate)
+from app.services.meal_recognition import recognize_meal
+from app.services.pose_analysis_service import PoseAnalysisService
 from app.services.rehab_feedback_service import RehabFeedbackService
 from app.services.rehab_training_cycle_service import RehabTrainingCycleService
 
@@ -44,13 +47,26 @@ async def list_patient_feedback(plan_id: str, response: Response,
                                prescription_item_id: str | None = Query(None, pattern=r"^[0-9a-fA-F]{24}$"),
                                feedback_id: str | None = Query(None, pattern=r"^[0-9a-fA-F]{24}$"),
                                review_status: Literal["pending", "return_for_supplement", "verified"] | None = None,
+                               journal: bool = False, day: date | None = None,
+                               category: Literal["exercise", "diet", "medication", "psychology"] | None = None,
                                skip: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100),
                                actor=Depends(get_current_active_user), db=Depends(get_database)):
     result = await RehabFeedbackService(db).list(plan_id, actor, version_id=version_id,
         prescription_item_id=prescription_item_id, feedback_id=feedback_id, review_status=review_status,
-        skip=skip, limit=limit)
+        skip=skip, limit=limit, journal=journal, day=day, category=category)
     private(response)
     return result
+
+
+@router.post("/{plan_id}/patient-feedback/meal-draft")
+async def meal_draft(plan_id: str, response: Response, file: UploadFile = File(...),
+                     version_id: str = Form(..., pattern=r"^[0-9a-fA-F]{24}$"),
+                     item_id: str = Form(..., pattern=r"^[0-9a-fA-F]{24}$"),
+                     correction: str = Form("", max_length=1500),
+                     actor=Depends(get_current_active_user), db=Depends(get_database)):
+    private(response)
+    return await recognize_meal(db, actor, plan_id, version_id, item_id,
+                                await file.read(8 * 1024 * 1024 + 1), correction.strip())
 
 
 @router.post("/{plan_id}/patient-feedback/media", response_model=FeedbackAttachment)
@@ -70,6 +86,17 @@ async def read_feedback_media(plan_id: str, media_id: str,
     result.headers["Cache-Control"] = "no-store"
     result.headers["Referrer-Policy"] = "no-referrer"
     return result
+
+
+@router.get("/{plan_id}/patient-feedback/media/{media_id}/pose-preview")
+async def pose_preview(plan_id: str, media_id: str, response: Response,
+                       actor=Depends(get_current_active_user), db=Depends(get_database)):
+    path, kind = await RehabFeedbackService(db).open_media(plan_id, media_id, actor)
+    private(response)
+    image = await PoseAnalysisService(db).preview(plan_id, media_id, path) if kind.startswith("video/") else None
+    if not image:
+        raise HTTPException(status_code=404, detail="暂无骨架画面")
+    return {"image": image}
 
 
 @router.get("/{plan_id}/patient-feedback/media/{media_id}/pose-analysis", response_model=PoseAnalysisResponse)

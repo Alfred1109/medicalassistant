@@ -311,7 +311,7 @@ class CommunicationService:
             # domain-dispatch: 迁移完成后可删
             if mode == "canonical":
                 repository = ClinicalPatientRepository(db)
-                account_ids = []
+                patients_by_account = {}
                 for patient_id in patient_ids:
                     account_id = await linked_account_id(db, patient_id, session=session)
                     if not account_id:
@@ -319,10 +319,11 @@ class CommunicationService:
                     # resolve_self verifies source/audit/reverse account and active patient.
                     patient = await repository.resolve_self(account_id, session=session)
                     if patient and str(patient.get("patient_id")) == str(patient_id):
-                        account_ids.append(account_id)
+                        patients_by_account[str(account_id)] = str(patient_id)
             else:
-                account_ids = [str(value) for value in patient_ids]
+                patients_by_account = {str(value): str(value) for value in patient_ids}
 
+            account_ids = list(patients_by_account)
             groups = await load_identity_groups(db, account_ids, session=session)
             for identifier in account_ids:
                 documents = groups.get(identity_key(identifier), [])
@@ -340,6 +341,7 @@ class CommunicationService:
                     "id": account_id,
                     "name": name.strip() if isinstance(name, str) and name.strip() else "patient",
                     "role": "patient",
+                    "patient_id": patients_by_account[identifier],
                 }
 
         return sorted(contacts.values(), key=lambda item: (item["name"].casefold(), item["id"]))

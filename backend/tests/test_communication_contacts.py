@@ -117,7 +117,7 @@ class CommunicationContactTests(unittest.IsolatedAsyncioTestCase):
              patch("app.services.communication_service.ClinicalPatientRepository.resolve_self",
                    new=AsyncMock(return_value={"patient_id": patient_id})):
             contacts = await CommunicationService.get_care_contacts(db, staff_id, "doctor")
-        self.assertEqual(contacts, [{"id": account_id, "name": "已绑定", "role": "patient"}])
+        self.assertEqual(contacts, [{"id": account_id, "name": "已绑定", "role": "patient", "patient_id": patient_id}])
 
     async def test_authorized_creation_reuses_existing_and_rejects_out_of_scope_target(self):
         actor_id, target_id = str(ObjectId()), str(ObjectId())

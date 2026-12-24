@@ -17,11 +17,38 @@ class PatientExecutionStatus(str, Enum):
     NOT_DONE = "not_done"
 
 
+class MealEstimate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    kcal: float = Field(gt=0, le=10000)
+    protein_g: float = Field(ge=0, le=1000)
+    fat_g: float = Field(ge=0, le=1000)
+    carbs_g: float = Field(ge=0, le=2000)
+
+    @model_validator(mode="after")
+    def check_energy(self):
+        rough = 4 * (self.protein_g + self.carbs_g) + 9 * self.fat_g
+        if not rough or abs(rough - self.kcal) > max(20, self.kcal * 0.35):
+            raise ValueError("inconsistent estimate")
+        return self
+
+
+class MealDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    food_and_portions: str = Field(min_length=1, max_length=1500)
+    estimate: MealEstimate
+
+
 class DietDiaryEntry(BaseModel):
     """A patient-reported meal without inferred nutrients or medical conclusions."""
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     meal_type: Literal["breakfast", "lunch", "dinner", "snack", "other"]
     food_and_portions: str = Field(min_length=1, max_length=1500)
+
+
+class ConfirmedMeal(DietDiaryEntry):
+    # Patient-reported estimates, not verified nutrition measurements.
+    estimate: MealEstimate
+    estimate_confirmed: Literal[True]
 
 
 class MedicationDoseEntry(BaseModel):
@@ -40,11 +67,13 @@ class PatientFeedbackCreate(BaseModel):
     feelings: str = Field(default="", max_length=2000)
     performed_at: datetime
     media_ids: List[str] = Field(default_factory=list, max_length=4)
-    diet_log: DietDiaryEntry | None = None
+    diet_log: ConfirmedMeal | DietDiaryEntry | None = None
     medication_log: MedicationDoseEntry | None = None
 
     @model_validator(mode="after")
     def requires_feedback_details(self):
+        if isinstance(self.diet_log, ConfirmedMeal) and not self.media_ids:
+            raise ValueError("meal estimate requires a photo")
         if self.diet_log is None and self.medication_log is None and not self.feelings:
             raise ValueError("a patient comment is required without a diet diary entry")
         if self.medication_log is not None:
@@ -99,7 +128,7 @@ class PatientFeedbackResponse(BaseModel):
     created_at: datetime
     cycle_id: str | None = None
     intervention_type: Literal["diet", "exercise", "medication", "psychology"] | None = None
-    diet_log: DietDiaryEntry | None = None
+    diet_log: ConfirmedMeal | DietDiaryEntry | None = None
     medication_log: MedicationDoseEntry | None = None
     clinical_review: dict | None = None
     supplements: List[dict] = Field(default_factory=list)
@@ -137,7 +166,14 @@ class PatientFeedbackResult(BaseModel):
     created: bool
 
 
+class ExecutionWeek(BaseModel):
+    completed: int
+    records: int
+    training_days: int
+
+
 class PatientFeedbackPage(BaseModel):
+    week: ExecutionWeek | None = None
     items: List[PatientFeedbackResponse]
     total: int = Field(ge=0)
     skip: int = Field(ge=0)
@@ -145,6 +181,7 @@ class PatientFeedbackPage(BaseModel):
 
 
 class PoseAnalysisResponse(BaseModel):
+    has_preview: bool = False
     media_id: str
     plan_id: str
     patient_id: str

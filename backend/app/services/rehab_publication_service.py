@@ -643,32 +643,45 @@ class RehabPublicationService:
             return result
         return await run_rehab_transaction(self.db, read)
 
+    async def visible_patient_plans(self, actor, session):
+        if actor.role != "patient":
+            raise error("REHAB_PATIENT_REQUIRED", "需要患者本人账号", 403)
+        # 域分派下沉内核：本人实体解析一次读取域模式（canonical 经
+        # resolve_self 的 verified 链接解析，legacy 保持同文档身份），
+        # 随后的授权复核复用同一上下文（同一请求内只读一次域状态）。
+        context = await patient_domain_context(self.db, session=session)
+        try:
+            patient_id = await context.resolve_self_patient_entity(actor)
+        except PatientAccessError as failure:
+            if is_domain_state_unavailable(failure):
+                raise
+            raise error("REHAB_PATIENT_FORBIDDEN", "无权访问该患者的康复方案", 403) from None
+        await self._authorize({"patient_id": patient_id}, actor, session, context=context)
+        return {"patient_id": patient_id, "published_version_id": {"$type": "string"},
+                "status": {"$nin": ["cancelled", "canceled", "archived"]}}
+
     async def patient_list(self, actor, *, skip=0, limit=20):
         async def read(session):
-            if actor.role != "patient":
-                raise error("REHAB_PATIENT_REQUIRED", "需要患者本人账号", 403)
-            # 域分派下沉内核：本人实体解析一次读取域模式（canonical 经
-            # resolve_self 的 verified 链接解析，legacy 保持同文档身份），
-            # 随后的授权复核复用同一上下文（同一请求内只读一次域状态）。
-            context = await patient_domain_context(self.db, session=session)
-            try:
-                patient_id = await context.resolve_self_patient_entity(actor)
-            except PatientAccessError as failure:
-                if is_domain_state_unavailable(failure):
-                    raise
-                raise error("REHAB_PATIENT_FORBIDDEN", "无权访问该患者的康复方案", 403) from None
-            await self._authorize({"patient_id": patient_id}, actor, session, context=context)
-            query = {"patient_id": patient_id, "published_version_id": {"$type": "string"},
-                     "status": {"$nin": ["cancelled", "canceled", "archived"]}}
-            rows = await self.plans.find(query, session=session).sort([("published_at", -1), ("_id", -1)]).skip(skip).limit(limit).to_list(length=limit)
+            query = await self.visible_patient_plans(actor, session)
+            # Page across the two ordered sets, not just within each fetched page.
+            total = await self.plans.count_documents(query, session=session)
+            completed_query = {**query, "status": "completed"}
+            completed = await self.plans.count_documents(completed_query, session=session)
+            current = total - completed
+            order = [("published_at", -1), ("_id", -1)]
+            rows = []
+            if skip < current:
+                current_query = {**query, "status": {"$nin": [*query["status"]["$nin"], "completed"]}}
+                rows = await self.plans.find(current_query, session=session).sort(order).skip(skip).limit(limit).to_list(length=limit)
+            if len(rows) < limit and completed:
+                remaining = limit - len(rows)
+                history = self.plans.find(completed_query, session=session).sort(order).skip(max(0, skip - current))
+                rows.extend(await history.limit(remaining).to_list(length=remaining))
             values = [self._patient_projection(row, await self._published(row, session)) for row in rows]
-            status_counts = {
-                "active": await self.plans.count_documents(
-                    {**query, "status": {"$in": ["active", "draft"]}}, session=session),
-                "completed": await self.plans.count_documents({**query, "status": "completed"}, session=session),
-            }
-            return {"items": values, "total": await self.plans.count_documents(query, session=session),
-                    "status_counts": status_counts, "skip": skip, "limit": limit}
+            active = await self.plans.count_documents(
+                {**query, "status": {"$in": ["active", "draft"]}}, session=session)
+            return {"items": values, "total": total, "status_counts": {"active": active, "completed": completed},
+                    "skip": skip, "limit": limit}
         return await run_rehab_transaction(self.db, read)
 
     def _signature(self, actor, stamp, snapshot, items, payload, declaration, basis=None, comprehensive=None, *, dose_times=False):

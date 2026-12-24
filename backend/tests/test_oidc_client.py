@@ -63,6 +63,12 @@ class OidcConfigurationTests(unittest.TestCase):
                 OidcSettings(_env_file=None, **config)
 
     def test_mini_credentials_are_scoped_to_explicit_routes_and_methods(self):
+        root = "/api/rehabilitation/plans/" + "a" * 24 + "/patient-feedback/"
+        for method, suffix in [("POST", "meal-draft"), ("GET", "a" * 24 + "/pose-analyses"),
+                               ("GET", "media/" + "b" * 32 + "/pose-preview")]:
+            self.assertTrue(mini_bearer_route(method, root + suffix))
+            self.assertFalse(mini_bearer_route("DELETE", root + suffix))
+            self.assertFalse(mini_bearer_route(method, root + suffix + "/other"))
         self.assertTrue(mini_proof_route("POST", "/api/auth/mini/transactions"))
         self.assertTrue(mini_proof_route("POST", "/api/auth/mini/transactions/abc_123/poll"))
         self.assertFalse(mini_proof_route("POST", "/api/auth/mini/transactions/abc_123/approve"))

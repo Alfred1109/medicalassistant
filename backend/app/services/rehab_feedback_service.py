@@ -187,6 +187,28 @@ class RehabFeedbackService:
         self.events = db.rehab_execution_events
         self.publication = RehabPublicationService(db)
 
+    async def training_day(self, actor, day):
+        """Count self-reports, not sessions completed or clinical approvals."""
+        start = datetime.combine(day, datetime.min.time(), tzinfo=SHANGHAI)
+
+        async def read(session):
+            scope = await self.publication.visible_patient_plans(actor, session)
+            plans = self.publication.plans.find({**scope, "deleted": {"$ne": True}}, {"_id": 1}, session=session)
+            ids = [str(plan["_id"]) async for plan in plans]
+            counts = {"completed": 0, "partial": 0, "not_done": 0}
+            events = self.events.aggregate([
+                {"$match": {"patient_id": scope["patient_id"], "plan_id": {"$in": ids},
+                            "recorded_by": str(actor.id), "event_type": PATIENT_REPORT, "schema_version": REPORT_SCHEMA,
+                            "intervention_type": "exercise", "execution_status": {"$in": list(counts)},
+                            "performed_at": {"$gte": start, "$lt": start + timedelta(days=1)}}},
+                {"$group": {"_id": "$execution_status", "count": {"$sum": 1}}},
+            ], session=session)
+            async for row in events:
+                counts[row["_id"]] = row["count"]
+            return {"date": day.isoformat(), "counts": counts}
+
+        return await run_rehab_transaction(self.db, read)
+
     @staticmethod
     def _review_projection(value):
         if not isinstance(value, dict):
@@ -624,7 +646,8 @@ class RehabFeedbackService:
         return await run_rehab_transaction(self.db, read)
 
     async def list(self, plan_id, actor, *, version_id=None, prescription_item_id=None,
-                   feedback_id=None, review_status=None, skip=0, limit=20):
+                   feedback_id=None, review_status=None, skip=0, limit=20,
+                   journal=False, day=None, category=None):
         plan = await self._plan(plan_id)
         # 域分派一次读取：发布域授权与反馈身份锚点复用同一上下文。
         context = await patient_domain_context(self.db)
@@ -661,10 +684,33 @@ class RehabFeedbackService:
                     review_stages = _training_feedback_version()
             if clinician:
                 query["execution_status"] = {"$in": REVIEWABLE_EXECUTION}
+        filters = {}
+        if category:
+            filters["intervention_type"] = category
+        if day:
+            start = datetime.combine(day, datetime.min.time(), tzinfo=SHANGHAI)
+            filters["performed_at"] = {"$gte": start, "$lt": start + timedelta(days=1)}
+        selection = [{"$match": filters}] if filters else []
+        facets = {"items": [*selection, {"$skip": skip}, {"$limit": limit}],
+                  "count": [*selection, {"$count": "total"}]}
+        if journal:
+            now = datetime.now(SHANGHAI)
+            monday = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now.weekday())
+            # The weekly overview is for this plan, independent of the selected day/category.
+            facets["week"] = [
+                {"$match": {"performed_at": {"$gte": monday, "$lte": now}}},
+                {"$group": {"_id": {"$dateToString": {"date": "$performed_at", "format": "%Y-%m-%d",
+                                                     "timezone": "Asia/Shanghai"}},
+                            "records": {"$sum": 1},
+                            "completed": {"$sum": {"$cond": [{"$eq": ["$execution_status", "completed"]}, 1, 0]}},
+                            "trained": {"$max": {"$cond": [{"$and": [
+                                {"$eq": ["$intervention_type", "exercise"]},
+                                {"$in": ["$execution_status", ["completed", "partial"]]}]}, 1, 0]}}}}
+            ]
         rows = await self.events.aggregate([
-            {"$match": query}, *review_stages, {"$sort": {"created_at": -1, "_id": -1}},
-            {"$facet": {"items": [{"$skip": skip}, {"$limit": limit}],
-                        "count": [{"$count": "total"}]}}
+            {"$match": query}, *review_stages,
+            {"$sort": {"performed_at" if journal else "created_at": -1, "_id": -1}},
+            {"$facet": facets}
         ]).to_list(length=1)
         page = rows[0] if rows else {"items": [], "count": []}
         # Every returned historical report must still point to its exact frozen
@@ -688,7 +734,11 @@ class RehabFeedbackService:
             if not snapshot_item or snapshot_item.get("intervention_type") not in {"diet", "exercise", "medication", "psychology"}:
                 raise _error("REHAB_FEEDBACK_INVALID_HISTORY", "反馈处方类型异常", 503)
             item["intervention_type"] = snapshot_item["intervention_type"]
-        return PatientFeedbackPage(items=[_response(item) for item in page["items"]],
+        days = page.get("week", [])
+        week = {"records": sum(row["records"] for row in days),
+                "completed": sum(row["completed"] for row in days),
+                "training_days": sum(row["trained"] for row in days)} if journal else None
+        return PatientFeedbackPage(week=week, items=[_response(item) for item in page["items"]],
             total=page["count"][0]["total"] if page["count"] else 0, skip=skip, limit=limit)
 
     async def _claim_media(self, plan, event_id, media_ids, session):

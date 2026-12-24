@@ -1,4 +1,5 @@
 """Explicit clinical publication and strictly projected patient reads."""
+from datetime import date
 from fastapi import APIRouter, Depends, Query, Response
 from app.episodes.domain import Assignment, ReviewBrief, CourseConclusion, TakeTask
 from app.episodes.service import Episodes
@@ -11,6 +12,7 @@ from app.schemas.rehab_publication import (
     CompletePublication, GenerateComprehensiveDraft, GeneratePublicationDraft, PublishDraft, ReviewedDraftRule, SavePublicationDraft,
     WithdrawPublication,
 )
+from app.services.rehab_feedback_service import RehabFeedbackService
 from app.services.rehab_publication_service import RehabPublicationService
 
 
@@ -25,6 +27,11 @@ router = APIRouter(prefix="/rehabilitation/publications", tags=["康复方案发
 
 def service(db=Depends(get_database)):
     return RehabPublicationService(db)
+
+
+@router.get("/my-training-day")
+async def my_training_day(day: date, actor=Depends(get_current_active_user), db=Depends(get_database)):
+    return await RehabFeedbackService(db).training_day(actor, day)
 
 
 @router.get("/my-plans")

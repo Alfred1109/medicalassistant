@@ -37,6 +37,7 @@ def _project_analysis(doc: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]
         "exercise_name": doc.get("exercise_name") or "",
         "body_part": doc.get("body_part") or "",
         "status": doc["status"],
+        "has_preview": bool(doc.get("preview")) and doc["status"] == "completed",
         "video_meta": doc.get("video_meta"),
         "quality": doc.get("quality"),
         "joint_rom": doc.get("joint_rom"),
@@ -298,6 +299,13 @@ class PoseAnalysisService:
                 )
             await self.coll.update_one({"media_id": media_id}, {"$set": updates})
 
+    async def preview(self, plan_id, media_id, path):
+        from app.services.pose_preview import render_preview
+        doc = await self.coll.find_one({"plan_id": plan_id, "media_id": media_id, "status": "completed"})
+        if doc and doc.get("preview"):
+            return await asyncio.to_thread(render_preview, path, doc["preview"])
+        return None
+
     async def get_by_media_id(self, plan_id: str, media_id: str) -> Optional[Dict[str, Any]]:
         doc = await self.coll.find_one({"plan_id": plan_id, "media_id": media_id})
         return _project_analysis(doc)
@@ -379,6 +387,7 @@ class PoseAnalysisService:
                 {
                     "$set": {
                         "status": "completed",
+                        "preview": result.get("preview"),
                         "video_meta": result["video_meta"],
                         "quality": result["quality"],
                         "joint_rom": result["joint_rom"],

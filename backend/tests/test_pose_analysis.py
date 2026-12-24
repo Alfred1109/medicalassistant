@@ -30,6 +30,7 @@ from app.services.pose_analysis_engine import (
     LM_RIGHT_KNEE,
     LM_RIGHT_SHOULDER,
     analyze_video_file,
+    paired_angle_gaps,
     assess_video_quality,
     build_reference_profile,
     calculate_angle_2d,
@@ -188,6 +189,19 @@ class PoseEngineUnitTests(unittest.TestCase):
         ev_deep = evaluate_pose_from_metrics(rom_deep, quality_ok, exercise_name="深蹲训练", body_part="下肢")
         self.assertEqual(ev_deep["assessment"], "adequate")
 
+    def test_cycle_count_rejects_noise_and_gaps(self):
+        from app.services.pose_analysis_engine import motion_cycles
+        track = [(v, i / 4) for i, v in enumerate([30, 70, 120, 70, 30, 70, 120, 70, 30])]
+        self.assertEqual(motion_cycles(track), 2)
+        self.assertIsNone(motion_cycles(track[:4] + track[6:]))
+        self.assertIsNone(motion_cycles([(v / 10, t) for v, t in track]))
+
+    def test_paired_angles_require_simultaneous_observations(self):
+        records = [{"angles": {"left_knee": 40, "right_knee": right}} for right in (10, 40, 70)]
+        records.append({"angles": {"left_knee": 180}})
+        self.assertEqual(paired_angle_gaps(records), {"knee": {"samples": 3, "mean_abs_deg": 20}})
+        self.assertEqual(paired_angle_gaps(records[1:]), {})
+
     def test_analyze_video_file_smoke_with_real_mp4(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             video_path = Path(tmpdir) / "smoke.mp4"
@@ -199,8 +213,17 @@ class PoseEngineUnitTests(unittest.TestCase):
                 writer.write(frame)
             writer.release()
 
+            from app.services.pose_preview import render_preview
+            preview = render_preview(video_path, {"frame": 1, "points": {"11": [0.2, 0.2], "13": [0.4, 0.4]}})
+            self.assertTrue(preview.startswith("data:image/jpeg;base64,"))
             result = analyze_video_file(video_path, exercise_name="肩部抬举")
             self.assertIn("video_meta", result)
+            self.assertEqual(result["video_meta"]["engine"], "mediapipe_pose_2d")
+            self.assertFalse(result["video_meta"]["sample_limit_reached"])
+            limited = analyze_video_file(video_path, max_frames=2, sample_fps=5)
+            self.assertTrue(limited["video_meta"]["sample_limit_reached"])
+            self.assertEqual(limited["video_meta"]["last_sample_sec"], 0.2)
+            self.assertNotIn("paired_angle_gaps", result["quality"])
             self.assertGreater(result["video_meta"]["sampled_frames"], 0)
             self.assertEqual(result["evaluation"]["assessment"], "unverified_quality")
 
@@ -355,6 +378,31 @@ class PoseAsyncServiceAndRouterTests(unittest.IsolatedAsyncioTestCase):
         failed = await service.get_by_media_id(self.plan_id, self.media_id)
         self.assertEqual(failed["status"], "failed")
         self.assertIn("corrupt mp4", failed["error"])
+
+    async def test_preview_is_private_and_scoped_to_patient(self):
+        media = {"plan_id": self.plan_id, "patient_id": self.patient_id}
+        await self.db.patient_feedback_media.insert_one({
+            **media, "_id": self.media_id, "content_type": "video/mp4", "suffix": ".mp4",
+            "bound_event_id": "patient-report:x",
+        })
+        await self.db.rehab_pose_analyses.insert_one({
+            **media, "media_id": self.media_id, "status": "completed",
+            "preview": {"frame": 0, "points": {"11": [0.2, 0.2], "13": [0.4, 0.4]}},
+        })
+        url = f"/api/rehabilitation/plans/{self.plan_id}/patient-feedback/media/{self.media_id}/pose-preview"
+        with tempfile.TemporaryDirectory() as tmpdir, patch("app.services.rehab_feedback_service.MEDIA_DIR", Path(tmpdir)):
+            path = Path(tmpdir) / f"{self.media_id}.mp4"
+            writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (320, 240))
+            writer.write(np.zeros((240, 320, 3), dtype=np.uint8))
+            writer.release()
+            own = await self.client.get(url)
+            self.assertEqual(own.status_code, 200)
+            self.assertEqual(own.headers["cache-control"], "no-store")
+            self.assertTrue(own.json()["image"].startswith("data:image/jpeg;base64,"))
+            self.actor = SimpleNamespace(id=str(ObjectId()), role="patient", is_active=True)
+            other = await self.client.get(url)
+            self.assertIn(other.status_code, (403, 404))
+            self.assertNotIn("image", other.json())
 
     async def test_router_authorization_and_pose_endpoint(self):
         await self.db.patient_feedback_media.insert_one({

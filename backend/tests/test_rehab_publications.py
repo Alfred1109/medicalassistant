@@ -238,6 +238,26 @@ class PublicationMongoTests(unittest.IsolatedAsyncioTestCase):
         draft = await self.draft()
         return await self.svc.publish(self.plan, self.doctor, self.publish_request(draft))
 
+    async def test_current_plans_precede_newer_history_across_pages(self):
+        ids = []
+        for index in range(5):
+            if index:
+                identifier = ObjectId()
+                await self.db.rehab_plans.insert_one({"_id": identifier, "patient_id": str(self.patient_id),
+                    "name": "plan", "status": "active", "content_revision": 1})
+                self.plan = str(identifier)
+            ids.append(self.plan)
+            published = await self.published()
+            if index >= 3:
+                await self.db.rehab_plans.update_one({"_id": ObjectId(self.plan)}, {"$set": {
+                    "status": "completed", "completion": {"publication_id": published["version_id"],
+                    "note": "done", "completed_at": datetime.now(timezone.utc)}}})
+        pages = [await self.svc.patient_list(self.patient, skip=skip, limit=2) for skip in (0, 2, 4, 6)]
+        self.assertEqual([p["total"] for p in pages], [5] * 4)
+        self.assertEqual([row["id"] for p in pages for row in p["items"]], ids[:3][::-1] + ids[3:][::-1])
+        self.assertIn("completion", pages[1]["items"][1])
+        self.assertEqual(pages[-1]["items"], [])
+
     async def test_midnight_alone_does_not_reopen_reviewed_work(self):
         from datetime import date
         from app.episodes.assistant import brief, review_brief
@@ -625,6 +645,28 @@ class PublicationMongoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second["items"][0]["description"], "explicit revised instruction")
         await self.db.rehab_prescription_items.update_many({"version_id": second["version_id"]}, {"$set": {"description": "direct source mutation"}})
         self.assertEqual((await self.svc.patient_detail(self.plan, self.patient))["items"][0]["description"], "explicit revised instruction")
+
+    async def test_self_report_day_is_patient_scoped_and_uses_shanghai_midnight(self):
+        from app.services.rehab_feedback_service import RehabFeedbackService
+        from app.schemas.rehab_feedback import PatientFeedbackCreate
+        published = await self.published()
+        feedback = RehabFeedbackService(self.db)
+        midnight = datetime(2024, 7, 1, 16, tzinfo=timezone.utc)
+        for seconds, status in [(-1, "partial"), (0, "completed"), (1, "not_done")]:
+            client_event = uuid4()
+            await feedback.submit(self.plan, PatientFeedbackCreate(
+                event_id=client_event, version_id=published["version_id"],
+                prescription_item_id=published["items"][1]["item_id"], execution_status="not_done",
+                feelings="sample", performed_at=midnight + timedelta(seconds=seconds)), self.patient)
+            # Seed historical statuses independently of the upload workflow.
+            await feedback.events.update_one({"client_event_id": str(client_event)}, {"$set": {"execution_status": status}})
+        day = midnight.date() + timedelta(days=1)
+        self.assertEqual((await feedback.training_day(self.patient, day))["counts"],
+                         {"completed": 1, "partial": 0, "not_done": 1})
+        other = SimpleNamespace(id=str(self.other_id), role="patient")
+        self.assertEqual(sum((await feedback.training_day(other, day))["counts"].values()), 0)
+        with self.assertRaises(AppBaseException):
+            await feedback.training_day(self.doctor, day)
 
     async def test_complete_publication_feedback_adjustment_archive_flow(self):
         from app.services.rehab_feedback_service import RehabFeedbackService

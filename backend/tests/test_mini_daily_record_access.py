@@ -50,3 +50,15 @@ class MiniDailyRecordAccessTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_mini_clinical_assistance_excludes_management_and_decisions(self):
+        from app.services.agent_catalog import builtin_agents
+        for key in builtin_agents():
+            self.assertTrue(mini_bearer_route("POST", f"/api/agents/{key}/query"))
+        self.assertTrue(mini_bearer_route("GET", "/api/agents/mini/catalog"))
+        self.assertTrue(mini_bearer_route("GET", "/api/rehabilitation/publications/my-training-day"))
+        path = "/api/rehabilitation/publications/plans/" + "a" * 24 + "/episode/agent"
+        self.assertTrue(mini_bearer_route("POST", path))
+        for blocked in (path + "/decision", path + "/followup", "/api/agents/", "/api/agents/mini/catalog",
+                        "/api/agents/unknown/query", "/api/rehabilitation/publications/my-training-day"):
+            self.assertFalse(mini_bearer_route("POST", blocked))

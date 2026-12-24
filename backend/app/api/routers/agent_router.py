@@ -2,6 +2,7 @@ from fastapi import APIRouter, Query, Depends, HTTPException, status
 from typing import List, Dict, Any, Optional
 
 from app.schemas.agent import AgentCreate, AgentUpdate, AgentQuery, AgentResponse, AgentQueryResponse
+from app.services.agent_catalog import builtin_agents
 from app.services.agent_service import AgentService
 from app.api.dependencies import get_agent_service
 from app.core.auth import get_current_active_user
@@ -36,6 +37,12 @@ async def create_agent(
 ):
     """Create a new dynamic agent with specified capabilities"""
     return await agent_service.create_agent(agent_data)
+
+@router.get("/mini/catalog")
+async def mini_catalog(current_user: Any = Depends(require_agent_role)):
+    return [{"id": key, "name": item["name"], "description": item["description"]}
+            for key, item in builtin_agents().items()]
+
 
 @router.get("/{agent_id}", response_model=AgentResponse)
 async def get_agent(
