@@ -86,5 +86,10 @@ Page({
     } finally { this.setData({ submitting: false }); }
   },
   retryDocument() { return this.loadDocument(); },
+  navigationState() {
+    if (this.data.submitting) return 'pending';
+    if (this.data.document?.status === 'pending' && this.data.signedName) return 'draft';
+  },
+  returnToSource() { wx.navigateBack({ fail: () => this.goHome() }); },
   goHome() { returnToRoleHome(getSession()?.role); },
 });

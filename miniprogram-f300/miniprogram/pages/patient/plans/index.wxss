@@ -1,10 +1,17 @@
 @import "../patient-theme.wxss";
 
 .page { min-height: 100vh; padding: 28rpx 0 42rpx; box-sizing: border-box; }
-.plan-name { font-weight: 700; font-size: var(--type-object); }
-.plan-entry + .plan-entry { border-top: 1rpx solid var(--line); }
-.plan-actions { display: flex; justify-content: flex-end; padding: 0 24rpx 16rpx; }
-button.history-link { margin: 0; padding: 0 24rpx; min-height: 80rpx; line-height: 1.4; font-size: var(--type-status); color: var(--accent); background: var(--accent-soft); border-radius: 16rpx; }
+.plan-name { flex: 1; min-width: 0; font-weight: 700; font-size: var(--type-object); }
+.plan-entry { margin-bottom: 20rpx; }
+.plan-title { display: flex; align-items: flex-start; gap: 12rpx; }
+.plan-actions { display: flex; gap: 16rpx; flex-wrap: wrap; padding: 0 24rpx 24rpx; }
+.plan-actions button.history-link {
+  display: flex; align-items: center; justify-content: center;
+  flex: 1 1 6em; width: auto; min-width: 0; min-height: 92rpx;
+  margin: 0; padding: 16rpx; line-height: 1.4; font-size: var(--type-body);
+  color: var(--accent); background: var(--accent-soft); border-radius: 16rpx;
+}
+.description, .meta { font-weight: 400; }
 .description { margin-top: 10rpx; color: var(--ink); font-size: var(--type-body); line-height: 1.55; }
 .meta { margin-top: 10rpx; color: var(--muted); font-size: var(--type-secondary); }
 .state { padding: 28rpx; color: var(--muted); font-size: var(--type-body); line-height: 1.6; }
@@ -13,3 +20,12 @@ button.history-link { margin: 0; padding: 0 24rpx; min-height: 80rpx; line-heigh
 .footnote { padding: 20rpx; color: var(--muted); text-align: center; font-size: var(--type-secondary); }
 .load-more { padding: 20rpx 22rpx; text-align: center; }
 .error-text { font-size: var(--type-secondary); }
+
+.section-heading { padding: 8rpx 28rpx 16rpx; display: flex; align-items: center; gap: 12rpx; font-weight: 700; font-size: var(--type-object); }
+.section-heading image { width: 40rpx; height: 40rpx; }
+.plan-status { flex: none; background: var(--sage-soft); border-radius: 24rpx; padding: 4rpx 16rpx; color: var(--sage); font-size: var(--type-status); }
+.plan-actions button.history-link.train { background: var(--accent); color: var(--on-accent); }
+.education-list { margin-top: 24rpx; }
+.plan-status.closed { color:var(--muted); background:var(--canvas); }
+.page .section-heading .trail { max-width:150rpx; }
+.page image.art-panorama { display:block; width:70%; height:146rpx; margin:0 auto 16rpx; border-radius:24rpx; pointer-events:none; }

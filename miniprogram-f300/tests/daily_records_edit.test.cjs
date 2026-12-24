@@ -187,3 +187,20 @@ test('history date queries the server and supersedes a late response while prese
   assert.equal(page.data.records[0].id, 'selected-day');
   assert.equal(page.data.note, '尚未提交');
 });
+
+test('daily feedback checks never select completion or leak a previous day into the form', async () => {
+  let resolve;
+  const {page} = loadPage({ session: patientSession(), respond: url => url.includes('my-training-day')
+    ? new Promise(done => { resolve = done; }) : [] });
+  page.onShow();
+  const day = { date: page.data.date, counts: { completed: 2, partial: 1, not_done: 0 } };
+  const first = page.checkTrainingDay();
+  resolve(day); await first;
+  assert.equal(page.data.trainingDay.counts.completed, 2);
+  assert.equal(page.data.exerciseCompleted, false);
+  const second = page.checkTrainingDay();
+  page.onDateChange({ detail: { value: '2020-01-02' } });
+  resolve(day); await second;
+  assert.equal(page.data.trainingDay, null);
+  assert.equal(page.data.dayLoading, false);
+});

@@ -10,7 +10,7 @@
     </view>
   </view>
   <view wx:if="{{error}}" class="state">{{error}}<button wx:if="{{permitted}}" bindtap="retry">重新读取</button></view>
-  <view wx:elif="{{loading}}" class="state">正在读取指标…</view>
+  <view wx:elif="{{loading}}" class="state art-loading">正在读取指标…</view>
   <button wx:elif="{{hasMore}}" class="more" bindtap="more">查看更多记录</button>
-  <view wx:elif="{{!rows.length}}" class="state">这段时间没有该指标的记录。</view>
+  <view wx:elif="{{!rows.length}}" class="state"><image class="art-empty" mode="aspectFit" aria-hidden="true" src="/art/sprout.svg" />这段时间没有该指标的记录。</view>
 </view>

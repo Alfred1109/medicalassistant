@@ -1,5 +1,5 @@
 <view class="page {{themeClass}}">
-  <view class="heading"><view class="title">日常记录</view><view class="subtitle">记录你当天的身体感受和训练情况。</view></view>
+  <view class="heading"><view class="entry-heading art-heading"><view class="title">日常记录</view><image class="art-side" mode="aspectFit" aria-hidden="true" src="/art/sprout.svg" /></view><view class="subtitle">记录你当天的身体感受和训练情况。</view></view>
   <view class="card">
     <view class="section-title">{{editingRecordId ? '编辑记录' : '新增记录'}}</view><view class="form-hint">带“必填”的项目需要填写后才能保存。</view>
     <picker mode="date" value="{{date}}" bindchange="onDateChange"><view class="field">日期：{{date}}</view></picker>
@@ -18,7 +18,12 @@
       <button wx:for="{{sleepPresets}}" wx:key="*this" class="quick-chip {{sleep === item ? 'selected' : ''}}" data-value="{{item}}" bindtap="selectSleep">{{item}}</button>
     </view>
     <input class="field" maxlength="100" placeholder="可点选上方标签，或补充描述" value="{{sleep}}" bindinput="onSleepInput" />
-    <view class="switch-row"><view>今天完成了康复训练</view><switch checked="{{exerciseCompleted}}" color="{{accentColor}}" bindchange="onExerciseChange" /></view>
+    <button class="secondary" loading="{{dayLoading}}" disabled="{{dayLoading}}" bindtap="checkTrainingDay">核对当天训练反馈</button>
+    <view wx:if="{{trainingDay && trainingDay.date === date}}" class="day-summary"><view class="meta">本人训练反馈 · 北京时间 · 单位：条</view><view class="summary-values"><view><text>{{trainingDay.counts.completed}}</text>已执行</view><view><text>{{trainingDay.counts.partial}}</text>部分执行</view><view><text>{{trainingDay.counts.not_done}}</text>未执行</view></view></view>
+    <view wx:if="{{dayError}}" class="error">{{dayError}}</view>
+    <view class="switch-row"><view>当天完成了康复训练</view><switch checked="{{exerciseCompleted}}" color="{{accentColor}}" bindchange="onExerciseChange" /></view>
+    <navigator class="plan-reference" url="/pages/patient/plans/index">查看方案执行记录 ›</navigator>
+    <view class="meta">这里是当天的自评，不会替代方案中的训练反馈。</view>
     <view class="label">备注<text class="required">必填</text></view><textarea class="textarea" maxlength="2000" placeholder="记录其他身体变化或情况" value="{{note}}" bindinput="onNoteInput" />
     <view wx:if="{{error}}" class="error">{{error}}</view><view wx:if="{{success}}" class="success">{{success}}</view>
     <button class="primary" loading="{{saving}}" disabled="{{saving || deletingRecordId || deleteConfirming}}" bindtap="saveRecord">{{editingRecordId ? '保存修改' : '保存记录'}}</button>
@@ -28,8 +33,8 @@
     <picker mode="date" value="{{historyDate || date}}" disabled="{{saving || deletingRecordId || deleteConfirming}}" bindchange="changeHistoryDate"><view class="history-date">{{historyDate || '按日期查看'}} ⌄</view></picker>
     <button wx:if="{{historyDate}}" class="history-clear" disabled="{{saving || deletingRecordId || deleteConfirming}}" bindtap="changeHistoryDate">全部日期</button>
   </view>
-  <view wx:if="{{loading && !loaded}}" class="state">正在读取日常记录…</view>
-  <view wx:if="{{loaded && records.length === 0 && !error}}" class="state">{{historyDate ? '这一天没有日常记录。' : '目前还没有日常记录。'}}</view>
+  <view wx:if="{{loading && !loaded}}" class="state art-loading">正在读取日常记录…</view>
+  <view wx:if="{{loaded && records.length === 0 && !error}}" class="state"><image class="art-small" mode="aspectFit" aria-hidden="true" src="/art/journal.svg" />{{historyDate ? '这一天没有日常记录。' : '目前还没有日常记录。'}}</view>
   <view wx:for="{{records}}" wx:key="id" class="card history">
     <view class="row"><view class="record-date">{{item.date}}</view><view class="pain">疼痛 {{item.pain_level}} / 10</view></view>
     <view class="meta">心情：{{item.mood}}　睡眠：{{item.sleep}}</view>

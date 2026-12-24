@@ -39,7 +39,14 @@ Page({
       const result = await request(`/rehabilitation/publications/my-plans?skip=${skip}&limit=${PAGE_SIZE}`);
       if (!sameSession(session)) return this.setData({ plans: [], loaded: true, hasMore: false, error: '登录状态已变化，请重新进入患者页面。' });
       const items = Array.isArray(result) ? result : result && Array.isArray(result.items) ? result.items : [];
-      const plans = reset ? items : this.data.plans.concat(items);
+      const plans = (reset ? items.slice() : this.data.plans.concat(items))
+        .sort((a,b) => Number(!!a.completion) - Number(!!b.completion))
+        .map((plan, index, rows) => ({
+          ...plan,
+          section: index && !!rows[index - 1].completion === !!plan.completion
+            ? '' : plan.completion ? '历史方案' : '当前方案',
+          canTrain: !plan.completion && Array.isArray(plan.items) && plan.items.some(item => item.intervention_type === 'exercise'),
+        }));
       const total = Number(result && result.total);
       this.setData({ plans, loaded: true, hasMore: Number.isFinite(total) ? plans.length < total : items.length === PAGE_SIZE, error: '' });
     } catch (error) {
@@ -53,7 +60,7 @@ Page({
     const session = getSession();
     const { id, view } = event.currentTarget.dataset;
     if (!sameSession(session) || this._sessionKey !== sessionKey(session) || !this.data.plans.some(plan => plan.id === id)) return;
-    const history = view === 'history' ? '&view=history' : '';
+    const history = view === 'history' ? '&view=history' : view === 'feedback' ? '&view=feedback' : '';
     wx.navigateTo({ url: `/pages/patient/plan-detail/index?plan_id=${encodeURIComponent(id)}${history}` });
   },
 });

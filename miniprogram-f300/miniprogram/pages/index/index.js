@@ -76,7 +76,7 @@ Page({
   },
   async login() {
     if (this.data.authMode !== 'legacy') {
-      return this.setData({ message: '当前系统使用 OneID，请点击 OneID 登录。' });
+      return this.setData({ message: '请点击「使用 MedVault 账号登录」。' });
     }
     const username = String(this.data.username || '').trim();
     const password = String(this.data.password || '');
@@ -103,7 +103,7 @@ Page({
       this.setData({ authMode: mode });
       if (expectedMode && mode !== expectedMode) {
         api.clearSession();
-        throw new Error(mode === 'oidc' ? '系统已切换到 OneID，请使用 OneID 登录。' : '系统登录方式已变更，请重新登录。');
+        throw new Error(mode === 'oidc' ? '登录方式已变更，请使用 MedVault 账号登录。' : '系统登录方式已变更，请重新登录。');
       }
       const user = await request('/users/me');
       if (api.getAccessToken() === credential) await this.finishLogin(user);
@@ -139,7 +139,7 @@ Page({
       });
       if (!created || typeof created.transaction_id !== 'string' || !created.transaction_id
           || typeof created.webview_url !== 'string' || !Number.isFinite(Number(created.expires_in))) {
-        throw new Error('OneID 登录初始化响应无效。');
+        throw new Error('MedVault 登录初始化响应无效。');
       }
       this.assertTrustedWebviewUrl(created.webview_url);
       const transaction = {
@@ -154,10 +154,10 @@ Page({
         return;
       }
       this._oidcTransaction = transaction;
-      this.setData({ oidcWebviewUrl: created.webview_url, message: '请在 OneID 页面完成登录。' });
+      this.setData({ oidcWebviewUrl: created.webview_url, message: '请在 MedVault 页面完成登录。' });
       this.scheduleOidcPoll(0);
     } catch (error) {
-      if (!this._pageUnloaded) this.setData({ message: error.message || '无法启动 OneID 登录。' });
+      if (!this._pageUnloaded) this.setData({ message: error.message || '无法启动 MedVault 登录。' });
     } finally {
       if (!this._pageUnloaded) this.setData({ oidcLoading: false });
     }
@@ -165,7 +165,7 @@ Page({
   assertTrustedWebviewUrl(value) {
     const base = String(apiBaseUrl || '').match(/^(https:\/\/[^/]+)/i);
     if (!base || !value.startsWith(`${base[1]}/`) || /[?#].*(verifier|token|secret|challenge)=/i.test(value)) {
-      throw new Error('OneID 登录页面地址不可信，已停止打开。');
+      throw new Error('MedVault 登录页面地址不可信，已停止打开。');
     }
   },
   onOneIdWebviewMessage() {
@@ -177,7 +177,7 @@ Page({
     if (!this.data.oidcWebviewUrl) return;
     const detail = event?.detail?.errMsg || '';
     this.finishOneIdTransaction(/domain|域名/i.test(detail)
-      ? '微信拦截了 OneID 网页，请联系管理员核对小程序业务域名。'
+      ? '微信拦截了 MedVault 网页，请联系管理员核对小程序业务域名。'
       : '无法打开登录页面，请检查网络后重试。');
   },
   scheduleOidcPoll(delayMs) {
@@ -189,7 +189,7 @@ Page({
     const transaction = this._oidcTransaction;
     if (!transaction || this._oidcPollInFlight === transaction) return;
     if (Date.now() >= transaction.expiresAt) {
-      this.finishOneIdTransaction('OneID 登录已过期，请重新开始。');
+      this.finishOneIdTransaction('MedVault 登录已过期，请重新开始。');
       return;
     }
     this._oidcPollInFlight = transaction;
@@ -202,7 +202,7 @@ Page({
       if (result.status === 'ready') {
         transaction.readyUser = result.user;
         if (!result.user || !result.user.id || !result.user.role || !result.user.display_name) {
-          this.finishOneIdTransaction('OneID 返回的账号信息不完整，无法继续。');
+          this.finishOneIdTransaction('MedVault 返回的账号信息不完整，无法继续。');
           return;
         }
         this.setData({ oidcWebviewUrl: '', oidcReadyUser: result.user,
@@ -212,20 +212,20 @@ Page({
         return;
       }
       if (result.status === 'denied') {
-        this.finishOneIdTransaction('OneID 账号尚未完成系统授权，暂时不能进入患者数据。');
+        this.finishOneIdTransaction('MedVault 账号尚未完成系统授权，暂时不能进入患者数据。');
         return;
       }
       if (result.status === 'expired') {
-        this.finishOneIdTransaction('OneID 登录已过期，请重新开始。');
+        this.finishOneIdTransaction('MedVault 登录已过期，请重新开始。');
         return;
       }
       if (!['pending', 'oidc_started', 'awaiting_confirmation'].includes(result.status)) {
-        throw new Error('OneID 登录状态响应无效。');
+        throw new Error('MedVault 登录状态响应无效。');
       }
       this.scheduleOidcPoll(transaction.pollInterval * 1000);
     } catch (error) {
       if (this._oidcTransaction === transaction) {
-        this.setData({ message: error.message || '查询 OneID 登录状态失败，正在重试。' });
+        this.setData({ message: error.message || '查询 MedVault 登录状态失败，正在重试。' });
         this.scheduleOidcPoll(transaction.pollInterval * 1000);
       }
     } finally {
@@ -271,7 +271,7 @@ Page({
           || String(result.token_type || '').toLowerCase() !== 'bearer'
           || !Number.isFinite(Number(result.expires_in)) || Number(result.expires_in) < 1
           || !this.sameConfirmedIdentity(transaction.readyUser, result.user)) {
-        throw new Error('OneID 会话身份核对失败，未登录。');
+        throw new Error('MedVault 会话身份核对失败，未登录。');
       }
       api.setMiniToken(result.access_token);
       const user = result.user;
@@ -286,7 +286,7 @@ Page({
     } catch (error) {
       if (this._oidcTransaction === transaction) {
         api.clearSession();
-        this.finishOneIdTransaction(error.message || 'OneID 会话兑换失败，请重新登录。');
+        this.finishOneIdTransaction(error.message || 'MedVault 会话兑换失败，请重新登录。');
       }
     }
   },
@@ -371,7 +371,7 @@ Page({
     this._oidcTransaction = null;
     if (this._oidcPollTimer) clearTimeout(this._oidcPollTimer);
     clearTaskResume();
-    this.setData({ oidcWebviewUrl: '', oidcReadyUser: null, oidcReadyRoleLabel: '', resumeNotice: false, message: '已取消 OneID 登录。' });
+    this.setData({ oidcWebviewUrl: '', oidcReadyUser: null, oidcReadyRoleLabel: '', resumeNotice: false, message: '已取消 MedVault 登录。' });
     await this.cancelOneIdTransaction(transaction, true);
   },
   expireOneIdSession() {

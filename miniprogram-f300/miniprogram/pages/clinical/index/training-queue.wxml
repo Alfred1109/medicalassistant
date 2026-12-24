@@ -1,5 +1,5 @@
   <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="card staff-queue-panel" id="queue-training">
-    <view class="staff-section-title">待核验训练</view>
+    <view class="staff-section-title queue-title"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/plans.svg" />待核验训练</view>
     <view wx:if="{{trainingQueueError}}" class="notice error">{{trainingQueueError}}
       <button class="secondary small" bindtap="retryTrainingQueue">重新读取训练</button>
     </view>

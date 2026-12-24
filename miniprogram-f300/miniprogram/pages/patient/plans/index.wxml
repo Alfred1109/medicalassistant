@@ -1,29 +1,36 @@
 <view class="page {{themeClass}}">
+
+  <view wx:if="{{!plans.length}}" class="patient-list">
+    <view wx:if="{{loading && !loaded}}" class="state art-loading">正在读取康复方案…</view>
+    <view wx:elif="{{error}}" class="state error"><view>{{error}}</view><button class="retry" bindtap="loadPlans">重试</button></view>
+    <view wx:elif="{{loaded && plans.length === 0}}" class="state art-center"><image class="art-panorama" mode="aspectFill" aria-hidden="true" src="/art/harbor.svg" />目前没有可查看的已发布康复方案。</view>
+  </view>
+  <block wx:for="{{plans}}" wx:key="id">
+    <view wx:if="{{item.section}}" class="section-heading"><image src="/pages/patient/home/icons/plans.svg" aria-hidden="true"/>{{item.section}}<view class="trail" aria-hidden="true"></view></view>
+    <view class="patient-list plan-entry">
+      <button class="patient-link" hover-class="patient-pressed" data-id="{{item.id}}" bindtap="openPlan">
+        <view class="patient-link-text">
+          <view class="plan-title">
+            <view class="plan-name">{{item.content.name || '康复方案'}}</view>
+            <view class="plan-status {{item.completion ? 'closed' : ''}}">{{item.completion ? '已结案' : '已发布'}}</view>
+          </view>
+          <view wx:if="{{item.content.goal}}" class="description">目标 · {{item.content.goal}}</view>
+          <view class="meta"><text wx:if="{{item.content.start_date}}">{{item.content.start_date}}<text wx:if="{{item.content.end_date}}"> 至 {{item.content.end_date}}</text> · </text>{{item.items.length}} 项处方</view>
+        </view>
+        <view aria-hidden="true" class="patient-link-arrow"/>
+      </button>
+      <view class="plan-actions">
+        <button wx:if="{{item.canTrain}}" class="history-link train" hover-class="patient-pressed" data-id="{{item.id}}" data-view="feedback" bindtap="openPlan">记录训练</button>
+        <button class="history-link" hover-class="patient-pressed" aria-label="查看{{item.content.name || '康复方案'}}的执行记录" data-id="{{item.id}}" data-view="history" bindtap="openPlan">执行记录</button>
+      </view>
+    </view>
+  </block>
+  <view wx:if="{{hasMore}}" class="load-more"><view wx:if="{{moreError}}" class="error-text">{{moreError}}</view><button loading="{{loadingMore}}" disabled="{{loadingMore}}" bindtap="loadMore">加载更多</button></view>
+  <view wx:if="{{loading && loaded}}" class="footnote">正在刷新…</view>
   <view wx:if="{{!error}}" class="patient-list education-list">
     <button class="patient-link" hover-class="patient-pressed" bindtap="openEducation">
       <view class="patient-link-text">康复指导</view><view aria-hidden="true" class="patient-link-arrow"/>
     </button>
   </view>
-  <view class="patient-group-label">已发布方案</view>
-  <view class="patient-list">
-    <view wx:if="{{loading && !loaded}}" class="state">正在读取康复方案…</view>
-    <view wx:elif="{{error}}" class="state error"><view>{{error}}</view><button class="retry" bindtap="loadPlans">重试</button></view>
-    <view wx:elif="{{loaded && plans.length === 0}}" class="state">目前没有可查看的已发布康复方案。</view>
-    <view wx:for="{{plans}}" wx:key="id" class="plan-entry">
-      <button class="patient-link" hover-class="patient-pressed" data-id="{{item.id}}" bindtap="openPlan">
-        <view class="patient-link-text">
-          <view class="plan-name">{{item.content.name || '康复方案'}}</view>
-          <view wx:if="{{item.content.goal}}" class="description">{{item.content.goal}}</view>
-          <view class="meta">{{item.content.start_date}}<text wx:if="{{item.content.end_date}}"> 至 {{item.content.end_date}}</text> · {{item.items.length}} 项处方</view>
-        </view>
-        <view aria-hidden="true" class="patient-link-arrow"/>
-      </button>
-      <view class="plan-actions">
-        <button class="history-link" hover-class="patient-pressed" aria-label="查看{{item.content.name || '康复方案'}}的执行记录" data-id="{{item.id}}" data-view="history" bindtap="openPlan">执行记录</button>
-      </view>
-    </view>
-  </view>
-  <view wx:if="{{hasMore}}" class="load-more"><view wx:if="{{moreError}}" class="error-text">{{moreError}}</view><button loading="{{loadingMore}}" disabled="{{loadingMore}}" bindtap="loadMore">加载更多</button></view>
-  <view wx:if="{{loading && loaded}}" class="footnote">正在刷新…</view>
 </view>
 <role-nav current="plans" theme-class="{{themeClass}}" />

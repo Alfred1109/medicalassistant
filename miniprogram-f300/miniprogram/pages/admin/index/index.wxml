@@ -25,7 +25,7 @@
   <block wx:if="{{actorId && view === 'overview' && !businessSearching}}">
     <view class="card staff-queue attention-panel">
       <view class="section-head">
-        <view class="staff-section-title">待处理事项</view>
+        <view class="staff-section-title art-heading">待处理事项<view class="trail" aria-hidden="true"></view></view>
         <button class="text-button" bindtap="refreshCurrentView" disabled="{{applicationLoading || syncLoading}}">刷新</button>
       </view>
       <button wx:if="{{applicationsLoaded && pendingApplicationCount > 0}}" class="staff-row attention-row" data-view="applications" bindtap="onViewChange" hover-class="staff-press">

@@ -106,6 +106,10 @@ Page({
     this._alertLink = options.alertId;
     return this.loadAlertLink();
   },
+  navigationState() {
+    if (this.data.alertSaving) return 'pending';
+    if (this.data.alertNote?.trim()) return 'draft';
+  },
   onUnload() {
     this._patientsGeneration += 1;
     this._patientGeneration += 1;
@@ -572,8 +576,18 @@ Page({
     const intent = view === 'patients' && event.currentTarget.dataset.intent === 'device' ? '&intent=device' : '';
     wx.navigateTo({ url: `/pages/clinical/index/index?view=${view}${intent}` });
   },
+  openClinicalTool(event) {
+    const tool = event.currentTarget.dataset.tool;
+    if (this.isCurrentIdentity() && ((tool === 'assistant' && ['doctor', 'health_manager'].includes(this.data.sessionRole)) ||
+        (tool === 'knowledge' && this.data.sessionRole === 'doctor'))) {
+      wx.navigateTo({ url: '/pages/clinical/' + tool + '/index' });
+    }
+  },
   openMessages() {
-    if (this.isCurrentIdentity()) wx.navigateTo({ url: '/pages/messages/index/index' });
+    if (!this.isCurrentIdentity()) return;
+    const patient = this.data.selectedPatientId;
+    const query = patient ? '?patientId=' + encodeURIComponent(patient) : '';
+    wx.navigateTo({ url: '/pages/messages/index/index' + query });
   },
   openTasks() {
     if (!this.reconcileIdentity()) return;

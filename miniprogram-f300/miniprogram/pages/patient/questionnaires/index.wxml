@@ -1,5 +1,5 @@
 <view class="page {{themeClass}}">
-  <view class="heading"><view class="title">我的问卷</view><view class="subtitle">这里只显示医护分配给你的问卷。</view></view>
+  <view class="heading"><view class="entry-heading"><image aria-hidden="true" src="/pages/patient/home/icons/questionnaires.svg" /><view class="title">我的问卷</view></view><view class="subtitle">这里只显示医护分配给你的问卷。</view></view>
   <view wx:if="{{!taskDetail}}" class="task-filters">
     <button wx:for="{{filters}}" wx:key="value" class="task-filter {{statusFilter === item.value ? 'selected' : ''}}"
       data-status="{{item.value}}" disabled="{{opening}}" bindtap="selectStatus">{{item.label}}</button>
@@ -11,8 +11,9 @@
     <text selectable class="receipt-id">回执编号 {{recentTask.receipt.taskId}}</text>
   </view>
   <view wx:if="{{error}}" class="state error"><view>{{error}}</view><button class="secondary" bindtap="load" loading="{{loading}}" disabled="{{loading}}">重试</button></view>
-  <view wx:elif="{{loading && !items.length}}" class="state">正在读取问卷任务…</view>
+  <view wx:elif="{{loading && !items.length}}" class="state art-loading">正在读取问卷任务…</view>
   <view wx:elif="{{!items.length}}" class="state empty">
+    <image class="art-empty" mode="aspectFit" aria-hidden="true" src="/art/journal.svg" />
     <view class="empty-title">{{statusFilter ? '当前状态下暂无问卷' : '暂无问卷任务'}}</view>
     <view wx:if="{{!statusFilter}}">医护分配问卷后，会显示在这里。</view>
   </view>
@@ -30,4 +31,4 @@
   <button wx:if="{{error || (taskDetail && items.length && !items[0].canLaunch)}}" class="secondary load-more" bindtap="goHome">返回首页</button>
   <button wx:if="{{hasMore}}" class="secondary load-more" bindtap="loadMore" loading="{{loading}}" disabled="{{loading}}">加载更多</button>
 </view>
-<role-nav current="followups" theme-class="{{themeClass}}" />
+<role-nav current="questionnaires" theme-class="{{themeClass}}" />

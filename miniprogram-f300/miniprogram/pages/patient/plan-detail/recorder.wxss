@@ -1,0 +1,12 @@
+.studio { position:fixed; inset:0; z-index:100; background:var(--canvas); color:var(--ink); padding:24rpx 32rpx calc(24rpx + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:20rpx; font-size:var(--type-body); }
+.heading,.status { display:flex; align-items:center; justify-content:space-between; gap:24rpx; }
+.heading text { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:var(--type-section); font-weight:700; }
+camera,video { display:block; width:100%; flex:1; min-height:180rpx; border-radius:28rpx; background:var(--ink); }
+.status { justify-content:flex-start; padding:20rpx; border-radius:20rpx; background:var(--surface); line-height:1.6; }
+.label { font-size:var(--type-secondary); color:var(--sage); font-weight:700; }
+.map { position:relative; flex:none; height:110rpx; width:82rpx; border-radius:14rpx; background:var(--sage-soft); }
+.dot { position:absolute; width:9rpx; height:9rpx; border-radius:50%; background:var(--sage); transform:translate(-50%,-50%); }
+button { flex:none; margin:0; font-size:var(--type-action); color:var(--accent); background:var(--accent-soft); min-height:88rpx; }
+button.main { width:100%; background:var(--accent); color:var(--on-accent); }
+.heading button { width:auto; padding:0 32rpx; margin:0; }
+.studio > button { width:100%; margin:0; }

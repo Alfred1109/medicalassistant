@@ -1,0 +1,21 @@
+<view class="studio" catchtouchmove="noop">
+  <view class="heading"><text>{{title || '训练录像'}}</text><button bindtap="cancel">退出</button></view>
+  <video wx:if="{{phase === 'review'}}" src="{{path}}" object-fit="contain" controls />
+  <camera wx:elif="{{phase !== 'error'}}" device-position="front" flash="off" resolution="medium" frame-size="small" bindinitdone="ready" binderror="cameraError" bindstop="cameraError" />
+  <view class="status" aria-live="polite">
+    <view wx:if="{{live}}" class="map" aria-label="人体关键点示意">
+      <view wx:for="{{dots}}" wx:key="index" class="dot" style="left:{{item.x}}%;top:{{item.y}}%"></view>
+    </view>
+    <view>
+      <text class="label">{{phase === 'review' ? '预览 · 未上传' : phase === 'error' ? '录像未完成' : live ? '本机取景辅助 · 非动作评估' : '训练录像'}}</text>
+      <view>{{hint}}</view>
+    </view>
+  </view>
+  <block wx:if="{{phase === 'review'}}">
+    <button class="main" bindtap="useVideo">使用这段视频</button>
+    <button bindtap="cancel">放弃并返回</button>
+  </block>
+  <button wx:elif="{{phase === 'error'}}" class="main" bindtap="cancel">返回重新选择</button>
+  <button wx:elif="{{phase === 'recording'}}" class="main" bindtap="stop">■　结束录像　{{seconds}} / 15 秒</button>
+  <button wx:else class="main" disabled="{{phase !== 'ready'}}" bindtap="countdown">{{phase === 'ready' ? '开始录制 · 最长 15 秒' : phase === 'countdown' ? seconds + ' 秒后录制' : '请稍候…'}}</button>
+</view>

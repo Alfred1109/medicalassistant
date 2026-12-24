@@ -1,7 +1,7 @@
 <view class="page {{themeClass}}">
-  <view class="heading"><view class="title">康复指导与宣教</view></view>
+  <view class="heading"><view class="art-heading"><view class="title">康复指导与宣教</view><image class="art-side" mode="aspectFit" aria-hidden="true" src="/art/book.svg" /></view></view>
   <view class="section-title">医护分配的课程和材料</view>
-  <view wx:if="{{assignedLoading && !assignedLoaded}}" class="state">正在读取宣教…</view>
+  <view wx:if="{{assignedLoading && !assignedLoaded}}" class="state art-loading">正在读取宣教…</view>
   <view wx:elif="{{assignedError}}" class="state error"><view>{{assignedError}}</view><button class="retry" bindtap="loadAssignedEducation">重试读取宣教</button></view>
   <view wx:elif="{{assignedLoaded && courses.length === 0 && materials.length === 0}}" class="state">目前没有分配给你的课程和材料。</view>
   <view wx:if="{{submissionError}}" class="state error" role="alert">{{submissionError}}</view>
@@ -51,7 +51,7 @@
   </view>
 
   <view class="section-title">方案中的康复指导</view>
-  <view wx:if="{{loading && !loaded}}" class="state">正在读取康复指导…</view>
+  <view wx:if="{{loading && !loaded}}" class="state art-loading">正在读取康复指导…</view>
   <view wx:elif="{{error}}" class="state error"><view>{{error}}</view><button class="retry" bindtap="loadEducation">重试</button></view>
   <view wx:elif="{{loaded && plans.length === 0 && !hasMore}}" class="state">目前没有已发布的患者指导内容。</view>
   <view wx:elif="{{loaded && plans.length === 0 && hasMore}}" class="state">当前页没有方案附带患者指导，可继续查看后续方案。</view>
@@ -68,4 +68,4 @@
   </view>
   <view wx:if="{{hasMore}}" class="load-more"><view wx:if="{{moreError}}" class="error-text">{{moreError}}</view><button loading="{{loadingMore}}" disabled="{{loadingMore}}" bindtap="loadMore">加载更多方案</button></view>
 </view>
-<role-nav current="home" theme-class="{{themeClass}}" />
+<role-nav current="education" theme-class="{{themeClass}}" />

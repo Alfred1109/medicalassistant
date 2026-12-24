@@ -69,11 +69,29 @@ test('all registered mini pages source their text sizes from the shared type sca
   const generated = read(root + 'shared/design.wxss');
   const files = JSON.parse(read(root + 'app.json')).pages.map(id => id + '.wxss');
   files.push('app.wxss','pages/clinical/workbench.wxss','pages/clinical/portal.wxss',
-    'pages/patient/patient-theme.wxss','styles/form-webview.wxss','components/role-nav/index.wxss');
+    'pages/patient/patient-theme.wxss','styles/form-webview.wxss','styles/assistant.wxss','components/role-nav/index.wxss');
   for (const file of files) {
     for (const [,size] of read(root + file).matchAll(/font-size:\s*([^;}]+)/g)) {
       assert.match(size.trim(), /^var\(--type-[\w-]+\)$/,file);
       assert.ok(generated.includes(size.trim().slice(4,-1)+':'), file);
     }
+  }
+});
+
+test('Mini-program decorative art is local, scalable and hidden from screen readers', () => {
+  const root = 'miniprogram-f300/miniprogram/';
+  const assets = new Set();
+  for (const id of JSON.parse(read(root + 'app.json')).pages) {
+    const markup = read(root + id + '.wxml');
+    for (const [tag, src] of markup.matchAll(/<image\b[^>]*\bsrc="(\/art\/[^"]+)"[^>]*>/g)) {
+      assert.match(tag, /aria-hidden="true"/, id);
+      assets.add(src);
+    }
+  }
+  assert.ok(assets.size);
+  for (const src of assets) {
+    const svg = read(root + src.slice(1));
+    assert.match(svg, /<svg\b[^>]*viewBox="/, src);
+    assert.doesNotMatch(svg, /<script|\bhref=|<foreignObject/i, src);
   }
 });

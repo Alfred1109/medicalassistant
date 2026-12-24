@@ -353,3 +353,32 @@ test('uncertain cycle creation reuses the operation id after reconciliation with
   assert.equal(submissions[1].request_id,submissions[0].request_id);
   assert.equal(page.data.message,'训练周期已保存。');
 });
+
+test('more plans preserve the current patient and selection; analysis requires a complete response', async () => {
+  const plans = Array.from({length: 22}, (_, i) => ({patient_id: 'patient-1', id: 'plan-' + i, status: 'active'}));
+  const items = ['chart','assessment','plan','execution','followup','quality'].map(code =>
+    ({code, attention:false, title:'核对', evidence:'证据', action:'复核'}));
+  const {page, calls} = harness(req => {
+    if (req.url.includes('/plans?')) {
+      const params = new URL(req.url).searchParams;
+      const skip = Number(params.get('skip'));
+      return plans.slice(skip, skip + Number(params.get('limit')));
+    }
+    if (req.url.endsWith('/plan-0/episode/agent')) return {run:'a'.repeat(24), source:'rules', items, references:[]};
+    return {items:[], total:0};
+  });
+  await page.loadPlans();
+  assert.equal(page.data.morePlans, true);
+  assert.equal(page.data.plans.length, 20);
+  await page.loadMorePlans();
+  assert.equal(page.data.plans.length, 22);
+  assert.equal(page.data.selectedPlanId, 'plan-0');
+  assert.equal(page.data.morePlans, false);
+  await page.analyzePlan();
+  assert.equal(calls.at(-1).method, 'POST');
+  assert.equal(page.data.advice.source, 'rules');
+  items.pop();
+  await page.analyzePlan();
+  assert.equal(page.data.advice, null);
+  assert.ok(page.data.adviceError);
+});

@@ -21,7 +21,7 @@
     <view wx:if="{{lastReceipt.responseId}}">源端答卷 {{lastReceipt.responseId}}</view>
   </view>
   <view wx:if="{{loading}}" class="card muted">正在读取任务…</view>
-  <view wx:elif="{{!error && tasks.length === 0}}" class="card empty">当前筛选下暂无问卷任务。</view>
+  <view wx:elif="{{!error && tasks.length === 0}}" class="card empty"><image class="art-empty" mode="aspectFit" aria-hidden="true" src="/art/journal.svg" />当前筛选下暂无问卷任务。</view>
   <view wx:for="{{tasks}}" wx:key="id" class="card task">
     <view class="task-head"><view class="task-title">{{item.title}}</view><view class="status">{{item.statusLabel}}</view></view>
     <view class="muted">患者档案：{{item.patientId}}</view>

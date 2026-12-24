@@ -59,3 +59,73 @@ input, textarea { font-size:var(--type-body); }
 @media (max-width: 340px) {
   .role-scene { width:32%; height:108rpx; }
 }
+
+/* Shared reading rhythm for task, record and clinical surfaces. */
+.page, .inventory, .history {
+  --panel-radius: 28rpx;
+  --panel-shadow: 0 8rpx 30rpx rgba(55, 40, 48, .045);
+  --gutter: 28rpx;
+}
+.page .card, .page .patient-list, .page .report-card, .page .empty-card {
+  border-radius: var(--panel-radius);
+  box-shadow: var(--panel-shadow);
+  border-color: var(--line);
+}
+.page .heading .subtitle, .page .hero .subtitle { line-height: 1.55; margin-top: 10rpx; }
+.page .entry-heading { display: flex; gap: 16rpx; align-items: center; }
+.page .entry-heading image, .page .section-icon {
+  flex: none; width: 42rpx; height: 42rpx; padding: 13rpx;
+  background: var(--accent-soft); border-radius: 22rpx;
+}
+.page .state:not(.error), .page .empty-state, .page .metric-state:not(.error) {
+  padding: 36rpx var(--gutter); color: var(--muted); line-height: 1.65;
+  text-align: center; font-size: var(--type-secondary);
+}
+.page .notice.error, .page .state.error { border-left: 6rpx solid var(--danger); padding-left: 20rpx; }
+.page .field, .page .textarea, .page .picker, .page .input { border-radius: 18rpx; }
+.page button.primary:active, .page button.secondary:active, .page button.action:active { filter: brightness(.94); }
+.page .summary-values { display:flex; margin-top:20rpx; padding:22rpx 0; background:var(--canvas); border-radius:20rpx; }
+.summary-values > view { min-width:0; flex:1; padding:0 8rpx; text-align:center; font-size:var(--type-secondary); color:var(--muted); }
+.summary-values > view + view { border-left:1rpx solid var(--line); }
+.summary-values text { display:block; color:var(--ink); font-size:var(--type-section); font-weight:700; }
+.page .event-card { position: relative; margin-left: 38rpx; }
+.event-card::before { content:""; position:absolute; left:-30rpx; top:40rpx; width:16rpx; height:16rpx; background:var(--accent); border-radius:50%; box-shadow:0 0 0 7rpx var(--accent-soft); }
+.event-card + .event-card::after { content:""; position:absolute; left:-23rpx; bottom:calc(100% - 22rpx); height:44rpx; border-left:2rpx solid var(--line); }
+.page button.filter-tab, .page button.task-filter, .page button.record-tab,
+.page button.refresh-btn, .page .list-actions button, .page .patient-tabs button {
+  display: flex; align-items: center; justify-content: center;
+}
+.page button.refresh-btn:active, .page button.task-filter:active, .page button.filter-tab:active {
+  background:var(--accent-soft);
+}
+
+/* Illustrations sit outside the text column and never receive taps. */
+.art-heading { display:flex; align-items:center; justify-content:space-between; gap:16rpx; }
+image.art-empty, image.art-side, image.art-seal, image.art-hero, image.art-horizon, image.art-small {
+  display:block; pointer-events:none; flex:none;
+}
+image.art-empty { width:228rpx; height:144rpx; margin:4rpx auto 20rpx; }
+image.art-small { width:148rpx; height:92rpx; margin:0 auto 12rpx; }
+.page image.art-side { width:156rpx; height:98rpx; background:transparent; padding:0; border-radius:0; }
+image.art-seal { width:84rpx; height:58rpx; }
+.art-center { text-align:center; }
+.mode-dark image.art-empty, .mode-dark image.art-side, .mode-dark image.art-horizon, .mode-dark image.art-hero { opacity:.88; }
+.trail {
+  flex:1; max-width:220rpx; height:18rpx; position:relative; margin-right:14rpx;
+  border-top:2rpx dashed var(--accent); border-radius:50%; opacity:.45;
+}
+.trail::after { content:""; position:absolute; right:0; top:-4rpx; width:12rpx; height:12rpx; border:3rpx solid var(--accent); border-radius:50%; }
+@media (max-width: 350px) {
+  .page image.art-side { width:108rpx; height:72rpx; }
+  image.art-empty { width:180rpx; height:114rpx; }
+  image.art-seal { width:60rpx; height:44rpx; }
+}
+.art-loading::before {
+  content:""; display:inline-block; width:20rpx; height:20rpx; margin-right:12rpx;
+  vertical-align:middle; border:4rpx solid var(--accent-soft); border-top-color:var(--accent);
+  border-radius:50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .art-loading::before { animation:art-spin 1s linear infinite; }
+}
+@keyframes art-spin { to { transform:rotate(360deg); } }

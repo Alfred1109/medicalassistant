@@ -1,7 +1,7 @@
 <view class="page {{themeClass}}">
   <view class="header">
     <view class="eyebrow">e智同行</view>
-    <view class="title">知识中心</view>
+    <view class="title art-heading">知识中心<image class="art-side" mode="aspectFit" aria-hidden="true" src="/art/book.svg" /></view>
   </view>
   <view wx:if="{{!authorized}}" class="notice">请使用已确认的医生账号登录。</view>
   <block wx:else>

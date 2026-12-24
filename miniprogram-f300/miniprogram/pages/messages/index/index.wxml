@@ -4,14 +4,14 @@
 
   <view wx:if="{{session && messageView === 'conversations'}}" class="layout">
     <view class="list-card {{mobileListCollapsed ? 'list-collapsed' : ''}}">
-      <button class="assistant-link inbox-link" bindtap="openBusinessInbox" hover-class="inbox-pressed">
+      <button wx:if="{{session.role !== 'patient'}}" class="assistant-link inbox-link" bindtap="openBusinessInbox" hover-class="inbox-pressed">
         <view class="inbox-icon" aria-hidden="true"><view class="inbox-icon-lines"></view></view>
-        <view class="inbox-copy"><view class="name">业务通知</view><view class="muted">{{session.role === 'patient' ? '随访提醒和系统通知' : '健康预警和业务提醒'}}</view></view>
+        <view class="inbox-copy"><view class="name">业务通知</view><view class="muted">健康预警和业务提醒</view></view>
         <text wx:if="{{notificationCount > 0}}" class="badge">{{notificationCount > 99 ? '99+' : notificationCount}}</text>
         <text class="inbox-arrow" aria-hidden="true">›</text>
       </button>
-      <button wx:if="{{session.role === 'patient'}}" class="assistant-link" bindtap="openAssistant">
-        <view><view class="name">康复助手</view><view class="muted">AI 问答 · 就康复安排提问</view></view><text aria-hidden="true">›</text>
+      <button wx:if="{{session.role === 'patient'}}" class="assistant-link inbox-link" hover-class="inbox-pressed" bindtap="openAssistant">
+        <image class="entry-icon" aria-hidden="true" src="/pages/patient/home/icons/assistant.svg" /><view class="inbox-copy"><view class="name">康复助手</view><view class="muted">AI 问答 · 就康复安排提问</view></view><text aria-hidden="true">›</text>
       </button>
       <view class="list-heading">
         <view class="list-title">{{session.role === 'patient' ? '我的医护' : '医患会话'}}</view>
@@ -23,7 +23,7 @@
       <input wx:if="{{conversations.length}}" class="conversation-search" value="{{searchQuery}}" placeholder="按姓名查找已加载会话" confirm-type="search" bindinput="onSearchInput" />
       <view wx:if="{{loading && !conversations.length}}" class="empty">正在加载会话…</view>
       <view wx:elif="{{!conversations.length}}" class="empty">
-        <view>还没有沟通会话</view>
+        <image class="art-empty" mode="aspectFit" aria-hidden="true" src="/art/letter.svg" /><view>还没有沟通会话</view>
         <view class="muted">从当前系统已授权的联系人中发起沟通。</view>
       </view>
       <view wx:elif="{{!visibleConversations.length}}" class="empty">已加载的会话中没有匹配结果。</view>
@@ -115,7 +115,7 @@
 
   <view wx:if="{{session && messageView !== 'conversations'}}" class="notification-panel">
     <view class="list-heading notification-heading">
-      <button class="notification-back" bindtap="backFromNotification">‹ {{messageView === 'notice-detail' ? '业务通知' : '消息'}}</button>
+      <button class="notification-back" bindtap="backFromNotification">‹ {{messageView === 'notice-detail' ? '业务通知' : (session.role === 'patient' ? '返回' : '消息')}}</button>
       <text class="list-title">{{messageView === 'notice-detail' ? '通知详情' : '业务通知'}}</text>
       <button wx:if="{{messageView === 'notifications'}}" class="refresh" loading="{{notificationsLoading}}"
         disabled="{{notificationsLoading || openingNotificationId}}" bindtap="refreshNotifications">刷新</button>
@@ -123,7 +123,7 @@
     <block wx:if="{{messageView === 'notifications'}}">
       <view wx:if="{{notificationsError}}" class="inline-error inbox-error">{{notificationsError}}</view>
       <view wx:if="{{notificationsLoading && !notifications.length}}" class="empty">正在加载业务通知…</view>
-      <view wx:elif="{{!notifications.length && !notificationsError}}" class="empty">暂时没有业务通知</view>
+      <view wx:elif="{{!notifications.length && !notificationsError}}" class="empty"><image class="entry-icon" aria-hidden="true" src="/pages/patient/home/icons/notifications.svg" /><view>暂时没有业务通知</view></view>
       <button wx:for="{{notifications}}" wx:key="id" class="notification-row" hover-class="inbox-pressed"
         data-id="{{item.id}}" loading="{{openingNotificationId === item.id}}"
         disabled="{{openingNotificationId || notificationsLoading}}" bindtap="openNotification">
@@ -150,8 +150,9 @@
 
   <view wx:if="{{contactPickerOpen}}" class="modal-mask" bindtap="closeContactPicker">
     <view class="contact-modal" catchtap="stopPropagation">
-      <view class="modal-heading"><text>{{quotingContact ? '选一位医护' : '选择联系人'}}</text><text class="close" bindtap="closeContactPicker">关闭</text></view>
+      <view class="modal-heading"><text>{{contactPatientId ? '确认联系患者' : (quotingContact ? '选一位医护' : '选择联系人')}}</text><text class="close" bindtap="closeContactPicker">关闭</text></view>
       <view wx:if="{{quotingContact}}" class="muted">选定后可检查或编辑引用内容，再发送给对方。</view>
+      <view wx:elif="{{contactPatientId}}" class="muted">请核对患者姓名后发起沟通。</view>
       <view wx:else class="muted">列表仅包含当前患者归属的医护或医护当前管理且已绑定账号的患者。</view>
       <view wx:if="{{contactsError}}" class="inline-error">{{contactsError}}</view>
       <view wx:if="{{contactsLoading}}" class="empty">正在加载授权联系人…</view>
@@ -175,5 +176,5 @@
       <view wx:if="{{textAttachment.truncated}}" class="muted">已显示文件开头的 32 KB。完整内容可在网页端查看。</view>
     </view>
   </view>
-  <role-nav current="messages" unread-revision="{{unreadRevision}}" theme-class="{{themeClass}}" />
+  <role-nav current="{{session.role === 'patient' && messageView !== 'conversations' ? 'notifications' : 'messages'}}" unread-revision="{{unreadRevision}}" theme-class="{{themeClass}}" />
 </view>

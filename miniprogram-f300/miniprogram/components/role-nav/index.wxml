@@ -1,12 +1,15 @@
 <view wx:if="{{items.length}}" class="role-nav-spacer" style="--device-bottom: {{bottomInset}}px"></view>
-<view wx:if="{{items.length}}" style="--device-bottom: {{bottomInset}}px" class="role-nav {{patient ? 'patient-nav' : (doctor ? 'doctor-nav' : 'staff-nav')}} {{themeClass}}">
+<view wx:if="{{items.length}}" class="role-dock">
+  <slot />
+<view style="--device-bottom: {{bottomInset}}px" class="role-nav {{patient ? 'patient-nav' : (doctor ? 'doctor-nav' : 'staff-nav')}} {{themeClass}}">
   <button wx:for="{{items}}" wx:key="key" class="role-nav-item {{activeKey === item.key ? 'active' : ''}}"
     data-key="{{item.key}}" bindtap="navigate" hover-class="button-hover"
-    aria-label="{{item.label}}{{activeKey === item.key ? '，当前页面' : ''}}{{item.showsUnread && unreadLabel ? '，未读 ' + unreadLabel : ''}}">
+    aria-label="{{item.label}}{{activeKey === item.key ? '，当前页面' : ''}}{{badges[item.key] ? '，未读 ' + badges[item.key] : ''}}">
     <view aria-hidden="true" class="symbol">
       <view class="shape shape-{{item.key}}"></view>
-      <text wx:if="{{item.showsUnread && unreadLabel}}" class="unread-indicator">{{unreadLabel}}</text>
+      <text wx:if="{{badges[item.key]}}" class="unread-indicator">{{badges[item.key]}}</text>
     </view>
     <text>{{item.label}}</text>
   </button>
+</view>
 </view>

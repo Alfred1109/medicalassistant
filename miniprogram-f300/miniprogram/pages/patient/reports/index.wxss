@@ -21,3 +21,6 @@
 .report-section-title { font-size: var(--type-section); font-weight: 700; color: var(--ink); }
 button.refresh-btn { flex: none; width: auto; min-height: 76rpx; padding: 0 26rpx; font-size: var(--type-status); }
 .report-details { margin-top: 14rpx; padding: 18rpx 20rpx; border-radius: 16rpx; background: var(--canvas); }
+
+.entry-heading { display:flex; align-items:center; gap:16rpx; }
+.entry-heading image { width:52rpx; height:52rpx; flex-shrink:0; }

@@ -14,3 +14,6 @@
 
 .patient-list { margin: 0; }
 .patient-group-label { margin-left: 8rpx; }
+
+.entry-heading { display:flex; align-items:center; gap:16rpx; }
+.entry-heading image { width:52rpx; height:52rpx; flex-shrink:0; }

@@ -123,3 +123,18 @@ test('patient followup link rechecks exact record and hides it when access is lo
   assert.match(page.data.error, /入口已失效/);
   assert.equal(requested.length, 2);
 });
+
+test('patient rehab notification shortcut opens the business inbox, not a conversation', async () => {
+  const session = activeSession();
+  let returned = false;
+  const page = createPage('messages/index/index.js', {
+    getSession: () => session,
+    request: async url => url.startsWith('/notifications/?') ? [{ id: noticeId }] : [],
+  }, { navigateBack() { returned = true; } });
+  await page.onLoad({view:'notifications'});
+  assert.equal(page.data.messageView, 'notifications');
+  assert.equal(page.data.notifications[0].id, noticeId);
+  assert.equal(page.data.activeId, '');
+  page.backFromNotification();
+  assert.equal(returned, true);
+});

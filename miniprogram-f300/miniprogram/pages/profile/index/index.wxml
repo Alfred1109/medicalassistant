@@ -1,6 +1,7 @@
 <view class="page {{role === 'patient' ? 'patient-layout' : 'staff-layout'}} {{themeClass}}">
   <view wx:if="{{user}}" class="profile-content">
     <view class="hero card">
+      <image class="art-horizon" mode="aspectFill" aria-hidden="true" src="/art/harbor.svg" />
       <view class="avatar">{{role === 'patient' ? '我' : roleLabel}}</view>
       <view class="identity">
         <view class="title">{{user.name || user.display_name || user.email || '当前用户'}}</view>
@@ -10,30 +11,18 @@
     </view>
 
     <view wx:if="{{role === 'patient'}}" class="card shortcuts-card">
-      <button class="shortcut device-toggle" bindtap="toggleDevices" aria-expanded="{{devicesOpen}}">
-        <view class="shortcut-title">我的设备</view><text class="arrow">{{devicesOpen ? '⌄' : '›'}}</text>
+      <button class="shortcut device-toggle" hover-class="device-pressed" bindtap="toggleDevices" aria-expanded="{{devicesOpen}}">
+        <image class="entry-icon" aria-hidden="true" src="/pages/patient/home/icons/devices.svg" /><view class="shortcut-title">我的设备</view><text class="arrow">{{devicesOpen ? '⌄' : '›'}}</text>
       </button>
       <view wx:if="{{devicesOpen}}" class="device-list">
         <view wx:if="{{devicesLoading}}">正在读取已绑定设备…</view>
         <view wx:elif="{{devicesError}}">{{devicesError}}<button class="device-action" bindtap="loadDevices">重试</button></view>
-        <view wx:elif="{{!devices.length}}">暂无已绑定设备</view>
+        <view wx:elif="{{!devices.length}}"><image class="art-small" mode="aspectFit" aria-hidden="true" src="/art/watch.svg" />暂无已绑定设备</view>
         <view wx:for="{{devices}}" wx:key="id" class="bound-device">
           <text>{{item.title}}{{item.model && item.title !== item.model ? ' · ' + item.model : ''}}</text>
           <button wx:if="{{item.isWatch}}" class="device-action" data-id="{{item.id}}" bindtap="openDeviceArchive">查看已上传心电</button>
         </view>
         <button class="device-action" bindtap="connectWatch">连接手表</button>
-      </view>
-      <view class="shortcut" bindtap="openConsents">
-        <view class="shortcut-copy"><view class="shortcut-title">知情同意</view><view class="shortcut-hint">查看已收到的授权文件</view></view>
-        <text class="arrow">›</text>
-      </view>
-      <view class="shortcut" data-key="records" bindtap="openPage">
-        <view class="shortcut-copy"><view class="shortcut-title">健康档案</view><view class="shortcut-hint">查看已记录的健康数据</view></view>
-        <text class="arrow">›</text>
-      </view>
-      <view class="shortcut" data-key="followups" bindtap="openPage">
-        <view class="shortcut-copy"><view class="shortcut-title">随访安排</view><view class="shortcut-hint">查看随访和问卷</view></view>
-        <text class="arrow">›</text>
       </view>
     </view>
     <view class="card theme-card">

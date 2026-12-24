@@ -36,12 +36,12 @@ test('role navigation keeps the auth root and returns directly to an existing to
   const component = { ...definition.methods, data: {}, setData(data) { Object.assign(this.data, data); } };
   const select = key => component.navigate({ currentTarget: { dataset: { key } } });
   component.refresh();
-  assert.deepEqual(Array.from(component.data.items, item => item.label), ['首页', '待办', '方案', '消息', '我的']);
+  assert.deepEqual(Array.from(component.data.items, item => item.label), ['康复', '联系', '发现', '我的']);
   assert.equal(component.data.items.find(item => item.key === 'messages').showsUnread, true);
   definition.observers['current, patient, doctor'].call(component, 'messages', true, false);
   assert.equal(component.data.activeKey, 'messages');
   definition.observers['current, patient, doctor'].call(component, 'followups', true, false);
-  assert.equal(component.data.activeKey, 'todos');
+  assert.equal(component.data.activeKey, 'home');
 
   select('messages');
   assert.deepEqual(calls.splice(0), [['replace', '/pages/messages/index/index']]);
@@ -49,17 +49,17 @@ test('role navigation keeps the auth root and returns directly to an existing to
   select('home');
   assert.deepEqual(calls.splice(0), [['back', 1]]);
   pages[2] = { route: 'pages/patient/records/index' };
-  select('todos');
-  assert.deepEqual(calls.splice(0), [['back', 1], ['replace', '/pages/patient/home/index?view=tasks']]);
+  select('discover');
+  assert.deepEqual(calls.splice(0), [['back', 1], ['replace', '/pages/patient/home/index?view=discover']]);
 
   session = { role: 'doctor', identityConfirmed: true };
   component.refresh();
-  assert.deepEqual(Array.from(component.data.items, item => item.label), ['工作台', '患者', 'AI 助手', '知识中心', '我的']);
+  assert.deepEqual(Array.from(component.data.items, item => item.label), ['工作台', '患者', '我的']);
   definition.observers['current, patient, doctor'].call(component, 'messages', false, true);
-  assert.equal(component.data.activeKey, 'home');
+  assert.equal(component.data.activeKey, 'patients');
   session = { role: 'health_manager', identityConfirmed: true };
   component.refresh();
-  assert.deepEqual(Array.from(component.data.items, item => item.label), ['工作台', '患者', '随访', '消息', '我的']);
+  assert.deepEqual(Array.from(component.data.items, item => item.label), ['工作台', '患者', '我的']);
   session = { role: 'admin', identityConfirmed: true };
   component.refresh();
   assert.deepEqual(Array.from(component.data.items, item => item.label), ['工作台', '我的']);
@@ -169,7 +169,7 @@ test('profile uses the existing login root and clears local state when opened st
     ['relaunch', '/pages/index/index']]);
 });
 
-test('message badge sums chat and business notifications and ignores stale account responses', async () => {
+test('patient badges split business and chat, staff badges combine them and ignores stale account responses', async () => {
   let definition, release;
   const initial = { identityConfirmed: true, role: 'patient' };
   let session = initial, delay = false;
@@ -188,13 +188,18 @@ test('message badge sums chat and business notifications and ignores stale accou
   evalModule('components/role-nav/index.js', context);
   const component = { ...definition.methods, _attached: true, data: {}, setData(patch) { Object.assign(this.data, patch); } };
   await component.refreshUnread(initial);
-  assert.equal(component.data.unreadLabel, '5');
+  assert.equal(component.data.badges.messages, '2');
+  assert.equal(component.data.badges.home, '3');
+  session = { identityConfirmed: true, role: 'health_manager' };
+  await component.refreshUnread(session);
+  assert.equal(component.data.badges.patients, '5');
+  session = initial;
   delay = true;
   const pending = component.refreshUnread(initial);
   session = null;
   release(10);
   await pending;
-  assert.equal(component.data.unreadLabel, '');
+  assert.equal(Object.keys(component.data.badges).length, 0);
 });
 
 test('profile loads bound devices on demand and only opens a listed F300 archive', async () => {
@@ -217,6 +222,11 @@ test('profile loads bound devices on demand and only opens a listed F300 archive
   assert.equal(calls.length, 0);
   await page.toggleDevices();
   assert.deepEqual(calls, ['/devices/']);
+  await page.toggleDevices();
+  page.onLoad({view:'devices'});
+  await page.onShow();
+  assert.equal(page.data.devicesOpen, true);
+  assert.deepEqual(calls, ['/devices/', '/devices/']);
   const open = id => page.openDeviceArchive({ currentTarget: { dataset: { id } } });
   open('other');
   open('watch-a');
@@ -225,4 +235,42 @@ test('profile loads bound devices on demand and only opens a listed F300 archive
   page.onShow();
   assert.deepEqual(routes, ['/pages/capture/ecg/index?deviceId=watch-a']);
   assert.equal(page.data.devices.length, 0);
+});
+
+test('registered pages have an incoming reference outside their own page, including dynamic clinical tools', () => {
+  const sources = [...registered].map(route => ({
+    route, content: ['.js', '.wxml'].map(ext => fs.readFileSync(path.join(miniRoot, route + ext),'utf8')).join('\n'),
+  }));
+  for (const file of fs.readdirSync(path.join(miniRoot, 'services'))) {
+    if (file.endsWith('.js')) sources.push({route:file, content:fs.readFileSync(path.join(miniRoot,'services',file),'utf8')});
+  }
+  const clinical = sources.find(source => source.route === 'pages/clinical/index/index');
+  for (const [,tool] of clinical.content.matchAll(/data-tool="(\w+)" bindtap="openClinicalTool"/g)) {
+    const route = 'pages/clinical/' + tool + '/index';
+    assert.ok(registered.has(route),route);
+    clinical.content += '\n/' + route;
+  }
+  for (const route of registered) {
+    assert.ok(sources.some(source => source.route !== route && source.content.includes('/'+route)),route);
+  }
+});
+
+test('tab switch guards nested forms and ignores stale confirmation', () => {
+  let modal, blocked = 0, redirects = 0;
+  const form = { route: 'pages/patient/daily-records/index', navigationState: () => 'draft' };
+  const pages = [{route: 'pages/index/index'}, { route: 'pages/patient/home/index' }, form, {route: 'pages/patient/assistant/index'}];
+  const context = { module: { exports: {} }, getCurrentPages: () => pages.slice(), wx: {
+    showModal(o) { modal = o; }, showToast() { blocked++; },
+    navigateBack(o) { o.success(); }, redirectTo(o) { redirects++; o.complete(); },
+  } };
+  evalModule('services/navigation.js', context);
+  const go = () => context.module.exports.switchTopLevel('/pages/messages/index/index');
+  go(); modal.success({confirm: false});
+  go(); pages.pop(); modal.success({confirm: true});
+  assert.equal(redirects, 0);
+  go(); form.navigationState = () => 'pending'; modal.success({confirm: true});
+  assert.equal(blocked, 1);
+  form.navigationState = () => 'draft';
+  go(); modal.success({confirm: true});
+  assert.equal(redirects, 1);
 });

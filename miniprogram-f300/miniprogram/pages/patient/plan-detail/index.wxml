@@ -1,27 +1,33 @@
+<import src="./training.wxml"/>
+<template name="nutrition">
+  <view class="meta">本餐估算 · {{estimate.kcal}} 千卡</view>
+  <view class="schedule-pills">
+    <text class="schedule-pill">蛋白质 {{estimate.protein_g}} g</text>
+    <text class="schedule-pill">脂肪 {{estimate.fat_g}} g</text>
+    <text class="schedule-pill">碳水 {{estimate.carbs_g}} g</text>
+  </view>
+</template>
 <view class="page {{themeClass}}">
-  <view wx:if="{{loading && !loaded}}" class="state">正在读取方案…</view>
+  <view wx:if="{{loading && !loaded}}" class="state art-loading">正在读取方案…</view>
   <view wx:elif="{{error}}" class="state error">
     <view>{{error}}</view>
     <button class="retry" bindtap="retryPlan">重试</button>
     <button class="retry" bindtap="goHome">返回首页</button>
   </view>
   <block wx:elif="{{plan}}">
-    <view class="hero"><view class="title">{{plan.content.name}}</view><view class="goal">{{plan.content.goal}}</view></view>
+    <view class="hero"><view class="entry-heading"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/plans.svg" /><view class="title">{{plan.content.name}}</view></view><view wx:if="{{plan.content.goal}}" class="goal">{{plan.content.goal}}</view></view>
+    <block wx:if="{{!journal}}">
     <view wx:if="{{plan.completion}}" class="card">
       <view class="section-title">本阶段康复已完成</view>
       <view class="body">{{plan.completion.note}}</view>
       <view class="meta">完成于 {{plan.completionDate}}</view>
     </view>
-    <view class="card detail-links">
-      <button wx:if="{{!plan.completion && feedbackItems.length}}" class="primary-link" hover-class="patient-pressed" bindtap="goToFeedback">记录执行反馈</button>
-      <button wx:for="{{plan.exercises}}" wx:key="index" class="exercise-link" data-index="{{item.index}}" bindtap="locateExercise">
-        <text>{{index + 1}}. {{item.name || '训练项目'}}</text><text>查看安排 ›</text>
-      </button>
-      <view class="detail-sublinks">
-        <button class="retry" hover-class="patient-pressed" bindtap="goToPrescriptionItems">处方项目</button>
-        <button class="retry" hover-class="patient-pressed" bindtap="goToHistory">我的执行记录</button>
-      </view>
+    <view class="card detail-sublinks">
+      <button class="ask-plan" hover-class="patient-pressed" bindtap="goToHistory"><image src="/pages/patient/home/icons/records.svg" aria-hidden="true"/>执行记录</button>
+      <navigator wx:if="{{plan.canAsk}}" class="ask-plan" hover-class="patient-pressed" url="/pages/patient/assistant/index?version={{plan.version_id}}"><image src="/pages/patient/home/icons/assistant.svg" aria-hidden="true"/>问问助手</navigator>
     </view>
+    </block>
+    <button wx:if="{{supplementSent && !supplementRows.length && !supplementHasMore}}" class="retry" bindtap="returnToSource">材料已提交 · 返回上一页</button>
     <view wx:if="{{requestedFeedbackStatus}}" class="card">
       <view class="hint">{{requestedFeedbackStatus}}</view>
       <button class="retry" bindtap="retryRequestedFeedback">重新读取</button>
@@ -34,7 +40,7 @@
         <view>{{supplementsError}}</view><button class="retry" bindtap="retrySupplements">重试待补交清单</button>
       </view>
       <view wx:for="{{supplementRows}}" wx:key="id" class="supplement-box" id="supplement-{{item.id}}">
-        <view class="item-name">{{item.prescription_item_name || '训练反馈'}} · {{item.performed_at}}</view>
+        <view class="item-name">{{item.prescription_item_name || '训练反馈'}} · {{item.performedLabel}}</view>
         <view class="body">{{item.clinical_review.note || '请补充训练视频和说明。'}}</view>
         <button class="retry" disabled="{{item.supplementSubmitting}}" data-id="{{item.id}}" bindtap="chooseSupplementVideo">{{item.supplementVideoName ? '重新选择补充视频' : '选择补充视频'}}</button>
         <view wx:if="{{item.supplementVideoName}}" class="meta">已选择：{{item.supplementVideoName}}</view>
@@ -47,31 +53,52 @@
       </view>
       <button wx:if="{{supplementHasMore}}" class="retry" loading="{{supplementsLoading}}" disabled="{{supplementsLoading}}" bindtap="loadMoreSupplements">加载更多待补交</button>
     </view>
+    <block wx:if="{{!journal}}">
     <view wx:if="{{currentTrainingCycle}}" class="card current-cycle">
-      <view class="section-title">本周期</view>
+      <view class="section-title art-heading">本周期<image class="art-side" mode="aspectFit" aria-hidden="true" src="/art/route.svg" /></view>
       <view class="item-name">{{currentTrainingCycle.title}}</view>
       <view class="meta">{{currentTrainingCycle.start_date}} 至 {{currentTrainingCycle.end_date}} · {{currentTrainingCycle.status === 'accepted' ? '已统一验收' : '尚未验收'}}</view>
-      <view class="meta">{{currentTrainingCycle.verified_count}} 条训练视频已核验，{{currentTrainingCycle.pending_reviews_count}} 条待核验</view>
+      <view class="summary-values"><view><text>{{currentTrainingCycle.verified_count}}</text>训练视频已核验</view><view><text>{{currentTrainingCycle.pending_reviews_count}}</text>待核验</view></view>
       <button class="retry" bindtap="goToCycles">查看周期与验收</button>
     </view>
-    <view class="card">
-      <view class="section-title">方案安排</view><navigator class="retry" url="/pages/patient/assistant/index?version={{plan.version_id}}">就此方案提问</navigator>
-      <view class="body">{{plan.content.description}}</view>
+    <view wx:if="{{plan.content.description || plan.content.patient_instructions || plan.content.start_date || plan.content.end_date || plan.content.frequency || plan.published_at}}" class="card">
+      <view class="section-title">方案安排</view>
+      <view wx:if="{{plan.content.description}}" class="body">{{plan.content.description}}</view>
       <view wx:if="{{plan.content.patient_instructions}}" class="instructions"><view class="label">医护说明</view>{{plan.content.patient_instructions}}</view>
-      <view class="meta">起始日期：{{plan.content.start_date}}</view>
+      <view wx:if="{{plan.content.start_date}}" class="meta">起始日期：{{plan.content.start_date}}</view>
       <view wx:if="{{plan.content.end_date}}" class="meta">结束日期：{{plan.content.end_date}}</view>
       <view wx:if="{{plan.content.frequency}}" class="meta">频次：{{plan.content.frequency}}</view>
       <view wx:if="{{plan.published_at}}" class="meta">发布于 {{plan.published_at}}</view>
     </view>
-    <view class="card" id="prescription-items">
+    <view class="card prescription-list" id="prescription-items">
       <view class="section-title">处方内容（{{plan.items.length}} 项）</view>
+      <view wx:if="{{!plan.completion && plan.items.length}}" class="hint">点击项目展开，切换时保留草稿，离开本页后不保存。</view>
       <view wx:if="{{!plan.items.length}}" class="empty">此方案暂无处方项目。</view>
       <view wx:for="{{plan.items}}" wx:key="item_id" id="instruction-{{index}}" class="item">
-        <view class="item-header">
-          <text class="item-index">第 {{index + 1}} 项</text>
-          <view class="item-name">{{item.name}}</view>
-          <view class="tag">{{item.typeLabel}}</view>
-        </view>
+        <button class="drawer-head {{expandedId === item.item_id ? 'active' : ''}}" bindtap="toggleDrawer" data-index="{{index}}" disabled="{{submitting || recognizing}}" aria-expanded="{{expandedId === item.item_id}}">
+          <text class="drawer-no">{{index + 1}}</text>
+          <view class="drawer-main">
+            <view class="item-name">{{item.name}}</view>
+            <view class="drawer-meta">{{item.typeLabel}}<text wx:if="{{item.schedule.sets}}"> · {{item.schedule.sets}} 组</text><text wx:if="{{item.schedule.reps}}"> · {{item.schedule.reps}} 次</text><text wx:if="{{item.schedule.duration_minutes}}"> · {{item.schedule.duration_minutes}} 分钟</text></view>
+          </view>
+          <text wx:if="{{receiptId === item.item_id}}" class="tag">已提交</text>
+          <text wx:elif="{{latestRows[index] !== undefined}}" class="tag">{{feedback[latestRows[index]].statusLabel}}</text>
+          <view class="chevron" aria-hidden="true"></view>
+        </button>
+      <view wx:if="{{receiptId === item.item_id}}" class="receipt" aria-live="polite">
+        <view class="session-label">已提交 · {{receiptName}}</view>
+        <view class="session-copy">{{receiptReview ? '视频等待医护核验，可在执行记录中查看 AI 预审。' : '医护可以查看本次记录。'}}</view>
+        <view class="training-actions"><button bindtap="goToHistory">查看记录</button><button wx:if="{{nextIndex >= 0}}" data-index="{{nextIndex}}" bindtap="toggleDrawer">下一项 ›</button><button wx:else bindtap="returnToSource">返回上一页</button></view>
+      </view>
+        <view wx:if="{{expandedId === item.item_id}}" class="drawer-body">
+          <button wx:if="{{plan.canAsk && item.intervention_type === 'exercise'}}" class="guide-link" data-index="{{index}}" bindtap="askAction">对此动作有疑问？</button>
+          <view wx:if="{{latestRows[index] !== undefined}}" class="last-report">
+            <view class="session-label">最近记录 · {{feedback[latestRows[index]].performedLabel}}</view>
+            <view class="session-copy">{{feedback[latestRows[index]].statusLabel}}　{{feedback[latestRows[index]].reviewStatusLabel}}</view>
+            <view wx:if="{{feedback[latestRows[index]].poseSummary}}" class="meta">AI 预审 · {{feedback[latestRows[index]].poseSummary}}</view>
+            <view wx:if="{{feedback[latestRows[index]].clinical_review.note}}" class="meta">医护意见 · {{feedback[latestRows[index]].clinical_review.note}}</view>
+            <button class="guide-link" data-row="{{latestRows[index]}}" bindtap="showRecord">查看记录详情 ›</button>
+          </view>
         <view wx:if="{{item.intervention_type === 'questionnaire'}}" class="questionnaire-item">
           <view wx:if="{{item.questionnairePhaseLabel}}" class="meta">安排阶段：{{item.questionnairePhaseLabel}}</view>
           <view class="meta">问卷状态：{{item.questionnaireStatusLabel || item.questionnaire_status || '状态待同步'}}</view>
@@ -81,12 +108,9 @@
         <view wx:if="{{item.description}}" class="body">{{item.description}}</view>
         <view wx:if="{{item.patient_instructions}}" class="instructions">{{item.patient_instructions}}</view>
         <view wx:for="{{item.execution_requirements}}" wx:for-item="requirement" wx:key="index" class="requirement">· {{requirement}}</view>
-        <view wx:if="{{item.schedule.exercise_modality || item.schedule.days_per_week || item.schedule.sets || item.schedule.reps || item.schedule.duration_minutes || item.course.phase}}" class="schedule-pills">
+        <view wx:if="{{item.schedule.exercise_modality || item.schedule.days_per_week || item.course.phase}}" class="schedule-pills">
           <text wx:if="{{item.schedule.exercise_modality}}" class="schedule-pill">{{item.schedule.exercise_modality}}</text>
           <text wx:if="{{item.schedule.days_per_week}}" class="schedule-pill">每周 {{item.schedule.days_per_week}} 次</text>
-          <text wx:if="{{item.schedule.sets}}" class="schedule-pill">{{item.schedule.sets}} 组</text>
-          <text wx:if="{{item.schedule.reps}}" class="schedule-pill">{{item.schedule.reps}} 次</text>
-          <text wx:if="{{item.schedule.duration_minutes}}" class="schedule-pill">{{item.schedule.duration_minutes}} 分钟</text>
           <text wx:if="{{item.course.phase}}" class="schedule-pill">{{item.course.phase}}</text>
         </view>
         <view wx:if="{{item.schedule.intensity}}" class="meta">强度：{{item.schedule.intensity}}</view>
@@ -100,14 +124,56 @@
           <button class="retry" bindtap="openDailyRecords">去日常记录</button>
         </view>
         <button wx:if="{{item.intervention_type === 'education'}}" class="retry" bindtap="openEducation">前往健康课堂</button>
-        <button wx:if="{{!plan.completion && item.feedbackIndex !== undefined}}" class="retry" data-index="{{item.feedbackIndex}}" bindtap="openItemFeedback">记录此项目的执行情况</button>
+    <view wx:if="{{!plan.completion && item.feedbackIndex !== undefined && selectedItemIndex === item.feedbackIndex}}" class="inline-form" id="execution-feedback">
+      <template wx:if="{{feedbackItems[selectedItemIndex].intervention_type === 'exercise'}}" is="training"
+        data="{{exercise:feedbackItems[selectedItemIndex],items:feedbackItems,index:selectedItemIndex,options:statusOptions,status:selectedStatusIndex, ready:!!selectedVideoPath || selectedStatusIndex === 2,name:selectedVideoName,feelings:feelings,busy:submitting,phase:submitPhase, progress:uploadProgress,sent:false,result:trainingResult}}" />
+      <block wx:else>
+      <view class="section-title">记录执行反馈</view>
+      <view wx:if="{{feedbackItems.length > 1}}" class="hint">切换项目可保留草稿，离开本页后不保存。</view>
+      <view class="hint">提交后由医护查看，个人记录不代表已核验。</view>
+      <block wx:if="{{feedbackItems.length}}">
+        <picker range="{{statusOptions}}" value="{{selectedStatusIndex}}" disabled="{{submitting}}" bindchange="onStatusChange"><view class="picker">执行情况：{{statusOptions[selectedStatusIndex]}}</view></picker>
+        <block wx:if="{{feedbackItems[selectedItemIndex].intervention_type === 'diet'}}">
+          <view class="meal-heading"><image class="art-seal" aria-hidden="true" src="/art/journal.svg" mode="aspectFit"/>记录一餐</view>
+          <view class="meal-fields">
+            <picker range="{{mealLabels}}" disabled="{{submitting || recognizing}}" bindchange="onMealType"><view class="picker">{{mealLabels[meal.type] || '选择餐次'}} ›</view></picker>
+            <picker mode="time" disabled="{{submitting || recognizing}}" bindchange="onMealTime"><view class="picker">今天 · {{meal.time || '现在'}} ›</view></picker>
+          </view>
+          <view class="analysis-box">
+            <image wx:if="{{meal.photo}}" class="meal-photo" mode="aspectFit" src="{{meal.photo}}" aria-label="所选餐食照片"/>
+            <button class="retry" disabled="{{submitting || recognizing}}" bindtap="chooseMealPhoto">{{meal.photo ? '换一张照片' : '拍照或从相册选择（选填）'}}</button>
+            <button wx:if="{{meal.photo}}" class="retry" disabled="{{submitting || recognizing}}" bindtap="removeMealPhoto">移除照片</button>
+            <view class="hint">识别会将照片和食物描述发送给视觉模型，请避开人脸和个人信息。也可以直接手填。</view>
+            <textarea class="textarea" maxlength="1500" bindinput="onFood" value="{{meal.food}}" disabled="{{submitting || recognizing}}" placeholder="食物及份量，如米饭半碗、鸡蛋一个" aria-label="食物及份量"/>
+            <button wx:if="{{meal.photo}}" class="primary" loading="{{recognizing}}" disabled="{{submitting || recognizing}}" bindtap="recognizeMeal">{{recognizing ? '正在估算…' : meal.food ? '按填写内容重新估算' : '识别餐食与营养'}}</button>
+            <view wx:if="{{meal.error}}" id="meal-error" class="inline-error" aria-live="polite">{{meal.error}}</view>
+            <view wx:if="{{meal.draft}}" id="meal-review" aria-live="polite">
+              <view class="item-name">{{meal.accepted ? '已确认 · 仅供参考' : '请核对食物和份量'}}</view>
+              <view class="body">{{meal.draft.food_and_portions}}</view>
+              <template is="nutrition" data="{{estimate: meal.draft.estimate}}"/>
+              <view wx:for="{{meal.draft.comparison}}" wx:key="*this" class="meta">{{item}}</view>
+              <view class="hint">照片无法准确反映份量和用油。修改食物会清除估算，可重新识别。</view>
+              <button wx:if="{{!meal.accepted}}" class="retry" disabled="{{recognizing || submitting}}" bindtap="acceptMeal">确认并填入本餐</button>
+              <button class="retry" disabled="{{recognizing || submitting}}" bindtap="discardMeal">不使用估算</button>
+            </view>
+          </view>
+          <view wx:if="{{submitting && submitPhase === 'uploading'}}" class="hint">正在上传餐食照片 · {{uploadProgress}}%</view>
+        </block>
+        <textarea class="textarea" maxlength="2000" placeholder="{{feedbackItems[selectedItemIndex].intervention_type === 'diet' ? '用餐感受或备注（选填）' : '记录本次执行感受'}}" value="{{feelings}}" disabled="{{submitting}}" bindinput="onFeelingsInput" />
+        <button class="primary" loading="{{submitting}}" disabled="{{submitting || recognizing}}" bindtap="submitFeedback">{{submitPhase === 'uploading' ? '正在上传附件' : (submitPhase === 'submitting' ? '正在提交反馈' : (feedbackItems[selectedItemIndex].intervention_type === 'diet' ? '提交饮食记录' : '提交执行反馈'))}}</button>
+      </block>
+      <view wx:else class="empty">此方案没有可填写执行反馈的训练或其他处方项目。</view>
+      </block>
+      <view wx:if="{{submitError}}" class="inline-error">{{submitError}}</view>
+    </view>
+        </view>
       </view>
     </view>
-    <view class="card" id="training-cycles">
+    <view wx:if="{{cycleLoading || cycleError || trainingCycles.length}}" class="card" id="training-cycles">
       <view class="section-title">训练周期与验收</view>
-      <view wx:if="{{cycleLoading && !trainingCycles.length}}" class="state">正在读取训练周期…</view>
+      <view wx:if="{{cycleLoading && !trainingCycles.length}}" class="state art-loading">正在读取训练周期…</view>
       <view wx:if="{{cycleError}}" class="inline-error">{{cycleError}} <button class="retry" bindtap="retryTrainingCycles">重试</button></view>
-      <view wx:if="{{!cycleLoading && !cycleError && !trainingCycles.length}}" class="empty">医护还没有为此方案设置训练周期。</view>
+      <view wx:if="{{trainingCycles.length && trainingCycles.length < 200 && !cycleError}}" class="meta">已验收周期 {{acceptedCount}} / {{trainingCycles.length}}</view>
       <view wx:for="{{trainingCycles}}" wx:key="id" class="cycle-item">
         <view class="item-name">{{item.title}}</view>
         <view class="meta">周期：{{item.start_date}} 至 {{item.end_date}}</view>
@@ -119,43 +185,51 @@
         <view class="meta">训练视频：{{item.verified_count}} 条已核验，{{item.pending_reviews_count}} 条待核验</view>
       </view>
     </view>
-    <view wx:if="{{!plan.completion}}" class="card" id="execution-feedback">
-      <view class="section-title">记录执行反馈</view>
-      <view wx:if="{{feedbackItems.length > 1}}" class="hint">请核对项目再提交。切换项目时，未提交的内容只在本页当前方案版本内保留。</view>
-      <view class="hint">记录你对当前方案的实际执行情况，医护可据此了解反馈。自我报告不代表系统已核验训练完成。</view>
-      <block wx:if="{{feedbackItems.length}}">
-        <picker range="{{feedbackItems}}" range-key="name" value="{{selectedItemIndex}}" disabled="{{submitting}}" bindchange="onItemChange"><view class="picker">处方项目：{{feedbackItems[selectedItemIndex].name}}</view></picker>
-        <picker range="{{statusOptions}}" value="{{selectedStatusIndex}}" disabled="{{submitting}}" bindchange="onStatusChange"><view class="picker">执行情况：{{statusOptions[selectedStatusIndex]}}</view></picker>
-        <textarea class="textarea" maxlength="2000" placeholder="记录本次执行感受" value="{{feelings}}" disabled="{{submitting}}" bindinput="onFeelingsInput" />
-        <view wx:if="{{feedbackItems[selectedItemIndex].intervention_type === 'exercise' && statusValues[selectedStatusIndex] !== 'not_done'}}" class="video-upload">
-          <view class="hint">训练项目选择“已完成”或“部分完成”时，请上传 MP4 或 WebM 视频（最大 20 MB），供 AI 骨架预审与医护核验。</view>
-          <view class="hint">拍摄建议：请将手机固定在 1.5–2 米外，保持全身入镜、光线充足、避免遮挡。</view>
-          <button class="retry" disabled="{{submitting}}" bindtap="chooseTrainingVideo">{{selectedVideoName ? '重新选择训练视频' : '选择训练视频'}}</button>
-          <view wx:if="{{selectedVideoName}}" class="meta">已选择：{{selectedVideoName}}</view>
-          <view wx:if="{{submitPhase === 'uploading'}}" class="upload-progress" aria-live="polite">
-            <view>正在上传训练视频</view><progress percent="{{uploadProgress}}" show-info activeColor="#2c6a5b"/>
-          </view>
-        </view>
-        <button class="primary" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submitFeedback">{{submitPhase === 'uploading' ? '正在上传视频' : (submitPhase === 'submitting' ? '正在提交反馈' : '提交执行反馈')}}</button>
-      </block>
-      <view wx:else class="empty">此方案没有可填写执行反馈的训练或其他处方项目。</view>
-      <view wx:if="{{submitError}}" class="inline-error">{{submitError}}</view>
-    </view>
-    <view class="card" id="execution-history">
-      <view class="section-title">我的执行记录</view>
+    </block>
+    <view wx:if="{{journal}}" class="card" id="execution-history">
+      <view class="section-title">{{plan.content.name || "执行记录"}}</view>
+      <view wx:if="{{week && !recordId}}" class="receipt">
+        <view class="session-label">本周记录 {{week.records}} 条 · 完成 {{week.completed}} 条</view>
+        <view class="session-copy">训练 {{week.training_days}} 天（含部分完成）</view>
+      </view>
+      <view class="journal-filters">
+        <picker mode="date" disabled="{{feedbackLoading}}" value="{{day}}" data-field="day" bindchange="filterJournal">{{day || '执行日期（北京时间）'}} ▾</picker>
+        <picker range="{{journalLabels}}" disabled="{{feedbackLoading}}" value="{{categoryIndex}}" data-field="category" bindchange="filterJournal">{{journalLabels[categoryIndex]}} ▾</picker>
+      </view>
+      <button wx:if="{{recordId || day || categoryIndex}}" class="guide-link" disabled="{{feedbackLoading}}" bindtap="filterJournal">查看全部记录</button>
       <view wx:if="{{feedbackLoading && !feedback.length}}" class="hint">正在读取历史反馈…</view>
       <view wx:elif="{{feedbackError}}" class="inline-error">{{feedbackError}}<button class="retry" bindtap="retryFeedback">重试历史反馈</button></view>
-      <view wx:elif="{{!feedback.length}}" class="empty">目前没有执行反馈。</view>
+      <view wx:elif="{{!feedback.length}}" class="empty">暂无符合条件的执行记录。</view>
       <view wx:for="{{feedback}}" wx:key="id" class="feedback-item" id="feedback-{{item.id}}">
         <view class="item-name">{{item.itemLabel}}</view>
-        <view class="row"><view class="meta">{{item.statusLabel}}</view><view class="meta">{{item.performed_at}}</view></view>
-        <view class="body">{{item.feelings}}</view>
+        <view class="row"><view class="meta">{{item.statusLabel}}</view><view class="meta">{{item.performedLabel}}</view></view>
+        <view wx:if="{{item.diet_log}}" class="analysis-box">
+          <view class="body">{{item.mealLabel}} · {{item.diet_log.food_and_portions}}</view>
+          <template wx:if="{{item.diet_log.estimate}}" is="nutrition" data="{{estimate: item.diet_log.estimate}}"/>
+        </view>
+        <view wx:if="{{item.feelings}}" class="body">{{item.feelings}}</view>
         <view wx:if="{{item.needsTrainingReview}}" class="meta">训练视频核验：{{item.reviewStatusLabel}}</view>
-        <view wx:if="{{item.poseSummary}}" class="meta">AI 骨架预审参考：{{item.poseSummary}}</view>
+        <button wx:for="{{item.attachments}}" wx:key="id" wx:for-item="file" class="guide-link" loading="{{downloading === file.id}}" data-id="{{file.id}}" bindtap="previewAttachment">{{item.diet_log ? '查看餐食照片' : '查看训练视频'}}</button>
+        <view wx:if="{{item.poseSummary}}" class="analysis-box">
+          <view class="meal-heading"><image class="art-seal" mode="aspectFit" aria-hidden="true" src="/art/route.svg"/>AI 骨架预审 · 仅供参考</view>
+          <view class="body">{{item.poseSummary}}</view>
+          <view wx:if="{{item.poseCoverage}}" class="meta">{{item.poseCoverage}}</view>
+          <view wx:if="{{item.sampleEnd}}" class="meta">{{item.sampleEnd}}</view>
+          <view wx:if="{{item.poseHint}}" class="meta">{{item.poseHint}}</view>
+          <view class="meta" wx:for="{{item.poseDetails}}" wx:for-item="finding" wx:key="*this">{{finding}}</view>
+          <view class="schedule-pills"><text wx:for="{{item.joints}}" wx:for-item="joint" wx:key="*this" class="schedule-pill">{{joint}}</text></view>
+          <view wx:if="{{item.paired.length}}" class="meta">同帧左右关节角度平均绝对差（二维画面，不判定异常）</view>
+          <view class="meta" wx:for="{{item.paired}}" wx:for-item="pair" wx:key="*this">{{pair}}</view>
+          <view wx:if="{{item.cycles}}" class="meta">{{item.cycles}}</view>
+          <button wx:if="{{item.previewId}}" class="retry" data-id="{{item.id}}" bindtap="togglePosePreview">{{item.preview ? '收起骨架画面' : '查看骨架叠加帧'}}</button>
+          <image wx:if="{{item.preview}}" class="pose-photo" src="{{item.preview}}" mode="widthFix" aria-label="训练视频骨架叠加帧"/>
+          <button wx:if="{{item.posePending}}" class="retry" bindtap="refreshPose" data-id="{{item.id}}">刷新分析状态</button>
+        </view>
         <view wx:if="{{item.needsTrainingReview && item.clinical_review.note}}" class="body">医护意见：{{item.clinical_review.note}}</view>
         <view wx:if="{{item.needsTrainingReview}}" wx:for="{{item.supplements}}" wx:for-item="supplement" wx:key="id" class="supplement-history">
           <view class="meta">补充时间：{{supplement.submitted_at}}</view>
           <view class="body">补充说明：{{supplement.note}}</view>
+          <button wx:for="{{supplement.attachments}}" wx:key="id" wx:for-item="file" class="guide-link" data-id="{{file.id}}" bindtap="previewAttachment">查看补充材料</button>
           <view wx:if="{{supplement.attachmentNames}}" class="meta">附件：{{supplement.attachmentNames}}</view>
         </view>
       </view>
@@ -164,3 +238,4 @@
   </block>
 </view>
 <role-nav current="plans" theme-class="{{themeClass}}" />
+<training-recorder class="{{themeClass}}" wx:if="{{recordingOpen}}" title="{{feedbackItems[selectedItemIndex].name}}" bind:dismiss="closeRecorder" bind:accept="acceptRecording" />

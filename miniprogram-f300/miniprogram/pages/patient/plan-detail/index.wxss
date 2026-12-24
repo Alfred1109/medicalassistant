@@ -1,6 +1,6 @@
 @import "../patient-theme.wxss";
 
-.page { min-height: 100vh; padding: 28rpx 24rpx 64rpx; background: var(--canvas); box-sizing: border-box; }
+.page { min-height: 100vh; padding: 8rpx 24rpx 24rpx; background: var(--canvas); box-sizing: border-box; }
 .hero, .card, .state { margin: 18rpx 0; padding: 30rpx; border-radius: 24rpx; background: var(--surface); box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
 .hero { color: var(--on-accent); background: var(--accent); }
 .title { font-size: var(--type-page); font-weight: 700; line-height: 1.3; }
@@ -33,8 +33,14 @@
 .supplement-box + .supplement-box { margin-top: 20rpx; padding-top: 20rpx; border-top: 1rpx solid var(--line); }
 .detail-links { display: flex; flex-direction: column; gap: 14rpx; padding: 20rpx; }
 .detail-sublinks { display: flex; gap: 14rpx; flex-wrap: wrap; }
-button.primary-link { width: 100%; margin: 0; min-height: 96rpx; color: var(--on-accent); background: var(--accent); font-size: var(--type-action); font-weight: 700; }
-.detail-links button.retry { flex: 1; margin: 0; min-height: 82rpx; padding: 12rpx 16rpx; }
+.detail-links button.primary-link { color: var(--on-accent); background: var(--accent); font-weight: 700; }
+.detail-sublinks button, .detail-sublinks .ask-plan {
+  display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+  flex: 1 1 7.8em; width: auto; min-width: 0; min-height: 92rpx;
+  margin: 0; padding: 16rpx 8rpx; font-size: var(--type-body); line-height: 1.4; border-radius: 16rpx;
+}
+.card button.primary, .card button.retry, .state button.retry { width: 100%; }
+.detail-sublinks button.retry { width: auto; }
 .item-header { display: flex; flex-wrap: wrap; align-items: center; gap: 10rpx; margin-bottom: 10rpx; }
 .item-index { padding: 4rpx 14rpx; border-radius: 999rpx; background: var(--accent-soft); color: var(--accent); font-size: var(--type-secondary); font-weight: 700; }
 .schedule-pills { display: flex; flex-wrap: wrap; gap: 10rpx; margin-top: 14rpx; }
@@ -46,3 +52,68 @@ navigator.retry { display: inline-flex; align-items: center; justify-content: ce
 .detail-links button.exercise-link { display:flex; align-items:center; gap:16rpx; justify-content:space-between; margin:8rpx 0; width:100%; text-align:left; padding:16rpx; border-bottom:1rpx solid var(--line); border-radius:0; min-height:92rpx; font-size:var(--type-action); background:var(--surface); color:var(--ink); }
 .exercise-link text:first-child { overflow-wrap:anywhere; }
 .exercise-link text:last-child { flex:none; color:var(--accent); font-size:var(--type-secondary); }
+
+.ask-plan { gap: 8rpx; color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.ask-plan image { flex: none; width: 34rpx; height: 34rpx; }
+.current-cycle .art-heading { margin-bottom:0; }
+
+.meal-heading { display:flex; align-items:center; gap:12rpx; margin-top:24rpx; color:var(--ink); font-weight:700; }
+.meal-fields { display:grid; grid-template-columns:1fr 1.4fr; gap:12rpx; }
+.analysis-box { margin:20rpx 0; padding:20rpx; border-radius:24rpx; background:var(--canvas); overflow-wrap:anywhere; }
+.analysis-box .meal-heading { margin-top:0; }
+.analysis-box .textarea { background:var(--surface); }
+.meal-photo, .pose-photo { display:block; width:100%; height:280rpx; margin:12rpx auto; border-radius:18rpx; }
+.analysis-box .textarea { height:160rpx; }
+
+.training .steps, .training-title, .session-panel, .training-actions, .training-options, .shoot-title, .dose {
+  display:flex; align-items:center; gap:12rpx;
+}
+.training .step {
+  flex:1; padding:10rpx 0; text-align:center; font-size:var(--type-secondary); color:var(--muted);
+  border-bottom:5rpx solid var(--line);
+}
+.training .now { color:var(--accent); border-color:var(--accent); font-weight:700; }
+.training-title { justify-content:space-between; margin:26rpx 0 20rpx; color:var(--ink); font-size:var(--type-section); font-weight:700; overflow-wrap:anywhere; }
+.training-title .switch { flex:none; color:var(--accent); font-size:var(--type-secondary); }
+.session-panel { justify-content:space-between; padding:20rpx 24rpx; border-radius:22rpx; background:var(--sage-soft); }
+.session-panel image { flex:none; width:190rpx; height:138rpx; }
+.session-text { min-width:0; }
+.session-label { color:var(--sage); font-size:var(--type-secondary); font-weight:700; }
+.dose { flex-wrap:wrap; gap:6rpx 20rpx; margin:8rpx 0; font-size:var(--type-section); font-weight:700; }
+.training button:not(.primary) {
+  width:auto; min-height:88rpx; margin:0; padding:16rpx 8rpx; font-size:var(--type-body); line-height:1.4;
+  display:flex; justify-content:center; align-items:center; background:transparent; color:var(--accent);
+}
+.training button.guide-link { justify-content:flex-start; color:var(--sage); padding:0; min-height:76rpx; }
+.training button.preview-link { flex:none; color:var(--sage); padding:0 20rpx; background:var(--surface); }
+.clip-name { margin-top:6rpx; overflow-wrap:anywhere; font-size:var(--type-body); }
+.shoot-title { margin:28rpx 0 10rpx; color:var(--ink); font-size:var(--type-object); font-weight:700; }
+.lens { width:18rpx; height:18rpx; border:6rpx solid var(--surface); border-radius:50%; background:var(--accent); box-shadow:0 0 0 3rpx var(--accent); margin:0 6rpx; }
+.session-copy { font-size:var(--type-body); line-height:1.55; color:var(--ink); }
+.training-actions,.training-options { margin-top:14rpx; }
+.training-actions button,.training-options button { flex:1; min-width:0; }
+.training-actions button:not(.primary) { background:var(--accent-soft); }
+.training-options { gap:6rpx; padding:6rpx; border-radius:20rpx; background:var(--canvas); }
+.training-options button:not(.primary) { color:var(--ink); }
+.training-options button.chosen { background:var(--sage); color:var(--surface); font-weight:700; }
+.training-note { min-height:132rpx; }
+.training .hint:last-child { margin-bottom:0; }
+.prescription-list .item { margin:0; padding:0; }
+button.drawer-head { display:flex; align-items:center; gap:16rpx; padding:26rpx 4rpx; margin:0; width:100%; text-align:left; color:var(--ink); background:transparent; border-radius:0; }
+.drawer-head::after { border:none; }
+.drawer-no { display:flex; align-items:center; justify-content:center; flex:none; width:60rpx; height:60rpx; border-radius:20rpx; background:var(--accent-soft); color:var(--accent); font-weight:700; }
+.drawer-head.active .drawer-no { background:var(--accent); color:var(--on-accent); }
+.drawer-main { flex:1; min-width:0; overflow-wrap:anywhere; }
+.drawer-meta { font-size:var(--type-secondary); color:var(--muted); font-weight:400; margin-top:6rpx; }
+.drawer-head .tag { margin:0; flex:none; }
+.chevron { flex:none; height:15rpx; width:15rpx; border:solid var(--accent); border-width:0 4rpx 4rpx 0; transform:rotate(45deg); margin:0 10rpx 6rpx; }
+.active .chevron { transform:rotate(225deg); margin-top:12rpx; }
+.drawer-body { padding-bottom:24rpx; }
+.last-report,.receipt { padding:22rpx; margin-bottom:20rpx; background:var(--sage-soft); border-radius:20rpx; overflow-wrap:anywhere; }
+.last-report .guide-link { padding:0; min-height:80rpx; margin:0; background:transparent; color:var(--sage); font-size:var(--type-body); text-align:left; }
+.receipt button { margin:0; font-size:var(--type-body); }
+.inline-form { margin-top:18rpx; }
+
+.journal-filters {display:flex; flex-wrap:wrap; gap:12rpx; margin:20rpx 0;}
+.journal-filters picker {padding:20rpx 12rpx; background:var(--accent-soft); color:var(--accent); border-radius:16rpx; font-size:var(--type-secondary); text-align:center; flex:auto;}
+#execution-history .feedback-item {border-left: 5rpx solid var(--accent); padding-left:20rpx; margin-top:22rpx;}

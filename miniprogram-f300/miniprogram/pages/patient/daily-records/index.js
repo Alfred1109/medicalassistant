@@ -27,7 +27,37 @@ Page({
     moodPresets: ['不错', '平静', '疲惫', '烦躁'],
     sleepPresets: ['睡得香', '一般', '容易醒', '没睡好'],
   },
+  navigationState() {
+    const d = this.data;
+    if (d.saving || d.deletingRecordId || d.deleteConfirming) return 'pending';
+    if (d.editingRecordId || d.painLevel !== '' || d.mood || d.sleep || d.note || d.exerciseCompleted) return 'draft';
+  },
+  clearTrainingDay() {
+    this._dayVersion = (this._dayVersion || 0) + 1;
+    this.setData({ trainingDay: null, dayLoading: false, dayError: '' });
+  },
+  async checkTrainingDay() {
+    const session = getSession();
+    const date = this.data.date;
+    if (!session || !sameSession(session) || this._sessionKey !== sessionKey(session) || this.data.dayLoading) return;
+    this.clearTrainingDay();
+    const version = this._dayVersion;
+    const current = () => version === this._dayVersion && sameSession(session) && date === this.data.date;
+    this.setData({ dayLoading: true });
+    try {
+      const result = await request('/rehabilitation/publications/my-training-day?day=' + encodeURIComponent(date));
+      if (result?.date !== date || !['completed', 'partial', 'not_done'].every(k =>
+        Number.isSafeInteger(result.counts?.[k]) && result.counts[k] >= 0)) throw new Error();
+      if (current()) this.setData({ trainingDay: result });
+    } catch {
+      if (current()) this.setData({ dayError: '反馈暂不可用，请重试。仍可填写自评。' });
+    } finally {
+      if (current()) this.setData({ dayLoading: false });
+    }
+  },
+  onUnload() { this._dayVersion++; },
   onShow() {
+    this.clearTrainingDay();
     if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     const session = getSession() || {};
     const key = sessionKey(session);
@@ -79,14 +109,16 @@ Page({
     const id = String(event.currentTarget.dataset.id || '');
     const record = this.data.records.find((item) => String(item.id) === id);
     if (!id || !record) return this.setData({ error: '记录已变化，请刷新后重试。' });
+    this.clearTrainingDay();
     this.setData({ editingRecordId: id, date: String(record.date || '').slice(0, 10),
       painLevel: String(record.pain_level), mood: record.mood || '', sleep: record.sleep || '',
       exerciseCompleted: !!record.exercise_completed, note: record.note || '', error: '', success: '' });
   },
   cancelEdit() {
+    this.clearTrainingDay();
     this.setData({ editingRecordId: '', date: today(), painLevel: '', mood: '', sleep: '', exerciseCompleted: false, note: '', error: '', success: '' });
   },
-  onDateChange(event) { this.setData({ date: event.detail.value }); },
+  onDateChange(event) { this.clearTrainingDay(); this.setData({ date: event.detail.value }); },
   onPainInput(event) { this.setData({ painLevel: event.detail.value }); },
   selectPain(event) { this.setData({ painLevel: String(event.currentTarget.dataset.value ?? '') }); },
   onMoodInput(event) { this.setData({ mood: event.detail.value }); },
@@ -127,7 +159,7 @@ Page({
       if (!sameSession(session)) return;
       const success = editingRecordId ? '日常记录已更新。' : '日常记录已保存。';
       this.setData({ editingRecordId: '',
-        painLevel: '', mood: '', sleep: '', exerciseCompleted: false, note: '', date: today() });
+        painLevel: '', mood: '', sleep: '', exerciseCompleted: false, note: '', date: today(), trainingDay: null, dayLoading: false, dayError: '' });
       await this.loadRecords();
       if (sameSession(session)) this.setData({ success });
     } catch (error) {

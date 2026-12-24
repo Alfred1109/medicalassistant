@@ -8,12 +8,19 @@ Component({
   },
   observers: {
     'current, patient, doctor'(current, patient, doctor) {
-      const parentTabs = { health: 'home', followups: 'todos', questionnaires: 'todos', assistant: 'home', consents: 'todos', education: 'home' };
-      const doctorTabs = { followups: 'home', messages: 'home' };
-      this.setData({ activeKey: patient ? parentTabs[current] || current : doctor ? doctorTabs[current] || current : current });
+      const patientTabs = { health: 'discover', followups: 'home', questionnaires: 'home', assistant: 'messages',
+        consents: 'home', education: 'discover', todos: 'home', plans: 'home', notifications: 'home' };
+      const staffTabs = { followups: 'home', messages: 'patients', assistant: 'home', knowledge: 'home' };
+      const tabs = patient ? patientTabs : staffTabs;
+      let activeKey = tabs[current] || current;
+      if (patient && patientTabs[current] && current !== 'assistant' && typeof getCurrentPages === 'function') {
+        const home = getCurrentPages().slice(0, -1).reverse().find(p => p.route === 'pages/patient/home/index');
+        if (home?.options?.view === 'discover') activeKey = 'discover';
+      }
+      this.setData({ activeKey });
     },
   },
-  data: { items: [], unreadLabel: '', bottomInset: 0 },
+  data: { items: [], badges: {}, bottomInset: 0 },
   lifetimes: {
     attached() { this._attached = true; this.refresh(); },
     detached() { this._attached = false; this._unreadVersion += 1; },
@@ -30,7 +37,7 @@ Component({
       const sessionChanged = this._session !== s;
       this._session = s;
       if (sessionChanged) this._counts = [0, 0];
-      this.setData({ items, bottomInset, patient: role === 'patient', doctor: role === 'doctor', ...(sessionChanged && { unreadLabel: '' }) });
+      this.setData({ items, bottomInset, patient: role === 'patient', doctor: role === 'doctor', ...(sessionChanged && { badges: {} }) });
       if (items.some(item => item.showsUnread)) this.refreshUnread(s);
     },
     async refreshUnread(session) {
@@ -42,7 +49,7 @@ Component({
         ]);
         if (!this._attached || version !== this._unreadVersion) return;
         if (session !== getSession()) {
-          if (!getSession()) this.setData({ items: [], unreadLabel: '' });
+          if (!getSession()) this.setData({ items: [], badges: {} });
           return;
         }
         const previous = this._counts || [0, 0];
@@ -50,11 +57,14 @@ Component({
           const count = index === 0 ? result.value?.count : result.value;
           return Number.isSafeInteger(count) && count >= 0 ? count : previous[index];
         });
-        const count = this._counts[0] + this._counts[1];
-        this.setData({ unreadLabel: count > 99 ? '99+' : count > 0 ? String(count) : '' });
+        const label = count => count > 99 ? '99+' : count > 0 ? String(count) : '';
+        const [messages, notifications] = this._counts;
+        this.setData({ badges: session.role === 'patient'
+          ? { messages: label(messages), home: label(notifications) }
+          : { patients: label(messages + notifications) } });
       } catch (error) {
         if (error.statusCode === 401 && this._attached && version === this._unreadVersion && !getSession()) {
-          this.setData({ items: [], unreadLabel: '' });
+          this.setData({ items: [], badges: {} });
         }
       }
     },

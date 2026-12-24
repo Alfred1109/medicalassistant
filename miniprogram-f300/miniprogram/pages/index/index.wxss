@@ -1,5 +1,5 @@
 .page { max-width: 920rpx; margin: 0 auto; padding: 24rpx 24rpx calc(48rpx + env(safe-area-inset-bottom)); }
-.entry-page { padding-top: 48rpx; }
+.entry-page { padding-top: 48rpx; min-height: 100vh; box-sizing: border-box; }
 .card {
   background: var(--surface);
   border: 1rpx solid var(--line);
@@ -9,7 +9,7 @@
   box-shadow: 0 6rpx 22rpx rgba(130, 82, 92, 0.05);
 }
 .login-card { max-width: 660rpx; margin: 0 auto 20rpx; padding: 36rpx; }
-.login-heading { margin: 0 0 36rpx; padding-top: 8rpx; }
+.login-heading { padding-top:8rpx; text-align:center; margin-bottom:16rpx; }
 .title { font-size: var(--type-page); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 .subtitle, .muted { color: var(--muted); font-size: var(--type-body); line-height: 1.55; }
 .subtitle { margin-top: 14rpx; }
@@ -49,3 +49,8 @@ button.small.secondary { width: auto; }
 }
 .notice.warning { background: var(--butter-soft); color: var(--butter); }
 .oidc-webview { width: 100%; height: 88vh; }
+.login-heading .art-hero { width:100%; height:190rpx; margin:8rpx auto 0; }
+@media (max-height: 620px) {
+  .entry-page { padding-top:20rpx; }
+  .login-heading .art-hero { height:112rpx; }
+}

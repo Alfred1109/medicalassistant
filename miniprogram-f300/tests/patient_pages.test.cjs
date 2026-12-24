@@ -516,15 +516,15 @@ test('patient plan reads cycle status and discards cycles from a previous login 
 
 test('published plan records open history directly and show only a cycle that covers the current clinic date', async () => {
   const planId = '0123456789abcdef01234567';
-  const plan = { id: planId, version_id: 'v1', items: [], content: { name: '测试方案' } };
+  const plan = { id: planId, version_id: 'b'.repeat(24), items: [{item_id:'one',intervention_type:'exercise'}], content: { name: '测试方案' } };
   const today = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const cycles = [
-    { id: 'past', start_date: '2000-01-01', end_date: '2000-02-01' },
+    { id: 'past', status: 'accepted', start_date: '2000-01-01', end_date: '2000-02-01' },
     { id: 'current', start_date: today, end_date: today, pending_reviews_count: 2 },
     { id: 'future', start_date: '2300-01-01', end_date: '2300-02-01' },
   ];
   const list = loadPage('pages/patient/plans/index.js', {
-    session: patientSession(), respond: async () => ({ items: [plan], total: 1 }),
+    session: patientSession(), respond: async () => ({ items: [{...plan,id:"old",completion:{note:"done"}},plan], total: 2 }),
   });
   const detail = loadPage('pages/patient/plan-detail/index.js', {
     session: patientSession(),
@@ -540,6 +540,9 @@ test('published plan records open history directly and show only a cycle that co
   try {
     list.page.onShow();
     await new Promise(setImmediate);
+    assert.deepEqual(list.page.data.plans.map(p => [p.section,p.canTrain]), [['当前方案',true],['历史方案',false]]);
+    list.page.openPlan({ currentTarget: { dataset: { id: planId, view: 'feedback' } } });
+    assert.equal(opened.pop(), '/pages/patient/plan-detail/index?plan_id=' + planId + '&view=feedback');
     list.page.openPlan({ currentTarget: { dataset: { id: 'unknown', view: 'history' } } });
     list.page.openPlan({ currentTarget: { dataset: { id: planId, view: 'history' } } });
     assert.deepEqual(opened, [`/pages/patient/plan-detail/index?plan_id=${planId}&view=history`]);
@@ -548,6 +551,8 @@ test('published plan records open history directly and show only a cycle that co
     assert.deepEqual(scrolled, ['#execution-history']);
     assert.equal(detail.page.data.currentTrainingCycle.id, 'current');
     assert.equal(detail.page.data.trainingCycles.length, 3);
+    assert.equal(detail.page.data.acceptedCount, 1);
+    assert.equal(detail.page.data.plan.canAsk, true);
   } finally { global.wx = previousWx; }
 });
 
@@ -996,7 +1001,7 @@ test('patient home sets the native page title for the home and todo views', () =
   try {
     page.onLoad({});
     page.onLoad({ view: 'tasks' });
-    assert.deepEqual(titles, ['首页', '待办']);
+    assert.deepEqual(titles, ['康复', '待办']);
   } finally { global.wx = previousWx; }
 });
 
@@ -1130,4 +1135,249 @@ test('assistant suggestions only prepare a question and cannot replace a draft o
   pick(0);
   assert.equal(page.data.draft,'');
   assert.equal(calls.some(call => call.options.method === 'POST'),false);
+});
+
+test('Discover uses registered patient destinations without loading health data and rejects a stale identity', async () => {
+  let current = patientSession();
+  const {page, calls} = loadPage('pages/patient/home/index.js', {session: () => current});
+  const registered = require('../miniprogram/app.json').pages;
+  const previous = global.wx, opened = [];
+  global.wx = { navigateTo: ({url}) => opened.push(url) };
+  try {
+    page.onLoad({view:'discover'});
+    await page.onShow();
+    assert.equal(page.data.discover, true);
+    assert.equal(calls.length, 0);
+    const open = key => page.openSection({currentTarget:{dataset:{key}}});
+    const tools = page.data.toolGroups.flatMap(group => group.tools);
+    assert.equal(tools.length, 15);
+    for (const {key} of tools) {
+      assert.ok(require('node:fs').existsSync(path.join(projectRoot,'miniprogram/pages/patient/home/icons',key+'.svg')));
+      open(key);
+      assert.ok(registered.includes(opened.at(-1).slice(1).split('?')[0]), key);
+    }
+    assert.equal(new Set(opened).size, tools.length);
+    assert.ok(opened.includes('/pages/messages/index/index?view=notifications'));
+    assert.ok(opened.includes('/pages/profile/index/index?view=devices'));
+    current = patientSession('another');
+    open('reports');
+    assert.equal(opened.length, tools.length);
+  } finally { global.wx = previous; }
+});
+
+test('meal recognition is a draft, edits invalidate estimates and retries preserve the meal event', async () => {
+  const session = patientSession();
+  const plan = { version_id: 'b'.repeat(24), items: [
+    { item_id: 'c'.repeat(24), intervention_type: 'diet', name: '午餐' },
+    { item_id: 'd'.repeat(24), intervention_type: 'exercise', name: '练习' },
+  ] };
+  let uploads = 0;
+  const saved = [];
+  const estimate = { kcal: 400, protein_g: 20, fat_g: 12, carbs_g: 53 };
+  const { page } = loadPage('pages/patient/plan-detail/index.js', {
+    session,
+    respond(url, options) {
+      if (url.includes('my-plans/')) return plan;
+      if (options.method === 'POST') {
+        saved.push(structuredClone(options.data));
+        if (saved.length === 1) throw new Error('retry');
+      }
+      return { items: [], total: 0 };
+    },
+    upload(url) {
+      if (url.endsWith('/meal-draft')) return { food_and_portions: '示例一份', estimate };
+      uploads++;
+      return { id: 'e'.repeat(32), content_type: 'image/jpeg' };
+    },
+  });
+  const prev = global.wx;
+  global.wx = { showToast() {}, chooseMedia({success}) { success({tempFiles:[{tempFilePath:'demo.jpg',size:1024}]}); } };
+  try {
+    page.onLoad({ plan_id: 'a'.repeat(24) });
+    await page.onShow();
+    page.selectFeedbackItem(0);
+    page.onMealType({detail:{value:1}});
+    page.chooseMealPhoto();
+    await page.recognizeMeal();
+    await page.submitFeedback();
+    assert.equal(saved.length, 0);
+    page.acceptMeal();
+    page.onFood({detail:{value:'修改后半份'}});
+    assert.equal(page.data.meal.draft, null);
+    page.selectFeedbackItem(1);
+    assert.equal(page.data.meal.photo, '');
+    page.selectFeedbackItem(0);
+    assert.equal(page.data.meal.food, '修改后半份');
+    await page.recognizeMeal();
+    page.acceptMeal();
+    await page.submitFeedback();
+    await page.submitFeedback();
+    assert.equal(uploads, 1);
+    assert.equal(saved.length, 2);
+    assert.deepEqual(saved[1], saved[0]);
+    assert.deepEqual(saved[0].diet_log, {meal_type:'lunch',food_and_portions:'示例一份',estimate,estimate_confirmed:true});
+    assert.equal(page.data.meal.photo, '');
+  } finally { global.wx = prev; }
+});
+
+test('training capture stays local and cannot cross a plan revision, item or login', () => {
+  let current = patientSession();
+  const { page, calls } = loadPage('pages/patient/plan-detail/index.js', { session: () => current });
+  page._planSessionKey = 'patient-1|1';
+  page.setData({ plan: {version_id:'v1'}, feedbackItems: [{ item_id:'a', intervention_type:'exercise' },
+    { item_id:'b', intervention_type:'exercise' }], selectedVideoPath:'old.mp4' });
+  const accept = () => page.acceptRecording({ detail:{path:'new.mp4'} });
+  page.openRecorder();
+  page.closeRecorder();
+  accept();
+  assert.equal(page.data.selectedVideoPath, 'old.mp4');
+  page.openRecorder();
+  page.data.plan.version_id = 'v2';
+  accept();
+  assert.equal(page.data.selectedVideoPath, 'old.mp4');
+  page.openRecorder();
+  page.data.selectedItemIndex = 1;
+  accept();
+  assert.equal(page.data.selectedVideoPath, 'old.mp4');
+  page.openRecorder();
+  current = patientSession('patient-1', 2);
+  accept();
+  assert.equal(page.data.selectedVideoPath, 'old.mp4');
+  current = patientSession();
+  page.openRecorder();
+  accept();
+  assert.equal(page.data.selectedVideoPath, 'new.mp4');
+  assert.equal(calls.length, 0);
+});
+
+test('training preview is local; skipping sends only the reason and allows another training', async t => {
+  const oldWx = global.wx;
+  t.after(() => { global.wx = oldWx; });
+  let preview, uploads = 0;
+  global.wx = { previewMedia({sources}) { preview = sources; }, showToast() {} };
+  const { page, calls } = loadPage('pages/patient/plan-detail/index.js', {
+    session: patientSession(),
+    upload: async () => { uploads++; },
+    respond: async () => ({items:[], total:0}),
+  });
+  page._planSessionKey = 'patient-1|1';
+  page.setData({ planId:'p', plan:{version_id:'v1',items:[{item_id:'a',intervention_type:'exercise'}]},
+    selectedVideoPath:'local.mp4',selectedVideoName:'训练录像' });
+  page.previewTraining();
+  assert.deepEqual(preview,[{url:'local.mp4',type:'video'}]);
+  assert.equal(calls.length,0);
+  page.pickTrainingStatus({currentTarget:{dataset:{index:2}}});
+  page.onFeelingsInput({detail:{value:'临时有事'}});
+  page.pickTrainingStatus({currentTarget:{dataset:{index:1}}});
+  assert.equal(page.data.feelings,'');
+  page.onFeelingsInput({detail:{value:'完成两组'}});
+  page.pickTrainingStatus({currentTarget:{dataset:{index:2}}});
+  assert.equal(page.data.feelings,'临时有事');
+  await page.submitFeedback();
+  const submission = calls.find(call => call.options.method === 'POST').options.data;
+  assert.equal(submission.execution_status,'not_done');
+  assert.equal(submission.feelings,'临时有事');
+  assert.deepEqual(submission.media_ids,[]);
+  assert.equal(uploads,0);
+  assert.equal(page.data.feedbackSent,true);
+  assert.equal(page.data.trainingResult,'not_done');
+  page.restartTraining();
+  assert.equal(page.data.feedbackSent,false);
+  assert.equal(page.data.selectedVideoPath,'');
+});
+
+test('invalid upload leaves the training ready for correction, not marked submitted', async t => {
+  const oldWx = global.wx;
+  t.after(() => { global.wx = oldWx; });
+  global.wx = { showToast() {} };
+  const { page, calls } = loadPage('pages/patient/plan-detail/index.js', {
+    session: patientSession(), upload: async () => ({ id: 'bad', content_type: 'image/jpeg' }),
+  });
+  page.setData({ planId:'p', plan:{version_id:'v1',items:[{item_id:'a',intervention_type:'exercise'}]},
+    selectedVideoPath:'local.mp4', feelings:'手臂有些酸', selectedStatusIndex:1 });
+  await page.submitFeedback();
+  assert.match(page.data.submitError, /附件上传结果无效/);
+  assert.equal(page.data.selectedVideoPath,'local.mp4');
+  assert.equal(page.data.feelings,'手臂有些酸');
+  assert.equal(page.data.submitting,false);
+  assert.ok(!page.data.feedbackSent);
+  assert.equal(calls.length,0);
+});
+
+test('plan drawers isolate drafts and records by item and version, then offer the next item', async t => {
+  const previousWx = global.wx;
+  t.after(() => { global.wx = previousWx; });
+  const { page } = loadPage('pages/patient/plan-detail/index.js', {
+    session: patientSession(),
+    respond: async url => url.includes('/my-plans/') ? {
+      id: 'p', version_id: 'v1', content: {}, items: [
+        { item_id: 'a', intervention_type: 'exercise' },
+        { item_id: 'q', intervention_type: 'questionnaire' },
+        { item_id: 'b', intervention_type: 'exercise' },
+      ],
+    } : url.includes('patient-feedback?skip=') ? { items: [
+      { id: 'old', version_id: 'v0', prescription_item_id: 'a', execution_status: 'not_done' },
+      { id: 'now', version_id: 'v1', prescription_item_id: 'b', execution_status: 'not_done' },
+    ], total: 2 } : { items: [], total: 0 },
+  });
+  global.wx = { pageScrollTo() {}, showToast() {} };
+  page.onLoad({ plan_id: 'p' });
+  await page.onShow();
+  assert.equal(page.data.expandedId, '');
+  assert.equal(page.data.latestRows[0], undefined);
+  assert.equal(page.data.latestRows[2], 1);
+  const toggle = index => page.toggleDrawer({ currentTarget: { dataset: { index } } });
+  toggle(0);
+  page.setData({ feelings: '本次未训练', selectedStatusIndex: 2 });
+  toggle(1);
+  assert.equal(page.data.expandedId, 'q');
+  toggle(2);
+  assert.equal(page.data.feelings, '');
+  toggle(0);
+  assert.equal(page.data.feelings, '本次未训练');
+  toggle(0);
+  assert.equal(page.data.expandedId, '');
+  toggle(0);
+  await page.submitFeedback();
+  assert.equal(page.data.expandedId, '');
+  assert.equal(page.data.receiptId, 'a');
+  assert.equal(page.data.nextIndex, 1);
+  toggle(page.data.nextIndex);
+  assert.equal(page.data.expandedId, 'q');
+});
+
+test('journal opens separately, scopes filters to the plan and sends no question automatically', async t => {
+  const original = global.wx;
+  t.after(() => { global.wx = original; });
+  let navigation;
+  global.wx = { navigateTo(options) { navigation = options; }, pageScrollTo() {} };
+  const version = 'a'.repeat(24);
+  const { page, calls } = loadPage('pages/patient/plan-detail/index.js', {
+    session: patientSession(),
+    respond: async url => url.includes('/my-plans/') ? {
+      id: 'p', version_id: version, content: {}, items: [
+        { item_id: 'a', name: '坐站训练', intervention_type: 'exercise' },
+      ],
+    } : { items: [], total: 0 },
+  });
+  page.onLoad({ plan_id: 'p' });
+  await page.onShow();
+  page.goToHistory();
+  assert.equal(navigation.url, '/pages/patient/plan-detail/index?plan_id=p&view=history');
+  page.askAction({ currentTarget: { dataset: { index: 0 } } });
+  assert.equal(navigation.url, '/pages/patient/assistant/index?version=' + version);
+  const {page: assistant} = loadPage('pages/patient/assistant/index.js', { session: patientSession() });
+  let receive;
+  assistant.getOpenerEventChannel = () => ({ on(key, fn) { receive = fn; } });
+  assistant.onLoad({version});
+  navigation.success({eventChannel:{emit(key, data){receive(data);}}});
+  assert.match(assistant.data.draft,/坐站训练/);
+  page.onLoad({ plan_id: 'p', view: 'history' });
+  await page.onShow();
+  assert.ok(page.data.journal);
+  for (const [field,value] of [['day','2026-11-02'],['category',1]]) {
+    await page.filterJournal({currentTarget:{dataset:{field}},detail:{value}});
+  }
+  assert.match(calls.at(-1).url,/skip=0&limit=20&journal=true&day=2026-11-02&category=exercise/);
+  assert.ok(calls.every(call=>!call.options.method || call.options.method === 'GET'));
 });

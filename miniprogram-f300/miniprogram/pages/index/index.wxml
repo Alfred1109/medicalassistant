@@ -1,11 +1,11 @@
 <view class="page entry-page {{themeClass}}">
   <view wx:if="{{!loggedIn && !oidcWebviewUrl && !oidcReadyUser}}" class="card login-card">
-    <view class="login-heading scene-heading">
+    <view class="login-heading">
       <view class="scene-copy">
         <view class="title">智能康复助手</view>
         <view class="subtitle">登录 Rehabman</view>
       </view>
-      <image class="role-scene" aria-hidden="true" mode="aspectFit" src="/shared/patient.svg" />
+      <image class="art-hero" mode="aspectFit" aria-hidden="true" src="/art/harbor.svg" />
     </view>
     <view wx:if="{{message}}" class="notice warning">{{message}}</view>
     <view wx:elif="{{resumeNotice}}" class="notice">会话已到期，请用同一账号登录并继续原任务。</view>
@@ -24,7 +24,7 @@
       <button class="primary" loading="{{busy}}" disabled="{{busy || !username || !password}}" bindtap="login">登录</button>
     </block>
     <block wx:elif="{{authMode === 'oidc'}}">
-      <button class="primary" loading="{{oidcLoading}}" disabled="{{oidcLoading}}" bindtap="startOneIdLogin">使用 OneID 登录</button>
+      <button class="primary" loading="{{oidcLoading}}" disabled="{{oidcLoading}}" bindtap="startOneIdLogin">使用 MedVault 账号登录</button>
     </block>
     <view wx:elif="{{authConfigLoading}}" class="notice">正在连接登录服务…</view>
     <button wx:else class="secondary" bindtap="initializeAuthMode">重试登录服务</button>
@@ -44,7 +44,7 @@
 
   <view wx:if="{{loggedIn && !identityConfirmed}}" class="card login-card">
     <view class="section-title">{{busy ? '正在核对登录身份…' : '登录身份核对失败'}}</view>
-    <view class="row spread"><view>OneID 账号</view><view class="value">{{identityReview.displayName}}</view></view>
+    <view class="row spread"><view>MedVault 账号</view><view class="value">{{identityReview.displayName}}</view></view>
     <view class="row spread"><view>系统角色</view><view class="value">{{identityReview.role}}</view></view>
     <view wx:if="{{identityReview.id}}" class="muted">账号标识：{{identityReview.id}}</view>
     <view wx:if="{{message}}" class="notice warning">{{message}}</view>

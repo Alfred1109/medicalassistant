@@ -1,0 +1,24 @@
+.dialogue.page { min-height: 100vh; box-sizing: border-box; padding: 26rpx 24rpx 166rpx; }
+.dialogue .identity { display:flex; align-items:center; gap: 16rpx; color:var(--ink); font-size:var(--type-object); font-weight:700; }
+.dialogue .dialogue-note { color:var(--muted); line-height:1.6; font-size:var(--type-secondary); font-weight:400; }
+.dialogue .reply, .dialogue .ask {
+  width: fit-content; max-width: 92%; box-sizing: border-box; background: var(--surface);
+  border-radius: 8rpx 30rpx 30rpx; padding: 24rpx; font-size:var(--type-reading);
+  white-space:pre-wrap; overflow-wrap:anywhere; box-shadow:var(--panel-shadow); line-height:1.65;
+}
+.dialogue .ask { background:var(--accent-soft); margin-left:auto; border-radius:30rpx 8rpx 30rpx 30rpx; }
+.dialogue .speaker { display:flex; align-items:center; gap: 12rpx; font-size:var(--type-secondary); color:var(--accent); font-weight:600; margin-bottom:14rpx; }
+.dialogue .speaker image { width:38rpx; height:38rpx; flex:none; }
+.dialogue .write-bar {
+  display:flex; align-items:center; gap: 16rpx; padding: 18rpx 24rpx; background:var(--surface);
+  border-top:1rpx solid var(--line);
+}
+.dialogue .write-bar textarea {
+  box-sizing:border-box; min-width:0; flex:1; height:108rpx; padding:14rpx 18rpx;
+  color:var(--ink); background:var(--canvas); border-radius:24rpx; border:2rpx solid var(--line);
+  font-size:var(--type-body); line-height:1.32; box-shadow:none;
+}
+.dialogue .write-bar textarea:focus { border-color:var(--accent); }
+.dialogue .write-bar button { margin:0; padding: 20rpx 14rpx; width:auto; min-width:128rpx; min-height:88rpx; border-radius:28rpx; font-size:var(--type-action); }
+.question-placeholder { width:100%; white-space:nowrap; overflow-wrap:normal; }
+.dialogue .question-placeholder { color:var(--muted); opacity:1; font-size:var(--type-body); }

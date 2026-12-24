@@ -3,7 +3,7 @@
   <block wx:else>
     <view class="notice">测试结果仅在本页显示。测试无需选择患者，数据不保存到档案。</view>
     <view class="card">
-      <view class="heading">手表连接</view>
+      <view class="heading art-heading">手表连接<image wx:if="{{!deviceName}}" class="art-side" mode="aspectFit" aria-hidden="true" src="/art/watch.svg" /></view>
       <view wx:if="{{deviceName}}" class="device-heading">
         <text>{{deviceName}}{{deviceSuffix ? ' · ' + deviceSuffix : ''}}</text>
         <text wx:if="{{phase === 'ready' || phase === 'measuring' || phase === 'result'}}" class="confirmed">已通过设备认证</text>

@@ -5,7 +5,7 @@
       <button class="record-tab {{activeTab === 'metrics' ? 'selected' : ''}}" role="tab" aria-selected="{{activeTab === 'metrics'}}" data-tab="metrics" bindtap="selectTab">指标与档案</button>
     </view>
     <block wx:if="{{activeTab === 'records'}}">
-      <view class="patient-group-label">健康记录</view>
+      <view class="patient-group-label art-heading">健康记录<image class="art-side" mode="aspectFit" aria-hidden="true" src="/art/sprout.svg" /></view>
       <view class="patient-list">
         <button class="patient-link" hover-class="patient-pressed" bindtap="openSavedEcg">
           <view class="patient-link-text">已上传心电（ECG）</view><view aria-hidden="true" class="patient-link-arrow"/>
@@ -53,10 +53,10 @@
     </block>
   </block>
   <block wx:if="{{!patientAccess || activeTab === 'metrics'}}">
-    <view wx:if="{{loading && !loaded}}" class="state">正在读取健康档案…</view>
+    <view wx:if="{{loading && !loaded}}" class="state art-loading">正在读取健康档案…</view>
     <view wx:elif="{{error}}" class="state error"><view>{{error}}</view><button class="retry" bindtap="loadRecords">重试</button></view>
-    <view wx:elif="{{loaded && records.length === 0}}" class="state">目前没有可查看的健康档案记录。</view>
-    <view wx:for="{{records}}" wx:key="id" class="card">
+    <view wx:elif="{{loaded && records.length === 0}}" class="state"><image class="art-empty" mode="aspectFit" aria-hidden="true" src="/art/sprout.svg" />目前没有可查看的健康档案记录。</view>
+    <view wx:for="{{records}}" wx:key="id" class="card event-card">
       <view class="record-title">{{item.title}}</view>
       <view class="meta">{{item.record_type}}　{{item.created_at || item.updated_at}}</view>
       <view class="content">{{item.content}}</view>

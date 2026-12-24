@@ -159,3 +159,8 @@ button.notification-row {
 .thread-layout .read-only-notice, .thread-layout .attachment-draft, .thread-layout .attachment-actions { flex-shrink: 0; }
 .thread-layout .messages { flex: 1 1 auto; height: 0; min-height: 0; max-height: none; }
 .thread-layout .attachment-draft { max-height: 24vh; overflow-y: auto; }
+
+.entry-icon { width:52rpx; height:52rpx; padding:14rpx; border-radius:24rpx; background:var(--accent-soft); flex-shrink:0; }
+.patient-layout button.assistant-link { background:linear-gradient(110deg,var(--accent-soft),var(--surface)); }
+.patient-layout .assistant-link .entry-icon { background:var(--surface); border-radius:50%; }
+.thread-layout .bubble { line-height:1.65; box-shadow:var(--panel-shadow); overflow-wrap:anywhere; }

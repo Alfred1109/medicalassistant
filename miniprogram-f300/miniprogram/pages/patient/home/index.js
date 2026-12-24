@@ -29,12 +29,20 @@ function resolveTodo(item) {
 
 Page({
   data: {
+    discover: false,
+    toolGroups: [
+      ['康复治疗', [['plans','康复方案'], ['followups','我的随访'], ['education','健康教育']]],
+      ['健康管理', [['daily-records','日常记录'], ['records','健康档案'], ['reports','检查报告'], ['capture','设备采集']]],
+      ['医疗服务', [['tasks','待办中心'], ['questionnaires','问卷任务'], ['consents','知情同意'], ['messages','医患沟通'], ['assistant','康复助手']]],
+      ['个人服务', [['notifications','通知'], ['devices','我的设备'], ['profile','我的']]],
+    ].map(([title, entries]) => ({ title, tools: entries.map(([key, label]) => ({key, label})) })),
     taskView: false, userName: '', error: '', ...emptySections,
   },
   onLoad(options) {
     const taskView = options?.view === 'tasks';
-    this.setData({ taskView });
-    if (typeof wx !== 'undefined') wx.setNavigationBarTitle?.({ title: taskView ? '待办' : '首页' });
+    const discover = options?.view === 'discover';
+    this.setData({ taskView, discover });
+    if (typeof wx !== 'undefined') wx.setNavigationBarTitle?.({ title: discover ? '发现' : taskView ? '待办' : '康复' });
   },
   onShow() {
     if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
@@ -48,6 +56,7 @@ Page({
     if (this._sessionKey !== key) this.setData(emptySections);
     this._sessionKey = key;
     this.setData({ userName: (session.user && (session.user.name || session.user.display_name || session.user.email)) || '患者', error: '' });
+    if (this.data.discover) return;
     const loads = [this.loadTodos(session)];
     if (!this.data.taskView) loads.push(this.loadPlans(session));
     loads.push(this.loadUpcomingFollowup(session));
@@ -152,7 +161,12 @@ Page({
     const session = getSession();
     if (!sameSession(session) || sessionKey(session) !== this._sessionKey) return;
     const key = event.currentTarget.dataset.key;
+    if (key === 'capture') return this.openCapture();
     const routes = {
+      notifications: '/pages/messages/index/index?view=notifications',
+      reports: '/pages/patient/reports/index',
+      devices: '/pages/profile/index/index?view=devices',
+      profile: '/pages/profile/index/index',
       tasks: '/pages/patient/home/index?view=tasks',
       plans: '/pages/patient/plans/index',
       records: '/pages/patient/records/index',

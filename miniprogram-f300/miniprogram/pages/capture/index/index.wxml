@@ -4,6 +4,7 @@
       <view class="eyebrow">Veepoo 手表 · {{user.role === 'patient' ? '本人采集' : '患者设备采集'}}</view>
       <view class="title">设备采集</view>
     </view>
+    <image wx:if="{{identityConfirmed && !measuring && !pendingReading && !pendingRaw}}" class="art-side" mode="aspectFit" aria-hidden="true" src="/art/watch.svg" />
     <button class="small secondary" disabled="{{busy || measuring}}" bindtap="goBack">返回</button>
   </view>
   <view wx:if="{{!identityConfirmed}}" class="card">

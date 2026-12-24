@@ -25,7 +25,7 @@ function setup({ otherUser = contact } = {}) {
     getSession: () => session,
     async request(url, options) {
       requests.push({ url, ...options });
-      if (url === '/communications/contacts') return [contact, { id: 'another-patient', role: 'patient' }];
+      if (url === '/communications/contacts') return [contact, { id: 'another-patient', role: 'patient', patient_id: 'entity' }];
       if (url === '/communications/authorized-conversations') return { id: conversationId };
       if (url === '/communications/conversations/' + conversationId) return {
         id: conversationId, can_send: true,
@@ -132,4 +132,43 @@ test('an account change or a mismatched contact never imports the selected messa
   assert.equal(messages.data.activeId, '');
   assert.equal(messages.data.draft, '');
   assert.match(messages.data.contactsError, /刷新联系人/);
+});
+
+test('clinical contact selection uses the verified entity link, never the account ID', async () => {
+  for (const role of ['doctor','health_manager']) {
+    const { makeMessages, requests, setSession } = setup();
+    setSession({ identityConfirmed:true, role, sessionId:2, user:{id:'staff', role} });
+    const page = makeMessages();
+    await page.onLoad({ patientId:'entity' });
+    assert.equal(page.data.contacts.length, 1);
+    assert.equal(page.data.contacts[0].id, 'another-patient');
+    const missing = makeMessages();
+    await missing.onLoad({ patientId:'another-patient' });
+    assert.equal(missing.data.contacts.length, 0);
+    assert.equal(requests.some(request => request.method === 'POST'), false);
+    setSession(patientSession(3));
+    page.loadSession();
+    assert.equal(page.data.contactPickerOpen, false);
+    assert.equal(page.data.contacts.length, 0);
+  }
+});
+
+test('patient shortcut reuses only a unique authorized conversation without creating one', () => {
+  const { makeMessages, setSession, requests } = setup();
+  const session = {sessionId: 1, role: 'doctor', user: {id:'staff'}, identityConfirmed: true};
+  setSession(session);
+  const page = makeMessages();
+  page._sessionStamp = page.sessionStamp(session);
+  const chat = { id: conversationId, other_user: {id:'account'}, can_send: true };
+  page.setData({ session, contactPatientId: 'entity', contactPickerOpen: true,
+    contacts: [{id:'account', patient_id:'entity'}], conversations: [chat, chat] });
+  let id;
+  page.selectConversation = event => { id = event.currentTarget.dataset.id; };
+  assert.equal(page.openExistingPatientChat(), false);
+  page.setData({ conversations: [chat], contactPatientId: 'different' });
+  assert.equal(page.openExistingPatientChat(), false);
+  page.setData({ contactPatientId: 'entity' });
+  assert.equal(page.openExistingPatientChat(), true);
+  assert.equal(id, conversationId);
+  assert.equal(requests.length, 0);
 });

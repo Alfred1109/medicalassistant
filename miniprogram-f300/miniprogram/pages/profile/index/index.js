@@ -15,7 +15,8 @@ Page({
     modes: [{ id: 'inherit', label: '跟随平台' }, { id: 'light', label: '浅色' },
       { id: 'dark', label: '深色' }, { id: 'auto', label: '跟随系统' }],
     ...emptyDevices, user: null, role: '', roleLabel: '', theme: 'peach', themeClass: 'theme-peach', buildId, environment: '未知', version: '' },
-  onLoad() {
+  onLoad(options) {
+    this._openDevices = options?.view === 'devices';
     try {
       const info = wx.getAccountInfoSync().miniProgram;
       this.setData({ environment: environments[info.envVersion] || '未知', version: info.version || '' });
@@ -44,6 +45,10 @@ Page({
     const labels = { patient: '患者', doctor: '医生', health_manager: '康复治疗师', admin: '管理员' };
     const role = session.role || (session.user && session.user.role);
     this.setData({ user: session.user, role, roleLabel: labels[role] || role || '用户' });
+    if (this._openDevices) {
+      this._openDevices = false;
+      if (role === 'patient') return this.toggleDevices();
+    }
     if (role === 'patient' && this.data.devicesOpen) this.loadDevices();
   },
   toggleDevices() {
@@ -84,24 +89,6 @@ Page({
   },
   connectWatch() {
     if (this._session?.identityConfirmed && this._session.role === 'patient' && this._session === api.getSession()) openCapture();
-  },
-  openConsents() {
-    const session = api.getSession();
-    if (!session || !session.identityConfirmed || session.role !== 'patient') return;
-    wx.navigateTo({ url: '/pages/patient/consents/index' });
-  },
-  openPage(event) {
-    const session = api.getSession();
-    if (!session?.identityConfirmed || session.role !== 'patient' || session !== this._session) return;
-    const routes = {
-      assistant: '/pages/patient/assistant/index',
-      education: '/pages/patient/education/index',
-      records: '/pages/patient/records/index',
-      daily: '/pages/patient/daily-records/index',
-      followups: '/pages/patient/followups/index',
-    };
-    const url = routes[event.currentTarget.dataset.key];
-    if (url) wx.navigateTo({ url });
   },
   returnToLogin() {
     const pages = getCurrentPages();

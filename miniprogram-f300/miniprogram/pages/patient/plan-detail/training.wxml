@@ -1,0 +1,34 @@
+<template name="training">
+  <view class="training">
+    <block wx:if="{{!ready}}">
+      <view class="shoot-title"><view class="lens" aria-hidden="true"></view>拍一段完整动作</view>
+      <view class="session-copy">固定手机，保持全身入镜。支持的设备会实时提醒你调整取景。</view>
+      <button class="primary" disabled="{{busy}}" bindtap="openRecorder">开始训练 · 打开相机</button>
+      <view class="training-actions">
+        <button disabled="{{busy}}" bindtap="chooseTrainingVideo">选择已有视频</button>
+        <button disabled="{{busy}}" bindtap="pickTrainingStatus" data-index="2">本次未执行</button>
+      </view>
+      <view class="hint">录像使用相机和麦克风，倒计时 3 秒后录制，最长 15 秒。已有视频支持 MP4 / WebM，限 20 MB。</view>
+    </block>
+    <block wx:else>
+      <view wx:if="{{status !== 2}}" class="session-panel clip">
+        <view class="session-text"><view class="session-label">{{phase === 'uploading' ? '正在上传' : '已选视频'}}</view><view class="clip-name">{{name}}</view></view>
+        <button class="preview-link" disabled="{{busy}}" bindtap="previewTraining">▶ 预览</button>
+      </view>
+      <view wx:if="{{status !== 2}}" class="training-actions">
+        <button disabled="{{busy}}" bindtap="openRecorder">重新录制</button>
+        <button disabled="{{busy}}" bindtap="chooseTrainingVideo">更换视频</button>
+      </view>
+      <view class="shoot-title">本次完成情况</view>
+      <view class="training-options">
+        <button wx:for="{{options}}" wx:key="*this" class="{{status === index ? 'chosen' : ''}}" disabled="{{busy}}" aria-label="{{index === 2 ? '未执行' : item}}{{status === index ? '，已选中' : ''}}" bindtap="pickTrainingStatus" data-index="{{index}}">{{index === 2 ? '未执行' : item}}</button>
+      </view>
+      <textarea class="textarea training-note" maxlength="2000" auto-height value="{{feelings}}" disabled="{{busy}}" bindinput="onFeelingsInput" aria-label="{{status === 2 ? '未执行原因，必填' : '训练感受，必填'}}" placeholder="{{status === 2 ? '请说明这次未执行的原因（必填）' : '训练感受（必填），例如哪个动作有困难'}}"/>
+      <view class="hint">{{status === 2 ? '仅提交未执行记录和原因，不附带视频。' : '提交后，服务器将分析原视频，最终由医护核验。'}}</view>
+      <view wx:if="{{phase === 'uploading'}}" class="upload-progress" aria-live="polite">
+        正在上传训练视频 · {{progress}}%<progress percent="{{progress}}" show-info activeColor="#2c6a5b"/>
+      </view>
+      <button class="primary" loading="{{busy}}" disabled="{{busy}}" bindtap="submitFeedback">{{busy ? (phase === 'uploading' ? '正在上传视频' : '正在提交') : status === 2 ? '提交未执行记录' : '确认提交训练记录'}}</button>
+    </block>
+  </view>
+</template>

@@ -84,7 +84,7 @@ Page({
     hasMoreConversations: false,
     loadingMoreConversations: false,
     contacts: [],
-    contactPickerOpen: false,
+    contactPatientId: '', contactPickerOpen: false,
     contactsLoading: false,
     contactsError: '',
     quotingContact: false,
@@ -129,6 +129,13 @@ Page({
 
   onLoad(options = {}) {
     this.loadSession();
+    if (options.patientId && ['doctor', 'health_manager'].includes(this.data.session?.role)) {
+      let patientId;
+      try { patientId = decodeURIComponent(options.patientId); }
+      catch { return this.setData({ notice: '患者入口无效，请从患者目录重新进入。' }); }
+      return this.showContactDirectoryNotice(patientId);
+    }
+    if (options.view === 'notifications' && this.data.session?.role === 'patient') return this.openBusinessInbox();
     if (options.from !== 'assistant' || this.data.session?.role !== 'patient') return;
     this._incomingQuote = handoff.take(api.getSession());
     if (this._incomingQuote) {
@@ -149,6 +156,10 @@ Page({
     this.stopOpeningAttachment();
   },
 
+  navigationState() {
+    if (this.data.sending || this.data.addingAttachment) return 'pending';
+    if (this._incomingQuote) return 'draft';
+  },
   onUnload() {
     this.stopRefresh();
     this._disposed = true;
@@ -178,7 +189,7 @@ Page({
       this.stopOpeningAttachment(false);
       this.setData({ ...emptyInbox, ...emptyAttachments, session: null, conversations: [], visibleConversations: [], searchQuery: '', conversationSkip: 0,
         hasMoreConversations: false, messages: [], messageAnchor: '', historyLoaded: false, activeId: '', draft: '', canSend: false, sending: false,
-        mobileListCollapsed: false, activeConversation: null, sendAllowed: false, contacts: [], contactPickerOpen: false,
+        mobileListCollapsed: false, activeConversation: null, sendAllowed: false, contacts: [], contactPatientId: '', contactPickerOpen: false,
         contactsLoading: false, contactsError: '', quotingContact: false, quoteRecipient: '', notice: '',
         error: '请使用已确认身份的患者、医生或康复治疗师账号登录。' });
       this.stopRefresh();
@@ -198,7 +209,7 @@ Page({
       this.stopOpeningAttachment(false);
       this.setData({ ...emptyInbox, ...emptyAttachments, conversations: [], visibleConversations: [], searchQuery: '', conversationSkip: 0, hasMoreConversations: false, sending: false,
         messages: [], messageAnchor: '', historyLoaded: false, activeId: '', mobileListCollapsed: false, activeConversation: null, sendAllowed: false,
-        contacts: [], contactPickerOpen: false, contactsLoading: false, contactsError: '', quotingContact: false, quoteRecipient: '',
+        contacts: [], contactPatientId: '', contactPickerOpen: false, contactsLoading: false, contactsError: '', quotingContact: false, quoteRecipient: '',
         draft: '', canSend: false, messagesError: '', notice: '' });
     }
     this._sessionStamp = nextStamp;
@@ -231,7 +242,7 @@ Page({
     this.setData({ ...emptyInbox, ...emptyAttachments, session: null, conversations: [], visibleConversations: [], searchQuery: '', conversationSkip: 0, sending: false,
       hasMoreConversations: false, messages: [], messageAnchor: '', historyLoaded: false, activeId: '',
       mobileListCollapsed: false, activeConversation: null, sendAllowed: false, draft: '', canSend: false, error: '登录已过期，请重新登录。',
-      contacts: [], contactPickerOpen: false, contactsLoading: false, contactsError: '', messagesError: '',
+      contacts: [], contactPatientId: '', contactPickerOpen: false, contactsLoading: false, contactsError: '', messagesError: '',
       quotingContact: false, quoteRecipient: '', notice: '' });
   },
 
@@ -258,6 +269,9 @@ Page({
 
   openAssistant() {
     if (this.isCurrentSession(this._sessionStamp) && this.data.session.role === 'patient') {
+      const stack = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
+      if (stack[stack.length - 2]?.route === 'pages/patient/assistant/index' && !this.data.sending &&
+          !this.data.addingAttachment && !this.data.draft && !this.data.pendingAttachments.length && !this._incomingQuote) return wx.navigateBack({ delta: 1 });
       wx.navigateTo({ url: '/pages/patient/assistant/index' });
     }
   },
@@ -360,6 +374,9 @@ Page({
   },
 
   backFromNotification() {
+    if (this.data.messageView === 'notifications' && this.data.session?.role === 'patient') {
+      return wx.navigateBack({ fail: () => wx.redirectTo({ url:'/pages/patient/home/index' }) });
+    }
     const messageView = this.data.messageView === 'notice-detail' ? 'notifications' : 'conversations';
     const scrollTop = messageView === 'conversations' ? 0 : this._notificationsScrollTop;
     this.setData({ messageView, selectedNotification: null, notificationsError: '' },
@@ -392,6 +409,7 @@ Page({
       this.setConversations(rows, { conversationSkip: nextSkip,
         hasMoreConversations: lastBatchSize === PAGE_SIZE, error: '',
         unreadRevision: this.data.unreadRevision + Number(unreadChanged) });
+      if (this.openExistingPatientChat()) return;
       if (this.data.activeId) {
         const activeId = this.data.activeId;
         let activeConversation = rows.find(item => item.id === activeId) || null;
@@ -760,15 +778,15 @@ Page({
     else await this.refreshInboxes();
   },
 
-  showContactDirectoryNotice() {
+  showContactDirectoryNotice(patientId) {
     if (!this.isCurrentSession(this._sessionStamp)) return;
-    this.setData({ contactPickerOpen: true, contacts: [], contactsError: '', notice: '' });
+    this.setData({ contactPatientId: typeof patientId === 'string' ? patientId : '', contactPickerOpen: true, contacts: [], contactsError: '', notice: '' });
     return this.loadContacts();
   },
 
   closeContactPicker() {
     if (!this.data.quoteRecipient) this.discardQuote();
-    this.setData({ contactPickerOpen: false });
+    this.setData({ contactPickerOpen: false, contactPatientId: '', contacts: [] });
   },
   stopPropagation() {},
 
@@ -793,16 +811,33 @@ Page({
     this.setData({ notice: '' });
   },
 
+  navigationState() {
+    if (this.data.sending || this.data.addingAttachment) return 'pending';
+  },
+  openExistingPatientChat() {
+    const { contactPatientId, contacts, contactPickerOpen, conversations, sending, addingAttachment } = this.data;
+    if (!contactPickerOpen || !contactPatientId || contacts.length !== 1 || sending || addingAttachment ||
+        contacts[0].patient_id !== contactPatientId || !this.isCurrentSession(this._sessionStamp)) return false;
+    const chats = conversations.filter(row => row.other_user?.id === contacts[0].id && row.can_send === true);
+    if (chats.length !== 1) return false;
+    this.closeContactPicker();
+    this.selectConversation({ currentTarget: { dataset: { id: chats[0].id } } });
+    return true;
+  },
   async loadContacts() {
     if (!this.data.session || this.data.contactsLoading) return;
     const sessionStamp = this._sessionStamp;
     this.setData({ contactsLoading: true, contactsError: '' });
     try {
       const result = await api.request('/communications/contacts');
-      if (!this.isCurrentSession(sessionStamp)) return;
+      if (!this.isCurrentSession(sessionStamp) || !this.data.contactPickerOpen) return;
       const contacts = Array.isArray(result) ? result : [];
-      this.setData({ contacts: contacts.filter(item => item && item.id && item.role
-        && (this.data.session.role !== 'patient' || ['doctor', 'health_manager'].includes(item.role))) });
+      const target = this.data.contactPatientId;
+      const matches = contacts.filter(item => item && item.id && (target
+        ? item.role === 'patient' && item.patient_id === target
+        : this.data.session.role === 'patient' ? ['doctor', 'health_manager'].includes(item.role) : item.role === 'patient'));
+      this.setData({ contacts: target && matches.length !== 1 ? [] : matches });
+      this.openExistingPatientChat();
     } catch (error) {
       if (this.handleExpiredSession(error, sessionStamp) || !this.isCurrentSession(sessionStamp)) return;
       this.setData({ contactsError: errorMessage(error, '加载授权联系人失败，请重试。') });

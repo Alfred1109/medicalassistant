@@ -23,3 +23,6 @@ button::after { border: 0; }
 .task-receipt, .recent-task { margin-top: 14rpx; padding: 18rpx 20rpx; border-radius: 16rpx; color: var(--sage); background: var(--sage-soft); font-size: var(--type-secondary); line-height: 1.6; overflow-wrap: anywhere; }
 .recent-task .status { width: fit-content; padding: 6rpx 0; }
 .receipt-id { display: block; margin-top: 6rpx; color: var(--muted); font-size: var(--type-secondary); }
+
+.entry-heading { display:flex; align-items:center; gap:16rpx; }
+.entry-heading image { width:52rpx; height:52rpx; flex-shrink:0; }

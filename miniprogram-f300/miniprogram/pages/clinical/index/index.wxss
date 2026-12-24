@@ -114,3 +114,18 @@ button.staff-diagnostics { width: 100%; margin: 0; }
 .visit-date picker { flex:1; min-width:0; }
 .visit-date .picker { margin:0; }
 .visit-date button { width:auto; font-size:var(--type-status); padding:0 14rpx; min-height:88rpx; line-height:1.45; color:var(--accent); background:var(--accent-soft); display: flex; align-items: center; justify-content: center; }
+
+.clinical-symbol { width:42rpx; height:42rpx; }
+.staff-home .staff-queues { padding: 16rpx 8rpx; background: var(--surface); border-radius: var(--panel-radius); box-shadow: var(--panel-shadow); }
+.staff-home .staff-queues button.start-action { flex-direction: column; gap: 12rpx; background: transparent; color: var(--ink); padding: 10rpx 0; }
+.staff-queues button.start-action:active { background: var(--accent-soft); }
+.staff-queues button.start-action:first-child .section-icon { background: var(--sage-soft); }
+.staff-queues button.start-action:nth-child(2) .section-icon { background: var(--butter-soft); }
+.staff-home .queue-title { display:flex; align-items:center; gap: 14rpx; flex-wrap: wrap; margin: 0; }
+.staff-home .queue-title .section-icon { width: 38rpx; height: 38rpx; padding: 0; background: transparent; }
+.staff-home .staff-overview-heading button.staff-link { width: auto; margin: 0 0 0 auto; flex: none; padding: 0 8rpx; }
+.staff-home .staff-queue-panel > .muted { margin-top: 18rpx; }
+.staff-home .queue-title + .patient-tabs { margin-top: 22rpx; }
+.staff-home .staff-queue-panel > .empty { padding: 18rpx 0 0; text-align: left; }
+.staff-tasks-title .trail { max-width:160rpx; }
+.staff-home .staff-tasks-title { justify-content:flex-start; }

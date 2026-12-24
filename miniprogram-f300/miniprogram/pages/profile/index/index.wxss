@@ -1,7 +1,7 @@
 .page { min-height: 100vh; padding: 24rpx 24rpx 150rpx; box-sizing: border-box; color: var(--ink); }
 .profile-content { display: flex; flex-direction: column; gap: 20rpx; }
 .card { padding: 28rpx; border: 1rpx solid var(--line); border-radius: 24rpx; background: var(--surface); box-shadow: 0 6rpx 22rpx rgba(130, 82, 92, .05); }
-.hero { display: flex; align-items: center; gap: 22rpx; padding: 32rpx 28rpx; background: linear-gradient(135deg, var(--surface) 0%, var(--accent-soft) 100%); }
+.hero { display: flex; align-items: center; gap: 22rpx; padding: 34rpx 28rpx; background: linear-gradient(135deg, var(--surface) 0%, var(--accent-soft) 100%); }
 .avatar { width: 104rpx; height: 104rpx; flex: 0 0 104rpx; display: flex; align-items: center; justify-content: center; border-radius: 30rpx; color: var(--on-accent); background: var(--accent); font-size: var(--type-page); font-weight: 700; }
 .identity { min-width: 0; }
 .title { overflow-wrap: anywhere; color: var(--ink); font-size: var(--type-page); font-weight: 700; }
@@ -25,7 +25,7 @@
 .patient-layout { padding: 0 0 32rpx; }
 .patient-layout .profile-content { gap: 18rpx; }
 .patient-layout .card { padding: 28rpx 32rpx; border: 0; border-radius: 0; box-shadow: none; }
-.patient-layout .hero { padding-top: 52rpx; padding-bottom: 48rpx; background: linear-gradient(135deg, var(--surface) 0%, var(--accent-soft) 100%); }
+
 .patient-layout .avatar { border-radius: 26rpx; background: var(--accent); }
 .patient-layout .logout { padding: 0; border: 0; border-radius: 0; }
 .staff-layout .avatar { padding: 8rpx; box-sizing: border-box; font-size: var(--type-body); text-align: center; }
@@ -48,3 +48,9 @@ button.device-toggle::after { border: 0; }
 .device-list { padding: 18rpx 0; font-size: var(--type-body); color: var(--ink); }
 .bound-device { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 14rpx 0; }
 button.device-action { margin: 8rpx 0; padding: 10rpx 20rpx; width: auto; min-height: 76rpx; color: var(--sage); background: var(--sage-soft); font-size: var(--type-status); }
+
+.entry-icon { width: 48rpx; height: 48rpx; }
+button.device-toggle.device-pressed { background: var(--accent-soft); }
+.page .hero.card { overflow:hidden; }
+.hero .art-horizon { order:1; width:38%; flex:none; height:122rpx; border-radius:22rpx; }
+.hero .identity { flex:1; overflow-wrap:anywhere; }

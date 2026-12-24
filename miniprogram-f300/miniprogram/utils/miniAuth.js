@@ -100,7 +100,7 @@ async function createPkcePair(randomBytes) {
 function miniProgramRandomBytes(length) {
   return new Promise((resolve, reject) => {
     if (typeof wx.getRandomValues !== 'function') {
-      reject(new Error('当前微信基础库不支持安全随机数，无法启动 OneID 登录。'));
+      reject(new Error('当前微信基础库不支持安全随机数，无法启动 MedVault 登录。'));
       return;
     }
     wx.getRandomValues({ length, success: result => resolve(result.randomValues),

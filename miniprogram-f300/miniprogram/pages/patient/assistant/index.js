@@ -20,6 +20,13 @@ Page({
   },
   onLoad(options = {}) {
     const version = options.version || '';
+    const source = owner();
+    this.getOpenerEventChannel?.()?.on?.('askAction', data => {
+      if (source && source === owner() && version && data.version === version && this.data.version === version &&
+          !this.data.draft && typeof data.name === 'string') {
+        this.setData({ draft: '关于「' + data.name.slice(0, 150) + '」，请帮我解释方案中的动作要求。' });
+      }
+    });
     this.setData({ version: /^[a-f0-9]{24}$/i.test(version) ? version : '' });
   },
   onShow() {
@@ -29,11 +36,15 @@ Page({
     if (this._owner !== key) {
       this._request = null;
       this._pending = null;
-      this.setData({ ...initial, version: this._owner === undefined ? this.data.version : '' });
+      this.setData({ ...initial, draft: this._owner === undefined ? this.data.draft : '', version: this._owner === undefined ? this.data.version : '' });
     }
     this._owner = key;
     if (!key) return this.setData({ error: '请使用患者账号登录。' });
     return this.run('read');
+  },
+  navigationState() {
+    if (this.data.busy && this.data.draft) return 'pending';
+    if (this.data.draft) return 'draft';
   },
   onUnload() { this._request = null; this._pending = null; },
   input(e) { this.setData({ draft: e.detail.value }); },
@@ -46,6 +57,10 @@ Page({
     const routes = { ecg: '/pages/capture/index/index?intent=ecg-history',
       education: '/pages/patient/education/index', doctor: '/pages/messages/index/index' };
     const url = routes[event.currentTarget.dataset.key];
+    const stack = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
+    const previous = stack[stack.length - 2];
+    if (previous && url === '/' + previous.route && !Object.keys(previous.options || {}).length &&
+        !this.data.busy && !this.data.draft) return wx.navigateBack({ delta: 1 });
     if (url) wx.navigateTo({ url });
   },
   askCareTeam(event) {
@@ -98,7 +113,11 @@ Page({
     } catch (err) {
       if (current()) this.setData({ error: err.message || '请求失败，请重试或联系医护。' });
     } finally {
-      if (current()) this.setData({ busy: false });
+      if (current()) this.setData({ busy: false }, () => {
+        if (action !== "send" || owner() !== key) return;
+        const selector = this.data.error ? "#chat-error" : "#message-" + (this.data.messages.length - 1);
+        wx.pageScrollTo?.({ selector, duration: 180 });
+      });
       if (this._request === token) this._request = null;
     }
   },

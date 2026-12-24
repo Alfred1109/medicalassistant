@@ -1,9 +1,11 @@
 @import "../../shared/design.wxss";
 .role-nav-spacer { height: calc(max(164rpx, 90px) + max(var(--device-bottom, 0px), env(safe-area-inset-bottom, 0px))); }
-.role-nav {
+.role-dock {
   position: fixed;
   inset: auto 0 0;
   z-index: 10;
+}
+.role-nav {
   display: flex;
   align-items: center;
   background: var(--surface);
@@ -16,7 +18,7 @@ button.role-nav-item {
   border: 0; background: transparent; color: var(--muted); font-size: var(--type-nav); line-height: 1.3;
 }
 button.role-nav-item::after { border: 0; }
-button.role-nav-item.active { color: var(--accent); background: var(--accent-soft); font-weight: 700; }
+button.role-nav-item.active { color: var(--accent); font-weight: 700; }
 .symbol { position: relative; width: 48rpx; height: 46rpx; margin-bottom: 4rpx; }
 .unread-indicator {
   position: absolute; top: -6rpx; left: 26rpx; min-width: 26rpx; padding: 0 7rpx;
@@ -32,7 +34,7 @@ button.role-nav-item.active { color: var(--accent); background: var(--accent-sof
 .shape-followups::after, .shape-todos::after { content: ''; inset: 14rpx 7rpx 3rpx; border-left: 3rpx solid; border-bottom: 3rpx solid; transform: rotate(-45deg); }
 .shape-home { inset: 15rpx 9rpx 5rpx; border: 3rpx solid; border-top: 0; border-radius: 0 0 4rpx 4rpx; }
 .shape-home::before { content: ''; left: 0; top: -8rpx; width: 22rpx; height: 22rpx; border-left: 3rpx solid; border-top: 3rpx solid; transform: rotate(45deg); }
-.shape-admin { inset: 6rpx auto auto 7rpx; width: 14rpx; height: 14rpx; border-radius: 3rpx; background: currentColor; box-shadow: 20rpx 0, 0 20rpx, 20rpx 20rpx; }
+.shape-discover, .shape-admin { inset: 6rpx auto auto 7rpx; width: 14rpx; height: 14rpx; border-radius: 3rpx; background: currentColor; box-shadow: 20rpx 0, 0 20rpx, 20rpx 20rpx; }
 .shape-health { border: 3rpx solid; border-radius: 50%; }
 .shape-health::before, .shape-health::after { content: ''; background: currentColor; inset: 5rpx 10rpx; }
 .shape-health::after { inset: 10rpx 5rpx; }
@@ -45,3 +47,7 @@ button.role-nav-item.active { color: var(--accent); background: var(--accent-sof
 .shape-knowledge { inset: 6rpx 7rpx; border: 3rpx solid currentColor; border-radius: 3rpx 7rpx 7rpx 3rpx; }
 .shape-knowledge::before { content: ''; top: 0; bottom: 0; left: 7rpx; border-left: 2rpx solid currentColor; }
 .shape-knowledge::after { content: ''; top: 7rpx; right: 3rpx; width: 9rpx; border-top: 2rpx solid currentColor; }
+.active .symbol::before {
+  content: ""; position: absolute; inset: -4rpx -24rpx;
+  border-radius: 40rpx; background: var(--accent-soft);
+}

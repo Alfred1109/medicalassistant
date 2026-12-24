@@ -2,7 +2,7 @@
   <view wx:if="{{!patientAccess}}" class="report-card">请先使用患者账号登录并确认身份。</view>
   <block wx:else>
     <view class="report-card">
-      <view class="report-title">提交报告原件</view>
+      <view class="entry-heading"><image aria-hidden="true" src="/pages/patient/home/icons/reports.svg" /><view class="report-title">提交报告原件</view></view>
       <view class="report-meta">请选择本人的 PDF、JPG 或 PNG 报告，单份不超过 5 MB。提交后可在本页查看医护审核结果。</view>
       <picker mode="date" value="{{reportDate}}" disabled="{{uploading}}" bindchange="changeDate">
         <view class="report-date">报告日期 <text>{{reportDate || '请选择'}}</text></view>
@@ -21,9 +21,9 @@
       <text class="report-section-title">报告与审核结果</text>
       <button class="secondary refresh-btn" disabled="{{loading || uploading}}" bindtap="loadReports">刷新</button>
     </view>
-    <view wx:if="{{loading}}" class="report-card report-meta">正在读取报告…</view>
+    <view wx:if="{{loading}}" class="report-card report-meta art-loading">正在读取报告…</view>
     <view wx:elif="{{loadError}}" class="report-card report-error">{{loadError}}</view>
-    <view wx:elif="{{!reports.length}}" class="report-card report-meta">暂无报告。</view>
+    <view wx:elif="{{!reports.length}}" class="report-card report-meta art-center"><image class="art-empty" mode="aspectFit" aria-hidden="true" src="/art/folder.svg" />暂无报告。</view>
     <view wx:for="{{reports}}" wx:key="id" class="report-card">
       <view class="report-heading">
         <view class="report-title">{{item.filename}}</view>
@@ -39,3 +39,4 @@
     </view>
   </block>
 </view>
+<role-nav wx:if="{{!uploading && !choosing && !fileName}}" current="health" theme-class="{{themeClass}}" />

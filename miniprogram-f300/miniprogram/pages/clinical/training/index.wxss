@@ -37,3 +37,8 @@ button.review-filter.selected { color: var(--accent); background: var(--surface)
 .review-count { margin: 12rpx 0; }
 .next-feedback-label { color: var(--accent); font-size: var(--type-secondary); font-weight: 600; margin-bottom: 10rpx; }
 .record.next-feedback { border-top-color: var(--line); }
+
+.advice-row { border-top: 1rpx solid var(--line); padding: 20rpx 0; overflow-wrap: anywhere; }
+.plan-header { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.plan-header .section-title { margin-bottom: 0; }
+button.plan-more { width: auto; margin: 0; padding: 0 8rpx; font-size: var(--type-secondary); color: var(--accent); background: transparent; }

@@ -1,19 +1,31 @@
 <view class="page {{themeClass}}">
   <view wx:if="{{error}}" class="state error">{{error}}</view>
+  <view wx:elif="{{discover}}" class="discover">
+    <view wx:for="{{toolGroups}}" wx:key="title" wx:for-item="group">
+      <view class="home-heading">{{group.title}}<view class="trail" aria-hidden="true"></view></view>
+      <view class="tool-grid {{group.tools.length === 4 ? 'four' : ''}}">
+        <button wx:for="{{group.tools}}" wx:key="key" class="tool" hover-class="patient-pressed" data-key="{{item.key}}" bindtap="openSection">
+          <view class="tool-art"><image aria-hidden="true" class="tool-icon" src="./icons/{{item.key}}.svg" /></view>{{item.label}}
+        </button>
+      </view>
+    </view>
+  </view>
   <view wx:else class="sections">
     <view wx:if="{{!taskView}}" class="hero">
       <view class="hero-copy">
+        <view class="brand">e智同行</view>
         <view class="title">{{userName}}，你好</view>
         <view class="hero-subtitle" wx:if="{{todoLoaded && !todoError && !todoWarning}}">{{todos.length ? '有 ' + todos.length + ' 项待办' : '查看方案与近期随访'}}</view>
         <view class="hero-subtitle" wx:elif="{{todoLoading && !todoLoaded}}">正在读取待办…</view>
         <view class="hero-subtitle" wx:else>查看待办和当前康复方案</view>
       </view>
-      <image class="role-scene" aria-hidden="true" mode="aspectFit" src="/shared/patient.svg" />
+
+      <view class="scene-side"><button class="heading-link" data-key="notifications" bindtap="openSection"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/notifications.svg" />通知</button><image class="role-scene" aria-hidden="true" mode="aspectFit" src="/shared/patient.svg" /></view>
     </view>
 
     <block wx:if="{{!taskView}}">
       <view wx:if="{{todoLoaded && !todoLoading && !todoError && !todoWarning && !todos.length}}" class="clear-tasks">
-        <text>暂无待填问卷、待签同意书或待补交视频</text>
+        <view class="clear-mark" aria-hidden="true">✓</view><text>暂无待填、待签或补交</text>
         <button class="heading-link" data-key="tasks" bindtap="openSection">全部待办 ›</button>
       </view>
       <block wx:else>
@@ -41,9 +53,9 @@
       <view class="patient-list data-section plan-section" aria-live="polite">
         <view wx:if="{{plansLoading && !plansLoaded}}" class="mini-state">正在读取康复方案…</view>
         <view wx:elif="{{plansError}}" class="mini-state error">{{plansError}}<button class="retry" data-block="plans" bindtap="retryBlock">重试</button></view>
-        <view wx:elif="{{plansLoaded && !plans.length && !planHint}}" class="empty-state">目前没有已发布方案</view>
+        <view wx:elif="{{plansLoaded && !plans.length && !planHint}}" class="empty-state"><image class="art-small" mode="aspectFit" aria-hidden="true" src="/art/route.svg" />目前没有已发布方案</view>
         <view wx:for="{{plans}}" wx:key="id" class="plan-overview">
-          <view class="plan-heading">
+          <view class="plan-heading"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/plans.svg" />
             <text class="plan-name">{{item.content.name || '康复方案'}}</text>
             <text class="plan-state">{{item.completion ? '本阶段已完成' : '已发布'}}</text>
           </view>
@@ -53,7 +65,7 @@
             <button wx:if="{{!item.completion && item.hasExercise}}" class="plan-action primary" data-id="{{item.id}}" data-view="feedback" bindtap="openPlan">记录训练</button>
             <button class="plan-action secondary" data-id="{{item.id}}" bindtap="openPlan">{{item.completion ? '回看方案' : '查看方案'}}</button>
           </view>
-          <navigator wx:if="{{item.canAsk}}" class="plan-ask" url="/pages/patient/assistant/index?version={{item.version_id}}">就此方案提问 ›</navigator>
+          <navigator wx:if="{{item.canAsk}}" class="plan-ask" url="/pages/patient/assistant/index?version={{item.version_id}}"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/assistant.svg" />就此方案提问 ›</navigator>
         </view>
         <view wx:if="{{planHint}}" class="mini-state">{{planHint}}</view>
       </view>
@@ -66,7 +78,7 @@
         <view wx:elif="{{todoError}}" class="mini-state error">{{todoError}}<button class="retry" data-block="todos" bindtap="retryBlock">重试</button></view>
         <block wx:else>
           <view wx:if="{{todoWarning}}" class="source-warning">{{todoWarning}}</view>
-          <view wx:if="{{todoLoaded && !todos.length && !todoWarning}}" class="empty-state">暂无待填问卷、待签同意书或待补交视频</view>
+          <view wx:if="{{todoLoaded && !todos.length && !todoWarning}}" class="empty-state"><image class="art-small" mode="aspectFit" aria-hidden="true" src="/art/journal.svg" />暂无待填问卷、待签同意书或待补交视频</view>
           <button wx:for="{{todos}}" wx:key="id" class="patient-link todo-row" hover-class="patient-pressed" data-id="{{item.id}}" bindtap="openTodo">
             <view class="patient-link-text">
               <view class="row-title">{{item.title || '待处理事项'}}</view>
@@ -85,7 +97,7 @@
       <view class="patient-list">
         <view wx:if="{{followupLoading}}" class="mini-state">正在读取随访…</view>
         <button wx:elif="{{nextFollowup}}" class="patient-link" hover-class="patient-pressed" bindtap="openUpcomingFollowup">
-          <view class="patient-link-text">{{nextFollowup.title}}<text class="patient-link-detail">计划时间 · {{nextFollowup.time}}</text></view>
+          <image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/followups.svg" /><view class="patient-link-text">{{nextFollowup.title}}<text class="patient-link-detail">计划时间 · {{nextFollowup.time}}</text></view>
           <view aria-hidden="true" class="patient-link-arrow"/>
         </button>
         <view wx:elif="{{followupError}}" class="mini-state error">{{followupError}}<button class="retry" data-block="followup" bindtap="retryBlock">重试读取随访</button></view>
@@ -93,29 +105,10 @@
         <button class="patient-link" hover-class="patient-pressed" data-key="followups" bindtap="openSection"><view class="patient-link-text">全部随访</view><view aria-hidden="true" class="patient-link-arrow"/></button>
       </view>
     <block wx:if="{{!taskView}}">
-      <view class="home-heading"><text>常用功能</text></view>
-      <view class="service-grid">
-        <button class="service-card" hover-class="patient-pressed" data-key="daily-records" bindtap="openSection">
-          <view class="service-symbol">记</view>
-          <view class="service-name">日常记录</view>
-          <view class="service-description">疼痛、心情与睡眠</view>
-        </button>
-        <button class="service-card" hover-class="patient-pressed" data-key="education" bindtap="openSection">
-          <view class="service-symbol education">课</view>
-          <view class="service-name">健康课堂</view>
-          <view class="service-description">医护分配的课程</view>
-        </button>
-        <button class="service-card" hover-class="patient-pressed" data-key="assistant" bindtap="openSection">
-          <view class="service-symbol messages">问</view>
-          <view class="service-name">康复助手</view>
-          <view class="service-description">提问与康复咨询</view>
-        </button>
-      </view>
-
-      <view class="home-heading"><text>手表</text></view>
-      <view class="patient-list">
-        <button class="patient-link" hover-class="patient-pressed" bindtap="openCapture">
-          <view class="patient-link-text">连接手表<text class="patient-link-detail">测完记得点“保存”，医生才能看到</text></view>
+      <view class="patient-list daily-entry">
+        <button class="patient-link" hover-class="patient-pressed" data-key="daily-records" bindtap="openSection">
+          <image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/daily-records.svg" />
+          <view class="patient-link-text">记录今日感受<text class="patient-link-detail">疼痛、心情与睡眠</text></view>
           <view aria-hidden="true" class="patient-link-arrow"/>
         </button>
       </view>
@@ -123,4 +116,4 @@
 
   </view>
 </view>
-<role-nav current="{{taskView ? 'todos' : 'home'}}" theme-class="{{themeClass}}" />
+<role-nav current="{{discover ? 'discover' : 'home'}}" theme-class="{{themeClass}}" />

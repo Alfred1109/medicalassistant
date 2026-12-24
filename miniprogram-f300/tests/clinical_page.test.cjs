@@ -754,3 +754,24 @@ test('follow-up calendar combines clinic days with status and clears them indepe
   assert.equal(cleared.get('status'),'in_review');
   assert.equal(cleared.has('start_date'),false);
 });
+
+test('patient messages remain available to both clinical roles; only knowledge stays doctor scoped', () => {
+  for (const role of ['doctor', 'health_manager']) {
+    const { page, api, calls } = harness(() => []);
+    api.setSession({ id: 'staff', role });
+    page._identityKey = role + ':staff:1';
+    page.setData({ sessionRole: role });
+    const open = tool => page.openClinicalTool({ currentTarget: { dataset: { tool } } });
+    page.openMessages();
+    page.setData({selectedPatientId:'entity'});
+    page.openMessages();
+    open('assistant');
+    open('knowledge');
+    open('../admin');
+    api.setSession({id:'different', role});
+    open('assistant');
+    page.openMessages();
+    assert.deepEqual(calls.map(call => call.navigationUrl), ['/pages/messages/index/index', '/pages/messages/index/index?patientId=entity',
+      '/pages/clinical/assistant/index', ...(role === 'doctor' ? ['/pages/clinical/knowledge/index'] : [])]);
+  }
+});

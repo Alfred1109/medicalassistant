@@ -4,7 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 
-function loadPage(name) {
+function loadPage(name, request = async () => []) {
   let definition;
   let session = { identityConfirmed: true, role: 'doctor', user: { id: 'doctor-1' } };
   const clipboard = [];
@@ -13,7 +13,7 @@ function loadPage(name) {
   vm.runInNewContext(source, {
     Page(value) { definition = value; },
     require(name) {
-      if (name === '../../../services/api') return { getSession: () => session };
+      if (name === '../../../services/api') return { getSession: () => session, request };
       if (name === '../../../services/webNavigation') return require('../miniprogram/services/webNavigation');
       if (name === '../../../config') return { apiBaseUrl: 'https://example.test/medical/api' };
       throw new Error(name);
@@ -55,4 +55,48 @@ test('doctor AI and knowledge links use separate web login and recheck current r
   assert.equal(knowledge.opened.length, 1);
   assert.equal(knowledge.page.data.authorized, false);
   assert.equal(knowledge.clipboard.length, 2);
+});
+
+test('clinical assistant scopes follow-up questions and ignores late replies after user changes', async () => {
+  const agents = [{ id: 'builtin-training', name: '训练' }, { id: 'builtin-review', name: '回顾' }];
+  const sent = [];
+  let resolve;
+  const { page, setSession } = loadPage('assistant', async (path, options) => {
+    if (path === '/agents/mini/catalog') return agents;
+    sent.push(options.data);
+    if (sent.length === 3) throw Error();
+    if (sent.length === 4) return new Promise(done => { resolve = done; });
+    return { response: '答', metadata: { agent_id: agents[0].id, turn_id: 'a'.repeat(24) } };
+  });
+  setSession({ role: 'health_manager', user: { id: 'staff' }, identityConfirmed: true });
+  await page.onShow();
+  const ask = () => { page.onInput({ detail: { value: '问题' } }); return page.send(); };
+  await ask(); await ask();
+  assert.equal(sent[1].previous_id, 'a'.repeat(24));
+  page.selectAgent({ detail: { value: '1' } });
+  await ask();
+  assert.equal(sent[2].previous_id, undefined);
+  assert.equal(page.navigationState(), 'draft');
+  const pending = page.send();
+  assert.equal(page.navigationState(), 'pending');
+  setSession(null); page.onShow();
+  resolve({ response: '旧答', metadata: { agent_id: agents[1].id, turn_id: 'b'.repeat(24) } });
+  await pending;
+  assert.equal(page.data.turns.length, 0);
+  assert.equal(page.data.draft, '');
+});
+
+test('example only fills a blank question; it never sends or replaces edited text', async () => {
+  const calls = [];
+  const { page } = loadPage('assistant', async path => {
+    calls.push(path);
+    return [{id:'builtin-followup', name:'随访准备助手'}];
+  });
+  await page.onShow();
+  page.useExample();
+  assert.match(page.data.draft, /随访/);
+  page.onInput({detail:{value:'我自己的问题'}});
+  page.useExample();
+  assert.equal(page.data.draft, '我自己的问题');
+  assert.deepEqual(calls, ['/agents/mini/catalog']);
 });

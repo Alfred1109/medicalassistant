@@ -1,17 +1,31 @@
 <view class="page {{themeClass}}">
-  <view class="hero"><view class="title">训练计划与视频核验</view><view class="subtitle">患者：{{patientName || patientId}}</view></view>
+  <view class="hero"><view class="title art-heading">训练反馈与周期验收<image class="art-side" mode="aspectFit" aria-hidden="true" src="/art/route.svg" /></view><view class="subtitle">患者：{{patientName || patientId}}</view></view>
   <view wx:if="{{error}}" class="notice error">{{error}}</view>
   <button wx:if="{{uncertain}}" class="secondary" disabled="{{loading || saving}}" bindtap="reconcilePlan">重新读取当前方案</button>
   <view wx:if="{{message}}" class="notice success">{{message}}</view>
   <view wx:if="{{loading && !plans.length}}" class="card muted">正在读取康复方案…</view>
   <view wx:if="{{plans.length}}" class="card">
-    <view class="section-title">康复方案</view>
-    <picker range="{{plans}}" range-key="displayName" value="{{selectedPlanIndex}}" disabled="{{saving}}" bindchange="onPlanChange"><view class="picker">{{selectedPlanName || '选择方案'}}　›</view></picker>
+    <view class="plan-header">
+      <view class="section-title">康复方案</view>
+      <button wx:if="{{morePlans}}" class="plan-more" disabled="{{loading || saving || analyzing}}" bindtap="loadMorePlans">加载更多方案 ›</button>
+    </view>
+    <picker range="{{plans}}" range-key="displayName" value="{{selectedPlanIndex}}" disabled="{{saving || loading || analyzing}}" bindchange="onPlanChange"><view class="picker">{{selectedPlanName || '选择方案'}}　›</view></picker>
+    <button class="secondary more" wx:if="{{selectedPlanId}}" disabled="{{loading || saving || analyzing}}" loading="{{analyzing}}" bindtap="analyzePlan">分析当前方案与执行情况</button>
+    <view class="notice error" wx:if="{{adviceError}}">{{adviceError}}</view>
+    <view class="advice" wx:if="{{advice}}">
+      <view class="subheading">{{advice.source === 'model' ? 'AI 辅助排序' : '规则核对'}} · 供医护复核</view>
+      <view class="advice-row" wx:for="{{advice.items}}" wx:key="code">
+        <view class="label">{{item.attention ? '需关注 · ' : ''}}{{item.title}}</view>
+        <view class="meta">{{item.evidence}}</view><view>{{item.action}}</view>
+      </view>
+      <view class="meta" wx:for="{{advice.references}}" wx:key="title">{{item.title}} · {{item.version}}</view>
+    </view>
     <view wx:if="{{tracking}}" class="muted">疗程目标：{{tracking.goal}} · {{tracking.due}} 复核</view>
     <view wx:if="{{tracking.pending}}" class="notice">上次跟踪有 {{tracking.pending}} 项待核对，请在网页方案工作台查看。</view>
     <view wx:if="{{loading}}" class="muted">正在读取训练记录…</view>
   </view>
 
+  <button wx:if="{{morePlans && !plans.length}}" class="secondary more" disabled="{{loading || saving || analyzing}}" bindtap="loadMorePlans">加载更多方案</button>
   <view wx:if="{{selectedPlanId}}" class="card">
     <view class="section-title">{{focusFeedbackId ? '指定的训练反馈' : '患者训练反馈与视频核验'}}</view>
     <button wx:if="{{focusFeedbackId}}" class="secondary more" disabled="{{loading || saving}}" bindtap="showAllFeedback">查看本方案全部反馈</button>
@@ -72,6 +86,6 @@
     <view class="actions"><button wx:if="{{editingCycle}}" class="secondary" disabled="{{saving}}" bindtap="cancelCycleEdit">取消调整</button><button class="primary" loading="{{saving}}" disabled="{{saving || loading || uncertain}}" bindtap="createCycle">{{editingCycle ? '保存周期调整' : '保存训练周期'}}</button></view>
   </view>
 
-  <view wx:if="{{!loading && !plans.length && !error}}" class="card empty">该患者暂无可管理的康复方案。</view>
+  <view wx:if="{{!loading && !plans.length && !error && !message && !morePlans}}" class="card empty">该患者暂无可管理的康复方案。</view>
   <role-nav current="{{section}}" theme-class="{{themeClass}}" />
 </view>
