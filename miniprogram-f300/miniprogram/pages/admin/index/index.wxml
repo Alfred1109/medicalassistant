@@ -74,7 +74,7 @@
       <view wx:if="{{matchingMobileOperations.length}}" class="card">
         <view class="section-title">小程序可办理</view>
         <button wx:for="{{matchingMobileOperations}}" wx:key="title" class="staff-row" data-view="{{item.view}}" data-intent="{{item.intent}}" bindtap="openMobileOperation">
-          <text>{{item.title}}</text><text class="staff-count">手机可办理 ›</text>
+          <text>{{item.title}}</text><text class="staff-action">手机可办理 ›</text>
         </button>
       </view>
       <view wx:if="{{webOperations.length}}" class="business-intro">
@@ -83,7 +83,7 @@
       <view wx:for="{{webOperations}}" wx:key="title" class="card">
         <view class="section-title">{{item.title}}</view>
         <button wx:for="{{item.links}}" wx:for-item="link" wx:key="path" class="staff-row" data-path="{{link.path}}" bindtap="copyWebOperation">
-          <text>{{link.title}}</text><text class="staff-count">需电脑办理 · 复制链接</text>
+          <text>{{link.title}}</text><text class="staff-action">需电脑办理 · 复制链接</text>
         </button>
       </view>
       <view wx:if="{{!matchingMobileOperations.length && !webOperations.length}}" class="card empty">没有匹配的业务。</view>

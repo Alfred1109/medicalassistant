@@ -123,7 +123,7 @@ function PatientDirectory({ role, actorId }: { role: string; actorId: string }) 
             <Typography component="h2" variant="subtitle1" fontWeight={700} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{patient.name}</Typography>
             <Chip label={statusLabel(patient.status)} size="small" />
           </Stack>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{[patient.diagnosis, patient.age ? text(`${patient.age} 岁`, `Age ${patient.age}`) : '', genderLabel(patient.gender)].filter(Boolean).join(' · ')}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{[patient.diagnosis, patient.age != null ? text(`${patient.age} 岁`, `Age ${patient.age}`) : '', genderLabel(patient.gender)].filter(Boolean).join(' · ')}</Typography>
           <Button onClick={() => openPatient(patient.id, patient.name)} size="small" endIcon={<ArrowForwardIcon />} sx={{ mt: 0.5 }}>
             {text('打开患者工作区', 'Open patient workspace')}
           </Button>

@@ -97,3 +97,15 @@ button.more { width: 100%; margin: 6rpx 0 18rpx; }
 .operations-title { font-size:var(--type-page); font-weight:700; }
 .operations-sub { color:var(--muted); font-size:var(--type-secondary); }
 .operations-head button.find-operation { width:auto; min-height:88rpx; margin:12rpx 0 0; padding:0 22rpx; line-height:1.45; font-size:var(--type-status); color:var(--accent); background:var(--surface); display: flex; align-items: center; justify-content: center; }
+
+.staff-row .staff-action {
+  flex: none;
+  max-width: 50%;
+  box-sizing: border-box;
+  padding: 8rpx 14rpx;
+  border-radius: var(--radius-control);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--type-status);
+  text-align: center;
+}

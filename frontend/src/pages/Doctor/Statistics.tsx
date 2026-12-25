@@ -1,3 +1,5 @@
+import { formatAppDate } from '../../utils/dateTime';
+import { Link } from 'react-router-dom';
 import React from 'react';
 import {
   Box,
@@ -12,7 +14,7 @@ import {
   CircularProgress,
 } from '@mui/material';
 import { useSelector } from 'react-redux';
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { CountBreakdown, metricGrid } from '../../components/Analytics/HealthSummary';
 import api, { apiService } from '../../services/api';
 import { apiErrorMessage } from '../../services/patientErrors';
 import { RootState } from '../../store';
@@ -41,8 +43,8 @@ const Statistics: React.FC = () => {
   // 医生与康复治疗师共用本页面，但统计端点按角色分域（各自后端都有角色守卫）
   const userRole = useSelector((state: RootState) => state.auth.user?.role);
   const isHealthManager = userRole === 'health_manager';
+  const staffPath = isHealthManager ? '/app/health-manager' : '/app/doctor';
   const statisticsPath = isHealthManager ? '/health-managers/statistics' : '/doctors/statistics';
-  const patientsPath = isHealthManager ? 'GET /health-managers/patients' : 'GET /doctors/patients';
 
   // 真实数据源：患者列表（空库如实 []）与工作统计（已真实聚合，无数据时如实为 0）
   const [patientCount, setPatientCount] = React.useState<number | null>(null);
@@ -128,53 +130,53 @@ const Statistics: React.FC = () => {
         </Alert>
       )}
 
-      <Grid container spacing={3}>
+      <Grid container spacing={2} sx={metricGrid}>
         {/* 患者总数（归属患者列表端点） */}
-        <Grid item xs={12} md={6} lg={3}>
+        <Grid item xs={12} md={6} lg={isHealthManager ? 3 : 4}>
           <Card>
             <CardContent>
               <Typography variant="subtitle1">
-                {text('患者总数', 'Total patients')}
+                {text('负责患者总数', 'Assigned patients')}
               </Typography>
               {loading ? (
                 <CircularProgress size={24} sx={{ my: 1.5 }} />
               ) : (
-                <Typography variant="h5" color="primary">
-                  {patientCount ?? '-'} {text('位', 'patients')}
+                <Typography variant="h5" className="health-value" color="primary">
+                  <Box component={Link} to={staffPath + '/patients'} aria-label={text('打开患者目录','Open patient list')}
+                    sx={{display:'inline-flex',alignItems:'center',minHeight:44,color:'inherit',gap:1}}>
+                    {patientCount ?? '—'} {text('位', 'patients')} <Box component="span" aria-hidden>›</Box>
+                  </Box>
                 </Typography>
               )}
-              <Divider sx={{ my: 1 }} />
-              <Typography variant="body2" color="text.secondary">
-                {text('现有康复治疗中的患者总数（来源：', 'Patients currently receiving rehabilitation (source: ')}{patientsPath}{text('）', ')')}
-              </Typography>
             </CardContent>
           </Card>
         </Grid>
 
         {/* 康复方案统计（统计端点 rehabPlans） */}
-        <Grid item xs={12} md={6} lg={3}>
+        <Grid item xs={12} md={6} lg={isHealthManager ? 3 : 4}>
           <Card>
             <CardContent>
               <Typography variant="subtitle1">
-                {text('康复计划（进行中/已完成）', 'Rehabilitation plans (active/completed)')}
+                {text('康复计划', 'Rehabilitation plans')}
               </Typography>
               {loading ? (
                 <CircularProgress size={24} sx={{ my: 1.5 }} />
               ) : (
-                <Typography variant="h5" color="primary">
-                  {workStats ? `${workStats.rehabPlans.active} / ${workStats.rehabPlans.completed}` : '-'}
-                </Typography>
+                <CountBreakdown rows={[
+                  {name:text('进行中','Active'), count:workStats?.rehabPlans.active ?? null},
+                  {name:text('已完成','Completed'), count:workStats?.rehabPlans.completed ?? null},
+                ]} />
               )}
               <Divider sx={{ my: 1 }} />
               <Typography variant="body2" color="text.secondary">
-                {text('本人负责的康复计划，进行中/已完成（总数 ', 'Plans assigned to you, active/completed (total ')}{workStats?.rehabPlans.total ?? 0}）
+                {text('合计 ', 'Total ')}{workStats?.rehabPlans.total ?? '—'}
               </Typography>
             </CardContent>
           </Card>
         </Grid>
 
         {/* 统计患者自报条数，不将其解释为已核验训练场次。 */}
-        <Grid item xs={12} md={6} lg={3}>
+        <Grid item xs={12} md={6} lg={isHealthManager ? 3 : 4}>
           <Card>
             <CardContent>
               <Typography variant="subtitle1">
@@ -183,13 +185,13 @@ const Statistics: React.FC = () => {
               {loading ? (
                 <CircularProgress size={24} sx={{ my: 1.5 }} />
               ) : (
-                <Typography variant="h5" color="primary">
+                <Typography variant="h5" className="health-value" color="primary">
                   {workStats ? `${workStats.patientSelfReportsThisMonth.total} ${text('条', 'reports')}` : '--'}
                 </Typography>
               )}
               <Divider sx={{ my: 1 }} />
               <Typography variant="body2" color="text.secondary">
-                {workStats ? <>{text('自报完成 ', 'Completed ')}{workStats.patientSelfReportsThisMonth.completed}{text('，部分完成 ', ', partially completed ')}{workStats.patientSelfReportsThisMonth.partial}{text('，未完成 ', ', not completed ')}{workStats.patientSelfReportsThisMonth.not_done}{text('。按执行时间统计：', '. Execution dates: ')}{workStats.patientSelfReportsThisMonth.periodStart} {text('至', 'to')} {workStats.patientSelfReportsThisMonth.periodEnd}。</>
+                {workStats ? <>{text('执行时间：', 'Execution dates: ')}{formatAppDate(workStats.patientSelfReportsThisMonth.periodStart, 'minute', { invalid: '—', assumeUtc: true })} {text('至', 'to')} {formatAppDate(workStats.patientSelfReportsThisMonth.periodEnd, 'minute', { invalid: '—', assumeUtc: true })}</>
                   : text('自报统计暂不可用。', 'Self-report statistics are unavailable.')}
               </Typography>
             </CardContent>
@@ -198,24 +200,23 @@ const Statistics: React.FC = () => {
 
         {/* 随访统计（仅康复治疗师端返回 followUps） */}
         {isHealthManager && (
-          <Grid item xs={12} md={6} lg={3}>
+          <Grid item xs={12} md={6} lg={isHealthManager ? 3 : 4}>
             <Card>
               <CardContent>
                 <Typography variant="subtitle1">
-                  {text('随访（已完成/待完成）', 'Follow-ups (completed/pending)')}
+                  {text('随访', 'Follow-ups')}
                 </Typography>
                 {loading ? (
                   <CircularProgress size={24} sx={{ my: 1.5 }} />
                 ) : (
-                  <Typography variant="h5" color="primary">
-                    {workStats?.followUps
-                      ? `${workStats.followUps.completed} / ${workStats.followUps.pending}`
-                      : '-'}
-                  </Typography>
+                  <CountBreakdown rows={[
+                    {name:text('已完成','Completed'), count:workStats?.followUps?.completed ?? null},
+                    {name:text('待完成','Pending'), count:workStats?.followUps?.pending ?? null},
+                  ]} />
                 )}
                 <Divider sx={{ my: 1 }} />
                 <Typography variant="body2" color="text.secondary">
-                  {text('本人负责患者的随访记录，已完成/待完成（总数 ', 'Follow-ups for your patients, completed/pending (total ')}{workStats?.followUps?.total ?? 0}）
+                  {text('合计 ', 'Total ')}{workStats?.followUps?.total ?? '—'} <Button component={Link} variant="text" to={staffPath + '/follow-ups'}>{text('查看随访','Open visits')}</Button>
                 </Typography>
               </CardContent>
             </Card>
@@ -223,27 +224,18 @@ const Statistics: React.FC = () => {
         )}
 
         <Grid item xs={12}>
-          <Paper sx={{ p: 3 }}>
+          <Paper sx={{ p: { xs: 2, sm: 3 }, borderRadius: '20px' }}>
             <Typography variant="h6" gutterBottom>
-              {text('详细统计数据', 'Detailed statistics')}
+              {text('本月自报完成情况', 'Self-reported activity this month')}
             </Typography>
-            <Box sx={{ width: '100%', height: 220 }}>
-              <ResponsiveContainer>
-                <BarChart data={[
-                  { name: text('已完成', 'Completed'), count: workStats?.patientSelfReportsThisMonth.completed ?? 0 },
-                  { name: text('部分完成', 'Partial'), count: workStats?.patientSelfReportsThisMonth.partial ?? 0 },
-                  { name: text('未完成', 'Not done'), count: workStats?.patientSelfReportsThisMonth.not_done ?? 0 },
-                ]}>
-                  <XAxis dataKey="name" />
-                  <YAxis allowDecimals={false} />
-                  <Tooltip />
-                  <Bar dataKey="count" name={text('次数', 'Count')} fill="var(--rehab-chart)" />
-                </BarChart>
-              </ResponsiveContainer>
-            </Box>
+            {workStats && <CountBreakdown rows={[
+              { name: text('已完成', 'Completed'), count: workStats.patientSelfReportsThisMonth.completed },
+              { name: text('部分完成', 'Partial'), count: workStats.patientSelfReportsThisMonth.partial },
+              { name: text('未完成', 'Not done'), count: workStats.patientSelfReportsThisMonth.not_done },
+            ]} />}
             <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-              {workStats?.medicationSelfReportsThisMonth?.takenRate == null
-                ? text('本月没有逐次用药自报，因此不计算服药比例。', 'No dose self-reports this month, so no medication rate is calculated.')
+              {!workStats ? null : workStats.medicationSelfReportsThisMonth?.takenRate == null
+                ? text('本月暂无用药自报，服药比例不可用', 'Medication rate unavailable: no dose reports this month.')
                 : text(`本月用药自报已服 ${workStats.medicationSelfReportsThisMonth.taken} / 共 ${workStats.medicationSelfReportsThisMonth.total}，已服比例 ${Math.round(workStats.medicationSelfReportsThisMonth.takenRate * 100)}%。`, `Medication self-reports taken ${workStats.medicationSelfReportsThisMonth.taken} of ${workStats.medicationSelfReportsThisMonth.total} (${Math.round(workStats.medicationSelfReportsThisMonth.takenRate * 100)}%).`)}
             </Typography>
           </Paper>

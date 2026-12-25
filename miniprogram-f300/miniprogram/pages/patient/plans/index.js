@@ -1,3 +1,4 @@
+const { localRecordDate } = require('../../../utils/recordTime');
 const { request, getSession } = require('../../../services/api');
 const PAGE_SIZE = 100;
 const sessionKey = (session) => `${String(session && session.user && (session.user.id || session.user.actor_id) || '')}|${String(session && session.sessionId || '')}`;
@@ -43,6 +44,8 @@ Page({
         .sort((a,b) => Number(!!a.completion) - Number(!!b.completion))
         .map((plan, index, rows) => ({
           ...plan,
+          startLabel: localRecordDate(plan.content?.start_date),
+          endLabel: localRecordDate(plan.content?.end_date),
           section: index && !!rows[index - 1].completion === !!plan.completion
             ? '' : plan.completion ? '历史方案' : '当前方案',
           canTrain: !plan.completion && Array.isArray(plan.items) && plan.items.some(item => item.intervention_type === 'exercise'),

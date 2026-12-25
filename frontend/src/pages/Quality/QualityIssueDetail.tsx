@@ -151,7 +151,7 @@ export default function QualityIssueDetailDialog({ issueId, actor, onClose, onCh
               <MenuItem value="">{text('请选择', 'Select')}</MenuItem>{assignees.map(person => <MenuItem key={person.id} value={person.id}>{person.name}（{person.role === 'doctor' ? text('医生', 'Doctor') : text('康复治疗师', 'Rehabilitation therapist')}）</MenuItem>)}
             </TextField>
             <TextField label={text('分派或确认说明', 'Assignment or confirmation notes')} multiline minRows={2} value={note} disabled={pending} inputProps={{ maxLength: 2000 }} onChange={event => setNote(event.target.value)} />
-            <Box><Button disabled={pending || !assigneeId || !note.trim()} onClick={() => mutate('assign')}>{text('确认分派', 'Confirm assignment')}</Button></Box>
+            <Box><Button variant="contained" disabled={pending || !assigneeId || !note.trim()} onClick={() => mutate('assign')}>{text('确认分派', 'Confirm assignment')}</Button></Box>
           </>}
           {issue.status === 'open' && issue.assignee_id === actor.id && <Box><Button variant="contained" disabled={pending || !note.trim()} onClick={() => mutate('confirm')}>{text('责任人确认处理', 'Confirm handling')}</Button></Box>}
           {issue.status === 'in_progress' && issue.assignee_id === actor.id && <>

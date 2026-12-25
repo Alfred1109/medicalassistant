@@ -34,10 +34,12 @@ export default function PatientTrainingGuide({ arrangement, videoUrl, imageUrls 
   };
 
   return <Stack spacing={1.5}>
-    <Stack role="group" aria-label={uiLabel('跟练步骤')} direction="row" spacing={1} useFlexGap flexWrap="wrap">
+    <Stack role="group" aria-label={uiLabel('跟练步骤')} direction="row" useFlexGap flexWrap="wrap"
+      sx={{ bgcolor: 'background.default', borderRadius: 'var(--radius-control)', p: 0.5,
+        '& button': { flex: '1 1 4.5em', minWidth: 0, px: 0.5, minHeight: 44 } }}>
       {stages.map(step => <Button key={step.id} size="small" aria-current={current === step.id ? 'step' : undefined}
         ref={button => { stepButtons.current[step.id] = button; }}
-        aria-controls={`${guideId}-${step.id}`} variant={current === step.id ? 'contained' : 'outlined'}
+        aria-controls={`${guideId}-${step.id}`} variant={current === step.id ? 'contained' : 'text'}
         onClick={() => selectStage(step.id)}>{uiLabel(step.label)}</Button>)}
     </Stack>
 

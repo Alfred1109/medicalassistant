@@ -29,7 +29,7 @@ test('patient inbox separates assistant and clinician drafts, history and receip
       if (p.endsWith('/patient-assistant/conversation/messages')) {
         prompts.push(req.postDataJSON());
         if (prompts.length === 1) return route.fulfill({ status: 503, json: { detail: '请稍后重试' } });
-        return route.fulfill({ json: { messages: [{ id: '3', role: 'assistant', content: '已收到提问' }] } });
+        return route.fulfill({ json: { messages: [{ id: '3', role: 'assistant', content: '**已收到提问**' }] } });
       }
       let json = [];
       if (p.endsWith('/auth/config')) json = {mode:'oidc',login_url:origin+'/medical/api/auth/oidc/start'};
@@ -74,7 +74,7 @@ test('patient inbox separates assistant and clinician drafts, history and receip
     await check('retry');
     assert.equal(await draft.inputValue(), '助手专属草稿');
     await send.click();
-    await page.getByText('已收到提问').waitFor();
+    await page.locator('strong').filter({hasText: /^已收到提问$/}).waitFor();
     assert.equal(prompts.length, 2);
     assert.equal(prompts[0].content, '助手专属草稿');
     assert.ok(prompts[0].request_id);

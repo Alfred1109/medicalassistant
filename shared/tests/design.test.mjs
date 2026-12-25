@@ -32,12 +32,17 @@ for (const [family,modes] of Object.entries(palettes)) {
         const ratio = (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
         assert.ok(ratio >= minimum, fg + ' on ' + bg + ': ' + ratio);
       };
-      for (const key of ['accent','danger','mist','butter','sage']) {
+      for (const key of ['accent','danger','mist','butter','sage','lavender']) {
         check(key,key+'-soft');
         check(key,'surface');
         check('on-accent',key);
       }
       for (const key of ['ink','muted','accent']) check(key,'canvas');
+      if (tokens.nav) {
+        check('accent','nav');
+        check('muted','nav');
+        assert.notEqual(tokens.danger, tokens.accent);
+      }
       check('on-accent','hover');
       check('disabled','disabled-bg');
       for (const key of ['chart','chart-alt','chart-third']) check(key,'surface',3);
@@ -55,6 +60,17 @@ test('role scenes are local decorative vectors; the same files ship on Web and W
     scenes.add(source);
   }
   assert.equal(scenes.size,4);
+});
+
+test('patient illustrations use the same compressed local assets on both clients', () => {
+  for (const name of ['walk', 'plan', 'review']) {
+    const file = 'shared/renal-' + name + '.webp';
+    const web = readFileSync(new URL('../../frontend/src/' + file, import.meta.url));
+    const mini = readFileSync(new URL('../../miniprogram-f300/miniprogram/' + file, import.meta.url));
+    assert.equal(web.toString('ascii', 8, 12), 'WEBP');
+    assert.ok(web.length < 64 * 1024, file);
+    assert.deepEqual(mini, web);
+  }
 });
 
 test('mini-program contour layers fade into the themed canvas, not the native page', () => {

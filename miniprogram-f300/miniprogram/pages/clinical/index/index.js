@@ -100,7 +100,7 @@ Page({
     const requestedView = options?.view;
     const fromAlertLink = options?.alertId !== undefined;
     const viewMode = fromAlertLink ? 'alert' : ['workbench', 'followups'].includes(requestedView) ? requestedView : 'patients';
-    this.setData({ viewMode });
+    this.setView({ viewMode });
     if (!this.syncIdentity(viewMode === 'patients' && options?.intent === 'device') || !fromAlertLink) return;
     if (!validObjectId(options.alertId)) return this.setData({ error: '预警入口无效，请从消息列表重新打开。' });
     this._alertLink = options.alertId;
@@ -110,7 +110,9 @@ Page({
     if (this.data.alertSaving) return 'pending';
     if (this.data.alertNote?.trim()) return 'draft';
   },
+  onHide() { this._visible = false; },
   onUnload() {
+    this._visible = false;
     this._patientsGeneration += 1;
     this._patientGeneration += 1;
     this._overviewGeneration += 1;
@@ -129,7 +131,24 @@ Page({
   onSelectTopLevel() {
     if (this.data.selectedPatientId || this.data.chooseForSchedule || this.data.chooseForCapture) this.backToPatients();
   },
+  setView(patch, callback) {
+    this.setData(patch, callback);
+    this.syncNavigationTitle();
+  },
+  syncNavigationTitle() {
+    if (!this._visible) return;
+    const { viewMode, selectedPatientId, chooseForCapture, chooseForSchedule } = this.data;
+    const title = viewMode === 'alert' ? '健康预警'
+      : selectedPatientId ? '患者详情'
+      : chooseForCapture ? '选择采集对象'
+      : chooseForSchedule ? '选择随访对象'
+      : viewMode === 'workbench' ? '工作台'
+      : viewMode === 'followups' ? '随访记录' : '患者';
+    wx.setNavigationBarTitle?.({ title });
+  },
   onShow() {
+    this._visible = true;
+    this.syncNavigationTitle();
     if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     if (!this.identityFrom(getSession()) || this.identityFrom(getSession()).key !== this._identityKey) { this.syncIdentity(); return; }
     if (this.data.selectedPatientId && !this.data.healthRecord && !this.data.detailLoading && !this.data.busy) this.loadPatientDetail(true);
@@ -167,7 +186,7 @@ Page({
     this._patientScrollTop = 0;
     this._overviewScrollTop = 0;
     this._identityKey = '';
-    this.setData({
+    this.setView({
       actorId: '', sessionRole: '', roleLabel: '', actorName: '', patients: [], patientKeyword: '', patientSearchPending: false,
       patientSkip: 0, patientHasMore: false, selectedPatientId: '', selectedPatientName: '',
       healthRecord: null, followups: [], overviewItems: [], skip: 0, overviewSkip: 0, hasMore: false, overviewHasMore: false,
@@ -186,7 +205,7 @@ Page({
     if (identity.key !== this._identityKey) {
       this.clearSensitiveState('账号已切换，已清除上一账号的患者资料。');
       this._identityKey = identity.key;
-      this.setData({ roleLabel: roleLabels[identity.role], actorName: identity.actorName, actorId: identity.actorId, sessionRole: identity.role, chooseForCapture, error: '' });
+      this.setView({ roleLabel: roleLabels[identity.role], actorName: identity.actorName, actorId: identity.actorId, sessionRole: identity.role, chooseForCapture, error: '' });
       if (this.data.viewMode === 'patients') this.loadPatients(true);
       if (['workbench', 'followups'].includes(this.data.viewMode)) this.loadFollowupOverview(true);
       if (this.data.viewMode === 'workbench') this.loadCareWork();
@@ -263,14 +282,14 @@ Page({
       }));
       if (!confirmed || !this.reconcileIdentity(identityKey)) return;
       this.closeReview();
-      this.setData({ selectedPatientId: patientId, selectedPatientName: patient.name, chooseForSchedule: false, viewMode: 'patients', detailTab: 'followups' },
+      this.setView({ selectedPatientId: patientId, selectedPatientName: patient.name, chooseForSchedule: false, viewMode: 'patients', detailTab: 'followups' },
         () => wx.pageScrollTo?.({ scrollTop: 0, duration: 0 }));
       this.openCreate();
       return;
     }
     this.closeReview();
     this._patientGeneration += 1;
-    this.setData({ selectedPatientId: patientId, selectedPatientName: patient.name, detailTab: 'record',
+    this.setView({ selectedPatientId: patientId, selectedPatientName: patient.name, detailTab: 'record',
       skip: 0, followups: [], healthRecord: null, detailLoading: false, error: '', message: '' },
     () => wx.pageScrollTo?.({ scrollTop: 0, duration: 0 }));
     await this.loadPatientDetail(true);
@@ -455,7 +474,7 @@ Page({
     this._alertAttempt = null;
     this.closeReview();
     this._patientGeneration += 1;
-    this.setData({ selectedPatientId: alert.patient_id, selectedPatientName: alert.patientName,
+    this.setView({ selectedPatientId: alert.patient_id, selectedPatientName: alert.patientName,
       selectedAlert: alert, alertNote: '', alertDispositionError: '', detailTab: 'record', returnView: source,
       viewMode: source === 'alert' ? 'alert' : 'patients',
       skip: 0, followups: [], healthRecord: null, detailLoading: false, error: '', message: '' },
@@ -548,7 +567,7 @@ Page({
     const name = patient ? patient.name : String(event.currentTarget.dataset.patientName || '患者');
     this.closeReview();
     this._patientGeneration += 1;
-    this.setData({ selectedPatientId: patientId, selectedPatientName: name, skip: 0, followups: [], healthRecord: null,
+    this.setView({ selectedPatientId: patientId, selectedPatientName: name, skip: 0, followups: [], healthRecord: null,
       detailLoading: false, detailTab: 'followups', returnView: this.data.viewMode, viewMode: 'patients', error: '', message: '' },
     () => wx.pageScrollTo?.({ scrollTop: 0, duration: 0 }));
     await this.loadPatientDetail(true);
@@ -556,7 +575,7 @@ Page({
   choosePatientForNewFollowup() {
     if (!this.reconcileIdentity()) return;
     this.closeReview();
-    this.setData({ selectedPatientId: '', returnView: this.data.viewMode, viewMode: 'patients', chooseForSchedule: true },
+    this.setView({ selectedPatientId: '', returnView: this.data.viewMode, viewMode: 'patients', chooseForSchedule: true },
       () => wx.pageScrollTo?.({ scrollTop: 0, duration: 0 }));
     if (!this.data.patients.length && !this.data.patientLoading) void this.loadPatients(true);
   },
@@ -821,7 +840,7 @@ Page({
     this.closeReview();
     this._patientGeneration += 1;
     const returnView = this.data.returnView;
-    this.setData({ selectedPatientId: '', selectedPatientName: '', selectedAlert: null, alertNote: '', alertDispositionError: '', alertSaving: false, healthRecord: null, followups: [], skip: 0,
+    this.setView({ selectedPatientId: '', selectedPatientName: '', selectedAlert: null, alertNote: '', alertDispositionError: '', alertSaving: false, healthRecord: null, followups: [], skip: 0,
       hasMore: false, detailLoading: false, viewMode: returnView || 'patients', returnView: '',
       chooseForSchedule: false, chooseForCapture: false, detailTab: 'record', error: '', message: '' },
     () => wx.pageScrollTo?.({ scrollTop: (returnView ? this._overviewScrollTop : this._patientScrollTop) || 0, duration: 0 }));

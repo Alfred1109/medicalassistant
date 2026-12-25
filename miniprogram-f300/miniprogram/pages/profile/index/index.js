@@ -8,7 +8,7 @@ const emptyDevices = { devicesOpen: false, devices: [], devicesLoading: false, d
 const environments = { develop: '开发 / 预览', trial: '体验版', release: '正式版' };
 Page({
   data: {
-    palettes: [{ id: 'inherit', label: '跟随平台' }, { id: 'peach', label: '蜜桃奶酪鼠尾草' },
+    palettes: [{ id: 'inherit', label: '跟随平台' }, { id: 'peach', label: '樱花粉' },
       { id: 'candy', label: '梦幻糖果色' }, { id: 'professional', label: '专业工作台' }],
     readings: [{ id: 'inherit', label: '跟随平台' }, { id: 'system', label: '跟随系统字号' },
       { id: 'standard', label: '标准阅读' }, { id: 'comfortable', label: '舒适阅读' }, { id: 'large', label: '大字阅读' }],

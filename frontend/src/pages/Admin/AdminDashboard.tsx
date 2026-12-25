@@ -1,3 +1,4 @@
+import { loadPendingApplications } from '../../services/dashboardService';
 import WorkspaceLead from '../../components/common/WorkspaceLead';
 import WorkBrief from '../../components/Agent/WorkBrief';
 import { listReferences } from '../../services/contentRegister';
@@ -28,11 +29,7 @@ const syncPath = '/integrations/forms/change-sync';
 function AdminHomeForAccount() {
   const { text, preferences } = useInterface();
   const overview = useAsyncResource(useCallback((signal: AbortSignal) => analyticsService.getStatsOverview(signal), []));
-  const queue = useAsyncResource(useCallback(async (signal: AbortSignal) => {
-    const { data } = await httpClient.get('/auth/access-applications/summary', { signal });
-    if (!Number.isSafeInteger(data?.pending_count) || data.pending_count < 0) throw new Error('Invalid application summary');
-    return data.pending_count as number;
-  }, []));
+  const queue = useAsyncResource(loadPendingApplications);
   const returned = useAsyncResource(useCallback(async (signal: AbortSignal) =>
     (await listReferences('returned', 0, 1, signal)).total, []));
   const sync = useAsyncResource(useCallback(async (signal: AbortSignal) => {

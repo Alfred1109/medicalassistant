@@ -47,7 +47,7 @@ test('patient follows a published exercise, submits feedback and can revisit the
   let multiple = true;
   let malformedReports = true;
   let released = false;
-  const outcome = {id:'published-outcome',kind:'outcome',status:'published',plan_name:plan.content.name,
+  const outcome = {plan_id:plan.id,revision:1,id:'published-outcome',kind:'outcome',status:'published',plan_name:plan.content.name,
     start_date:'2026-11-01',end_date:'2026-11-20',conclusion:'同一量表的疼痛记录值降低。',next_steps:'复评时核对活动状态。',
     snapshot:{patient_name:'演示患者',plan_name:plan.content.name,goal:'独立穿衣',measurements:[],followup_count:1,
       questionnaire_count:1,feedback_count:5,verified_feedback_count:2,accepted_cycle_count:1,
@@ -135,6 +135,10 @@ test('patient follows a published exercise, submits feedback and can revisit the
         id: 'vital-a', item_type: 'vital_sign', title: '演示生命体征',
         timestamp: new Date(Date.now() - 60000).toISOString(), data: { source: { view: 'current' } },
       }] });
+      if (url.searchParams.get('item_types') === 'follow_up') return route.fulfill({ json: [
+        { id: 'call', item_type: 'follow_up', title: 'phone 随访', description: '随访状态: scheduled' },
+        { id: 'custom', item_type: 'follow_up', title: '复诊约定', description: '保留原始描述' },
+      ] });
       timelineFilters.push(url.searchParams.getAll('item_types'));
       return route.fulfill({ json: [{ id: 'record', item_type: 'health_record', title: '演示健康记录' }] });
     }
@@ -144,10 +148,21 @@ test('patient follows a published exercise, submits feedback and can revisit the
   });
 
   const home = origin + prefix + '/app/patient/main-dashboard';
+  const checkCover = async () => {
+    const image = page.locator('main [data-workspace-lead="patient"] img');
+    await image.evaluate(el => el.decode());
+    const title = await page.locator('main h1').boundingBox();
+    const art = await image.boundingBox();
+    assert.ok(art && title && title.x + title.width <= art.x, 'patient artwork stays beside the page title');
+    assert.equal(await image.getAttribute('alt'), '');
+    const crumb = page.getByRole('navigation',{name:'当前位置'});
+    if (await crumb.isVisible()) assert.ok(Math.abs((await crumb.boundingBox()).x - title.x) < 1);
+  };
   await page.setViewportSize({width:390,height:844});
   await page.goto(origin + prefix + '/app/rehab-plans');
   const card = page.locator('#plan-card-' + plan.id);
   await card.waitFor();
+  await checkCover();
   assert.deepEqual(await page.locator('[id^="plan-card-"]').evaluateAll(nodes => nodes.map(n => n.id)),
     [second,plan,prior].map(p => 'plan-card-' + p.id));
   assert.equal(await page.locator('#plan-card-' + prior.id).getByRole('button',{name:'记录训练'}).count(),0);
@@ -172,6 +187,7 @@ test('patient follows a published exercise, submits feedback and can revisit the
     await capture('patient-review'+width);
     await page.evaluate(() => window.scrollTo(0,0));
     await capture('progress'+width);
+    await checkCover();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
   await page.getByText('医护核验：退回补充 · 请补拍演示动作').waitFor();
@@ -199,8 +215,10 @@ test('patient follows a published exercise, submits feedback and can revisit the
   await page.getByRole('link',{name:'去补交'}).waitFor();
   released = true;
   await page.reload();
-  await page.getByRole('button',{name:'查看报告'}).click();
   await page.getByText(outcome.conclusion).waitFor();
+  assert.ok(await page.getByRole('button',{name:/查看报告.*康复效果/}).evaluate(el=>el.getBoundingClientRect().top < innerHeight));
+  await page.getByRole('button',{name:'查看报告'}).click();
+  await page.getByRole('dialog').getByText(outcome.conclusion).waitFor();
   assert.equal(await page.getByRole('button',{name:/AI 重新起草|复核发布/}).count(),0);
   for (const width of [1280,390,320]) {
     await page.setViewportSize({width,height:840});
@@ -278,6 +296,18 @@ test('patient follows a published exercise, submits feedback and can revisit the
   for (const width of [1280,390]) {
     await page.setViewportSize({width,height:844});
     await exercise.evaluate(el=>el.scrollIntoView({block:'center'}));
+    await page.mouse.move(1, 1);
+    const actions = page.getByRole('navigation', {name:'方案导航'}).getByRole('link');
+    const controls = await actions.evaluateAll(nodes => nodes.map(node => {
+      const css = getComputedStyle(node);
+      return { fill:css.backgroundColor, border:css.borderTopWidth, height:node.getBoundingClientRect().height };
+    }));
+    assert.equal(controls.length,3);
+    const [primary,history,assistant] = controls;
+    assert.notEqual(primary.fill,history.fill);
+    assert.equal(assistant.fill,history.fill);
+    assert.ok([history,assistant].every(item=>parseFloat(item.border)>0));
+    assert.ok(controls.every(item=>item.height>=44));
     await capture('drawer-list-'+width);
   }
   assert.equal(await exercise.getAttribute('aria-expanded'),'false');
@@ -340,11 +370,11 @@ test('patient follows a published exercise, submits feedback and can revisit the
   assert.equal(await other.getAttribute('aria-expanded'),'true');
 
   pending = false;
-  const taskRefresh = page.waitForResponse(response => response.url().endsWith('/api/patients/todo-center'));
+  const taskRefresh = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/api/patients/todo-center') && new URL(response.url()).searchParams.get('routine') === 'true');
   await page.getByRole('button', { name: '返回首页' }).click();
   await taskRefresh;
   await page.getByRole('heading', { name: '患者首页' }).waitFor();
-  await page.getByText('暂无待填问卷、待签同意书或待补交视频').waitFor();
+  await page.getByText('暂无待办', { exact: true }).waitFor();
   await openVisit.waitFor();
   await capture('patient-with-visit');
   assert.equal(await next.count(), 0);
@@ -369,6 +399,12 @@ test('patient follows a published exercise, submits feedback and can revisit the
   assert.equal(await page.getByRole('link', { name: '日常记录', exact: true }).last().getAttribute('href'),
     prefix + '/app/patient/daily-records');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+
+  await page.goto(origin + prefix + '/app/patient/health-records?source=followups');
+  await page.getByText('电话随访', { exact: true }).waitFor();
+  await page.getByText('已计划', { exact: true }).waitFor();
+  await page.getByText('保留原始描述', { exact: true }).waitFor();
+  assert.doesNotMatch(await page.locator('main').innerText(), /phone 随访|scheduled|follow_up/);
 
   await t.test('diet photo requires confirmation, edits clear estimates and manual entry remains available', async () => {
     const base = origin + prefix + '/api/rehabilitation/plans/' + plan.id + '/patient-feedback';

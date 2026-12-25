@@ -123,7 +123,7 @@ test('appearance separates platform defaults from per-account overrides and pres
     await page.waitForSelector('html[data-palette=candy]');
     assert.equal(await button(page,'平台默认').count(),0);
     if(role==='patient') await check(page,'patient');
-    await page.getByText('蜜桃奶酪鼠尾草',{exact:true}).click();
+    await page.getByText('樱花粉',{exact:true}).click();
     await button(page,'保存个人外观').click();
     await page.waitForSelector('html[data-palette=peach]');
     assert.deepEqual(accounts[role].ui,{palette:'peach'});

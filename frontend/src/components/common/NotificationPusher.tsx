@@ -1,6 +1,7 @@
+import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useState } from 'react';
 import { Snackbar, Alert, Badge, IconButton, Typography, Box, useTheme } from '@mui/material';
-import NotificationsIcon from '@mui/icons-material/Notifications';
+import { Bell as NotificationsIcon } from './LineIcons';
 import CloseIcon from '@mui/icons-material/Close';
 import useWebSocket from '../../hooks/useWebSocket';
 import { API_BASE_URL } from '../../config/api';
@@ -52,6 +53,7 @@ const ConnectedNotificationPusher: React.FC<ConnectedNotificationPusherProps> = 
     type: 'success' | 'info' | 'warning' | 'error';
     duration: number;
   } | null>(null);
+  const { text } = useInterface();
   const [unreadCount, setUnreadCount] = useState(0);
 
   // 初始拉取真实未读数（后端 GET /api/notifications/unread/count 直接返回 int）
@@ -115,6 +117,7 @@ const ConnectedNotificationPusher: React.FC<ConnectedNotificationPusherProps> = 
       <Box position="relative" display="inline-block">
         <IconButton
           color="inherit"
+          aria-label={text('通知中心', 'Notifications') + (unreadCount ? ' · ' + unreadCount : '')}
           onClick={onNotificationClick}
           sx={{
             transition: 'all 0.3s',

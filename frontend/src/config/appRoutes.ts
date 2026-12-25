@@ -291,203 +291,74 @@ export interface NavGroup extends NavEntry {
   path: string;
 }
 
-// 基础菜单区（所有角色可见；「康复中心」「智能助手」为虚拟分组，无对应路由）
-export const NAV_BASE: NavEntry[] = [
-  { routeId: 'dashboard' },
-  {
-    id: 'rehab-center',
-    name: '康复中心',
-    roles: [...DOCTOR_ROLES, ...HEALTH_MANAGER_ROLES, ...PATIENT_ROLES],
-    icon: 'accessibility',
-    path: '/app/rehabilitation',
-    children: [
-      { routeId: 'rehab-plans', name: '康复方案' },
-      { routeId: 'rehab-assessment' },
-      { routeId: 'rehab-progress', roles: [...DOCTOR_ROLES, ...HEALTH_MANAGER_ROLES, ...PATIENT_ROLES] },
-      { routeId: 'exercises' },
-      { routeId: 'exercise-recommendations', name: '训练咨询', roles: PATIENT_ROLES },
-      { routeId: 'patient.education', roles: PATIENT_ROLES },
-    ],
-  },
-  {
-    id: 'ai-assistant',
-    name: '智能助手',
-    roles: [...DOCTOR_ROLES, ...HEALTH_MANAGER_ROLES],
-    icon: 'psychology',
-    path: '/app/ai-assistant',
-    children: [
-      { routeId: 'agents' },
-      { routeId: 'exercise-recommendations' },
-    ],
-  },
-];
+// Keep grouping and visibility in the same route declaration. Groups are not destinations.
+export const NAV_BASE: NavEntry[] = [{ routeId: 'dashboard' }];
 
-// 角色菜单区（每个分组绑定一个角色分区路由）
+function group(id: string, name: string, roles: string[], items: (string | NavEntry)[], routeId?: string): NavGroup {
+  return {
+    id, name, roles, routeId, path: '/app/' + id, icon: 'folder',
+    children: items.map(item => typeof item === 'string' ? { routeId: item } : item),
+  };
+}
+
+const planEntry: NavEntry = { routeId: 'rehab-plans', name: '康复方案' };
+function clinicalGroups(base: 'doctor' | 'health-manager', roles: string[]): NavGroup[] {
+  const therapist = base === 'health-manager';
+  const section = (key: string, name: string, ...items: (string | NavEntry)[]) =>
+    group(base + '-' + key, name, roles, items, key === 'patients' ? base : undefined);
+  const patients = section('patients', therapist ? '患者管理' : '患者接诊',
+    base + '.patients', base + '.clinical', base + '.form-fill', ...(!therapist ? ['doctor.documents'] : []));
+  const plans = section('plans', therapist ? '训练指导' : '评估与方案', ...(!therapist ? ['rehab-assessment'] : []), planEntry, 'exercise-recommendations', 'exercises');
+  const monitoring = section('monitoring', therapist ? '执行监测' : '数据与设备',
+    { routeId: base + '.monitoring', name: '数据监测', icon: 'monitorHeart' }, base + '.devices',
+    ...(therapist ? ['health-manager.health-data-timeline', 'health-manager.thresholds'] : []));
+  const messages = section('messages', '沟通与协作', base + '.communications', 'agents', ...(!therapist ? ['doctor.knowledge'] : []));
+  const quality = section('quality', '科研与质控', base + '.statistics', 'quality-control', 'research-tasks',
+    ...(!therapist ? ['report-schedules', 'content-review'] : []));
+  return therapist ? [
+    section('tasks', '今日工作', base + '.tasks', base + '.follow-ups'), patients, plans, monitoring,
+    section('outcomes', '疗效追踪', 'rehab-assessment', 'rehab-progress'), messages, quality,
+  ] : [
+    patients, plans,
+    section('tasks', '执行与随访', base + '.tasks', 'rehab-progress', base + '.follow-ups'),
+    monitoring, messages, quality,
+  ];
+}
+
 export const NAV_SECTIONS: NavGroup[] = [
-  {
-    id: 'admin-organization-people',
-    routeId: 'admin',
-    name: '机构与人员',
-    icon: 'business',
-    roles: ADMIN_ROLES,
-    path: '/app/admin',
-    children: [
-      { routeId: 'admin.organizations' },
-      { routeId: 'admin.patients' },
-      { routeId: 'admin.doctors' },
-      { routeId: 'admin.health-managers' },
-      { routeId: 'admin.account-bindings' },
-      { routeId: 'admin.access-applications' },
-    ],
-  },
-  {
-    id: 'admin-service-operations',
-    name: '服务运营',
-    icon: 'patient',
-    roles: ADMIN_ROLES,
-    path: '/app/admin/operations',
-    children: [
-      { routeId: 'admin.clinical' },
-      { routeId: 'admin.service-packages' },
-      { routeId: 'admin.visualization' },
-      { routeId: 'report-schedules' },
-      { routeId: 'quality-control' },
-      { routeId: 'research-tasks' },
-    ],
-  },
-  {
-    id: 'admin-content-forms',
-    name: '内容与表单',
-    icon: 'menuBook',
-    roles: ADMIN_ROLES,
-    path: '/app/admin/content',
-    children: [
-      { routeId: 'admin.form-fill' },
-      { routeId: 'rehab-plans' },
-      { routeId: 'rehab-assessment' },
-      { routeId: 'exercises' },
-      { routeId: 'exercise-recommendations' },
-      { routeId: 'content-review' },
-    ],
-  },
-  {
-    id: 'admin-device-collaboration',
-    name: '设备与协同',
-    icon: 'devices',
-    roles: ADMIN_ROLES,
-    path: '/app/admin/collaboration',
-    children: [
-      { routeId: 'admin.devices' },
-      { routeId: 'admin.patient-links' },
-      { routeId: 'admin.integration-runs' },
-    ],
-  },
-  {
-    id: 'admin-system-configuration',
-    name: '系统配置',
-    icon: 'tune',
-    roles: ADMIN_ROLES,
-    path: '/app/admin/configuration',
-    children: [
-      { routeId: 'admin.tags' },
-      { routeId: 'agents' },
-      { routeId: 'admin.settings', name: '平台设置', icon: 'tune' },
-      { routeId: 'admin.permission-audit', name: '权限审计', icon: 'admin' },
-      { routeId: 'admin.audit-logs' },
-    ],
-  },
-  {
-    id: 'doctor',
-    routeId: 'doctor',
-    path: '/app/doctor',
-    children: [
-      { routeId: 'doctor.tasks' },
-      { routeId: 'doctor.patients' },
-      { routeId: 'doctor.follow-ups' },
-      { routeId: 'doctor.form-fill' },
-      { routeId: 'doctor.clinical' },
-      { routeId: 'doctor.devices' },
-      { routeId: 'doctor.monitoring', name: '数据监测', icon: 'monitorHeart' },
-      { routeId: 'doctor.communications' },
-      { routeId: 'doctor.statistics' },
-      { routeId: 'doctor.documents' },
-      { routeId: 'doctor.knowledge' },
-    ],
-  },
-  {
-    id: 'patient-tasks',
-    routeId: 'patient',
-    name: '待办与问卷',
-    icon: 'assignment',
-    roles: PATIENT_ROLES,
-    path: '/app/patient/tasks',
-    children: [
-      { routeId: 'notifications' },
-      { routeId: 'patient.todos' },
-      { routeId: 'patient.questionnaires' },
-      { routeId: 'patient.follow-ups' },
-      { routeId: 'patient.documents' },
-    ],
-  },
-  {
-    id: 'patient-records',
-    name: '健康',
-    icon: 'folder',
-    roles: PATIENT_ROLES,
-    path: '/app/patient/records',
-    children: [
-      { routeId: 'patient.health-records' },
-      { routeId: 'patient.service-packages' },
-      { routeId: 'patient.clinical' },
-      { routeId: 'patient.daily-records' },
-      { routeId: 'patient.devices' },
-      { routeId: 'patient.statistics' },
-      { routeId: 'patient.health-status' },
-    ],
-  },
-  {
-    id: 'patient-messages',
-    name: '联系',
-    icon: 'chat',
-    roles: PATIENT_ROLES,
-    path: '/app/patient/messages',
-    children: [
-      { routeId: 'patient.communications' },
-      { routeId: 'patient.assistant' },
-      { routeId: 'patient.contact-doctor' },
-    ],
-  },
-  {
-    id: 'health-manager',
-    routeId: 'health-manager',
-    path: '/app/health-manager',
-    children: [
-      { routeId: 'health-manager.tasks' },
-      { routeId: 'health-manager.patients' },
-      { routeId: 'health-manager.health-data-timeline' },
-      { routeId: 'health-manager.thresholds' },
-      { routeId: 'health-manager.follow-ups' },
-      { routeId: 'health-manager.form-fill' },
-      { routeId: 'health-manager.clinical' },
-      { routeId: 'health-manager.devices' },
-      { routeId: 'health-manager.monitoring', name: '数据监测', icon: 'monitorHeart' },
-      { routeId: 'health-manager.communications' },
-      { routeId: 'health-manager.statistics' },
-    ],
-  },
-  {
-    id: 'clinical-oversight',
-    name: '研究与质控',
-    icon: 'insights',
-    roles: [...DOCTOR_ROLES, ...HEALTH_MANAGER_ROLES],
-    path: '/app/oversight',
-    children: [
-      { routeId: 'quality-control' },
-      { routeId: 'research-tasks' },
-      { routeId: 'report-schedules' },
-      { routeId: 'content-review' },
-    ],
-  },
+  group('patient-rehab', '我的康复', PATIENT_ROLES, [
+    planEntry, 'rehab-assessment', 'rehab-progress', 'patient.follow-ups', 'exercises', 'patient.education',
+  ], 'patient'),
+  group('patient-tasks', '我的任务', PATIENT_ROLES, [
+    'patient.todos', 'patient.questionnaires', 'patient.documents', 'notifications',
+  ]),
+  group('patient-records', '健康管理', PATIENT_ROLES, [
+    'patient.daily-records', 'patient.health-records', 'patient.health-status', 'patient.devices',
+    'patient.statistics', 'patient.clinical', 'patient.service-packages',
+  ]),
+  group('patient-messages', '咨询与帮助', PATIENT_ROLES, [
+    'patient.communications', 'patient.assistant', { routeId: 'exercise-recommendations', name: '训练咨询' },
+    'patient.contact-doctor',
+  ]),
+  ...clinicalGroups('doctor', DOCTOR_ROLES),
+  ...clinicalGroups('health-manager', HEALTH_MANAGER_ROLES),
+  group('admin-people', '机构与人员', ADMIN_ROLES, [
+    'admin.organizations', 'admin.patients', 'admin.doctors', 'admin.health-managers',
+  ], 'admin'),
+  group('admin-sources', '数据接入与人员导入', ADMIN_ROLES, ['admin.patient-links', 'admin.integration-runs']),
+  group('admin-accounts', '账号与权限', ADMIN_ROLES, [
+    'admin.access-applications', 'admin.account-bindings', { routeId: 'admin.permission-audit', name: '权限审计', icon: 'admin' },
+  ]),
+  group('admin-care', '康复业务管理', ADMIN_ROLES, [
+    'admin.clinical', 'admin.form-fill', 'rehab-assessment', 'rehab-plans', 'exercises', 'exercise-recommendations', 'agents',
+  ]),
+  group('admin-services', '设备与服务', ADMIN_ROLES, ['admin.devices', 'admin.service-packages']),
+  group('admin-quality', '数据分析与质控', ADMIN_ROLES, [
+    'admin.visualization', 'report-schedules', 'quality-control', 'research-tasks', 'content-review',
+  ]),
+  group('admin-settings', '系统与安全', ADMIN_ROLES, [
+    'admin.tags', { routeId: 'admin.settings', name: '平台设置', icon: 'tune' }, 'admin.audit-logs',
+  ]),
 ];
 
 // ---------------------------------------------------------------------------

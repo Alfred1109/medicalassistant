@@ -1,5 +1,6 @@
 const { request, getSession } = require('../../../services/api');
 const { localRecordTime } = require('../../../utils/recordTime');
+const { hasWalkingActivity } = require('../../../shared/contracts');
 const { openCapture: openWatchCapture } = require('../../../services/navigation');
 const sessionKey = (session) => `${String(session && session.user && (session.user.id || session.user.actor_id) || '')}|${String(session && session.sessionId || '')}`;
 const sameSession = (expected) => {
@@ -30,11 +31,12 @@ function resolveTodo(item) {
 Page({
   data: {
     discover: false,
+    toolQuery: '', filteredGroups: null,
     toolGroups: [
-      ['康复治疗', [['plans','康复方案'], ['followups','我的随访'], ['education','健康教育']]],
-      ['健康管理', [['daily-records','日常记录'], ['records','健康档案'], ['reports','检查报告'], ['capture','设备采集']]],
-      ['医疗服务', [['tasks','待办中心'], ['questionnaires','问卷任务'], ['consents','知情同意'], ['messages','医患沟通'], ['assistant','康复助手']]],
-      ['个人服务', [['notifications','通知'], ['devices','我的设备'], ['profile','我的']]],
+      ['我的康复', [['plans','康复方案'], ['followups','我的随访'], ['education','健康教育']]],
+      ['我的任务', [['tasks','待办中心'], ['questionnaires','问卷任务'], ['consents','知情同意'], ['notifications','通知']]],
+      ['健康管理', [['daily-records','日常记录'], ['records','健康档案'], ['reports','检查报告'], ['capture','设备采集'], ['devices','我的设备']]],
+      ['咨询与帮助', [['messages','医患沟通'], ['assistant','康复助手'], ['profile','我的']]],
     ].map(([title, entries]) => ({ title, tools: entries.map(([key, label]) => ({key, label})) })),
     taskView: false, userName: '', error: '', ...emptySections,
   },
@@ -141,7 +143,7 @@ Page({
         ? '另有 ' + (count - preview.length) + ' 份进行中方案，请查看全部。'
         : !known && (active.length > preview.length || total > result.items.length) ? '还有其他方案，请查看全部。' : '';
       const plans = preview.map(plan => ({
-        ...plan, canAsk: /^[a-f0-9]{24}$/i.test(plan.version_id || ''), hasExercise: plan.items?.some(item => item?.intervention_type === 'exercise') === true,
+        ...plan, walking: hasWalkingActivity(plan), canAsk: /^[a-f0-9]{24}$/i.test(plan.version_id || ''), hasExercise: plan.items?.some(item => item?.intervention_type === 'exercise') === true,
         completionDate: localRecordTime(plan.completion?.completed_at),
       }));
       this.setData({ plans, planHint, plansTotal: total, plansLoaded: true, plansError: '' });
@@ -156,6 +158,23 @@ Page({
     if (block === 'todos') this.loadTodos(session);
     if (block === 'plans') this.loadPlans(session);
     if (block === 'followup' && sameSession(session)) this.loadUpcomingFollowup(session);
+  },
+  searchTools(event) {
+    const toolQuery = String(event.detail.value || '').slice(0, 64);
+    const query = toolQuery.trim().toLowerCase();
+    const aliases = {
+      plans:'训练 打卡 执行记录 运动 训练记录 康复计划 饮食记录', tasks:'补交 补充材料',
+      messages:'联系医护 消息', assistant:'ai 智能助手 智能问答', devices:'设备绑定',
+      followups:'回访', education:'宣教材料 健康课堂', questionnaires:'我的问卷 填写问卷',
+    };
+    const filteredGroups = query ? this.data.toolGroups.map(group => ({
+      title: group.title, tools: group.tools.filter(tool =>
+        [group.title, tool.label, aliases[tool.key] || ''].some(value => value.includes(query))),
+    })).filter(group => group.tools.length) : null;
+    this.setData({ toolQuery, filteredGroups });
+  },
+  clearToolSearch() {
+    this.setData({ toolQuery: '', filteredGroups: null });
   },
   openSection(event) {
     const session = getSession();

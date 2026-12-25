@@ -26,6 +26,7 @@
   </view>
   <role-nav current="assistant" theme-class="{{themeClass}}">
     <view class="write-bar">
+      <voice-input class="voice-entry" compact target="{{version}}" value="{{draft}}" limit="{{1200}}" disabled="{{!loaded || busy}}" bind:insert="input" />
       <textarea placeholder-class="question-placeholder" cursor-spacing="24" aria-label="向康复助手提问" value="{{draft}}" bindinput="input" maxlength="1200" disabled="{{!loaded || busy}}" placeholder="输入康复问题…" />
       <button class="send-btn" type="primary" loading="{{busy}}" disabled="{{busy || !loaded || !draft}}" bindtap="send">发送</button>
     </view>

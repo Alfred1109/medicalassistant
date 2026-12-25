@@ -1,17 +1,17 @@
 .staff-banner {
   margin: -24rpx -24rpx 0;
-  padding: 38rpx 32rpx 76rpx;
-  color: var(--on-accent);
-  background: var(--accent);
+  padding: 36rpx 32rpx 32rpx;
+  color: var(--ink);
+  background: var(--canvas);
 }
 .staff-title { font-size: var(--type-page); font-weight: 700; }
-.staff-subtitle { margin-top: 8rpx; color: var(--on-accent); font-size: var(--type-secondary); }
+.staff-subtitle { margin-top: 8rpx; color: var(--muted); font-size: var(--type-secondary); }
 .staff-shortcuts {
   position: relative;
-  margin: -38rpx 0 22rpx;
+  margin: 0 0 22rpx;
   padding: 24rpx 12rpx 12rpx;
   border: 1rpx solid var(--line);
-  border-radius: 20rpx;
+  border-radius: var(--radius-panel);
   background: var(--surface);
   box-shadow: 0 6rpx 16rpx rgba(24,65,116,.07);
 }

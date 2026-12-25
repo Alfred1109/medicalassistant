@@ -4,7 +4,7 @@ const path=require('node:path');
 const Module=require('node:module');
 const {buildSync}=require('esbuild');
 const root=path.resolve(__dirname,'..');
-const compiled=buildSync({stdin:{contents:"export {validPatientPlan,validPatientFeedback,feedbackReference} from './src/pages/RehabPlan/PatientPlans';",resolveDir:root,loader:'ts'},bundle:true,platform:'node',format:'cjs',write:false,packages:'external',define:{'import.meta.env.VITE_API_URL':'undefined','import.meta.env.VITE_API_PREFIX':'undefined'},logLevel:'silent'}).outputFiles[0].text;
+const compiled=buildSync({stdin:{contents:"export {validPatientPlan,validPatientFeedback,feedbackReference} from './src/pages/RehabPlan/PatientPlans';",resolveDir:root,loader:'ts'},bundle:true,loader:{'.svg':'dataurl','.webp':'dataurl'},platform:'node',format:'cjs',write:false,packages:'external',define:{'import.meta.env.VITE_API_URL':'undefined','import.meta.env.VITE_API_PREFIX':'undefined'},logLevel:'silent'}).outputFiles[0].text;
 const loaded=new Module(path.join(root,'test-patient-view.cjs'));
 loaded.filename=path.join(root,'test-patient-view.cjs');loaded.paths=module.paths;
 loaded._compile(compiled,loaded.filename);
@@ -46,6 +46,8 @@ test('patient adapters use restricted publication and feedback endpoints with sa
   await api.submitFeedback(plan.id,body);await api.submitFeedback(plan.id,body);await api.feedback(plan.id,0,20,controller.signal);
   assert.equal(calls[0][1],'/rehabilitation/publications/my-plans');
   assert.deepEqual(calls[0][2].params,{skip:20,limit:20});
+  await api.myPlans(0,20,controller.signal,'diet');
+  assert.deepEqual(calls.at(-1)[2].params,{skip:0,limit:20,intervention:'diet'});
   assert.equal(calls[1][1],'/rehabilitation/publications/my-plans/'+plan.id);
   assert.equal(calls[2][1],'/rehabilitation/plans/'+plan.id+'/patient-feedback');
   assert.deepEqual(calls[2][2],calls[3][2]);assert.equal(calls[4][2].signal,controller.signal);

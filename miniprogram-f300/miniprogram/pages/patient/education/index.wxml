@@ -42,6 +42,7 @@
       <textarea class="feedback" maxlength="1000" placeholder="可填写疑问或阅读感受"
         value="{{feedbackDrafts[item.assignment_id] !== undefined ? feedbackDrafts[item.assignment_id] : item.feedback}}"
         data-id="{{item.assignment_id}}" bindinput="onFeedback" aria-label="阅读反馈" />
+      <voice-input data-id="{{item.assignment_id}}" value="{{feedbackDrafts[item.assignment_id] !== undefined ? feedbackDrafts[item.assignment_id] : item.feedback}}" limit="{{1000}}" disabled="{{!!savingAssignment || assignedLoading}}" bind:insert="onFeedback" />
       <view wx:if="{{item.status === 'read'}}" class="read-pill">已读</view>
       <button class="primary-action" data-id="{{item.assignment_id}}" bindtap="submitFeedback"
         loading="{{savingAssignment === item.assignment_id}}" disabled="{{!!savingAssignment || assignedLoading}}">

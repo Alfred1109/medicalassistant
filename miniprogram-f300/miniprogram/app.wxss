@@ -11,7 +11,7 @@ button {
   box-sizing: border-box;
   min-height: 96rpx;
   margin: 20rpx 0 0;
-  border-radius: 20rpx;
+  border-radius: var(--radius-control);
   font-size: var(--type-action);
   font-weight: 600;
   line-height: 1.4;
@@ -35,6 +35,10 @@ button[disabled] { color: var(--disabled) !important; background: var(--disabled
 
 .theme-peach, .theme-candy, .theme-professional { font-size:var(--type-body); overflow-wrap:anywhere; color: var(--ink); background-color: var(--canvas); }
 button.button-hover { filter: brightness(.93); }
+@media (prefers-reduced-motion: no-preference) {
+  button { transition: background-color 160ms, transform 140ms ease-out; }
+  button.button-hover { transform: scale(.98); }
+}
 button.primary.button-hover { background: var(--hover); }
 input:focus, textarea:focus { border-color: var(--accent); }
 
@@ -48,29 +52,36 @@ input, textarea { font-size:var(--type-body); }
 .history.theme-professional, .history.theme-peach, .history.theme-candy {
   background-color: var(--canvas);
   background-image: var(--contours), linear-gradient(180deg, var(--wash), transparent);
-  background-size: 54% auto, 100% 340rpx;
+  background-size: 38% auto, 100% 220rpx;
   background-position: top right, top left;
   background-repeat: no-repeat;
 }
 .scene-heading { display:flex; align-items:center; gap:12rpx; }
 .scene-copy { min-width:0; flex:1; }
-.role-scene { display:block; width:39%; height:148rpx; flex:none; pointer-events:none; }
+.role-scene { display:block; width:30%; height:108rpx; flex:none; pointer-events:none; }
 .mode-dark .role-scene { opacity:.85; }
 @media (max-width: 340px) {
   .role-scene { width:32%; height:108rpx; }
 }
 
 /* Shared reading rhythm for task, record and clinical surfaces. */
-.page, .inventory, .history {
-  --panel-radius: 28rpx;
-  --panel-shadow: 0 8rpx 30rpx rgba(55, 40, 48, .045);
+.page, .inventory, .history, .archive {
+  --panel-radius: var(--radius-panel);
+  --panel-shadow: 0 2rpx 6rpx rgba(29, 32, 52, .035);
   --gutter: 28rpx;
 }
-.page .card, .page .patient-list, .page .report-card, .page .empty-card {
+.page .card, .page .patient-list, .page .report-card, .page .empty-card,
+.page .list-card, .page .chat-card, .inventory .card, .archive .card, .history .list {
   border-radius: var(--panel-radius);
   box-shadow: var(--panel-shadow);
-  border-color: var(--line);
+  border-color: transparent;
 }
+.page.theme-peach:not(.mode-dark) { --panel-shadow: 0 6rpx 28rpx rgba(205,33,100,.055); }
+.mode-dark .card, .mode-dark .list-card, .mode-dark .chat-card { box-shadow:none; }
+.page .card .card { border-radius:var(--radius-inset); box-shadow:none; border-color:var(--line); }
+.page button.primary, .page button.secondary, .inventory button.primary,
+.page button.next-action, .page button.plan-action { border-radius:var(--radius-control); }
+.page .section-title, .page .card-title { line-height:1.45; overflow-wrap:anywhere; }
 .page .heading .subtitle, .page .hero .subtitle { line-height: 1.55; margin-top: 10rpx; }
 .page .entry-heading { display: flex; gap: 16rpx; align-items: center; }
 .page .entry-heading image, .page .section-icon {
@@ -82,9 +93,9 @@ input, textarea { font-size:var(--type-body); }
   text-align: center; font-size: var(--type-secondary);
 }
 .page .notice.error, .page .state.error { border-left: 6rpx solid var(--danger); padding-left: 20rpx; }
-.page .field, .page .textarea, .page .picker, .page .input { border-radius: 18rpx; }
+.page .field, .page .textarea, .page .picker, .page .input { border-radius: var(--radius-control); }
 .page button.primary:active, .page button.secondary:active, .page button.action:active { filter: brightness(.94); }
-.page .summary-values { display:flex; margin-top:20rpx; padding:22rpx 0; background:var(--canvas); border-radius:20rpx; }
+.page .summary-values { display:flex; margin-top:20rpx; padding:22rpx 0; background:var(--canvas); border-radius:var(--radius-inset); }
 .summary-values > view { min-width:0; flex:1; padding:0 8rpx; text-align:center; font-size:var(--type-secondary); color:var(--muted); }
 .summary-values > view + view { border-left:1rpx solid var(--line); }
 .summary-values text { display:block; color:var(--ink); font-size:var(--type-section); font-weight:700; }
@@ -129,3 +140,39 @@ image.art-seal { width:84rpx; height:58rpx; }
   .art-loading::before { animation:art-spin 1s linear infinite; }
 }
 @keyframes art-spin { to { transform:rotate(360deg); } }
+
+/* 操作与状态分开：按钮边界不占布局；整行导航和分段选择保留各自的方向与选中标识。 */
+button.secondary, button.reply-secondary, button.history-link, button.device-action,
+button.guide-link, button.refresh-btn, button.question, button.link {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+button.retry,
+button.danger, button.disconnect, button.older,
+.detail-sublinks button, .attachment-actions button {
+  box-shadow: inset 0 0 0 1rpx currentColor;
+}
+button.heading-link, button.staff-link, button.text-button, button.text-action,
+button.plan-more, button.desktop, button.followup-list-link {
+  font-weight: 600;
+  min-height: 44px;
+}
+.page button.primary, .page button.primary-action, .page button.reply-primary,
+.page button.send, .page button.send-btn, .page button.primary-link {
+  min-height: 44px;
+  font-weight: 600;
+}
+.page button.secondary, .page button.retry, .page button.history-link,
+.page button.device-action, .page button.guide-link, .page button.refresh-btn {
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.page .reply-actions, .page .training-actions, .page .report-actions,
+.page .record-actions, .page .actions.management-confirmation {
+  border-top: 1rpx solid var(--line);
+  padding-top: 20rpx;
+  margin-top: 20rpx;
+}
+button[disabled] { box-shadow: none; }
+.mode-dark .tool-icon, .mode-dark .section-icon, .mode-dark .entry-icon { filter: brightness(1.8) saturate(.8); }

@@ -1,3 +1,4 @@
+import { useOutletContext } from 'react-router-dom';
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useState, useEffect } from 'react';
@@ -100,22 +101,30 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
 
   const { text, label: uiLabel } = useInterface();
   const guard = useAppearanceGuard();
-  // 安全设置状态
-  const [securitySettings, setSecuritySettings] = useState({
-    twoFactorAuth: false,
-    sessionTimeout: '480',
-    autoLogout: true,
-    loginNotifications: true,
-    deviceTrust: false
-  });
-
-  // 系统设置状态（仅管理员可见）
+  const navigation = useOutletContext<{ clearRecentPaths: () => void }>();
+  const [securitySettings, setSecuritySettings] = useState({ sessionTimeout: '480', loginNotifications: true });
   const [systemSettings, setSystemSettings] = useState({
-    maintenanceMode: false,
-    dataRetentionDays: '365',
-    backupFrequency: 'daily',
-    logLevel: 'info'
+    maintenanceMode: false, dataRetentionDays: '365', backupFrequency: 'daily', logLevel: 'info',
   });
+  const security = {
+    session_timeout_minutes: Number(securitySettings.sessionTimeout),
+    login_notifications: securitySettings.loginNotifications,
+  };
+  const system = {
+    maintenance_mode: systemSettings.maintenanceMode,
+    data_retention_days: Number(systemSettings.dataRetentionDays),
+    backup_frequency: systemSettings.backupFrequency, log_level: systemSettings.logLevel,
+  };
+  const [saved, setSaved] = useState<{ security: typeof security; system: typeof system }>();
+  const [retry, setRetry] = useState(0);
+  const [readFailed, setReadFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const locked = userRole !== 'admin' || !saved || saving;
+  const loadStatus = userRole === 'admin' && !saved && (readFailed
+    ? <Alert severity="error" action={<Button onClick={() => setRetry(value => value + 1)}>{text('重试', 'Retry')}</Button>}>
+        {text('设置读取失败，暂不能保存。', 'Cannot load settings. Saving is unavailable.')}
+      </Alert>
+    : <Alert severity="info">{text('正在读取设置…', 'Loading settings…')}</Alert>);
 
   // 数据清理对话框状态
   const [clearDataDialog, setClearDataDialog] = useState(false);
@@ -125,16 +134,30 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
 
   useEffect(() => {
     if (userRole !== 'admin') return;
+    let active = true;
+    setSaved(undefined);
+    setReadFailed(false);
     httpClient.get('/admin/settings/operations').then(({ data }) => {
-      setSystemSettings({
-        maintenanceMode: Boolean(data.maintenance_mode),
-        dataRetentionDays: String(data.data_retention_days ?? 365),
-        backupFrequency: data.backup_frequency || 'daily',
-        logLevel: data.log_level || 'info',
-      });
-      setSecuritySettings(current => ({ ...current, loginNotifications: data.login_notifications !== false, sessionTimeout: String(data.session_timeout_minutes ?? 480) }));
+      if (!active) return;
+      const { maintenance_mode, data_retention_days, backup_frequency, log_level,
+        session_timeout_minutes, login_notifications } = data;
+      if (typeof maintenance_mode !== 'boolean' || typeof login_notifications !== 'boolean' ||
+          !Number.isInteger(session_timeout_minutes) || session_timeout_minutes < 15 || session_timeout_minutes > 480 ||
+          !Number.isInteger(data_retention_days) || data_retention_days < 7 || data_retention_days > 3650 ||
+          !['hourly', 'daily', 'weekly', 'monthly'].includes(backup_frequency) ||
+          !['debug', 'info', 'warning', 'error'].includes(log_level)) throw new Error('Invalid settings');
+      setSaved({ security: { session_timeout_minutes, login_notifications },
+        system: { maintenance_mode, data_retention_days, backup_frequency, log_level } });
+      setSystemSettings({ maintenanceMode: maintenance_mode, dataRetentionDays: String(data_retention_days),
+        backupFrequency: backup_frequency, logLevel: log_level });
+      setSecuritySettings({ loginNotifications: login_notifications, sessionTimeout: String(session_timeout_minutes) });
       setLastBackup(data.last_scheduled_export_at ? formatAppDate(data.last_scheduled_export_at, 'locale', { invalid: 'Invalid Date' }) : data.last_backup_at ? `旧记录（未区分手动与定时）：${formatAppDate(data.last_backup_at, 'locale', { invalid: 'Invalid Date' })}` : '');
-    }).catch(() => undefined);
+    }).catch(() => { if (active) setReadFailed(true); });
+    return () => { active = false; };
+  }, [userRole, account, retry]);
+
+  useEffect(() => {
+    if (userRole !== 'admin') return;
     httpClient.get('/integrations/forms/catalog/runs/summary').then(({ data }) => {
       const projects = Array.isArray(data?.projects) ? data.projects : [];
       setSyncSummary(projects.length ? `已有 ${projects.length} 个项目的人员导入记录。` : '还没有人员导入记录。');
@@ -161,19 +184,33 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
     }));
   };
 
-  const saveOperations = async () => {
+  const canSave = (scope: 'security' | 'system') => !locked && saved &&
+    JSON.stringify(saved[scope]) !== JSON.stringify(scope === 'system' ? system : security) &&
+    (scope === 'security' || (Number.isInteger(system.data_retention_days) &&
+      system.data_retention_days >= 7 && system.data_retention_days <= 3650));
+
+  const saveOperations = async (scope: 'security' | 'system') => {
+    if (!saved || !canSave(scope)) return;
+    if (scope === 'system') {
+      if (system.maintenance_mode !== saved.system.maintenance_mode && !window.confirm(system.maintenance_mode
+        ? text('开启维护模式？其他用户将无法访问系统。', 'Enable maintenance and block other users?')
+        : text('关闭维护模式，恢复访问？', 'End maintenance and restore access?'))) return;
+      if (system.data_retention_days < saved.system.data_retention_days && !window.confirm(text(
+        `将永久删除早于 ${system.data_retention_days} 天的审计日志和通知。确认缩短保留期限？`,
+        `Permanently delete audit logs and notifications older than ${system.data_retention_days} days?`))) return;
+    }
+    setSaving(true);
     try {
-      await httpClient.put('/admin/settings/operations', {
-        maintenance_mode: systemSettings.maintenanceMode,
-        session_timeout_minutes: Number(securitySettings.sessionTimeout),
-        data_retention_days: Number(systemSettings.dataRetentionDays),
-        backup_frequency: systemSettings.backupFrequency,
-        log_level: systemSettings.logLevel,
-        login_notifications: securitySettings.loginNotifications,
-      });
-      setNotification({ open: true, message: '系统设置已保存。超过保留天数的日志和通知已清理。', severity: 'success' });
-    } catch {
-      setNotification({ open: true, message: '系统设置没有保存。', severity: 'error' });
+      const values = scope === 'system' ? system : security;
+      await httpClient.patch('/admin/settings/operations', { expected: saved[scope], values });
+      setSaved(scope === 'system' ? { ...saved, system } : { ...saved, security });
+      setNotification({ open: true, message: text('设置已保存。', 'Settings saved.'), severity: 'success' });
+    } catch (error: any) {
+      setNotification({ open: true, message: error.response?.status === 409
+        ? text('设置已被修改，请刷新后核对。', 'Settings changed. Refresh and review.')
+        : text('保存未确认，请刷新核对。', 'Save not confirmed. Refresh to check.'), severity: 'error' });
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -196,6 +233,7 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
     setLoading(true);
     try {
       // OneID shares this origin in the test deployment. Clear only Rehabman navigation cache.
+      navigation.clearRecentPaths();
       localStorage.removeItem('recentPages');
       localStorage.removeItem('openMenus');
 
@@ -264,6 +302,7 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
 
         {/* 安全设置 */}
         <TabPanel value={tabValue} index={2}>
+          {loadStatus}
           <Box>
             <Typography variant="h6" gutterBottom>
               {uiLabel("账户安全")}{' '}</Typography>
@@ -273,7 +312,7 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
                   <Switch
                     checked={securitySettings.loginNotifications}
                     onChange={(e) => handleSecuritySettingChange('loginNotifications', e.target.checked)}
-                    disabled={userRole !== 'admin'}
+                    disabled={locked}
                   />
                 }
                 label={uiLabel("登录后写入一条站内通知")}
@@ -285,7 +324,7 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
             <Typography variant="h6" gutterBottom>
               {uiLabel("会话管理")}
             </Typography>
-            <FormControl margin="normal" sx={{ minWidth: 200 }} disabled={userRole !== 'admin'}>
+            <FormControl margin="normal" sx={{ minWidth: 200 }} disabled={locked}>
               <InputLabel>{uiLabel("会话超时时间")}</InputLabel>
               <Select
                 value={securitySettings.sessionTimeout}
@@ -301,7 +340,7 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
             </FormControl>
 
             <Box sx={{ display: 'flex', gap: 2 }}>
-              <Button variant="contained" startIcon={<SaveIcon />} disabled={userRole !== 'admin'} onClick={saveOperations}>
+              <Button variant="contained" startIcon={<SaveIcon />} disabled={!canSave('security')} onClick={() => saveOperations('security')}>
                 {uiLabel("保存安全设置")}{' '}</Button>
             </Box>
           </Box>
@@ -361,6 +400,7 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
         {/* 系统管理（仅管理员可见） */}
         {userRole === 'admin' && (
           <TabPanel value={tabValue} index={4}>
+            {loadStatus}
             <Box>
               <Typography variant="h6" gutterBottom>
                 {uiLabel("系统管理设置")}
@@ -374,7 +414,7 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
                 <FormControlLabel
                   control={
                     <Switch
-                      checked={systemSettings.maintenanceMode}
+                      disabled={locked} checked={systemSettings.maintenanceMode}
                       onChange={(e) => handleSystemSettingChange('maintenanceMode', e.target.checked)}
                     />
                   }
@@ -390,14 +430,16 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
                     fullWidth
                     label={uiLabel("数据保留天数")}
                     type="number"
+                    disabled={locked} inputProps={{ min: 7, max: 3650 }}
+                    error={!locked && (!Number.isInteger(system.data_retention_days) || system.data_retention_days < 7 || system.data_retention_days > 3650)}
                     value={systemSettings.dataRetentionDays}
                     onChange={(e) => handleSystemSettingChange('dataRetentionDays', e.target.value)}
-                    helperText={uiLabel("保存时清理早于这个天数的审计日志和通知，不删除临床记录。")}
+                    helperText={uiLabel("7–3650 天。变更期限时清理过期审计日志和通知，不删除临床记录。")}
                   />
                 </Grid>
                 
                 <Grid item xs={12} md={6}>
-                  <FormControl fullWidth>
+                  <FormControl fullWidth disabled={locked}>
                     <InputLabel>{uiLabel("业务导出频率")}</InputLabel>
                     <Select
                       value={systemSettings.backupFrequency}
@@ -413,7 +455,7 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
                 </Grid>
                 
                 <Grid item xs={12} md={6}>
-                  <FormControl fullWidth>
+                  <FormControl fullWidth disabled={locked}>
                     <InputLabel>{uiLabel("日志级别")}</InputLabel>
                     <Select
                       value={systemSettings.logLevel}
@@ -434,7 +476,7 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
               {' '}{text('上次定时导出', 'Last scheduled export')}{' · '}{lastBackup || text('还没有', 'None yet')}
               </Alert>
               <Box sx={{ display: 'flex', gap: 2 }}>
-                <Button variant="contained" startIcon={<SaveIcon />} onClick={saveOperations}>{uiLabel("保存系统设置")}</Button>
+                <Button variant="contained" startIcon={<SaveIcon />} disabled={!canSave('system')} onClick={() => saveOperations('system')}>{uiLabel("保存系统设置")}</Button>
                 <Button variant="outlined" startIcon={<BackupIcon />} color="info" onClick={downloadBackup}>{uiLabel("导出业务数据")}</Button>
               </Box>
             </Box>
@@ -450,7 +492,7 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
         <DialogTitle>{uiLabel("确认清理缓存数据")}</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            此操作将清理本地缓存的数据，包括临时文件和缓存内容。
+            此操作仅清理本机的最近访问和菜单记录。
             您的登录状态和个人设置不会受到影响。
             <br /><br />
             {uiLabel("是否确定要继续？")}

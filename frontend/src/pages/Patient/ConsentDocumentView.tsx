@@ -78,8 +78,8 @@ function DocumentView({ id, role }: { id: string; role: 'doctor' | 'patient' }) 
         <TextField size="small" label={text('签署姓名', 'Name for signature')} value={name} disabled={busy}
           onChange={event => setName(event.target.value)} sx={{ maxWidth: 360 }} />
         <Stack direction="row" spacing={2}>
-          <Button variant="contained" disabled={busy || !name.trim()} onClick={() => void respond(true)}>{text('签署', 'Sign')}</Button>
-          <Button color="warning" disabled={busy} onClick={() => void respond(false)}>{text('拒绝', 'Decline')}</Button>
+          <Button variant="outlined" disabled={busy || !name.trim()} onClick={() => void respond(true)}>{text('签署', 'Sign')}</Button>
+          <Button variant="outlined" disabled={busy} onClick={() => void respond(false)}>{text('拒绝', 'Decline')}</Button>
         </Stack>
       </>}
       <Box><Button onClick={() => void downloadText()}>{text('下载文本', 'Download text')}</Button></Box>

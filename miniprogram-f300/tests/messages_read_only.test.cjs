@@ -20,7 +20,9 @@ const api = {
     return url.includes('before_id=') ? [{ id: 'earlier', read: true }] : latestPage;
   },
 };
+const titles = [];
 const context = {
+  wx: { setNavigationBarTitle: ({ title }) => titles.push(title) },
   Page(value) { definition = value; },
   require(name) {
     if (name === './attachments') return require('../miniprogram/pages/messages/index/attachments');
@@ -57,6 +59,15 @@ async function flush() {
   const page = createPage();
   page.loadSession();
   await flush();
+  page._visible = true;
+  page.syncNavigationTitle();
+  page.setView({ messageView: 'notifications' });
+  page.setView({ messageView: 'notice-detail' });
+  page.setView({ messageView: 'conversations' });
+  assert.deepEqual(titles, ['联系', '业务通知', '通知详情', '联系']);
+  page.onHide();
+  page.setView({ messageView: 'conversations' });
+  assert.equal(titles.length, 4, 'hidden inbox must not overwrite the active page title');
   page.setData({ activeId: 'conversation-1', sendAllowed: true });
   page.onDraftInput({ detail: { value: 'unsent text' } });
   page.setActiveConversation({

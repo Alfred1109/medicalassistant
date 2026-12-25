@@ -11,6 +11,15 @@ export interface RehabReportSummary {
   revision: number;
   published_at: string | null;
 }
+interface Journey {
+  linked: boolean; chart: boolean; icf: boolean; intake: string | null; initial?: boolean;
+  published?: boolean; completed?: boolean; exercise?: boolean; execution?: boolean; pending_review?: boolean;
+  open_cycles?: number; accepted?: number; reassessed?: boolean; outcome?: boolean;
+}
+interface Readiness {
+  comparison_count: number; training_count: number; verified_training_count: number; diet_count: number;
+  diary_days: number; followup_count: number; questionnaire_count: number; accepted_cycle_count: number;
+}
 export interface RehabReport extends RehabReportSummary {
   snapshot: {
     comparisons?: Array<{source:'plan'|'icf'|'video'; title:string; label:string;
@@ -23,6 +32,7 @@ export interface RehabReport extends RehabReportSummary {
     questionnaire_count: number;
     measurements: { label: string; value: string; unit: string; count: number; at: string }[];
     feedback_count: number;
+    training_count?: number; verified_training_count?: number; missed_count?: number; diet_count?: number; diary_days?: number;
     verified_feedback_count: number;
     accepted_cycle_count: number;
   };
@@ -47,6 +57,10 @@ const reportPath = (id: string) => `${root}/${encodeURIComponent(id)}`;
 const patientPath = (id: string) => `${root}/patients/${encodeURIComponent(id)}`;
 
 export const rehabReports = {
+  journey: (id: string, planId: string | undefined, signal: AbortSignal) =>
+    api.get<Journey>(patientPath(id) + "/journey", { params: { plan_id: planId }, signal }),
+  readiness: (id: string, period: ReportPeriod, signal: AbortSignal) =>
+    api.post<Readiness>(patientPath(id) + "/readiness", period, { signal }),
   list: (scope: { patient_id?: string; plan_id?: string; skip: number }, signal: AbortSignal) =>
     api.get<{ items: RehabReportSummary[]; has_more: boolean }>(root, { params: scope, signal }),
   plans: (patientId: string, signal: AbortSignal) => api.get<{ items: { id: string; name: string }[] }>(

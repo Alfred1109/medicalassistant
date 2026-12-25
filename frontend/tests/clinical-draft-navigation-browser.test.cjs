@@ -67,6 +67,10 @@ test('the clinical editor protects dirty drafts across links, history and browse
 
   await openPlan();
   await description.fill('临时修改');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: '返回上一页', exact: true }).click();
+  await keepEditing();
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole('link', { name: '返回患者工作区' }).click();
   await keepEditing();
   await page.getByRole('button', { name: '返回方案列表' }).click();

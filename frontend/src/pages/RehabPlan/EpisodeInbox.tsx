@@ -210,9 +210,9 @@ export default function EpisodeInbox({
                   direction="row"
                   flexWrap="wrap"
                   useFlexGap
-                  gap={0.5}
+                  gap={1}
                   alignItems="center"
-                  sx={{ '& .MuiButton-root': { minHeight: 44 } }}
+                  sx={{ mt:1.5, pt:1.5, borderTop:1, borderColor:'divider', '& .MuiButton-root': { minHeight: 44 } }}
                 >
                   {embedded && (
                     <Episode
@@ -235,13 +235,13 @@ export default function EpisodeInbox({
                     />
                   )}
                   {!preview && item.digest && (!item.owner || item.owner.mine) && (
-                    <Button data-plan={item.plan_id} disabled={saving} onClick={() => take(item)}>
+                    <Button variant="outlined" data-plan={item.plan_id} disabled={saving} onClick={() => take(item)}>
                       {item.owner ? text('释放待办', 'Release') : text('领取 30 分钟', 'Claim for 30 minutes')}
                     </Button>
                   )}
                   <Button
                     component={Link}
-                    variant={embedded ? 'text' : 'outlined'}
+                    variant={embedded ? 'contained' : 'outlined'}
                     state={state}
                     to={'/app/rehab-plans?' + params}
                   >
@@ -252,7 +252,7 @@ export default function EpisodeInbox({
             );
           })}
           <Box>
-            <Button
+            <Button variant="text"
               data-refresh
               disabled={loading || saving}
               onClick={() => {

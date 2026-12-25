@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderWebTarget, renderMiniTarget } from '../../scripts/sync_shared.mjs';
 import {
+  hasWalkingActivity,
   stableJson,
   serializePatientSelfSnapshot,
   validObjectId,
@@ -18,6 +19,18 @@ test('frontend and miniprogram shared contracts stay in sync with shared/contrac
   const miniActual = readFileSync(path.join(rootDir, 'miniprogram-f300/miniprogram/shared/contracts.js'), 'utf8');
   assert.equal(webActual, renderWebTarget());
   assert.equal(miniActual, renderMiniTarget());
+});
+
+test('walking art only accompanies a named walking task in an active plan', () => {
+  const walk = { intervention_type: 'exercise', name: '室内步行记录' };
+  const plan = { items: [walk] };
+  assert.equal(hasWalkingActivity(plan), true);
+  assert.equal(hasWalkingActivity({ ...plan, completion: {} }), false);
+  assert.equal(hasWalkingActivity({ items: [{ ...walk, intervention_type: 'education' }] }), false);
+  for (const name of ['不宜步行', '坐姿训练', '步行禁忌', null]) {
+    assert.equal(hasWalkingActivity({ items: [{ ...walk, name }] }), false);
+  }
+  assert.equal(hasWalkingActivity(undefined), false);
 });
 
 test('stableJson and serializePatientSelfSnapshot produce canonical deterministic JSON', () => {

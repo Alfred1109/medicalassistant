@@ -11,7 +11,7 @@
       <view class="description">通用问答不读取患者档案。请勿输入身份信息。切换助手将开始新对话。</view>
     </view>
     <view wx:if="{{agents.length && !turns.length && !draft && examples[agents[index].id]}}" class="example">
-      <view class="dialogue-note">试试这样问 · 点击后可编辑</view>
+      <view class="dialogue-note">推荐问题</view>
       <button bindtap="useExample" hover-class="button-hover">{{examples[agents[index].id]}}　›</button>
     </view>
     <button wx:if="{{agents.length}}" class="desktop" bindtap="copyAssistantLink">复制电脑端链接</button>

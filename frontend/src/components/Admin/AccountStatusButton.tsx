@@ -58,7 +58,7 @@ function StatusDialog({ target, close, onUpdated }: { target: Target; close: () 
       <Typography sx={{ mb: 2 }}>账号 ID：{id}</Typography>
       <Alert severity={active ? 'warning' : 'info'}>{active
         ? '将停用登录并撤销当前会话，不删除临床记录。'
-        : '将恢复账号登录资格，不修改角色、患者绑定或 OneID 关联。'}</Alert>
+        : '将恢复账号登录资格，不修改角色、患者绑定或 MedVault 关联。'}</Alert>
     </DialogContent>
     <DialogActions>
       <Button disabled={busy} onClick={close}>{label('取消')}</Button>

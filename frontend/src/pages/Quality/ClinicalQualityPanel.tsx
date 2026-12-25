@@ -269,7 +269,7 @@ export default function ClinicalQualityPanel({ actor }: { actor: { id: string; r
           <Text label="单患者编号（选填）" value={generation.patient} onChange={patient => setGeneration({ ...generation, patient })} />
           <Text label="报告开始日" value={generation.start} onChange={start => setGeneration({ ...generation, start })} date />
           <Text label="报告结束日" value={generation.end} onChange={end => setGeneration({ ...generation, end })} date />
-          <Button disabled={busy || !generation.start || !generation.end} onClick={() => void action(async () => {
+          <Button variant="contained" disabled={busy || !generation.start || !generation.end} onClick={() => void action(async () => {
             const dates = qualityFilters('', generation.start, generation.end);
             const { data } = await api.post<Report>(`${ROOT}/reports`, { rule_id: rule.id,
               center_ids: ids(generation.centers), start: dates.start_date, end: dates.end_date, patient_id: generation.patient.trim() || null, operation_id: operation });
@@ -321,7 +321,7 @@ export default function ClinicalQualityPanel({ actor }: { actor: { id: string; r
             <Button disabled={busy} onClick={() => printReport(report.id)}>打印或另存 PDF</Button>
           </Stack> : actor.role === 'doctor' && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
             <Text label="人工复算底稿编号" value={reference} onChange={setReference} />
-            <Button disabled={busy || !reference.trim()} onClick={() => void action(async () => {
+            <Button variant="contained" disabled={busy || !reference.trim()} onClick={() => void action(async () => {
               const { data } = await api.post<Report>(`${ROOT}/reports/${report.id}/compare`, {
                 evidence_reference: reference, operation_id: operation,
                 counts: report.metrics.map(item => ({ metric: item.metric,

@@ -178,13 +178,13 @@ export default function HomePage() {
                     size="large"
                     endIcon={<ArrowForward />}
                     sx={{
-                      borderRadius: '12px',
+                      borderRadius: 'var(--radius-control)',
                       minHeight: 50,
                       px: 3,
                       fontWeight: 600,
                       fontSize: 15,
                       width: { xs: '100%', sm: 'auto' },
-                      boxShadow: '0 8px 20px rgba(37, 99, 235, 0.22)',
+                      boxShadow: (theme) => theme.customShadows.buttonHover,
                     }}
                   >
                     {text('进入我的工作台', 'Open my workspace')}
@@ -197,7 +197,7 @@ export default function HomePage() {
                     size="large"
                     endIcon={<ArrowForward />}
                     sx={{
-                      borderRadius: '12px',
+                      borderRadius: 'var(--radius-control)',
                       minHeight: 50,
                       px: 3,
                       fontWeight: 600,
@@ -215,7 +215,7 @@ export default function HomePage() {
                     size="large"
                     endIcon={<ArrowForward />}
                     sx={{
-                      borderRadius: '12px',
+                      borderRadius: 'var(--radius-control)',
                       minHeight: 50,
                       px: 3,
                       fontWeight: 600,
@@ -236,13 +236,13 @@ export default function HomePage() {
                         if (loginUrl) window.location.assign(loginUrl);
                       }}
                       sx={{
-                        borderRadius: '12px',
+                        borderRadius: 'var(--radius-control)',
                         minHeight: 50,
                         px: 3,
                         fontWeight: 600,
                         fontSize: 15,
                         width: { xs: '100%', sm: 'auto' },
-                        boxShadow: '0 8px 20px rgba(37, 99, 235, 0.22)',
+                        boxShadow: (theme) => theme.customShadows.buttonHover,
                       }}
                     >
                       {text('前往登录', 'Continue to sign in')}
@@ -328,7 +328,7 @@ export default function HomePage() {
                 >
                   <Box
                     sx={(theme) => ({
-                      borderRadius: '12px',
+                      borderRadius: 'var(--radius-control)',
                       display: 'grid',
                       placeItems: 'center',
                       flex: '0 0 42px',

@@ -7,4 +7,10 @@ function localRecordTime(value) {
   const day = [timestamp.getFullYear(), pad(timestamp.getMonth() + 1), pad(timestamp.getDate())].join('-');
   return day + ' ' + pad(timestamp.getHours()) + ':' + pad(timestamp.getMinutes());
 }
-module.exports = { localRecordTime };
+
+// Preserve calendar dates; publication timestamps represent instants.
+function localRecordDate(value) {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  return localRecordTime(value).slice(0, 10);
+}
+module.exports = { localRecordTime, localRecordDate };

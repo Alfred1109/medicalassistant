@@ -1,3 +1,5 @@
+import { messageBubble } from '../common/messageBubble';
+import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useInterface } from '../../interface/InterfaceProvider';
@@ -25,10 +27,23 @@ export default function ClinicalConversation({ id, task }: { id: string; task?: 
   useEffect(() => {
     const pane = log.current;
     const reply = latest.current;
-    if (pane && reply) {
-      // Scroll only the transcript; keep the composer and the page in place.
-      pane.scrollTop += reply.getBoundingClientRect().top - pane.getBoundingClientRect().top;
-    }
+    if (!pane || !reply) return;
+    // Reflow the latest reply with the viewport, unless the reader scrolled away.
+    let alignedTop = pane.scrollTop;
+    let previousEnd = 0;
+    const alignReply = () => {
+      // Compare against the previous layout: scroll events can arrive after resize.
+      const following = Math.abs(pane.scrollTop - alignedTop) <= 1 ||
+        Math.abs(pane.scrollTop - previousEnd) <= 1;
+      previousEnd = pane.scrollHeight - pane.clientHeight;
+      alignedTop = Math.min(previousEnd,
+        pane.scrollTop + reply.getBoundingClientRect().top - pane.getBoundingClientRect().top);
+      if (following) pane.scrollTop = alignedTop;
+    };
+    alignReply();
+    const observer = new ResizeObserver(alignReply);
+    observer.observe(pane);
+    return () => observer.disconnect();
   }, [turns]);
 
   const starter = id === 'builtin-followup'
@@ -75,17 +90,17 @@ export default function ClinicalConversation({ id, task }: { id: string; task?: 
     }
   }
 
-  return <Stack spacing={1.5} sx={{ overflowWrap: 'anywhere' }}>
+  return <Stack spacing={1.5} sx={{ maxWidth: 780, mx: 'auto', overflowWrap: 'anywhere' }}>
     {exit.prompt}{reset.prompt}
     <Stack direction="row" justifyContent="space-between" alignItems="center">
-      <Typography component="h2" variant="h6">{turns.length ? text(`已对话 ${turns.length} 轮`, `Turns: ${turns.length}`) : text('开始对话','Start a conversation')}</Typography>
+      <Typography component="h2" variant="h6" sx={{ display: "flex", alignItems: "center", gap: 1 }}><AutoAwesomeOutlined color="primary" />{turns.length ? text(`已对话 ${turns.length} 轮`, `Turns: ${turns.length}`) : text('开始对话','Start a conversation')}</Typography>
       {!!turns.length && <Button disabled={busy} onClick={async () => {
         if (await reset.ask('discard', text('结束当前对话并清空输入？已保存的问答记录不会删除。','End this conversation and clear the input? Saved records remain.'))) {
           setTurns([]); setExpired(false); setFailure(''); setQuery(''); input.current?.focus();
         }
       }}>{text('新对话','New chat')}</Button>}
     </Stack>
-    <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6 }}>{text(
+    <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6, bgcolor: "action.hover", px: 1.5, py: 1, borderRadius: "12px" }}>{text(
       '输入及最近 4 轮对话可能由外部模型处理。请勿输入可识别患者的信息。问答会保存，离开后不接续，换患者请开新对话。',
       'An external model may process your input and up to four prior turns. Exchanges are recorded; leaving ends this session. Omit identifiers and start fresh for each patient.')}</Typography>
     {!turns.length && task && <Typography variant="body2">{task}</Typography>}
@@ -97,17 +112,17 @@ export default function ClinicalConversation({ id, task }: { id: string; task?: 
     </Stack>}
     <Stack ref={log} role="log" aria-label={text('对话记录','Conversation history')} tabIndex={turns.length ? 0 : -1}
       spacing={2} sx={{
-        '--chat-chrome': '24rem',
+        '--chat-chrome': '25rem',
         '@container workspace (max-width: 20rem)': { '--chat-chrome': '29rem' },
         maxHeight: 'clamp(10rem, calc(100dvh - var(--top-bar, 64px) - var(--bottom-bar, 0px) - var(--chat-chrome)), 40rem)',
         overflowY: 'auto', overflowAnchor: 'none',
         '&& :is(h1,h2,h3,h4,h5,h6)': { typography: 'subtitle1', fontWeight: 700, mt: 1.5, mb: 0.5 },
         '&& :is(p,li)': { lineHeight: 1.75 }, '&& pre': { whiteSpace: 'pre-wrap' }, pr: 0.5, '& > *': { flexShrink: 0 },
         '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
-      {turns.map((turn, i) => <Stack spacing={1} key={turn.id}>
-        <Paper variant="outlined" sx={{ p: 1.5, alignSelf: 'end', maxWidth: '90%', bgcolor: 'primary.light', border: 0, borderBottomRightRadius: 2, whiteSpace: 'pre-wrap' }}>{turn.question}</Paper>
+      {turns.map((turn, i) => <Stack spacing={1.5} key={turn.id}>
+        <Paper elevation={0} sx={{ ...messageBubble(true), alignSelf: 'end', maxWidth: { xs: '90%', sm: '80%' }, whiteSpace: 'pre-wrap' }}>{turn.question}</Paper>
         <div ref={i === turns.length - 1 ? latest : null}>
-          <Typography variant="caption" color="primary">{text('AI 草稿 · 非诊疗意见，请核对原始记录','AI draft · not medical advice; verify records')}</Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: "flex", gap: 0.75, alignItems: "center", mb: 0.5 }}><AutoAwesomeOutlined color="primary" fontSize="small" />{text('AI 草稿 · 非诊疗意见，请核对原始记录','AI draft · not medical advice; verify records')}</Typography>
           <MarkdownRenderer textOnlyLinks content={turn.answer} />
         </div>
       </Stack>)}
@@ -121,11 +136,11 @@ export default function ClinicalConversation({ id, task }: { id: string; task?: 
       }}>{text('保留问题，开启新对话', 'Keep question and start a new chat')}</Button>
     </Alert>}
     {failure && <Alert severity="warning">{failure}</Alert>}
-    <Stack component="form" onSubmit={send} direction="row" alignItems="end" spacing={1} sx={{ pt: 1.5, borderTop: 1, borderColor: "divider" }}>
+    <Stack component="form" onSubmit={send} direction="row" alignItems="center" spacing={1} sx={{ p: 1, border: 1, borderColor: "divider", borderRadius: "18px", "&:focus-within": { borderColor: "primary.main" }, "& fieldset": { border: 0 } }}>
       <TextField fullWidth size="small" multiline minRows={2} maxRows={5} inputRef={input} inputProps={{ maxLength: 6000 }}
         label={expired ? text('已保留的问题','Saved question') : turns.length ? text('继续追问','Follow up') : text('输入问题或脱敏记录','Question or de-identified notes')}
         value={query} disabled={busy} onChange={e => setQuery(e.target.value)} />
-      <Button sx={{ minHeight: 44 }} type="submit" variant="contained" disabled={expired || busy || !query.trim()}>
+      <Button sx={{ minHeight: 44, flexShrink: 0, maxWidth: "44%" }} type="submit" variant="contained" disabled={expired || busy || !query.trim()}>
         {busy ? text('正在生成…','Generating…') : text('发送','Send')}
       </Button>
     </Stack>

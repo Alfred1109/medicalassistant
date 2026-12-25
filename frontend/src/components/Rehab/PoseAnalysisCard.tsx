@@ -132,14 +132,14 @@ export function PoseAnalysisCard({
           <Paper
             key={item.media_id}
             variant="outlined"
-            sx={{ p: 1.5, bgcolor: 'action.hover', borderStyle: 'dashed' }}
+            sx={{ p: 2, bgcolor: 'background.default', border: 0 }}
           >
             <Stack spacing={0.75}>
               <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
                 <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
                   <Typography variant="subtitle2">AI 骨架预审参考</Typography>
                   {item.status === 'pending' || item.status === 'processing' ? (
-                    <Chip size="small" label={item.status === 'pending' ? '排队分析中' : '骨架识别中'} />
+                    <Chip role="status" color="info" size="small" icon={<CircularProgress size={14} color="inherit" />} label={item.status === 'pending' ? '排队分析中' : '骨架识别中'} />
                   ) : item.status === 'failed' ? (
                     <Chip size="small" color="error" label="分析失败" />
                   ) : badge ? (

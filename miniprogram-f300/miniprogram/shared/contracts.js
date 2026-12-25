@@ -1,6 +1,13 @@
 // GENERATED FROM shared/contracts.mjs — DO NOT EDIT DIRECTLY.
 // Run `node scripts/sync_shared.mjs` to regenerate.
 
+// Decorative only. Match named activities conservatively, never goals or advice.
+function hasWalkingActivity(plan) {
+  return !plan?.completion && Array.isArray(plan?.items) && plan.items.some(item =>
+    item?.intervention_type === 'exercise' && typeof item.name === 'string' &&
+    /^(室内|户外|日常)?(步行|散步|慢走|快走)(训练|记录)?$|^walking( exercise)?$/i.test(item.name.trim()));
+}
+
 const FOLLOWUP_ROLES = ['patient', 'doctor', 'health_manager', 'admin'];
 
 const ROLE_LABELS = {
@@ -146,6 +153,7 @@ module.exports = {
   STAFF_TASK_LAUNCH_STATUSES,
   PATIENT_QUESTIONNAIRE_STATUS_LABELS,
   PATIENT_SELF_SNAPSHOT_FIELDS,
+  hasWalkingActivity,
   validObjectId,
   stableJson,
   serializePatientSelfSnapshot,

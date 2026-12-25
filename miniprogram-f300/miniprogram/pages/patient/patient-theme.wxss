@@ -1,3 +1,12 @@
+.page.care-cover {
+  background-image: radial-gradient(ellipse closest-side, var(--wash), transparent);
+  background-position: right -140rpx top -90rpx;
+  background-size: 780rpx 460rpx;
+}
+.care-heading { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.care-scene { width: 40%; height: 144rpx; flex: none; pointer-events: none; }
+.mode-dark .care-scene, .mode-dark .scene-side .role-scene { opacity: .85; }
+
 button.primary, button[type="primary"] { color: var(--on-accent); background: var(--accent); }
 button.secondary { color: var(--accent); background: var(--accent-soft); }
 

@@ -118,9 +118,11 @@ const HealthStatus: React.FC = () => {
 
         <Stack spacing={1}>
           <Typography variant="h6" component="h2">{text('指标达标对照', 'Indicator range check')}</Typography>
-          {indicatorMeta.message && <Typography variant="body2" color="text.secondary">{indicatorMeta.message}</Typography>}
+          {indicatorMeta.message && <Typography variant="body2" color="text.secondary">
+            {indicatorMeta.configured ? indicatorMeta.message : text('未配置指标，不计算达标率或 ICF 评分', 'No indicators configured. No target rate or ICF score.')}
+          </Typography>}
           {indicatorMeta.coverage && <Typography variant="body2" color="text.secondary">{text(`最近一次对照：${indicatorMeta.coverage.inside}/${indicatorMeta.coverage.compared} 项达标`, `Most recent comparison: ${indicatorMeta.coverage.inside} of ${indicatorMeta.coverage.compared} within range`)}</Typography>}
-          {!loading && !error && indicators.length === 0 && (
+          {!loading && !error && (indicatorMeta.configured || !indicatorMeta.message) && indicators.length === 0 && (
             <Alert severity="info">{text('还没有可对照的指标数据。', 'There are no indicator values to compare yet.')}</Alert>
           )}
           {indicators.length > 0 && (

@@ -22,6 +22,7 @@ interface AnalyticsChartProps {
   data: any[];
   type: ChartType;
   height?: number;
+  countSeries?: boolean;
   loading?: boolean;
   xKey?: string;
   yKeys?: string[];
@@ -40,6 +41,7 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
   data = [],
   type = 'line',
   height = 300,
+  countSeries = false,
   loading = false,
   xKey = 'date',
   yKeys = [],
@@ -48,7 +50,7 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
   valueKey = 'value',
   tooltipFormatter
 }) => {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
   // 如果没有指定yKeys，则尝试从第一个数据点中提取
   const getYKeys = (): string[] => {
     if (yKeys.length > 0) return yKeys;
@@ -70,7 +72,7 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
   // 默认的tooltip格式化函数
   const defaultTooltipFormatter: TooltipFormatter = (value: any) => {
     if (typeof value === 'number') {
-      return value.toFixed(1);
+      return String(value);
     }
     return value?.toString() || '';
   };
@@ -118,6 +120,38 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
     );
   }
   
+  const series = type === 'pie' ? [valueKey] : actualYKeys;
+  const axis = type === 'pie' ? nameKey : xKey;
+  const color = (key: string, index: number) => colors[key] || (index === 0 ? 'var(--rehab-accent)' : getColorForKey(key, index));
+  const readable = (key: string) => key === 'value' ? (countSeries ? text('数量', 'Count') : text('数值', 'Value')) : key;
+  const integers = series.every(key => data.every(row => Number.isInteger(row[key])));
+  const counts = integers && series.length > 0 && data.every(row => series.every(key => row[key] >= 0));
+  const active = data.filter(row => series.some(key => row[key] > 0));
+  // Collapse sparse counts only, never discard a zero observation from a measured trend.
+  const sparse = counts && (type === 'pie' || countSeries) && active.length <= 1;
+  const single = data.length === 1 && series.length > 0 && type !== 'scatter';
+  const compact = sparse || single;
+  const displayed = single ? data[0] : active[0];
+  const tooltipStyle = {
+    background: 'var(--rehab-surface)', color: 'var(--rehab-ink)', border: '1px solid var(--rehab-line)',
+    borderRadius: 14, fontSize: '.875rem',
+  };
+  const tick = { fontSize: 12, fill: 'var(--rehab-muted)' };
+  const details = <Box component="details" sx={{ mt: 1 }}>
+    <Box component="summary" sx={{ cursor: 'pointer', color: 'primary.main', py: 1.5, typography: 'body2' }}>
+      {text('查看数据', 'View values')}
+    </Box>
+    <Box component="table" sx={{ width: '100%', tableLayout: 'fixed', fontSize: '.875rem',
+      '& th, & td': { textAlign: 'right', overflowWrap: 'anywhere', py: .75, borderBottom: 1, borderColor: 'divider' },
+      '& th:first-of-type': { textAlign: 'left' } }}>
+      <thead><tr><th scope="col">{text('项目', 'Item')}</th>
+        {series.map(key => <th scope="col" key={key}>{readable(key)}</th>)}</tr></thead>
+      <tbody>{data.map((row, i) => <tr key={i}><th scope="row">{row[axis]}</th>
+        {series.map(key => <td key={key}>{row[key] == null ? '—' : tooltipFormatter ? tooltipFormatter(row[key], key) : row[key]}</td>)}
+      </tr>)}</tbody>
+    </Box>
+  </Box>;
+
   // 根据图表类型渲染不同的图表
   const renderChart = () => {
     switch (type) {
@@ -125,18 +159,18 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
         return (
           <ResponsiveContainer width="100%" height={height}>
             <LineChart data={data}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey={xKey} />
-              <YAxis />
-              <Tooltip formatter={tooltipFormatter || defaultTooltipFormatter} />
-              <Legend />
+              <CartesianGrid vertical={false} stroke="currentColor" strokeOpacity={0.09} />
+              <XAxis dataKey={xKey} tick={tick} tickLine={false} axisLine={false} minTickGap={16} />
+              <YAxis tick={tick} tickLine={false} axisLine={false} width={44} allowDecimals={!integers} />
+              <Tooltip contentStyle={tooltipStyle} formatter={tooltipFormatter || defaultTooltipFormatter} />
+              {actualYKeys.length > 1 && <Legend iconType="circle" iconSize={8} />}
               {actualYKeys.map((key, index) => (
-                <Line 
-                  key={key}
-                  type="monotone" 
+                <Line isAnimationActive={false} name={readable(key)} key={key}
+                  type="linear"
                   dataKey={key} 
-                  stroke={getColorForKey(key, index, colors)}
-                  activeDot={{ r: 8 }}
+                  stroke={color(key, index)}
+                  strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"
+                  dot={{ r: 3, strokeWidth: 2, fill: 'var(--rehab-surface)' }} activeDot={{ r: 5 }}
                 />
               ))}
             </LineChart>
@@ -147,16 +181,15 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
         return (
           <ResponsiveContainer width="100%" height={height}>
             <BarChart data={data}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey={xKey} />
-              <YAxis />
-              <Tooltip formatter={tooltipFormatter || defaultTooltipFormatter} />
-              <Legend />
+              <CartesianGrid vertical={false} stroke="currentColor" strokeOpacity={0.09} />
+              <XAxis dataKey={xKey} tick={tick} tickLine={false} axisLine={false} minTickGap={16} />
+              <YAxis tick={tick} tickLine={false} axisLine={false} width={44} allowDecimals={!integers} />
+              <Tooltip contentStyle={tooltipStyle} formatter={tooltipFormatter || defaultTooltipFormatter} />
+              {actualYKeys.length > 1 && <Legend iconType="circle" iconSize={8} />}
               {actualYKeys.map((key, index) => (
-                <Bar 
-                  key={key} 
+                <Bar isAnimationActive={false} name={readable(key)} radius={[5,5,0,0]} maxBarSize={36} key={key}
                   dataKey={key} 
-                  fill={getColorForKey(key, index, colors)}
+                  fill={color(key, index)}
                 />
               ))}
             </BarChart>
@@ -167,18 +200,17 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
         return (
           <ResponsiveContainer width="100%" height={height}>
             <AreaChart data={data}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey={xKey} />
-              <YAxis />
-              <Tooltip formatter={tooltipFormatter || defaultTooltipFormatter} />
-              <Legend />
+              <CartesianGrid vertical={false} stroke="currentColor" strokeOpacity={0.09} />
+              <XAxis dataKey={xKey} tick={tick} tickLine={false} axisLine={false} minTickGap={16} />
+              <YAxis tick={tick} tickLine={false} axisLine={false} width={44} allowDecimals={!integers} />
+              <Tooltip contentStyle={tooltipStyle} formatter={tooltipFormatter || defaultTooltipFormatter} />
+              {actualYKeys.length > 1 && <Legend iconType="circle" iconSize={8} />}
               {actualYKeys.map((key, index) => (
-                <Area 
-                  key={key}
-                  type="monotone" 
+                <Area isAnimationActive={false} name={readable(key)} key={key}
+                  type="linear"
                   dataKey={key} 
-                  stroke={getColorForKey(key, index, colors)}
-                  fill={getColorForKey(key, index, colors)} fillOpacity={0.5}
+                  stroke={color(key, index)}
+                  fill={color(key, index)} fillOpacity={0.14}
                 />
               ))}
             </AreaChart>
@@ -193,22 +225,21 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
                 data={data}
                 cx="50%"
                 cy="50%"
-                labelLine={true}
-                outerRadius={height / 3}
+                labelLine={false} innerRadius="52%" isAnimationActive={false}
+                outerRadius="78%"
                 fill="var(--rehab-chart-alt)"
                 dataKey={valueKey}
                 nameKey={nameKey}
-                label={({ name, value }) => `${name}: ${value}`}
               >
                 {data.map((entry, index) => (
                   <Cell 
                     key={`cell-${index}`} 
-                    fill={entry.color || COLORS[index % COLORS.length]} 
+                    fill={entry.color || (index === 0 ? 'var(--rehab-accent)' : COLORS[index % COLORS.length])}
                   />
                 ))}
               </Pie>
-              <Tooltip formatter={tooltipFormatter || defaultTooltipFormatter} />
-              <Legend />
+              <Tooltip contentStyle={tooltipStyle} formatter={tooltipFormatter || defaultTooltipFormatter} />
+              <Legend iconType="circle" iconSize={8} />
             </PieChart>
           </ResponsiveContainer>
         );
@@ -220,14 +251,14 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
               <CartesianGrid />
               <XAxis type="number" dataKey={xKey} name={xKey} />
               <YAxis dataKey={actualYKeys[0]} name={actualYKeys[0]} />
-              <Tooltip cursor={{ strokeDasharray: '3 3' }} formatter={tooltipFormatter || defaultTooltipFormatter} />
-              <Legend />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ strokeDasharray: '3 3' }} formatter={tooltipFormatter || defaultTooltipFormatter} />
+              {actualYKeys.length > 1 && <Legend iconType="circle" iconSize={8} />}
               {actualYKeys.map((key, index) => (
                 <Scatter 
                   key={key} 
                   name={key} 
                   data={data} 
-                  fill={getColorForKey(key, index, colors)}
+                  fill={color(key, index)}
                 />
               ))}
             </ScatterChart>
@@ -256,13 +287,29 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
   };
   
   return (
-    <Box>
+    <Box sx={{
+      // Keep inactive tooltips measurable without retaining desktop offsets after resize.
+      '& .recharts-tooltip-wrapper[style*="visibility: hidden"]': { transform: 'none !important' }
+    }}>
       {title && (
         <Typography variant="subtitle1" gutterBottom align="center">
           {title}
         </Typography>
       )}
-      {renderChart()}
+      {compact ? <Box sx={{ px: 2, py: 1.5, bgcolor: 'action.hover', borderRadius: '16px', overflowWrap: 'anywhere' }}>
+        {displayed ? <>
+          <Typography variant="body2" color="text.secondary">{displayed[axis]}</Typography>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
+            {series.map(key => <Box key={key}>
+              <Typography sx={{ fontSize: '1.75rem', fontWeight: 700, color: 'primary.main', fontVariantNumeric: 'tabular-nums' }}>
+                {displayed[key] == null ? '—' : tooltipFormatter ? tooltipFormatter(displayed[key], key) : displayed[key]}
+              </Typography>
+              {type !== 'pie' && <Typography variant="body2">{readable(key)}</Typography>}
+            </Box>)}
+          </Box>
+        </> : <Typography>{text('各项计数均为 0', 'All counts are zero')}</Typography>}
+      </Box> : renderChart()}
+      {type !== 'scatter' && !single && details}
     </Box>
   );
 };

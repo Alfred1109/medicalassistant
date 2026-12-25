@@ -25,7 +25,7 @@ export const ICF_QUALIFIER_LABELS: Record<number, string> = {
   4: '完全',
 };
 
-export const ICF_PENDING_CONFIRMATION_NOTE = '字典口径待临床确认，可后台维护。';
+export const ICF_PENDING_CONFIRMATION_NOTE = '默认字典、指标阈值和判定结论待临床确认。';
 
 export interface IcfItemInput {
   code: string;

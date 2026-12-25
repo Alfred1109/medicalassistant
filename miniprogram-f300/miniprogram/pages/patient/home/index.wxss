@@ -5,13 +5,13 @@
   padding: 16rpx 0 42rpx;
   box-sizing: border-box;
 }
-.hero { display: flex; align-items: center; gap: 20rpx; padding: 26rpx 32rpx 22rpx; }
+.hero { display: flex; align-items: center; gap: 16rpx; padding: 0 32rpx 16rpx; }
 .hero-copy { flex: 1; min-width: 0; }
 .title { color: var(--ink); font-size: var(--type-page); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 .hero-subtitle { margin-top: 10rpx; color: var(--muted); font-size: var(--type-body); line-height: 1.5; }
 .home-heading { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin: 36rpx 32rpx 16rpx; color: var(--ink); font-size: var(--type-section); font-weight: 700; }
 button.heading-link { width: auto; flex: none; min-height: 76rpx; margin: 0; padding: 0 8rpx 0 14rpx; color: var(--accent); background: transparent; font-size: var(--type-status); font-weight: 400; line-height: 1.45; display: flex; align-items: center; justify-content: center; }
-.patient-list { border-radius: 26rpx; box-shadow: 0 6rpx 22rpx rgba(130, 82, 92, .055); }
+.patient-list { border-radius: var(--radius-panel); box-shadow: none; }
 .data-section { padding: 0; }
 .mini-state, .empty-state, .todo-row { padding: 26rpx 28rpx; }
 .mini-state, .empty-state { color: var(--muted); font-size: var(--type-body); line-height: 1.55; }
@@ -29,14 +29,14 @@ button.heading-link { width: auto; flex: none; min-height: 76rpx; margin: 0; pad
 .next-label { color: var(--accent); font-size: var(--type-secondary); font-weight: 700; }
 .todo-count-pill { padding: 6rpx 16rpx; border-radius: 999rpx; color: var(--accent); background: var(--accent-soft); font-size: var(--type-status); font-weight: 600; }
 .next-title { margin-top: 10rpx; color: var(--ink); font-size: var(--type-section); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
-button.next-action { width: 100%; max-width: 100%; min-height: 98rpx; margin: 24rpx 0 0; padding: 18rpx 28rpx; border-radius: 20rpx; color: var(--on-accent); background: var(--accent); font-size: var(--type-action); font-weight: 600; line-height: 1.4; }
+button.next-action { width: 100%; max-width: 100%; min-height: 98rpx; margin: 24rpx 0 0; padding: 18rpx 28rpx; border-radius: 48rpx; color: var(--on-accent); background: var(--accent); font-size: var(--type-action); font-weight: 600; line-height: 1.4; }
 .plan-state { flex: none; max-width: 100%; border-radius: 999rpx; padding: 8rpx 18rpx; color: var(--sage); background: var(--sage-soft); font-size: var(--type-secondary); font-weight: 600; line-height: 1.4; }
-.plan-section { border: 1rpx solid var(--line); border-radius: 26rpx; }
+.plan-section { border-radius: var(--radius-panel); }
 .plan-overview { padding: 28rpx; }
 .plan-heading, .plan-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 14rpx; }
 .plan-name { text-wrap: balance; min-width: 0; flex: 1 1 250rpx; color: var(--ink); font-size: var(--type-object); font-weight: 700; overflow-wrap: anywhere; }
 .plan-actions { margin-top: 24rpx; }
-button.plan-action { flex: 1 1 7em; min-height: 94rpx; margin: 0; padding: 18rpx 24rpx; border-radius: 18rpx; font-size: var(--type-action); font-weight: 600; line-height: 1.4; }
+button.plan-action { flex: 1 1 7em; min-height: 94rpx; margin: 0; padding: 18rpx 24rpx; border-radius: 48rpx; font-size: var(--type-action); font-weight: 600; line-height: 1.4; }
 .plan-overview + .plan-overview { border-top: 1rpx solid var(--line); }
 
 
@@ -51,8 +51,8 @@ button.plan-action { flex: 1 1 7em; min-height: 94rpx; margin: 0; padding: 18rpx
 
 .daily-entry { margin-top: 28rpx; }
 .brand { color: var(--accent); font-size: var(--type-status); font-weight: 700; margin-bottom: 12rpx; }
-.scene-side { width: 39%; display: flex; flex-direction: column; align-items: flex-end; }
-.scene-side .role-scene { width: 100%; height: 132rpx; }
+.scene-side { width: 46%; display: flex; flex-direction: column; align-items: flex-end; }
+.scene-side .role-scene { width: 100%; height: 164rpx; }
 .scene-side .heading-link { gap: 10rpx; padding: 0 20rpx; border-radius: 48rpx; background: var(--surface); }
 .scene-side .section-icon, .plan-ask .section-icon { width: 36rpx; height: 36rpx; padding: 0; background: transparent; }
 .clear-tasks { background: var(--sage-soft); color: var(--sage); margin: 12rpx 24rpx; padding: 0 20rpx; border-radius: 24rpx; }
@@ -65,11 +65,18 @@ button.plan-action { flex: 1 1 7em; min-height: 94rpx; margin: 0; padding: 18rpx
 .discover .tool-grid { margin: 0 24rpx; padding: 12rpx 8rpx; gap: 0; background: var(--surface); border-radius: var(--panel-radius); box-shadow: var(--panel-shadow); }
 .discover button.tool { border: 0; padding: 22rpx 4rpx; font-size: var(--type-secondary); font-weight: 600; }
 .tool-art { display:flex; align-items:center; justify-content:center; width: 88rpx; height: 88rpx; background: var(--accent-soft); border-radius: 30rpx; }
-.discover > view:nth-child(2) .tool-art { background: var(--sage-soft); }
-.discover > view:nth-child(3) .tool-art { background: var(--butter-soft); }
+.tool-art.tool-records, .tool-art.tool-metrics, .tool-art.tool-devices { background:var(--sage-soft); }
+.tool-art.tool-plans { background:var(--sage-soft); }
+.tool-art.tool-assistant { background:var(--lavender-soft); }
+.tool-art.tool-tasks { background:var(--butter-soft); }
+.tool-art.tool-reports, .tool-art.tool-followups, .tool-art.tool-questionnaires { background:var(--mist-soft); }
 @media (min-width: 365px) {
   .discover .four { grid-template-columns: repeat(4,minmax(0,1fr)); }
   .reading-large .discover .four { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 .discover .home-heading { justify-content:flex-start; }
 .discover .trail { max-width:136rpx; }
+
+.tool-search { display:flex; align-items:center; gap:16rpx; margin:0 24rpx; padding:0 24rpx; min-height:88rpx; background:var(--surface); border:1rpx solid var(--line); border-radius:24rpx; }
+.tool-search input { flex:1; min-width:0; height:88rpx; color:var(--ink); font-size:var(--type-body); }
+.tool-search button { display:flex; align-items:center; justify-content:center; margin:0; padding:0; min-width:88rpx; min-height:88rpx; font-size:var(--type-secondary); background:transparent; color:var(--ink); }

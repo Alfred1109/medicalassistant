@@ -27,8 +27,8 @@
 .messages { height: 54vh; min-height: 360rpx; max-height: 600rpx; padding: 18rpx 20rpx; box-sizing: border-box; background: var(--canvas); }
 .message-row { display: flex; justify-content: flex-start; margin: 16rpx 0; }
 .message-row.mine { justify-content: flex-end; }
-.bubble { max-width: 84%; padding: 18rpx 22rpx; border: 1rpx solid var(--line); border-radius: 22rpx 22rpx 22rpx 6rpx; color: var(--ink); background: var(--surface); }
-.mine-bubble { border-color: var(--accent); border-radius: 22rpx 22rpx 6rpx 22rpx; color: var(--on-accent); background: var(--accent); }
+.bubble { max-width: 84%; padding: 18rpx 22rpx; border: 1rpx solid var(--line); border-radius: var(--radius-bubble) var(--radius-bubble) var(--radius-bubble) var(--radius-tail); color: var(--ink); background: var(--surface); }
+.mine-bubble { border-color: transparent; border-radius: var(--radius-bubble) var(--radius-bubble) var(--radius-tail) var(--radius-bubble); color: var(--on-accent); background: var(--accent); }
 .message-content { white-space: pre-wrap; word-break: break-word; font-size: var(--type-body); line-height: 1.6; }
 .timestamp { margin-top: 8rpx; opacity: .75; font-size: var(--type-caption); text-align: right; }
 .composer { display: flex; align-items: flex-end; gap: 12rpx; padding: 16rpx; border-top: 1rpx solid var(--line); background: var(--surface); }
@@ -161,6 +161,8 @@ button.notification-row {
 .thread-layout .attachment-draft { max-height: 24vh; overflow-y: auto; }
 
 .entry-icon { width:52rpx; height:52rpx; padding:14rpx; border-radius:24rpx; background:var(--accent-soft); flex-shrink:0; }
-.patient-layout button.assistant-link { background:linear-gradient(110deg,var(--accent-soft),var(--surface)); }
-.patient-layout .assistant-link .entry-icon { background:var(--surface); border-radius:50%; }
+.patient-layout button.assistant-link { background:var(--surface); }
+.list-actions button.refresh { min-width:44px; min-height:44px; padding:0; color:var(--muted); background:transparent; border:0; font-size:var(--type-section); }
+.list-actions button.new-chat { background:var(--accent); color:var(--on-accent); min-height:44px; border:0; }
+.patient-layout .assistant-link .entry-icon { background:var(--lavender-soft); border-radius:50%; }
 .thread-layout .bubble { line-height:1.65; box-shadow:var(--panel-shadow); overflow-wrap:anywhere; }

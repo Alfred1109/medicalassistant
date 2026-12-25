@@ -1,0 +1,32 @@
+<button class="entry {{compact ? 'compact' : ''}}" disabled="{{disabled}}" aria-label="语音录入" bindtap="start">
+  <view class="mic"><view></view></view><text wx:if="{{!compact}}">语音录入</text>
+</button>
+<root-portal wx:if="{{stage}}">
+  <view class="mask" catchtouchmove="noop">
+    <view class="sheet" aria-role="dialog" aria-label="语音录入">
+      <view class="title">语音录入</view>
+      <view wx:if="{{stage === 'asking'}}">请允许使用麦克风</view>
+      <view wx:if="{{stage === 'recording'}}" class="time">请说话 · {{seconds}} / 30 秒</view>
+      <view wx:if="{{stage === 'working' || stage === 'stopping'}}">正在转成文字…</view>
+      <view wx:if="{{stage === 'recording' || stage === 'ready'}}" class="hint">录音仅传到本系统转写，不会自动发送。</view>
+      <button wx:if="{{stage === 'failed'}}" open-type="openSetting">麦克风设置</button>
+      <button wx:if="{{stage === 'review' || stage === 'ready'}}" bindtap="play">{{playing ? '停止回听' : '回听录音'}}</button>
+      <block wx:if="{{stage === 'review'}}">
+        <view class="row">
+          <button class="{{!formatted ? 'active' : ''}}" data-mode="raw" bindtap="mode">原话</button>
+          <button class="{{formatted ? 'active' : ''}}" data-mode="standard" bindtap="mode">标准表达</button>
+        </view>
+        <textarea maxlength="-1" aria-label="核对后填入" value="{{formatted ? standard : transcript}}" bindinput="edit" />
+        <view class="hint">请核对数字、时间和有无不适。</view>
+      </block>
+      <view wx:if="{{error}}" class="error">{{error}}</view>
+      <button class="active" wx:if="{{stage === 'recording'}}" bindtap="stop">结束并转文字</button>
+      <button class="active" wx:if="{{stage === 'ready'}}" bindtap="convert">转为文字</button>
+      <button class="active" wx:if="{{stage === 'review'}}" bindtap="insert">确认填入</button>
+      <view class="row">
+        <button bindtap="cancel">取消</button>
+        <button wx:if="{{stage === 'review' || stage === 'ready' || stage === 'failed'}}" bindtap="start">重录</button>
+      </view>
+    </view>
+  </view>
+</root-portal>

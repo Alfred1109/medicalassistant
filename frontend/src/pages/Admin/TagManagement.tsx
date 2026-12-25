@@ -171,7 +171,7 @@ const TagManagement: React.FC = () => {
               {uiLabel("暂无标签数据")}
             </Typography>
             <Typography variant="caption" color="text.disabled" display="block" sx={{ mt: 1 }}>
-              {currentCategory === '全部' ? '添加标签后会显示在这里' : '该类别暂时没有标签'}
+              {currentCategory === '全部' ? '暂无标签' : '该类别暂时没有标签'}
             </Typography>
           </Box>
         ) : (

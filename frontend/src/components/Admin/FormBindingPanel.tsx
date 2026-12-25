@@ -166,6 +166,6 @@ export default function FormBindingPanel({ requestChange, onGuard, project }: Pa
         <Typography>版本 {revoking.version} · {FORM_PURPOSE_LABELS[revoking.purpose] || revoking.purpose}</Typography>
       </Box>}
       <Typography sx={{ mb: 2 }}>{uiLabel("撤销后保留历史记录。请填写原因。")}</Typography><TextField autoFocus fullWidth label={uiLabel("撤销原因")} disabled={busy} value={reason} inputProps={{ maxLength: 256 }} onChange={event => setReason(event.target.value)} />
-    </DialogContent><DialogActions><Button disabled={busy} onClick={cancelRevoke}>{uiLabel("取消")}</Button><Button color="error" disabled={busy || !reason.trim()} onClick={() => void revoke()}>{uiLabel("确认撤销")}</Button></DialogActions></Dialog>
+    </DialogContent><DialogActions><Button variant="contained" disabled={busy} onClick={cancelRevoke}>{uiLabel("取消")}</Button><Button variant="contained" color="error" disabled={busy || !reason.trim()} onClick={() => void revoke()}>{uiLabel("确认撤销")}</Button></DialogActions></Dialog>
   </>;
 }

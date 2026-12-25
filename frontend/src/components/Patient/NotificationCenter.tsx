@@ -3,7 +3,7 @@ import React, { useState, useMemo } from 'react';
 import {
   Box, Paper, Typography, List, ListItem, ListItemAvatar, 
   ListItemText, Avatar, IconButton, Divider, Badge, Tooltip,
-  Button, Menu, MenuItem, ListItemIcon, Tabs, Tab, Chip,
+  Dialog, DialogTitle, DialogContent, DialogActions, Button, Menu, MenuItem, ListItemIcon, Tabs, Tab, Chip,
   CircularProgress
 } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -94,6 +94,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
   onSettingsClick
 }) => {
   const { label: uiLabel, text } = useInterface();
+  const [confirmClear, setConfirmClear] = useState(false);
   const [currentTab, setCurrentTab] = useState<string>('all');
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [filterMenuAnchorEl, setFilterMenuAnchorEl] = useState<null | HTMLElement>(null);
@@ -168,7 +169,8 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
   
   // 处理清除所有通知
   const handleClearAll = async () => {
-    if (onClearAll) {
+    if (onClearAll && !loading) {
+      setConfirmClear(false);
       try {
         await onClearAll();
       } catch (error) {
@@ -452,19 +454,19 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
               horizontal: 'right',
             }}
           >
-            <MenuItem onClick={handleMarkAllAsRead}>
+            <MenuItem disabled={loading} onClick={handleMarkAllAsRead}>
               <ListItemIcon>
                 <CheckCircleIcon fontSize="small" />
               </ListItemIcon>
               <ListItemText>{uiLabel("全部标记为已读")}</ListItemText>
             </MenuItem>
-            <MenuItem onClick={handleClearAll}>
+            <MenuItem disabled={loading || !onClearAll || !notifications.length} onClick={() => { handleMenuClose(); setConfirmClear(true); }}>
               <ListItemIcon>
                 <DeleteIcon fontSize="small" />
               </ListItemIcon>
               <ListItemText>{uiLabel("清空所有通知")}</ListItemText>
             </MenuItem>
-            <MenuItem onClick={handleRefresh}>
+            <MenuItem disabled={loading} onClick={handleRefresh}>
               <ListItemIcon>
                 <RefreshIcon fontSize="small" />
               </ListItemIcon>
@@ -617,6 +619,14 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
           )}
         </List>
       )}
+      <Dialog open={confirmClear} onClose={() => setConfirmClear(false)} aria-labelledby="clear-notifications">
+        <DialogTitle id="clear-notifications">{text('清空所有通知？', 'Clear all notifications?')}</DialogTitle>
+        <DialogContent>{text('将永久删除所有分页中的已读和未读通知，无法恢复。', 'This permanently deletes read and unread notifications on all pages.')}</DialogContent>
+        <DialogActions>
+          <Button autoFocus onClick={() => setConfirmClear(false)}>{uiLabel('取消')}</Button>
+          <Button variant="contained" color="error" disabled={loading} onClick={handleClearAll}>{text('确认清空', 'Clear all')}</Button>
+        </DialogActions>
+      </Dialog>
     </Paper>
   );
 };

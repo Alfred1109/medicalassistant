@@ -568,7 +568,7 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setActionDialogOpen(false)}>{text('取消', 'Cancel')}</Button>
-          <Button 
+          <Button variant="contained"
             onClick={handleActionConfirm} 
             color={
               actionType === 'complete' ? 'success' :

@@ -718,7 +718,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setCancelTarget(null)} disabled={submitting}>{text('返回', 'Back')}</Button>
-          <Button onClick={handleCancelSubmit} color="error" disabled={submitting}>
+          <Button variant="contained" onClick={handleCancelSubmit} color="error" disabled={submitting}>
             {submitting ? <CircularProgress size={22} /> : text('确认取消随访', 'Confirm cancellation')}
           </Button>
         </DialogActions>

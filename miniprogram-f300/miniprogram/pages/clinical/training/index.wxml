@@ -68,7 +68,7 @@
   </view>
   <view wx:if="{{selectedPlanId}}" class="card">
     <view class="section-title">训练周期管理</view>
-    <view wx:if="{{!cycles.length && !loading && !error}}" class="empty">尚未创建周期，可在下方设置患者训练时间段。</view>
+    <view wx:if="{{!cycles.length && !loading && !error}}" class="empty">暂无训练周期</view>
     <view wx:for="{{cycles}}" wx:key="id" class="record">
       <view class="record-title">{{item.title}}</view>
       <view class="meta">{{item.start_date}} 至 {{item.end_date}} · {{item.status === 'accepted' ? '已验收' : '进行中'}}</view>

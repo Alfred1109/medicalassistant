@@ -15,7 +15,6 @@
   <view wx:elif="{{!items.length}}" class="state empty">
     <image class="art-empty" mode="aspectFit" aria-hidden="true" src="/art/journal.svg" />
     <view class="empty-title">{{statusFilter ? '当前状态下暂无问卷' : '暂无问卷任务'}}</view>
-    <view wx:if="{{!statusFilter}}">医护分配问卷后，会显示在这里。</view>
   </view>
   <view wx:for="{{items}}" wx:key="id" class="card">
     <view class="task-title">{{item.questionnaireTitle || item.visitName || '问卷任务'}}</view>

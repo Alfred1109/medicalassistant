@@ -58,8 +58,15 @@ test('submits an original to the self endpoint and refreshes the review status',
     },
   });
   await page.onShow();
+  assert.equal(page.data.uploadOpen, false);
+  page.toggleUpload();
+  assert.equal(page.data.uploadOpen, true);
   page.changeDate({ detail: { value: '2026-12-01' } });
   await page.selectFile(pickerEvent);
+  page.toggleUpload();
+  assert.equal(page.data.uploadOpen, false);
+  page.toggleUpload();
+  assert.equal(page.data.fileName, file.name);
   await page.submitReport();
   assert.equal(page.data.fileName, '');
   assert.match(page.data.receipt, /等待医护审核/);

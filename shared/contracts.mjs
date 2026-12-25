@@ -2,6 +2,13 @@
 // WeChat Miniprogram (`miniprogram-f300/`).
 // Run `node scripts/sync_shared.mjs` after editing this file.
 
+// Decorative only. Match named activities conservatively, never goals or advice.
+export function hasWalkingActivity(plan) {
+  return !plan?.completion && Array.isArray(plan?.items) && plan.items.some(item =>
+    item?.intervention_type === 'exercise' && typeof item.name === 'string' &&
+    /^(室内|户外|日常)?(步行|散步|慢走|快走)(训练|记录)?$|^walking( exercise)?$/i.test(item.name.trim()));
+}
+
 export const FOLLOWUP_ROLES = ['patient', 'doctor', 'health_manager', 'admin'];
 
 export const ROLE_LABELS = {

@@ -15,8 +15,7 @@
 button.quick-fill-name { flex: none; width: auto; min-height: 68rpx; margin: 0; padding: 8rpx 20rpx; border-radius: 999rpx; color: var(--accent); background: var(--accent-soft); font-size: var(--type-status); font-weight: 600; line-height: 1.35; }
 .input { margin-top: 12rpx; padding: 22rpx; border-radius: 16rpx; background: var(--canvas); border: 1rpx solid var(--line); color: var(--ink); font-size: var(--type-body); }
 .accept, .decline, .secondary, .retry { margin-top: 20rpx; font-size: var(--type-action); }
-.accept { color: var(--on-accent); background: var(--accent); }
-.decline { color: var(--danger); background: var(--danger-soft); }
+.accept, .decline { color:var(--accent); background:var(--surface); border:2rpx solid var(--accent); min-height:44px; }
 .secondary, .retry { color: var(--accent); background: var(--accent-soft); }
 .state { color: var(--muted); font-size: var(--type-body); line-height: 1.6; }
 .error, .inline-error { color: var(--danger); }

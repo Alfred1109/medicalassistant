@@ -1,7 +1,10 @@
+import VoiceInput from '../../components/common/VoiceInput';
+import ReactMarkdown from 'react-markdown';
+import { messageBubble } from '../../components/common/messageBubble';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, IconButton, Paper, Stack, TextField, Typography } from '@mui/material';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { Alert, Button, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Contact } from '../../components/common/LineIcons';
+import { useLocation, useMatch, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
 import httpClient from '../../services/httpClient';
@@ -13,6 +16,7 @@ interface Message { id: string; role: 'user' | 'assistant'; content: string; pla
 interface History { messages: Message[]; next_before: string | null }
 function Conversation({ version, initialQuestion, onBack }: { initialQuestion:string; version: string; onBack: () => void }) {
   const { text } = useInterface();
+  const standalone = useMatch('/app/patient/assistant');
   const [messages, setMessages] = useState<Message[]>([]);
   const [before, setBefore] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -74,27 +78,39 @@ function Conversation({ version, initialQuestion, onBack }: { initialQuestion:st
   }, [latest]);
   return <Stack spacing={1.5} sx={{ p: { xs: 1.5, sm: 2 }, height: '100%' }}>
     <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
-      <IconButton aria-label={text('返回会话列表', 'Back to conversations')} onClick={onBack} sx={{ display: { md: 'none' } }}>
-        <ArrowBackIcon />
-      </IconButton>
-      <Typography component="h2" variant="subtitle1" sx={{ flexGrow: 1 }}>{text('康复助手', 'Rehabilitation assistant')}</Typography>
+      <Button variant="text" data-navigation aria-label={text('返回会话列表', 'Back to conversations')}
+        onClick={onBack} startIcon={<Contact />} sx={{display:{md:'none'},mr:'auto'}}>
+        {text('会话列表','Chats')}
+      </Button>
+      <Typography component="h2" variant="subtitle1" sx={{ flexGrow: 1, display:{xs:standalone ? 'none' : 'block',md:'block'} }}>{text('康复助手', 'Rehabilitation assistant')}</Typography>
       <PatientDoctorHandoff compact />
     </Stack>
     <Stack ref={history} spacing={1.5} sx={{ minHeight: 110, flex: '1 0 110px', overflowY: 'auto' }}>
       {busy && <Typography role="status">{text('正在处理…', 'Working…')}</Typography>}
       {!loaded && !busy && <Button onClick={() => void request('read')}>{text('重新读取对话', 'Reload conversation')}</Button>}
       {before && <Button disabled={busy} onClick={() => void request('older')}>{text('查看更早对话', 'Load older messages')}</Button>}
-      {messages.map(m => <Paper variant="outlined" key={m.id} sx={{p:1.5, bgcolor: m.role === 'user' ? 'action.selected' : 'background.paper', alignSelf:m.role === 'user' ? 'end':'start', maxWidth:'95%'}}>
-        <Typography variant="caption">{m.role === 'user' ? text('我','Me') : text('康复助手','Assistant')}</Typography>
-        <Typography sx={{whiteSpace:'pre-wrap', overflowWrap:'anywhere'}}>{m.content}</Typography>
+      {messages.map(m => <Paper elevation={0} key={m.id} sx={{
+        ...messageBubble(m.role === 'user'), alignSelf: m.role === 'user' ? 'end' : 'start',
+        maxWidth: { xs: '92%', sm: '80%' },
+      }}>
+        <Typography variant="caption" color={m.role === 'user' ? 'primary' : 'text.secondary'} fontWeight={500}>{m.role === 'user' ? text('我','Me') : text('康复助手','Assistant')}</Typography>
+        <Typography component="div" sx={{
+          whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+          '& p, & ol, & ul': { my: 0 }, '& ul, & ol': { pl: 2.5 },
+        }}>
+          {m.role === 'user' ? m.content : (
+            <ReactMarkdown allowedElements={['p', 'strong', 'em', 'br', 'ul', 'ol', 'li', 'code']} unwrapDisallowed>
+              {m.content}
+            </ReactMarkdown>
+          )}
+        </Typography>
       </Paper>)}
     </Stack>
-    {attach && initialQuestion && <Typography variant="body2">{text("仅引用方案摘要","Only the plan summary is shared.")}</Typography>}
+    {attach && <Typography variant="body2">{text('仅引用方案日期、项目类别与日程，不含完整病历。', 'Only plan dates, categories and schedules are shared, not the full medical record.')}</Typography>}
     {error && <Alert severity="error">{error}</Alert>}
     {attach && <Button disabled={busy} onClick={() => setAttach(false)}>{text('已引用当前发布方案 · 移除', 'Published plan attached · Remove')}</Button>}
     <Typography variant="body2" color="text.secondary">{text('模型服务会处理本次提问和相关对话。请勿输入姓名、证件号或联系方式。', 'The model processes your question and related conversation. Please omit names, ID numbers and contact details.')}</Typography>
     {attach && loaded && !busy && !input && <Stack spacing={1}>
-      <Typography variant="body2">{text('仅引用方案的日期、项目类别和日程摘要，不含完整病历。选一个问题，编辑后再发送。','Only plan dates, categories and schedule summaries are shared, not your full record. Choose a draft, then edit and send.')}</Typography>
       <Stack direction="row" flexWrap="wrap" useFlexGap gap={1}>
         {[text('帮我梳理已发布的安排，标出没有说明的时间。','Summarize the published schedule and flag unspecified times.'),
           text('下次随访时，有哪些安排需要向医护确认？','Which arrangements should I confirm with my care team?')].map(question =>
@@ -104,11 +120,14 @@ function Conversation({ version, initialQuestion, onBack }: { initialQuestion:st
           }}>{question}</Button>)}
       </Stack>
     </Stack>}
-    <TextField inputRef={inputRef} multiline minRows={2} maxRows={5} value={input} disabled={!loaded || busy}
-      inputProps={{maxLength:1200}} label={text('向康复助手提问','Ask the rehabilitation assistant')}
-      onChange={e => setInput(e.target.value)} />
-    <Button variant="contained" disabled={!loaded || busy || !input.trim()} onClick={() => void request('send')}>
-      {text('发送','Send')}</Button>
+    <Stack direction="row" gap={1} alignItems="flex-end" flexWrap="wrap">
+      <VoiceInput compact value={input} disabled={!loaded || busy} limit={1200} onChange={setInput} />
+      <TextField inputRef={inputRef} multiline minRows={1} sx={{flex:'1 1 7rem',minWidth:0}} maxRows={5} value={input} disabled={!loaded || busy}
+        inputProps={{maxLength:1200}} label={text('向康复助手提问','Ask the rehabilitation assistant')}
+        onChange={e => setInput(e.target.value)} />
+      <Button variant="contained" sx={{ minHeight: 56, borderRadius: '28px', ml: 'auto' }} disabled={!loaded || busy || !input.trim()} onClick={() => void request('send')}>
+        {text('发送','Send')}</Button>
+    </Stack>
   </Stack>;
 }
 

@@ -1,3 +1,5 @@
+import { useFormExit } from '../../hooks/useFormExit';
+import { useDraftExitGuard } from '../../components/Layout/DraftExitGuard';
 import { useInterface } from '../../interface/InterfaceProvider';
 import httpClient from '../../services/httpClient';
 import React from 'react';
@@ -49,15 +51,20 @@ const MODEL_OPTIONS = [
 ];
 
 const AgentForm = () => {
+  const { id } = useParams<{ id: string }>();
+  const account = useSelector((state: RootState) => state.auth.user?.id);
+  return <AgentEditor key={JSON.stringify([account, id])} id={id} />;
+};
+
+const AgentEditor = ({ id }: { id?: string }) => {
   const { label: uiLabel } = useInterface();
   const navigate = useNavigate();
   const dispatch = useDispatch<AppDispatch>();
-  const { id } = useParams<{ id: string }>();
-  
   const isEditMode = !!id;
-  const agentState = useSelector((state: RootState) => state.agents);
-  const { selectedAgent, loading, error } = agentState || { selectedAgent: null, loading: false, error: null };
-  
+  const { loading, error } = useSelector((state: RootState) => state.agents);
+  const [ready, setReady] = React.useState(!id);
+  const [loadError, setLoadError] = React.useState(false);
+
   // 表单状态
   const [formData, setFormData] = React.useState({
     name: '',
@@ -78,30 +85,41 @@ const AgentForm = () => {
   const [snackbarMessage, setSnackbarMessage] = React.useState('');
   const [snackbarSeverity, setSnackbarSeverity] = React.useState<'success' | 'error'>('success');
   
+  const snapshot = JSON.stringify([formData, parametersJson]);
+  const baseline = React.useRef(snapshot);
+  const dirty = ready && snapshot !== baseline.current;
+  const [saving, setSaving] = React.useState(false);
+  const exit = useFormExit(dirty, saving, () => {});
+  useDraftExitGuard(dirty || saving, exit.requestChange);
+
   React.useEffect(() => {
-    if (isEditMode && id && id !== 'undefined') {
-      dispatch(fetchAgentById(id));
-    } else if (isEditMode && (!id || id === 'undefined')) {
-      navigate('/app/agents');
-    }
-  }, [dispatch, id, isEditMode, navigate]);
-  
-  React.useEffect(() => {
-    if (isEditMode && selectedAgent) {
-      setFormData({
-        name: selectedAgent.name || '',
-        description: selectedAgent.description || '',
-        type: selectedAgent.type || 'conversation',
-        model: selectedAgent.model || 'deepseek-v3-241226',
-        system_prompt: selectedAgent.system_prompt || '你是一个医疗康复助手，可以帮助患者回答康复相关的问题。',
-        parameters: selectedAgent.parameters || {},
-      });
-      
-      // 格式化参数为JSON字符串
-      setParametersJson(JSON.stringify(selectedAgent.parameters || {}, null, 2));
-    }
-  }, [isEditMode, selectedAgent]);
-  
+    if (!id) return;
+    if (id === 'undefined') { navigate('/app/agents'); return; }
+    let active = true;
+    dispatch(fetchAgentById(id)).then(result => {
+      if (!active) return;
+      if (!fetchAgentById.fulfilled.match(result) || result.payload?._id !== id) {
+        setLoadError(true);
+        return;
+      }
+      const agent = result.payload;
+      const draft = {
+        name: agent.name || '',
+        description: agent.description || '',
+        type: agent.type || 'conversation',
+        model: agent.model || 'deepseek-v3-241226',
+        system_prompt: agent.system_prompt || '你是一个医疗康复助手，可以帮助患者回答康复相关的问题。',
+        parameters: agent.parameters || {},
+      };
+      const json = JSON.stringify(draft.parameters, null, 2);
+      baseline.current = JSON.stringify([draft, json]);
+      setFormData(draft);
+      setParametersJson(json);
+      setReady(true);
+    });
+    return () => { active = false; };
+  }, [dispatch, id, navigate]);
+
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement> | SelectChangeEvent<string>) => {
     const { name, value } = e.target;
     setFormData(prev => ({
@@ -199,21 +217,16 @@ const AgentForm = () => {
       parameters,
     };
     
-    if (isEditMode && id) {
-      dispatch(updateAgent({ id, agentData }))
-        .then((result: any) => {
-          if (!result.error) {
-            navigate(`/app/agents/${id}`);
-          }
-        });
-    } else {
-      dispatch(createAgent(agentData))
-        .then((result: any) => {
-          if (!result.error) {
-            navigate('/app/agents');
-          }
-        });
-    }
+    if (!ready || saving || generatingParameters) return;
+    setSaving(true);
+    const pending = id ? dispatch(updateAgent({ id, agentData })) : dispatch(createAgent(agentData));
+    pending.then(result => {
+      setSaving(false);
+      if (result.meta.requestStatus === 'fulfilled') {
+        exit.markSaved();
+        navigate(id ? `/app/agents/${id}` : '/app/agents');
+      }
+    });
   };
 
   // 渲染组件
@@ -231,7 +244,8 @@ const AgentForm = () => {
         </Typography>
       </Box>
       
-      {loading && isEditMode && !selectedAgent ? (
+      {exit.prompt}
+      {loadError ? <Alert severity="error">{error || uiLabel('助手信息读取失败，请刷新重试。')}</Alert> : !ready ? (
         <Box display="flex" justifyContent="center" my={4}>
           <CircularProgress />
         </Box>
@@ -351,7 +365,7 @@ const AgentForm = () => {
                     value={parametersJson}
                     onChange={handleParametersChange}
                     error={!!jsonError}
-                    helperText={jsonError || "配置AI助手的参数，使用JSON格式"}
+                    helperText={jsonError}
                     disabled={loading || generatingParameters}
                     sx={{ fontFamily: 'monospace' }}
                   />
@@ -376,7 +390,7 @@ const AgentForm = () => {
                     variant="contained"
                     color="primary"
                     type="submit"
-                    disabled={loading || !!jsonError}
+                    disabled={loading || saving || generatingParameters || !!jsonError}
                     startIcon={<SaveIcon />}
                   >
                     {loading ? (

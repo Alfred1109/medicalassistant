@@ -39,7 +39,7 @@
   flex: 1 1 7.8em; width: auto; min-width: 0; min-height: 92rpx;
   margin: 0; padding: 16rpx 8rpx; font-size: var(--type-body); line-height: 1.4; border-radius: 16rpx;
 }
-.card button.primary, .card button.retry, .state button.retry { width: 100%; }
+.card button.primary, .card button.secondary, .card button.retry, .state button.retry { width: 100%; }
 .detail-sublinks button.retry { width: auto; }
 .item-header { display: flex; flex-wrap: wrap; align-items: center; gap: 10rpx; margin-bottom: 10rpx; }
 .item-index { padding: 4rpx 14rpx; border-radius: 999rpx; background: var(--accent-soft); color: var(--accent); font-size: var(--type-secondary); font-weight: 700; }
@@ -108,7 +108,9 @@ button.drawer-head { display:flex; align-items:center; gap:16rpx; padding:26rpx 
 .drawer-head .tag { margin:0; flex:none; }
 .chevron { flex:none; height:15rpx; width:15rpx; border:solid var(--accent); border-width:0 4rpx 4rpx 0; transform:rotate(45deg); margin:0 10rpx 6rpx; }
 .active .chevron { transform:rotate(225deg); margin-top:12rpx; }
-.drawer-body { padding-bottom:24rpx; }
+.drawer-body { margin-top: 8rpx; padding: 24rpx 0; border-top:1rpx solid var(--line); }
+.drawer-head.active { color: var(--accent); }
+.drawer-head.active .drawer-meta { color:var(--ink); }
 .last-report,.receipt { padding:22rpx; margin-bottom:20rpx; background:var(--sage-soft); border-radius:20rpx; overflow-wrap:anywhere; }
 .last-report .guide-link { padding:0; min-height:80rpx; margin:0; background:transparent; color:var(--sage); font-size:var(--type-body); text-align:left; }
 .receipt button { margin:0; font-size:var(--type-body); }
@@ -117,3 +119,10 @@ button.drawer-head { display:flex; align-items:center; gap:16rpx; padding:26rpx 
 .journal-filters {display:flex; flex-wrap:wrap; gap:12rpx; margin:20rpx 0;}
 .journal-filters picker {padding:20rpx 12rpx; background:var(--accent-soft); color:var(--accent); border-radius:16rpx; font-size:var(--type-secondary); text-align:center; flex:auto;}
 #execution-history .feedback-item {border-left: 5rpx solid var(--accent); padding-left:20rpx; margin-top:22rpx;}
+.detail-sublinks { border-top:1rpx solid var(--line); padding-top:20rpx; }
+.detail-links button.exercise-link { border:2rpx solid var(--line); border-radius:var(--radius-control); }
+
+.week-summary { margin: 18rpx 0; padding: 24rpx; border-radius: 32rpx; background: var(--canvas); }
+.week-values { display: flex; justify-content: space-between; gap: 12rpx; flex-wrap: wrap; font-size: var(--type-secondary); color: var(--muted); }
+.week-values text { color: var(--ink); font-size: var(--type-metric); font-weight: 700; font-variant-numeric: tabular-nums; }
+.week-caption { margin-top: 12rpx; color: var(--muted); font-size: var(--type-secondary); }

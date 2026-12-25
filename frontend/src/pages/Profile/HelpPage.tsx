@@ -4,7 +4,7 @@ import { ArrowBackOutlined } from '@mui/icons-material';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { helpTopics } from './helpTopics';
 
-export default function HelpPage({ onBack }: { onBack: () => void }) {
+export default function HelpPage({ onBack }: { onBack?: () => void }) {
   const { text, label } = useInterface();
   const [query, setQuery] = useState('');
   const term = query.trim().toLowerCase();
@@ -14,8 +14,10 @@ export default function HelpPage({ onBack }: { onBack: () => void }) {
   })).filter(topic => topic.entries.length);
 
   return <Container maxWidth="sm" disableGutters sx={{ pb: 4 }}>
-    <Button startIcon={<ArrowBackOutlined />} onClick={onBack}>{label('我的')}</Button>
-    <Typography component="h1" variant="h5" sx={{ my: 2 }}>{text('使用帮助', 'Help')}</Typography>
+    {onBack && <>
+      <Button startIcon={<ArrowBackOutlined />} onClick={onBack}>{label('我的')}</Button>
+      <Typography component="h1" variant="h5" sx={{ my: 2 }}>{text('使用帮助', 'Help')}</Typography>
+    </>}
     <TextField fullWidth type="search" label={text('搜索帮助', 'Search help')} value={query}
       onChange={event => setQuery(event.target.value)} sx={{ mb: 2 }} />
     {!topics.length && <Typography role="status">{text('没有匹配的帮助内容', 'No results')}</Typography>}

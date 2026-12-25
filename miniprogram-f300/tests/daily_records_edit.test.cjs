@@ -204,3 +204,49 @@ test('daily feedback checks never select completion or leak a previous day into 
   assert.equal(page.data.trainingDay, null);
   assert.equal(page.data.dayLoading, false);
 });
+
+test('replacing or cancelling dirty records requires consent and a slow write locks inputs', async () => {
+  let modal, finish;
+  const row = record();
+  const { page } = loadPage({ session: patientSession(), wxStub: { showModal(options) { modal = options; } },
+    respond: async (_, options) => options.method ? new Promise(resolve => { finish = resolve; }) : [row] });
+  page.data.records = [row];
+  const edit = () => page.editRecord({ currentTarget: { dataset: { id: row.id } } });
+  validForm(page);
+  edit();
+  modal.success({ confirm: false });
+  assert.equal(page.data.note, '恢复中');
+  edit();
+  modal.success({ confirm: true });
+  assert.equal(page.data.note, row.note);
+  validForm(page);
+  page.cancelEdit();
+  modal.success({ confirm: false });
+  assert.equal(page.data.editingRecordId, row.id);
+  const pending = page.saveRecord();
+  page.onNoteInput({ detail: { value: 'B' } });
+  page.selectPain({ currentTarget: { dataset: { value: '0' } } });
+  edit();
+  assert.equal(page.data.note, '恢复中');
+  assert.equal(page.data.painLevel, '3');
+  finish(row);
+  await pending;
+  assert.equal(page.data.note, '');
+});
+
+test('lost response keeps draft and submission id; a separate record has a new id', async () => {
+  let count = 0;
+  const { page, calls } = loadPage({ session: patientSession(),
+    wxStub: { getRandomValues({length, success}) { success({ randomValues: new Uint8Array(length).fill(++count).buffer }); } },
+    respond: async (_, options, n) => { if (n === 1) throw Error('断网'); return options.method ? record() : []; } });
+  validForm(page);
+  await page.saveRecord();
+  assert.equal(page.data.note, '恢复中');
+  await page.saveRecord();
+  validForm(page);
+  await page.saveRecord();
+  const ids = calls.filter(call => call.options.method === 'POST').map(call => call.options.data.request_id);
+  assert.ok(ids[0]);
+  assert.equal(ids[0], ids[1]);
+  assert.notEqual(ids[0], ids[2]);
+});

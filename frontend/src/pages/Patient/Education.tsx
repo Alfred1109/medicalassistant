@@ -1,3 +1,4 @@
+import VoiceInput from '../../components/common/VoiceInput';
 import React from 'react';
 import {
   Alert,
@@ -141,6 +142,7 @@ const Education: React.FC = () => {
                         helperText={!validEducationFeedback(feedback) ? text('反馈不能超过 1000 字', 'Feedback must be 1,000 characters or fewer') : text('提交后材料标记为已读', 'Submitting marks this material as read')}
                         fullWidth
                       />
+                      <VoiceInput value={feedback} disabled={submitting} limit={1000} onChange={value => { setFeedback(value); setSubmitError(null); }} />
                       {submitError && <Alert severity="error">{submitError}</Alert>}
                       <Box>
                         <Button variant="contained" disabled={submitting || !validEducationFeedback(feedback)}

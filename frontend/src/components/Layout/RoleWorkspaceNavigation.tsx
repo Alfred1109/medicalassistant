@@ -1,26 +1,23 @@
 import { Box, ButtonBase } from '@mui/material';
-import {
-  ChatBubbleOutline, AppsOutlined,
-  DashboardOutlined, FitnessCenterOutlined, PeopleOutline, PersonOutline,
-} from '@mui/icons-material';
+import { Contact, Discover, Rehab, Patients, Profile } from '../common/LineIcons';
 import { Link, useLocation } from 'react-router-dom';
 import { menuPathFor } from '../../config/appRoutes';
 import { useInterface } from '../../interface/InterfaceProvider';
 
-const profile = { id: 'profile', cn: '我的', en: 'Profile', icon: PersonOutline };
+const profile = { id: 'profile', cn: '我的', en: 'Profile', icon: Profile };
 function clinicalTabs(base: string) {
   return [
-    { id: base + '.index', cn: '工作台', en: 'Workspace', icon: DashboardOutlined },
-    { id: base + '.patients', cn: '患者', en: 'Patients', icon: PeopleOutline },
+    { id: base + '.index', cn: '工作台', en: 'Workspace', icon: Discover },
+    { id: base + '.patients', cn: '患者', en: 'Patients', icon: Patients },
     profile,
   ];
 }
 
 const roleTabs = {
   patient: [
-    { id: 'patient.main-dashboard', cn: '康复', en: 'Rehab', icon: FitnessCenterOutlined },
-    { id: 'patient.communications', cn: '联系', en: 'Contact', icon: ChatBubbleOutline },
-    { id: 'patient.discover', cn: '发现', en: 'Discover', icon: AppsOutlined },
+    { id: 'patient.main-dashboard', cn: '康复', en: 'Rehab', icon: Rehab },
+    { id: 'patient.communications', cn: '联系', en: 'Contact', icon: Contact },
+    { id: 'patient.discover', cn: '发现', en: 'Discover', icon: Discover },
     profile,
   ],
   doctor: clinicalTabs('doctor'),
@@ -56,20 +53,23 @@ export default function RoleWorkspaceNavigation({ role, mobile }: { role: keyof 
       position: 'fixed', bottom: 0, insetInline: 0, zIndex: theme => theme.zIndex.appBar,
       display: 'flex', flexWrap:'wrap', bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider',
       pb: 'env(safe-area-inset-bottom)',
-    } : { display: 'flex', gap: 0.5, ml: 3 }}>
+    } : { display: 'flex', gap: 0.5, ml: 2, minWidth: 0 }}>
       {roleTabs[role].map(({ id, cn, en, icon: Icon }) => (
         <ButtonBase key={id} component={Link}
           to={menuPathFor(id)} aria-current={workspaceTabTitle(role, pathname)?.id === id ? 'page' : undefined}
           sx={{
             flexDirection: mobile ? 'column' : 'row', gap: mobile ? 0.25 : 0.75,
-            flex: mobile ? '1 0 auto' : undefined, maxWidth:'100%', minHeight: mobile ? 58 : 40, minWidth: 0,
+            flex: mobile ? '1 0 auto' : undefined, maxWidth:'100%', minHeight: mobile ? 58 : 44, minWidth: 0,
             px: mobile ? 0.25 : 1.25, borderRadius: mobile ? 0 : 1.5,
             color: 'text.secondary', fontSize: mobile ? 'var(--rehab-nav-size)' : '0.875rem', lineHeight: 1.3,
             textAlign: 'center', overflowWrap:'anywhere', textWrap:'balance', py: 0.5,
-            '&[aria-current="page"]': { color: 'primary.main', fontWeight: 700, bgcolor: mobile ? undefined : 'action.selected' },
+            '&[aria-current="page"]': { color: 'primary.main', fontWeight: 600, bgcolor: mobile ? undefined : 'action.selected',
+              '& svg path': { strokeWidth: 2.25 },
+              ...(mobile && { '& svg': { borderRadius:'12px', backgroundColor:'primary.light',
+                boxShadow:'0 0 0 2px var(--rehab-accent-soft)' } }) },
             '&:focus-visible': { outline: '2px solid', outlineOffset: -2 },
           }}>
-          <Icon sx={{ fontSize: mobile ? 22 : 19 }} />
+          <Icon sx={{ fontSize: mobile ? 24 : 20 }} />
           {text(cn, en)}
         </ButtonBase>
       ))}

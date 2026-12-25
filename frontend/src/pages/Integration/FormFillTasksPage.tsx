@@ -255,7 +255,7 @@ function TaskList() {
           {tasks.length === 0 ? (
             <Paper variant="outlined" sx={{ p: 3, textAlign: 'center' }}>
               <Typography variant="body2" color="text.secondary">
-                {text(error ? '任务加载失败，请重试。' : '暂无填报任务，可选择“新建任务”开始填报。', error ? 'Tasks failed to load. Please retry.' : 'No tasks yet. Create a task to begin.')}
+                {text(error ? '任务加载失败，请重试。' : '暂无填报任务', error ? 'Tasks failed to load. Please retry.' : 'No tasks yet')}
               </Typography>
             </Paper>
           ) : (
@@ -307,7 +307,7 @@ function TaskList() {
                 <TableRow>
                   <TableCell colSpan={7} align="center">
                     <Typography variant="body2" color="text.secondary" py={2}>
-                      {text(error ? '任务加载失败，请重试。' : '暂无填报任务，可选择“新建任务”开始填报。', error ? 'Tasks failed to load. Please retry.' : 'No tasks yet. Select “New task” to begin.')}
+                      {text(error ? '任务加载失败，请重试。' : '暂无填报任务', error ? 'Tasks failed to load. Please retry.' : 'No tasks yet')}
                     </Typography>
                   </TableCell>
                 </TableRow>
@@ -386,9 +386,6 @@ function TaskList() {
         onRowsPerPageChange={(event) => setListLocation({ ...query, pageSize: Number(event.target.value), page: 0 })}
       />
 
-      <Typography sx={{ mt: 2 }} variant="caption" color="text.secondary">
-        {text('返回填报页面可继续同一任务的草稿；“待审阅（已核实）”表示后端已向问卷系统核实答卷真实提交。', 'Reopen a task to continue its draft. “Awaiting review (verified)” means the backend confirmed that the response was submitted to the questionnaire system.')}
-      </Typography>
     </Box>
   );
 }

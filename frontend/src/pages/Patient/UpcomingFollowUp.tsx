@@ -1,3 +1,5 @@
+import { ChevronRight } from '@mui/icons-material';
+import { Calendar as EventNoteOutlined } from "../../components/common/LineIcons";
 import { Box, Button, Stack, Typography } from '@mui/material';
 import { Link } from 'react-router-dom';
 import { getFollowUpTypeLabel } from '../../constants/followup';
@@ -23,18 +25,25 @@ export default function UpcomingFollowUp({ returnTo }: { returnTo: string }) {
   const { text } = useInterface();
   return <Box component="section" aria-labelledby="patient-upcoming">
     <Stack direction="row" flexWrap="wrap" useFlexGap alignItems="center" justifyContent="space-between">
-      <Typography id="patient-upcoming" component="h2" variant="h6">{text('未来 7 天随访', 'Next 7 days')}</Typography>
-      <Button component={Link} to="/app/patient/follow-ups" size="small">{text('全部随访', 'All visits')}</Button>
+      <Typography id="patient-upcoming" component="h2" variant="h6" sx={{ display: "flex", alignItems: "center", gap: 1 }}><EventNoteOutlined color="primary" />{text('未来 7 天随访', 'Next 7 days')}</Typography>
+      <Button variant="text" component={Link} to="/app/patient/follow-ups" size="small" sx={{ minHeight: 44 }} endIcon={<ChevronRight />}>{text('全部随访', 'All visits')}</Button>
     </Stack>
     <Box aria-live="polite" sx={{ overflowWrap: 'anywhere' }}>
       {loading ? text('正在读取随访…', 'Loading visits…') :
         error ? <Stack alignItems="flex-start">
           <Typography color="error">{text('随访安排暂时无法读取', 'Unable to load appointments')}</Typography>
           <Button onClick={reload}>{text('重试读取随访', 'Retry appointments')}</Button>
-        </Stack> : data ? <Stack alignItems="flex-start">
-          <Typography>{text(getFollowUpTypeLabel(data.follow_up_type), 'Upcoming visit')} · {formatAppDate(data.scheduled_date, 'minute', { assumeUtc: true })}</Typography>
-          <Button component={Link} to={'/app/follow-ups/' + data.id} state={{ returnTo }}>{text('查看随访详情', 'View appointment')}</Button>
-        </Stack> : <Typography color="text.secondary">{text('近期没有待进行的随访', 'No upcoming visits')}</Typography>}
+        </Stack> : data ? <Button component={Link} to={'/app/follow-ups/' + data.id} state={{ returnTo }}
+          variant="text" data-navigation fullWidth endIcon={<ChevronRight />}
+          aria-label={text('查看随访详情', 'View appointment') + ' · ' + formatAppDate(data.scheduled_date, 'minute', { assumeUtc: true })}
+          sx={{px:0,justifyContent:'space-between',color:'text.primary',textAlign:'left'}}>
+          <Box component="span">
+            {text(getFollowUpTypeLabel(data.follow_up_type), 'Upcoming visit')}
+            <Typography component="span" display="block" variant="body2" color="text.secondary">
+              {formatAppDate(data.scheduled_date, 'minute', { assumeUtc: true })}
+            </Typography>
+          </Box>
+        </Button> : <Typography color="text.secondary">{text('近期没有待进行的随访', 'No upcoming visits')}</Typography>}
     </Box>
   </Box>;
 }

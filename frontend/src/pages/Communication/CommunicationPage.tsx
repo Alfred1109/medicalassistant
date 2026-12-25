@@ -1,3 +1,5 @@
+import VoiceInput from '../../components/common/VoiceInput';
+import { messageBubble } from '../../components/common/messageBubble';
 import React from 'react';
 import { formatAppDate } from '../../utils/dateTime';
 import { useSelector } from 'react-redux';
@@ -27,13 +29,12 @@ import {
   Chip,
   IconButton,
 } from '@mui/material';
-import SmartToyOutlined from '@mui/icons-material/SmartToyOutlined';
+import { Assistant as SmartToyOutlined, Contact as ChatBubbleOutlineIcon } from '../../components/common/LineIcons';
 import PatientAssistant from '../Patient/PatientAssistant';
 import SendIcon from '@mui/icons-material/Send';
 import PersonIcon from '@mui/icons-material/Person';
 import LocalHospitalIcon from '@mui/icons-material/LocalHospital';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline';
 import AddIcon from '@mui/icons-material/Add';
 import ImageIcon from '@mui/icons-material/Image';
 import AttachFileIcon from '@mui/icons-material/AttachFile';
@@ -80,14 +81,12 @@ const viewContent = {
   'medical-staff': {
     title: '患者沟通',
     createLabel: '新建会话',
-    emptyText: '暂无会话，点击「新建会话」开始沟通',
     ParticipantIcon: PersonIcon,
     roleLabel: (role?: string) => role === 'patient' ? '患者' : role || '',
   },
   patient: {
     title: '医患消息',
     createLabel: '联系医生/康复治疗师',
-    emptyText: '暂无会话，点击「联系医生/康复治疗师」选择已授权联系人',
     ParticipantIcon: LocalHospitalIcon,
     roleLabel: (role?: string) => role === 'doctor' ? '医生' : role === 'health_manager' ? '康复治疗师' : role || '',
   },
@@ -378,6 +377,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
   const selectConversationLink = (id: string | null) => {
     if (assistantEntry) {
       const params = new URLSearchParams(searchParams);
+      params.delete('channel');
       if (id) params.set('conversation', id);
       else params.delete('conversation');
       navigate({ pathname: '/app/patient/communications', search: params.toString() }, { replace: true });
@@ -664,26 +664,28 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
   const showingThread = assistantOpen || Boolean(activeId);
   return (
     <Box sx={{ width: '100%', maxWidth: isPatient ? 900 : 1180, mx: 'auto' }}>
-      <Box sx={{ display: 'flex', alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between', mb: 2, gap: 1, flexDirection: { xs: 'column', sm: 'row' } }}>
+      <Box sx={{ display: {xs: showingThread ? 'none' : 'flex',md:'flex'}, alignItems: 'center', justifyContent: 'space-between', mb: 2, gap: 1, flexWrap: 'wrap' }}>
         <Typography variant="h5" component="h1">
           {text(content.title, view === 'patient' ? 'Doctor messages' : 'Patient messages')}
           {unreadTotal > 0 && (
             <Chip color="primary" size="small" label={text(`未读 ${unreadTotal}`, `${unreadTotal} unread`)} sx={{ ml: 1 }} />
           )}
         </Typography>
-        <Box>
+        <Box sx={{display:'flex',alignItems:'center',gap:1,flexWrap:'wrap'}}>
           {view === 'patient' ? (!assistantOpen && <PatientDoctorHandoff compact />) : <Button variant="outlined" startIcon={<AddIcon />} onClick={() => void openContacts()} sx={{ mr: 1 }}>
             {text(content.createLabel, 'New conversation')}
           </Button>}
-          <Button startIcon={<RefreshIcon />} onClick={() => { loadConversations(); loadUnreadTotal(); }}>
-            {isPatient ? text('刷新列表', 'Refresh list') : text('刷新', 'Refresh')}
-          </Button>
+          <IconButton aria-label={isPatient ? text('刷新列表', 'Refresh list') : text('刷新', 'Refresh')}
+            disabled={conversationsLoading} sx={{width:44,height:44}}
+            onClick={() => { loadConversations(); loadUnreadTotal(); }}>
+            <RefreshIcon />
+          </IconButton>
         </Box>
       </Box>
 
       <Grid container spacing={3}>
         <Grid item xs={12} md={4} sx={{ display: { xs: showingThread ? 'none' : 'block', md: 'block' }, minWidth: 0 }}>
-          <Paper sx={{ height: '70vh', overflow: 'auto' }}>
+          <Paper sx={{ maxHeight: '70dvh', overflow: 'auto' }}>
             {isPatient && <>
               <ListItemButton selected={assistantOpen} aria-pressed={assistantOpen} sx={{ py: 1.5 }}
                 onClick={() => {
@@ -692,7 +694,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                   next.set('channel', 'assistant');
                   setSearchParams(next, { replace: true });
                 }}>
-                <ListItemAvatar><Avatar sx={{ bgcolor: 'primary.main' }}><SmartToyOutlined /></Avatar></ListItemAvatar>
+                <ListItemAvatar><Avatar sx={{ bgcolor: 'var(--rehab-lavender-soft)', color:'var(--rehab-lavender)' }}><SmartToyOutlined /></Avatar></ListItemAvatar>
                 <ListItemText primary={text('康复助手', 'Rehab assistant')}
                   secondary={text('AI 对话 · 不自动转发', 'Private AI chat')} />
               </ListItemButton>
@@ -717,7 +719,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
             ) : conversations.length === 0 ? (
               <Box sx={{ textAlign: 'center', py: 6, px: 2 }}>
                 <ChatBubbleOutlineIcon sx={{ fontSize: 48, color: 'text.disabled', mb: 1 }} />
-            <Typography color="text.secondary">{text(content.emptyText, view === 'patient' ? 'No conversations yet. Contact an authorized clinician to get started.' : 'No conversations yet. Create a conversation to get started.')}</Typography>
+            <Typography color="text.secondary">{isPatient ? text('暂无医护会话', 'No care team conversations') : text('暂无会话', 'No conversations yet')}</Typography>
               </Box>
             ) : (
               <List>{conversations.map(renderConversationItem)}</List>
@@ -727,11 +729,11 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
 
         <Grid item xs={12} md={8} sx={{ display: { xs: showingThread ? 'block' : 'none', md: 'block' }, minWidth: 0 }}>
           {isPatient && (assistantVisited || assistantOpen) && (
-            <Paper hidden={!assistantOpen} sx={{ height: { xs: 'calc(100dvh - 240px)', md: '70vh' }, minHeight: 420, overflow: 'auto' }}>
+            <Paper hidden={!assistantOpen} sx={{ height: { xs: 'calc(100dvh - 164px - env(safe-area-inset-bottom))', md: '70vh' }, minHeight: 420, overflow: 'auto' }}>
               <PatientAssistant onBack={() => selectConversationLink(null)} />
             </Paper>
           )}
-          {!assistantOpen && <Paper sx={{ height: { xs: 'calc(100dvh - 240px)', sm: '70vh' }, minHeight: { xs: 360, sm: 480 }, display: 'flex', flexDirection: 'column' }}>
+          {!assistantOpen && <Paper sx={{ height: { xs: 'calc(100dvh - 164px - env(safe-area-inset-bottom))', md: '70vh' }, minHeight: { xs: 360, sm: 480 }, display: 'flex', flexDirection: 'column' }}>
             {!activeId ? (
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
                 <Typography color="text.secondary">{text('从左侧选择一个会话开始沟通', 'Select a conversation to start chatting')}</Typography>
@@ -810,13 +812,10 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                               mb: 2,
                             }}
                           >
-                            <Paper
+                            <Paper elevation={0}
                               sx={{
-                                p: 2,
+                                ...messageBubble(isOwn),
                                 maxWidth: { xs: '92%', sm: '70%' },
-                                overflowWrap: 'anywhere',
-                                bgcolor: isOwn ? 'primary.light' : 'background.default',
-                                color: 'text.primary',
                                 opacity: message.deleted ? 0.6 : 1,
                               }}
                             >
@@ -845,11 +844,10 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                           key={pending.clientMessageId}
                           sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}
                         >
-                          <Paper
+                          <Paper elevation={0}
                             sx={{
-                              p: 2,
+                              ...messageBubble(true),
                               maxWidth: { xs: '92%', sm: '70%' },
-                              overflowWrap: 'anywhere',
                               bgcolor: pending.status === 'failed' ? 'error.light' : 'primary.light',
                               color: pending.status === 'failed' ? 'error.main' : 'text.primary',
                             }}
@@ -933,7 +931,12 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                   onChange={() => handleAttachmentSelected('file')}
                 />
 
-                <Box sx={{ p: { xs: 1, sm: 2 }, borderTop: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', gap: { xs: 0.5, sm: 1 } }}>
+                <Box sx={{ p: { xs: 1, sm: 2 }, borderTop: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', gap: { xs: 0.5, sm: 1 },
+                  ...(isPatient && { '@media (max-width: 420px)': {
+                    display: 'grid', gridTemplateColumns: '44px 44px 44px 1fr auto',
+                    '& .MuiTextField-root': { gridColumn: '1 / 5' },
+                  } }),
+                }}>
                   <Button
                     aria-label={text('上传图片', 'Upload image')}
                     title={text('上传图片（≤5MB）', 'Upload image (≤5 MB)')}
@@ -953,6 +956,8 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                     <AttachFileIcon />
                   </Button>
                   {uploadingAttachment && <CircularProgress size={20} sx={{ mr: 1 }} />}
+                  {isPatient && <VoiceInput compact key={activeId} value={newMessage} disabled={!canSend || sending || uploadingAttachment}
+                    limit={2000} onChange={value => updateDraft(activeId, draft => ({ ...draft, text: value }))} />}
                   <TextField
                     fullWidth
                     size="small"

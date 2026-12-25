@@ -1,3 +1,4 @@
+import DemoForms from './DemoForms';
 import { QuizOutlined, ChevronRight, RefreshOutlined, ArrowBackOutlined } from '@mui/icons-material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, CardContent, Chip, CircularProgress, Container, Stack, Typography } from '@mui/material';
@@ -147,7 +148,7 @@ export default function Questionnaires() {
   const { taskId } = useParams();
   return <Container maxWidth="md"><Stack spacing={2}>
     <Typography variant="h5" component="h1" sx={{display:"flex",alignItems:"center",gap:1}}><QuizOutlined color="primary" />{text('我的问卷', 'My questionnaires')}</Typography>
-    {mode !== 'oidc' ? <Alert severity="info">{text('请使用患者本人的 OneID 登录后填写问卷。', 'Sign in with the patient’s own OneID account to complete questionnaires.')}</Alert> :
+    {import.meta.env.DEV && import.meta.env.VITE_DEMO_JOURNEY === "true" && !taskId ? <DemoForms key={actor?.id} /> : mode !== 'oidc' ? <Alert severity="info">{text('请使用患者本人的 MedVault 账号登录后填写问卷。', 'Sign in with the patient’s own MedVault account to complete questionnaires.')}</Alert> :
       taskId ? validQuestionnaireTaskId(taskId) ? <QuestionnaireDetail key={`${actor?.id}:${taskId}`} taskId={taskId.toLowerCase()} />
         : <Alert severity="error" action={<Button component={Link} to={patientQuestionnairePath}>{text('返回问卷', 'Back to questionnaires')}</Button>}>{text('问卷任务标识无效。', 'Invalid questionnaire task ID.')}</Alert>
       : <QuestionnaireList key={actor?.id} />}

@@ -95,12 +95,17 @@ function PatientReports() {
       {apiErrorMessage(error, '无法读取报告')}
     </Alert>}
     {data?.length === 0 && <Alert severity="info">{uiLabel("目前没有已通过审核的报告。")}</Alert>}
-    {data?.map(report => <Paper key={report.id} variant="outlined" sx={{ p: 2 }}><Stack spacing={1}>
+    {data?.map(report => <Paper key={report.id} variant="outlined" sx={{ p: 2.5, borderRadius: '20px', overflowWrap: 'anywhere' }}><Stack spacing={1}>
       <Typography variant="h6">{report.filename}</Typography>
       <Typography color="text.secondary">{uiLabel("报告日期：")}{formatAppDate(report.report_date, 'day')}</Typography>
-      {report.findings?.map((finding, index) => <Typography key={`${finding.label}:${index}`}>
-        {finding.label}：{finding.value}{finding.unit ? ` ${finding.unit}` : ''}
-      </Typography>)}
+      {report.findings?.map((finding, index) => <Stack key={`${finding.label}:${index}`}
+        direction="row" alignItems="baseline" justifyContent="space-between" flexWrap="wrap"
+        sx={{ borderTop: 1, borderColor: 'divider', pt: 1.5, gap: 1 }}>
+        <Typography>{finding.label}</Typography>
+        <Typography color="primary" sx={{ fontWeight: 700, fontSize: '1.35rem', fontVariantNumeric: 'tabular-nums' }}>
+          {finding.value}<Typography component="span" variant="body2" color="text.secondary">{finding.unit ? ` ${finding.unit}` : ''}</Typography>
+        </Typography>
+      </Stack>)}
     </Stack></Paper>)}
   </Stack></Container>;
 }

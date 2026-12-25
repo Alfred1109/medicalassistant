@@ -66,7 +66,7 @@ test('profile offers password changes only to native password holders', {
       await search.press('Escape');
       await page.getByText('登录与个人资料').waitFor();
     }
-    await page.getByRole('button', { name: '我的', exact: true }).first().click();
+    await page.getByRole('button', { name: '返回上一页', exact: true }).click();
     await page.getByRole('button', { name: '个人资料', exact: true }).click();
     await page.getByRole('heading', { name: '个人资料', level: 1 }).waitFor({ timeout: 6000 });
     const change = page.getByRole('button', { name: '修改密码' });

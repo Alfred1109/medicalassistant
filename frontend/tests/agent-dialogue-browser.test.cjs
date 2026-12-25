@@ -36,7 +36,7 @@ test('clinician controls follow-up context and retains a failed question', {
       queries.push(req.postDataJSON());
       if (queries.length===5) return route.fulfill({status:409,json:{error:'AGENT_CONTEXT_CHANGED'}});
       if (queries.length===3) return route.fulfill({status:503,json:{error:'UNAVAILABLE'}});
-      json={response:'待核对通话时间',metadata:{agent_id:agent._id,turn_id:String(queries.length).repeat(24)}};
+      json={response:queries.length === 1 ? '1. 第二次步行是在什么情况下停下来的？当时有什么不适？\n2. 周五下午哪个时间段方便接听随访电话？' : '待核对通话时间',metadata:{agent_id:agent._id,turn_id:String(queries.length).repeat(24)}};
     }
     return route.fulfill({json});
   });
@@ -77,8 +77,17 @@ test('clinician controls follow-up context and retains a failed question', {
     await shot('dialogue'+width);
     const dock = await page.locator('[data-role-dock]').boundingBox();
     const send = await button('发送').boundingBox();
+    assert.equal(await button('发送').evaluate(el => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return new Set(Array.from(range.getClientRects(), r => r.top)).size;
+    }),1, 'send label fits a single line at '+width);
     assert.ok(send.y + send.height < dock.y, 'composer is above mobile navigation at ' + width);
     const history = page.getByRole('log');
+    const bounds = await history.boundingBox();
+    const latest = await history.getByText('待核对通话时间').boundingBox();
+    assert.ok(latest.y >= bounds.y - 1 && latest.y + latest.height <= bounds.y + bounds.height + 1,
+      'latest reply remains in view after narrowing to ' + width);
     // When all turns fit, End scrolls the page instead of the transcript.
     if (await history.evaluate(el => el.scrollHeight <= el.clientHeight)) continue;
     await history.focus();

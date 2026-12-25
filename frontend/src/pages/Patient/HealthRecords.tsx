@@ -24,7 +24,7 @@ import type { RootState } from '../../store';
 import { apiService } from '../../services/api';
 import apiClient from '../../services/apiClient';
 import type { FollowUpRecord } from '../../types/followup';
-import { getFollowUpStatusBadge, getFollowUpSummaryRows, getFollowUpTypeLabel } from '../../constants/followup';
+import { getFollowUpStatusInfo, getFollowUpStatusBadge, getFollowUpSummaryRows, getFollowUpTypeLabel } from '../../constants/followup';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { summarizeWeeklyHealth, WeeklyHealthSummary, weeklyHealthItemTypes, weeklyHealthWindow, weeklyTimelineLimit } from './WeeklyHealthSummary';
 
@@ -97,6 +97,35 @@ const PanelEmpty = ({ text }: { text: string }) => (
 );
 
 const sections = ['timeline', 'weekly', 'records', 'follow-ups'] as const;
+// Match generated fields only; preserve free text and source snapshots.
+function timelineCopy(item: HealthTimelineItem, text: (zh: string, en: string) => string) {
+  const { item_type: type } = item;
+  let { title, description } = item;
+  const group = Object.values(sourceFilters).find(filter => filter.types.includes(type ?? ''));
+  let category = group ? text(group.zh, group.en) : type?.startsWith('health_data_')
+    ? text('健康测量', 'Health measurements') : undefined;
+  if (type === 'follow_up') {
+    const channel = title.match(/^([a-z_]+) 随访$/)?.[1];
+    const status = description?.match(/^随访状态: ([a-z_]+)$/)?.[1];
+    if (channel) {
+      const label = getFollowUpTypeLabel(channel);
+      title = label === channel ? text('随访', 'Follow-up') : label;
+      category = undefined;
+    }
+    if (status) {
+      const state = getFollowUpStatusInfo(status).label;
+      description = state === status ? text('状态待确认', 'Status unknown') : state;
+    }
+  }
+  if (type === 'rehabilitation_assessment') {
+    if (description === 'initial') description = text('初次评估', 'Initial assessment');
+    if (description === 'follow_up') description = text('随访评估', 'Follow-up assessment');
+    if (description === 'final') description = text('末次评估', 'Final assessment');
+  }
+  if (type === 'health_record' && description === 'other 记录') description = text('其他记录', 'Other record');
+  return { title, description, category: title === category ? undefined : category };
+}
+
 const sourceFilters: Record<string, { zh: string; en: string; types: string[] }> = {
   all: { zh: '全部来源', en: 'All sources', types: [] },
   records: { zh: '医护档案', en: 'Clinical records', types: ['health_record'] },
@@ -204,7 +233,7 @@ function PatientHealth({ accountId }: { accountId: string }) {
               </Stack>
               <Typography variant="body2" color="text.secondary">{timelineView === 'history'
                 ? text('历史快照保留当时记录，可能与当前事实不同；包含已删除来源的原快照。', 'History snapshots preserve records as they were and may differ from current records. They include original snapshots from deleted sources.')
-                : text('实时读取健康数据、随访与评估；无法核实来源的历史条目单独标识。健康记录按最近更新时间排列，原始时间保留在来源数据中。', 'Shows current health data, follow-ups, and assessments. Historical items with unverified sources are marked separately. Records are sorted by last update; original timestamps remain in source data.')}</Typography>
+                : text('按最近更新排序', 'By last update')}</Typography>
               <Button disabled={loading || timelinePage === 0} onClick={() => updateSearch('page', String(timelinePage))}>{text('上一页', 'Previous')}</Button>
               <Typography component="span" variant="body2">{text(`第 ${timelinePage + 1} 页`, `Page ${timelinePage + 1}`)}</Typography>
               <Button disabled={loading || error || timeline.length < 50 || timelinePage >= 200} onClick={() => updateSearch('page', String(timelinePage + 2))}>{text('下一页', 'Next')}</Button>
@@ -344,49 +373,52 @@ function PatientHealth({ accountId }: { accountId: string }) {
                 <PanelEmpty text={text('暂无健康时间线数据', 'No health timeline data yet.')} />
               ) : (
                 <List>
-                  {timeline.map((item, index) => (
-                    <React.Fragment key={item.id ?? `timeline-${index}`}>
-                      <ListItem alignItems="flex-start" sx={{ px: 0 }}>
-                        <ListItemText
-                          secondaryTypographyProps={{ component: 'div' }}
-                          primary={
-                            <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap">
-                              <Box display="flex" alignItems="center">
-                                <Typography variant="subtitle1">{item.title}</Typography>
-                                {item.item_type && (
-                                  <Chip
-                                    label={item.item_type}
-                                    size="small"
-                                    color="secondary"
-                                    variant="outlined"
-                                    sx={{ ml: 1 }}
-                                  />
-                                )}
+                  {timeline.map((item, index) => {
+                    const copy = timelineCopy(item, text);
+                    return (
+                      <React.Fragment key={item.id ?? `timeline-${index}`}>
+                        <ListItem alignItems="flex-start" sx={{ px: 0 }}>
+                          <ListItemText
+                            secondaryTypographyProps={{ component: 'div' }}
+                            primary={
+                              <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap">
+                                <Box display="flex" alignItems="center">
+                                  <Typography variant="subtitle1">{copy.title}</Typography>
+                                  {copy.category && (
+                                    <Chip
+                                      label={copy.category}
+                                      size="small"
+                                      color="secondary"
+                                      variant="outlined"
+                                      sx={{ ml: 1 }}
+                                    />
+                                  )}
+                                </Box>
+                                <Typography variant="body2" color="text.secondary">
+                                  {formatDateTime(item.timestamp) ?? text('时间未知', 'Time unknown')}
+                                </Typography>
                               </Box>
-                              <Typography variant="body2" color="text.secondary">
-                                {formatDateTime(item.timestamp) ?? text('时间未知', 'Time unknown')}
-                              </Typography>
-                            </Box>
-                          }
-                          secondary={
-                            <>
-                              <Typography variant="body2" component="span" color="text.primary">
-                                {item.data?.source?.view === 'history' ? `${item.data.source.ambiguous ? text('来源关联有歧义的历史快照', 'Historical snapshot with ambiguous source links') : item.data.source.orphan ? text('孤儿历史快照', 'Orphaned historical snapshot') : text('历史快照', 'Historical snapshot')}: ` : ''}{timelineMeasurement(item.data?.metadata?.values) ?? item.description}
-                              </Typography>
-                              {item.data?.original_timestamp && formatDateTime(item.data.original_timestamp) !== formatDateTime(item.timestamp) &&
-                                <Typography variant="caption" component="span" display="block">
-                                  {text('原始记录时间 ', 'Original record time ')}{formatDateTime(item.data.original_timestamp)}
-                                </Typography>}
-                              {item.data?.metadata?.source && <Typography variant="caption" component="span" display="block">{text('来源：', 'Source: ')}{item.data.metadata.source}</Typography>}
-                              {Array.isArray(item.data?.metadata?.quality_flags) && item.data.metadata.quality_flags.length > 0 && <Typography variant="body2" component="span" display="block" color="warning.main">{text('读数质量待核实：', 'Reading quality needs review: ')}{item.data.metadata.quality_flags.map(String).join('、')}</Typography>}
-                              {item.data?.metadata?.quality_flags != null && !Array.isArray(item.data.metadata.quality_flags) && <Typography variant="body2" component="span" display="block" color="warning.main">{text('读数质量标志格式异常，请核实原始记录。', 'Reading quality flags have an invalid format. Check the original record.')}</Typography>}
-                            </>
-                          }
-                        />
-                      </ListItem>
-                      {index < timeline.length - 1 && <Divider variant="inset" component="li" />}
-                    </React.Fragment>
-                  ))}
+                            }
+                            secondary={
+                              <>
+                                <Typography variant="body2" component="span" color="text.primary">
+                                  {item.data?.source?.view === 'history' ? `${item.data.source.ambiguous ? text('来源关联有歧义的历史快照', 'Historical snapshot with ambiguous source links') : item.data.source.orphan ? text('来源已缺失的历史快照', 'Orphaned historical snapshot') : text('历史快照', 'Historical snapshot')}: ` : ''}{timelineMeasurement(item.data?.metadata?.values) ?? copy.description}
+                                </Typography>
+                                {item.data?.original_timestamp && formatDateTime(item.data.original_timestamp) !== formatDateTime(item.timestamp) &&
+                                  <Typography variant="caption" component="span" display="block">
+                                    {text('原始记录时间 ', 'Original record time ')}{formatDateTime(item.data.original_timestamp)}
+                                  </Typography>}
+                                {item.data?.metadata?.source && <Typography variant="caption" component="span" display="block">{text('来源：', 'Source: ')}{item.data.metadata.source}</Typography>}
+                                {Array.isArray(item.data?.metadata?.quality_flags) && item.data.metadata.quality_flags.length > 0 && <Typography variant="body2" component="span" display="block" color="warning.main">{text('读数质量待核实：', 'Reading quality needs review: ')}{item.data.metadata.quality_flags.map(String).join('、')}</Typography>}
+                                {item.data?.metadata?.quality_flags != null && !Array.isArray(item.data.metadata.quality_flags) && <Typography variant="body2" component="span" display="block" color="warning.main">{text('读数质量标志格式异常，请核实原始记录。', 'Reading quality flags have an invalid format. Check the original record.')}</Typography>}
+                              </>
+                            }
+                          />
+                        </ListItem>
+                        {index < timeline.length - 1 && <Divider variant="inset" component="li" />}
+                      </React.Fragment>
+                    );
+                  })}
                 </List>
               )
             )}

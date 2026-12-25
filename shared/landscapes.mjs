@@ -54,19 +54,19 @@ const bridge = sky(253,48,124) + tree(108,119,1.14) + tree(85,117,.72,leaf) +
   line('M161 117C167 72 232 72 239 117',gold,4) +
   island + tree(60,120,.46) + tree(348,121,.55) + ripples +
   line('M156 126l19 2m48 1l25 -2m-62 8h22',paper,2.2);
-const sail = sky(266,47,108) +
-  path('M25 122Q47 105 85 105T155 122Q95 137 25 122Z',leaf) +
-  tree(72,121,1.02) + tree(94,121,.68,teal) + tree(49,123,.5) + island +
-  line('M203 120V20',ink,3) + path('M205 20l24 5 -24 8Z',clay) +
-  path('M195 29Q159 64 138 109L196 105Z',paper) +
-  path('M195 41Q174 85 173 107L195 105Z','#f1d6ae') +
-  path('M210 39Q247 67 257 110L210 104Z',clay) +
-  path('M210 52L235 107L210 104Z','#ec9266') +
-  path('M130 114Q185 123 273 111L253 131Q216 138 153 133Z',ink) +
-  line('M143 121Q200 129 262 118',paper,2.4) +
-  line('M102 136h48m15 0h50m24 0h40M179 143h62m15 0h16',paper,3) +
-  ripples;
-export const landscapes = Object.fromEntries(Object.entries({admin:campus,doctor:beacon,health_manager:bridge,patient:sail})
+// The neutral patient cover is used before we know the plan or for non-exercise care.
+const kidney = path('M194 62C202 49 192 36 177 40C156 46 155 84 173 89C188 94 192 80 185 72C180 65 190 69 194 62Z','#e27b93') +
+  line('M186 64Q199 64 197 88','#bd5775',3);
+const folio = circle(214,84,77,'#ffe3eb') +
+  path('M13 125Q75 79 176 123T382 104Q315 181 167 145Q82 111 13 144Z','#f7b5c9') +
+  path('M101 116Q85 81 58 85Q68 115 101 116M110 119Q93 84 114 61Q129 90 110 119M294 113Q307 78 336 83Q328 107 294 113Z',jade) +
+  '<g transform="rotate(-7 200 85)">' +
+  '<rect x="136" y="15" width="128" height="134" rx="14" fill="#ce6887"/><rect x="142" y="13" width="116" height="130" rx="10" fill="#fff6f0"/>' +
+  path('M178 12Q200 8 222 12L222 24H178Z','#cd9a78') +
+  kidney + '<g transform="translate(400) scale(-1 1)">' + kidney + '</g>' +
+  line('M166 107H234M166 121H212','#d9ada1',5) + '</g>' +
+  path('M89 140C156 111 209 185 357 122C271 185 152 131 89 150Z','#f58cac');
+export const landscapes = Object.fromEntries(Object.entries({admin:campus,doctor:beacon,health_manager:bridge,patient:folio})
   .map(([key,art])=>[key,svg(art).replace(/>\s+</g,'><')]));
 // Secondary pages carry only fine, non-numeric contours, never behind clinical charts.
 export const contours = svg('<g opacity=".15">' + birds(294,32) + Array.from({length:9},(_,i) =>

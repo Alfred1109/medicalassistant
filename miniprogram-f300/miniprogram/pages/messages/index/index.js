@@ -145,13 +145,28 @@ Page({
     else this.setData({ notice: '引用已过期。可返回康复助手重新选择。' });
   },
 
+  setView(patch, callback) {
+    this.setData(patch, callback);
+    this.syncNavigationTitle();
+  },
+  syncNavigationTitle() {
+    if (!this._visible) return;
+    const { messageView, session } = this.data;
+    const title = messageView === 'notifications' ? '业务通知'
+      : messageView === 'notice-detail' ? '通知详情'
+      : session?.role === 'patient' ? '联系' : '消息';
+    wx.setNavigationBarTitle?.({ title });
+  },
   onShow() {
+    this._visible = true;
+    this.syncNavigationTitle();
     if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     if (this.loadSession()) this.refreshInboxes(true);
     this.startRefresh();
   },
 
   onHide() {
+    this._visible = false;
     this.stopRefresh();
     this.stopOpeningAttachment();
   },
@@ -161,6 +176,7 @@ Page({
     if (this._incomingQuote) return 'draft';
   },
   onUnload() {
+    this._visible = false;
     this.stopRefresh();
     this._disposed = true;
     this._requestVersion += 1;
@@ -187,7 +203,7 @@ Page({
       this._incomingQuote = null;
       this._attachmentUpload = null;
       this.stopOpeningAttachment(false);
-      this.setData({ ...emptyInbox, ...emptyAttachments, session: null, conversations: [], visibleConversations: [], searchQuery: '', conversationSkip: 0,
+      this.setView({ ...emptyInbox, ...emptyAttachments, session: null, conversations: [], visibleConversations: [], searchQuery: '', conversationSkip: 0,
         hasMoreConversations: false, messages: [], messageAnchor: '', historyLoaded: false, activeId: '', draft: '', canSend: false, sending: false,
         mobileListCollapsed: false, activeConversation: null, sendAllowed: false, contacts: [], contactPatientId: '', contactPickerOpen: false,
         contactsLoading: false, contactsError: '', quotingContact: false, quoteRecipient: '', notice: '',
@@ -207,13 +223,13 @@ Page({
       this._drafts = draftsBySession.get(session);
       this._attachmentUpload = null;
       this.stopOpeningAttachment(false);
-      this.setData({ ...emptyInbox, ...emptyAttachments, conversations: [], visibleConversations: [], searchQuery: '', conversationSkip: 0, hasMoreConversations: false, sending: false,
+      this.setView({ ...emptyInbox, ...emptyAttachments, conversations: [], visibleConversations: [], searchQuery: '', conversationSkip: 0, hasMoreConversations: false, sending: false,
         messages: [], messageAnchor: '', historyLoaded: false, activeId: '', mobileListCollapsed: false, activeConversation: null, sendAllowed: false,
         contacts: [], contactPatientId: '', contactPickerOpen: false, contactsLoading: false, contactsError: '', quotingContact: false, quoteRecipient: '',
         draft: '', canSend: false, messagesError: '', notice: '' });
     }
     this._sessionStamp = nextStamp;
-    this.setData({ session: normalizedSession, error: '' });
+    this.setView({ session: normalizedSession, error: '' });
     if (!wasSignedIn) this.refreshInboxes();
     return wasSignedIn && !this.data.loading;
   },
@@ -239,7 +255,7 @@ Page({
     this._requestVersion += 1;
     this._attachmentUpload = null;
     this.stopOpeningAttachment(false);
-    this.setData({ ...emptyInbox, ...emptyAttachments, session: null, conversations: [], visibleConversations: [], searchQuery: '', conversationSkip: 0, sending: false,
+    this.setView({ ...emptyInbox, ...emptyAttachments, session: null, conversations: [], visibleConversations: [], searchQuery: '', conversationSkip: 0, sending: false,
       hasMoreConversations: false, messages: [], messageAnchor: '', historyLoaded: false, activeId: '',
       mobileListCollapsed: false, activeConversation: null, sendAllowed: false, draft: '', canSend: false, error: '登录已过期，请重新登录。',
       contacts: [], contactPatientId: '', contactPickerOpen: false, contactsLoading: false, contactsError: '', messagesError: '',
@@ -299,7 +315,7 @@ Page({
     if (!this.isCurrentSession(this._sessionStamp)) return;
     this.stopOpeningAttachment();
     this._notificationsScrollTop = 0;
-    this.setData({ messageView: 'notifications', notice: '' },
+    this.setView({ messageView: 'notifications', notice: '' },
       () => wx.pageScrollTo?.({ scrollTop: 0, duration: 0 }));
     return this.refreshNotifications();
   },
@@ -361,7 +377,7 @@ Page({
           if (this.isCurrentSession(stamp)) this.setData({ notificationsError: '无法打开业务详情，请重试。' });
         } });
       } else {
-        this.setData({ selectedNotification: item, messageView: 'notice-detail' },
+        this.setView({ selectedNotification: item, messageView: 'notice-detail' },
           () => wx.pageScrollTo?.({ scrollTop: 0, duration: 0 }));
       }
     } catch (error) {
@@ -560,7 +576,7 @@ Page({
   },
   onSelectTopLevel() {
     this.stopOpeningAttachment();
-    this.setData({ messageView: 'conversations', selectedNotification: null, mobileListCollapsed: false });
+    this.setView({ messageView: 'conversations', selectedNotification: null, mobileListCollapsed: false });
   },
 
   async refreshActiveConversationStatus(conversationId, sessionStamp) {

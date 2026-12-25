@@ -4,7 +4,7 @@ import React from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
 import { Alert, Box, Button, Container, Grid, Paper, Typography } from '@mui/material';
-import { Add as AddIcon } from '@mui/icons-material';
+import { Add as AddIcon, AutoAwesomeOutlined, ArrowForwardOutlined, TuneOutlined } from '@mui/icons-material';
 import { createSelector } from 'reselect';
 
 import { RootState, AppDispatch } from '../../store';
@@ -33,7 +33,7 @@ const Agents = () => {
     <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
       <WorkspaceHeading title={uiLabel("智能助手")}>
         <Button
-          variant="outlined"
+          variant="contained"
           color="primary"
           startIcon={<AddIcon />}
           component={Link}
@@ -49,24 +49,27 @@ const Agents = () => {
         : agents.length === 0 ? (
         <Paper sx={{ p: 4, textAlign: 'center' }}>
           <Typography variant="body1">
-            {uiLabel("您目前还没有智能助手。点击\"新建助手\"按钮开始创建。")}
+            {uiLabel('暂无智能助手')}
           </Typography>
         </Paper>
       ) : (
-        <Grid container spacing={3}>
+        <Grid container spacing={2}>
           {agents.map((agent: any, index: number) => (
-            <Grid item xs={12} md={6} lg={4} key={agent._id || `agent-${index}`}>
-              <Paper sx={{ p: 3, height: '100%', display: 'flex', flexDirection: 'column', overflowWrap: 'anywhere' }}>
-                <Typography variant="caption" color="primary">{agent.builtin ? text('内置助手','Built-in') : text('自建助手','Custom')}</Typography>
-                <Typography variant="h6">{agent.name}</Typography>
+            <Grid item xs={12} sm={6} lg={4} key={agent._id || `agent-${index}`}>
+              <Paper sx={{ p: { xs: 2, sm: 3 }, gap: 1, height: '100%', display: 'flex', flexDirection: 'column', overflowWrap: 'anywhere' }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, alignSelf:'flex-start', borderRadius:'12px', px:1, py:.75, bgcolor:agent.builtin ? 'var(--rehab-mist-soft)' : 'action.selected', color:agent.builtin ? 'var(--rehab-mist)' : 'primary.main' }}>
+                  {agent.builtin ? <AutoAwesomeOutlined /> : <TuneOutlined />}
+                  <Typography variant="caption" fontWeight={600}>{agent.builtin ? text('内置助手','Built-in') : text('自建助手','Custom')}</Typography>
+                </Box>
+                <Typography variant="h6" component="h2">{agent.name}</Typography>
                 <Typography variant="body2" color="text.secondary">
                   {agent.description}
                 </Typography>
-                <Box mt="auto" pt={2}>
+                <Box mt="auto" pt={1}>
                   <Button 
                     component={Link} 
                     to={`/app/agents/${agent._id}`}
-                    variant="contained"
+                    variant="text" data-navigation endIcon={<ArrowForwardOutlined />} sx={{ minHeight: 44 }}
                   >
                     {text("进入对话","Open chat")}{' '}</Button>
                 </Box>

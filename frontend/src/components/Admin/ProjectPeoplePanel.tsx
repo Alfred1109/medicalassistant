@@ -26,6 +26,7 @@ type Change = { kind: 'staff'; person: ImportedPerson } | { kind: 'import' }
 const responsible = (person: ImportedPerson) => [...person.practitioners, ...person.health_managers];
 
 const sourceRoles: Record<string, string> = {
+  health_manager: '康复治疗师', doctor: '医生', patient: '患者',
   project_manager: '项目经理', test_user: '测试用户', cra: '临床监查员（CRA）', crc: '研究协调员（CRC）',
 };
 const groups: Record<string,string> = { all: '全部', subject: '受试者', member: '工作人员', pending: '待关联', linked: '已关联', unassigned: '未分配负责人', incomplete: '资料待补' };
@@ -323,6 +324,9 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
             <MenuItem key={role} disabled={person.role === role} value={role}>{uiLabel(ROLE_LABELS[role])}</MenuItem>)}
         </TextField> : null}
         {person.role === 'patient' && <Box>
+          <Typography variant="body2" fontWeight={650} color="primary" sx={{ mb: .75 }}>
+            {person.link_state !== "linked" ? "下一步 · 核实来源档案" : !responsible(person).length ? "下一步 · 指定负责人" : "已分配 · 由负责医护接续建档"}
+          </Typography>
           <Typography variant="body2" sx={{ mb: 1 }}>负责人：{responsible(person).map(id =>
             clinicians.find(item => item.id === id)?.name || '待核实人员').join('、') || '未指定'}</Typography>
           <TextField fullWidth select size="small" label={uiLabel('调整负责人')} value="" disabled={busy || !clinicians.length}
@@ -380,7 +384,7 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
           {canCreate && !creating && <Alert severity="info">未找到此邮箱的康复账号。可修改邮箱，或
             <Button size="small" onClick={()=>setCreating(true)}>创建康复账号</Button></Alert>}
           {creating && <>
-            <Alert severity="warning">创建后账号立即生效，仍需单独确认项目关联。使用 OneID 登录还需完成接入绑定。</Alert>
+            <Alert severity="warning">创建后账号立即生效，仍需单独确认项目关联。使用 MedVault 登录还需完成接入绑定。</Alert>
             <TextField fullWidth required margin="dense" label="姓名" value={staffName} disabled={busy} onChange={e=>setStaffName(e.target.value)} />
             <TextField fullWidth required margin="dense" select label="康复角色" value={staffRole} disabled={busy} onChange={e=>setStaffRole(e.target.value)}>
               <MenuItem value="doctor">医生</MenuItem><MenuItem value="health_manager">康复治疗师</MenuItem>

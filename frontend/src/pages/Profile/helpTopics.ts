@@ -14,7 +14,7 @@ export const helpTopics = (text: (zh: string, en: string) => string) => [
   {
     title: text("外观与阅读", "Appearance and reading"),
     entries: [
-      text("按角色配色时，患者使用蜜桃奶酪鼠尾草，工作人员使用专业工作台。", "Role colors use the peach palette for patients and the professional palette for staff."),
+      text("按角色配色时，患者使用樱花粉，工作人员使用专业工作台。", "Role colors use Cherry Blossom for patients and the professional palette for staff."),
       text("阅读模式不随配色改变。跟随系统字号使用浏览器默认文字大小。设备开启减弱动态时，优先减少动画。", "Reading size is independent of color. System size follows browser defaults. Reduced motion is respected."),
     ],
   },
@@ -93,7 +93,7 @@ export const helpTopics = (text: (zh: string, en: string) => string) => [
     entries: [
       text("健康档案和设备记录显示已保存的健康资料与已上传的设备读数。", "Health records show saved information and uploaded device readings."),
       text("设备登记不代表已经连接。Veepoo 手表读数可由已配置的采集小程序上传；其他设备请以实际接入情况为准。", "Registration does not imply connection. Configured capture mini programs can upload Veepoo readings. Other devices depend on integration."),
-      text("设备绑定和解绑由患者端办理。", "Patients link and unlink devices."),
+      text("设备与患者档案关联，医护可查看记录。手环、监测器和手机应用支持的读数因设备而异。", "Devices link to a patient record. The care team can view readings, which vary by device."),
       text("选择患者后显示该患者的设备。", "Select a patient to see devices."),
       text("可选方案和运动项由该设备绑定患者当前发布内容自动加载；采集数据仍作为设备观测保存，不登记为训练完成。", "Exercises come from the linked patient's published plans. Readings do not record training completion."),
       text("设备日期筛选应用于读数与原始归档；最多显示 100 条自动读数，归档可分页；采集编号可查询全部日期。", "Date filters cover readings and archives. Up to 100 automatic readings are shown. Archives are paginated. Capture IDs search all dates."),
@@ -123,6 +123,7 @@ export const helpTopics = (text: (zh: string, en: string) => string) => [
   {
     title: text("问卷与来源关联", "Questionnaires and sources"),
     entries: [
+      text("返回原填报任务可继续草稿。“待审阅（已核实）”表示问卷系统已确认提交，尚未完成审阅。", "Reopen the task to continue a draft. Verified submission still requires review."),
       text("患者固定为当前康复方案患者。问卷只显示来源端已核实且当前可分配的候选项。", "Assignments use the current plan patient and verified, available source questionnaires."),
       text("知识中心的问卷与量表可查看任务、选择患者并分配问卷。康复练习库提供练习和指导内容。", "Use Questionnaires in the knowledge center to review tasks and assign forms. The exercise library includes exercises and instructions."),
       text("问卷先加入当前方案草稿。发布方案后，患者才能在方案和问卷待办中看到。", "Publish the draft to show questionnaires in the plan and patient tasks."),
@@ -177,6 +178,7 @@ export const helpTopics = (text: (zh: string, en: string) => string) => [
   {
     title: text("系统报表与设置", "System reports and settings"),
     entries: [
+      text("数据看板的随访完成率为已完成节点数除以非作废节点数，未知状态按未完成计。逾期和失访以已记录状态为准。", "Dashboard follow-up completion counts completed visits over all non-void visits. Unknown statuses count as incomplete. Overdue and lost reflect recorded statuses."),
       text("操作日志记录登录、数据修改及权限变更等活动。", "Logs cover sign-ins, edits and permission changes."),
       text("筛选与导出仅适用于报表中的分析图表。概览显示建档总数：患者按性别、医生按科室、方案按记录状态。临床记录使用已保存的随访、自报、方案发布状态和设备上传。系统不计算康复有效率和满意度。", "Filters and export apply only to charts. Overviews count registered patients by gender, doctors by department and plans by status. Recorded visits, self-reports, plan publications and uploads do not measure efficacy or satisfaction."),
       text("医护人数包含专科医生和康复治疗师。", "Staff totals include specialists and rehabilitation therapists."),

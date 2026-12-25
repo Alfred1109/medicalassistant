@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import api from '../services/httpClient';
 import { useAsyncResource } from './useAsyncResource';
 
-export interface PatientOption { id: string; name: string; diagnosis?: string; age?: number; gender?: string }
+export interface PatientOption { id: string; name: string; diagnosis?: string; age?: number | null; gender?: string }
 
 /** Resolve a scoped link whose authorized patient is outside the first directory page. */
 export function useScopedPatientOption(role?: string, actorId?: string, missingPatientId?: string) {

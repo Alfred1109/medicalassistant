@@ -196,7 +196,7 @@ function AuthorizedResearchTasks({ onForbidden }: { onForbidden: (failure: unkno
         {error && <Alert severity="error">{error}</Alert>}
       </Stack></DialogContent>
       <DialogActions><Button disabled={busy} onClick={() => setStopping(false)}>继续任务</Button>
-        <Button color="error" disabled={busy || !stopReason.trim()} onClick={() => void decide('cancel')}>确认停止</Button></DialogActions>
+        <Button variant="contained" color="error" disabled={busy || !stopReason.trim()} onClick={() => void decide('cancel')}>确认停止</Button></DialogActions>
     </Dialog>
   </Stack>;
 }

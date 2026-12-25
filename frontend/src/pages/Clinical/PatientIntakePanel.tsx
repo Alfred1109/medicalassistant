@@ -74,6 +74,7 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
       if (data?.status !== expectedStatus || data.revision !== (record?.revision ?? 0) + 1) {
         throw new Error('Intake receipt could not be verified');
       }
+      window.dispatchEvent(new Event("intake-updated"));
       setStep(0);
       setNote('');
       setReceipt(statusLabel(expectedStatus));
@@ -86,7 +87,7 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
     }
   };
 
-  return <Paper component="section" aria-label={text('肾病入组资料', 'Kidney care intake')} variant="outlined" sx={{ p: 2 }}>
+  return <Paper id="patient-intake" tabIndex={-1} component="section" aria-label={text('肾病入组资料', 'Kidney care intake')} variant="outlined" sx={{ p: 2 }}>
     <Stack spacing={1}>
       <Typography component="h2" variant="h6">{text('肾病入组资料', 'Kidney care intake')}</Typography>
       {loading && <Typography role="status">{text('正在读取入组资料…', 'Loading intake…')}</Typography>}

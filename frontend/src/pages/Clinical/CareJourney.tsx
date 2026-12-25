@@ -1,0 +1,84 @@
+import DemoForms from '../Patient/DemoForms';
+import { useCallback, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import { Alert, Box, Button, Paper, Stack, Typography } from '@mui/material';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { useInterface } from '../../interface/InterfaceProvider';
+import { careDestinations, planReturn, type CareRouteState } from '../../utils/clinicalNavigation';
+import { rehabReports } from '../../services/rehabReports';
+
+type Props = { patientId: string; planId?: string; role: string; state: CareRouteState };
+
+export default function CareJourney({ patientId, planId, role, state }: Props) {
+  const { text } = useInterface();
+  const { data: facts, loading, error, reload } = useAsyncResource(useCallback(
+    async (signal: AbortSignal) => (await rehabReports.journey(patientId, planId, signal)).data,
+    [patientId, planId]));
+  useEffect(() => {
+    window.addEventListener('focus', reload);
+    window.addEventListener('intake-updated', reload);
+    return () => {
+      window.removeEventListener('focus', reload);
+      window.removeEventListener('intake-updated', reload);
+    };
+  }, [reload]);
+  if (error) return <Alert severity="warning" action={<Button onClick={reload}>{text('重试','Retry')}</Button>}>
+    {text('无法核对流程，请刷新。','Could not check progress.')}
+  </Alert>;
+  if (loading || !facts) return <Typography role="status">{text('正在核对康复记录…','Checking records…')}</Typography>;
+  const to = careDestinations(role, patientId, state.planContext);
+  const params = new URLSearchParams({ patientId, tab: 'reports' });
+  if (planId) params.set('planId', planId);
+  const reports = '?' + params;
+  const completion = planId && planReturn(patientId, { patientId, planId, stage: 'completion' });
+  const checked = facts.icf || facts.initial;
+  const needsCycle = facts.open_cycles || (facts.exercise && !facts.accepted);
+  const steps = [
+    [text('来源','Source'), facts.linked ? text('已关联','Linked') : text('未关联','Not linked')],
+    [text('建档','Chart'), facts.chart ? text('有病历','Recorded') : text('未录入','No entry')],
+    [text('评估','Assessment'), checked ? text('有记录','Recorded') : text('待初评','Initial due')],
+    [text('方案','Plan'), facts.published ? text('已发布','Published') : planId ? text('草稿','Draft') : text('未创建','None')],
+    [text('执行','Activity'), facts.pending_review ? text('待核验','Review') : facts.execution ? text('有反馈','Logged') : '—'],
+    [text('周期','Cycles'), facts.open_cycles ? text(`${facts.open_cycles} 未验收`,`${facts.open_cycles} open`) :
+      facts.accepted ? text(`${facts.accepted} 已验收`,`${facts.accepted} accepted`) : '—'],
+    [text('复评随访','Review'), facts.reassessed ? text('已审阅','Reviewed') : facts.published ? text('待核对','Check') : '—'],
+    [text('效果报告','Outcome'), facts.outcome ? text('已发布','Published') : text('未发布','Unpublished')],
+    [text('方案结案','Closure'), facts.completed ? text('已结案','Closed') : '—'],
+  ];
+  const nextStep = (): [number, string, string] => {
+    if (facts.completed) return [7, text('查看报告','View reports'), reports];
+    if (!facts.chart) return [1, text('录入病历','Record visit'), to.chart];
+    if (!checked && !facts.published) return [2, text('开始初评','Start assessment'), to.assessment];
+    if (!facts.published) return [3, planId ? text('核对方案草稿','Review draft') : text('创建康复方案','Create plan'), to.plan];
+    if (facts.pending_review) return [4, text('核验训练反馈','Review activity'), to.progress];
+    if (needsCycle) return [5, text('查看训练周期','Check cycles'), to.progress];
+    if (!facts.reassessed) return [6, text('核对复评随访','Check reassessment'), to.visits];
+    if (!facts.outcome) return [7, text('核对报告资料','Check evidence'), reports];
+    return [8, role === 'doctor' ? text('复核结案条件','Check closure') : text('查看方案','View plan'),
+      role === 'doctor' && completion || to.plan];
+  };
+  const [index, label, href] = nextStep();
+  const intakeLabel = facts.intake === 'approved' ? text('入组资料已核对','Intake reviewed')
+    : facts.intake === 'pending' ? text('入组资料待核对','Review intake')
+    : facts.intake === 'returned' ? text('待患者补充资料','Intake returned') : text('入组资料未提交','No intake');
+  return <Paper component="section" variant="outlined" sx={{p:1.5, mb:1.5, overflowWrap:'anywhere'}}>
+    <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1} mb={1}>
+      <Typography component="h2" variant="subtitle1" fontWeight={700}>{text('康复全流程','Care journey')}</Typography>
+      <Button size="small" sx={{minHeight:44}} onClick={() => document.getElementById('patient-intake')?.focus()}>{intakeLabel}</Button>
+      <Button variant="contained" component={Link} to={href} state={state} sx={{ml:'auto', minHeight:44}}>{label}</Button>
+    </Stack>
+    <Box component="dl" sx={{m:0, display:'grid', gap:.5, gridTemplateColumns:'repeat(3,minmax(0,1fr))',
+      '@container workspace (min-width: 55rem)':{gridTemplateColumns:'repeat(9,minmax(0,1fr))'}}}>
+      {steps.map(([step, status], i) => <Box key={step} aria-current={index === i ? 'step' : undefined}
+        sx={{p:.75, borderRadius:2, border:1, borderColor:index === i ? 'primary.main' : 'transparent',
+        bgcolor:index === i ? 'action.selected' : 'action.hover'}}>
+        <Typography variant="body2" component="dt" fontWeight={650}>{step}</Typography>
+        <Typography variant="caption" component="dd" color="text.secondary" sx={{m:0}}>{status}</Typography>
+      </Box>)}
+    </Box>
+    {import.meta.env.DEV && import.meta.env.VITE_DEMO_JOURNEY === 'true' && <Box component="details">
+      <Box component="summary" sx={{cursor:'pointer',py:1.5,color:'primary.main'}}>演练问卷 · 仅本地可见</Box>
+      <DemoForms patientId={patientId} />
+    </Box>}
+  </Paper>;
+}

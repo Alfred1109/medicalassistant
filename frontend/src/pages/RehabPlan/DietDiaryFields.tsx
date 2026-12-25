@@ -1,3 +1,4 @@
+import VoiceInput from '../../components/common/VoiceInput';
 import { Box, Chip, Stack, MenuItem, TextField, Typography } from '@mui/material';
 import { useInterface } from '../../interface/InterfaceProvider';
 import type { DietDiaryEntry, MealEstimate } from '../../services/rehabPublications';
@@ -25,6 +26,7 @@ export function DietDiaryFields({ mealType, food, disabled, onMealType, onFood }
     </TextField>
     <TextField required label={text('食物及份量', 'Foods and portions')} value={food} multiline minRows={2} disabled={disabled}
       inputProps={{ maxLength: 1500 }} onChange={event => onFood(event.target.value)} />
+    <VoiceInput value={food} disabled={disabled} limit={1500} onChange={onFood} />
   </>;
 }
 

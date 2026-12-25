@@ -60,7 +60,7 @@ export default function AssessmentDraft({id, patientId, patient, phase, back, cl
           <Typography variant="body2" color="text.secondary">{baseline}</Typography>
         </Box>
         {r.source==='rules' && <Alert severity="info">未采用 AI 编排，以下按原始记录整理。</Alert>}
-        <Box sx={{p:2,borderRadius:2,bgcolor:'action.hover',borderLeft:3,borderColor:'primary.main'}}>
+        <Box sx={{p:2,borderRadius:'18px',bgcolor:'var(--rehab-accent-soft)'}}>
           {heading('评估摘要')}
           <Typography variant="body2" sx={{mb:1}}>本次记录 {count} 项，其中 {paired} 项有同名对照。{r.source==='model' && 'AI 编排重点，数值取自原始记录。'}</Typography>
           {r.synthesis && <Typography fontWeight={600} mb={1}>{r.synthesis}</Typography>}
@@ -70,12 +70,12 @@ export default function AssessmentDraft({id, patientId, patient, phase, back, cl
         </Box>
         {!!r.rows.length && <Box>
           {heading('指标对照')}
-          <Table size="small" aria-label="指标对照" sx={{tableLayout:'fixed','& th, & td':{px:{xs:0.4,sm:1},py:1},'& th:first-of-type':{width:'40%'}}}>
+          <Table size="small" aria-label="指标对照" sx={{tableLayout:'fixed',fontVariantNumeric:'tabular-nums','& thead':{bgcolor:'action.hover'},'& td':{fontSize:'1rem',overflowWrap:'anywhere'},'& th, & td':{px:{xs:0.4,sm:1},py:1},'& th:first-of-type':{width:'40%'}}}>
             <TableHead><TableRow><TableCell>评估项目</TableCell>{['前次','本次','差值'].map(x=><TableCell key={x} align="right">{x}</TableCell>)}</TableRow></TableHead>
             <TableBody>{r.rows.map((row,i)=><TableRow key={i}>
               <TableCell component="th" scope="row"><Typography display="block" variant="caption" color="text.secondary">{row.title}</Typography>{row.label}</TableCell>
               <TableCell align="right">{row.prior ?? '—'}</TableCell>
-              <TableCell align="right" sx={{fontWeight:700}}>{row.value ?? '—'}</TableCell>
+              <TableCell align="right" sx={{fontWeight:750,color:'primary.main'}}>{row.value ?? '—'}</TableCell>
               <TableCell align="right">{row.change ?? '—'}</TableCell>
             </TableRow>)}</TableBody>
           </Table>

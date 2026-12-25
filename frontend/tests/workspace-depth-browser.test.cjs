@@ -155,7 +155,7 @@ test('role workflows: scope, explicit handoff, mobile records and exercise targe
   await button('返回方案').tap();
   await page.getByRole('link',{name:'对此动作有疑问？'}).tap();
   assert.match(await page.getByRole('textbox',{name:'向康复助手提问'}).inputValue(),/第二项/);
-  await page.getByText(/仅引用方案摘要/).waitFor();
+  await page.getByText(/仅引用方案日期、项目类别与日程，不含完整病历/).waitFor();
   await show('question-boundary');
   await page.goBack();
   await page.getByRole('link',{name:'问问助手'}).tap();

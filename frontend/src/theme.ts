@@ -1,5 +1,5 @@
 import { typography as type } from './shared/typography';
-import { palettes } from './shared/design';
+import { palettes, radii } from './shared/design';
 import { alpha, createTheme } from '@mui/material/styles';
 import { zhCN } from '@mui/material/locale';
 
@@ -76,6 +76,10 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
   const isSoftLight = !dark && (patientPalette === 'peach' || patientPalette === 'candy');
   const family = palettes[patientPalette || 'professional'];
   const tokens = family[dark ? 'dark' : 'light'];
+  const surfaceShadow = dark ? 'none' : 'blossom' in tokens
+    ? '0 3px 14px ' + alpha(tokens.accent, .055)
+    : '0 1px 3px rgba(23, 30, 52, .045)';
+  const navSurface = 'nav' in tokens ? tokens.nav : tokens.surface;
   const primaryPalette = {
     main: tokens.accent, light: tokens['accent-soft'], dark: tokens.hover, contrastText: tokens['on-accent'],
   };
@@ -86,7 +90,7 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
   return createTheme({
     spacing: compactMode ? 6 : 8,
     palette: {
-      ...(workspace && { divider: tokens.line }),
+      divider: tokens.line,
       mode: dark ? 'dark' : 'light',
       primary: primaryPalette,
       secondary: secondaryPalette,
@@ -151,9 +155,9 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       danger: tokens.danger,
     },
     customShadows: {
-      card: '0px 2px 8px rgba(0, 0, 0, 0.08)',
+      card: surfaceShadow,
       dialog: '0px 8px 24px rgba(0, 0, 0, 0.12)',
-      buttonHover: `0px 4px 8px ${alpha(primaryPalette.main, 0.3)}`,
+      buttonHover: '0 3px 10px ' + alpha(primaryPalette.main, .15),
     },
     components: {
       MuiSelect: { styleOverrides: { select: {
@@ -172,14 +176,14 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
             '& .MuiTabs-flexContainer': { flexWrap:'wrap' },
             '& .MuiTab-root': { flexBasis:'auto', flexShrink:0, minWidth:0, maxWidth:'100%', px:1, overflowWrap:'anywhere' },
             '& .MuiTabs-indicator': { display:'none' },
-            '& .Mui-selected': { boxShadow:'inset 0 -2px currentColor', bgcolor:'action.selected' },
+            '& .Mui-selected': { boxShadow:'inset 0 -2px currentColor', backgroundColor:tokens['accent-soft'] },
           } : {},
         },
       },
       MuiTab: { styleOverrides: { root: { fontSize:rem(sizes.status), fontWeight:weights.medium, lineHeight:1.45 } } },
       MuiAlert: {
         styleOverrides: {
-          root: { flexWrap:'wrap', alignItems:'center' },
+          root: { flexWrap:'wrap', alignItems:'center', borderRadius:radii.control },
           message: { flex:'1 1 8rem', overflowWrap:'anywhere' },
           action: { flex:'0 0 auto', maxWidth:'100%', flexWrap:'wrap', py:0 },
 
@@ -190,67 +194,102 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
         },
       },
       MuiButtonBase: {
+        defaultProps: { disableRipple: true },
         styleOverrides: { root: { '&.Mui-focusVisible': { outline: '2px solid currentColor', outlineOffset: 2 } } },
       },
+      // A standalone action must be recognisable before hover. Reserve text for
+      // explicit navigation/inline links; filled emphasis belongs to the task.
       MuiButton: {
+        defaultProps: { variant: 'outlined' },
         styleOverrides: {
           sizeSmall: { fontSize:rem(sizes.status), lineHeight:leading.action },
           root: {
-            overflowWrap:'anywhere',
+            maxWidth: '100%', minWidth: 'min(4rem, 100%)', textAlign: 'center',
+            whiteSpace: 'normal', overflowWrap:'anywhere',
+            '&.Mui-disabled': { color: tokens.disabled, backgroundColor: tokens['disabled-bg'], borderColor: tokens.line },
+            '&:focus-visible': { outline: '2px solid ' + tokens.accent, outlineOffset: 3 },
             textTransform: 'none',
-            borderRadius: workspace ? 10 : isSoftLight ? 12 : 8,
+            borderRadius: radii.control,
             minHeight: !workspace || isSoftLight ? 44 : 36,
             '@media (pointer: coarse)': { minHeight: 44 },
+            transition: animate ? 'background-color 160ms, filter 120ms, transform 160ms ease-out' : 'none',
+            '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
             '&:active': { boxShadow: 'none', filter: 'brightness(0.93)' },
+            ...(animate && { '@media (prefers-reduced-motion: no-preference)': {
+              '&:active:not([data-navigation])': { transform: 'scale(.98)' },
+            } }),
             boxShadow: 'none',
-            fontWeight: 600,
-            ':hover': {
-              boxShadow: '0px 4px 8px rgba(0, 0, 0, 0.1)',
-            },
+            fontWeight: 500,
+            ':hover': { boxShadow: 'none' },
+          },
+          text: {
+            '&:hover:not(.Mui-disabled):not([data-navigation]), &:focus-visible': { textDecoration: 'underline', textUnderlineOffset: '0.24em' },
+          },
+          outlined: {
+            paddingInline: '0.75em',
+            '&.MuiButton-sizeSmall': { paddingInline: '0.55em' },
+            '&.MuiButton-colorInherit': { borderColor:'currentColor' },
           },
           contained: {
-            ':hover': {
-              boxShadow: '0px 4px 8px rgba(0, 0, 0, 0.2)',
-            },
+            fontWeight: weights.medium, paddingInline: '1.125em',
+            ':hover': { boxShadow: 'none' },
           },
-          containedPrimary: {
-            ':hover': {
-              boxShadow: `0px 4px 8px ${alpha(primaryPalette.main, 0.3)}`,
-            },
-          },
-          containedSecondary: {
-            ':hover': {
-              boxShadow: '0px 4px 8px ' + alpha(secondaryPalette.main, 0.3),
-            },
+          outlinedPrimary: {
+            backgroundColor: alpha(tokens.accent, dark ? .16 : .075),
+            borderColor: 'transparent',
+            ':hover': { backgroundColor: tokens['accent-soft'] },
           },
         },
       },
       MuiCard: {
         styleOverrides: {
           root: {
-            borderRadius: 12,
-            boxShadow: '0px 2px 8px rgba(0, 0, 0, 0.08)',
-            border: '1px solid rgba(0, 0, 0, 0.05)',
-            transition: animate ? 'transform 0.15s, box-shadow 0.15s' : 'none',
+            transition: animate ? 'box-shadow 0.15s' : 'none',
             '&[href]:hover, &[role=button]:hover': {
-              boxShadow: '0px 4px 12px rgba(0, 0, 0, 0.12)',
-              transform: 'translateY(-2px)',
+              boxShadow: '0 4px 16px ' + alpha(tokens.ink, .12),
             },
           },
         },
       },
       MuiPaper: {
         styleOverrides: {
+          rounded: { borderRadius: radii.panel },
+          elevation1: { boxShadow: surfaceShadow, backgroundImage: 'none' },
+          elevation2: { boxShadow: surfaceShadow, backgroundImage: 'none' },
+          elevation3: { boxShadow: surfaceShadow, backgroundImage: 'none' },
+          outlined: { borderColor: tokens.line },
+        },
+      },
+      MuiDialog: {
+        styleOverrides: {
+          paper: ({ ownerState }) => ownerState.fullScreen ? {} : { borderRadius: radii.dialog },
+        },
+      },
+      MuiCardActions: {
+        styleOverrides: { root: { flexWrap:'wrap', gap:8, borderTop:'1px solid ' + tokens.line,
+          padding:compactMode ? 10 : 16, '& > :not(:first-of-type)': { marginLeft:0 } } },
+      },
+      MuiDialogActions: {
+        styleOverrides: {
+          root: { borderTop:'1px solid ' + tokens.line, padding:12, flexWrap:'wrap', gap:8, '& > :not(:first-of-type)': { marginLeft:0 }, '& .MuiButton-root': { minHeight: 44 } },
+        },
+      },
+      MuiListItemButton: {
+        styleOverrides: {
           root: {
-            borderRadius: 12,
-          },
-          elevation1: {
-            boxShadow: '0px 2px 8px rgba(0, 0, 0, 0.08)',
-          },
-          elevation2: {
-            boxShadow: '0px 4px 12px rgba(0, 0, 0, 0.12)',
+            '&.Mui-selected': { backgroundColor: tokens['accent-soft'], color: tokens.accent },
+            '&.Mui-selected:hover': { backgroundColor: alpha(tokens.accent, .14) },
           },
         },
+      },
+      MuiToggleButtonGroup: {
+        styleOverrides: { root: {
+          padding: 3, gap: 2, borderRadius: radii.control, backgroundColor: alpha(tokens.muted, .1),
+          '& .MuiToggleButtonGroup-grouped': {
+            border: 0, borderRadius: radii.inset, margin: 0, textTransform: 'none',
+            '&.Mui-selected': { backgroundColor: tokens.surface, color: tokens.accent, boxShadow: surfaceShadow },
+          },
+        } },
       },
       MuiTablePagination: {
         styleOverrides: {
@@ -272,12 +311,12 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
           root: {
             fontSize: rem(sizes.table), lineHeight:1.5, fontVariantNumeric:'tabular-nums',
             padding: compactMode ? '8px 12px' : '12px 16px',
-            borderBottom: '1px solid rgba(0, 0, 0, 0.05)',
+            borderBottom: '1px solid ' + tokens.line,
           },
           head: {
-            backgroundColor: dark ? '#263448' : '#F9FAFB',
+            backgroundColor: tokens.canvas,
             fontWeight: 600,
-            color: dark ? '#F3F4F6' : '#111827',
+            color: tokens.muted,
           },
         },
       },
@@ -285,12 +324,14 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
         styleOverrides: {
           root: {
             fontSize:rem(sizes.status), lineHeight:leading.action, height:'auto', minHeight:'1.75em',
+            '&.MuiChip-clickable': { border:'1px solid currentColor', minHeight:36, borderRadius:radii.control,
+              '@media (pointer: coarse)': { minHeight:44 } },
             '& .MuiChip-label': { whiteSpace:'normal', overflowWrap:'anywhere', py:'0.15em' },
-            borderRadius: 8,
+            borderRadius: radii.inset,
           },
           filled: {
             '&.MuiChip-colorDefault': {
-              backgroundColor: dark ? '#384659' : '#F3F4F6',
+              backgroundColor: tokens['disabled-bg'],
             },
             '&.MuiChip-colorPrimary': {
               backgroundColor: tokens['accent-soft'],
@@ -323,6 +364,7 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
         styleOverrides: {
           ':root': {
             '--rehab-font': font,
+            ...Object.fromEntries(Object.entries(radii).map(([name, value]) => ['--radius-' + name, value + 'px'])),
             '--rehab-nav-size': rem(sizes.nav),
             '--rehab-caption': rem(sizes.caption),
             '--rehab-object': rem(sizes.object),
@@ -334,12 +376,25 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
             '--rehab-nav-surface': family.dark.surface,
             '--rehab-nav-text': family.dark.ink,
             '--rehab-nav-line': family.dark.line,
-            '--rehab-nav-bg': family.dark['accent-soft'],
-            '--rehab-nav-ink': family.dark.accent,
+            '--rehab-nav-bg': tokens['accent-soft'],
+            '--rehab-nav-ink': tokens.accent,
             colorScheme: dark ? 'dark' : 'light',
           },
           ...(workspace && {
             // Floating labels assume a fixed control height. Give them a separate line at high zoom.
+            'header.MuiAppBar-root, nav[data-role-dock]': { backgroundColor: navSurface },
+            '@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))': {
+              '@media screen and (forced-colors: none) and (prefers-contrast: no-preference)': {
+                'header.MuiAppBar-root, nav[data-role-dock]': {
+                  backgroundColor: alpha(navSurface, .91),
+                  backdropFilter: 'saturate(145%) blur(18px)',
+                  WebkitBackdropFilter: 'saturate(145%) blur(18px)',
+                  '@media (prefers-reduced-transparency: reduce)': {
+                    backgroundColor: navSurface, backdropFilter: 'none', WebkitBackdropFilter: 'none',
+                  },
+                },
+              },
+            },
             'main': { containerName: 'workspace', containerType: 'inline-size' },
             '@container workspace (max-width: 18rem)': {
               '.MuiTextField-root > .MuiInputLabel-outlined': {
@@ -351,15 +406,16 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
             },
             // The shell owns page gutters; embedded form containers keep their own spacing.
             'main > .MuiContainer-root': { paddingInline: 0, marginBlock: 0 },
-            'main .MuiPaper-root:is(.MuiPaper-elevation1, .MuiPaper-elevation2, .MuiPaper-elevation3):not(.MuiAlert-root, .MuiAppBar-root)': {
-              boxShadow: 'none', backgroundImage: 'none', border: '1px solid ' + tokens.line,
+            // Keep nested content flat. Explicit outlines still mark selectable rows.
+            'main .MuiPaper-root .MuiPaper-elevation1:not(.MuiAlert-root, .MuiAppBar-root)': {
+              boxShadow: 'none',
             },
             'main .MuiPaper-root:not(.MuiPaper-rounded)': { borderRadius: 0 },
             'main :is(button, a, input, textarea, [tabindex]):focus-visible': {
               scrollMarginBlockEnd: 'var(--bottom-bar, 0px)',
             },
-            'main h1.MuiTypography-root': { ...pageTitle, overflowWrap:'anywhere', textWrap:'balance' },
-            'main h2.MuiTypography-root': { ...responsive('section'), fontWeight:weights.strong, lineHeight:leading.heading },
+            'main h1.MuiTypography-root': { ...pageTitle, letterSpacing:'-.025em', overflowWrap:'anywhere', textWrap:'balance' },
+            'main h2.MuiTypography-root': { ...responsive('section'), fontWeight:weights.medium, lineHeight:leading.heading },
             'main h3.MuiTypography-root': { fontSize:rem(sizes.object), fontWeight:weights.medium, lineHeight:1.5 },
             'main .MuiTypography-root': { overflowWrap:'anywhere' },
             'main time, main output, .MuiTablePagination-root': { fontVariantNumeric:'tabular-nums' },
@@ -389,18 +445,18 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
           },
         },
       },
-      MuiToolbar: {
-        styleOverrides: {
-          root: {
-            borderBottom: '1px solid rgba(0, 0, 0, 0.05)',
-          },
+      MuiOutlinedInput: { styleOverrides: { root: {
+        borderRadius: radii.control,
+        backgroundColor: alpha(tokens.muted, dark ? .12 : .045),
+        '&:not(.Mui-error, .Mui-focused, .Mui-disabled, :hover) .MuiOutlinedInput-notchedOutline': {
+          borderColor: alpha(tokens.muted, .55),
         },
-      },
+      } } },
       MuiTextField: {
         styleOverrides: {
           root: {
             '& .MuiOutlinedInput-root': {
-              borderRadius: 8,
+              borderRadius: radii.control,
               '&:hover .MuiOutlinedInput-notchedOutline': {
                 borderColor: primaryPalette.main,
               },
@@ -415,8 +471,7 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       MuiDialogTitle: {
         styleOverrides: {
           root: {
-            fontSize: '1.25rem',
-            fontWeight: 600,
+            ...responsive('section'), lineHeight: leading.heading, fontWeight: weights.strong, overflowWrap: 'anywhere',
           },
         },
       },
@@ -428,7 +483,7 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
     },
     transitions: {
       easing: {
-        easeInOut: 'cubic-bezier(0.4, 0, 0.2, 1)',
+        easeInOut: 'cubic-bezier(.22, .68, .25, 1)',
         easeOut: 'cubic-bezier(0.0, 0, 0.2, 1)',
         easeIn: 'cubic-bezier(0.4, 0, 1, 1)',
         sharp: 'cubic-bezier(0.4, 0, 0.6, 1)',

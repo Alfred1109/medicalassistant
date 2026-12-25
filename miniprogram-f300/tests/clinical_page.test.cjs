@@ -50,7 +50,7 @@ function harness(handler) {
       target[parts[0]] = value;
     }
   };
-  return { page, api, calls };
+  return { page, api, calls, wx };
 }
 
 const patient = (id) => ({ id, name: `患者${id}`, diagnosis: '膝关节康复' });
@@ -774,4 +774,19 @@ test('patient messages remain available to both clinical roles; only knowledge s
     assert.deepEqual(calls.map(call => call.navigationUrl), ['/pages/messages/index/index', '/pages/messages/index/index?patientId=entity',
       '/pages/clinical/assistant/index', ...(role === 'doctor' ? ['/pages/clinical/knowledge/index'] : [])]);
   }
+});
+
+test('clinical native title follows the visible view, never a patient name or a hidden page', () => {
+  const { page, wx } = harness(() => []);
+  const titles = [];
+  wx.setNavigationBarTitle = ({ title }) => titles.push(title);
+  page.onShow();
+  page.setView({ viewMode: 'workbench' });
+  page.setView({ viewMode: 'followups' });
+  page.setView({ selectedPatientId: 'demo', selectedPatientName: '示例' });
+  page.setView({ selectedPatientId: '', viewMode: 'patients' });
+  page.setView({ viewMode: 'alert' });
+  page.onHide();
+  page.setView({ viewMode: 'workbench' });
+  assert.deepEqual(titles.slice(-5), ['工作台', '随访记录', '患者详情', '患者', '健康预警']);
 });

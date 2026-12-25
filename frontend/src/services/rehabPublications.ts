@@ -149,8 +149,8 @@ export interface PoseAnalysisResult {
 
 const root = '/rehabilitation/publications';
 export const rehabPublications = {
-  myPlans: (skip: number, limit: number, signal?: AbortSignal) =>
-    api.get<PublishedRehabPage>(`${root}/my-plans`, { params: { skip, limit }, signal }),
+  myPlans: (skip: number, limit: number, signal?: AbortSignal, intervention?: 'exercise' | 'diet') =>
+    api.get<PublishedRehabPage>(`${root}/my-plans`, { params: intervention ? { skip, limit, intervention } : { skip, limit }, signal }),
   myPlan: (planId: string, signal?: AbortSignal) =>
     api.get<PublishedRehabPlan>(`${root}/my-plans/${encodeURIComponent(planId)}`, { signal }),
   mealDraft: (planId: string, version: string, item: string, photo: File, correction: string) => {
@@ -195,3 +195,11 @@ export const rehabPublications = {
   reanalyzeMediaPose: (planId: string, mediaId: string, body?: { exercise_name?: string; body_part?: string }) => api.post<PoseAnalysisResult>(
     `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/media/${encodeURIComponent(mediaId)}/pose-analysis/reanalyze`, body ?? {}),
 };
+
+export async function loadPublishedPlans(signal: AbortSignal) {
+  const { data } = await rehabPublications.myPlans(0, 5, signal);
+  const active = data.status_counts?.active;
+  if (!Array.isArray(data.items) || !Number.isSafeInteger(active) || active < 0 ||
+      data.items.some(plan => !plan?.id || !plan.content)) throw Error('Invalid plan response');
+  return data;
+}

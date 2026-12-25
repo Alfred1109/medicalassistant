@@ -4,7 +4,7 @@ const REPORTS_PATH = '/clinical/patient-reports';
 const REPORT_ID = /^[0-9a-f]{24}$/i;
 const MAX_BYTES = 5 * 1024 * 1024;
 const EMPTY = {
-  patientAccess: false, reports: [], loading: false, loadError: '', reportDate: '', fileName: '',
+  uploadOpen: false, patientAccess: false, reports: [], loading: false, loadError: '', reportDate: '', fileName: '',
   choosing: false, uploading: false, uploadProgress: 0, uploadError: '', receipt: '', needsRefresh: false,
 };
 const REPORT_ERRORS = {
@@ -38,6 +38,9 @@ Page({
       this.setData({ ...EMPTY, patientAccess });
     }
     return this.loadReports();
+  },
+  toggleUpload() {
+    if (!this.data.uploading && !this.data.choosing) this.setData({ uploadOpen: !this.data.uploadOpen });
   },
   onUnload() {
     this._session = null;

@@ -1,7 +1,7 @@
 const { emptyMeal, mealActions, mealLabels, mealTypes, diary } = require('./meal');
 const { request, uploadFile, getSession, getAccessToken } = require('../../../services/api');
 const { returnToRoleHome, openCapture } = require('../../../services/navigation');
-const { localRecordTime } = require('../../../utils/recordTime');
+const { localRecordTime, localRecordDate } = require('../../../utils/recordTime');
 const sessionKey = (session) => `${String(session && session.user && (session.user.id || session.user.actor_id) || '')}|${String(session && session.sessionId || '')}`;
 const sameSession = (expected) => {
   const current = getSession() || {};
@@ -77,7 +77,9 @@ function preparePlan(plan) {
   const completionDate = localRecordTime(plan.completion?.completed_at);
   const exercises = items.flatMap((item, index) => item?.intervention_type === 'exercise'
     ? [{ index, name: item.name, feedbackIndex: item.feedbackIndex }] : []);
-  const preparedPlan = { ...plan, items, completionDate, exercises, canAsk: /^[a-f0-9]{24}$/i.test(plan.version_id || '') };
+  const preparedPlan = { ...plan, items, completionDate, exercises,
+    startLabel: localRecordDate(plan.content?.start_date), endLabel: localRecordDate(plan.content?.end_date),
+    publishedLabel: localRecordTime(plan.published_at), canAsk: /^[a-f0-9]{24}$/i.test(plan.version_id || '') };
   return { plan: preparedPlan, feedbackItems: items.filter(isFeedbackItem) };
 }
 

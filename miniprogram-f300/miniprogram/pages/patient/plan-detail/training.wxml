@@ -24,6 +24,7 @@
         <button wx:for="{{options}}" wx:key="*this" class="{{status === index ? 'chosen' : ''}}" disabled="{{busy}}" aria-label="{{index === 2 ? '未执行' : item}}{{status === index ? '，已选中' : ''}}" bindtap="pickTrainingStatus" data-index="{{index}}">{{index === 2 ? '未执行' : item}}</button>
       </view>
       <textarea class="textarea training-note" maxlength="2000" auto-height value="{{feelings}}" disabled="{{busy}}" bindinput="onFeelingsInput" aria-label="{{status === 2 ? '未执行原因，必填' : '训练感受，必填'}}" placeholder="{{status === 2 ? '请说明这次未执行的原因（必填）' : '训练感受（必填），例如哪个动作有困难'}}"/>
+      <voice-input target="{{index}}" value="{{feelings}}" limit="{{2000}}" disabled="{{busy}}" bind:insert="onFeelingsInput" />
       <view class="hint">{{status === 2 ? '仅提交未执行记录和原因，不附带视频。' : '提交后，服务器将分析原视频，最终由医护核验。'}}</view>
       <view wx:if="{{phase === 'uploading'}}" class="upload-progress" aria-live="polite">
         正在上传训练视频 · {{progress}}%<progress percent="{{progress}}" show-info activeColor="#2c6a5b"/>

@@ -14,7 +14,7 @@ const dist = process.env.REHAB_WEB_DIST || path.resolve(__dirname, '../dist');
 const idp = 'https://oneid.test';
 const reviewDir = process.env.REHAB_AUTH_REVIEW_DIR;
 const palettes = [
-  { id: 'peach', label: '蜜桃奶酪鼠尾草', oneIdButton: 'rgb(158, 59, 74)' },
+  { id: 'peach', label: '樱花粉', oneIdButton: 'rgb(205, 33, 100)' },
   { id: 'candy', label: '梦幻糖果色', oneIdButton: 'rgb(158, 43, 91)' },
 ];
 const screens = [

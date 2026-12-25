@@ -183,7 +183,7 @@ const HealthManagerManagement: React.FC = () => {
                       {uiLabel("暂无康复治疗师数据")}
                     </Typography>
                     <Typography variant="caption" color="text.disabled" display="block" sx={{ mt: 1 }}>
-                      {searchTerm || filterDepartment !== null ? '没有符合筛选条件的康复治疗师' : '添加康复治疗师账号后会显示在这里'}
+                      {searchTerm || filterDepartment !== null ? '没有符合筛选条件的康复治疗师' : '暂无康复治疗师'}
                     </Typography>
                   </Box>
                 </TableCell>

@@ -2,7 +2,7 @@ import React from 'react';
 import { Alert, Box, Button, Card, CardContent, Grid, Paper, Stack, Typography } from '@mui/material';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { CountBreakdown, metricGrid } from '../../components/Analytics/HealthSummary';
 import { rehabPublications } from '../../services/rehabPublications';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -98,42 +98,36 @@ const PatientStatistics: React.FC<{ account: string }> = ({ account }) => {
 
   return <Box>
     <Typography variant="h5" component="h1" gutterBottom>{text('我的康复数据', 'My rehabilitation data')}</Typography>
-    <Grid container spacing={3}>
+    <Grid container spacing={2} sx={metricGrid}>
       <Grid item xs={12} md={6}>
         <Card><CardContent>
           <Typography variant="h6">{text('已发布康复方案', 'Published rehabilitation plans')}</Typography>
-          <Typography variant="h3" color="primary" sx={{ my: 1 }}>{loading ? '…' : error ? '—' : planPage?.total}</Typography>
+          <Typography variant="h3" className="health-value" color="primary" sx={{ my: 1 }}>{loading ? '…' : error ? '—' : planPage?.total}</Typography>
           <Typography color="text.secondary">{text(`进行中 ${planPage?.status_counts.active ?? '—'}，已完成 ${planPage?.status_counts.completed ?? '—'}。`, `Active ${planPage?.status_counts.active ?? '—'}, completed ${planPage?.status_counts.completed ?? '—'}.`)}</Typography>
           <Button component={Link} to="/app/rehab-plans" sx={{ mt: 1 }}>{text('查看方案和执行反馈', 'View plans and feedback')}</Button>
         </CardContent></Card>
       </Grid>
       <Grid item xs={12} md={6}>
         <Card><CardContent>
-          <Typography variant="h6">{text('本页自报完成率', 'Self-reported completion on this page')}</Typography>
-          <Typography variant="h3" color="primary" sx={{ my: 1 }}>{loading || feedback.loading ? '…' : reportRate == null ? '—' : `${Math.round(reportRate * 100)}%`}</Typography>
-          {feedback.data && <Typography color="text.secondary">{text(`已完成 ${reportCounts.completed} / 共 ${reportTotal} 次自报。不换算分钟，也不等于医护已核验场次。`, `Completed ${reportCounts.completed} of ${reportTotal} self-reports. Minutes are not recorded, and these counts are not clinician-verified sessions.`)}</Typography>}
+          <Typography variant="h6">{reportTotal === 1 ? text('训练自报','Training report') : text('本页自报完成率', 'Self-reported completion on this page')}</Typography>
+            <Typography variant="h3" className="health-value" color="primary" sx={{ my: 1 }}>{loading || feedback.loading ? '…' : reportTotal === 1 ? text('1 次', '1 report') : reportRate == null ? '—' : `${Math.round(reportRate * 100)}%`}</Typography>
+
+          {feedback.data && reportTotal === 1 && <Typography>{chartRows.find(row => row.count)?.name}</Typography>}
+          {feedback.data && reportTotal === 1 && <Typography variant="body2" color="text.secondary">{text('自报记录，非医护核验场次','Self-report, not a verified session')}</Typography>}
+          {feedback.data && reportTotal !== 1 && <Typography color="text.secondary">{text(`已完成 ${reportCounts.completed} / 共 ${reportTotal} 次自报（非医护核验场次）`, `Completed ${reportCounts.completed} of ${reportTotal} self-reports. Not clinician-verified sessions.`)}</Typography>}
           {!!feedback.error && <Alert severity="error" action={<Button onClick={feedback.reload}>{text('重试反馈', 'Retry feedback')}</Button>}>{text('训练反馈暂不可用', 'Training feedback unavailable')}</Alert>}
           {!!visits.error && <Alert severity="error" action={<Button onClick={visits.reload}>{text('重试随访', 'Retry visits')}</Button>}>{text('随访统计暂不可用', 'Follow-up statistics unavailable')}</Alert>}
           <Typography variant="body2" sx={{ mt: 1 }}>{text('随访完成率', 'Follow-up completion')}{' '}{visits.loading ? '…' : followupCompletion?.value == null ? '—' : `${Math.round(followupCompletion.value * 100)}%`}{' '}{text(`（${followupCompletion?.completed ?? '—'} / ${followupCompletion?.total ?? '—'}，作废 ${followupCompletion?.excluded ?? '—'}）`, `(${followupCompletion?.completed ?? '—'} / ${followupCompletion?.total ?? '—'}, voided ${followupCompletion?.excluded ?? '—'})`)}</Typography>
         </CardContent></Card>
       </Grid>
-      {feedback.data && <Grid item xs={12}>
-        <Paper sx={{ p: 3 }}>
+      {feedback.data && reportTotal !== 1 && <Grid item xs={12}>
+        <Paper sx={{ p: { xs: 2, sm: 3 }, borderRadius: '20px' }}>
           <Typography variant="h6" gutterBottom>{text('本页自报次数', 'Self-reports on this page')}</Typography>
-          <Box sx={{ width: '100%', height: 220, overflow: 'clip' }}>
-            <ResponsiveContainer>
-              <BarChart data={chartRows}>
-                <XAxis dataKey="name" interval={0} tick={{ fontSize: 12 }} />
-                <YAxis width={40} allowDecimals={false} />
-                <Tooltip isAnimationActive={false} />
-                <Bar isAnimationActive={false} dataKey="count" name={text('次数', 'Count')} fill="var(--rehab-chart)" />
-              </BarChart>
-            </ResponsiveContainer>
-          </Box>
+          <CountBreakdown rows={chartRows} />
         </Paper>
       </Grid>}
       <Grid item xs={12}>
-        <Paper sx={{ p: 3 }}>
+        <Paper sx={{ p: { xs: 2, sm: 3 }, borderRadius: '20px' }}>
           <Stack spacing={2}>
             <Typography variant="h6">{text('最近发布的方案', 'Recently published plans')}</Typography>
             {loading ? <Typography color="text.secondary">{text('加载中…', 'Loading…')}</Typography>

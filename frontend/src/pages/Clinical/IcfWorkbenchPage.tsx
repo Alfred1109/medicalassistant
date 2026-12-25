@@ -87,7 +87,7 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
       <Stack spacing={2}>
         <Typography variant="h4" component="h1">{text('ICF 评估工作台', 'ICF Assessment Workbench')}</Typography>
         {medical && scopedPatient && <PatientJourneyBar actor={{ id: actorId, role }} patient={scopedPatient} current="assessment" />}
-        <Alert severity="info">{ICF_PENDING_CONFIRMATION_NOTE}{text('指标阈值与判定结论亦为可配置默认口径。', ' Indicator thresholds and decisions also use configurable defaults.')}</Alert>
+        <Alert severity="info">{text(ICF_PENDING_CONFIRMATION_NOTE, 'Default categories, thresholds and decisions require clinical confirmation.')}</Alert>
 
         {
           <Paper variant="outlined" sx={{ p: 2 }}>
@@ -204,7 +204,7 @@ function AssessmentTab({ patientId, medical, run, write, onMessage, onDirty }: T
   return (
     <Stack spacing={2}>
       <Typography variant="body2" color="text.secondary">
-          {text('限定值口径：0 无问题 / 1 轻度 / 2 中度 / 3 重度 / 4 完全；也可录入定性描述（1-20 字）。', 'Qualifier scale: 0 none / 1 mild / 2 moderate / 3 severe / 4 complete; a 1–20 character description is also allowed. ')}{ICF_PENDING_CONFIRMATION_NOTE}
+          {text('限定值：0 无问题 / 1 轻度 / 2 中度 / 3 重度 / 4 完全；也可录入定性描述（1-20 字）。', 'Qualifier scale: 0 none / 1 mild / 2 moderate / 3 severe / 4 complete; a 1–20 character description is also allowed. ')}
       </Typography>
       {dictionary.loading && <Typography role="status">{text('正在读取评估类目…', 'Loading assessment categories…')}</Typography>}
       {!!dictionary.error && <Alert severity="warning" action={<Button onClick={dictionary.reload}>{text('重试', 'Retry')}</Button>}>
@@ -361,7 +361,7 @@ function MetricsTab({ patientId, medical, run, write, onMessage, onDirty }: TabP
               disabled={!medical}
               value={followupRates[config.id] ?? String(config.params.min_rate ?? 0.8)}
               onChange={event => setFollowupRates(values => ({ ...values, [config.id]: event.target.value }))} />
-            {medical && <Button size="small" onClick={() => saveFollowupConfig(config)}>保存完成率配置</Button>}
+            {medical && <Button variant="contained" size="small" onClick={() => saveFollowupConfig(config)}>保存完成率配置</Button>}
           </Stack>}
           {medical && (
             <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
@@ -426,7 +426,7 @@ function ReportTab({ patientId, medical, run, write, onMessage, onDirty }: TabPr
   return (
     <Stack spacing={2}>
       <Typography variant="body2" color="text.secondary">
-        报告由已审核评估生成，经医护审核后可导出（结构化 JSON / 打印友好 HTML）。{ICF_PENDING_CONFIRMATION_NOTE}
+        报告由已审核评估生成，经医护审核后可导出（结构化 JSON / 打印友好 HTML）。
       </Typography>
       {reports.length === 0 && (
         <Typography variant="body2">{loadedPatient ? '暂无患者评估报告。' : '请先选择患者。'}</Typography>

@@ -1,5 +1,5 @@
 import { landscapes, contours } from '../shared/landscapes.mjs';
-import { palettes, typography } from '../shared/design.mjs';
+import { palettes, typography, radii } from '../shared/design.mjs';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +25,7 @@ export function renderWebTarget() {
       'matchesTrainingReview(saved: { id: string; plan_id: string; clinical_review?: { status: string; revision: number } | null }, planId: string, feedbackId: string, revision: number, status: string)')
     .replace('matchesTrainingCycle(cycle, planId, cycleId, request)',
       'matchesTrainingCycle(cycle: { id: string; plan_id: string; status: string; revision: number; acceptance?: { status: string; note: string } | null; title: string; start_date: string; end_date: string }, planId: string, cycleId: string | null, request: { expected_revision?: number; note?: string; title?: string; start_date?: string; end_date?: string })')
+    .replace('export function hasWalkingActivity(plan)', 'export function hasWalkingActivity(plan?: { completion?: unknown; items?: { intervention_type: string; name?: string }[] })')
     .replace('export function validObjectId(value)', 'export function validObjectId(value: unknown): value is string')
     .replace('export function stableJson(value)', 'export function stableJson(value: unknown): string')
     .replace('export function serializePatientSelfSnapshot(evidence)', 'export function serializePatientSelfSnapshot(evidence: Record<string, unknown>): string')
@@ -66,6 +67,7 @@ export function renderDesign() {
     'page, .theme-peach, .theme-candy, .theme-professional {',
     '  font-family: ' + typography.family + ';',
     ...reading,
+    ...Object.entries(radii).map(([name, size]) => '  --radius-' + name + ': ' + size * 2 + 'rpx;'),
     '}', '',
   ].join('\n');
   const rules = Object.entries(palettes).flatMap(([name, modes]) =>
@@ -84,7 +86,7 @@ export function renderDesign() {
     'frontend/src/shared/contours.svg': contours + '\n',
     'backend/app/integrations/design_tokens.py': '# ' + header + '\nPALETTES = ' + json + '\nTYPOGRAPHY = ' + type + '\n',
     'frontend/src/shared/typography.ts': '// ' + header + '\nexport const typography = ' + type + ' as const;\n',
-    'frontend/src/shared/design.ts': '// ' + header + '\nexport const palettes = ' + json + ' as const;\n',
+    'frontend/src/shared/design.ts': '// ' + header + '\nexport const palettes = ' + json + ' as const;\nexport const radii = ' + JSON.stringify(radii, null, 2) + ' as const;\n',
     'miniprogram-f300/miniprogram/shared/design.js': '// ' + header + '\nmodule.exports = ' + json + ';\n',
     'miniprogram-f300/miniprogram/shared/design.wxss': '/* ' + header + ' */\n' +
       'page { --contours: url("data:image/svg+xml;base64,' + Buffer.from(contours).toString('base64') + '"); }\n' +

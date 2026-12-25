@@ -4,6 +4,13 @@ const { apiBaseUrl } = require('../../../config');
 const { trustedFormWebviewUrl } = require('../../../services/formWebview');
 const { selfTaskFilters, selfTaskLaunchStatuses, taskReceipt, taskTime } = require('../../../utils/formTasks');
 const PAGE_SIZE = 50;
+function taskError(error, fallback) {
+  const payload = error.payload?.detail || error.payload;
+  if ((payload?.error || payload?.code) === 'SOURCE_IDENTITY_REQUIRED') {
+    return '请使用患者本人的 MedVault 账号重新登录后填写问卷。';
+  }
+  return error.message || fallback;
+}
 const labels = { assigned: '待填写', active: '填写中', submitted: '已提交，待核实', confirmed: '已核实', expired: '已过期',
   revoking: '正在取消', revoke_failed: '取消未完成', revoked: '已取消', cancelled: '已取消' };
 const taskRow = item => ({ ...item, statusLabel: labels[item.status] || item.status || '状态未知',
@@ -60,7 +67,7 @@ Page({
       const rows = result.items.map(taskRow);
       const items = reset ? rows : this.data.items.concat(rows);
       this.setData({ items, skip: skip + rows.length, hasMore: skip + rows.length < result.total });
-    } catch (error) { if (this.isCurrent(key, generation)) this.setData({ error: error.message || '加载问卷失败。' }); }
+    } catch (error) { if (this.isCurrent(key, generation)) this.setData({ error: taskError(error, '加载问卷失败。') }); }
     finally { if (this.isCurrent(key, generation)) this.setData({ loading: false }); }
   },
   selectStatus(event) {
@@ -97,7 +104,7 @@ Page({
         items[index] = updated;
         this.setData({ items });
       }
-    } catch (error) { if (this.isCurrent(key, generation)) this.setData({ error: error.message || '刷新状态失败。' }); }
+    } catch (error) { if (this.isCurrent(key, generation)) this.setData({ error: taskError(error, '刷新状态失败。') }); }
     finally { if (this.isCurrent(key, generation)) this.setData({ opening: false }); }
   },
   async launch(event) {
@@ -118,7 +125,7 @@ Page({
           }
         },
       });
-    } catch (error) { if (this.isCurrent(key, generation)) this.setData({ error: error.message || '无法打开问卷。' }); }
+    } catch (error) { if (this.isCurrent(key, generation)) this.setData({ error: taskError(error, '无法打开问卷。') }); }
     finally { if (this.isCurrent(key, generation)) this.setData({ opening: false }); }
   },
 });

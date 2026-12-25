@@ -1,3 +1,4 @@
+import CareJourney from "./CareJourney";
 import {
   MedicalInformationOutlined, FactCheckOutlined, AssessmentOutlined, FitnessCenterOutlined,
   TrendingUpOutlined, EventNoteOutlined, TipsAndUpdatesOutlined, FolderOutlined, MonitorHeartOutlined,
@@ -319,6 +320,12 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
       <PatientSelect size="small" label={text('选择患者', 'Select a patient')} role={actor.role} actorId={actor.id}
         value={selected ? { id: selected, name: selectedPatientName } : undefined}
         sx={{ width: { xs: '100%', sm: 340 }, ml: { sm: 'auto' } }} onChange={choosePatient} />
+      {isCareStaff && patientDataReady && currentPortrait && <Button variant="outlined" component={Link}
+        to={workspacePath + '?view=tools'} state={{ ...journey, toolsPatient: {
+          actorId: actor.id, role: actor.role, id: selected, name: selectedPatientName,
+        } }}>
+        {text('患者相关功能', 'Patient tools')}
+      </Button>}
       {actor.role === 'admin' && !selected && !showId &&
         <Button onClick={() => setShowId(true)}>{text('按完整编号打开', 'Open by full ID')}</Button>}
       {actor.role === 'admin' && (selected || showId) && <TextField size="small" label={text('患者编号', 'Patient ID')} value={patientId}
@@ -336,7 +343,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
               <Typography component="h2" variant="h6" sx={{ mt: 0.25, overflowWrap: 'anywhere' }}>{careStepDetails.stage}</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{careStepDetails.next}</Typography>
             </Box>
-            {isCareStaff && <Button component={Link} variant="contained" to={careStepDetails.href}
+            {isCareStaff && <Button component={Link} variant="outlined" to={careStepDetails.href}
               state={patientJourney} sx={{ minHeight: 44, alignSelf: { xs: 'stretch', sm: 'center' }, flexShrink: 0 }}>{careStepDetails.label}</Button>}
           </Stack>
           <Box component="dl" aria-label={text('随访概况', 'Follow-up overview')} sx={{ m: 0, display:'flex',flexWrap:'wrap',gap:1.5 }}>
@@ -349,6 +356,8 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
           </Box>
         </Stack>
       </Paper>}
+      {selected && isCareStaff && currentPortrait && patientDataReady && tab === "portrait" && (chosenPlan || !available.length) &&
+        <CareJourney key={actor.id + ":" + selected} patientId={selected} planId={chosenPlan?.id} role={actor.role} state={journey} />}
     {selected && isCareStaff && <Box key={selected} sx={{ mb: 2 }}>
       {currentPortrait && tab === 'portrait' && <Stack component="section" aria-label={text('方案进度', 'Plan progress')}
         direction="row" flexWrap="wrap" alignItems="center" gap={1} mb={1.5}>
@@ -414,7 +423,9 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
     {!selected && clinical && <PatientDirectoryStart role={actor.role} actorId={actor.id}
       action={isCareStaff ? text('打开工作区', 'Open workspace') : text('查看记录', 'View record')} onChoose={choosePatient} />}
     {selected && <Tabs aria-label={text('患者资料', 'Patient information')} value={tab} onChange={handleTabChange}
-      variant="scrollable" scrollButtons="auto" sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
+      variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile sx={{ mb: 2, p:.5, borderRadius:'16px',
+        bgcolor:'background.paper', '& .MuiTabs-indicator':{display:'none'},
+        '& .Mui-selected':{bgcolor:'action.selected',borderRadius:'12px',fontWeight:700} }}>
       <Tab value="portrait" label={isCareStaff ? text('患者画像','Patient overview') : text('画像', 'Overview')} /><Tab value="education" label={text('宣教', 'Education')} />
       <Tab value="reports" label={text('报告', 'Reports')} /><Tab value="voice" label={text('语音', 'Voice')} />
       <Tab value="indicators" label={text('指标', 'Indicators')} /><Tab value="scope" label={text('项目范围', 'Project scope')} />
@@ -494,7 +505,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
         }}>朗读正文</Button>
         {clinical && item.assignment_id && <>
           <TextField size="small" placeholder="给患者的指导" value={guidance[item.assignment_id] || ''} onChange={event => setGuidance(current => ({ ...current, [item.assignment_id || '']: event.target.value }))} />
-          <Button size="small" onClick={async () => {
+          <Button variant="contained" size="small" onClick={async () => {
             try {
               await httpClient.post(`/clinical/education/assignments/${item.assignment_id}/guidance`, { guidance: guidance[item.assignment_id!] || '' });
               await load(selected, tab);
@@ -518,7 +529,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
       </Box>)}
     </Stack>}
     {selected && tab === 'reports' && isCareStaff && <Box sx={{ mb: 2 }}>
-      <RehabReports key={selected} context={{ patientId: selected, role: actor.role }} />
+      <RehabReports key={selected + ":" + chosenPlan?.id} context={{ patientId: selected, role: actor.role, planId: requested ? chosenPlan?.id : undefined }} />
     </Box>}
     {patientDataReady && tab === 'reports' && <Stack spacing={2}>
       <TextField size="small" type="date" label="报告日期" value={reportDate} InputLabelProps={{ shrink: true }} onChange={event => setReportDate(event.target.value)} />
@@ -637,7 +648,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
           }
         }}>播放原录音</Button>
         <TextField size="small" placeholder="听原声后填写转写" value={transcriptDraft[row.id] || ''} onChange={event => setTranscriptDraft(current => ({ ...current, [row.id]: event.target.value }))} />
-        <Button size="small" onClick={async () => {
+        <Button variant="contained" size="small" onClick={async () => {
           try {
             await httpClient.post(`/clinical/voice/${row.id}/transcript`, { text: transcriptDraft[row.id] || '' });
             await load(selected, tab);

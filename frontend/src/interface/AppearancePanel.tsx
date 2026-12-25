@@ -72,7 +72,7 @@ export default function AppearancePanel({ admin = false, platformEntry = false, 
   };
 
   const paletteNames = {
-    peach: text('蜜桃奶酪鼠尾草','Peach & Sage'), candy: text('梦幻糖果色','Dreamy Candy'),
+    peach: text('樱花粉','Cherry Blossom'), candy: text('梦幻糖果色','Dreamy Candy'),
     professional: text('专业工作台','Professional'), role: text('按角色推荐','Role defaults'),
   };
   const samples = (name: PlatformPreferences['palette']) => {

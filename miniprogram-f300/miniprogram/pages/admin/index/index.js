@@ -12,33 +12,37 @@ const mobileOperations = [
   { title: '接入审批', detail: '核验并处理申请', icon: 'person-card', color: 'violet', view: 'applications' },
 ];
 const webOperations = [
-  { title: '人员与机构', links: [
-    { title: '账号绑定', path: '/app/admin/account-bindings' },
+  { title: '机构与人员', links: [
+    { title: '组织机构', path: '/app/admin/organizations' },
     { title: '医生管理', path: '/app/admin/doctors' },
     { title: '康复治疗师', path: '/app/admin/health-managers' },
-    { title: '组织机构', path: '/app/admin/organizations' },
   ] },
-  { title: '患者与数据', links: [
-    { title: '患者记录', path: '/app/admin/clinical' },
+  { title: '数据接入与人员导入', links: [
     { title: '患者与问卷来源', path: '/app/admin/patient-links' },
     { title: '同步记录', path: '/app/admin/integration-runs' },
-    { title: '质量监管', path: '/app/quality-control' },
+  ] },
+  { title: '账号与权限', links: [
+    { title: '账号绑定', path: '/app/admin/account-bindings' },
+    { title: '权限审计', path: '/app/admin/permission-audit' },
+  ] },
+  { title: '康复业务管理', links: [
+    { title: '患者记录', path: '/app/admin/clinical' },
+    { title: '康复评估', path: '/app/rehab-assessment' },
+    { title: '康复方案', path: '/app/rehab-plans' },
+    { title: '练习库', path: '/app/exercises' },
+    { title: '训练推荐', path: '/app/exercise-recommendations' },
+    { title: '智能问答', path: '/app/agents' },
+  ] },
+  { title: '数据分析与质控', links: [
     { title: '数据可视化', path: '/app/admin/visualization' },
     { title: '定时报表', path: '/app/report-schedules' },
+    { title: '质量监管', path: '/app/quality-control' },
     { title: '联邦研究', path: '/app/research' },
   ] },
-  { title: '系统与审计', links: [
-    { title: '审计日志', path: '/app/admin/audit-logs' },
-    { title: '权限审计', path: '/app/admin/permission-audit' },
+  { title: '系统与安全', links: [
     { title: '标签管理', path: '/app/admin/tags' },
     { title: '系统设置', path: '/app/admin/settings' },
-  ] },
-  { title: '康复与助手', links: [
-    { title: '康复方案', path: '/app/rehab-plans' },
-    { title: '康复评估', path: '/app/rehab-assessment' },
-    { title: '练习库', path: '/app/exercises' },
-    { title: '智能问答', path: '/app/agents' },
-    { title: '训练推荐', path: '/app/exercise-recommendations' },
+    { title: '审计日志', path: '/app/admin/audit-logs' },
   ] },
 ];
 
@@ -195,7 +199,9 @@ Page({
       webOperations: webOperations
         .map(group => ({
           ...group,
-          links: matches(group.title) ? group.links : group.links.filter(link => matches(link.title)),
+          links: group.links.filter(link => matches(link.title) || matches(group.title) ||
+            (link.path === '/app/admin/patient-links' && matches('导入人员 关联账号 授权 来源项目 导入患者 工作人员')) ||
+            (link.path === '/app/rehab-assessment' && matches('复评 初评'))),
         }))
         .filter(group => group.links.length),
     });

@@ -1,6 +1,13 @@
 // GENERATED FROM shared/contracts.mjs — DO NOT EDIT DIRECTLY.
 // Run `node scripts/sync_shared.mjs` to regenerate.
 
+// Decorative only. Match named activities conservatively, never goals or advice.
+export function hasWalkingActivity(plan?: { completion?: unknown; items?: { intervention_type: string; name?: string }[] }) {
+  return !plan?.completion && Array.isArray(plan?.items) && plan.items.some(item =>
+    item?.intervention_type === 'exercise' && typeof item.name === 'string' &&
+    /^(室内|户外|日常)?(步行|散步|慢走|快走)(训练|记录)?$|^walking( exercise)?$/i.test(item.name.trim()));
+}
+
 export const FOLLOWUP_ROLES = ['patient', 'doctor', 'health_manager', 'admin'];
 
 export const ROLE_LABELS = {

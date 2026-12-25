@@ -109,7 +109,7 @@ function Directory() {
       InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment> }} />
     {loading && <CircularProgress size={24} />}
     {!!error && <Alert severity="error" action={<Button onClick={reload}>{uiLabel('重试')}</Button>}>{uiLabel('机构列表加载失败。')}</Alert>}
-    {rows?.length === 0 && <Typography>{uiLabel(keyword || kind !== null ? '没有符合搜索条件的机构' : '添加机构后会显示在这里')}
+    {rows?.length === 0 && <Typography>{uiLabel(keyword || kind !== null ? '没有符合搜索条件的机构' : '暂无机构')}
       {(keyword || kind !== null) && <Button onClick={() => { setKind(null); setKeyword(''); }}>{text('清除筛选','Clear filters')}</Button>}</Typography>}
     <Paper variant="outlined">
       {rows?.map((row, i) => <Box key={row.id || i} sx={{ p: 2, display: 'grid', gap: 1, alignItems: 'center',

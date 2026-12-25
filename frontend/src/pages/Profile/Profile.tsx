@@ -1,5 +1,6 @@
 import HelpPage from './HelpPage';
-import { Link, useSearchParams } from 'react-router-dom';
+import LanguageSwitch from '../../interface/LanguageSwitch';
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { getRoleHomePath } from '../../config/appRoutes';
 import { HelpOutline, AppsOutlined, ChevronRight, ManageAccountsOutlined, TuneOutlined, ArrowBackOutlined } from '@mui/icons-material';
 import ProfileMenu from "../../components/Layout/ProfileMenu";
@@ -24,6 +25,7 @@ const roleNames: Record<string, string> = {
 
 const Profile = () => {
   const { label: uiLabel, text } = useInterface();
+  const { onLogout, profileHeader } = useOutletContext<{ onLogout: () => void; profileHeader: boolean } | null>() ?? {};
   const [params, setParams] = useSearchParams();
   const details = params.get('view') === 'account';
   useEffect(() => {
@@ -115,7 +117,7 @@ const Profile = () => {
     return <Container maxWidth="lg" sx={{ mt: 4 }}><Alert severity="warning">当前没有已验证的账号资料，请重新登录后查看。</Alert></Container>;
   }
 
-  if (params.get('view') === 'help') return <HelpPage onBack={() => setParams({})} />;
+  if (params.get('view') === 'help') return <HelpPage onBack={profileHeader ? undefined : () => setParams({})} />;
   const staff = user.role === 'doctor' || user.role === 'health_manager';
   const personal = staff || user.role === 'patient';
   if (!details) return (
@@ -128,13 +130,17 @@ const Profile = () => {
         </Box>
         <Button startIcon={<ManageAccountsOutlined />} sx={{ px:1, minHeight:44 }} onClick={() => setParams({ view: 'account' })}>{uiLabel("个人资料")}</Button>
       </Paper>
+      <Paper sx={{ display: { xs: 'flex', md: 'none' }, mt: 2, px: 2, py: 1, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+        <LanguageSwitch />
+        {onLogout && <Button variant="text" color="error" onClick={onLogout} sx={{ minHeight: 44 }}>{text('退出登录', 'Sign out')}</Button>}
+      </Paper>
       {personal ? <Paper sx={{ mt:2, p:1 }}>
         {[
           { name:text('个人设置','Personal settings'), path:'/app/settings', icon:<TuneOutlined /> },
           { name:text('全部功能','All tools'), path:staff ? getRoleHomePath(user.role) + '?view=tools' : '/app/patient/discover', icon:<AppsOutlined /> },
           { name:text('使用帮助','Help'), path:'/app/profile?view=help', icon:<HelpOutline /> },
-        ].map(({name,path,icon}) => <Button key={path} fullWidth component={Link} to={path}
-          sx={{ justifyContent:'flex-start', gap:1.5, p:1.5, color:'text.primary', textAlign:'left',
+        ].map(({name,path,icon}) => <Button variant="text" data-navigation key={path} fullWidth component={Link} to={path}
+          sx={{ justifyContent:'flex-start', gap:1.5, p:1.5,borderRadius:0,'& + &':{borderTop:1,borderColor:'divider'}, color:'text.primary', textAlign:'left',
             '&:focus-visible':{outline:'2px solid',outlineColor:'primary.main'}, '&:active':{bgcolor:'action.selected'} }}>
           <Box sx={{ display:'grid', placeItems:'center', width:42, height:42, borderRadius:2, color:'primary.main', bgcolor:'action.selected' }}>{icon}</Box>
           <Box sx={{flex:1}}>{name}</Box><ChevronRight color="action" />
@@ -145,8 +151,10 @@ const Profile = () => {
 
   return (
     <Container maxWidth="lg" disableGutters sx={{ mb: 4 }}>
-      <Button startIcon={<ArrowBackOutlined />} onClick={() => setParams({})}>{uiLabel('我的')}</Button>
-      <Typography variant="h4" component="h1" id="profile-details" tabIndex={-1} sx={{ scrollMarginTop:"calc(var(--top-bar, 64px) + 16px)" }} gutterBottom>{uiLabel("个人资料")}</Typography>
+      {!profileHeader && <>
+        <Button startIcon={<ArrowBackOutlined />} onClick={() => setParams({})}>{uiLabel('我的')}</Button>
+        <Typography variant="h4" component="h1" id="profile-details" tabIndex={-1} sx={{ scrollMarginTop:"calc(var(--top-bar, 64px) + 16px)" }} gutterBottom>{uiLabel("个人资料")}</Typography>
+      </>}
       {message && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setMessage('')}>{message}</Alert>}
       {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
       <Grid container spacing={3}>

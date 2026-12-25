@@ -1,3 +1,4 @@
+import { formDialogSx } from '../../hooks/useFormExit';
 import { recordTable } from '../../components/common/recordTable';
 import { useInterface } from '../../interface/InterfaceProvider';
 import httpClient from '../../services/httpClient';
@@ -35,80 +36,51 @@ import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
 
 
-// 健康数据阈值接口
-interface HealthDataThreshold {
-  id: string;
+const levels = ['normal_range', 'warning_range', 'critical_range'] as const;
+const components = ['systolic', 'diastolic'] as const;
+type Bounds = { min?: number | string; max?: number | string };
+type Range = Bounds & { systolic?: Bounds; diastolic?: Bounds };
+interface ThresholdFormData extends Record<typeof levels[number], Range> {
   name: string;
   description?: string;
   data_type: string;
   vital_type?: string;
   test_name?: string;
   patient_id?: string;
-  normal_range: {
-    min?: number;
-    max?: number;
-  };
-  warning_range: {
-    min?: number;
-    max?: number;
-  };
-  critical_range: {
-    min?: number;
-    max?: number;
-  };
-  unit?: string;
-  created_at: string;
-  updated_at: string;
-  is_active: boolean;
-}
-
-// 新建或更新阈值的接口
-interface ThresholdFormData {
-  name: string;
-  description?: string;
-  data_type: string;
-  vital_type?: string;
-  test_name?: string;
-  patient_id?: string;
-  normal_range: {
-    min?: number | string;
-    max?: number | string;
-  };
-  warning_range: {
-    min?: number | string;
-    max?: number | string;
-  };
-  critical_range: {
-    min?: number | string;
-    max?: number | string;
-  };
   unit?: string;
   is_active: boolean;
 }
+interface HealthDataThreshold extends ThresholdFormData { id: string }
 
-// 初始表单数据
+const emptyRanges = { normal_range: {}, warning_range: {}, critical_range: {} };
 const initialFormData: ThresholdFormData = {
-  name: '',
-  description: '',
-  data_type: 'vital_signs', // 默认为生命体征类型
-  vital_type: '',
-  test_name: '',
-  patient_id: '',
-  normal_range: {
-    min: '',
-    max: ''
-  },
-  warning_range: {
-    min: '',
-    max: ''
-  },
-  critical_range: {
-    min: '',
-    max: ''
-  },
-  unit: '',
-  is_active: true
+  name: '', description: '', data_type: 'vital_signs', vital_type: '', test_name: '',
+  ...emptyRanges, unit: '', is_active: true,
 };
+
+function boundsOf(range: Range, part: typeof components[number] | null): Bounds {
+  return part ? range[part] ?? {} : range;
+}
+
+function numbers({ min, max }: Bounds) {
+  return {
+    ...(min != null && min !== '' ? { min: Number(min) } : {}),
+    ...(max != null && max !== '' ? { max: Number(max) } : {}),
+  };
+}
+
+function metricType(value: string) {
+  return value === 'vital_sign' ? 'vital_signs' : value === 'lab_result' ? 'lab_results' : value;
+}
+
+function rangeText(range: Range = {}): string {
+  if (range.systolic || range.diastolic) {
+    if (![range.systolic, range.diastolic].some(bounds => bounds?.min != null || bounds?.max != null)) return '未设置';
+    return '收缩压 ' + rangeText(range.systolic) + ' / 舒张压 ' + rangeText(range.diastolic);
+  }
+  const { min, max } = range;
+  return min != null && max != null ? `${min} – ${max}` : min != null ? '≥ ' + min : max != null ? '≤ ' + max : '未设置';
+}
 
 // 数据类型选项
 const dataTypeOptions = [
@@ -131,12 +103,15 @@ const vitalTypeOptions = [
 
 // 健康数据阈值管理组件属性
 interface HealthThresholdManagementProps {
+  patientName?: string;
   patientId?: string; // 可选的患者ID，如果提供则只显示该患者的阈值
 }
 
 // 健康数据阈值管理组件
-const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps) => {
+const HealthThresholdManagement = ({ patientId, patientName }: HealthThresholdManagementProps) => {
   const { label: uiLabel } = useInterface();
+  const params = { patient_id: patientId };
+  const [saveError, setSaveError] = React.useState(false);
   // 阈值列表
   const [thresholds, setThresholds] = React.useState<HealthDataThreshold[]>([]);
   // 加载状态
@@ -151,6 +126,8 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
   const [currentThresholdId, setCurrentThresholdId] = React.useState<string | null>(null);
   // 表单数据
   const [formData, setFormData] = React.useState<ThresholdFormData>(initialFormData);
+  const pressure = formData.vital_type === 'blood_pressure';
+  const parts = pressure ? components : [null] as const;
   // 表单验证错误
   const [formErrors, setFormErrors] = React.useState<Record<string, string>>({});
   // 提示消息
@@ -174,16 +151,11 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
       setLoading(true);
       setError(null);
 
-      // 构建查询参数
-      let url = `/health/alerts/thresholds`;
-      if (patientId) {
-        url += `?patient_id=${patientId}`;
-      }
-
-      // 调用API获取阈值列表
-      const response = await httpClient.get(url);
-      if (!Array.isArray(response.data)) throw new Error('Invalid threshold list');
-      setThresholds(response.data);
+      const response = await httpClient.get('/health/alerts/thresholds', { params });
+      if (!Array.isArray(response.data) || response.data.some(row => (row.patient_id ?? undefined) !== patientId))
+        throw new Error('Invalid threshold scope');
+      setPage(current => Math.min(current, Math.max(0, Math.ceil(response.data.length / rowsPerPage) - 1)));
+      setThresholds(response.data.map((row: HealthDataThreshold) => ({ ...row, data_type: metricType(row.data_type) })));
     } catch {
       setThresholds([]);
       setError('加载健康数据阈值失败，请稍后重试');
@@ -198,19 +170,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
     
     if (!name) return;
 
-    // 处理嵌套对象的字段
-    if (name.includes('.')) {
-      const [parent, child] = name.split('.');
-      setFormData((prev: any) => ({
-        ...prev,
-        [parent]: {
-          ...prev[parent],
-          [child]: value
-        }
-      }));
-    } else {
-      setFormData((prev: any) => ({ ...prev, [name]: value }));
-    }
+    setFormData(prev => ({ ...prev, ...(name === 'vital_type' ? emptyRanges : {}), [name]: value }));
 
     // 清除相关字段的错误
     if (formErrors[name]) {
@@ -229,6 +189,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
     // 重置相关字段
     setFormData((prev: any) => ({
       ...prev,
+      ...emptyRanges,
       data_type: value,
       vital_type: value === 'vital_signs' ? prev.vital_type : '',
       test_name: value === 'lab_results' ? prev.test_name : ''
@@ -255,16 +216,12 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
       errors['test_name'] = '请输入检测名称';
     }
 
-    // 验证阈值范围
-    if (
-      !formData.normal_range.min && 
-      !formData.normal_range.max && 
-      !formData.warning_range.min && 
-      !formData.warning_range.max &&
-      !formData.critical_range.min && 
-      !formData.critical_range.max
-    ) {
-      errors['ranges'] = '请至少设置一个阈值范围';
+    for (const part of parts) {
+      const ranges = levels.map(key => numbers(boundsOf(formData[key], part)));
+      if (!ranges.some(range => Object.keys(range).length)) errors.ranges = pressure
+        ? '请分别设置收缩压和舒张压范围' : '请至少设置一个阈值范围';
+      if (ranges.some(({ min, max }) => min !== undefined && max !== undefined && min > max))
+        errors.ranges = '最小值不能大于最大值';
     }
 
     // 验证单位
@@ -285,35 +242,16 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
     try {
       setLoading(true);
 
-      // 准备提交数据，转换数字字段
-      const submitData = {
-        ...formData,
-        normal_range: {
-          min: formData.normal_range.min !== '' ? Number(formData.normal_range.min) : undefined,
-          max: formData.normal_range.max !== '' ? Number(formData.normal_range.max) : undefined
-        },
-        warning_range: {
-          min: formData.warning_range.min !== '' ? Number(formData.warning_range.min) : undefined,
-          max: formData.warning_range.max !== '' ? Number(formData.warning_range.max) : undefined
-        },
-        critical_range: {
-          min: formData.critical_range.min !== '' ? Number(formData.critical_range.min) : undefined,
-          max: formData.critical_range.max !== '' ? Number(formData.critical_range.max) : undefined
-        }
-      };
-
-      // 清理不需要的字段
-      if (formData.data_type === 'vital_signs') {
-        delete submitData.test_name;
-      } else {
-        delete submitData.vital_type;
+      setSaveError(false);
+      const submitData = { ...formData, ...params };
+      for (const key of levels) {
+        const range = formData[key];
+        submitData[key] = pressure
+          ? { systolic: numbers(range.systolic ?? {}), diastolic: numbers(range.diastolic ?? {}) }
+          : numbers(range);
       }
-
-      if (!patientId && !formData.patient_id) {
-        delete submitData.patient_id;
-      } else if (patientId) {
-        submitData.patient_id = patientId;
-      }
+      if (formData.data_type === 'vital_signs') delete submitData.test_name;
+      else delete submitData.vital_type;
 
       if (currentThresholdId) {
         // 更新现有阈值
@@ -341,14 +279,10 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
 
       // 关闭对话框并重新加载数据
       setDialogOpen(false);
-      loadThresholds();
-    } catch (err: any) {
-      console.error('保存健康数据阈值失败:', err);
-      setSnackbar({
-        open: true,
-        message: `保存健康数据阈值失败: ${err.response?.data?.detail || err.message}`,
-        severity: 'error'
-      });
+      await loadThresholds();
+    } catch {
+      setSaveError(true);
+      requestAnimationFrame(() => document.getElementById('threshold-failure')?.focus());
     } finally {
       setLoading(false);
     }
@@ -362,6 +296,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
       patient_id: patientId || ''
     });
     setFormErrors({});
+    setSaveError(false);
     setDialogOpen(true);
   };
 
@@ -371,35 +306,27 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
       setLoading(true);
       
       // 获取阈值详情
-      const response = await httpClient.get(`/health/alerts/thresholds/${id}`);
+      const response = await httpClient.get(`/health/alerts/thresholds/${id}`, { params });
       const threshold = response.data;
+      if ((threshold.patient_id ?? undefined) !== patientId) throw new Error('Invalid threshold scope');
       
       // 转换为表单数据格式
       setFormData({
         name: threshold.name,
         description: threshold.description || '',
-        data_type: threshold.data_type,
+        data_type: metricType(threshold.data_type),
         vital_type: threshold.vital_type || '',
         test_name: threshold.test_name || '',
-        patient_id: threshold.patient_id || '',
-        normal_range: {
-          min: threshold.normal_range?.min !== undefined ? String(threshold.normal_range.min) : '',
-          max: threshold.normal_range?.max !== undefined ? String(threshold.normal_range.max) : ''
-        },
-        warning_range: {
-          min: threshold.warning_range?.min !== undefined ? String(threshold.warning_range.min) : '',
-          max: threshold.warning_range?.max !== undefined ? String(threshold.warning_range.max) : ''
-        },
-        critical_range: {
-          min: threshold.critical_range?.min !== undefined ? String(threshold.critical_range.min) : '',
-          max: threshold.critical_range?.max !== undefined ? String(threshold.critical_range.max) : ''
-        },
+        normal_range: threshold.normal_range ?? {},
+        warning_range: threshold.warning_range ?? {},
+        critical_range: threshold.critical_range ?? {},
         unit: threshold.unit || '',
         is_active: threshold.is_active
       });
       
       setCurrentThresholdId(id);
       setFormErrors({});
+      setSaveError(false);
       setDialogOpen(true);
     } catch (err) {
       console.error('获取阈值详情失败:', err);
@@ -428,7 +355,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
       setLoading(true);
       
       // 调用删除API
-      await httpClient.delete(`/health/alerts/thresholds/${currentThresholdId}`);
+      await httpClient.delete(`/health/alerts/thresholds/${currentThresholdId}`, { params });
       
       setSnackbar({
         open: true,
@@ -439,7 +366,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
       // 关闭对话框并重新加载数据
       setDeleteDialogOpen(false);
       setDialogOpen(false);
-      loadThresholds();
+      await loadThresholds();
     } catch (err) {
       console.error('删除健康数据阈值失败:', err);
       setSnackbar({
@@ -570,20 +497,6 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
             </Grid>
           )}
           
-          {!patientId && (
-            <Grid item xs={12}>
-              <TextField
-                fullWidth
-                label={uiLabel("患者ID")}
-                name="patient_id"
-                value={formData.patient_id}
-                onChange={handleInputChange}
-                helperText={uiLabel("留空表示适用于所有患者的通用阈值")}
-                disabled={loading}
-              />
-            </Grid>
-          )}
-          
           <Grid item xs={12}>
             <TextField
               fullWidth
@@ -609,104 +522,32 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
             )}
           </Grid>
           
-          <Grid item xs={12}>
-            <Paper sx={{ p: 2, bgcolor: 'success.light', color: 'success.main' }}>
-              <Typography variant="subtitle2" gutterBottom>
-                {uiLabel("正常范围")}{' '}</Typography>
-              <Grid container spacing={2}>
-                <Grid item xs={6}>
-                  <TextField
-                    fullWidth
-                    label={uiLabel("最小值")}
-                    name="normal_range.min"
-                    type="number"
-                    value={formData.normal_range.min}
-                    onChange={handleInputChange}
-                    disabled={loading}
-                    InputProps={{ inputProps: { step: 'any' } }}
-                  />
-                </Grid>
-                <Grid item xs={6}>
-                  <TextField
-                    fullWidth
-                    label={uiLabel("最大值")}
-                    name="normal_range.max"
-                    type="number"
-                    value={formData.normal_range.max}
-                    onChange={handleInputChange}
-                    disabled={loading}
-                    InputProps={{ inputProps: { step: 'any' } }}
-                  />
-                </Grid>
-              </Grid>
-            </Paper>
-          </Grid>
-          
-          <Grid item xs={12}>
-            <Paper sx={{ p: 2, bgcolor: 'warning.light', color: 'warning.main' }}>
-              <Typography variant="subtitle2" gutterBottom>
-                {uiLabel("警告范围")}{' '}</Typography>
-              <Grid container spacing={2}>
-                <Grid item xs={6}>
-                  <TextField
-                    fullWidth
-                    label={uiLabel("最小值")}
-                    name="warning_range.min"
-                    type="number"
-                    value={formData.warning_range.min}
-                    onChange={handleInputChange}
-                    disabled={loading}
-                    InputProps={{ inputProps: { step: 'any' } }}
-                  />
-                </Grid>
-                <Grid item xs={6}>
-                  <TextField
-                    fullWidth
-                    label={uiLabel("最大值")}
-                    name="warning_range.max"
-                    type="number"
-                    value={formData.warning_range.max}
-                    onChange={handleInputChange}
-                    disabled={loading}
-                    InputProps={{ inputProps: { step: 'any' } }}
-                  />
-                </Grid>
-              </Grid>
-            </Paper>
-          </Grid>
-          
-          <Grid item xs={12}>
-            <Paper sx={{ p: 2, bgcolor: 'error.light', color: 'error.main' }}>
-              <Typography variant="subtitle2" gutterBottom>
-                {uiLabel("严重范围")}{' '}</Typography>
-              <Grid container spacing={2}>
-                <Grid item xs={6}>
-                  <TextField
-                    fullWidth
-                    label={uiLabel("最小值")}
-                    name="critical_range.min"
-                    type="number"
-                    value={formData.critical_range.min}
-                    onChange={handleInputChange}
-                    disabled={loading}
-                    InputProps={{ inputProps: { step: 'any' } }}
-                  />
-                </Grid>
-                <Grid item xs={6}>
-                  <TextField
-                    fullWidth
-                    label={uiLabel("最大值")}
-                    name="critical_range.max"
-                    type="number"
-                    value={formData.critical_range.max}
-                    onChange={handleInputChange}
-                    disabled={loading}
-                    InputProps={{ inputProps: { step: 'any' } }}
-                  />
-                </Grid>
-              </Grid>
-            </Paper>
-          </Grid>
+          {levels.map((key, i) => (
+            <Grid item xs={12} key={key}>
+              <Paper variant="outlined" sx={{ p: 2 }}>
+                <Typography variant="subtitle2" gutterBottom>{uiLabel(['正常范围', '警告范围', '严重范围'][i])}</Typography>
+                {parts.map(part => {
+                  const bounds = boundsOf(formData[key], part);
+                  const label = part ? uiLabel(part === 'systolic' ? '收缩压' : '舒张压') : '';
+                  return <Grid container spacing={2} key={part ?? 'single'} sx={{ mt: 0 }}>
+                    {label && <Grid item xs={12}><Typography variant="body2">{label}</Typography></Grid>}
+                    {(['min', 'max'] as const).map(edge => (
+                      <Grid item xs={6} key={edge}>
+                        <TextField fullWidth type="number" disabled={loading}
+                          inputProps={{ step: 'any', 'aria-label': [label, uiLabel(edge === 'min' ? '最小值' : '最大值')].filter(Boolean).join(' ') }}
+                          label={uiLabel(edge === 'min' ? '最小值' : '最大值')}
+                          name={[key, part, edge].filter(Boolean).join('.')} value={bounds[edge] ?? ''}
+                          onChange={event => {
+                            const next = { ...bounds, [edge]: event.target.value };
+                            setFormData(prev => ({ ...prev, [key]: part ? { ...prev[key], [part]: next } : next }));
+                          }} />
+                      </Grid>
+                    ))}
+                  </Grid>;
+                })}
+              </Paper>
+            </Grid>
+          ))}
         </Grid>
       </Box>
     );
@@ -721,7 +562,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
           color="primary"
           startIcon={<AddIcon />}
           onClick={handleAddThreshold}
-          disabled={loading}
+          disabled={loading || !!error}
         >
           {uiLabel("添加阈值")}
         </Button>
@@ -773,33 +614,9 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
                         ? getVitalTypeLabel(threshold.vital_type || '')
                         : threshold.test_name}
                     </TableCell>
-                    <TableCell data-field={uiLabel("正常范围")}>
-                      {threshold.normal_range?.min !== undefined && threshold.normal_range?.max !== undefined
-                        ? `${threshold.normal_range.min} - ${threshold.normal_range.max}`
-                        : threshold.normal_range?.min !== undefined
-                        ? `>= ${threshold.normal_range.min}`
-                        : threshold.normal_range?.max !== undefined
-                        ? `<= ${threshold.normal_range.max}`
-                        : '未设置'}
-                    </TableCell>
-                    <TableCell data-field={uiLabel("警告范围")}>
-                      {threshold.warning_range?.min !== undefined && threshold.warning_range?.max !== undefined
-                        ? `${threshold.warning_range.min} - ${threshold.warning_range.max}`
-                        : threshold.warning_range?.min !== undefined
-                        ? `>= ${threshold.warning_range.min}`
-                        : threshold.warning_range?.max !== undefined
-                        ? `<= ${threshold.warning_range.max}`
-                        : '未设置'}
-                    </TableCell>
-                    <TableCell data-field={uiLabel("严重范围")}>
-                      {threshold.critical_range?.min !== undefined && threshold.critical_range?.max !== undefined
-                        ? `${threshold.critical_range.min} - ${threshold.critical_range.max}`
-                        : threshold.critical_range?.min !== undefined
-                        ? `>= ${threshold.critical_range.min}`
-                        : threshold.critical_range?.max !== undefined
-                        ? `<= ${threshold.critical_range.max}`
-                        : '未设置'}
-                    </TableCell>
+                    {levels.map((key, i) => <TableCell key={key} data-field={uiLabel(['正常范围', '警告范围', '严重范围'][i])}>
+                      {rangeText(threshold[key])}
+                    </TableCell>)}
                     <TableCell data-field={uiLabel("单位")}>{threshold.unit}</TableCell>
                     <TableCell data-field={uiLabel("状态")}>
                       <Chip
@@ -842,15 +659,20 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
       
       {/* 阈值表单对话框 */}
       <Dialog
-        open={dialogOpen}
+        open={dialogOpen} sx={formDialogSx}
         onClose={() => !loading && setDialogOpen(false)}
         maxWidth="md"
         fullWidth
       >
         <DialogTitle>
           {currentThresholdId ? '编辑健康数据阈值' : '添加健康数据阈值'}
+          <Typography component="span" display="block" variant="body2" color="text.secondary">
+            {patientId ? `患者专属 · ${patientName || patientId}` : '通用阈值 · 适用于所有患者'}
+          </Typography>
         </DialogTitle>
         <DialogContent dividers>
+
+          {saveError && <Alert id="threshold-failure" tabIndex={-1} severity="error">保存未确认，请核对指标和范围后重试。</Alert>}
           {renderThresholdDetails()}
         </DialogContent>
         <DialogActions>
@@ -890,7 +712,7 @@ const HealthThresholdManagement = ({ patientId }: HealthThresholdManagementProps
         <DialogActions>
           <Button onClick={() => setDeleteDialogOpen(false)} disabled={loading}>
             {uiLabel("取消")}{' '}</Button>
-          <Button
+          <Button variant="contained"
             color="error"
             onClick={handleDeleteThreshold}
             disabled={loading}

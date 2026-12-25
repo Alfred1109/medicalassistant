@@ -11,12 +11,12 @@
         <text class="inbox-arrow" aria-hidden="true">›</text>
       </button>
       <button wx:if="{{session.role === 'patient'}}" class="assistant-link inbox-link" hover-class="inbox-pressed" bindtap="openAssistant">
-        <image class="entry-icon" aria-hidden="true" src="/pages/patient/home/icons/assistant.svg" /><view class="inbox-copy"><view class="name">康复助手</view><view class="muted">AI 问答 · 就康复安排提问</view></view><text aria-hidden="true">›</text>
+        <image class="entry-icon" aria-hidden="true" src="/pages/patient/home/icons/assistant.svg" /><view class="inbox-copy"><view class="name">康复助手</view><view class="muted">AI 对话 · 不自动转发</view></view><text aria-hidden="true">›</text>
       </button>
       <view class="list-heading">
         <view class="list-title">{{session.role === 'patient' ? '我的医护' : '医患会话'}}</view>
         <view class="list-actions">
-          <button class="refresh" loading="{{loading}}" disabled="{{loading}}" bindtap="refreshCurrent">刷新</button>
+          <button class="refresh" loading="{{loading}}" disabled="{{loading}}" bindtap="refreshCurrent" aria-label="刷新会话">↻</button>
           <button class="new-chat" bindtap="showContactDirectoryNotice">{{session.role === 'patient' ? '联系医护' : '新建会话'}}</button>
         </view>
       </view>
@@ -57,7 +57,7 @@
           <button wx:if="{{canLoadEarlier}}" class="older" loading="{{loadingEarlier}}" bindtap="loadEarlier">加载更早消息</button>
           <view wx:if="{{loadingMessages && !messages.length}}" class="empty">正在加载消息…</view>
           <view wx:elif="{{messagesError && !messages.length}}" class="empty error-text">{{messagesError}}</view>
-          <view wx:elif="{{!messages.length}}" class="empty">暂无消息，发送一条消息开始沟通。</view>
+          <view wx:elif="{{!messages.length}}" class="empty">暂无消息</view>
           <view wx:for="{{messages}}" wx:key="id" id="message-{{item.id}}" class="message-row {{item.sender_id === session.user.id ? 'mine' : ''}}">
             <view class="bubble {{item.sender_id === session.user.id ? 'mine-bubble' : ''}}">
               <view wx:if="{{item.deleted}}" class="message-content muted">此消息已被删除</view>
@@ -98,6 +98,7 @@
             <view wx:if="{{attachmentError}}" class="inline-error">{{attachmentError}}</view>
           </view>
           <view class="composer">
+            <voice-input wx:if="{{session.role === 'patient'}}" compact target="{{activeId}}" value="{{draft}}" limit="{{2000}}" disabled="{{sending}}" bind:insert="onDraftInput" />
             <textarea class="input" value="{{draft}}" maxlength="2000" auto-height="true" placeholder="输入消息" disabled="{{sending}}" bindinput="onDraftInput" />
             <button class="send" loading="{{sending}}" disabled="{{sending || addingAttachment || !canSend || !sendAllowed}}" bindtap="sendMessage">发送</button>
           </view>

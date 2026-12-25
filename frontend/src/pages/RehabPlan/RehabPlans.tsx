@@ -695,7 +695,7 @@ const RehabPlans: React.FC = () => {
         <DialogActions>
           <Button onClick={() => setBulkDeleteDialogOpen(false)} disabled={bulkDeleting}>
             {uiLabel("取消")}{' '}</Button>
-          <Button onClick={handleBulkDeleteConfirm} color="error" autoFocus disabled={bulkDeleting}>
+          <Button variant="contained" onClick={handleBulkDeleteConfirm} color="error" autoFocus disabled={bulkDeleting}>
             {bulkDeleting ? '删除中...' : uiLabel("删除")}
           </Button>
         </DialogActions>

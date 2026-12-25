@@ -34,18 +34,17 @@ const HealthThresholdPage = () => {
 
       <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 3 } }}>
         <Typography component="h1" variant="h5" gutterBottom>
-          {text('健康数据阈值管理', 'Health thresholds')}
-          {patientId && ` - ${text('患者专属阈值', 'Patient-specific')}`}
+          {patientId ? text('患者专属阈值', 'Patient-specific thresholds') : text('通用阈值', 'General thresholds')}
         </Typography>
         {actor && <PatientSelect key={actor.id} role={actor.role} actorId={actor.id} size="small"
-          label={text('患者专属阈值', 'Patient-specific thresholds')}
+          label={text('选择患者', 'Select patient')}
           value={patientId ? (scoped.data ?? (scoped.loading ? undefined : { id: patientId, name: patientId })) : undefined}
           onChange={patient => navigate('/app/health-manager/thresholds' + (patient ? '/' + encodeURIComponent(patient.id) : ''))}
           sx={{ maxWidth: 370, mb: 2 }} />}
         <Divider sx={{ mb: 3 }} />
 
         {/* 健康数据阈值管理组件 */}
-        <HealthThresholdManagement key={`${actor?.id}:${patientId || 'general'}`} patientId={patientId} />
+        <HealthThresholdManagement key={`${actor?.id}:${patientId || 'general'}`} patientId={patientId} patientName={scoped.data?.name} />
       </Paper>
     </Box>
   );

@@ -7,6 +7,9 @@ import { useCallback } from 'react';
 import { Alert, Box, Button, CardActionArea, CircularProgress, Paper, Stack, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import {
+  PhoneOutlined,
+  PendingActionsOutlined,
+  EditCalendarOutlined,
   MenuBookOutlined,
   AutoAwesomeOutlined,
   FactCheckOutlined,
@@ -34,7 +37,7 @@ import ClinicalReviewQueue, { TaskTitle, useClinicalReviewQueue } from './Clinic
 import { taskPosition, taskSource } from '../../utils/clinicalTasks';
 import EpisodeInbox from '../RehabPlan/EpisodeInbox';
 
-const card = { borderColor: 'divider', boxShadow: 'none', borderRadius: 2, bgcolor: 'background.paper' };
+const card = { border:0, boxShadow: 'none', borderRadius: '18px', bgcolor: 'background.paper' };
 const REVIEW = { status: 'in_review' };
 const OVERDUE = { status: 'overdue' };
 
@@ -44,7 +47,7 @@ export default function ClinicianHome({ tasks = false }: { tasks?: boolean }) {
   const { text } = useInterface();
   if (actor && !tasks && params.get('view') === 'tools') {
     return <Box sx={{ maxWidth: 1180, mx: 'auto' }}>
-      <Button component={Link} to={getRoleHomePath(actor.role)} startIcon={<ArrowBackOutlined />}>
+      <Button sx={{ display: { xs: 'none', md: 'inline-flex' } }} component={Link} to={getRoleHomePath(actor.role)} startIcon={<ArrowBackOutlined />}>
         {text('返回工作台', 'Back to workspace')}
       </Button>
       <ProfileMenu role={actor.role} />
@@ -115,7 +118,7 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
   );
 
   return (
-    <Stack spacing={{ xs: 2, md: 3 }} sx={{ width: '100%', maxWidth: 1180, mx: 'auto' }}>
+    <Stack spacing={{ xs: 1.5, md: 2 }} sx={{ width: '100%', maxWidth: 1180, mx: 'auto' }}>
       <WorkspaceLead role={isManager ? 'health_manager' : 'doctor'}>
         <Stack
           direction="row"
@@ -141,17 +144,17 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
                   )}
             </Typography>
           </Box>
-          {!tasks && (
-            <Button component={Link} to={isManager ? dayPath : taskPath} variant="contained" sx={{minHeight:44}} endIcon={<ArrowForwardIcon />}>
-              {isManager ? text('今日随访', 'Today’s visits') : text('全部任务', 'All tasks')}
-            </Button>
-          )}
         </Stack>
-        {!tasks && <Stack direction="row" gap={1} flexWrap="wrap" mt={1}>
-          {isManager && <Button component={Link} to={taskPath} startIcon={<AssignmentIcon />}>{text('全部任务', 'All tasks')}</Button>}
-          <Button component={Link} to="?view=tools" variant="outlined" startIcon={<AppsOutlined />}>{text('全部功能', 'All tools')}</Button>
-        </Stack>}
       </WorkspaceLead>
+      {!tasks && (
+        <Stack direction="row" alignItems="center" flexWrap="wrap" gap={0.5} sx={{ '& a': { minHeight: 44 } }}>
+          <Button component={Link} to={isManager ? dayPath : taskPath} variant="contained" endIcon={<ArrowForwardIcon />}>
+            {isManager ? text('今日随访', 'Today’s visits') : text('全部任务', 'All tasks')}
+          </Button>
+          {isManager && <Button component={Link} to={taskPath} startIcon={<AssignmentIcon />}>{text('全部任务', 'All tasks')}</Button>}
+          <Button component={Link} to="?view=tools" startIcon={<AppsOutlined />} sx={{ ml: 'auto' }}>{text('全部功能', 'All tools')}</Button>
+        </Stack>
+      )}
 
       {tasks ? (
         <Stack
@@ -173,7 +176,7 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
                 minHeight: 42,
                 fontWeight: 600,
                 color: 'text.secondary',
-                '&[aria-current]': { bgcolor: 'action.selected', color: 'primary.main' },
+                '&[aria-current]': { bgcolor:'primary.main', color:'primary.contrastText', borderColor:'primary.main' },
               }}
             >
               {label}
@@ -183,19 +186,40 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
       ) : (
         <Stack component="nav" aria-label={isManager ? text('随访日程', 'Visit schedule') : text('临床核对', 'Clinical review')}
           direction="row" flexWrap="wrap" useFlexGap gap={1} sx={{
-            display: 'flex',
-            '& a': { flex: {xs:isManager ? '1 1 max(7rem, 45%)' : '1 1 5.5rem', sm:'0 1 auto'}, minHeight: 44, minWidth:0, px: { xs:0.5, sm:1.5 }, textAlign:'center', overflowWrap:'anywhere', bgcolor:'background.paper' },
+            display: 'flex', bgcolor: 'background.paper', borderRadius: '16px', p: 0.5,
+            '& a': {
+              flex: { xs: isManager ? '1 1 max(7rem, 45%)' : '1 1 5.5rem', sm: '1 1 0' },
+              minHeight: 44, minWidth: 0, px: 0.5, py: 1, textAlign: 'center', overflowWrap: 'anywhere',
+              flexDirection: isManager ? 'row' : { xs: 'column', sm: 'row' }, gap: 0.75, color: 'text.primary',
+            },
           }}>
           {(isManager ? [
-            [text('待安排', 'Unscheduled'), followupsPath + '?status=pending_schedule'],
-            [text('待填写', 'Awaiting response'), followupsPath + '?status=awaiting_fill'],
-            [text('逾期跟进', 'Overdue'), followupsPath + '?status=overdue'],
-            [text('失访联系', 'Lost contact'), followupsPath + '?status=lost'],
+            { label: text('待安排', 'Unscheduled'), to: followupsPath + '?status=pending_schedule', Icon: EditCalendarOutlined },
+            { label: text('待填写', 'Awaiting response'), to: followupsPath + '?status=awaiting_fill', Icon: FactCheckOutlined },
+            { label: text('逾期跟进', 'Overdue'), to: followupsPath + '?status=overdue', Icon: PendingActionsOutlined,
+              count: !overdue.loading && !overdue.error ? overdue.total : null },
+            { label: text('失访联系', 'Lost contact'), to: followupsPath + '?status=lost', Icon: PhoneOutlined },
           ] : [
-            [text('监测预警', 'Alerts'), taskPath + '?queue=alerts'],
-            [text('训练核验', 'Training'), taskPath + '?queue=training'],
-            [text('随访审阅', 'Reviews'), followupsPath + '?status=in_review'],
-          ]).map(([label, to]) => <Button variant="outlined" key={to} component={Link} to={to}>{label}</Button>)}
+            { label: text('监测预警', 'Alerts'), to: taskPath + '?queue=alerts', Icon: MonitorIcon },
+            { label: text('训练核验', 'Training'), to: taskPath + '?queue=training', Icon: TrainingIcon,
+              count: !training.loading && !training.error ? training.data?.total : null },
+            { label: text('随访审阅', 'Reviews'), to: followupsPath + '?status=in_review', Icon: FollowUpIcon,
+              count: !review.loading && !review.error ? review.total : null },
+          ]).map(({ label, to, Icon, count }) => (
+            <Button key={to} variant="text" data-navigation component={Link} to={to}
+              sx={count ? {bgcolor:'action.selected'} : undefined}>
+              <Icon color="primary" />
+              <Box component="span">
+                {label}
+                {count != null && count > 0 && (
+                  <Typography component="span" variant="caption" sx={{
+                    display: 'inline-block', ml: 0.5, px: 0.75, minWidth: '1.5em', borderRadius: '1em',
+                    fontWeight: 700, bgcolor: 'var(--rehab-accent-soft)', color: 'primary.main',
+                  }}>{count}</Typography>
+                )}
+              </Box>
+            </Button>
+          ))}
         </Stack>
       )}
 
@@ -209,7 +233,7 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
       >
         <Paper
           component="section"
-          variant="outlined"
+          elevation={0}
           aria-labelledby="clinical-tasks-title"
           sx={{ ...card, p: { xs: 1.5, sm: 2.5 } }}
         >
@@ -346,7 +370,7 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
                   <Typography id="clinical-patient-work" variant="subtitle1" component="h2" fontWeight={700}>
                     {text('患者工作', 'Patient work')}
                   </Typography>
-                  <Button component={Link} to={basePath + '/patients'} size="small" endIcon={<ArrowForwardIcon />}>
+                  <Button variant="text" data-navigation component={Link} to={basePath + '/patients'} size="small" endIcon={<ArrowForwardIcon />}>
                     {text('打开患者目录', 'Open patient directory')}
                   </Button>
                 </Stack>
@@ -493,7 +517,7 @@ function ClinicalTools({ basePath, isManager }: { basePath: string; isManager: b
       <Typography id="clinical-links-title" variant="h6" component="h2" fontWeight={700}>
         {text('常用业务', 'Common tasks')}
       </Typography>
-      <Stack sx={{ mt: 1.5, display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 0.5 }}>
+      <Stack sx={{ mt: 1.5, display: 'grid', gridTemplateColumns: {xs:'repeat(auto-fit,minmax(min(8rem,100%),1fr))',md:'1fr'}, gap: 0.5 }}>
         {links.map(({ label, detail, to, icon: Icon }) => (
           <CardActionArea
             key={to}

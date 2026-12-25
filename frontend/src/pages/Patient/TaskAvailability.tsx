@@ -3,6 +3,8 @@ import { useInterface } from '../../interface/InterfaceProvider';
 import dashboardService from '../../services/dashboardService';
 
 const messages: Record<string, [string, string]> = {
+  diary_unavailable: ["日记暂时无法读取。", "Daily log unavailable."],
+  intake_unavailable: ["入组资料暂时无法读取。", "Intake unavailable."],
   questionnaires_unavailable: ['问卷任务暂时无法读取。', 'Questionnaire tasks are temporarily unavailable.'],
   questionnaires_incomplete: ['问卷任务较多，本次未能完整读取。', 'Some questionnaire tasks could not be listed.'],
   consents_unavailable: ['知情同意文档暂时无法读取。', 'Consent documents are temporarily unavailable.'],

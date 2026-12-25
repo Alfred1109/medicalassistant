@@ -1,10 +1,10 @@
 // Generated from shared/design.mjs by scripts/sync_shared.mjs
 export const typography = {
-  "family": "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", \"Noto Sans SC\", Arial, sans-serif",
+  "family": "-apple-system, BlinkMacSystemFont, \"PingFang SC\", Inter, \"Segoe UI\", Roboto, \"Microsoft YaHei\", \"Noto Sans CJK SC\", \"Noto Sans SC\", Arial, sans-serif",
   "sizes": {
-    "metric": 28,
-    "page": 22,
-    "section": 18,
+    "metric": 32,
+    "page": 28,
+    "section": 20,
     "object": 17,
     "body": 16,
     "reading": 18,
@@ -16,9 +16,9 @@ export const typography = {
     "nav": 13
   },
   "desktop": {
-    "metric": 32,
-    "page": 26,
-    "section": 20,
+    "metric": 36,
+    "page": 32,
+    "section": 22,
     "reading": 17,
     "action": 15
   },

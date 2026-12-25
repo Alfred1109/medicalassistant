@@ -60,7 +60,7 @@ function AccountForm({ title, path, role, onClose, onCreated }: AccountCreateDia
       <DialogTitle>{title} · {uiLabel('本地账号')}</DialogTitle>
       <DialogContent>
         <Alert severity="info" sx={{ mb: 1 }}>{uiLabel('角色')}：{uiLabel(roleName)}。
-          {uiLabel('使用 OneID 统一登录时，还需在接入申请中关联问卷系统账号。')}</Alert>
+          {uiLabel('使用 MedVault 统一登录时，还需在接入申请中关联问卷系统账号。')}</Alert>
         {error && <Alert severity="error">{error}</Alert>}
         <form id="local-account" onSubmit={submit} onChange={() => setError('')}>
           <TextField autoFocus required disabled={busy} fullWidth margin="dense" label={uiLabel('姓名')} value={name} onChange={event => setName(event.target.value)} />

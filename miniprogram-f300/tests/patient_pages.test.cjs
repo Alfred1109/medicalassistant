@@ -1151,6 +1151,15 @@ test('Discover uses registered patient destinations without loading health data 
     const open = key => page.openSection({currentTarget:{dataset:{key}}});
     const tools = page.data.toolGroups.flatMap(group => group.tools);
     assert.equal(tools.length, 15);
+    for (const [value,key] of [['打卡','plans'],['执行记录','plans'],['补交','tasks'],['AI','assistant']]) {
+      page.searchTools({detail:{value}});
+      assert.deepEqual(page.data.filteredGroups.flatMap(group=>group.tools.map(tool=>tool.key)),[key]);
+    }
+    page.searchTools({detail:{value:'不存在'}});
+    assert.equal(page.data.filteredGroups.length,0);
+    page.clearToolSearch();
+    assert.equal(page.data.filteredGroups,null);
+    assert.equal(calls.length,0);
     for (const {key} of tools) {
       assert.ok(require('node:fs').existsSync(path.join(projectRoot,'miniprogram/pages/patient/home/icons',key+'.svg')));
       open(key);
@@ -1380,4 +1389,17 @@ test('journal opens separately, scopes filters to the plan and sends no question
   }
   assert.match(calls.at(-1).url,/skip=0&limit=20&journal=true&day=2026-11-02&category=exercise/);
   assert.ok(calls.every(call=>!call.options.method || call.options.method === 'GET'));
+});
+
+test('plan list formats API timestamps locally without shifting calendar-only dates', async () => {
+  const start = '2026-12-24T21:53:08.329000Z';
+  const {page} = loadPage('pages/patient/plans/index.js', {
+    session: patientSession('test-patient', 1),
+    respond: () => ({items: [{id: 'plan', content: {start_date: start, end_date: '2027-01-07'}}], total: 1}),
+  });
+  await page.loadPlans(true);
+  const plan = page.data.plans[0];
+  assert.equal(plan.startLabel, new Date(start).getDate() === 25 ? '2026-12-25' : '2026-12-24');
+  assert.equal(plan.endLabel, '2027-01-07');
+  assert.equal(plan.content.start_date, start);
 });

@@ -1330,7 +1330,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
             {generationIssue && <Typography role="status" variant="body2" color="text.secondary">
               {uiLabel(generationIssue)}{text('可在“继续编辑草稿”中补充。', 'Complete these in the draft editor.')}
             </Typography>}
-            <Box><Button disabled={pending || needsReload || !!generationIssue || !generationBasis || (items.length > 0 && !replaceGenerated)
+            <Box><Button variant="contained" disabled={pending || needsReload || !!generationIssue || !generationBasis || (items.length > 0 && !replaceGenerated)
               || (generationMode === 'exercise' ? !reviewedSummary.trim() : !generationBasis.matching_definition?.questions.length)}
               onClick={generate}>{uiLabel('生成待审核候选')}</Button></Box>
           </Stack>}

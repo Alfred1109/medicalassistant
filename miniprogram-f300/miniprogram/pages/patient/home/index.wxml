@@ -1,11 +1,17 @@
-<view class="page {{themeClass}}">
+<view class="page {{themeClass}} {{!taskView && !discover ? 'care-cover' : ''}}">
   <view wx:if="{{error}}" class="state error">{{error}}</view>
   <view wx:elif="{{discover}}" class="discover">
-    <view wx:for="{{toolGroups}}" wx:key="title" wx:for-item="group">
+    <view class="tool-search">
+      <icon type="search" size="17" aria-hidden="true" />
+      <input aria-label="搜索功能" placeholder="搜索功能" maxlength="64" value="{{toolQuery}}" bindinput="searchTools" />
+      <button wx:if="{{toolQuery}}" bindtap="clearToolSearch">清除</button>
+    </view>
+    <view wx:if="{{filteredGroups && !filteredGroups.length}}" class="state">没有匹配的功能</view>
+    <view wx:for="{{filteredGroups || toolGroups}}" wx:key="title" wx:for-item="group">
       <view class="home-heading">{{group.title}}<view class="trail" aria-hidden="true"></view></view>
       <view class="tool-grid {{group.tools.length === 4 ? 'four' : ''}}">
         <button wx:for="{{group.tools}}" wx:key="key" class="tool" hover-class="patient-pressed" data-key="{{item.key}}" bindtap="openSection">
-          <view class="tool-art"><image aria-hidden="true" class="tool-icon" src="./icons/{{item.key}}.svg" /></view>{{item.label}}
+          <view class="tool-art tool-{{item.key}}"><image aria-hidden="true" class="tool-icon" src="./icons/{{item.key}}.svg" /></view>{{item.label}}
         </button>
       </view>
     </view>
@@ -15,16 +21,20 @@
       <view class="hero-copy">
         <view class="brand">e智同行</view>
         <view class="title">{{userName}}，你好</view>
-        <view class="hero-subtitle" wx:if="{{todoLoaded && !todoError && !todoWarning}}">{{todos.length ? '有 ' + todos.length + ' 项待办' : '查看方案与近期随访'}}</view>
+        <view class="hero-subtitle" wx:if="{{todoLoaded && !todoError && !todoWarning && todos.length}}">有 {{todos.length}} 项待办</view>
         <view class="hero-subtitle" wx:elif="{{todoLoading && !todoLoaded}}">正在读取待办…</view>
       </view>
 
-      <view class="scene-side"><button class="heading-link" data-key="notifications" bindtap="openSection"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/notifications.svg" />通知</button><image class="role-scene" aria-hidden="true" mode="aspectFit" src="/shared/patient.svg" /></view>
+      <view class="scene-side">
+        <button class="heading-link" data-key="notifications" bindtap="openSection"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/notifications.svg" />通知</button>
+        <image class="role-scene" aria-hidden="true" mode="aspectFit" webp
+          src="{{!plansLoading && plans[0].walking && todoLoaded && !todoLoading && !todoError && !todoWarning && !nextTodo ? '/shared/renal-walk.webp' : '/shared/patient.svg'}}" />
+      </view>
     </view>
 
     <block wx:if="{{!taskView}}">
       <view wx:if="{{todoLoaded && !todoLoading && !todoError && !todoWarning && !todos.length}}" class="clear-tasks">
-        <view class="clear-mark" aria-hidden="true">✓</view><text>暂无待填、待签或补交</text>
+        <view class="clear-mark" aria-hidden="true">✓</view><text>暂无待办</text>
         <button class="heading-link" data-key="tasks" bindtap="openSection">全部待办 ›</button>
       </view>
       <block wx:else>
@@ -77,7 +87,7 @@
         <view wx:elif="{{todoError}}" class="mini-state error">{{todoError}}<button class="retry" data-block="todos" bindtap="retryBlock">重试</button></view>
         <block wx:else>
           <view wx:if="{{todoWarning}}" class="source-warning">{{todoWarning}}</view>
-          <view wx:if="{{todoLoaded && !todos.length && !todoWarning}}" class="empty-state"><image class="art-small" mode="aspectFit" aria-hidden="true" src="/art/journal.svg" />暂无待填问卷、待签同意书或待补交视频</view>
+          <view wx:if="{{todoLoaded && !todos.length && !todoWarning}}" class="empty-state"><image class="art-small" mode="aspectFit" aria-hidden="true" src="/art/journal.svg" />暂无待办</view>
           <button wx:for="{{todos}}" wx:key="id" class="patient-link todo-row" hover-class="patient-pressed" data-id="{{item.id}}" bindtap="openTodo">
             <view class="patient-link-text">
               <view class="row-title">{{item.title || '待处理事项'}}</view>

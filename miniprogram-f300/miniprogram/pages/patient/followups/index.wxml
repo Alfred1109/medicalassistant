@@ -37,6 +37,7 @@
         <picker class="reply-picker" mode="time" disabled="{{replySaving}}" value="{{proposedTime}}" bindchange="onProposedTime"><view class="reply-field">{{proposedTime || '选择时间'}} ›</view></picker>
       </view>
       <textarea class="reply-reason" disabled="{{replySaving}}" value="{{replyReason}}" maxlength="500" placeholder="填写改期说明" bindinput="onReplyReason" />
+      <voice-input target="{{replyTargetId}}" value="{{replyReason}}" limit="{{500}}" disabled="{{replySaving}}" bind:insert="onReplyReason" />
       <view class="reply-actions">
         <button class="reply-primary" loading="{{replySaving}}" disabled="{{replySaving}}" bindtap="sendAppointmentRequest">提交改期申请</button>
         <button class="reply-secondary" disabled="{{replySaving}}" bindtap="closeAppointmentRequest">收起</button>

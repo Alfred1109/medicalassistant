@@ -1,5 +1,8 @@
+import VoiceInput from '../../components/common/VoiceInput';
 import { formatAppDate } from '../../utils/dateTime';
 import { useInterface } from '../../interface/InterfaceProvider';
+import { useDraftExitGuard } from '../../components/Layout/DraftExitGuard';
+import { formDialogSx, useFormExit } from '../../hooks/useFormExit';
 import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Grid,
   List, ListItem, ListItemText, Paper, Stack, TextField, Typography } from '@mui/material';
@@ -28,7 +31,7 @@ interface RecordForm {
   exerciseCompleted: boolean;
   note: string;
 }
-const freshForm = (): RecordForm => ({ date: new Date(), painLevel: '0', mood: '', sleep: '', exerciseCompleted: false, note: '' });
+const freshForm = (): RecordForm => ({ date: new Date(), painLevel: '', mood: '', sleep: '', exerciseCompleted: false, note: '' });
 const validDate = (date: Date | null): date is Date => date !== null && Number.isFinite(date.getTime());
 const dayKey = (date: Date) => formatAppDate(date, 'day');
 // Calendar dates stay local; legacy timestamps retain their original local display behavior.
@@ -79,11 +82,25 @@ const DailyRecords: React.FC = () => {
   };
   useEffect(() => { void fetchRecords(); }, []);
 
+  const baseline = React.useRef('');
+  const submission = React.useRef('');
+  const failure = React.useRef<HTMLDivElement>(null);
+  const dirty = isAdding && baseline.current !== JSON.stringify(form);
+  const exit = useFormExit(dirty, isAdding && busy,
+    () => { setIsAdding(false); setError(null); });
+  useDraftExitGuard(dirty || (isAdding && busy), exit.requestChange);
+  useEffect(() => {
+    if (isAdding && error) failure.current?.focus();
+  }, [isAdding, error]);
+
   const openForm = (record?: DailyRecord) => {
     setEditingId(record?.id ?? null);
-    setForm(record ? { date: recordDate(record.date), painLevel: record.pain_level?.toString() ?? '',
+    const draft = record ? { date: recordDate(record.date), painLevel: record.pain_level?.toString() ?? '',
       mood: record.mood ?? '', sleep: record.sleep ?? '', exerciseCompleted: record.exercise_completed ?? false,
-      note: record.note ?? '' } : freshForm());
+      note: record.note ?? '' } : freshForm();
+    baseline.current = JSON.stringify(draft);
+    submission.current = '';
+    setForm(draft);
     setIsAdding(true);
     setError(null);
   };
@@ -97,9 +114,12 @@ const DailyRecords: React.FC = () => {
     try {
       const data = { date: dayKey(form.date), pain_level: pain, mood: form.mood, sleep: form.sleep,
         exercise_completed: form.exerciseCompleted, note: form.note };
+      if (!editingId && !submission.current) {
+        submission.current = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+      }
       const response = editingId
         ? await apiService.patient.updateDailyRecord(editingId, data)
-        : await apiService.patient.createDailyRecord(data);
+        : await apiService.patient.createDailyRecord({ ...data, request_id: submission.current });
       const saved = parseRecord(response.data);
       if (editingId && saved.id !== editingId) throw new Error('响应ID不匹配');
       setRecords(previous => [...previous.filter(record => record.id !== saved.id), saved]
@@ -107,7 +127,9 @@ const DailyRecords: React.FC = () => {
       setIsAdding(false);
       setEditingId(null);
       setForm(freshForm());
-    } catch { setError(text('保存记录失败，尚未确认保存成功，请保留内容并重试。', 'The record was not confirmed as saved. Keep your entries and retry.')); }
+    } catch (err: any) {
+      if (err.response?.status === 409) setError(text('该次提交已有不同内容，请关闭后刷新核对。', 'This submission already exists. Refresh to check it.'));
+      else setError(text('保存记录失败，尚未确认保存成功，请保留内容并重试。', 'The record was not confirmed as saved. Keep your entries and retry.')); }
     finally { setBusy(false); }
   };
   const handleDeleteRecord = async (id: string) => {
@@ -152,7 +174,7 @@ const DailyRecords: React.FC = () => {
   return <LocalizationProvider dateAdapter={AdapterDateFns}>
     <Box>
       <Typography variant="h5" component="h1" gutterBottom>{text('日常康复记录', 'Daily rehabilitation records')}</Typography>
-      {error && <Alert severity="error" sx={{ mb: 3 }}>{error}</Alert>}
+      {error && !isAdding && <Alert severity="error" sx={{ mb: 3 }}>{error}</Alert>}
       <Grid container spacing={3}>
         <Grid item xs={12} md={8}>
           <Paper sx={{ p: 3, mb: 3 }}>
@@ -192,9 +214,10 @@ const DailyRecords: React.FC = () => {
           <Typography variant="body2">{text('完成训练天数:', 'Days with exercise completed:')} {loaded ? text(`${trainingDays.size} 天`, `${trainingDays.size} days`) : text('未加载', 'Not loaded')}</Typography>
         </CardContent></Card></Grid>
       </Grid>
-      <Dialog open={isAdding} onClose={() => !busy && setIsAdding(false)} maxWidth="sm" fullWidth>
+      <Dialog open={isAdding} onClose={exit.requestClose} sx={formDialogSx} maxWidth="sm" fullWidth>
         <DialogTitle>{editingId ? text('编辑记录', 'Edit record') : text('添加新记录', 'Add a record')}</DialogTitle>
         <DialogContent dividers>
+          {error && <Alert severity="error" tabIndex={-1} ref={failure} sx={{ mb: 2 }}>{error}</Alert>}
           <Stack spacing={2.25} sx={{ pt: 0.5 }}>
             <DatePicker<Date> label={text('日期', 'Date')} value={form.date}
               onChange={date => setForm(previous => ({ ...previous, date }))} disabled={busy}
@@ -254,7 +277,7 @@ const DailyRecords: React.FC = () => {
                   );
                 })}
               </Stack>
-              <TextField label={text('睡眠时间', 'Sleep duration')} fullWidth required value={form.sleep} disabled={busy}
+              <TextField label={text('睡眠情况', 'Sleep quality')} fullWidth required value={form.sleep} disabled={busy}
                 onChange={event => setForm({ ...form, sleep: event.target.value })} />
             </Box>
             <TextField label={text('是否完成训练', 'Did you complete your exercises?')} select fullWidth value={String(form.exerciseCompleted)}
@@ -264,13 +287,15 @@ const DailyRecords: React.FC = () => {
             <TextField label={text('备注', 'Notes')} multiline rows={3} fullWidth required value={form.note} disabled={busy}
               helperText={!form.note.trim() ? text('请填写备注后保存', 'Notes are required before saving') : undefined}
               onChange={event => setForm({ ...form, note: event.target.value })} />
+            <VoiceInput value={form.note} disabled={busy} limit={2000} onChange={note => setForm(old => ({ ...old, note }))} />
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, py: 2 }}>
-          <Button variant="outlined" disabled={busy} onClick={() => setIsAdding(false)}>{text('取消', 'Cancel')}</Button>
+          <Button variant="outlined" disabled={busy} onClick={exit.requestClose}>{text('取消', 'Cancel')}</Button>
           <Button variant="contained" disabled={!formValid || busy} onClick={() => void handleSaveRecord()}>{busy ? text('处理中...', 'Processing...') : text('保存记录', 'Save record')}</Button>
         </DialogActions>
       </Dialog>
+      {exit.prompt}
     </Box>
   </LocalizationProvider>;
 };

@@ -1,7 +1,10 @@
 @import "../patient-theme.wxss";
 
+.report-page .care-heading { margin-bottom: 24rpx; }
+.report-page .report-toggle { margin: 0; min-width: 0; }
+.report-page button.refresh-btn { color:var(--muted); background:transparent; box-shadow:none; min-width:44px; font-size:var(--type-section); }
 .report-page { padding: 24rpx; }
-.report-card { margin-bottom: 18rpx; padding: 28rpx; border-radius: 24rpx; background: var(--surface); overflow-wrap: anywhere; box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
+.report-card { margin-bottom: 18rpx; padding: 32rpx; border-radius: 36rpx; background: var(--surface); overflow-wrap: anywhere; box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
 .report-title { color: var(--ink); font-weight: 700; font-size: var(--type-object); }
 .report-meta, .report-note, .report-error, .report-receipt { margin: 12rpx 0; font-size: var(--type-body); line-height: 1.6; }
 .report-meta { color: var(--muted); }
@@ -24,3 +27,8 @@ button.refresh-btn { flex: none; width: auto; min-height: 76rpx; padding: 0 26rp
 
 .entry-heading { display:flex; align-items:center; gap:16rpx; }
 .entry-heading image { width:52rpx; height:52rpx; flex-shrink:0; }
+
+.report-finding { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12rpx; border-top: 1rpx solid var(--line); padding: 18rpx 0; color: var(--ink); }
+.report-finding view { color: var(--muted); font-size: var(--type-secondary); min-width: 0; }
+.report-value { font-variant-numeric: tabular-nums; font-weight: 700; font-size: var(--type-metric); color: var(--accent); }
+.report-date text { color: var(--accent); font-weight: 600; }

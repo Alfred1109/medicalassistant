@@ -390,7 +390,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
       {/* 设备管理标签页内容 */}
       {mainTabValue === 0 && (
         <Grid container spacing={3}>
-          <Grid item xs={12} md={7}>
+          <Grid item xs={12}>
             <Paper sx={{ p: 3, mb: 3 }}>
               <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
                 <Typography variant="h6">{text('已绑定设备', 'Bound devices')}</Typography>
@@ -458,56 +458,12 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                 </List>
               ) : (
                 <Alert severity="info">
-                  {text('暂无已绑定的设备。点击"添加设备"填写设备信息完成绑定。', 'No devices are bound. Select “Add device” and enter its details to bind one.')}
+                  {text('暂无已绑定设备', 'No linked devices')}
                 </Alert>
               )}
             </Paper>
           </Grid>
 
-          <Grid item xs={12} md={5}>
-            <Card>
-              <CardContent>
-                <Typography gutterBottom variant="h6" component="div">
-                  {text('康复监测设备说明', 'About rehabilitation monitoring devices')}
-                </Typography>
-                <Typography variant="body2" color="text.secondary" paragraph>
-                  {patientId ? text('设备绑定到当前选择的患者；医护可以查看记录并管理绑定。', 'Devices are bound to the selected patient. Care team members can view records and manage bindings.') : text('设备绑定到您的患者档案；已有真实数据会在这里展示。', 'Devices are bound to your patient record. Available readings appear here.')}
-                </Typography>
-                <Typography variant="body2" color="text.secondary">
-                  {text('设备类型:', 'Device types:')}
-                </Typography>
-                <List dense>
-                  <ListItem>
-                    <ListItemIcon>
-                      <WatchIcon fontSize="small" />
-                    </ListItemIcon>
-                    <ListItemText
-                      primary={text('康复手环', 'Rehabilitation wristband')}
-                      secondary={text('记录日常活动和训练数据', 'Records daily activity and exercise data')}
-                    />
-                  </ListItem>
-                  <ListItem>
-                    <ListItemIcon>
-                      <SettingsRemoteIcon fontSize="small" />
-                    </ListItemIcon>
-                    <ListItemText
-                      primary={text('康复监测器', 'Rehabilitation monitor')}
-                      secondary={text('提供专业的康复训练监测与指导', 'Provides rehabilitation exercise monitoring and guidance')}
-                    />
-                  </ListItem>
-                  <ListItem>
-                    <ListItemIcon>
-                      <SmartphoneIcon fontSize="small" />
-                    </ListItemIcon>
-                    <ListItemText
-                      primary={text('手机应用', 'Mobile app')}
-                      secondary={text('与其他设备配合使用，随时查看康复数据', 'Works with other devices to view rehabilitation data')}
-                    />
-                  </ListItem>
-                </List>
-              </CardContent>
-            </Card>
-          </Grid>
         </Grid>
       )}
 
@@ -559,7 +515,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
             <Alert severity="info" sx={{ mb: 2 }}>
               {loading
                 ? text('正在加载设备列表...', 'Loading devices...')
-                : text('您还没有绑定任何设备。请先在设备管理标签页中绑定设备，然后查看设备数据。', 'No devices are bound yet. Bind a device in the Manage devices tab to view its data.')}
+                : text('请先在设备管理中绑定设备', 'Link a device in Manage devices first')}
             </Alert>
           )}
         </Paper>
@@ -859,7 +815,7 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
 
         <DialogContent dividers>
           <Typography variant="body2" color="text.secondary" paragraph>
-            {text(`请填写设备的真实信息，设备将绑定到${patientName || '您的患者档案'}。`, `Enter the device’s actual details. It will be bound to ${patientName || 'your patient record'}.`)}
+            {text(`设备将绑定到${patientName || '您的患者档案'}，医护可查看记录。`, `This device will be linked to ${patientName || 'your patient record'}. The care team can view readings.`)}
           </Typography>
 
           <Grid container spacing={3} sx={{ mt: 0 }}>

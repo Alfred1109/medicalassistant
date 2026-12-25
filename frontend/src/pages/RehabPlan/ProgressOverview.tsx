@@ -31,7 +31,7 @@ export default function ProgressOverview({ rows, total, patient, action, page = 
     : pending.count ? patient ? '训练记录等待医护核验' : '有训练记录待核验'
     : returned.count ? '等待患者补充训练记录' : '执行反馈概览';
   return <Box component="section" aria-label="执行反馈概览" sx={{
-    display:'grid', gridTemplateColumns:{xs:'minmax(0,1fr)',md:'1fr 1fr'}, gap:2, borderRadius:1,
+    display:'grid', gridTemplateColumns:{xs:'minmax(0,1fr)',md:'1fr 1fr'}, gap:2.5, borderRadius:'20px', fontVariantNumeric:'tabular-nums',
     bgcolor:theme => alpha(theme.palette.primary.main,0.065), p:{xs:1.75,sm:2.5}, overflowWrap:'anywhere',
   }}>
     <Stack spacing={1}>
@@ -42,7 +42,7 @@ export default function ProgressOverview({ rows, total, patient, action, page = 
         {metrics.map(({title,icon:Icon,count}) => <Box key={title}>
           <Stack direction="row" gap={0.4} alignItems="center"><Icon sx={{fontSize:16}} color="primary" />
             <Typography variant="caption">{title}</Typography></Stack>
-          <Typography variant="h5" fontWeight={700}>{count}</Typography>
+          <Typography sx={{fontSize:'1.7rem',fontWeight:750}}>{count}</Typography>
         </Box>)}
       </Box>
     </Stack>
@@ -53,10 +53,12 @@ export default function ProgressOverview({ rows, total, patient, action, page = 
       </Stack>
       {!!days.length && <Typography variant="caption" color="text.secondary">{days[0]} 至 {days[6]}</Typography>}
       {days.length ? <Box sx={{display:'grid',gridTemplateColumns:'repeat(7,minmax(0,1fr))',gap:0.5}}>
-        {days.map((date,i) => <Stack key={date} alignItems="center" justifyContent="flex-end" aria-label={date + '，' + counts[i] + '条反馈'}>
-          <Typography variant="caption" fontWeight={600}>{counts[i] || '–'}</Typography>
-          <Box sx={{height:counts[i] ? 46*counts[i]/Math.max(...counts) : 2,width:'65%',maxWidth:30,
-            borderRadius:1,bgcolor:counts[i] ? 'primary.main' : 'divider'}} />
+        {days.map((date,i) => <Stack key={date} alignItems="center" justifyContent="space-between" sx={{
+            bgcolor: theme => counts[i] ? alpha(theme.palette.primary.main, .08 + .13 * counts[i] / Math.max(...counts)) : 'background.paper',
+            borderRadius: '14px', py: 1, gap: .7,
+          }} aria-label={date + '，' + counts[i] + '条反馈'}>
+          <Typography variant="body2" fontWeight={700}>{counts[i]}</Typography>
+          <Box sx={{width:7,height:7,borderRadius:'50%',bgcolor:counts[i] ? 'primary.main' : 'divider'}} />
           <Typography variant="caption" color="text.secondary">{date.slice(8)}</Typography>
         </Stack>)}
       </Box> : <Typography variant="body2" color="text.secondary">暂无可展示的日期分布</Typography>}

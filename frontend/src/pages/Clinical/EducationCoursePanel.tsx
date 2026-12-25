@@ -137,7 +137,7 @@ export function CourseCards({ courses, patient, onComplete }: {
               {lesson.media.map(item => <LessonMedia key={item.id} item={item} />)}
             </Stack>
             {patient && course.assignment_id && !lesson.done && (
-              <Button size="small" sx={{ mt: 1 }} onClick={() => onComplete?.(course.assignment_id || '', lesson.id)}>完成本节</Button>
+              <Button variant="contained" size="small" sx={{ mt: 1 }} onClick={() => onComplete?.(course.assignment_id || '', lesson.id)}>完成本节</Button>
             )}
           </Box>)}
         </Stack>
@@ -290,7 +290,7 @@ export default function EducationCoursePanel({ patientId, onMaterialsChange }: {
             <Button size="small" aria-expanded={opened} onClick={() => setPreview(opened ? '' : key)}>
               {opened ? '收起预览' : kind === 'course' ? '查看课时' : '查看正文'}
             </Button>
-            {!receipt && <Button size="small" disabled={!canAssign} onClick={() => void assign(kind, entry.id)}>分配给当前患者</Button>}
+            {!receipt && <Button variant="contained" size="small" disabled={!canAssign} onClick={() => void assign(kind, entry.id)}>分配给当前患者</Button>}
             {opened && (kind === 'course' ? entry.lessons.map(lesson => <Box key={lesson.id} sx={{ my: 1, ml: 1 }}>
               <Typography variant="body2" fontWeight={600}>{lesson.title}</Typography>
               <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{lesson.body}</Typography>

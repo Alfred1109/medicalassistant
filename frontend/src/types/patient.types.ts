@@ -2,7 +2,7 @@
 export interface Patient {
   id: string;
   name: string;
-  age: number;
+  age: number | null;
   gender: string;
   diagnosis?: string;
   status?: string;

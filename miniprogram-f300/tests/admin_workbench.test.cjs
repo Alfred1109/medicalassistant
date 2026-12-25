@@ -140,11 +140,15 @@ async function run() {
   assert.deepEqual(calls.at(-1), ['capture', 'patient-1', 'ecg-history']);
   page.setView('business');
   assert.equal(page.data.businessQuery, '心电', 'revisiting business restores the current search');
-  page.onBusinessQuery({ detail: { value: '患者与数据' } });
+  page.onBusinessQuery({ detail: { value: '数据接入与人员导入' } });
   assert.equal(page.data.webOperations.length, 1);
-  assert.equal(page.data.webOperations[0].links.length, 7, 'the category name finds all of its business links');
+  assert.equal(page.data.webOperations[0].links.length, 2, 'the category name finds all of its business links');
   page.clearBusinessQuery();
-  assert.equal(page.data.webOperations.length, 4);
+  assert.equal(page.data.webOperations.length, 6);
+  assert.equal(new Set(page.data.webOperations.flatMap(group => group.links.map(item => item.path))).size, 20);
+  page.onBusinessQuery({ detail: { value: '关联账号' } });
+  assert.equal(page.data.webOperations[0].links[0].path, '/app/admin/patient-links');
+  page.clearBusinessQuery();
   assert.equal(page.data.businessSearching, false);
 
   page.copyWebOperation({ currentTarget: { dataset: { path: 'https://unapproved.invalid' } } });

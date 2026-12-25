@@ -8,7 +8,7 @@
 .role-nav {
   display: flex;
   align-items: center;
-  background: var(--surface);
+  background: var(--nav, var(--surface));
   border-top: 1rpx solid var(--line);
   padding: 6rpx 10rpx calc(6rpx + max(var(--device-bottom, 0px), env(safe-area-inset-bottom, 0px)));
 }

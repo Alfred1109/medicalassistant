@@ -1,44 +1,48 @@
 import React, { useState } from 'react';
-import { Link, useOutletContext } from 'react-router-dom';
+import { Link, useLocation, useOutletContext } from 'react-router-dom';
 import { Box, Button, ButtonBase, Chip, InputAdornment, Paper, TextField, Typography } from '@mui/material';
 import {
-  SmartToyOutlined, SupportAgentOutlined, SearchOffOutlined, AppsOutlined,
-  FactCheckOutlined, QuizOutlined, DriveFileRenameOutline, ScienceOutlined, MedicalInformationOutlined,
-  Dashboard as DashboardIcon,
-  FitnessCenter as FitnessCenterIcon,
-  Psychology as PsychologyIcon,
-  AdminPanelSettings as AdminIcon,
-  LocalHospital as DoctorIcon,
-  HealthAndSafety as HealthManagerIcon,
-  PersonOutline as PatientIcon,
-  Home as HomeIcon,
-  Business as BusinessIcon,
-  Folder as FolderIcon,
-  MonitorHeart as MonitorHeartIcon,
-  MenuBook as MenuBookIcon,
-  EventNote as EventNoteIcon,
-  QueryStats as QueryStatsIcon,
-  Chat as ChatIcon,
-  Timeline as TimelineIcon,
-  Tune as TuneIcon,
-  Label as LabelIcon,
-  Devices as DevicesIcon,
-  Insights as InsightsIcon,
-  Description as DescriptionIcon,
-  Assessment as AssessmentIcon,
-  Star as StarIcon,
-  History as HistoryIcon,
-  Accessibility as AccessibilityIcon,
-  DirectionsRun as DirectionsRunIcon,
-  Favorite as FavoriteIcon,
-  TrendingUp as TrendingUpIcon,
-  NotificationsOutlined,
-  Assignment as AssignmentIcon,
-  Link as LinkIcon,
-  Search as SearchIcon,
+  SupportAgentOutlined, SearchOffOutlined,
+  QuizOutlined, DriveFileRenameOutline, ScienceOutlined, MedicalInformationOutlined,
+  PsychologyOutlined as PsychologyIcon,
+  AdminPanelSettingsOutlined as AdminIcon,
+  LocalHospitalOutlined as DoctorIcon,
+  HealthAndSafetyOutlined as HealthManagerIcon,
+  HomeOutlined as HomeIcon,
+  BusinessOutlined as BusinessIcon,
+  FolderOutlined as FolderIcon,
+  MonitorHeartOutlined as MonitorHeartIcon,
+  QueryStatsOutlined as QueryStatsIcon,
+  TimelineOutlined as TimelineIcon,
+  TuneOutlined as TuneIcon,
+  LabelOutlined as LabelIcon,
+  DevicesOutlined as DevicesIcon,
+  InsightsOutlined as InsightsIcon,
+  DescriptionOutlined as DescriptionIcon,
+  AssessmentOutlined as AssessmentIcon,
+  StarOutlined as StarIcon,
+  HistoryOutlined as HistoryIcon,
+  AccessibilityOutlined as AccessibilityIcon,
+  DirectionsRunOutlined as DirectionsRunIcon,
+  FavoriteOutlined as FavoriteIcon,
+  TrendingUpOutlined as TrendingUpIcon,
+
+  AssignmentOutlined as AssignmentIcon,
+  LinkOutlined as LinkIcon,
+  SearchOutlined as SearchIcon,
 } from '@mui/icons-material';
+import {
+  Discover as DashboardIcon, Discover as AppsOutlined, Profile as PatientIcon, Contact as ChatIcon,
+  Assistant as SmartToyOutlined, Rehab as FitnessCenterIcon, Calendar as EventNoteIcon,
+  Book as MenuBookIcon, Tasks as FactCheckOutlined, Bell as NotificationsOutlined,
+} from '../common/LineIcons';
 import { menuPathFor, MenuIconKey, NAV_BASE, NAV_SECTIONS, ResolvedNavItem, getRoleHomePath, resolveNavEntry } from '../../config/appRoutes';
 import { useInterface } from '../../interface/InterfaceProvider';
+import { useSelector } from 'react-redux';
+import type { RootState } from '../../store';
+import { useToolJourney } from './useToolJourney';
+
+
 const MENU_ICONS: Record<MenuIconKey, React.ReactElement> = {
   home: <HomeIcon />,
   accessibility: <AccessibilityIcon />,
@@ -84,6 +88,17 @@ const distinctIcons: Record<string, React.ReactElement> = {
   [menuPathFor('research-tasks')]: <ScienceOutlined />,
 };
 
+// Colour reinforces the destination; names and pictograms remain the primary cue.
+function toolTone({path}: ResolvedNavItem) {
+  if (/assistant|agents/.test(path)) return 'lavender';
+  if (/plan|exercise|training/.test(path)) return 'sage';
+  if (/diet|meal|nutrition/.test(path)) return 'butter';
+  if (/assessment/.test(path)) return 'accent';
+  if (/health|device|record/.test(path)) return 'sage';
+  if (/statistics|progress|clinical|icf/.test(path)) return 'chart';
+  if (/contact|communication|follow|patient[s]?$/.test(path)) return 'mist';
+  return 'muted';
+}
 const iconFor = (item: ResolvedNavItem) => distinctIcons[item.path] ?? MENU_ICONS[item.icon];
 
 export function roleMenu(role: string) {
@@ -100,6 +115,14 @@ export function roleMenu(role: string) {
 
 
 export default function ProfileMenu({ role }: { role: string }) {
+  const actor = useSelector((state:RootState) => state.auth.user);
+  return actor?.role === role ? <ToolDirectory key={role + ':' + actor.id} actor={actor} /> : null;
+}
+
+function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
+  const { role } = actor;
+  const { pathname, search:params } = useLocation();
+  const { link, name, shortcuts, flow, pending, failed } = useToolJourney(actor);
   const { label, text } = useInterface();
   const { common, groups, navigationLinks } = React.useMemo(() => roleMenu(role), [role]);
   const { recentPaths = [] } = useOutletContext<{ recentPaths?: string[] } | null>() ?? {};
@@ -108,16 +131,20 @@ export default function ProfileMenu({ role }: { role: string }) {
   const recent = recentPaths.flatMap(path => navigationLinks.filter(item => item.path === path && !common.includes(item)));
   const aliases: Record<string, string> = {
     '健康教育':'宣教材料 健康课堂', '我的设备':'设备绑定', '患者工作区':'患者操作台', '康复计划':'康复方案', '康复方案':'康复计划', '智能问答':'AI 助手',
-    '康复助手':'智能助手', '待办中心':'全部待办', '医患沟通':'消息 联系医护', '任务中心':'全部任务',
+    '康复助手':'智能助手', '待办中心':'全部待办 补交 补充材料', '医患沟通':'消息 联系医护', '任务中心':'全部任务 训练核验 训练审核 待核验',
+    '开始训练':'打卡 运动 记录训练 提交训练 拍视频', '执行记录':'训练记录 历史记录', '饮食记录':'食物 营养 记录饮食',
+    '康复评估':'复评 初评 评估报告', '康复报告':'进展报告 训练结果 进度 疗效',
+    '患者与问卷来源':'导入人员 人员导入 导入患者 关联账号 授权 分配角色 来源项目 工作人员',
+    '权限审计':'权限变更', '康复计划管理':'康复方案', '随访管理':'回访',
   };
   const matches = (name: string) => [label(name), name, aliases[name] ?? ''].some(value => value.toLowerCase().includes(query));
-  const results = [...common.filter(item => matches(item.name)), ...groups.flatMap(group =>
-    matches(group.name) ? group.items : group.items.filter(item => matches(item.name)))];
+  const results = [...shortcuts.filter(item => matches(item.name)), ...common.filter(item => matches(item.name)), ...groups.flatMap(group =>
+    [label(group.name),group.name].some(title => title.toLowerCase() === query) ? group.items : group.items.filter(item => matches(item.name)))];
   const tiles = (items: ResolvedNavItem[]) => (
-    <Box sx={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(min(100%, 5.15rem), 1fr))',
-      columnGap:0.25, rowGap:1, '@media (min-width:600px)':{ gridTemplateColumns:'repeat(auto-fill,minmax(7.5rem,1fr))' } }}>
+    <Box sx={{ display:'grid', gridTemplateColumns:items.length === 4 ? 'repeat(auto-fit,minmax(min(100%,4.5rem),1fr))' : 'repeat(auto-fill,minmax(min(100%,5.15rem),1fr))',
+      columnGap:0.25, rowGap:1, '@media (min-width:600px)':{ gridTemplateColumns:'repeat(auto-fill,minmax(min(100%,6.15rem),1fr))' } }}>
       {items.map(item => (
-        <ButtonBase key={item.path} component={Link} to={item.path} sx={{
+        <ButtonBase key={item.path} component={Link} {...link(item.path)} sx={{
           flexDirection:'column', gap:1, px:0.5, py:1, borderRadius:2, justifyContent:'flex-start',
           fontSize:'0.875rem', lineHeight:1.4, overflowWrap:'anywhere', textAlign:'center', textWrap:'balance',
           '&:hover':{ bgcolor:'action.hover' }, '&:active':{ bgcolor:'action.selected' },
@@ -127,7 +154,8 @@ export default function ProfileMenu({ role }: { role: string }) {
           }, '&:focus-visible':{ outline:'2px solid', outlineColor:'primary.main' },
         }}>
           <Box sx={{ display:'grid', placeItems:'center', width:44, height:44, borderRadius:3,
-            color:'primary.main', bgcolor:'action.selected' }}>{iconFor(item)}</Box>
+            color:'var(--rehab-' + toolTone(item) + ')',
+            bgcolor:'color-mix(in srgb, currentColor 10%, transparent)' }}>{iconFor(item)}</Box>
           {label(item.name)}
           {item.chip && <Chip size="small" color={item.chip.color} label={label(item.chip.text)} />}
         </ButtonBase>
@@ -139,27 +167,54 @@ export default function ProfileMenu({ role }: { role: string }) {
     sx={{ p:{ xs:1.5, sm:3 }, my:2, maxWidth:1180, mx:'auto' }}>
     <Box sx={{ display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:1 }}>
       <Typography variant="h6" component={role === 'admin' ? 'h2' : 'h1'} sx={{display:'flex',alignItems:'center',gap:1}}><AppsOutlined color="primary" />{text('全部功能','All tools')}</Typography>
-      <TextField type="search" size="small" placeholder={text('搜索菜单','Search menu')}
+      <TextField type="search" size="small" placeholder={text(role === 'patient' ? '搜索功能，如打卡、补交' : role === 'admin' ? '搜索功能，如导入人员' : '搜索功能，如复评、训练核验','Search tools')}
         sx={{ width:{ xs:'100%', sm:300 } }} value={search} onChange={event => setSearch(event.target.value)}
         onKeyDown={event => { if (event.key === 'Escape') setSearch(''); }}
         inputProps={{ 'aria-label':text('搜索菜单','Search menu') }}
         InputProps={{ startAdornment:<InputAdornment position="start"><SearchIcon /></InputAdornment> }} />
     </Box>
+    {name && <Box sx={{ display:'flex', alignItems:'center', gap:1, mt:1, overflowWrap:'anywhere' }}>
+      <PatientIcon color="primary" />{text('当前患者：','Patient: ')}{name}
+      <Button component={Link} replace to={pathname+params} state={null} sx={{ml:'auto',minHeight:44}}>{text('清除','Clear')}</Button>
+    </Box>}
     {query ? <Box sx={{ mt:2 }}>
       {results.length ? tiles(results) : <Typography role="status" sx={{display:"flex",alignItems:"center",gap:1,p:2}}><SearchOffOutlined color="action" />{text('没有匹配的功能','No matching tools')}</Typography>}
       <Button onClick={() => setSearch('')}>{text('清除搜索','Clear search')}</Button>
     </Box> : <>
-      {recent.length > 0 && <Box sx={{ display:'flex', alignItems:'center', gap:1, flexWrap:'wrap', mt:1.5 }}>
-        <Typography variant="body2" color="text.secondary">{text('最近访问','Recent')}</Typography>
-        {recent.map(item => <Chip key={item.path} component={Link} to={item.path} clickable
-          icon={iconFor(item)} label={label(item.name)} />)}
-      </Box>}
+      <Box sx={{mt:2,borderRadius:3,bgcolor:'action.hover',p:0.5}}>
+        <Box sx={{display:'flex',alignItems:'center',flexWrap:'wrap',justifyContent:'space-evenly'}}>
+          {flow.map(([title,path],i) => <React.Fragment key={path}>
+            {i > 0 && role !== 'admin' && <Typography aria-hidden color="text.secondary">›</Typography>}
+            <Button data-navigation="" variant="text" component={Link} {...link(path)} aria-label={label(title) + text('快捷入口',' shortcut')}
+              sx={{minHeight:44,minWidth:44,px:0.5,flex:role === 'admin' ? '1 0 40%' : '1 0 auto',
+                '@media (min-width:600px)':{flex:'1 0 auto'}}}>{label(title)}
+              {role === 'admin' && path === pending.path && !!pending.count && <Chip color="primary" size="small" sx={{ml:0.5}} label={pending.count} />}
+            </Button>
+          </React.Fragment>)}
+        </Box>
+      </Box>
+      <Box sx={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:1, mt:1, '&:empty':{display:'none'}}}>
+        {role !== 'admin' && !!pending.count && <Button variant="contained" component={Link} to={pending.path} sx={{minHeight:44}}>
+          {label(pending.name)} <Chip size="small" sx={{ml:0.75, bgcolor:'background.paper', color:'primary.main'}} label={pending.count} />
+        </Button>}
+        {shortcuts.slice(1).map(item => <Button key={item.path} component={Link} to={item.path}
+          startIcon={iconFor(item)} sx={{minHeight:44}}>{label(item.name)}</Button>)}
+        {!!failed.length && <Button onClick={()=>failed.forEach(resource=>resource.reload())} sx={{minHeight:44}}>
+          {text('部分数据未加载 · 重试','Some data unavailable · Retry')}</Button>}
+      </Box>
+      <Box sx={{display:'grid',gridTemplateColumns:{xs:'minmax(0,1fr)',md:'repeat(2,minmax(0,1fr))'},columnGap:4}}>
       {[...groups, {name:text('常用入口','Shortcuts'), items:common}].map(group => (
         <Box component="section" key={group.name} sx={{ mt:2, pt:2, borderTop:1, borderColor:'divider' }}>
           <Typography variant="subtitle1" component={role === "admin" ? "h3" : "h2"} fontWeight={700} mb={1}>{label(group.name)}</Typography>
           {tiles(group.items)}
         </Box>
       ))}
+      </Box>
+      {recent.length > 0 && <Box sx={{ display:'flex', alignItems:'center', gap:1, flexWrap:'wrap', mt:1.5 }}>
+        <Typography variant="body2" color="text.secondary">{text('最近访问','Recent')}</Typography>
+        {recent.map(item => <Chip key={item.path} component={Link} {...link(item.path)} clickable
+          icon={iconFor(item)} label={label(item.name)} />)}
+      </Box>}
     </>}
   </Paper>;
 }

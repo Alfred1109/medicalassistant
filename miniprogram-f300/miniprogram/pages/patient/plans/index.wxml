@@ -1,12 +1,16 @@
-<view class="page {{themeClass}}">
+<view class="page care-cover {{themeClass}}">
 
   <view wx:if="{{!plans.length}}" class="patient-list">
     <view wx:if="{{loading && !loaded}}" class="state art-loading">正在读取康复方案…</view>
     <view wx:elif="{{error}}" class="state error"><view>{{error}}</view><button class="retry" bindtap="loadPlans">重试</button></view>
-    <view wx:elif="{{loaded && plans.length === 0}}" class="state art-center"><image class="art-panorama" mode="aspectFill" aria-hidden="true" src="/art/harbor.svg" />目前没有可查看的已发布康复方案。</view>
+    <view wx:elif="{{loaded && plans.length === 0}}" class="state art-center"><image class="care-scene" mode="aspectFit" aria-hidden="true" src="/shared/patient.svg" />目前没有可查看的已发布康复方案。</view>
   </view>
   <block wx:for="{{plans}}" wx:key="id">
-    <view wx:if="{{item.section}}" class="section-heading"><image src="/pages/patient/home/icons/plans.svg" aria-hidden="true"/>{{item.section}}<view class="trail" aria-hidden="true"></view></view>
+    <view wx:if="{{item.section}}" class="section-heading {{!index ? 'care-heading' : ''}}">
+      <text>{{item.section}}</text>
+      <image wx:if="{{!index}}" class="care-scene" mode="aspectFit" webp aria-hidden="true"
+        src="{{item.canTrain ? '/shared/renal-plan.webp' : '/shared/patient.svg'}}" />
+    </view>
     <view class="patient-list plan-entry">
       <button class="patient-link" hover-class="patient-pressed" data-id="{{item.id}}" bindtap="openPlan">
         <view class="patient-link-text">
@@ -15,7 +19,7 @@
             <view class="plan-status {{item.completion ? 'closed' : ''}}">{{item.completion ? '已结案' : '已发布'}}</view>
           </view>
           <view wx:if="{{item.content.goal}}" class="description">目标 · {{item.content.goal}}</view>
-          <view class="meta"><text wx:if="{{item.content.start_date}}">{{item.content.start_date}}<text wx:if="{{item.content.end_date}}"> 至 {{item.content.end_date}}</text> · </text>{{item.items.length}} 项处方</view>
+          <view class="meta"><text wx:if="{{item.startLabel}}">{{item.startLabel}}<text wx:if="{{item.endLabel}}"> 至 {{item.endLabel}}</text> · </text>{{item.items.length}} 项处方</view>
         </view>
         <view aria-hidden="true" class="patient-link-arrow"/>
       </button>

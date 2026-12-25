@@ -25,7 +25,7 @@ export interface TodoItem {
 
 export interface ActionableTodo {
   id: string;
-  type: 'questionnaire' | 'consent' | 'training_supplement';
+  type: 'questionnaire' | 'consent' | 'training_supplement' | 'intake' | 'diary';
   title: string;
   description: string;
   status: 'pending';
@@ -91,7 +91,7 @@ const dashboardService = {
   },
 
   getTodoCenter: (signal?: AbortSignal): Promise<TodoCenter> => {
-    return apiClient.get<TodoCenter>('/patients/todo-center', { signal });
+    return apiClient.get<TodoCenter>('/patients/todo-center', { signal, params: { routine: true } });
   },
   
   /**
@@ -117,3 +117,9 @@ const dashboardService = {
 };
 
 export default dashboardService;
+
+export async function loadPendingApplications(signal: AbortSignal) {
+  const data = await apiClient.get<{pending_count:number}>('/auth/access-applications/summary', { signal });
+  if (!Number.isSafeInteger(data?.pending_count) || data.pending_count < 0) throw new Error('Invalid application summary');
+  return data.pending_count as number;
+}

@@ -33,6 +33,7 @@ test(
     let therapist = false;
     let showProgress = false;
     let aiFailed = true;
+    let readinessFailed = true;
     let outcomeDraft;
     let invalidPlan = false;
     let invalidEpisode = false;
@@ -88,6 +89,11 @@ test(
       if (p.endsWith('/generation-rules')) json={items:[],total:0};
       if (p.endsWith('/patient-feedback') || p.endsWith('/training-cycles')) json = {items:[],total:0};
       if (p.endsWith('/rehabilitation/reports')) json = {items:[],has_more:false};
+      if (p.endsWith('/rehabilitation/reports/patients/'+patient+'/readiness')) {
+        if (readinessFailed) return route.fulfill({status:503,json:{message:'取数暂不可用'}});
+        json={comparison_count:1,training_count:2,verified_training_count:2,diet_count:1,diary_days:1,
+          followup_count:1,questionnaire_count:2,accepted_cycle_count:1};
+      }
       if (p.endsWith('/rehabilitation/reports/patients/'+patient)) {
         const period = route.request().postDataJSON();
         assert.equal(period.kind,'outcome');
@@ -541,6 +547,13 @@ test(
     await page.getByRole('tab',{name:'康复报告'}).click();
     await page.getByText('该患者暂无康复报告。').waitFor();
     await act('康复效果').click();
+    const retryReadiness = page.getByRole('dialog').getByRole('button',{name:'重试',exact:true});
+    await retryReadiness.waitFor();
+    assert.equal(await act('AI 生成效果报告').isDisabled(),true);
+    assert.equal(outcomeDraft,undefined);
+    readinessFailed = false;
+    await retryReadiness.click();
+    await page.getByText(/可起草 · 1 项前后对照/).waitFor();
     await act('AI 生成效果报告').click();
     await page.getByText('AI 暂不可用，请重试。').waitFor();
     aiFailed = false;
@@ -672,6 +685,17 @@ test(
     await act('AI 协作 · 分析训练执行').waitFor();
     await page.goBack();
     await checks.getByRole('link', {name:'发布依据'}).waitFor();
+    await page.getByRole('link',{name:'患者相关功能'}).press('Enter');
+    const tools = page.getByRole('navigation',{name:'全部功能',exact:true});
+    await tools.getByText(/当前患者：/).waitFor();
+    for (const width of [1440,390,320]) await capture('scoped-tools',width);
+    const progressLink = tools.getByRole('link',{name:'进度快捷入口'});
+    assert.equal(await progressLink.getAttribute('href'), '/medical/app/rehab-progress?patientId='+patient+'&planId='+second);
+    await tools.getByRole('link',{name:'清除',exact:true}).click();
+    await tools.getByText(/当前患者：/).waitFor({state:'hidden'});
+    assert.equal(await progressLink.getAttribute('href'),'/medical/app/rehab-progress');
+    await page.goBack();
+    await checks.getByRole('link', {name:'发布依据'}).waitFor();
     ended = true;
     await page.reload();
     await page.getByText(/各方案已结束，医生可在下方疗程中核对/).waitFor();
@@ -689,7 +713,12 @@ test(
     await page.goto(origin+'/medical/app/rehab-progress?patientId='+patient+'&planId='+second);
     await page.getByText('有训练记录待核验',{exact:true}).waitFor();
     await capture('therapist',1280);
-    await page.getByText('康复治疗师',{exact:true}).first().waitFor();
+    const account = page.getByRole('button', { name: '个人中心', exact: true });
+    await account.press('Enter');
+    await page.getByRole('menu').getByText('康复治疗师', {exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'hidden' });
+    assert.ok(await account.evaluate(button => button === document.activeElement));
     await capture('therapist',390);
     await page.getByRole('tab',{name:'康复报告'}).click();
     await act('生成阶段报告').click();

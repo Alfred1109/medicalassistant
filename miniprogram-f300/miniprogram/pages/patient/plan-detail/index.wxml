@@ -45,6 +45,7 @@
         <button class="retry" disabled="{{item.supplementSubmitting}}" data-id="{{item.id}}" bindtap="chooseSupplementVideo">{{item.supplementVideoName ? '重新选择补充视频' : '选择补充视频'}}</button>
         <view wx:if="{{item.supplementVideoName}}" class="meta">已选择：{{item.supplementVideoName}}</view>
         <textarea class="textarea" maxlength="1000" placeholder="说明补充内容" value="{{item.supplementNote}}" disabled="{{item.supplementSubmitting}}" data-id="{{item.id}}" bindinput="onSupplementNoteInput" />
+        <voice-input data-id="{{item.id}}" value="{{item.supplementNote}}" limit="{{1000}}" disabled="{{item.supplementSubmitting}}" bind:insert="onSupplementNoteInput" />
         <view wx:if="{{item.supplementPhase === 'uploading'}}" class="upload-progress" aria-live="polite">
           <view>正在上传补充视频</view><progress percent="{{item.supplementProgress}}" show-info activeColor="#2c6a5b"/>
         </view>
@@ -61,14 +62,14 @@
       <view class="summary-values"><view><text>{{currentTrainingCycle.verified_count}}</text>训练视频已核验</view><view><text>{{currentTrainingCycle.pending_reviews_count}}</text>待核验</view></view>
       <button class="retry" bindtap="goToCycles">查看周期与验收</button>
     </view>
-    <view wx:if="{{plan.content.description || plan.content.patient_instructions || plan.content.start_date || plan.content.end_date || plan.content.frequency || plan.published_at}}" class="card">
+    <view wx:if="{{plan.content.description || plan.content.patient_instructions || plan.startLabel || plan.endLabel || plan.content.frequency || plan.publishedLabel}}" class="card">
       <view class="section-title">方案安排</view>
       <view wx:if="{{plan.content.description}}" class="body">{{plan.content.description}}</view>
       <view wx:if="{{plan.content.patient_instructions}}" class="instructions"><view class="label">医护说明</view>{{plan.content.patient_instructions}}</view>
-      <view wx:if="{{plan.content.start_date}}" class="meta">起始日期：{{plan.content.start_date}}</view>
-      <view wx:if="{{plan.content.end_date}}" class="meta">结束日期：{{plan.content.end_date}}</view>
+      <view wx:if="{{plan.startLabel}}" class="meta">起始日期：{{plan.startLabel}}</view>
+      <view wx:if="{{plan.endLabel}}" class="meta">结束日期：{{plan.endLabel}}</view>
       <view wx:if="{{plan.content.frequency}}" class="meta">频次：{{plan.content.frequency}}</view>
-      <view wx:if="{{plan.published_at}}" class="meta">发布于 {{plan.published_at}}</view>
+      <view wx:if="{{plan.publishedLabel}}" class="meta">发布于 {{plan.publishedLabel}}</view>
     </view>
     <view class="card prescription-list" id="prescription-items">
       <view class="section-title">处方内容（{{plan.items.length}} 项）</view>
@@ -144,7 +145,8 @@
             <button wx:if="{{meal.photo}}" class="retry" disabled="{{submitting || recognizing}}" bindtap="removeMealPhoto">移除照片</button>
             <view class="hint">识别会将照片和食物描述发送给视觉模型，请避开人脸和个人信息。也可以直接手填。</view>
             <textarea class="textarea" maxlength="1500" bindinput="onFood" value="{{meal.food}}" disabled="{{submitting || recognizing}}" placeholder="食物及份量，如米饭半碗、鸡蛋一个" aria-label="食物及份量"/>
-            <button wx:if="{{meal.photo}}" class="primary" loading="{{recognizing}}" disabled="{{submitting || recognizing}}" bindtap="recognizeMeal">{{recognizing ? '正在估算…' : meal.food ? '按填写内容重新估算' : '识别餐食与营养'}}</button>
+            <voice-input target="{{selectedItemIndex}}" value="{{meal.food}}" limit="{{1500}}" disabled="{{submitting || recognizing}}" bind:insert="onFood" />
+            <button wx:if="{{meal.photo}}" class="{{meal.draft ? 'secondary' : 'primary'}}" loading="{{recognizing}}" disabled="{{submitting || recognizing}}" bindtap="recognizeMeal">{{recognizing ? '正在估算…' : meal.food ? '按填写内容重新估算' : '识别餐食与营养'}}</button>
             <view wx:if="{{meal.error}}" id="meal-error" class="inline-error" aria-live="polite">{{meal.error}}</view>
             <view wx:if="{{meal.draft}}" id="meal-review" aria-live="polite">
               <view class="item-name">{{meal.accepted ? '已确认 · 仅供参考' : '请核对食物和份量'}}</view>
@@ -152,14 +154,15 @@
               <template is="nutrition" data="{{estimate: meal.draft.estimate}}"/>
               <view wx:for="{{meal.draft.comparison}}" wx:key="*this" class="meta">{{item}}</view>
               <view class="hint">修改食物将清除估算</view>
-              <button wx:if="{{!meal.accepted}}" class="retry" disabled="{{recognizing || submitting}}" bindtap="acceptMeal">确认并填入本餐</button>
+              <button wx:if="{{!meal.accepted}}" class="primary" disabled="{{recognizing || submitting}}" bindtap="acceptMeal">确认并填入本餐</button>
               <button class="retry" disabled="{{recognizing || submitting}}" bindtap="discardMeal">不使用估算</button>
             </view>
           </view>
           <view wx:if="{{submitting && submitPhase === 'uploading'}}" class="hint">正在上传餐食照片 · {{uploadProgress}}%</view>
         </block>
         <textarea class="textarea" maxlength="2000" placeholder="{{feedbackItems[selectedItemIndex].intervention_type === 'diet' ? '用餐感受或备注（选填）' : '记录本次执行感受'}}" value="{{feelings}}" disabled="{{submitting}}" bindinput="onFeelingsInput" />
-        <button class="primary" loading="{{submitting}}" disabled="{{submitting || recognizing}}" bindtap="submitFeedback">{{submitPhase === 'uploading' ? '正在上传附件' : (submitPhase === 'submitting' ? '正在提交反馈' : (feedbackItems[selectedItemIndex].intervention_type === 'diet' ? '提交饮食记录' : '提交执行反馈'))}}</button>
+        <voice-input target="{{selectedItemIndex}}" value="{{feelings}}" limit="{{2000}}" disabled="{{submitting}}" bind:insert="onFeelingsInput" />
+        <button class="{{feedbackItems[selectedItemIndex].intervention_type === 'diet' && meal.photo && !meal.accepted ? 'secondary' : 'primary'}}" loading="{{submitting}}" disabled="{{submitting || recognizing}}" bindtap="submitFeedback">{{submitPhase === 'uploading' ? '正在上传附件' : (submitPhase === 'submitting' ? '正在提交反馈' : (feedbackItems[selectedItemIndex].intervention_type === 'diet' ? '提交饮食记录' : '提交执行反馈'))}}</button>
       </block>
       <view wx:else class="empty">此方案没有可填写执行反馈的训练或其他处方项目。</view>
       </block>
@@ -187,9 +190,13 @@
     </block>
     <view wx:if="{{journal}}" class="card" id="execution-history">
       <view class="section-title">{{plan.content.name || "执行记录"}}</view>
-      <view wx:if="{{week && !recordId}}" class="receipt">
-        <view class="session-label">本周记录 {{week.records}} 条 · 完成 {{week.completed}} 条</view>
-        <view class="session-copy">训练 {{week.training_days}} 天（含部分完成）</view>
+      <view wx:if="{{week && !recordId}}" class="week-summary">
+        <view class="week-values">
+          <view>本周自报<view><text>{{week.records}}</text> 条</view></view>
+          <view>已完成<view><text>{{week.completed}}</text> 条</view></view>
+          <view>训练天数<view><text>{{week.training_days}}</text> 天</view></view>
+        </view>
+        <view class="week-caption">训练天数含部分完成</view>
       </view>
       <view class="journal-filters">
         <picker mode="date" disabled="{{feedbackLoading}}" value="{{day}}" data-field="day" bindchange="filterJournal">{{day || '执行日期（北京时间）'}} ▾</picker>

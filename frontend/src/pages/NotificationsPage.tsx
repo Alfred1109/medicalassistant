@@ -2,7 +2,7 @@ import { useInterface } from '../interface/InterfaceProvider';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Box, Typography, Container, Alert, Button, Stack } from '@mui/material';
 import { useSelector } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { RootState } from '../store';
 import NotificationCenter from '../components/Patient/NotificationCenter';
 import { Notification, notificationApi } from '../services/notificationService';
@@ -27,25 +27,45 @@ const NotificationWorkspace: React.FC<{ role?: string }> = ({ role }) => {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [operationError, setOperationError] = useState<string | null>(null);
-  const [page, setPage] = useState(0);
+  const [search, setSearch] = useSearchParams();
+  const requested = Number(search.get('page'));
+  const page = Number.isSafeInteger(requested) && requested > 0 && requested <= 50000 ? requested - 1 : 0;
+  const setPage = useCallback((index: number) => setSearch(previous => {
+    const next = new URLSearchParams(previous);
+    if (index) next.set('page', String(index + 1));
+    else next.delete('page');
+    return next;
+  }, { replace: true }), [setSearch]);
+  const [hasNext, setHasNext] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const request = useRef(0);
+  const lastPopulatedPage = useRef(0);
 
   // 获取通知列表
   const fetchNotifications = useCallback(async () => {
     const current = ++request.current;
     setLoading(true);
+    setHasNext(false);
     setError(null);
     
     try {
-      const data = await notificationApi.getNotifications({ skip: page * PAGE_SIZE, limit: PAGE_SIZE });
-      if (request.current === current) setNotifications(data || []);
+      const data = await notificationApi.getNotifications({ skip: page * PAGE_SIZE, limit: PAGE_SIZE + 1 });
+      if (request.current !== current) return;
+      if (!Array.isArray(data)) throw new Error('Invalid notifications');
+      if (!data.length && page) {
+        setPage(lastPopulatedPage.current === page ? page - 1 : 0);
+        return;
+      }
+      lastPopulatedPage.current = page;
+      setNotifications(data.slice(0, PAGE_SIZE));
+      setHasNext(data.length > PAGE_SIZE);
     } catch (error) {
       console.error('获取通知列表失败:', error);
       if (request.current === current) { setError('获取通知列表失败，请稍后重试'); setNotifications([]); }
     } finally {
       if (request.current === current) setLoading(false);
     }
-  }, [page]);
+  }, [page, setPage]);
 
   // 标记通知为已读
   const handleMarkAsRead = async (notificationId: string) => {
@@ -83,34 +103,21 @@ const NotificationWorkspace: React.FC<{ role?: string }> = ({ role }) => {
     }
   };
 
-  // 删除通知
-  const handleDeleteNotification = async (notificationId: string) => {
+  const remove = async (id?: string) => {
+    if (loading || deleting) return;
+    setDeleting(true);
+    setOperationError(null);
     try {
-      setOperationError(null);
-      await notificationApi.deleteNotification(notificationId);
-      setNotifications(prevNotifications =>
-        prevNotifications.filter(notification => notification.id !== notificationId)
-      );
+      if (id) await notificationApi.deleteNotification(id);
+      else await notificationApi.clearAllNotifications();
       notifyChanged();
+      if (!id && page) setPage(0);
+      else await fetchNotifications();
     } catch (error) {
-      console.error('删除通知失败:', error);
-      setOperationError('删除通知失败，请重试。');
+      setOperationError(id ? '删除通知失败，请重试。' : '清空通知失败，请重试。');
       throw error;
-    }
-  };
-
-  // 清除所有通知
-  const handleClearAll = async () => {
-    try {
-      setOperationError(null);
-      await notificationApi.clearAllNotifications();
-      setNotifications([]);
-      setPage(0);
-      notifyChanged();
-    } catch (error) {
-      console.error('清除所有通知失败:', error);
-      setOperationError('清空通知失败，请重试。');
-      throw error;
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -138,19 +145,20 @@ const NotificationWorkspace: React.FC<{ role?: string }> = ({ role }) => {
         <Box sx={{ mt: 3 }}>
           <NotificationCenter
             notifications={notifications}
-            loading={loading}
+            loading={loading || deleting}
             onMarkAsRead={handleMarkAsRead}
             onMarkAllAsRead={handleMarkAllAsRead}
-            onDeleteNotification={handleDeleteNotification}
-            onClearAll={handleClearAll}
+            onDeleteNotification={remove}
+            onClearAll={() => remove()}
             onRefresh={fetchNotifications}
+            onSettingsClick={() => navigate('/app/settings')}
             onNotificationClick={openNotification}
           />
         </Box>
         <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} justifyContent="flex-end" alignItems="center" sx={{ mt: 2 }}>
-          <Button disabled={loading || page === 0} onClick={() => setPage(value => value - 1)}>{uiLabel("上一页")}</Button>
+          <Button disabled={loading || deleting || page === 0} onClick={() => setPage(page - 1)}>{uiLabel("上一页")}</Button>
           <Typography variant="body2">第 {page + 1} 页</Typography>
-          <Button disabled={loading || notifications.length < PAGE_SIZE} onClick={() => setPage(value => value + 1)}>{uiLabel("下一页")}</Button>
+          <Button disabled={loading || deleting || !hasNext} onClick={() => setPage(page + 1)}>{uiLabel("下一页")}</Button>
         </Stack>
     </Container>
   );

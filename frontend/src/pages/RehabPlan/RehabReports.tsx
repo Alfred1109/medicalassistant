@@ -1,6 +1,9 @@
+import { Link } from 'react-router-dom';
+import { careDestinations, planReturn } from '../../utils/clinicalNavigation';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { AutoAwesome } from '@mui/icons-material';
 import { useDecision } from '../../hooks/useDecision';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
   MenuItem, Paper, Stack, TextField, Typography,
@@ -32,31 +35,59 @@ function inputDay(value: string | undefined, fallback: string) {
   return Number.isNaN(date.getTime()) ? fallback : beijingDay.format(date);
 }
 
+function comparisonPeriod(from: string, to: string) {
+  const start = new Date(from);
+  const end = new Date(to);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) return '时间未记录';
+  const sameDay = beijingDay.format(start) === beijingDay.format(end);
+  if (sameDay && Math.floor(start.getTime() / 60000) === Math.floor(end.getTime() / 60000)) {
+    return beijingDay.format(start) + '（同一分钟内记录）';
+  }
+  const formatter = new Intl.DateTimeFormat('zh-CN', {
+    timeZone:'Asia/Shanghai', dateStyle:'short', timeStyle:sameDay ? 'short' : undefined,
+  });
+  return formatter.format(start) + ' 至 ' + formatter.format(end) + (sameDay ? '（北京时间）' : '');
+}
+
 function ReportContent({ row }: { row: RehabReport }) {
   const facts = row.snapshot;
   return <Stack spacing={2}>
-    <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, bgcolor: 'background.default' }}>
+    <Paper variant="outlined" sx={{ py: 1, border: 0, borderBottom:1, borderColor:'divider',borderRadius:0, overflowWrap: 'anywhere' }}>
       <Stack direction="row" justifyContent="space-between" alignItems="flex-start" flexWrap="wrap" gap={1}>
         <Box sx={{ minWidth: 0 }}>
           <Typography variant="h6" fontWeight={700}>{facts.patient_name} · {facts.plan_name}</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{row.start_date} 至 {row.end_date}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}><span style={{whiteSpace:'nowrap'}}>{row.start_date}</span> 至 <span style={{whiteSpace:'nowrap'}}>{row.end_date}</span></Typography>
         </Box>
-        {row.kind !== 'outcome' && <Chip size="small" color="primary" variant="outlined" label="阶段报告" />}
+        <Chip size="small" color="primary" variant="outlined" label={(row.kind === 'outcome' ? '效果报告' : '阶段报告') + (row.status === 'published' ? ' · 已发布' : ' · 草稿')} />
       </Stack>
     </Paper>
 
     {row.kind === 'outcome' && <Stack spacing={1.25} sx={{overflowWrap:'anywhere'}}>
+      {facts.training_count != null && <Typography variant="body2">已执行或部分执行 {facts.training_count} 条 · 未执行 {facts.missed_count} 条 · 饮食 {facts.diet_count} 条 · 同期日记 {facts.diary_days} 天</Typography>}
       <Typography variant="h6" component="h3">本期前后对照</Typography>
       <Typography variant="body2" color="text.secondary">前后变化不能单独证明训练效果。</Typography>
       {!facts.comparisons?.length && <Alert severity="warning">暂无可比记录，请补充复评或调整日期。</Alert>}
-      {facts.comparisons?.map((item,i) => <Box key={i} sx={{borderLeft:3,borderColor:'primary.main',pl:1.5}}>
-        <Typography variant="subtitle2">{item.title} · {item.label}</Typography>
-        <Stack direction="row" alignItems="center" gap={1.5} flexWrap="wrap">
-          <Typography variant="h6" sx={{fontVariantNumeric:'tabular-nums'}}>{item.prior} → {item.value}</Typography>
-          <Chip size="small" color="primary" variant="outlined" label={'变化 ' + item.change} />
+      {facts.comparisons?.map((item, i) => <Box key={i} sx={{
+        p: 2, borderRadius: '18px', bgcolor: 'action.hover', fontVariantNumeric: 'tabular-nums',
+      }}>
+        <Typography fontWeight={650}>{item.title} · {item.label}</Typography>
+        <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap" sx={{ my: 1.25 }}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', flex: '1 1 145px', gap: .75 }}>
+            <Box>
+              <Typography variant="caption" color="text.secondary">初次</Typography>
+              <Typography sx={{ fontWeight: 650, fontSize: '1.85rem', lineHeight: 1.1 }}>{item.prior}</Typography>
+            </Box>
+            <Typography aria-hidden sx={{ alignSelf: 'end', color: 'text.secondary', fontSize: '1.4rem' }}>→</Typography>
+            <Box sx={{ textAlign: 'right' }}>
+              <Typography variant="caption" color="text.secondary">末次</Typography>
+              <Typography color="primary" sx={{ fontWeight: 750, fontSize: '1.85rem', lineHeight: 1.1 }}>{item.value}</Typography>
+            </Box>
+          </Box>
+          <Typography variant="body2" sx={{ ml: 'auto', py: .5, px: 1.25, borderRadius: '16px',
+            bgcolor: 'background.paper', fontWeight: 650 }}>{item.value === item.prior ? '两次同值' : '变化 ' + item.change}</Typography>
         </Stack>
         <Typography variant="caption" color="text.secondary">
-          {item.source === 'plan' ? '方案初评与复评' : item.source === 'icf' ? '患者同期评估' : '已核验训练视频'} · {new Date(item.from).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'})} 至 {new Date(item.to).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'})}
+          {item.source === 'plan' ? '方案初评与复评' : item.source === 'icf' ? '患者同期评估' : '已核验训练视频'} · {comparisonPeriod(item.from, item.to)}
         </Typography>
       </Box>)}
       {facts.comparisons?.some(item => item.source === 'video') &&
@@ -71,7 +102,7 @@ function ReportBackground({row}: {row:RehabReport}) {
   const metrics = [
     { label: '审阅通过随访', value: `${facts.followup_count}`, unit: '次', bg: 'var(--rehab-mist-soft)', fg: 'var(--rehab-mist)' },
     { label: '已核验问卷', value: `${facts.questionnaire_count}`, unit: '份', bg: 'var(--rehab-butter-soft)', fg: 'var(--rehab-butter)' },
-    { label: '核验训练反馈', value: `${facts.verified_feedback_count} / ${facts.feedback_count}`, unit: '条', bg: 'var(--rehab-sage-soft)', fg: 'var(--rehab-sage)' },
+    { label: facts.verified_training_count == null ? '核验执行反馈' : '核验训练反馈', value: `${facts.verified_training_count ?? facts.verified_feedback_count} / ${facts.verified_training_count == null ? facts.feedback_count : facts.training_count}`, unit: '条', bg: 'var(--rehab-sage-soft)', fg: 'var(--rehab-sage)' },
     { label: '已验收周期', value: `${facts.accepted_cycle_count}`, unit: '个', bg: 'var(--rehab-accent-soft)', fg: 'var(--rehab-accent)' },
   ];
   return <Stack spacing={2}>
@@ -86,19 +117,19 @@ function ReportBackground({row}: {row:RehabReport}) {
       ))}
     </Box>
 
-    <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+    <Paper elevation={0} sx={{ p: 2, borderTop: 1, borderColor: "divider", borderRadius: 0 }}>
       <Typography component="h3" variant="subtitle2" fontWeight={700} color="text.secondary" gutterBottom>本期康复目标</Typography>
       <Typography sx={{ overflowWrap: 'anywhere', lineHeight: 1.65 }}>{facts.goal || '未记录康复目标'}</Typography>
     </Paper>
 
-    <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+    <Paper elevation={0} sx={{ p: 2, borderTop: 1, borderColor: "divider", borderRadius: 0 }}>
       <Typography component="h3" variant="subtitle2" fontWeight={700} color="text.secondary" gutterBottom>生命体征汇总</Typography>
       {facts.measurements.length === 0 ? (
         <Typography color="text.secondary">暂无体征记录。</Typography>
       ) : (
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 1.25, mt: 1 }}>
           {facts.measurements.map((value, index) => (
-            <Box key={`${value.label}-${index}`} sx={{ p: 1.5, borderRadius: 1.5, border: 1, borderColor: 'divider', bgcolor: 'background.default' }}>
+            <Box key={`${value.label}-${index}`} sx={{ p: 1.5, borderRadius: 'var(--radius-inset)', bgcolor: 'background.default' }}>
               <Stack direction="row" justifyContent="space-between" alignItems="baseline" gap={1}>
                 <Typography variant="body2" fontWeight={700}>{value.label}</Typography>
                 <Typography variant="subtitle1" fontWeight={700} color="primary.main" sx={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -122,7 +153,7 @@ function ReportDialog({ context, reportId, onClose, onChanged }: {
   const { ask, prompt } = useDecision(JSON.stringify([context.patientId, context.planId, reportId]));
   const { patientId, planId: initialPlan, startDate, endDate, role } = context;
   const today = beijingDay.format(new Date());
-  const [start, setStart] = useState(inputDay(startDate, today.slice(0, 8) + '01'));
+  const [start, setStart] = useState(inputDay(startDate, context.outcome ? beijingDay.format(new Date(Date.now() - 29 * 86400000)) : today.slice(0, 8) + '01'));
   const [end, setEnd] = useState(inputDay(endDate, today));
   const [planId, setPlanId] = useState(initialPlan || '');
   const [plans, setPlans] = useState<{ id: string; name: string }[]>([]);
@@ -137,6 +168,20 @@ function ReportDialog({ context, reportId, onClose, onChanged }: {
   const [revision, reload] = useState(0);
   const outcome = row ? row.kind === 'outcome' : context.outcome;
   const insufficient = outcome && !row?.snapshot.comparisons?.length;
+  const preview = useAsyncResource(useCallback(async (signal: AbortSignal) => {
+    const { data } = await rehabReports.readiness(patientId!, {
+      plan_id: planId, start_date: start, end_date: end, kind: 'outcome',
+    }, signal);
+    const counts = [data.comparison_count, data.training_count, data.verified_training_count,
+      data.diet_count, data.diary_days, data.followup_count, data.questionnaire_count, data.accepted_cycle_count];
+    if (counts.some(n => !Number.isSafeInteger(n) || n < 0) || data.verified_training_count > data.training_count)
+      throw Error('报告依据响应无效');
+    return data;
+  }, [patientId, planId, start, end]), Boolean(outcome && !row && !reportId && patientId && planId &&
+    start && end && start <= end && end <= today));
+  const missingEvidence = Boolean(outcome && !(preview.data && preview.data.comparison_count > 0));
+  const routes = patientId && (role === 'doctor' || role === 'health_manager')
+    ? careDestinations(role, patientId) : null;
   const [composing, setComposing] = useState(false);
   const editable = row?.status === 'draft' && (role === 'doctor' || role === 'health_manager');
 
@@ -191,6 +236,7 @@ function ReportDialog({ context, reportId, onClose, onChanged }: {
   };
 
   const generate = (refresh = false) => {
+    if (!refresh && missingEvidence) return;
     const period = refresh && row ? {
       plan_id: row.plan_id, start_date: row.start_date, end_date: row.end_date, refresh_revision: row.revision,
     } : { plan_id: planId, start_date: start, end_date: end };
@@ -240,18 +286,19 @@ function ReportDialog({ context, reportId, onClose, onChanged }: {
     onClose();
   };
 
-  return <Dialog open onClose={close} PaperProps={{sx:{m:{xs:1,sm:4},width:{xs:'calc(100% - 16px)',sm:'calc(100% - 64px)'},maxHeight:'calc(100dvh - 32px)'}}} fullWidth maxWidth="sm" aria-labelledby="rehab-report-title">
+  return <Dialog open onClose={close} PaperProps={{sx:{borderRadius:{xs:0,sm:'22px'},m:{xs:0,sm:4},width:{xs:'100%',sm:'calc(100% - 64px)'},
+    height:{xs:'100dvh',sm:'auto'},maxHeight:{xs:'100dvh',sm:'calc(100dvh - 64px)'},
+    '& .MuiDialogActions-root':{pb:'max(12px,env(safe-area-inset-bottom))'}}}} fullWidth maxWidth="sm" aria-labelledby="rehab-report-title">
     {prompt}
-    <DialogTitle id="rehab-report-title">{outcome ? '康复效果评估报告' : row ? '康复报告' : '生成阶段报告'}</DialogTitle>
+    <DialogTitle id="rehab-report-title" sx={{fontSize:'1.3rem',letterSpacing:'-.025em'}}>{outcome ? '康复效果评估报告' : row ? '康复报告' : '生成阶段报告'}</DialogTitle>
     <DialogContent dividers sx={{px:{xs:1.75,sm:3}}}><Stack spacing={2}>
       {loading && <CircularProgress size={22} aria-label="正在读取报告资料" />}
       {error && <Alert severity="error" action={!row && (reportId || !initialPlan) ?
         <Button color="inherit" onClick={() => reload(n => n + 1)}>重新加载</Button> : undefined}>{error}</Alert>}
       {notice && <Alert severity={notice.startsWith('AI') ? 'info' : 'success'}>{notice}</Alert>}
       {composing && <Alert role="status" icon={<CircularProgress size={18} />} severity="info">AI 起草中…</Alert>}
-      {outcome && (!row && !reportId || editable && !insufficient) && <Typography variant="caption" color="text.secondary">AI 仅接收各类指标的变化方向统计。</Typography>}
+      {outcome && (!row && !reportId || editable && !insufficient) && <Typography variant="caption" color="text.secondary">AI 仅接收指标变化方向和资料类别。</Typography>}
       {!loading && !row && !reportId && <>
-        {outcome && <Typography color="text.secondary">日期需覆盖初评和复评。</Typography>}
         {!initialPlan && (plans.length > 0 ? <TextField select label="已发布康复方案" value={planId} onChange={e => setPlanId(e.target.value)}>
           {plans.map(plan => <MenuItem key={plan.id} value={plan.id}>{plan.name}</MenuItem>)}
         </TextField> : !error && <Alert severity="info">请先为该患者发布康复方案。</Alert>)}
@@ -261,8 +308,24 @@ function ReportDialog({ context, reportId, onClose, onChanged }: {
           <TextField fullWidth type="date" label="结束日期" value={end} InputLabelProps={{ shrink: true }}
             inputProps={{ min: start, max: today }} onChange={e => setEnd(e.target.value)} />
         </Stack>
+        {preview.loading && <Typography role="status">正在核对报告依据…</Typography>}
+        {!!preview.error && <Alert severity="warning" action={<Button onClick={preview.reload}>重试</Button>}>
+          {errorMessage(preview.error, '无法核对资料，请确认日期和方案。')}
+        </Alert>}
+        {preview.data && <Alert severity={preview.data.comparison_count ? 'success' : 'info'} role="status">
+          <Typography fontWeight={650}>{preview.data.comparison_count
+            ? `可起草 · ${preview.data.comparison_count} 项前后对照`
+            : '缺少可比记录 · 请扩大日期范围，或补充同项复评'}</Typography>
+          训练核验 {preview.data.verified_training_count} / {preview.data.training_count} · 已验收 {preview.data.accepted_cycle_count} 期
+          <br />审阅随访 {preview.data.followup_count} 次 · 核验问卷 {preview.data.questionnaire_count} 份
+          <br />餐食 {preview.data.diet_count} 条 · 同期日记 {preview.data.diary_days} 天
+          {!preview.data.comparison_count && routes && <Stack direction="row" flexWrap="wrap">
+            <Button component={Link} to={routes.assessment}>查看评估</Button>
+            <Button component={Link} to={routes.visits}>查看随访</Button>
+          </Stack>}
+        </Alert>}
       </>}
-      {row && <ReportContent row={row} />}
+      {row && row.status !== 'published' && <ReportContent row={row} />}
       {editable && <>
         {outcome && !insufficient && <Button startIcon={<AutoAwesome />} disabled={busy} variant="outlined"
           onClick={async () => {
@@ -276,8 +339,14 @@ function ReportDialog({ context, reportId, onClose, onChanged }: {
         {confirmed && <Alert severity="info">发布后患者可查看和下载。</Alert>}
       </>}
       {row?.status === 'published' && <>
-        <div><Typography fontWeight={600}>本期结论</Typography><Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.conclusion}</Typography></div>
-        <div><Typography fontWeight={600}>下一步安排</Typography><Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.next_steps}</Typography></div>
+        <div><Typography color="primary" fontWeight={700}>本期结论</Typography><Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.conclusion}</Typography></div>
+        <ReportContent row={row} />
+        <Box sx={{borderTop:1,borderColor:'divider',pt:2}}><Typography color="primary" fontWeight={700}>下一步安排</Typography><Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.next_steps}</Typography></Box>
+        {outcome && routes && patientId && <Stack direction="row" flexWrap="wrap" gap={1}>
+          {role === 'doctor' && <Button component={Link} variant="outlined"
+            to={planReturn(patientId, {patientId, planId:row.plan_id, stage:'completion'}) ?? routes.plan}>查看结案条件</Button>}
+          <Button component={Link} variant="outlined" to={routes.plan}>管理下一阶段方案</Button>
+        </Stack>}
       </>}
       {row && outcome && <Box component="details">
         <Box component="summary" sx={{cursor:'pointer',color:'primary.main',py:1.5}}>报告依据</Box>
@@ -286,7 +355,7 @@ function ReportDialog({ context, reportId, onClose, onChanged }: {
     </Stack></DialogContent>
     <DialogActions sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
       <Button onClick={close} disabled={busy}>关闭</Button>
-      {!row && !reportId && <Button variant="contained" disabled={busy || loading || !planId || !start || !end || start > end || end > today}
+      {!row && !reportId && <Button variant="contained" disabled={busy || loading || missingEvidence || !planId || !start || !end || start > end || end > today}
         onClick={() => generate()}>{outcome ? 'AI 生成效果报告' : '生成草稿'}</Button>}
       {editable && patientId && <Button disabled={busy} onClick={() => generate(true)}>重新取数</Button>}
       {editable && <Button disabled={busy} onClick={() => review(false)}>保存草稿</Button>}
@@ -303,6 +372,31 @@ export function RehabReportAction({ context, label }: { context: Context; label:
     <Button size="small" onClick={() => setOpen(true)}>{label}</Button>
     {open && <ReportDialog context={context} onClose={() => setOpen(false)} />}
   </>;
+}
+
+// Fetch the signed-off text only for the leading report of the expanded plan.
+function PublishedSummary({ report, planId }: { report: RehabReportSummary; planId?: string }) {
+  const [preview, setPreview] = useState<RehabReport>();
+  useEffect(() => {
+    const controller = new AbortController();
+    rehabReports.detail(report.id, controller.signal).then(({ data }) => {
+      if (!controller.signal.aborted && data.id === report.id && data.plan_id === planId &&
+          data.status === 'published' && data.revision === report.revision) setPreview(data);
+    }).catch(() => { /* The full detail action below retains error and retry handling. */ });
+    return () => controller.abort();
+  }, [report.id, report.revision, planId]);
+  if (!preview) return null;
+  const metric = preview.snapshot?.comparisons?.[0];
+  return <Stack spacing={1} sx={{overflowWrap:'anywhere'}}>
+    {metric && <Box>
+      <Typography variant="body2" color="text.secondary">{metric.title} · {metric.label} · {metric.source === 'plan' ? '初评与复评' : metric.source === 'icf' ? '同期评估' : '已核验训练视频'}</Typography>
+      <Typography sx={{fontWeight:700,fontVariantNumeric:'tabular-nums',fontSize:'1.45rem'}}>
+        {metric.prior === metric.value ? metric.value + ' · 两次同值' : metric.prior + ' → ' + metric.value + ' · 变化 ' + metric.change}
+      </Typography>
+    </Box>}
+    <Typography sx={{whiteSpace:'pre-wrap',lineHeight:1.6, display:'-webkit-box',WebkitBoxOrient:'vertical',WebkitLineClamp:3,overflow:'hidden'}}>{preview.conclusion}</Typography>
+    {preview.next_steps && <Typography variant="body2" color="text.secondary" sx={{whiteSpace:'pre-wrap',display:'-webkit-box',WebkitBoxOrient:'vertical',WebkitLineClamp:2,overflow:'hidden'}}>下一步 · {preview.next_steps}</Typography>}
+  </Stack>;
 }
 
 export default function RehabReports({ context }: { context: Context }) {
@@ -329,26 +423,36 @@ export default function RehabReports({ context }: { context: Context }) {
     return () => controller.abort();
   }, [patientId, planId, page, revision]);
 
-  return <Paper component="section" variant="outlined" sx={{ p: 2 }}><Stack spacing={1.5}>
+  const patient = role === 'patient';
+  const displayed = patient ? rows.filter(row => row.status === 'published') : rows;
+  // The API sorts by period end. Prefer outcomes only within the most recent period.
+  const lead = patient && page === 0
+    ? displayed.find(row => row.kind === 'outcome' && row.end_date === displayed[0]?.end_date) ?? displayed[0]
+    : undefined;
+  const ordered = lead ? [lead, ...displayed.filter(row => row !== lead)] : displayed;
+  return <Paper component="section" variant="outlined" sx={patient ? {border:0, py:1} : {p:2}}><Stack spacing={1.5}>
     <Stack direction="row" flexWrap="wrap" alignItems="center" justifyContent="space-between" gap={1}>
-      <Typography component="h2" variant="h6">历史报告</Typography>
+      <Typography component="h2" variant="h6">{patient && !page ? '已发布报告' : '历史报告'}</Typography>
       {role !== 'patient' && <Button variant="contained" startIcon={<AutoAwesome />} onClick={() => setDialog({outcome:true})}>康复效果</Button>}
       {role !== 'patient' && <Button variant="outlined" onClick={() => setDialog({})}>生成阶段报告</Button>}
     </Stack>
     {state.loading && <CircularProgress size={20} aria-label="正在读取康复报告" />}
     {state.error && <Alert severity="error" action={<Button onClick={() => reload(n => n + 1)}>重试</Button>}>{state.error}</Alert>}
-    {!state.loading && !state.error && rows.length === 0 && <Typography color="text.secondary">
+    {!state.loading && !state.error && displayed.length === 0 && <Typography color="text.secondary">
       {role === 'patient' ? '医护尚未发布本方案的康复报告。' : '该患者暂无康复报告。'}
     </Typography>}
-    {!state.loading && !state.error && rows.map(row => <Stack key={row.id} direction={{ xs: 'column', sm: 'row' }}
+    {!state.loading && !state.error && ordered.map(row => <Stack key={row.id} direction={{ xs: 'column', sm: 'row' }}
       spacing={1} justifyContent="space-between" alignItems={{ sm: 'center' }} sx={{ borderTop: 1, borderColor: 'divider', pt: 1 }}>
       <Stack spacing={0.5}>
-        <Typography fontWeight={600}>{row.kind === 'outcome' ? '康复效果' : '阶段进展'} · {row.plan_name}</Typography>
-        <Typography variant="body2" color="text.secondary">{row.start_date} 至 {row.end_date}</Typography>
+        <Typography fontWeight={600}>{row.kind === 'outcome' ? '康复效果' : '阶段进展'}{!patient && ' · ' + row.plan_name}</Typography>
+        <Typography variant="body2" color="text.secondary"><span style={{whiteSpace:'nowrap'}}>{row.start_date}</span> 至 <span style={{whiteSpace:'nowrap'}}>{row.end_date}</span></Typography>
+        {lead === row && <PublishedSummary key={row.id + ':' + row.revision} report={row} planId={planId} />}
       </Stack>
-      <Stack direction="row" alignItems="center" spacing={1}>
-        <Chip size="small" label={row.status === 'published' ? '已发布' : '草稿'} />
-        <Button onClick={() => setDialog({ id: row.id, outcome:row.kind === 'outcome' })}>{row.status === 'published' ? '查看报告' : '打开草稿'}</Button>
+      <Stack direction="row" alignItems="center" spacing={1} sx={{flexShrink:0}}>
+        {!patient && <Chip size="small" label={row.status === 'published' ? '已发布' : '草稿'} />}
+        <Button variant={lead === row ? 'contained' : 'outlined'}
+          aria-label={(row.status === 'published' ? '查看报告' : '打开草稿') + ' · ' + (row.kind === 'outcome' ? '康复效果' : '阶段进展') + ' · ' + row.end_date}
+          onClick={() => setDialog({ id: row.id, outcome:row.kind === 'outcome' })}>{row.status === 'published' ? '查看报告' : '打开草稿'}</Button>
       </Stack>
     </Stack>)}
     {(page > 0 || state.more) && <Stack direction="row">

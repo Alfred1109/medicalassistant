@@ -127,7 +127,7 @@
           <view wx:if="{{hardwareId}}" class="result-datum"><text>手表 MAC</text><text>{{hardwareId}}</text></view>
           <view wx:if="{{firmware}}" class="result-datum"><text>固件</text><text>{{firmware}}</text></view>
           <view wx:if="{{waveformPacketCount}}" class="result-datum"><text>ECG 波形包</text><text>{{waveformPacketCount}} 个</text></view>
-          <view wx:if="{{ecgLiveAvailable}}" class="muted">实时心电接口可用（ECGFunction=1）。</view>
+          <view wx:if="{{ecgLiveAvailable}}" class="muted">支持实时心电测量</view>
           <view wx:elif="{{ecgLiveHint}}" class="muted">{{ecgLiveHint}}</view>
           <button class="secondary" disabled="{{measuring || busy || scanning}}" bindtap="refreshDevices">刷新已绑定设备</button>
           <button wx:if="{{connected}}" class="secondary" disabled="{{measuring || busy}}" bindtap="disconnect">断开蓝牙</button>

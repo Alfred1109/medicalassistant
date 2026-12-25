@@ -68,7 +68,7 @@ export default function AuthPage() {
                 inputProps={{ 'aria-label': text('界面配色', 'Color theme') }}
                 sx={{ minHeight: 40, bgcolor: 'background.paper', fontSize: '0.8125rem' }}
               >
-                <MenuItem value="peach">{text('蜜桃奶酪鼠尾草', 'Peach & Sage')}</MenuItem>
+                <MenuItem value="peach">{text('樱花粉', 'Cherry Blossom')}</MenuItem>
                 <MenuItem value="candy">{text('梦幻糖果色', 'Dreamy Candy')}</MenuItem>
               </Select>
               <LanguageSwitch />

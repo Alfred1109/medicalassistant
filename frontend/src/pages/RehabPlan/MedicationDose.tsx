@@ -99,7 +99,7 @@ export function MedicationDoseForm({ plan, itemId, times, newRequestId, onSaved,
         <MenuItem value="taken">{text('已服', 'Taken')}</MenuItem><MenuItem value="skipped">{text('未服', 'Skipped')}</MenuItem>
       </TextField>
       {notice && <Alert severity={notice.error ? 'error' : 'success'}>{notice.text}</Alert>}
-      <Button sx={{ alignSelf: 'flex-start' }} variant="outlined" disabled={pending || !status || !allowed.includes(time)} onClick={submit}>
+      <Button sx={{ alignSelf: 'flex-start' }} variant="contained" disabled={pending || !status || !allowed.includes(time)} onClick={submit}>
         {text('保存用药记录', 'Save dose report')}
       </Button>
     </> : <Typography variant="body2" color="text.secondary">{text('当前没有可记录的已签发用药时点。', 'No published dose is available to report yet.')}</Typography>}

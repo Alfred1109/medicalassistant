@@ -138,7 +138,7 @@ function PatientGrants({ organization, patientId, definitions }: {
         {revoking?.id === item.id && <Stack component="form" onSubmit={event => void revoke(event)} spacing={1}>
           <TextField required size="small" label="撤销原因" value={reason} disabled={busy} onChange={event => setReason(event.target.value)} inputProps={{ maxLength: 500 }} />
           <Stack direction="row" spacing={1}>
-            <Button type="submit" color="warning" disabled={busy || !reason.trim()}>确认撤销</Button>
+            <Button variant="contained" type="submit" color="warning" disabled={busy || !reason.trim()}>确认撤销</Button>
             <Button disabled={busy} onClick={() => { setRevoking(null); setReason(''); }}>取消</Button>
           </Stack>
         </Stack>}

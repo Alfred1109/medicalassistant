@@ -155,6 +155,31 @@ test('statistics, monitoring and report scopes recover independently', {
       assert.equal(await page.getByText('0% 较上周').count(),0);
       assert.ok(await download.isDisabled());
       await capture('unavailable');
+      // A sparse distribution needs no large chart. The exact zeros remain inspectable.
+      await page.route('**/analytics/clinical-operations*', route => route.fulfill({json:{data:{
+        followUps:[{key:'awaiting',count:1},{key:'completed',count:0}],
+        followUpCompletion:{completed:0,total:1,excluded:0},
+        plans:[{key:'in_progress',count:5},{key:'draft',count:2}],
+        selfReportsByWeek:[2,4,1,3,5,0,4,6].map((completed,i)=>({
+          weekStart:new Date(Date.UTC(2026,10,2+7*i)).toISOString().slice(0,10),
+          completed, partial:i%3, not_done:1, medicationTaken:0, medicationSkipped:0,
+        })),
+        deviceUploadsByWeek:[{weekStart:'2026-12-07',count:0},{weekStart:'2026-12-14',count:0}],
+        notes:{},
+      }}}));
+      await page.reload();
+      await page.getByText('各项计数均为 0').waitFor();
+      const values = page.locator('summary').filter({hasText:'查看数据'}).first();
+      await values.press('Enter');
+      const table = values.locator('..').getByRole('table');
+      await table.getByRole('row',{name:/待填写.*1/}).waitFor();
+      await table.getByRole('row',{name:/已完成.*0/}).waitFor();
+      await values.press('Space');
+      assert.equal(await table.isVisible(), false);
+      await page.locator('.recharts-pie-sector').first().waitFor();
+      await page.locator('.recharts-bar-rectangle').first().waitFor();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await capture('breakdown');
     } else {
       const url = base+role.replace('_','-')+'/monitoring/'+patient;
       await page.goto(url);
