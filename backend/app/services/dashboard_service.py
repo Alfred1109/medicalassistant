@@ -152,3 +152,37 @@ class DashboardService:
         except Exception:
             source_errors.append("training_unavailable")
         return {"items": training_items + items, "source_errors": source_errors}
+
+    @staticmethod
+    async def append_routine(db, actor, result):
+        """Suggestions for the current account, not scheduled prescription requirements."""
+        import os
+        from zoneinfo import ZoneInfo
+        from app.clinical import intake
+        try:
+            pid = await resolve_self_patient_entity(db, actor)
+            proposal = await intake.get_intake(db, actor, pid)
+            if not proposal or proposal["status"] == "returned":
+                result["items"].append(dict(id="intake", type="intake", title="补充入组资料",
+                    description="记录目前的情况和康复目标", status="pending", href="/app/patient/clinical"))
+            if os.getenv("REHAB_DEMO_JOURNEY") == "1":
+                from app.tools.demo_runtime import sandbox
+                await sandbox(db)
+                async for row in db.demo_questionnaires.find({"patient_id": pid, "answer": None}):
+                    result["items"].append(dict(id="demo:" + str(row["_id"]), type="questionnaire",
+                        title="模拟 · " + row["title"], description=row["question"], status="pending",
+                        href="/app/patient/questionnaires"))
+        except Exception:
+            result["source_errors"].append("intake_unavailable")
+        try:
+            # A daily log remains available to everyone, but is only a task during active care.
+            plans = await RehabPublicationService(db).visible_patient_plans(actor, None)
+            if not await db.rehab_plans.find_one({**plans, "status": "active"}, {"_id": 1}):
+                return
+            day = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
+            if not await db["patientmanager.daily_records"].find_one(
+                    {"user_id": str(actor.id), "date": {"$regex": "^" + day + "(T| |$)"}}, {"_id": 1}):
+                result["items"].append(dict(id="diary:" + day, type="diary", title="今日记录",
+                    description="记录疼痛、心情和睡眠", status="pending", href="/app/patient/daily-records"))
+        except Exception:
+            result["source_errors"].append("diary_unavailable")

@@ -135,7 +135,8 @@ class AssistantHTTPTests(unittest.IsolatedAsyncioTestCase):
         await self.db.rehab_plan_versions.insert_one({
             "_id": version_id, "plan_id": str(plan_id), "patient_id": str(self.alice_id),
             "workflow": WORKFLOW, "status": "published",
-            "snapshot": {"name": "private plan details", "start_date": datetime(2026, 12, 1)},
+            "snapshot": {"name": "private plan details", "start_date": datetime(2026, 12, 1),
+                         "end_date": datetime(2026, 12, 7, 21, 30)},
             "items_snapshot": [{"name": "private intervention", "intervention_type": "exercise",
                                 "schedule": {"days_per_week": 3, "sets": 4, "frequency": "free text"}}],
         })
@@ -158,6 +159,7 @@ class AssistantHTTPTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn('"days_per_week":3', prompt[0]["content"])
             self.assertIn('"exercise":1', prompt[0]["content"])
             self.assertIn("2026-12-01T00:00:00+00:00", prompt[0]["content"])
+            self.assertIn('"end_date":"2026-12-08"', prompt[0]["content"])
             replacement_id = ObjectId()
             await self.db.rehab_plan_versions.insert_one({
                 "_id": replacement_id, "plan_id": str(plan_id), "patient_id": str(self.alice_id),

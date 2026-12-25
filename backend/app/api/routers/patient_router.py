@@ -17,7 +17,7 @@ from app.services.communication_service import CommunicationService
 from app.services.health_record_service import HealthRecordService
 from datetime import date, datetime, timedelta, timezone
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
-from pymongo.errors import PyMongoError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 import json
 from bson import ObjectId
 
@@ -134,6 +134,10 @@ class DailyRecordCreate(BaseModel):
         return value
 
 
+class DailyRecordSubmission(DailyRecordCreate):
+    request_id: Optional[str] = Field(None, min_length=16, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+
+
 def _daily_record_response(record):
     result = dict(record)
     result["_id"] = str(result["_id"])
@@ -210,17 +214,31 @@ async def get_daily_records(
 
 @router.post("/daily-records", status_code=status.HTTP_201_CREATED, response_model=dict)
 async def create_daily_record(
-    record_data: DailyRecordCreate,
+    record_data: DailyRecordSubmission,
     current_user: UserResponse = Depends(get_current_user),
     db: AsyncIOMotorDatabase = Depends(get_database)
 ):
     if current_user.role != "patient":
         raise HTTPException(status_code=403, detail="权限不足")
-    record = record_data.model_dump()
+    record = record_data.model_dump(exclude={"request_id"})
     record["user_id"] = str(current_user.id)
+    if record_data.request_id:
+        # Mongo's unique _id serializes retries, even when the first response was lost.
+        import hashlib
+        key = f"{current_user.id}:{record_data.request_id}".encode()
+        record["_id"] = ObjectId(hashlib.sha256(key).digest()[:12])
     record["created_at"] = datetime.now(timezone.utc)
+    collection = db[DAILY_RECORDS_COLLECTION]
     try:
-        result = await db[DAILY_RECORDS_COLLECTION].insert_one(record)
+        try:
+            result = await collection.insert_one(record)
+        except DuplicateKeyError:
+            if not record_data.request_id:
+                raise
+            existing = await collection.find_one({"_id": record["_id"], "user_id": record["user_id"]})
+            if not existing or any(existing.get(k) != v for k, v in record.items() if k != "created_at"):
+                raise HTTPException(status_code=409, detail="该次提交已有不同内容，请刷新核对记录")
+            return _daily_record_response(existing)
     except PyMongoError:
         raise HTTPException(status_code=503, detail="创建记录失败，请稍后重试")
     record["_id"] = result.inserted_id
@@ -495,11 +513,15 @@ async def get_todo_items(
 @router.get("/todo-center", response_model=Dict[str, Any])
 async def get_todo_center(
     request: Request,
+    routine: bool = False,
     db: AsyncIOMotorClient = Depends(get_database),
     current_user: UserResponse = Depends(get_current_user)
 ):
     """Return live actionable tasks plus per-source availability information."""
     if current_user.role != "patient":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="只有患者用户才能访问此接口")
-    return await DashboardService.get_todo_center(
+    result = await DashboardService.get_todo_center(
         db, current_user, include_questionnaires=bool(getattr(request.state, "identity_issuer", None)))
+    if routine:
+        await DashboardService.append_routine(db, current_user, result)
+    return result

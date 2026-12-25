@@ -660,13 +660,21 @@ class RehabPublicationService:
         return {"patient_id": patient_id, "published_version_id": {"$type": "string"},
                 "status": {"$nin": ["cancelled", "canceled", "archived"]}}
 
-    async def patient_list(self, actor, *, skip=0, limit=20):
+    async def patient_list(self, actor, *, skip=0, limit=20, intervention=None):
         async def read(session):
             query = await self.visible_patient_plans(actor, session)
+            if intervention:
+                # Filter on the signed snapshot (not a newer draft) before pagination.
+                versions = self.versions.find({
+                    "patient_id": query["patient_id"], "workflow": WORKFLOW, "status": "published",
+                    "items_snapshot.intervention_type": intervention,
+                }, {"_id": 1}, session=session)
+                query["published_version_id"] = {"$in": [str(row["_id"]) async for row in versions]}
+                query["status"]["$nin"].append("completed")
             # Page across the two ordered sets, not just within each fetched page.
             total = await self.plans.count_documents(query, session=session)
             completed_query = {**query, "status": "completed"}
-            completed = await self.plans.count_documents(completed_query, session=session)
+            completed = 0 if intervention else await self.plans.count_documents(completed_query, session=session)
             current = total - completed
             order = [("published_at", -1), ("_id", -1)]
             rows = []
@@ -860,20 +868,24 @@ class RehabPublicationService:
             plan = await self._plan(plan_id, session)
             await self._authorize(plan, actor, session, write=True)
             self.require_open_for_completion(plan)
-            version = await self._published(plan, session)
-            query = {"patient_id": str(plan["patient_id"]), "deleted": {"$ne": True},
-                "status": "completed", "review.decision": "approved",
-                "review.reviewed_at": {"$gte": version["published_at"]},
-                "previous_visit_id": {"$type": "string"}}
-            await constrain(self.db, plan, query, session)
-            records = await self.db[FollowUpRecord.collection_name].find(query, session=session).sort(
-                [("review.reviewed_at", -1), ("_id", -1)]).limit(100).to_list(length=100)
-            return {"items": [{"id": str(row["_id"]), "version": row.get("mutation_version", 0),
-                "title": row.get("visit_name") or row.get("follow_up_type") or "复评随访",
-                "reviewed_at": utc_iso(row["review"]["reviewed_at"])}
-                for row in records if await self._is_reassessment(row, session)]}
+            return await self.reassessment_candidates(plan, session)
 
         return await self._run(read)
+
+    async def reassessment_candidates(self, plan, session):
+        """Same candidate filter for an authorized plan and the doctor's sign-off."""
+        version = await self._published(plan, session)
+        query = {"patient_id": str(plan["patient_id"]), "deleted": {"$ne": True},
+            "status": "completed", "review.decision": "approved",
+            "review.reviewed_at": {"$gte": version["published_at"]},
+            "previous_visit_id": {"$type": "string"}}
+        await constrain(self.db, plan, query, session)
+        records = await self.db[FollowUpRecord.collection_name].find(query, session=session).sort(
+            [("review.reviewed_at", -1), ("_id", -1)]).limit(100).to_list(length=100)
+        return {"items": [{"id": str(row["_id"]), "version": row.get("mutation_version", 0),
+            "title": row.get("visit_name") or row.get("follow_up_type") or "复评随访",
+            "reviewed_at": utc_iso(row["review"]["reviewed_at"])}
+            for row in records if await self._is_reassessment(row, session)]}
 
     async def complete(self, plan_id, actor, payload):
         if actor.role != "doctor":

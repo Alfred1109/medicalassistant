@@ -60,6 +60,17 @@ class DailyRecordsContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.request('GET', headers=self.headers(self.doctor))).status_code,403)
         self.assertEqual((await self.client.get('/api/patients/daily-records')).status_code,401)
 
+    async def test_retry_and_distinct_same_day_submissions(self):
+        import asyncio
+        payload = dict(self.payload, request_id=uuid4().hex)
+        results = await asyncio.gather(*(self.request("POST", json=payload) for _ in range(4)))
+        self.assertEqual([result.status_code for result in results], [201] * 4)
+        self.assertEqual(len({result.json()["id"] for result in results}), 1)
+        self.assertEqual((await self.request("POST", json=dict(payload, note="changed"))).status_code, 409)
+        self.assertEqual((await self.request("POST", json=payload, headers=self.headers(self.other))).status_code, 201)
+        self.assertEqual((await self.request("POST", json=dict(payload, request_id=uuid4().hex))).status_code, 201)
+        self.assertEqual(len((await self.request("GET")).json()), 2)
+
     async def test_real_create_update_refresh_and_delete(self):
         created = await self.request('POST', json=self.payload)
         self.assertEqual(created.status_code,201,created.text)

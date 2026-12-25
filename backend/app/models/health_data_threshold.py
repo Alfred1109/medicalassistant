@@ -29,8 +29,10 @@ class HealthDataThreshold:
         _id: str = None,
         is_active: bool = True,  # 是否启用
         is_default: bool = False,  # 是否为默认配置
-        metadata: Dict[str, Any] = None
+        metadata: Dict[str, Any] = None,
+        patient_id: Optional[str] = None,
     ):
+        self.patient_id = patient_id
         self.name = name
         self.data_type = data_type
         self.vital_type = vital_type
@@ -282,6 +284,9 @@ class HealthDataThreshold:
             elif systolic_status["status"] == "warning" or diastolic_status["status"] == "warning":
                 status = "warning"
                 message = f"血压警告: 收缩压{systolic}/{self.unit}, 舒张压{diastolic}/{self.unit}"
+            elif systolic_status["status"] == "unknown" or diastolic_status["status"] == "unknown":
+                status = "unknown"
+                message = "血压阈值范围不完整"
             else:
                 status = "normal"
                 message = f"血压正常: 收缩压{systolic}/{self.unit}, 舒张压{diastolic}/{self.unit}"
@@ -311,6 +316,8 @@ class HealthDataThreshold:
                 result["message"] = f"{type_name}严重异常: {numeric_value}{self.unit or ''}"
             elif result["status"] == "warning":
                 result["message"] = f"{type_name}警告: {numeric_value}{self.unit or ''}"
+            elif result["status"] == "unknown":
+                result["message"] = f"{type_name}缺少正常范围"
             else:
                 result["message"] = f"{type_name}正常: {numeric_value}{self.unit or ''}"
             
@@ -336,7 +343,9 @@ class HealthDataThreshold:
         if normal:
             norm_min = normal.get("min")
             norm_max = normal.get("max")
-            if (norm_min is not None and value >= norm_min) and (norm_max is not None and value <= norm_max):
+            if norm_min is None and norm_max is None:
+                return {"status": "unknown", "value": value}
+            if (norm_min is None or value >= norm_min) and (norm_max is None or value <= norm_max):
                 return {"status": "normal", "value": value}
             else:
                 # 如果不在正常范围但也不在警告或危险范围，则为警告

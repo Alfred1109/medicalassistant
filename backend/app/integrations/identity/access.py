@@ -129,6 +129,7 @@ def mini_bearer_route(method, path):
                                       "/api/integrations/forms/fill-tasks",
                                       "/api/integrations/forms/patient-self/tasks",
                                       "/api/communications/authorized-conversations",
+                                      "/api/patient-voice/transcribe",
                                       "/api/patient-assistant/conversation/messages"}:
         return True
     if method in {"PUT", "DELETE"} and re.fullmatch(

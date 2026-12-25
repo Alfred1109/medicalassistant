@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from hashlib import sha256
 import json
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
@@ -60,6 +61,12 @@ def _publication_facts(version):
     snapshot = version.get("snapshot") or {}
     facts = {key: utc_iso(snapshot[key]) for key in ("start_date", "end_date")
              if isinstance(snapshot.get(key), datetime)}
+    # Match the reporting calendar even when a UTC timestamp falls on the previous day.
+    if facts:
+        facts["beijing_dates"] = {
+            key: datetime.fromisoformat(value).astimezone(ZoneInfo("Asia/Shanghai")).date().isoformat()
+            for key, value in facts.items()
+        }
     counts = Counter()
     schedules = []
     for item in version.get("items_snapshot") or []:
@@ -151,7 +158,7 @@ class PatientAssistant:
                                          CONTEXT_TURNS).to_list(length=CONTEXT_TURNS)
         instruction = SYSTEM_PROMPT
         if publication_facts is not None:
-            instruction += "\n患者本轮选择的已发布版本事实（时间为 UTC）："
+            instruction += "\n患者本轮选择的已发布版本事实（时间戳为 UTC，回答日期时请以 beijing_dates 的北京时间为准，勿沿用历史回复中的日期）："
             instruction += json.dumps(publication_facts, ensure_ascii=False, separators=(",", ":"))
         system = {"role": "system", "content": instruction}
         question = {"role": "user", "content": content}

@@ -40,7 +40,7 @@ async def video_pairs(db, events, session):
                       "attachments": 1, "supplements.attachments": 1, "feedback": {"$toString": "$_id"}}},
         {"$lookup": {"from": "rehab_pose_analyses", "localField": "feedback", "foreignField": "feedback_id",
                      "pipeline": [{"$match": {"plan_id": events["plan_id"], "patient_id": events["patient_id"],
-                         "status": "completed", "quality.person_detected": True, "quality.warnings": [],
+                         "status": "completed", "demo_fixture": {"$ne": True}, "quality.person_detected": True, "quality.warnings": [],
                          "evaluation.assessment": {"$in": ["adequate", "partial", "inadequate"]}}},
                          {"$sort": {"completed_at": -1, "_id": -1}}, {"$limit": 1},
                          {"$project": {"exercise_name": 1, "media_id": 1, "prescription_item_id": 1, "joint_rom": 1}}],
@@ -102,17 +102,22 @@ async def compose(snapshot):
     directions = defaultdict(list)
     for row in rows:
         directions[row["domain"]].append(row["trend"])
-    facts = {key: {trend: values.count(trend) for trend in ("up", "same", "down")}
+    facts = {key: sorted(set(values))
              for key, values in directions.items()}
+    coverage = {"活动反馈": "training_count", "未执行记录": "missed_count", "饮食记录": "diet_count",
+                "同期日记": "diary_days", "核验反馈": "verified_feedback_count", "验收周期": "accepted_cycle_count",
+                "审阅随访": "followup_count", "核验问卷": "questionnaire_count", "同期体征": "measurements"}
+    facts["资料来源"] = [label for label, key in coverage.items() if snapshot.get(key)]
     try:
         reply = await ASSESSMENT_REPORT.invoke(complete_text, messages=[
             {"role": "system", "content": (
                 "你为康复医生起草简短中文康复效果报告。仅输出 JSON 对象，conclusion 为观察到的变化和局限，"
-                "next_steps 为下一次复评应核对的具体问题。输入为各维度记录值升高、持平、降低的条数。"
+                "next_steps 为下一次复评应核对的具体问题。输入为各维度记录值出现过的变化方向（up 升高、same 持平、down 降低），不含次数。"
+                "资料来源仅表示存在相应记录，不能推断记录内容或完整性。下一步结合已有资料提出一项核对问题。"
                 "只描述输入提供的维度与方向，保留相反方向，不写任何数字、疾病、治疗处方或未提供的事实。"
                 "icf 是患者同期限定值，video 是视频角度范围而非临床关节活动度。不能据此推断达标、疗效或因果。"
                 "每段不超过一百五十字。")},
-            {"role": "user", "content": json.dumps(facts)}])
+            {"role": "user", "content": json.dumps(facts, ensure_ascii=False)}])
         draft = Suggestion.model_validate_json(reply.choices[0].message.content)
         if any(c.isdigit() for c in draft.conclusion + draft.next_steps):
             raise ValueError("unexpected quantity")

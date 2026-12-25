@@ -511,6 +511,47 @@ class HealthAlertRouterAuthTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(response.status_code, 403, response.text)
         self.assertEqual(self.database.health_data_alerts.docs[0]["status"], "active")
 
+    async def test_threshold_crud_and_applicable_scope(self):
+        from app.services.health_alert_service import HealthAlertService
+        self.set_operator("doctor", DOCTOR_ID)
+        url = "/api/health/alerts/thresholds"
+        headers = self.auth()
+        general = dict(name="示例", data_type="vital_signs", vital_type="heart_rate", normal_range={"min": 5})
+        personal = dict(general, patient_id=PATIENT_ID)
+        for item in [general, personal, dict(personal, vital_type="blood_pressure", normal_range={
+                "systolic": {"min": 3}, "diastolic": {"max": 7}}),
+                dict(name="示例", patient_id=PATIENT_ID, data_type="lab_results", test_name="demo", normal_range={"max": 5})]:
+            res = await self.client.post(url, headers=headers, json=item)
+            self.assertEqual(res.status_code, 200, res.text)
+            self.assertEqual(res.json()["patient_id"], item.get("patient_id"))
+            self.assertEqual(res.json()["created_by"], DOCTOR_ID)
+        self.database.health_data_thresholds.docs[0].pop("patient_id")  # legacy
+        self.assertEqual(len((await self.client.get(url, headers=headers)).json()), 1)
+        params = {"patient_id": PATIENT_ID}
+        scoped = (await self.client.get(url, params=params, headers=headers)).json()
+        self.assertEqual(len(scoped), 3)
+        path = url + "/" + scoped[0]["id"]
+        for target, status in [({}, 404), ({"patient_id": OTHER_PATIENT_ID}, 403)]:
+            self.assertEqual((await self.client.get(path, params=target, headers=headers)).status_code, status)
+            self.assertEqual((await self.client.put(path, json=dict(general, **target), headers=headers)).status_code, status)
+            self.assertEqual((await self.client.delete(path, params=target, headers=headers)).status_code, status)
+        result = await self.client.put(path, headers=headers, json=dict(personal, name="修改", unit="demo"))
+        self.assertEqual(result.json()["unit"], "demo")
+        self.assertEqual((await self.client.get(path, params=params, headers=headers)).json()["name"], "修改")
+        service = HealthAlertService(self.database)
+        for patient, expected in [(PATIENT_ID, PATIENT_ID), (OTHER_PATIENT_ID, None)]:
+            match = await service.find_applicable_threshold("vital_sign", "heart_rate", patient_id=patient)
+            self.assertEqual(match.patient_id, expected)
+            self.assertEqual(match.check_value(5)["status"], "normal")
+            self.assertEqual(match.check_value(4)["status"], "warning")
+        pressure = await service.find_applicable_threshold("vital_sign", "blood_pressure", patient_id=PATIENT_ID)
+        self.assertEqual(pressure.check_value({"systolic": 3, "diastolic": 7})["status"], "normal")
+        self.assertEqual(pressure.check_value({"systolic": 3, "diastolic": 8})["status"], "warning")
+        pressure.normal_range.pop("diastolic")
+        self.assertEqual(pressure.check_value({"systolic": 3, "diastolic": 7})["status"], "unknown")
+        self.assertEqual((await self.client.delete(path, params=params, headers=headers)).status_code, 200)
+        self.assertEqual((await self.client.get(path, params=params, headers=headers)).status_code, 404)
+
     async def test_threshold_management_allowed_for_staff(self):
         self.set_operator("doctor", DOCTOR_ID)
         response = await self.client.get("/api/health/alerts/thresholds",

@@ -1,11 +1,29 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.services.dashboard_service import DashboardService
 
 
 class DashboardTodoCenterTests(unittest.IsolatedAsyncioTestCase):
+    async def test_diary_is_actionable_only_for_active_plan_and_missing_day(self):
+        db = MagicMock()
+        actor = SimpleNamespace(id="account", role="patient")
+        db.rehab_plans.find_one = AsyncMock(side_effect=[None, {"_id": 1}, {"_id": 1}])
+        diary = db["patientmanager.daily_records"].find_one = AsyncMock(side_effect=[None, {"_id": 2}])
+        with patch.dict("os.environ", REHAB_DEMO_JOURNEY="0"), patch(
+                "app.services.dashboard_service.resolve_self_patient_entity", AsyncMock(return_value="person")), patch(
+                "app.clinical.intake.get_intake", AsyncMock(return_value={"status": "approved"})), patch(
+                "app.services.dashboard_service.RehabPublicationService.visible_patient_plans",
+                AsyncMock(return_value={"patient_id": "person"})):
+            for types in ([], ["diary"], []):
+                result = {"items": [], "source_errors": []}
+                await DashboardService.append_routine(db, actor, result)
+                self.assertEqual(result["source_errors"], [])
+                self.assertEqual([row["type"] for row in result["items"]], types)
+        self.assertEqual(diary.await_args.args[0]["user_id"], "account")
+        self.assertEqual(db.rehab_plans.find_one.await_args.args[0], {"patient_id": "person", "status": "active"})
+
     async def test_aggregates_only_actionable_stored_tasks_and_pending_consents(self):
         tasks = {"items": [
             {"id": "assigned-id", "status": "assigned", "visitName": "初诊问卷", "createdAt": "2026-11-01"},

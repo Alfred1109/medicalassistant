@@ -122,6 +122,17 @@ class HealthManagerRouterContractTestBase(unittest.IsolatedAsyncioTestCase):
 
 
 class ManagerPatientsContractTests(HealthManagerRouterContractTestBase):
+    async def test_directory_does_not_invent_an_age(self):
+        db = FakeDatabase()
+        db.users.insert({"_id": ObjectId(MANAGER_ID), "role": "health_manager", "name": "管理师"})
+        for name, info in (("未知", {}), ("零岁", {"age": 0})):
+            db.users.insert({"_id": ObjectId(), "role": "patient", "name": name,
+                             "health_managers": [MANAGER_ID], "demographic_info": info})
+        self._setup(db, _make_user())
+        response = await self._client.get("/api/health-managers/patients")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual({row["name"]: row["age"] for row in response.json()}, {"未知": None, "零岁": 0})
+
     async def test_assigned_patients_returned(self):
         """命中归属：返回真实患者（id/name 形状与医生列表一致）。"""
         db = FakeDatabase()

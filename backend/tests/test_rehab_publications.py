@@ -257,6 +257,12 @@ class PublicationMongoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row["id"] for p in pages for row in p["items"]], ids[:3][::-1] + ids[3:][::-1])
         self.assertIn("completion", pages[1]["items"][1])
         self.assertEqual(pages[-1]["items"], [])
+        await self.db.rehab_plan_versions.update_one({"plan_id": ids[1], "status": "published"},
+            {"$pull": {"items_snapshot": {"intervention_type": "diet"}}})
+        diets = [await self.svc.patient_list(self.patient, skip=i, limit=1, intervention="diet") for i in range(3)]
+        self.assertEqual([page["total"] for page in diets], [2, 2, 2])
+        self.assertEqual([row["id"] for page in diets for row in page["items"]], [ids[2], ids[0]])
+        self.assertEqual((await self.svc.patient_list(self.patient, intervention="exercise"))["total"], 3)
 
     async def test_midnight_alone_does_not_reopen_reviewed_work(self):
         from datetime import date

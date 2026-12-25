@@ -26,6 +26,7 @@ class AlertStatus(str, Enum):
 # 基础阈值模型
 class ThresholdBase(BaseModel):
     """阈值基础模型"""
+    patient_id: Optional[str] = Field(None, pattern=r"^[\w-]{1,128}$")
     name: str
     data_type: str
     vital_type: Optional[str] = None
@@ -50,6 +51,11 @@ class ThresholdCreate(ThresholdBase):
 # 阈值更新请求
 class ThresholdUpdate(BaseModel):
     """更新阈值请求"""
+    patient_id: Optional[str] = Field(None, pattern=r"^[\w-]{1,128}$")
+    data_type: Optional[str] = None
+    vital_type: Optional[str] = None
+    test_name: Optional[str] = None
+    unit: Optional[str] = None
     name: Optional[str] = None
     normal_range: Optional[Dict[str, Any]] = None
     warning_range: Optional[Dict[str, Any]] = None

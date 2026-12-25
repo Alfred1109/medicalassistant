@@ -28,6 +28,18 @@ async def report_plans(patient_id: str, actor=Depends(get_current_active_user), 
     return await svc.plans(patient_id, actor)
 
 
+@router.get("/patients/{patient_id}/journey")
+async def journey(patient_id: str, plan_id: str | None = None,
+                  actor=Depends(get_current_active_user), svc=Depends(service)):
+    return await svc.journey(patient_id, actor, plan_id)
+
+
+@router.post("/patients/{patient_id}/readiness")
+async def readiness(patient_id: str, body: ReportPeriod,
+                    actor=Depends(get_current_active_user), svc=Depends(service)):
+    return await svc.readiness(patient_id, actor, body)
+
+
 @router.post("/patients/{patient_id}")
 async def generate(patient_id: str, body: ReportPeriod,
                    actor=Depends(get_current_active_user), svc=Depends(service)):

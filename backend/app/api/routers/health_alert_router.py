@@ -17,7 +17,6 @@ from app.core.patient_access import (
     ensure_patient_access,
     ensure_self_patient_access,
 )
-from app.models.health_data_threshold import HealthDataThreshold, HealthDataAlert
 from app.schemas.health_data_threshold import (
     ThresholdCreate, ThresholdResponse, ThresholdUpdate,
     AlertCreate, AlertResponse, AlertUpdate, AlertStatistics
@@ -113,92 +112,35 @@ async def _authorize_alert_management(db: AsyncIOMotorDatabase, current_user: Us
 
 # -------- 阈值配置 API 接口 --------
 
+async def _threshold_scope(service, current_user, patient_id):
+    _require_management_role(current_user)
+    if patient_id is not None:
+        await _authorize_patient_read(service.db, current_user, patient_id)
+
+
 @router.post("/thresholds", response_model=ThresholdResponse)
 async def create_threshold(
     data: ThresholdCreate,
     current_user: UserResponse = Depends(get_current_user),
     service: HealthAlertService = Depends(get_health_alert_service)
 ):
-    """创建健康数据阈值配置"""
-    _require_management_role(current_user)
+    await _threshold_scope(service, current_user, data.patient_id)
     try:
-        # 根据不同数据类型处理
-        if data.data_type == "vital_signs":
-            if data.vital_type == "blood_pressure":
-                threshold = await service.create_blood_pressure_threshold(
-                    name=data.name,
-                    normal_range=data.normal_range,
-                    warning_range=data.warning_range,
-                    critical_range=data.critical_range,
-                    unit=data.unit,
-                    description=data.description,
-                    applies_to=data.applies_to,
-                    is_default=data.is_default,
-                    metadata=data.metadata,
-                    created_by=current_user.id
-                )
-            else:
-                threshold = await service.create_single_value_threshold(
-                    name=data.name,
-                    vital_type=data.vital_type,
-                    normal_range=data.normal_range,
-                    warning_range=data.warning_range,
-                    critical_range=data.critical_range,
-                    unit=data.unit,
-                    description=data.description,
-                    applies_to=data.applies_to,
-                    is_default=data.is_default,
-                    metadata=data.metadata,
-                    created_by=current_user.id
-                )
-        elif data.data_type == "lab_results":
-            threshold = await service.create_threshold(
-                name=data.name,
-                data_type=data.data_type,
-                test_name=data.test_name,
-                normal_range=data.normal_range,
-                warning_range=data.warning_range,
-                critical_range=data.critical_range,
-                unit=data.unit,
-                description=data.description,
-                applies_to=data.applies_to,
-                is_default=data.is_default,
-                metadata=data.metadata,
-                created_by=current_user.id
-            )
-        else:
-            threshold = await service.create_threshold(
-                name=data.name,
-                data_type=data.data_type,
-                vital_type=data.vital_type,
-                test_name=data.test_name,
-                normal_range=data.normal_range,
-                warning_range=data.warning_range,
-                critical_range=data.critical_range,
-                unit=data.unit,
-                description=data.description,
-                applies_to=data.applies_to,
-                is_default=data.is_default,
-                metadata=data.metadata,
-                created_by=current_user.id
-            )
-        
-        return threshold
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"创建阈值配置失败: {str(e)}"
-        )
+        return await service.create_threshold(data.model_copy(update={"created_by": str(current_user.id)}))
+    except ValueError as exc:
+        raise HTTPException(422, detail="请核对指标和阈值范围") from exc
+
 
 @router.get("/thresholds/{threshold_id}", response_model=ThresholdResponse)
 async def get_threshold(
     threshold_id: str = Path(..., description="阈值配置ID"),
+    patient_id: Optional[str] = Query(None, pattern=r"^[\w-]{1,128}$"),
     service: HealthAlertService = Depends(get_health_alert_service),
     current_user: UserResponse = Depends(get_current_user)
 ):
     """获取健康数据阈值配置"""
-    _require_management_role(current_user)
-    threshold = await service.get_threshold(threshold_id)
+    await _threshold_scope(service, current_user, patient_id)
+    threshold = await service.get_threshold(threshold_id, patient_id)
     if not threshold:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -213,36 +155,26 @@ async def update_threshold(
     current_user: UserResponse = Depends(get_current_user),
     service: HealthAlertService = Depends(get_health_alert_service)
 ):
-    """更新健康数据阈值配置"""
-    _require_management_role(current_user)
+    await _threshold_scope(service, current_user, data.patient_id)
     try:
-        # 补充更新者信息
-        data_dict = data.dict(exclude_unset=True)
-        data_dict["updated_by"] = current_user.id
-        
-        # 更新阈值配置
-        threshold = await service.update_threshold(threshold_id, data_dict)
-        if not threshold:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="阈值配置不存在"
-            )
-        return threshold
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"更新阈值配置失败: {str(e)}"
-        )
+        threshold = await service.update_threshold(threshold_id, data.model_copy(update={"updated_by": str(current_user.id)}))
+    except ValueError as exc:
+        raise HTTPException(422, detail="请核对指标和阈值范围") from exc
+    if not threshold:
+        raise HTTPException(404, detail="阈值配置不存在")
+    return threshold
+
 
 @router.delete("/thresholds/{threshold_id}", response_model=ResponseModel)
 async def delete_threshold(
     threshold_id: str,
+    patient_id: Optional[str] = Query(None, pattern=r"^[\w-]{1,128}$"),
     current_user: UserResponse = Depends(get_current_user),
     service: HealthAlertService = Depends(get_health_alert_service)
 ):
     """删除健康数据阈值配置"""
-    _require_management_role(current_user)
-    result = await service.delete_threshold(threshold_id)
+    await _threshold_scope(service, current_user, patient_id)
+    result = await service.delete_threshold(threshold_id, patient_id)
     if not result:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -252,6 +184,7 @@ async def delete_threshold(
 
 @router.get("/thresholds", response_model=List[ThresholdResponse])
 async def list_thresholds(
+    patient_id: Optional[str] = Query(None, pattern=r"^[\w-]{1,128}$"),
     data_type: Optional[str] = Query(None, description="数据类型过滤"),
     vital_type: Optional[str] = Query(None, description="生命体征类型过滤"),
     test_name: Optional[str] = Query(None, description="实验室检查名称过滤"),
@@ -263,9 +196,10 @@ async def list_thresholds(
     service: HealthAlertService = Depends(get_health_alert_service)
 ):
     """列出健康数据阈值配置"""
-    _require_management_role(current_user)
+    await _threshold_scope(service, current_user, patient_id)
     try:
         thresholds = await service.list_thresholds(
+            patient_id=patient_id,
             data_type=data_type,
             vital_type=vital_type,
             test_name=test_name,

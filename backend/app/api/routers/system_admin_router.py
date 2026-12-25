@@ -510,6 +510,36 @@ class OperationsWrite(BaseModel):
         return values
 
 
+class SecuritySettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    session_timeout_minutes: int = Field(ge=15, le=480)
+    login_notifications: bool
+
+
+class SystemSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    maintenance_mode: bool
+    data_retention_days: int = Field(ge=7, le=3650)
+    backup_frequency: Literal["hourly", "daily", "weekly", "monthly"]
+    log_level: Literal["debug", "info", "warning", "error"]
+
+
+class OperationsChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected: SecuritySettings | SystemSettings
+    values: SecuritySettings | SystemSettings
+
+
+@router.patch("/settings/operations")
+async def change_operation_settings(payload: OperationsChange, current_user: UserResponse = Depends(get_current_user),
+                                    db: AsyncIOMotorDatabase = Depends(get_database)):
+    await _require_admin(current_user)
+    if type(payload.expected) is not type(payload.values):
+        raise HTTPException(422, detail={"code": "INVALID_OPERATIONS"})
+    from app.operations.runtime import save_operations
+    return await save_operations(db, payload.values, expected=payload.expected.model_dump())
+
+
 @router.put("/settings/appearance")
 async def update_platform_appearance(payload: PlatformWrite, response: Response,
                                      current_user: UserResponse = Depends(get_current_user),

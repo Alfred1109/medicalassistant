@@ -1,5 +1,6 @@
 """Explicit clinical publication and strictly projected patient reads."""
 from datetime import date
+from typing import Literal
 from fastapi import APIRouter, Depends, Query, Response
 from app.episodes.domain import Assignment, ReviewBrief, CourseConclusion, TakeTask
 from app.episodes.service import Episodes
@@ -35,9 +36,10 @@ async def my_training_day(day: date, actor=Depends(get_current_active_user), db=
 
 
 @router.get("/my-plans")
-async def my_plans(skip: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100),
+async def my_plans(intervention: Literal["diet", "exercise"] | None = None,
+                   skip: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100),
                    actor=Depends(get_current_active_user), svc=Depends(service)):
-    return await svc.patient_list(actor, skip=skip, limit=limit)
+    return await svc.patient_list(actor, skip=skip, limit=limit, intervention=intervention)
 
 
 @router.get("/my-plans/{plan_id}")

@@ -62,6 +62,49 @@ def _format_number(value) -> str:
     return str(value)
 
 
+def _metric_types(value):
+    # The device pipeline uses singular names, older management clients use plurals.
+    for aliases in (["vital_sign", "vital_signs"], ["lab_result", "lab_results"]):
+        if value in aliases:
+            return aliases
+    return [value]
+
+
+def _validate_ranges(data):
+    import math
+    ranges = [data.normal_range, data.warning_range, data.critical_range]
+    if not data.name.strip() or not any(ranges):
+        raise ValueError("Missing threshold")
+    metric = _metric_types(data.data_type)[0]
+    if (metric == "vital_sign" and not data.vital_type) or (metric == "lab_result" and not data.test_name):
+        raise ValueError("Missing metric")
+    if data.vital_type == "blood_pressure":
+        keys = {"systolic", "diastolic"}
+        if any(set(r) - keys for r in ranges) or not all(any(r.get(k) for r in ranges) for k in keys):
+            raise ValueError("Both pressure components required")
+        ranges = [bounds for r in ranges for bounds in r.values()]
+    for bounds in ranges:
+        if not isinstance(bounds, dict) or set(bounds) - {"min", "max"}:
+            raise ValueError("Invalid bounds")
+        if any(type(v) not in (float, int) or not math.isfinite(v) for v in bounds.values()):
+            raise ValueError("Invalid number")
+        if bounds.get("min", -math.inf) > bounds.get("max", math.inf):
+            raise ValueError("Inverted range")
+
+
+def _conditions_match(conditions, values):
+    for key, expected in conditions.items():
+        if key not in values:
+            return False
+        value = values[key]
+        if isinstance(expected, dict) and ("min" in expected or "max" in expected):
+            if ("min" in expected and value < expected["min"]) or ("max" in expected and value > expected["max"]):
+                return False
+        elif value != expected:
+            return False
+    return True
+
+
 class HealthAlertService:
     """
     健康数据预警服务
@@ -112,24 +155,9 @@ class HealthAlertService:
         Returns:
             ThresholdResponse: 创建成功的阈值响应
         """
-        # 创建阈值对象
-        threshold = HealthDataThreshold(
-            name=data.name,
-            data_type=data.data_type,
-            vital_type=data.vital_type,
-            test_name=data.test_name,
-            normal_range=data.normal_range,
-            warning_range=data.warning_range,
-            critical_range=data.critical_range,
-            unit=data.unit,
-            description=data.description,
-            applies_to=data.applies_to,
-            created_by=data.created_by,
-            is_active=data.is_active,
-            is_default=data.is_default,
-            metadata=data.metadata
-        )
-        
+        _validate_ranges(data)
+        threshold = HealthDataThreshold(**data.model_dump())
+
         # 插入数据库
         result = await self.thresholds.insert_one(threshold.to_mongo())
         
@@ -263,108 +291,33 @@ class HealthAlertService:
         # 返回响应
         return self._map_threshold_to_response(threshold)
     
-    async def get_threshold(self, threshold_id: str) -> Optional[ThresholdResponse]:
-        """获取阈值配置
-        
-        Args:
-            threshold_id: 阈值配置ID
-            
-        Returns:
-            Optional[ThresholdResponse]: 阈值响应，不存在则返回None
-        """
-        # 查询数据库
-        threshold_doc = await self.thresholds.find_one({"_id": ObjectId(threshold_id)})
-        if not threshold_doc:
+    async def get_threshold(self, threshold_id: str, patient_id: Optional[str] = None) -> Optional[ThresholdResponse]:
+        if not ObjectId.is_valid(threshold_id):
             return None
-        
-        # 创建对象并返回响应
-        threshold = HealthDataThreshold.from_mongo(threshold_doc)
-        return self._map_threshold_to_response(threshold)
-    
+        doc = await self.thresholds.find_one({"_id": ObjectId(threshold_id), "patient_id": patient_id})
+        return self._map_threshold_to_response(HealthDataThreshold.from_mongo(doc)) if doc else None
+
     async def update_threshold(self, threshold_id: str, data: ThresholdUpdate) -> Optional[ThresholdResponse]:
-        """更新阈值配置
-        
-        Args:
-            threshold_id: 阈值配置ID
-            data: 更新请求数据
-            
-        Returns:
-            Optional[ThresholdResponse]: 更新后的阈值响应，不存在则返回None
-        """
-        # 查询阈值配置
-        threshold_doc = await self.thresholds.find_one({"_id": ObjectId(threshold_id)})
-        if not threshold_doc:
+        current = await self.get_threshold(threshold_id, data.patient_id)
+        if not current:
             return None
-        
-        # 创建对象
-        threshold = HealthDataThreshold.from_mongo(threshold_doc)
-        
-        # 更新字段
-        update_data = {}
-        if data.name is not None:
-            update_data["name"] = data.name
-            threshold.name = data.name
-        if data.normal_range is not None:
-            update_data["normal_range"] = data.normal_range
-            threshold.normal_range = data.normal_range
-        if data.warning_range is not None:
-            update_data["warning_range"] = data.warning_range
-            threshold.warning_range = data.warning_range
-        if data.critical_range is not None:
-            update_data["critical_range"] = data.critical_range
-            threshold.critical_range = data.critical_range
-        if data.description is not None:
-            update_data["description"] = data.description
-            threshold.description = data.description
-        if data.applies_to is not None:
-            update_data["applies_to"] = data.applies_to
-            threshold.applies_to = data.applies_to
-        if data.is_active is not None:
-            update_data["is_active"] = data.is_active
-            threshold.is_active = data.is_active
-        if data.is_default is not None:
-            update_data["is_default"] = data.is_default
-            threshold.is_default = data.is_default
-        if data.metadata is not None:
-            update_data["metadata"] = data.metadata
-            threshold.metadata = data.metadata
-        if data.updated_by is not None:
-            update_data["updated_by"] = data.updated_by
-            threshold.updated_by = data.updated_by
-        
-        # 更新时间
-        update_data["updated_at"] = datetime.utcnow()
-        threshold.updated_at = update_data["updated_at"]
-        
-        # 更新数据库
-        if update_data:
-            await self.thresholds.update_one(
-                {"_id": ObjectId(threshold_id)},
-                {"$set": update_data}
-            )
-        
-        # 返回响应
-        return self._map_threshold_to_response(threshold)
-    
-    async def delete_threshold(self, threshold_id: str) -> bool:
-        """删除阈值配置
-        
-        Args:
-            threshold_id: 阈值配置ID
-            
-        Returns:
-            bool: 删除成功返回True，不存在返回False
-        """
-        # 查询阈值配置
-        threshold_doc = await self.thresholds.find_one({"_id": ObjectId(threshold_id)})
-        if not threshold_doc:
+        changes = data.model_dump(exclude_unset=True, exclude_none=True, exclude={"patient_id"})
+        if "data_type" in changes:
+            changes["test_name" if _metric_types(data.data_type)[0] == "vital_sign" else "vital_type"] = None
+        _validate_ranges(current.model_copy(update=changes))
+        changes["updated_at"] = datetime.utcnow()
+        result = await self.thresholds.update_one(
+            {"_id": ObjectId(threshold_id), "patient_id": data.patient_id}, {"$set": changes})
+        if result.matched_count:
+            return await self.get_threshold(threshold_id, data.patient_id)
+        return None
+
+    async def delete_threshold(self, threshold_id: str, patient_id: Optional[str] = None) -> bool:
+        if not ObjectId.is_valid(threshold_id):
             return False
-        
-        # 删除阈值配置
-        await self.thresholds.delete_one({"_id": ObjectId(threshold_id)})
-        
-        return True
-    
+        result = await self.thresholds.delete_one({"_id": ObjectId(threshold_id), "patient_id": patient_id})
+        return bool(result.deleted_count)
+
     async def list_thresholds(
         self,
         data_type: Optional[str] = None,
@@ -373,7 +326,8 @@ class HealthAlertService:
         is_active: Optional[bool] = None,
         is_default: Optional[bool] = None,
         skip: int = 0,
-        limit: int = 100
+        limit: int = 100,
+        patient_id: Optional[str] = None,
     ) -> List[ThresholdResponse]:
         """列出阈值配置
         
@@ -390,9 +344,9 @@ class HealthAlertService:
             List[ThresholdResponse]: 阈值响应列表
         """
         # 构建查询条件
-        query = {}
+        query = {"patient_id": patient_id}
         if data_type:
-            query["data_type"] = data_type
+            query["data_type"] = {"$in": _metric_types(data_type)}
         if vital_type:
             query["vital_type"] = vital_type
         if test_name:
@@ -414,7 +368,8 @@ class HealthAlertService:
         data_type: str,
         vital_type: Optional[str] = None,
         test_name: Optional[str] = None,
-        patient_data: Optional[Dict[str, Any]] = None
+        patient_data: Optional[Dict[str, Any]] = None,
+        patient_id: Optional[str] = None,
     ) -> Optional[HealthDataThreshold]:
         """查找适用的阈值配置
         
@@ -429,7 +384,7 @@ class HealthAlertService:
         """
         # 构建基本查询条件
         query = {
-            "data_type": data_type,
+            "data_type": {"$in": _metric_types(data_type)},
             "is_active": True
         }
         
@@ -438,39 +393,16 @@ class HealthAlertService:
         if test_name:
             query["test_name"] = test_name
         
-        # 首先尝试查找非默认配置
-        non_default_query = {**query, "is_default": False}
-        non_default_doc = await self.thresholds.find_one(non_default_query)
-        
-        if non_default_doc:
-            threshold = HealthDataThreshold.from_mongo(non_default_doc)
-            
-            # 检查applies_to条件是否匹配
-            if patient_data and threshold.applies_to:
-                for key, condition in threshold.applies_to.items():
-                    if key in patient_data:
-                        patient_value = patient_data[key]
-                        # 范围条件检查
-                        if isinstance(condition, dict) and "min" in condition and "max" in condition:
-                            if patient_value < condition.get("min", 0) or patient_value > condition.get("max", 999999):
-                                continue
-                        # 精确值检查
-                        elif patient_value != condition:
-                            continue
-                    else:
-                        continue
-            
-            return threshold
-        
-        # 如果没有找到非默认配置，尝试查找默认配置
-        default_query = {**query, "is_default": True}
-        default_doc = await self.thresholds.find_one(default_query)
-        
-        if default_doc:
-            return HealthDataThreshold.from_mongo(default_doc)
-        
+        # Scope is supplied by the authorized caller, never inferred from attributes.
+        for scope in ([patient_id, None] if patient_id else [None]):
+            cursor = self.thresholds.find({**query, "patient_id": scope}).sort("_id", 1)
+            rows = await cursor.to_list(length=None)
+            for doc in sorted(rows, key=lambda row: row.get("is_default", False)):
+                threshold = HealthDataThreshold.from_mongo(doc)
+                if _conditions_match(threshold.applies_to, patient_data or {}):
+                    return threshold
         return None
-    
+
     def _map_threshold_to_response(self, threshold: HealthDataThreshold) -> ThresholdResponse:
         """将阈值对象映射为响应对象
         
@@ -482,6 +414,7 @@ class HealthAlertService:
         """
         return ThresholdResponse(
             id=threshold._id,
+            patient_id=threshold.patient_id,
             name=threshold.name,
             data_type=threshold.data_type,
             vital_type=threshold.vital_type,
@@ -651,7 +584,8 @@ class HealthAlertService:
             data_type=data_type,
             vital_type=vital_type,
             test_name=test_name,
-            patient_data=patient_data
+            patient_data=patient_data,
+            patient_id=patient_id,
         )
         
         if not threshold:

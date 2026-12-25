@@ -137,6 +137,17 @@ async def _exercise_report_api():
 
             from unittest.mock import AsyncMock, patch
             outcome = {**period, "kind": "outcome"}
+            before = await db.rehab_progress_reports.count_documents({})
+            preview = f"/patients/{patient}/readiness"
+            journey = f"/patients/{patient}/journey?plan_id={plan}"
+            for denied in ("patient", "outside", "admin"):
+                assert (await request("POST", preview, denied, json=outcome)).status_code == 403
+                assert (await request("GET", journey, denied)).status_code == 403
+            facts = (await request("GET", journey, "doctor")).json()
+            assert facts["published"] and not facts["reassessed"] and not facts["outcome"]
+            check = (await request("POST", preview, "manager", json=outcome)).json()
+            assert check["comparison_count"] == 0 and check["questionnaire_count"] == 1
+            assert await db.rehab_progress_reports.count_documents({}) == before
             created = await request("POST", f"/patients/{patient}", "manager", json=outcome)
             assert created.status_code == 200, created.text
             path = "/" + created.json()["id"]
@@ -157,6 +168,8 @@ async def _exercise_report_api():
                     "media_id":kind,"evaluation":{"assessment":"adequate"},
                     "quality":{"person_detected":True,"warnings":[]},"joint_rom":{"knee":{"range_deg":value*10,"samples":12}}})
             assert (await request("POST", path + "/compose?revision=1", "manager")).status_code == 409
+            check = (await request("POST", preview, "doctor", json=outcome)).json()
+            assert check["comparison_count"] == 3
             updated = await request("POST", f"/patients/{patient}", "manager", json={**outcome,"refresh_revision":1})
             assert [x["change"] for x in updated.json()["snapshot"]["comparisons"]] == ["-4","-2","-40"]
             with patch("app.services.rehab_outcomes.complete_text", new_callable=AsyncMock) as model:

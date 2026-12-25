@@ -207,6 +207,29 @@ class SystemAdminRouterContractTests(unittest.IsolatedAsyncioTestCase):
         removed = await self._client.put("/api/admin/settings/registration", json={"allow_registration": True})
         self.assertEqual(removed.status_code, 404)
 
+    async def test_scoped_settings_compare_before_write_and_prune_only_on_retention_change(self):
+        db = FakeDatabase()
+        db.system_settings, db.audit_logs, db.notifications = AsyncMock(), AsyncMock(), AsyncMock()
+        db.system_settings.find_one.return_value = {"data_retention_days": 1000}
+        self._setup(db)
+        url = "/api/admin/settings/operations"
+        security = dict(session_timeout_minutes=480, login_notifications=True)
+        system = dict(maintenance_mode=False, data_retention_days=1000, backup_frequency="daily", log_level="info")
+        for values in [system, {**security, "maintenance_mode": True}]:
+            self.assertEqual((await self._client.patch(url, json=dict(expected=security, values=values))).status_code, 422)
+        change = dict(expected=security, values=dict(security, login_notifications=False))
+        self.assertEqual((await self._client.patch(url, json=change)).status_code, 200)
+        update = db.system_settings.update_one.await_args.args[1]["$set"]
+        self.assertEqual(set(update), {*security, "updated_at"})
+        with patch("app.operations.runtime.logging.getLogger"):
+            for days, status in [(900, 409), (1000, 200)]:
+                result = await self._client.patch(url, json=dict(expected=dict(system, data_retention_days=days),
+                                                                  values=dict(system, data_retention_days=30)))
+                self.assertEqual(result.status_code, status)
+        self.assertEqual(db.system_settings.update_one.await_count, 2)
+        db.audit_logs.delete_many.assert_awaited_once()
+        db.notifications.delete_many.assert_awaited_once()
+
     # ---------- GET /admin/patients ----------
 
     async def test_patients_empty_db_returns_empty_list(self):

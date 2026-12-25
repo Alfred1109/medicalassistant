@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from app.services import rehab_outcomes
 from app.episodes.scope import evidence_filter
-from app.core.patient_access import resolve_self_patient_entity
+from app.core.patient_access import patient_domain_context, resolve_self_patient_entity
 from app.core.patient_identity import identity_candidates
 from app.services.device_health_data import SOURCE_AUTOMATED_SIMULATED
 from app.services.rehab_publication_service import (
@@ -174,13 +174,99 @@ class RehabReportService:
         cycle_count = await self.db.rehab_training_cycles.count_documents(
             {"plan_id": plan_id, "start_date": {"$gte": start}, "end_date": {"$lte": end},
              "status": "accepted"}, session=session)
-        extra = {"comparisons": await rehab_outcomes.comparisons(self.db, events, session)} if kind == "outcome" else {}
+        extra = {}
+        if kind == "outcome":
+            extra["comparisons"] = await rehab_outcomes.comparisons(self.db, events, session)
+            extra["diet_count"] = await self.db.rehab_execution_events.count_documents(
+                {**events, "intervention_type": "diet", "diet_log": {"$type": "object"}}, session=session)
+            training = {**events, "intervention_type": "exercise",
+                        "execution_status": {"$in": ["completed", "partial"]}}
+            extra["training_count"] = await self.db.rehab_execution_events.count_documents(training, session=session)
+            extra["verified_training_count"] = await self.db.rehab_execution_events.count_documents(
+                {**training, "clinical_review.status": "verified"}, session=session)
+            extra["missed_count"] = await self.db.rehab_execution_events.count_documents(
+                {**events, "intervention_type": "exercise", "execution_status": "not_done"}, session=session)
+            context = await patient_domain_context(self.db, session=session)
+            diary_owner = (await context.linked_account_id(plan["patient_id"]) if context.is_canonical
+                           else str(plan["patient_id"]))
+            extra["diary_days"] = len(await self.db["patientmanager.daily_records"].aggregate([
+                {"$match": {"user_id": diary_owner, "date": {"$gte": start, "$lt": (date.fromisoformat(end) + timedelta(days=1)).isoformat()}}},
+                {"$group": {"_id": {"$substrCP": ["$date", 0, 10]}}}], session=session).to_list(length=366)) if diary_owner else 0
         return {**extra, **({"episode_id": plan["episode_id"], "followup_scope": "plan"} if references is not None else {}),
                 "patient_name": str(patient.get("name") or "患者"), "plan_name": content["name"],
                 "goal": content["goal"], "publication_id": str(version["_id"]),
                 "followup_count": followup_count, "questionnaire_count": questionnaire_count,
                 "measurements": measurements, "feedback_count": feedback_count,
                 "verified_feedback_count": verified_count, "accepted_cycle_count": cycle_count}
+
+    async def readiness(self, patient_id, actor, payload):
+        """Preview the same period and authorization as generation, without persisting a draft."""
+        self._staff(actor)
+
+        async def read(session):
+            plan = await self.publication._plan(payload.plan_id, session)
+            if str(plan["patient_id"]) != patient_id:
+                raise error("REHAB_REPORT_PLAN_MISMATCH", "该方案不属于所选患者", 404)
+            patient = await self.publication._authorize(plan, actor, session, write=True)
+            snapshot = await self._snapshot(plan, patient, payload.start_date.isoformat(),
+                                            payload.end_date.isoformat(), session, "outcome")
+            return {"comparison_count": len(snapshot["comparisons"]),
+                    **{key: snapshot[key] for key in ("training_count", "verified_training_count",
+                       "diet_count", "diary_days", "followup_count", "questionnaire_count", "accepted_cycle_count")}}
+
+        return await run_rehab_transaction(self.db, read)
+
+    async def journey(self, patient_id, actor, plan_id):
+        from app.services.rehab_feedback_service import RehabFeedbackService
+        self._staff(actor)
+
+        async def read(session):
+            await self._patient(patient_id, actor, session)
+            async def exists(collection, query):
+                return bool(await collection.find_one(query, {"_id": 1}, session=session))
+
+            scope = {"patient_id": {"$in": identity_candidates([patient_id])}}
+            intake = await self.db.clinical_patient_intakes.find_one(
+                {"_id": patient_id}, {"status": 1}, session=session)
+            facts = {
+                "linked": await exists(self.db.external_patient_links,
+                                       {"local_patient_id": patient_id, "status": "verified"}),
+                "chart": await exists(self.db.clinical_charts, {"_id": patient_id, "revision": {"$gt": 0}}),
+                "intake": (intake or {}).get("status"),
+                "icf": await exists(self.db.icf_assessments, {**scope, "deleted": {"$ne": True},
+                                                              "review_status": "reviewed"}),
+            }
+            if not plan_id:
+                return facts
+            plan = await self.publication._plan(plan_id, session)
+            if str(plan["patient_id"]) != patient_id or plan.get("deleted") or plan.get("status") not in (
+                    "draft", "active", "completed"):
+                raise error("REHAB_REPORT_PLAN_MISMATCH", "该方案不可用", 404)
+            await self.publication._authorize(plan, actor, session)
+            scoped = {**scope, "plan_id": plan_id}
+            facts["initial"] = await exists(self.db.rehab_assessments,
+                {**scoped, "assessment_type": "initial", "deleted": {"$ne": True}})
+            if not plan.get("published_version_id"):
+                return facts
+            publication = await self.publication._published(plan, session)
+            cycles = self.db.rehab_training_cycles
+            complete = plan.get("status") == "completed"
+            facts.update(
+                published=True, completed=complete,
+                exercise=any(row["intervention_type"] == "exercise" for row in publication.get("items_snapshot") or []),
+                execution=await exists(self.db.rehab_execution_events, {**scoped, "event_type": PATIENT_REPORT,
+                                                                        "schema_version": REPORT_SCHEMA}),
+                pending_review=await RehabFeedbackService(self.db).has_unverified_training(plan_id, session),
+                open_cycles=await cycles.count_documents({"plan_id": plan_id, "status": {"$ne": "accepted"}}, session=session),
+                accepted=await cycles.count_documents({"plan_id": plan_id, "status": "accepted"}, session=session),
+                reassessed=bool((plan.get("completion") or {}).get("reassessment")) if complete else
+                           bool((await self.publication.reassessment_candidates(plan, session))["items"]),
+                outcome=await exists(self.reports, {**scoped, "kind": "outcome", "status": "published",
+                                                    "snapshot.publication_id": str(publication["_id"])}),
+            )
+            return facts
+
+        return await run_rehab_transaction(self.db, read)
 
     async def generate(self, patient_id, actor, payload):
         self._staff(actor)

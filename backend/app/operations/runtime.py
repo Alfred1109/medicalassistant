@@ -34,16 +34,32 @@ async def read_operations(db):
     return public_settings(await db.system_settings.find_one({"_id": "system"}))
 
 
-async def save_operations(db, payload):
-    if payload.log_level not in LOG_LEVELS or payload.backup_frequency not in {"hourly", "daily", "weekly", "monthly"}:
-        raise HTTPException(422, detail={"code": "INVALID_OPERATIONS"})
+async def save_operations(db, payload, *, expected=None):
     changes = payload.model_dump()
+    if "log_level" in changes and (payload.log_level not in LOG_LEVELS or
+                                    payload.backup_frequency not in {"hourly", "daily", "weekly", "monthly"}):
+        raise HTTPException(422, detail={"code": "INVALID_OPERATIONS"})
+    selector = {"_id": "system"}
+    if expected is not None:
+        # Compare effective defaults first, then atomically match the stored fields
+        # (including missing fields) without blocking edits in the other tab.
+        row = await db.system_settings.find_one(selector) or {}
+        current = public_settings(row)
+        if any(current[key] != value for key, value in expected.items()):
+            raise HTTPException(409, detail={"code": "SETTINGS_CHANGED"})
+        selector.update({key: row.get(key) for key in expected})
     changes["updated_at"] = _now()
-    await db.system_settings.update_one({"_id": "system"}, {"$set": changes}, upsert=True)
-    logging.getLogger().setLevel(LOG_LEVELS[payload.log_level])
-    cutoff = _now() - timedelta(days=payload.data_retention_days)
-    await db.audit_logs.delete_many({"created_at": {"$lt": cutoff}})
-    await db.notifications.delete_many({"time": {"$lt": cutoff.replace(tzinfo=None)}})
+    try:
+        await db.system_settings.update_one(selector, {"$set": changes}, upsert=True)
+    except DuplicateKeyError as exc:
+        raise HTTPException(409, detail={"code": "SETTINGS_CHANGED"}) from exc
+    if "log_level" in changes:
+        logging.getLogger().setLevel(LOG_LEVELS[payload.log_level])
+    if "data_retention_days" in changes and (expected is None or
+                                              expected["data_retention_days"] != payload.data_retention_days):
+        cutoff = _now() - timedelta(days=payload.data_retention_days)
+        await db.audit_logs.delete_many({"created_at": {"$lt": cutoff}})
+        await db.notifications.delete_many({"time": {"$lt": cutoff.replace(tzinfo=None)}})
     return await read_operations(db)
 
 

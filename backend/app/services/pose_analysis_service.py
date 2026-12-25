@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
@@ -28,6 +29,12 @@ def _now_utc() -> datetime:
 def _project_analysis(doc: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     if not doc:
         return None
+    updated = doc.get("updated_at")
+    if doc["status"] in {"pending", "processing"} and isinstance(updated, datetime):
+        stamp = updated if updated.tzinfo else updated.replace(tzinfo=timezone.utc)
+        if stamp < _now_utc() - timedelta(minutes=15):
+            # Read-only timeout: a slow worker can still finish until explicitly retried.
+            doc = {**doc, "status": "failed", "error": "分析超时或服务中断，请重新分析"}
     return {
         "media_id": doc["media_id"],
         "plan_id": doc["plan_id"],
@@ -203,6 +210,7 @@ class PoseAnalysisService:
             "exercise_name": exercise_name,
             "body_part": body_part,
             "status": "pending",
+            "attempt_id": uuid4().hex,
             "video_meta": None,
             "quality": None,
             "joint_rom": None,
@@ -240,6 +248,12 @@ class PoseAnalysisService:
             "exercise_name": resolved_name,
             "body_part": resolved_part,
             "status": "pending",
+            "attempt_id": uuid4().hex,
+            "video_meta": None,
+            "quality": None,
+            "joint_rom": None,
+            "evaluation": None,
+            "preview": None,
             "error": None,
             "updated_at": now,
             "completed_at": None,
@@ -249,10 +263,6 @@ class PoseAnalysisService:
                 "media_id": media_id,
                 "feedback_id": None,
                 "prescription_item_id": None,
-                "video_meta": None,
-                "quality": None,
-                "joint_rom": None,
-                "evaluation": None,
                 "created_at": now,
             })
         await self.coll.update_one({"media_id": media_id}, {"$set": update_fields}, upsert=True)
@@ -348,10 +358,13 @@ class PoseAnalysisService:
         if not doc:
             return None
 
-        await self.coll.update_one(
-            {"media_id": media_id},
+        attempt = {"media_id": media_id, "attempt_id": doc.get("attempt_id")}
+        claimed = await self.coll.update_one(
+            {**attempt, "status": "pending"},
             {"$set": {"status": "processing", "updated_at": _now_utc()}},
         )
+        if not claimed.matched_count:
+            return _project_analysis(await self.coll.find_one({"media_id": media_id}))
 
         file_path = doc["file_path"]
         initial_name = doc.get("exercise_name") or ""
@@ -383,7 +396,7 @@ class PoseAnalysisService:
 
             now = _now_utc()
             await self.coll.update_one(
-                {"media_id": media_id},
+                attempt,
                 {
                     "$set": {
                         "status": "completed",
@@ -398,10 +411,14 @@ class PoseAnalysisService:
                     }
                 },
             )
+        except asyncio.CancelledError:
+            await self.coll.update_one(attempt, {"$set": {
+                "status": "failed", "error": "分析中断，请重新分析", "updated_at": _now_utc()}})
+            raise
         except Exception as exc:
             logger.warning("Pose analysis failed for media %s: %s", media_id, exc)
             await self.coll.update_one(
-                {"media_id": media_id},
+                attempt,
                 {
                     "$set": {
                         "status": "failed",

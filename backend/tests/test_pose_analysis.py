@@ -546,3 +546,16 @@ class PoseAsyncServiceAndRouterTests(unittest.IsolatedAsyncioTestCase):
                     guidance_video_url=f"/api/rehabilitation/exercises/media/{demo_name}",
                 )
                 self.assertEqual(mocked.call_count, 2)
+
+
+def test_interrupted_pose_projection_does_not_mask_a_later_result():
+    from app.services.pose_analysis_service import _project_analysis, _now_utc
+    from datetime import timedelta
+    row = dict(media_id="clip", plan_id="plan", patient_id="owner", status="processing",
+               updated_at=_now_utc().replace(tzinfo=None))
+    assert _project_analysis(row)["status"] == "processing"
+    row["updated_at"] -= timedelta(minutes=16)
+    assert _project_analysis(row)["status"] == "failed"
+    assert row["status"] == "processing"
+    row["status"] = "completed"
+    assert _project_analysis(row)["status"] == "completed"

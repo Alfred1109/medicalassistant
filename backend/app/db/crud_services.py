@@ -89,7 +89,7 @@ class PatientCRUD(CRUDBase[Patient]):
         return {
             "id": str(patient_doc["_id"]),
             "name": patient_doc.get("name", "未知患者"),
-            "age": patient_doc.get("age", demographic.get("age", 0)),
+            "age": patient_doc.get("age", demographic.get("age")),
             "gender": patient_doc.get("gender", demographic.get("gender", "未知")),
             "diagnosis": patient_doc.get("diagnosis") or (patient_doc.get("medical_info") or {}).get("diagnosis"),
             "status": patient_doc.get("status", "未知")
@@ -157,7 +157,7 @@ class PatientCRUD(CRUDBase[Patient]):
             return [{
                 "id": doc["patient_id"],
                 "name": doc.get("name") or "未知患者",
-                "age": (doc.get("demographic_info") or {}).get("age", 0),
+                "age": (doc.get("demographic_info") or {}).get("age"),
                 "gender": (doc.get("demographic_info") or {}).get("gender", "未知"),
                 "diagnosis": (doc.get("medical_info") or {}).get("diagnosis", None),
                 "status": doc.get("status", "未知"),
