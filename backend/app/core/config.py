@@ -6,7 +6,8 @@ from dotenv import load_dotenv
 import secrets
 import re
 
-load_dotenv()
+if os.getenv("REHAB_LOCAL_DEMO") != "1":
+    load_dotenv()
 
 
 def _read_env_values(path: str) -> Dict[str, str]:
@@ -59,7 +60,9 @@ def _apply_local_text_model() -> None:
                 break
 
 
-_apply_local_text_model()
+# Never import sibling projects’ model or mail settings in the isolated demo.
+if os.getenv("REHAB_LOCAL_DEMO") != "1":
+    _apply_local_text_model()
 
 
 def vision_configuration():

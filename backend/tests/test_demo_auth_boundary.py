@@ -87,6 +87,76 @@ class RealDemoDatabaseTests(unittest.IsolatedAsyncioTestCase):
         await self.client.drop_database(self.name)
         self.client.close()
 
+    async def test_local_exercises_are_owner_scoped_and_idempotent(self):
+        from fastapi import HTTPException
+        from datetime import datetime, timezone
+        from app.tools.demo_runtime import Answer, answer, forms
+
+        oid = (await self.db.demo_questionnaires.insert_one({
+            "patient_id": "owner", "title": "模拟", "question": "活动", "answer": None,
+            "issued_at": datetime.now(timezone.utc)})).inserted_id
+        self.assertEqual(await forms("other", self.db), [])
+        for pid, value, allowed in [("other", "A", False), ("owner", "A", True),
+                                    ("owner", "A", True), ("owner", "B", False)]:
+            if allowed:
+                self.assertTrue((await answer(str(oid), Answer(answer=value), pid, self.db))["submitted"])
+            else:
+                with self.assertRaises(HTTPException) as err:
+                    await answer(str(oid), Answer(answer=value), pid, self.db)
+                self.assertEqual(err.exception.status_code, 409)
+        self.assertEqual((await forms("owner", self.db))[0]["answer"], "A")
+        self.assertEqual(await self.db.integration_fill_tasks.count_documents({}), 0)
+
+    async def test_case_round_trip_through_authenticated_routes(self):
+        import tempfile
+        from pathlib import Path
+
+        import httpx
+        from app.db.mongodb import get_database
+        from app.main import app
+
+        if not (await self.db.command("hello")).get("setName"):
+            self.skipTest("case requires a replica set")
+        with tempfile.TemporaryDirectory() as folder, patch(
+            "app.services.rehab_feedback_service.MEDIA_DIR", Path(folder)
+        ):
+            await seed_demo.initialize_demo_database(URI, self.name, with_case=True)
+            manifest = await self.db.demo_seed_manifest.find_one({"state": "ready"})
+            case = manifest["case"]
+            plan_id = case["plan_id"]
+            with self.assertRaises(ValueError):
+                await seed_demo.initialize_demo_database(URI, self.name, with_case=True)
+            with patch.dict(app.dependency_overrides, {get_database: lambda: self.db}):
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app), base_url="http://test/api/"
+                ) as http:
+                    async def read(path):
+                        response = await http.get(path)
+                        self.assertEqual(response.status_code, 200, response.text)
+                        return response.json()
+
+                    for _, email, password, role in seed_demo.DEMO_USERS:
+                        login = await http.post("users/login", data={"username": email, "password": password})
+                        self.assertEqual(login.status_code, 200)
+                        http.headers["Authorization"] = "Bearer " + login.json()["access_token"]
+                        if role == "admin":
+                            continue
+                        if role == "patient":
+                            plans = await read("rehabilitation/publications/my-plans")
+                            if email == "test@example.com":
+                                self.assertEqual(plans["items"], [])
+                                self.assertEqual((await read("rehabilitation/reports"))["items"], [])
+                                continue
+                            self.assertEqual(plans["items"][0]["version_id"], case["version_id"])
+                            reports = await read("rehabilitation/reports")
+                            self.assertCountEqual([r["id"] for r in reports["items"]], case["report_ids"])
+                        else:
+                            episode = await read(f"rehabilitation/publications/plans/{plan_id}/episode")
+                            self.assertEqual(episode["assignment"]["episode_id"], case["episode_id"])
+                            await read("health-records/followups/" + case["followup_id"])
+                        history = await read(f"rehabilitation/plans/{plan_id}/patient-feedback")
+                        self.assertEqual(history["items"][0]["id"], case["feedback_id"])
+
     async def test_explicit_seed_uses_hashes_and_never_resets_existing_users(self):
         self.assertEqual(await seed_demo.initialize_demo_database(URI, self.name), 5)
         service = UserService(self.db)

@@ -28,7 +28,7 @@ def validate_target(mongo_url: str, database: str) -> None:
         raise ValueError("Use a new database named medicalassistant_demo_<unique suffix of at least 8 characters>")
 
 
-async def initialize_demo_database(mongo_url: str, database: str) -> int:
+async def initialize_demo_database(mongo_url: str, database: str, *, with_case: bool = False) -> int:
     """Refuse all existing databases; never reset users or migrate patient data."""
     validate_target(mongo_url, database)
     client = AsyncIOMotorClient(
@@ -40,6 +40,10 @@ async def initialize_demo_database(mongo_url: str, database: str) -> int:
         await db.command("ping")
         if await db.list_collection_names():
             raise ValueError("Database already has collections; no accounts were changed. Select a new demo database")
+        if with_case:
+            hello = await db.command("hello")
+            if not (hello.get("setName") and hello.get("isWritablePrimary")):
+                raise ValueError("A writable local replica set is required for the synthetic case")
         # An explicit collection claim makes concurrent initialization fail before
         # creating users. A partial run remains visible and cannot be overwritten.
         manifest = await db.create_collection("demo_seed_manifest")
@@ -48,9 +52,16 @@ async def initialize_demo_database(mongo_url: str, database: str) -> int:
             "synthetic_only": True, "state": "initializing",
         })
         service = UserService(db)
+        actors = {}
         for name, email, password, role in DEMO_USERS:
-            await service.create_user(UserCreate(name=name, email=email, password=password, role=role))
-        await manifest.update_one({"_id": "synthetic-demo-v1"}, {"$set": {"state": "ready", "user_count": len(DEMO_USERS)}})
+            actors[email] = await service.create_user(
+                UserCreate(name=name, email=email, password=password, role=role))
+        result = {"state": "ready", "user_count": len(DEMO_USERS)}
+        if with_case:
+            from app.tools.demo_case import create_case
+            result["case"] = await create_case(
+                db, actors["doctor@example.com"], actors["liujk@example.com"], actors["zhangsan@example.com"])
+        await manifest.update_one({"_id": "synthetic-demo-v1"}, {"$set": result})
         return len(DEMO_USERS)
     finally:
         client.close()
@@ -60,9 +71,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mongo-url", required=True)
     parser.add_argument("--database", required=True)
+    parser.add_argument("--with-case", action="store_true", help="Create an assigned synthetic rehabilitation case (requires a replica set)")
     args = parser.parse_args()
     try:
-        count = asyncio.run(initialize_demo_database(args.mongo_url, args.database))
+        count = asyncio.run(initialize_demo_database(args.mongo_url, args.database, with_case=args.with_case))
     except Exception as exc:
         # Do not echo a potentially credential-bearing invalid URI or DB errors.
         parser.exit(1, f"Demo initialization refused or failed ({type(exc).__name__}). Check the local isolated target; existing accounts were not reset.\n")

@@ -1,3 +1,4 @@
+import os
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -230,6 +231,9 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     )
 
 register_routers(app)
+if os.getenv("REHAB_DEMO_JOURNEY") == "1":
+    from app.tools.demo_runtime import register
+    register(app)
 
 @app.get("/api")
 async def api_root():
