@@ -1,6 +1,6 @@
 import VisitDayPicker from '../../components/HealthManager/VisitDayPicker';
 import { formatAppDate } from '../../utils/dateTime';
-import React, { useCallback, useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect, useRef } from 'react';
 import { useSelector } from 'react-redux';
 import { taskReturn } from '../../utils/clinicalTasks';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
@@ -48,6 +48,7 @@ import { validFollowUpId } from '../../utils/notificationTarget';
 import { formDialogSx, useFormExit } from '../../hooks/useFormExit';
 import { useDraftExitGuard } from '../../components/Layout/DraftExitGuard';
 import PatientJourneyBar from '../../components/common/PatientJourneyBar';
+import { operationId } from '../../utils/rehabClinicalWorkbench';
 
 const ALL_PATIENTS = 'all';
 
@@ -119,6 +120,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
 
   // 对话框状态
   const [createOpen, setCreateOpen] = useState(false);
+  const createAttempt = useRef<string | null>(null);
   const [createSourceAlertId, setCreateSourceAlertId] = useState<string>();
   const [reviewId, setReviewId] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
@@ -199,6 +201,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
     && !(sourceAlertId && (loading || error));
   const handleAddFollowUp = () => {
     if (!canCreate) return;
+    createAttempt.current = null;
     setCreateSourceAlertId(sourceAlertId);
     setCreatePatient(directoryPatient);
     setCreateForm({
@@ -230,7 +233,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
     }
     try {
       setSubmitting(true);
-      const { data } = await apiService.createFollowUp({
+      const body = {
         patient_id: createForm.patient_id,
         follow_up_type: createForm.follow_up_type,
         scheduled_date: createForm.scheduled_date.toISOString(),
@@ -238,17 +241,25 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         ...(createSourceAlertId && { source_alert_id: createSourceAlertId }),
         provider_id: currentUser?.id,
         created_by: currentUser?.id
-      });
+      };
+      if (!createAttempt.current) createAttempt.current = operationId();
+      const { data } = await apiService.createFollowUp({ ...body, request_id: createAttempt.current });
       if (!data?.id || data.patient_id !== createForm.patient_id
           || (createSourceAlertId && data.source_alert_id !== createSourceAlertId)) {
         setCreateError(text('回执与随访对象不符，请先刷新列表核对，勿重复创建。', 'Response mismatch. Check the list before creating another follow-up.'));
         return;
       }
       setCreateOpen(false);
+      createAttempt.current = null;
       showSnackbar(text('随访创建成功', 'Follow-up created.'), 'success');
       await loadFollowUps();
     } catch (err) {
-      setCreateError(apiErrorMessage(err, text('创建随访失败', 'Could not create follow-up.')));
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      setCreateError(!status || status >= 500
+        ? text('创建结果未确认，请重试同一操作或先刷新列表核对。', 'Creation is unconfirmed. Retry the same operation or check the list first.')
+        : status === 409
+          ? text('本次随访请求有冲突，请先刷新列表核对。', 'The request conflicts with an existing operation. Check the list first.')
+          : apiErrorMessage(err, text('创建随访失败', 'Could not create follow-up.')));
     } finally {
       setSubmitting(false);
     }

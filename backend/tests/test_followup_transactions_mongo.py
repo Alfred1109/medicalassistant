@@ -3,10 +3,10 @@ import asyncio
 import os
 import unittest
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -52,6 +52,106 @@ class FollowupMongoTransactionTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.client.drop_database(self.db.name)
         self.client.close()
+
+    async def test_create_request_retries_keep_one_record_and_reject_changed_payload(self):
+        patient_id, creator_id = str(ObjectId()), str(ObjectId())
+        request = FollowUpRecordCreate(patient_id=patient_id, provider_id=creator_id, created_by=creator_id,
+            follow_up_type="phone", scheduled_date=datetime.utcnow() + timedelta(days=1),
+            description="复诊随访", request_id="visit_retry_001")
+        results = await asyncio.gather(*(self.service.create_followup_record(request) for _ in range(8)))
+        self.assertEqual(len({item.id for item in results}), 1)
+        self.assertEqual(await self.db.followup_records.count_documents({"patient_id": patient_id}), 1)
+        # A new service instance models a process restart after the receipt was lost.
+        replay = await FollowupService(self.db).create_followup_record(request.model_copy())
+        self.assertEqual(replay.id, results[0].id)
+        offset = timezone(timedelta(hours=8))
+        equivalent = request.model_copy(update={"scheduled_date": request.scheduled_date.replace(tzinfo=timezone.utc).astimezone(offset)})
+        self.assertEqual((await self.service.create_followup_record(equivalent)).id, replay.id)
+        self.assertLess(abs((datetime.now(timezone.utc) - ObjectId(replay.id).generation_time).total_seconds()), 30)
+        with self.assertRaises(AppBaseException) as conflict:
+            await self.service.create_followup_record(request.model_copy(update={"description": "更改内容"}))
+        self.assertEqual((conflict.exception.status_code, conflict.exception.error_code),
+                         (409, "FOLLOWUP_CREATE_REQUEST_CONFLICT"))
+        other = await self.service.create_followup_record(request.model_copy(update={"request_id": "visit_retry_002"}))
+        self.assertNotEqual(other.id, replay.id)
+        self.assertEqual(await self.db.followup_records.count_documents({"patient_id": patient_id}), 2)
+        ledger = await self.db.followup_create_requests.find_one({"request_id": request.request_id})
+        await self.db.followup_create_requests.update_one({"_id": ledger["_id"]},
+            {"$set": {"followup_id": ObjectId(other.id)}})
+        with self.assertRaises(AppBaseException) as mismatched:
+            await self.service.create_followup_record(request)
+        self.assertEqual(mismatched.exception.error_code, "FOLLOWUP_CREATE_RECORD_CONFLICT")
+        await self.db.followup_create_requests.update_one({"_id": ledger["_id"]},
+            {"$set": {"followup_id": ObjectId(replay.id)}})
+        await self.db.followup_records.delete_one({"_id": ObjectId(replay.id)})
+        with self.assertRaises(AppBaseException) as removed:
+            await self.service.create_followup_record(request)
+        self.assertEqual(removed.exception.error_code, "FOLLOWUP_CREATE_RECORD_UNAVAILABLE")
+        self.assertEqual(await self.db.followup_records.count_documents({"patient_id": patient_id}), 1)
+
+    async def test_create_failure_after_reservation_rolls_back_ledger_and_allows_retry(self):
+        patient_id, creator_id = str(ObjectId()), str(ObjectId())
+        request = FollowUpRecordCreate(patient_id=patient_id, provider_id=creator_id, created_by=creator_id,
+            follow_up_type="phone", scheduled_date=datetime.utcnow() + timedelta(days=1),
+            description="失败后重试", request_id="rollback_retry_001")
+        with patch.object(self.service.followup_records, "insert_one", new=AsyncMock(side_effect=RuntimeError("injected"))):
+            with self.assertRaisesRegex(RuntimeError, "injected"):
+                await self.service.create_followup_record(request)
+        self.assertEqual(await self.db.followup_create_requests.count_documents({}), 0)
+        self.assertEqual(await self.db.followup_records.count_documents({"patient_id": patient_id}), 0)
+        created = await self.service.create_followup_record(request)
+        self.assertIsNotNone(created.id)
+        self.assertEqual(await self.db.followup_create_requests.count_documents({}), 1)
+
+    async def test_create_direct_assignment_replays_once_and_rechecks_target_access(self):
+        patient, creator, target = (ObjectId() for _ in range(3))
+        await self.db.users.insert_many([
+            {"_id": patient, "role": "patient", "is_active": True, "practitioners": [str(creator)],
+             "health_managers": [str(target)]},
+            {"_id": creator, "role": "doctor", "is_active": True},
+            {"_id": target, "role": "health_manager", "is_active": True},
+        ])
+        request = FollowUpRecordCreate(patient_id=str(patient), provider_id=str(target), created_by=str(creator),
+            follow_up_type="phone", scheduled_date=datetime.utcnow() + timedelta(days=1),
+            description="共同随访", request_id="assigned_retry_001")
+        results = await asyncio.gather(*(self.service.create_followup_record(request) for _ in range(4)))
+        self.assertEqual(len({item.id for item in results}), 1)
+        self.assertEqual(await self.db.followup_records.count_documents({"patient_id": str(patient)}), 1)
+        self.assertEqual(await self.db.audit_logs.count_documents({"resource_id": results[0].id,
+            "action": "followup_provider_assigned"}), 1)
+        await self.db.users.update_one({"_id": target}, {"$set": {"is_active": False}})
+        with self.assertRaises(AppBaseException) as denied:
+            await self.service.create_followup_record(request)
+        self.assertEqual(denied.exception.status_code, 403)
+
+    async def test_create_http_retry_rechecks_access_across_aliases(self):
+        from tests.test_followup_route_convergence import FollowupRouteConvergenceTests, _make_user
+        patient, doctor = ObjectId(), ObjectId()
+        await self.db.users.insert_many([
+            {"_id": patient, "role": "patient", "is_active": True, "practitioners": [str(doctor)]},
+            {"_id": doctor, "role": "doctor", "is_active": True},
+        ])
+        route = FollowupRouteConvergenceTests()
+        await route.asyncSetUp()
+        try:
+            route.db = self.db
+            route.user = _make_user("doctor", str(doctor))
+            payload = {"patient_id": str(patient), "provider_id": str(doctor), "follow_up_type": "phone",
+                "scheduled_date": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+                "description": "接口重试", "request_id": "http_retry_001"}
+            first = await route.client.post("/api/health-records/followups", json=payload)
+            self.assertEqual(first.status_code, 200, first.text)
+            replay = await route.client.post("/api/doctors/follow-ups", json=payload)
+            self.assertEqual(replay.status_code, 201, replay.text)
+            self.assertEqual(replay.json()["id"], first.json()["id"])
+            conflict = await route.client.post("/api/health-records/followups", json={**payload, "description": "修改"})
+            self.assertEqual(conflict.status_code, 409, conflict.text)
+            self.assertEqual(await self.db.followup_records.count_documents({"patient_id": str(patient)}), 1)
+            await self.db.users.update_one({"_id": patient}, {"$set": {"practitioners": []}})
+            denied = await route.client.post("/api/health-records/followups", json=payload)
+            self.assertEqual(denied.status_code, 403, denied.text)
+        finally:
+            await route.asyncTearDown()
 
     async def test_same_request_concurrent_and_sequential_retry_has_one_successor(self):
         responses = await asyncio.gather(*[

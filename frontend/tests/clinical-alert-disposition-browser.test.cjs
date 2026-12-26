@@ -1,11 +1,12 @@
 const assert = require('node:assert/strict');
-const { existsSync } = require('node:fs');
+const { existsSync, mkdirSync } = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 let chromium;
 try { ({ chromium } = require(process.env.REHAB_PLAYWRIGHT_MODULE || 'playwright')); } catch {}
 const dist = process.env.REHAB_WEB_DIST || path.resolve(__dirname, '../dist');
 const origin = 'https://alert-workspace.example.test';
+const screenshots = process.env.REHAB_FOLLOWUP_SCREENSHOT_DIR;
 
 test('clinician retries an unconfirmed alert disposition and finds the receipt in history', {
   skip: !chromium || !existsSync(path.join(dist, 'index.html')), timeout: 45000,
@@ -15,6 +16,7 @@ test('clinician retries an unconfirmed alert disposition and finds the receipt i
   });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  if (screenshots) mkdirSync(screenshots, { recursive: true });
   await page.context().addCookies([{ name: '__Host-rehab_csrf', value: 'test-csrf', url: origin, secure: true }]);
   const rows = Array.from({ length: 4 }, (_, index) => ({
     id: String(index).repeat(24), patient_id: 'patient-' + index, data_type: 'heart_rate',
@@ -24,6 +26,7 @@ test('clinician retries an unconfirmed alert disposition and finds the receipt i
   const submitted = [];
   const followUpQueries = [];
   const followUps = [];
+  const followUpRequests = [];
   await page.route('**/*', async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -60,10 +63,18 @@ test('clinician retries an unconfirmed alert disposition and finds the receipt i
     }
     if (pathname === '/api/health-records/followups' && request.method() === 'POST') {
       const body = request.postDataJSON();
+      followUpRequests.push(body);
       const now = '2026-12-01T08:00:00Z';
-      const record = { ...body, id: 'c'.repeat(24), status: 'scheduled', mutation_version: 0,
+      let record = followUps.find(item => item.request_id === body.request_id);
+      if (record && JSON.stringify(followUpRequests[0]) !== JSON.stringify(body)) {
+        return route.fulfill({status:409, json:{error:'FOLLOWUP_CREATE_REQUEST_CONFLICT'}});
+      }
+      if (!record) {
+        record = { ...body, id: 'c'.repeat(24), status: 'scheduled', mutation_version: 0,
         created_at: now, updated_at: now };
-      followUps.push(record);
+        followUps.push(record);
+      }
+      if (followUpRequests.length === 1) return route.abort('failed');
       return route.fulfill({ json: record });
     }
     if (pathname.endsWith('/health-records/patient-2')) {
@@ -143,7 +154,20 @@ test('clinician retries an unconfirmed alert disposition and finds the receipt i
   assert.equal(await create.getByRole('combobox', { name: '患者' }).isDisabled(), true);
   await create.getByRole('textbox', { name: '随访说明' }).fill('核对来源预警后随访');
   await create.getByRole('button', { name: '创建' }).click();
+  await create.getByText('创建结果未确认，请重试同一操作或先刷新列表核对。').waitFor();
+  if (screenshots) await page.screenshot({path:path.join(screenshots, 'unconfirmed.png'), animations:'disabled'});
+  await create.getByRole('textbox', { name: '随访说明' }).fill('修改后的随访说明');
+  await create.getByRole('button', { name: '创建' }).click();
+  await create.getByText('本次随访请求有冲突，请先刷新列表核对。').waitFor();
+  if (screenshots) await page.screenshot({path:path.join(screenshots, 'conflict.png'), animations:'disabled'});
+  await create.getByRole('textbox', { name: '随访说明' }).fill('核对来源预警后随访');
+  await create.getByRole('button', { name: '创建' }).click();
   await page.getByText('随访创建成功').waitFor();
+  if (screenshots) await page.screenshot({path:path.join(screenshots, 'created.png'), animations:'disabled'});
+  assert.equal(followUpRequests.length, 3);
+  assert.equal(followUpRequests[0].request_id, followUpRequests[1].request_id);
+  assert.deepEqual(followUpRequests[0], followUpRequests[2]);
+  assert.match(followUpRequests[0].request_id, /^[A-Za-z0-9_-]{8,96}$/);
   assert.equal(followUps.length, 1);
   assert.equal(followUps[0].patient_id, 'patient-2');
   assert.equal(followUps[0].source_alert_id, rows[2].id);

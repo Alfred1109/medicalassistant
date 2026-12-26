@@ -32,6 +32,7 @@ from typing import List, Dict, Any, Optional
 from datetime import datetime, timedelta, timezone
 from copy import deepcopy
 from hashlib import sha256
+import json
 from types import SimpleNamespace
 from app.patients.legacy import LegacyPatientRepository
 from app.patients.repository import ClinicalPatientRepository
@@ -49,6 +50,7 @@ from app.db.transactions import run_followup_transaction
 from app.schemas.audit_log import AuditLogCreate
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from bson import ObjectId
+from pymongo.errors import DuplicateKeyError
 
 from app.models.health_record import FollowUpRecord
 from app.models.health_data_threshold import HealthDataAlert
@@ -82,6 +84,7 @@ _FOLLOWUP_FORMAL_FIELDS = (
     "current_evidence", "submission_history",
     "followup_summary",  # T73 随访小结（结论/下次计划建议/异常记录），增量字段兼容存量文档
     "appointment_response", "appointment_response_history",
+    "creation_operation_id",  # internal reference to the immutable creation receipt
     "_reminder_fence",  # Internal concurrency fence, never a clinical revision.
     "_access_fence",  # Internal source/authorization fence, not patient content.
 )
@@ -649,6 +652,23 @@ class FollowupService:
             FollowUpRecordResponse: 创建成功的随访记录响应
         """
         direct_assignment = bool(followup_data.created_by and str(followup_data.created_by) != followup_data.provider_id)
+        creator_id = str(followup_data.created_by or followup_data.provider_id)
+        request_id = followup_data.request_id
+        operation = None
+        operation_id = None
+        if request_id:
+            # Reserve the request in a separate ledger using Mongo's built-in
+            # unique _id index. Follow-up IDs retain their normal time ordering.
+            operation_key = json.dumps(["followup-create-v1", creator_id, request_id], ensure_ascii=False,
+                                       separators=(",", ":"))
+            operation_id = sha256(operation_key.encode("utf-8")).hexdigest()
+            normalized = followup_data.model_dump(mode="json", exclude={"request_id"})
+            # Mongo stores UTC with millisecond precision. Equivalent offsets
+            # must describe the same scheduled instant on a replay.
+            normalized["scheduled_date"] = as_utc(followup_data.scheduled_date).isoformat(timespec="milliseconds")
+            fingerprint = sha256(json.dumps(normalized, sort_keys=True, ensure_ascii=False,
+                                            separators=(",", ":")).encode("utf-8")).hexdigest()
+            operation = {"creator_id": creator_id, "request_id": request_id, "fingerprint": fingerprint}
         # 按生效 schema（schemas/followup.py FollowUpRecordCreate）约定：
         # description -> 存储字段 notes，related_records -> 存储字段 health_record_ids，
         # created_by 缺省时回退到必填的 provider_id（路由层缺省回退当前用户）。
@@ -667,8 +687,10 @@ class FollowupService:
             # questions 为 pydantic 模型，须转 dict 才能落库
             questions=[q.model_dump() for q in followup_data.questions],
             health_record_ids=followup_data.related_records,
-            metadata=followup_metadata
+            metadata=followup_metadata,
         )
+        if operation_id is not None:
+            followup_record.creation_operation_id = operation_id
         # 正式扩展字段落顶层（存储模型 __init__ 未声明，to_mongo 复制 __dict__ 带出）
         followup_record.provider_id = followup_data.provider_id
         if followup_data.template_id:
@@ -686,21 +708,48 @@ class FollowupService:
             if followup_data.source_alert_id is not None:
                 followup_record.source_alert_id = await self._verified_source_alert(
                     followup_data.patient_id, followup_data.source_alert_id, session=session)
+            if operation is not None:
+                operations = self.db["followup_create_requests"]
+                prior = await operations.find_one({"_id": operation_id}, session=session)
+                if prior is not None:
+                    if any(prior.get(key) != value for key, value in operation.items()):
+                        raise AppBaseException("本次随访请求与已有内容不一致，请重新核对后创建", status_code=409,
+                                               error_code="FOLLOWUP_CREATE_REQUEST_CONFLICT")
+                    existing = await self.followup_records.find_one({"_id": prior.get("followup_id")}, session=session)
+                    if existing is None or existing.get("deleted"):
+                        raise AppBaseException("此请求关联的随访已不可用，请刷新列表核对", status_code=409,
+                                               error_code="FOLLOWUP_CREATE_RECORD_UNAVAILABLE")
+                    if (existing.get("patient_id") != followup_data.patient_id
+                            or existing.get("created_by") != creator_id
+                            or existing.get("creation_operation_id") != operation_id):
+                        raise AppBaseException("随访请求记录不一致，请联系管理员核对", status_code=409,
+                                               error_code="FOLLOWUP_CREATE_RECORD_CONFLICT")
+                    return followup_from_mongo(existing)
+                await operations.insert_one({"_id": operation_id, **operation,
+                                             "followup_id": ObjectId(followup_record._id)}, session=session)
             result = await self.followup_records.insert_one(followup_record.to_mongo(), session=session)
             if direct_assignment:
                 await self._write_audit(result.inserted_id, followup_record.created_by, "followup_provider_assigned", {
                     "provider_id": followup_data.provider_id, "related_alert_id": followup_data.source_alert_id,
                 }, session)
-            return result
+            followup_record._id = str(result.inserted_id)
+            return followup_record
 
-        result = await run_followup_transaction(self.db, store) if direct_assignment and session is None else await store(session)
-
-        # 更新ID
-        followup_record._id = str(result.inserted_id)
-
-
-        # 返回响应
-        return map_followup_record_to_response(followup_record)
+        # A racing ledger insert can lose against the same deterministic _id. After a
+        # transaction abort, reread in a fresh transaction so the winner is
+        # visible. For an existing caller-owned transaction propagate the error
+        # and let its owner retry the whole transaction.
+        for attempt in range(5):
+            try:
+                needs_transaction = direct_assignment or operation is not None
+                record = await run_followup_transaction(self.db, store) if needs_transaction and session is None else await store(session)
+                return map_followup_record_to_response(record)
+            except (DuplicateKeyError, AppBaseException) as error:
+                cause = error.__cause__ if isinstance(error, AppBaseException) else error
+                duplicate = isinstance(cause, DuplicateKeyError)
+                transient = bool(getattr(cause, "has_error_label", lambda _: False)("TransientTransactionError"))
+                if operation is None or session is not None or not (duplicate or transient) or attempt == 4:
+                    raise
 
     async def get_followup_record(self, followup_id: str) -> Optional[FollowUpRecordResponse]:
         """获取随访记录

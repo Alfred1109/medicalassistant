@@ -77,6 +77,7 @@ class FollowUpBase(BaseModel):
 
 class FollowUpRecordCreate(FollowUpBase):
     """创建随访记录请求"""
+    request_id: Optional[str] = Field(default=None, min_length=8, max_length=96, pattern=r"^[A-Za-z0-9_-]+$")
     template_id: Optional[str] = None
     created_by: Optional[str] = None
     reminder_before: Optional[int] = None  # 提前多少分钟提醒

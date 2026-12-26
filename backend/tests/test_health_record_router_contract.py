@@ -96,6 +96,7 @@ class HealthRecordRouterContractTests(unittest.IsolatedAsyncioTestCase):
         self.followup_service.list_followup_records = AsyncMock(return_value=[make_followup()])
         self.followup_service.get_upcoming_followups = AsyncMock(return_value=[make_followup()])
         self.followup_service.get_followup_record = AsyncMock(return_value=make_followup())
+        self.followup_service._with_display_names = AsyncMock(side_effect=lambda records: records)
 
         app.dependency_overrides[get_health_record_service] = lambda: self.service
         app.dependency_overrides[get_followup_service] = lambda: self.followup_service
@@ -331,6 +332,7 @@ class HealthRecordRouterContractTests(unittest.IsolatedAsyncioTestCase):
             response = await self.client.get(path, headers=self.login_as(role))
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual(response.json()["id"], FOLLOWUP_ID)
+        self.assertEqual(self.followup_service._with_display_names.await_count, 4)
         for role in ("doctor", "health_manager"):
             field = "practitioners" if role == "doctor" else "health_managers"
             patient_doc[field] = []
@@ -340,6 +342,8 @@ class HealthRecordRouterContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 403)
         response = await self.client.get(path, headers=self.login_as("unrecognized_role"))
         self.assertEqual(response.status_code, 403)
+        # Rejected access must never reach the display-name enrichment.
+        self.assertEqual(self.followup_service._with_display_names.await_count, 4)
         self.followup_service.get_followup_record.return_value = None
         response = await self.client.get(path, headers=self.login_as("patient"))
         self.assertEqual(response.status_code, 404)
