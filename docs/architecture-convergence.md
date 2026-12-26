@@ -530,3 +530,39 @@ A：逐步向导，首次建方案较顺，但发布后复查、跨阶段补录�
 - 取代上一版按角色限宽。四角色顶栏、二级导航和正文共用 1280px 上限。患者从首页的待办、方案或常用功能进入内页时不跳宽；宽屏分栏，窄屏单列，原有任务排序与返回路径不变。
 - 本地 Chrome 合成数据：[首页改前](../output/playwright/web-frames/original-patient-home.png)、[改后](../output/playwright/web-frames/unified-patient-home.png)、[日记](../output/playwright/web-frames/unified-patient-diary.png)、[消息](../output/playwright/web-frames/unified-patient-patient_communications.png)。[四角色测量](../output/playwright/web-frames/unified.txt)在 1920px 下左缘均为 320px；[响应式复测](../output/playwright/web-frames/unified-home.txt)在 1280、1024、390px 下正文分别为 1232、976、358px，未见整页横溢。
 - 独立截图复核未发现新增阻断。390px 问候语中姓名拆行在[原版](../output/playwright/web-frames/original-patient-home390.png)和[新版](../output/playwright/web-frames/unified-patient-home390.png)均存在。另以[有数据的管理员方案列表](../output/playwright/web-frames/unified/admin-list.png)核对三列操作和筛选、分页、失败重试。未发布。
+
+## 2026-12-26｜医护发现一级导航（本地，G2）
+
+- 医护工作台保留待办、队列和患者检索，撤下通用功能网格及「全部功能」按钮。Web/H5 复用授权功能目录，小程序复用医护分组入口；患者和管理员不变。
+- Chrome 合成数据：[调整前](../output/playwright/web-frames/unified-doctor-home.png)、[医生工作台](../output/playwright/staff-discover/doctor-1440.png)、[发现](../output/playwright/staff-discover/doctor-tools.png)、[治疗师 H5](../output/playwright/staff-discover/health_manager-discover-390.png)。独立复核未见新增阻断。键盘打开工具后返回恢复焦点，验证底栏不遮挡目标、角色权限、搜索及患者上下文。部分工作台队列为模拟失败态，不代表线上数据。
+- 微信开发者工具使用隔离游客工程与合成身份：[医生](../output/playwright/staff-discover/mini-doctor.png)、[治疗师](../output/playwright/staff-discover/mini-manager.png)。验证模拟器展示，切栏、工具跳转及返回另由脚本测试，非真机或真实账号验收。未发布。
+
+## 2026-12-26｜框线与功能图标（本地，G3）
+
+跨角色重整视觉语言，不改权限、提交条件或导航去向。独立艺术指导对比了「按业务分组、突出下一步」和「每个功能独立带框并配箭头」。后者适合少数重要选择，密集目录下会挤占小屏空间，采用前者。沿用[工作台外观](../frontend/README.md#工作台外观)与已有共享主题，不另建色板。
+
+- Chrome 合成数据：[医生目录原版](../output/playwright/staff-discover/doctor-tools.png) / [调整后](../output/playwright/refinement/doctor-tools.png)，[患者发现](../output/playwright/refinement/discover-390.png)，[执行反馈原版](../output/playwright/staff-discover/execution390.png) / [调整后](../output/playwright/refinement/execution390.png)。验证重点为图标与标签的整体点击、窄屏、键盘返回、深浅色、反馈后的后续操作。
+- 微信开发者工具游客工程、合成角色：[患者](../output/playwright/refinement/mini-patient.png)、[医生](../output/playwright/refinement/mini-doctor2.png)、[治疗师](../output/playwright/refinement/mini-therapist2.png)。首次发现专业主题继承了患者导航背景，已在共享主题显式定义并重新截图。仅验证模拟器呈现，未做真机验收或上线。
+- 复验：[320px 医生发现](../output/playwright/refinement/doctor-discover-320.png)改为四项两行，工作区不再断字；[患者发现页末尾](../output/playwright/refinement/mini-end.png)在游客工程以程序滚动到底，最后一组完整露出。独立截图评审未发现新增视觉阻断。设备用例并发运行曾失败，浏览器场景串行后 Web 293 项通过，小程序 205 项、共享 17 项通过；最后一次窄屏微调后重新构建并复跑角色导航 5 项通过。
+
+## 2026-12-26｜随访、执行反馈、统计和训练周期整改（G2）
+
+本次调整涉及医护创建随访、患者反馈与补交、跨页统计和多端周期验收，按 G2 复核完整操作与失败恢复。小屏文字调整为 G1，沿用已有设计令牌与导航。后端并发控制和测试夹具调整为 G0。保留本轮开始前已在工作树中的角色导航与图标方案。
+
+- **创建随访**。同一次表单重试沿用 `request_id`，由服务端按创建人和请求号核对内容。回执丢失时返回已创建的随访，变更内容或记录已删除时要求核对。页面确认完成或明确放弃后才能重新开始。离开页面后新建表单、未提供标识的旧客户端均不保证跨请求去重。后端先于客户端上线，需支持 MongoDB 事务，并将 `followup_create_requests` 与 `followup_records` 一同备份和恢复。[改前](../output/playwright/rehab-five-20261226/followup/before-unconfirmed.png) · [未收到回执](../output/playwright/rehab-five-20261226/followup/unconfirmed.png) · [内容冲突](../output/playwright/rehab-five-20261226/followup/conflict.png)
+- **执行反馈**。将患者自报和补交的保存回执与视频分析状态分开。重试按原事件、原处方和原患者处理。详情读取时仅对归属相符且原文件存在的视频补建任务；并发完成时按最新动作重新评价已提取的指标。结案后允许回看和重取旧回执，拒绝新自报。见[反馈契约](../backend/README-rehab-patient-feedback.md)和[真实副本集用例](../backend/tests/test_rehab_patient_feedback.py)。[关联待重试](../output/playwright/rehab-five-20261226/patient/pose-binding-pending.png) · [读取失败](../output/playwright/rehab-five-20261226/patient/pose-offline.png) · [重读成功](../output/playwright/rehab-five-20261226/patient/server-sampling.png)
+- **统计口径**。患者按本页方案汇总全部反馈页，区分饮食、运动等类型，分母包含部分执行和未执行。管理端以北京时间自然周期比较同等已过时长，较短周期截至末尾；全体分布不受时间选择影响。基数为零时保留可计算的差额，比例留空。页面、导出和定时报表沿用同一范围。[患者改前](../output/playwright/rehab-five-20261226/stats/patient-statistics-before.png) · [患者改后](../output/playwright/rehab-five-20261226/stats/patient-statistics.png) · [管理端改前](../output/playwright/rehab-five-20261226/stats/admin-analytics-before.png) · [管理端改后](../output/playwright/rehab-five-20261226/stats/admin-analytics.png)
+- **训练周期和草稿**。患者与医护可以继续读取第 201 条。验收计数标明已加载范围。首次读取失败和翻页不一致时提供原地重读，翻页失败保留现有列表。小程序对未提交的随访和预警意见提供返回提示，防止过期确认清空其他患者草稿。[医护翻页](../output/playwright/rehab-five-20261226/cycles/clinician-more.png) · [患者第 201 条](../output/playwright/rehab-five-20261226/cycles/patient-visible.png) · [初次失败](../output/playwright/rehab-five-20261226/patient/cycles-offline.png) · [列表变动](../output/playwright/rehab-five-20261226/patient/cycles-changed.png)
+- **视觉与独立评审**。Chrome 合成数据覆盖 320、390、1280 和 1440 像素视口及部分页面 150%、200% 字体，验证键盘路径和焦点恢复。评审指出的训练周期重读缺口已修复并独立复核。保留 [320px 原版](../output/playwright/rehab-five-20261226/layout/before-home-320-1.png)、[320px 新版](../output/playwright/rehab-five-20261226/layout/after-home-320-1.png)和[放大字体](../output/playwright/rehab-five-20261226/layout/after-discover-390-2.png)。未做屏幕阅读器实测。截图均保存在本地忽略目录。
+- **回归范围**。修正三处失效的测试预期，保留越权、恶意输入和冻结方案版本的断言。合并各套件通过结果，后端 1,928 项、Web 296 项、小程序 218 项、运行脚本 20 项、共享逻辑 17 项，共 2,479 项通过。后端分组覆盖 161 个测试文件，使用隔离的 MongoDB 副本集、单机实例和问卷联调环境。Web 按文件串行全量通过，末次周期文案修正后重新构建并复验相关 27 项，未重复计数。ESLint、页面清单和空白检查通过。详见[本地验收记录](../output/playwright/rehab-five-20261226/验收.md)。
+- **微信实测**。Android 微信从外层工程生成的开发预览进入，开启调试后登录。[发现设备](../output/playwright/rehab-five-20261226/wx/scan.png)、[认证](../output/playwright/rehab-five-20261226/wx/authenticated.png)、[断开](../output/playwright/rehab-five-20261226/wx/disconnected.png)和[重新连接](../output/playwright/rehab-five-20261226/wx/reconnected.png)均已观察。今日活动到达[待保存](../output/playwright/rehab-five-20261226/wx/activity-complete.png)，测试时放弃该次结果。保存与档案回读不在本次授权验收范围。
+- **身体成分（G1）**。旧预览 [100% 后仍在测量](../output/playwright/rehab-five-20261226/wx/body-waiting.png)，[手动结束后未取得结果](../output/playwright/rehab-five-20261226/wx/body-incomplete.png)。按[锁定的 SDK 说明](../miniprogram-f300/README.md#厂商-sdk)拆开处理进度和结果，排除历史事件，加入等待与重测提示。用户确认版本 `051c1929b768` 已在 Android 微信与 F300 上复测到「采集完成、待保存」。独立复核后，版本 `dbb857a9ff76` 又拦截明显越界值和重测尚未收到进度时单独到达的结果包，已通过自动测试与微信预览打包，待真机复验。回调缺少测量编号，无法完全排除跨轮次迟到包。
+- **微信模拟器补验**。游客工程替换登录入口和接口，使用合成身份。经页面处理方法加载第 201 条并复核实际渲染，[医护](../output/playwright/rehab-five-20261226/mini/clinic-final.png)将未验收项置前，[患者](../output/playwright/rehab-five-20261226/mini/patient-201.png)可在末尾查看。医护按钮[原先换行](../output/playwright/rehab-five-20261226/mini/clinic-more.png)，复用已有样式后[计数保持一行](../output/playwright/rehab-five-20261226/mini/clinic-fixed.png)。预警意见返回时，模拟器取消后[内容保留](../output/playwright/rehab-five-20261226/mini/alert-kept.png)，确认放弃后退出。独立评审复现了周期的日期与验收状态混淆。小程序的[已结束周期](../output/playwright/rehab-five-20261226/mini/clinic-loaded.png)改为显示「尚未验收」，Web 的[未来周期](../output/playwright/rehab-five-20261226/cycles/cycle-future.png)显示「尚未开始」，均已复核。最终构建 `181b9e7a8f17` 延续上述采集检查，已复跑小程序测试并通过预览打包。
+- **验收边界**。微信模拟器的元素操作超时，未取得翻页按钮直接点按、随访草稿原生返回、手机手势和系统弹窗外观的完整证据，仍待验收。实时心电、血压完整结果、正式域名登录和临床准确性均未验证。只读核对了既有线上服务和登录入口，未部署当前工作树，未发布小程序。
+
+## 2026-12-26｜跨页文字、图标与框线对齐（本地，G2）
+
+- 患者、医生、健康管理师和管理员共用的页面容器、标题、提示、表单、功能入口和导航都受影响。保留既有角色配色和导航路径。Web 由外层布局统一页边距，带图标的标题和提示沿文字首行对齐，换行操作区用行列间距。微信小程序把页面外距与面板内距分开，发现页各组按屏宽和字号共用列数。
+- [前后对照图册](../output/playwright/alignment-261226/index.html)覆盖 111 个 Web 登录区访问组合、4 个公共入口及 29 条小程序页面路径。Chrome 320、390、1440 像素的 333 个登录区场景里，提示图标偏离文字首行超过 3 像素的场景从 43 个降至 0。另核对深色、英文、放大字号和原生浏览器缩放。[口径和原始记录](../output/playwright/alignment-261226/checks.md)区分重定向、合成数据、空态和错误提示。
+- 独立截图评审提出治疗师状态紧贴账号操作、大字号底栏换行和提示占位过多。分列状态与操作、保留等宽点击区并收紧图标间距后已复核。新增浏览器断言覆盖同列图标、底栏宽度与单行文字、两栏标题和分隔线、展开记录边线、人员列表、筛选标签与键盘焦点恢复。
+- 构建、静态检查、小程序 218 项和共享逻辑 17 项通过。Web 297 项结合批次及专项复验均有通过记录，批量运行曾出现设备入口点击失败和等待个人资料超时，保留原始日志。微信只在开发者工具的隔离工程核对，问卷嵌入页面只测入口错误态。本轮未操作手机、写入现网档案、部署或发布。
