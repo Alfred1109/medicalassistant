@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { existsSync } = require('node:fs');
+const { existsSync, mkdirSync } = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 
@@ -47,9 +47,9 @@ test('patient follows a published exercise, submits feedback and can revisit the
   let multiple = true;
   let malformedReports = true;
   let released = false;
-  const outcome = {plan_id:plan.id,revision:1,id:'published-outcome',kind:'outcome',status:'published',plan_name:plan.content.name,
+  const outcome = {plan_id:plan.id,revision:1,id:'1'.repeat(64),kind:'outcome',status:'published',plan_name:plan.content.name,
     start_date:'2026-11-01',end_date:'2026-11-20',conclusion:'同一量表的疼痛记录值降低。',next_steps:'复评时核对活动状态。',
-    snapshot:{patient_name:'演示患者',plan_name:plan.content.name,goal:'独立穿衣',measurements:[],followup_count:1,
+    snapshot:{publication_id:plan.version_id,patient_name:'演示患者',plan_name:plan.content.name,goal:'独立穿衣',measurements:[],followup_count:1,
       questionnaire_count:1,feedback_count:5,verified_feedback_count:2,accepted_cycle_count:1,
       comparisons:[{source:'plan',title:'疼痛指数',label:'左肩',prior:7,value:3,change:'-4',from:'2026-11-02',to:'2026-11-18'}]}};
 
@@ -62,6 +62,10 @@ test('patient follows a published exercise, submits feedback and can revisit the
   }
   let pending = true;
   let completed = false;
+  let noPlans = false;
+  let careStage;
+  let outcomePlanId;
+  let taskFailure = false;
   const currentPlan = () => completed ? { ...plan, completion: { completed_at: '2026-11-15T09:00:00Z', note: '演示结案' } } : plan;
   const submitted = [];
   let rejectFirst = true;
@@ -89,9 +93,11 @@ test('patient follows a published exercise, submits feedback and can revisit the
     }
     if (relative === '/api/health-records/followups/' + visit.id) return route.fulfill({json:visit});
     if (relative === '/api/patients/todo-center') {
-      return route.fulfill({ json: { items: pending ? [todo] : [], source_errors: partial ? ['questionnaires_unavailable'] : [] } });
+      if (taskFailure) return route.fulfill({status:503,json:{detail:'unavailable'}});
+      return route.fulfill({ json: { items: pending ? [todo] : [], source_errors: partial ? ['questionnaires_unavailable'] : [], care_stage:careStage, outcome_plan_id:outcomePlanId, outcome_report_id:outcomePlanId && outcome.id } });
     }
     if (relative === '/api/rehabilitation/publications/my-plans') {
+      if (noPlans) return route.fulfill({json:{items:[],total:0,status_counts:{active:0,completed:0},skip:0,limit:Number(url.searchParams.get('limit'))}});
       if (beyondFirstPage) return route.fulfill({json:{
         items:Array.from({length:5},(_,i)=>({...prior,id:String(i+1).repeat(24)})),total:6,
         status_counts:{active:1,completed:5},skip:0,limit:5}});
@@ -127,7 +133,7 @@ test('patient follows a published exercise, submits feedback and can revisit the
       return route.fulfill({ json: { items: [], total: 0 } });
     }
     if (relative === '/api/rehabilitation/reports') return route.fulfill({json:malformedReports ? [] : {items:released ? [outcome] : [],has_more:false}});
-    if (relative === '/api/rehabilitation/reports/published-outcome') return route.fulfill({json:outcome});
+    if (relative === '/api/rehabilitation/reports/' + outcome.id) return route.fulfill({json:outcome});
     if (relative === '/api/rehabilitation/plans/' + plan.id + '/training-cycles') return route.fulfill({ json: { items: [] } });
     if (relative === '/api/health-records/patient-context') return route.fulfill({ json: { patient_id: 'patient-entity' } });
     if (relative === '/api/health-records/timeline/patient-entity') {
@@ -149,14 +155,17 @@ test('patient follows a published exercise, submits feedback and can revisit the
 
   const home = origin + prefix + '/app/patient/main-dashboard';
   const checkCover = async () => {
+    // Wait for the responsive shell to finish switching before measuring it.
+    const desktop = page.viewportSize().width >= 900;
+    const crumb = page.getByRole('navigation',{name:'当前位置'});
+    await crumb.waitFor({ state: desktop ? 'visible' : 'hidden' });
     const image = page.locator('main [data-workspace-lead="patient"] img');
     await image.evaluate(el => el.decode());
     const title = await page.locator('main h1').boundingBox();
     const art = await image.boundingBox();
     assert.ok(art && title && title.x + title.width <= art.x, 'patient artwork stays beside the page title');
     assert.equal(await image.getAttribute('alt'), '');
-    const crumb = page.getByRole('navigation',{name:'当前位置'});
-    if (await crumb.isVisible()) assert.ok(Math.abs((await crumb.boundingBox()).x - title.x) < 1);
+    if (desktop) assert.ok(Math.abs((await crumb.boundingBox()).x - title.x) < 1);
   };
   await page.setViewportSize({width:390,height:844});
   await page.goto(origin + prefix + '/app/rehab-plans');
@@ -195,6 +204,14 @@ test('patient follows a published exercise, submits feedback and can revisit the
   await page.getByRole('link',{name:'去补交'}).press('Enter');
   await page.waitForFunction(id => document.activeElement?.id === 'feedback-' + id, feedback.id);
   assert.deepEqual(exactLookups.splice(0),[feedback.id]);
+  const recordedExercise = page.getByRole('button', { name: /演示练习.*最近提交/ });
+  for (const width of [390,320]) {
+    await page.setViewportSize({width,height:840});
+    const name = await recordedExercise.getByText('演示练习', {exact:true}).boundingBox();
+    const status = await recordedExercise.getByText(/最近提交/).boundingBox();
+    assert.ok(name.width > 60 && name.y + name.height <= status.y + 1,
+      '执行时间和状态应在动作名称下方，不得把名称挤成竖排或遮挡名称');
+  }
   await page.getByRole('link',{name:'执行记录', exact:true}).click();
   await page.getByText('肘 8.2° · 35 帧').first().scrollIntoViewIfNeeded();
   await capture('server-sampling');
@@ -262,7 +279,7 @@ test('patient follows a published exercise, submits feedback and can revisit the
   await page.getByText(/问卷任务暂时无法读取/).waitFor();
   partial = false;
   await page.getByRole('button',{name:'重新读取待办'}).click();
-  await page.getByRole('link',{name:'处理：'+todo.title}).waitFor();
+  await page.getByRole('link',{name:'补交训练视频：'+todo.title, exact:true}).waitFor();
   assert.equal(await page.getByText(/问卷任务暂时无法读取/).count(),0);
   await openVisit.press('Enter');
   await page.getByRole('button',{name:'返回待办中心'}).press('Enter');
@@ -380,9 +397,40 @@ test('patient follows a published exercise, submits feedback and can revisit the
   assert.equal(await next.count(), 0);
   assert.equal(await page.getByRole('link', { name: '去完成待办' }).count(), 0);
 
+  noPlans = true;
+  for (const [stage, title] of [
+    ['intake_review','入组资料已提交，等待医护核对'],
+    ['awaiting_assessment','资料已核对，等待初评'],
+    ['awaiting_plan','评估已完成，等待医护安排方案'],
+  ]) {
+    careStage = stage;
+    await page.reload();
+    await page.getByText(title, {exact:true}).waitFor();
+    assert.equal(await page.getByRole('link',{name:'查看康复效果报告',exact:true}).count(),0);
+  }
+  noPlans = false;
+  careStage = undefined;
   completed = true;
   await page.reload();
   await page.getByRole('heading', { name: '最近的康复方案已完成' }).waitFor();
+  assert.equal(await page.getByRole('link',{name:'查看康复效果报告',exact:true}).count(),0);
+  assert.equal(await page.getByRole('link',{name:'查看进展与报告',exact:true}).getAttribute('href'), prefix + '/app/rehab-progress?expanded=' + plan.id);
+  outcomePlanId = plan.id;
+  await page.reload();
+  const outcomeLink = page.getByRole('link',{name:'查看康复效果报告',exact:true});
+  await outcomeLink.waitFor();
+  assert.equal(await outcomeLink.getAttribute('href'), prefix + '/app/rehab-progress?expanded=' + plan.id);
+  await outcomeLink.click();
+  await page.getByRole('dialog').getByText(outcome.conclusion).waitFor();
+  await page.keyboard.press('Escape');
+  await page.goBack();
+  await outcomeLink.waitFor();
+  taskFailure = true;
+  await page.reload();
+  await page.getByText('健康任务加载失败').waitFor();
+  assert.equal(await page.getByRole('link',{name:'查看康复效果报告',exact:true}).count(),0);
+  assert.equal(await page.getByRole('link',{name:'查看进展与报告',exact:true}).getAttribute('href'), prefix + '/app/rehab-progress?expanded=' + plan.id);
+  taskFailure = false;
   const completedPlan = page.getByRole('link', { name: '回看已完成方案' });
   assert.equal(await completedPlan.getAttribute('href'), prefix + '/app/rehab-plans/' + plan.id);
   await completedPlan.click();
@@ -448,4 +496,91 @@ test('patient follows a published exercise, submits feedback and can revisit the
     assert.deepEqual(submitted.at(-1).diet_log.estimate, estimate);
     assert.equal(submitted.at(-1).diet_log.estimate_confirmed, true);
   });
+});
+
+test('pending supplements page independently and preserve drafts on failed requests and refresh', {
+  skip: !chromium || !existsSync(path.join(dist, 'index.html')), timeout: 45000,
+}, async t => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:390,height:844}});
+  page.setDefaultTimeout(8000);
+  await page.context().addCookies([{name:'__Host-rehab_csrf',value:'training-fixture',url:origin,secure:true}]);
+  const records = Array.from({length:41}, (_,i) => ({...feedback,
+    id:(100+i).toString(16).padStart(24,'0'), clinical_review:{...feedback.clinical_review,note:'退回记录 '+(i+1)} }));
+  let failNext = true, failRefresh = false;
+  const requests = [];
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    const relative = url.pathname.replace(/^\/medical/, '');
+    if (relative.startsWith('/assets/')) return route.fulfill({path:path.join(dist,relative)});
+    if (!relative.startsWith('/api/')) return route.fulfill({path:path.join(dist,'index.html')});
+    if (relative === '/api/auth/config') return route.fulfill({json:{mode:'oidc',login_url:origin+prefix+'/api/auth/oidc/start'}});
+    if (relative === '/api/auth/session') return route.fulfill({json:{authenticated:true,identity_state:'bound',clinical_access:true,
+      user:{id:'patient-fixture',role:'patient',name:'演示患者',is_active:true}}});
+    if (relative === '/api/rehabilitation/publications/my-plans/'+plan.id) {
+      if (failRefresh) { failRefresh = false; return route.fulfill({status:503,json:{detail:'unavailable'}}); }
+      return route.fulfill({json:plan});
+    }
+    if (relative === '/api/rehabilitation/plans/'+plan.id+'/patient-feedback') {
+      const p = url.searchParams, skip = Number(p.get('skip')), limit = Number(p.get('limit'));
+      if (p.has('review_status')) {
+        requests.push(skip);
+        if (skip === 20 && failNext) { failNext = false; return route.fulfill({status:503,json:{detail:'unavailable'}}); }
+        return route.fulfill({json:{items:records.slice(skip,skip+limit),total:records.length}});
+      }
+      if (p.has('feedback_id')) return route.fulfill({json:{items:records.filter(row => row.id === p.get('feedback_id')),total:1}});
+      if (p.has('journal')) return route.fulfill({json:{items:records.slice(skip,skip+limit),total:records.length}});
+      return route.fulfill({json:{items:[],total:0}});
+    }
+    if (relative.endsWith('/training-cycles')) return route.fulfill({json:{items:[]}});
+    return route.fulfill({json:[]});
+  });
+  const detail = origin+prefix+'/app/rehab-plans/'+plan.id;
+  await page.goto(detail);
+  const entry = id => page.locator('#feedback-'+id);
+  await entry(records[0].id).waitFor();
+  assert.equal(await page.locator('[id^="feedback-"]').count(),20);
+  assert.equal(await page.getByLabel('补充说明').count(),0);
+  await entry(records[0].id).getByRole('button',{name:'填写补交'}).click();
+  const note = entry(records[0].id).getByLabel('补充说明');
+  await note.fill('尚未提交的补充说明');
+  await entry(records[0].id).locator('input[type=file]').setInputFiles({name:'draft.mp4',mimeType:'video/mp4',buffer:Buffer.from('draft')});
+  if (process.env.REHAB_EPISODE_SHOTS) {
+    mkdirSync(process.env.REHAB_EPISODE_SHOTS, {recursive:true});
+    for (const width of [390,320]) {
+      await page.setViewportSize({width,height:844});
+      await entry(records[0].id).scrollIntoViewIfNeeded();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.screenshot({path:path.join(process.env.REHAB_EPISODE_SHOTS, 'supplements-'+width+'.png'),animations:'disabled'});
+    }
+  }
+
+  await page.getByRole('button',{name:'加载更多待补交'}).click();
+  await page.getByText('部分待补交的训练反馈暂时无法读取。').waitFor();
+  assert.equal(await note.inputValue(),'尚未提交的补充说明');
+  await entry(records[0].id).getByText('draft.mp4').waitFor();
+  await page.getByRole('button',{name:'加载更多待补交'}).click();
+  await entry(records[39].id).waitFor();
+  await page.getByRole('button',{name:'加载更多待补交'}).click();
+  await entry(records[40].id).waitFor();
+  assert.equal(await page.locator('[id^="feedback-"]').count(),41);
+  assert.deepEqual(requests.slice(0,4),[0,20,20,40]);
+  assert.equal(await page.getByLabel('补充说明').count(),1);
+  failRefresh = true;
+  await page.getByRole('button',{name:'刷新方案'}).click();
+  await page.getByText('无法加载康复方案，请重试。').waitFor();
+  assert.equal(await note.inputValue(),'尚未提交的补充说明');
+  await entry(records[0].id).getByText('draft.mp4').waitFor();
+  await page.goto(detail+'#feedback-'+records[40].id);
+  await page.waitForFunction(id => document.activeElement?.id === 'feedback-'+id, records[40].id);
+  assert.equal(await entry(records[40].id).count(),1);
+  await entry(records[40].id).getByLabel('补充说明').waitFor();
+  await page.getByRole('link',{name:'执行记录',exact:true}).click();
+  await page.getByText('第 1 页，共 41 条').waitFor();
+  await page.getByRole('button',{name:'下一页',exact:true}).click();
+  await page.getByText('第 2 页，共 41 条').waitFor();
+  await page.getByRole('button',{name:'下一页',exact:true}).click();
+  await page.getByText('第 3 页，共 41 条').waitFor();
 });

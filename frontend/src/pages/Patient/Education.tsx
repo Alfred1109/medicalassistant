@@ -88,7 +88,7 @@ const Education: React.FC = () => {
   const unread = materials.filter(item => item.status !== 'read').length;
 
   return (
-    <Paper sx={{ p: { xs: 2, md: 3 }, maxWidth: 850, mx: 'auto' }}>
+    <Paper sx={{ p: { xs: 2, md: 3 } }}>
       <Stack spacing={2}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <MenuBookIcon color="primary" />

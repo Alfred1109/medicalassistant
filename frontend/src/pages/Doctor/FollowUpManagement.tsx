@@ -24,9 +24,8 @@ import {
   Stack,
   CircularProgress
 } from '@mui/material';
-import { LocalizationProvider, DateTimePicker } from '@mui/x-date-pickers';
-import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
-import { enUS, zhCN } from 'date-fns/locale';
+import { DateTimePicker } from '@mui/x-date-pickers';
+import { AppPickerProvider } from '../../interface/AppPickerProvider';
 import { useInterface } from '../../interface/InterfaceProvider';
 import type { RootState } from '../../store';
 import { apiService } from '../../services/api';
@@ -60,7 +59,7 @@ const FollowUpManagement: React.FC = () => {
 };
 
 const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = ({ currentUser }) => {
-  const { text, preferences } = useInterface();
+  const { text } = useInterface();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const followupLabel = (zh: string) => text(zh, ({
@@ -467,6 +466,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         </Button>}
       </Stack>}
       <FollowUpList
+        actorId={currentUser?.id}
         records={followUps}
         loading={loading}
         error={error || undefined}
@@ -582,7 +582,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
               </Select>
             </FormControl>
 
-            <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={preferences.language === 'en-US' ? enUS : zhCN}>
+            <AppPickerProvider>
               <DateTimePicker
                 label={text('计划日期', 'Scheduled date')}
                 value={createForm.scheduled_date}
@@ -595,7 +595,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
                 disabled={submitting}
                 slotProps={{ textField: { fullWidth: true } }}
               />
-            </LocalizationProvider>
+            </AppPickerProvider>
 
             <TextField
               fullWidth
@@ -660,7 +660,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
               helperText={text('状态由对应的随访业务操作更新', 'Status changes through the corresponding follow-up action.')}
             />
 
-            <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={preferences.language === 'en-US' ? enUS : zhCN}>
+            <AppPickerProvider>
               <DateTimePicker
                 label={text('计划日期', 'Scheduled date')}
                 value={editForm.scheduled_date}
@@ -672,7 +672,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
                 disabled={submitting}
                 slotProps={{ textField: { fullWidth: true } }}
               />
-            </LocalizationProvider>
+            </AppPickerProvider>
 
             <TextField
               fullWidth
@@ -734,7 +734,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         <DialogTitle>{text('重新安排随访', 'Reschedule follow-up')}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={preferences.language === 'en-US' ? enUS : zhCN}>
+            <AppPickerProvider>
               <DateTimePicker
                 label={text('新的计划日期', 'New scheduled date')}
                 value={rescheduleForm.new_date}
@@ -746,7 +746,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
                 disabled={submitting}
                 slotProps={{ textField: { fullWidth: true } }}
               />
-            </LocalizationProvider>
+            </AppPickerProvider>
             <TextField
               fullWidth
               required

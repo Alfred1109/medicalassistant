@@ -45,8 +45,27 @@ test('clinician controls follow-up context and retains a failed question', {
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     if (process.env.REHAB_REVIEW_SHOTS) await page.screenshot({path:path.join(process.env.REHAB_REVIEW_SHOTS,name+'.png'),animations:'disabled'});
   }
-  await page.goto(origin+'/medical/app/doctor/tasks?queue=followups');
+  const tasks = origin+'/medical/app/doctor/tasks';
+  const followup = page.getByRole('link',{name:'随访准备助手'});
+  const categories = page.getByRole('navigation',{name:'任务分类'});
+  await page.goto(tasks);
+  await categories.waitFor();
+  assert.equal(await followup.count(),0);
+  await categories.getByRole('link',{name:'训练核验'}).click();
+  await page.getByRole('link',{name:'训练反馈助手'}).waitFor();
+  assert.equal(await followup.count(),0);
+  await categories.getByRole('link',{name:'随访处理'}).click();
+  await followup.click();
+  await page.getByRole('button',{name:'返回任务'}).click();
+  await page.waitForURL(tasks+'?queue=followups');
+  // Returning should consume the assistant visit, not push a duplicate list.
+  await page.locator('header').getByRole('button',{name:'返回上一页'}).click();
+  await page.waitForURL(tasks+'?queue=training');
+  await categories.getByRole('link',{name:'随访处理'}).click();
   await page.getByRole('link',{name:'随访准备助手'}).click();
+  await page.getByRole('button',{name:'返回任务'}).waitFor();
+  // On reload the in-memory caller is gone; preserve the named queue.
+  await page.reload();
   await page.getByRole('button',{name:'返回任务'}).click();
   await page.waitForURL('**/doctor/tasks?queue=followups');
   assert.equal(queries.length,0);

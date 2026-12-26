@@ -1,6 +1,6 @@
 import contours from '../../shared/contours.svg';
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link, Outlet, useNavigate, useLocation, useNavigationType } from 'react-router-dom';
+import { Link, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import {
   Box,
@@ -40,6 +40,7 @@ import { roleMenu } from './ProfileMenu';
 import { AppDispatch, RootState } from '../../store';
 import { signOut } from '../../store/slices/authSlice';
 import { useDraftExitRequest } from './DraftExitGuard';
+import { useWorkspaceHistory, WorkspaceHistory } from './useWorkspaceHistory';
 import AdminWorkspaceTabs from './AdminWorkspaceTabs';
 import { menuPathFor } from '../../config/appRoutes';
 import RoleWorkspaceNavigation, { hasWorkspaceTabs, workspaceTabTitle } from './RoleWorkspaceNavigation';
@@ -70,22 +71,6 @@ const Layout: React.FC = () => {
   const dispatch = useDispatch<AppDispatch>();
   const navigate = useNavigate();
   const location = useLocation();
-  const navigationType = useNavigationType();
-  // Do not use browser Back across a fresh deep link or sign-in boundary.
-  const entryIndex = React.useRef(window.history.state?.idx ?? 0);
-  const previousPath = React.useRef(location.pathname);
-  const previousTools = React.useRef(false);
-  React.useLayoutEffect(() => {
-    const from = previousPath.current;
-    previousPath.current = location.pathname;
-    const leavingTools = previousTools.current;
-    previousTools.current = location.search === '?view=tools';
-    // Only reset after a committed menu navigation, not on Back or a cancelled draft exit.
-    if (navigationType !== "POP" && !location.hash && (leavingTools || previousTools.current ||
-      [from, location.pathname].some(path => path === "/app/profile" || path === menuPathFor("patient.discover")))) {
-      window.scrollTo(0, 0);
-    }
-  }, [location, navigationType]);
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
 
@@ -141,21 +126,63 @@ const Layout: React.FC = () => {
     return matches && (!best || item.path.length > best.path.length) ? item : best;
   }, undefined);
   const tabPath = currentTab ? menuPathFor(currentTab.id) : roleHome;
-  const view = new URLSearchParams(location.search).get('view');
-  const profileView = location.pathname === '/app/profile' && view;
+  const params = new URLSearchParams(location.search);
+  const view = params.get('view');
+  const profile = location.pathname === '/app/profile';
+  const profileView = profile && view;
+  const tools = location.pathname === roleHome && view === 'tools';
+  const discover = menuPathFor('patient.discover');
+  // Both the fixed toolbar and main keep their full-width background. Their
+  // content shares one role frame, even before a lazy route finishes loading.
+  const contentWidth = userRole === 'patient' ? 720 : userRole === 'admin' ? 1440 : 1180;
+  const gutter = (units: number) => `max(${theme.spacing(units)}, calc(50% - ${contentWidth / 2}px))`;
+  const workspaceFrame = { width: '100%', minWidth: 0, px: { xs: gutter(2), md: gutter(3) } };
+  const launcher = location.pathname === roleHome || location.pathname === discover ||
+    (profile && !profileView) || (patientNav && section === 'clinical');
+  const history = useWorkspaceHistory(userRole + ':' + user?.id, launcher);
   const profileHeader = Boolean(isMobile && currentTab && (profileView === 'account' || profileView === 'help'));
-  const innerPage = currentTab && (location.pathname !== tabPath || profileView || view === 'tools');
+  const thread = (location.pathname === menuPathFor('patient.communications') ||
+    (patientNav && location.pathname === roleHome + '/communications')) &&
+    (params.has('conversation') || params.get('channel') === 'assistant');
+  const innerPage = tools || thread || profileView || (location.pathname !== tabPath && !(profile && !currentTab));
+  // A tab opened as a tool (patients, contacts, discover) has a source too.
+  // Tapping the role navigation itself still opens a top-level destination.
+  const showBack = innerPage || (history.previous?.shortcut && !location.state?.rootTab);
+  const clinicalRole = userRole === 'doctor' || userRole === 'health_manager';
+  const reviewingTraining = clinicalRole && location.pathname === menuPathFor('rehab-progress') && !!params.get('feedbackId');
   const mobileTitle = profileView === 'account' ? text('个人资料', 'Profile')
     : profileView === 'help' ? text('使用帮助', 'Help')
-    : view === 'tools' ? text('全部功能', 'All tools')
+    : tools ? text('全部功能', 'All tools')
     : location.pathname === '/app/settings' ? text('设置', 'Settings')
     : location.pathname === '/app/notifications' ? text('通知中心', 'Notifications')
+    : reviewingTraining ? text('训练核验', 'Training review')
     : innerPage && activeNavigation ? label(activeNavigation.name)
     : currentTab && text(currentTab.cn, currentTab.en);
+  const duplicateCommunicationTitle = isMobile && clinicalRole && section === 'communications' &&
+    activeNavigation?.name === '医患沟通';
+  const duplicateReportTitle = isMobile && clinicalRole && location.pathname === menuPathFor('rehab-progress') &&
+    activeNavigation?.name === '康复报告';
+  const visuallyHiddenTitle = {
+    position: 'absolute', width: '1px', height: '1px', padding: 0, margin: '-1px',
+    overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: 0,
+  };
   const returnTo = (location.state as { returnTo?: unknown } | null)?.returnTo;
   const parentPath = activeNavigation?.path;
   const parentDestination = parentPath && typeof returnTo === 'string' && returnTo.startsWith(parentPath + '?')
     ? returnTo : parentPath;
+  const fallback = profileView ? '/app/profile'
+    : thread ? location.pathname
+    : parentDestination && parentPath !== location.pathname ? parentDestination
+    : location.pathname === tabPath ? roleHome : tabPath;
+  const fromHome = tools && (!history.previous || history.previous.path === roleHome);
+  const backLabel = fromHome ? text('返回工作台', 'Back to workspace') : text('返回上一页', 'Go back');
+  const goBack = () => history.back(fallback);
+  const source = history.previous?.path;
+  const sourceLabel = source === roleHome + '?view=tools' ? text('全部功能', 'All tools')
+    : source === discover ? text('发现', 'Discover')
+    : source === '/app/profile' ? text('我的', 'Profile')
+    : source?.split('?')[0] === roleHome + '/clinical' ? text('患者操作台', 'Patient workspace')
+    : null;
 
   useEffect(() => {
     const path = location.pathname;
@@ -226,11 +253,28 @@ const Layout: React.FC = () => {
         }}
       >
         <Toolbar disableGutters sx={{
-          width: '100%', maxWidth: { md: userRole === 'patient' ? 768 : userRole === 'admin' ? 1488 : 1228 }, mx: 'auto', px: { xs: 2, md: 3 },
+          ...workspaceFrame,
           gap: { xs: 0.5, md: 1 }, py: 0.5, containerType: 'inline-size',
           '& .MuiIconButton-root': { minWidth: 44, minHeight: 44 },
           '& .MuiIconButton-root svg': { fontSize: 24 },
         }}>
+          {showBack && (fromHome ? (
+            <IconButton component={Link} to={roleHome} aria-label={backLabel} sx={{ ml: -1 }}
+              onClick={event => {
+                if (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+                event.preventDefault();
+                goBack();
+              }}>
+              <ArrowBack />
+            </IconButton>
+          ) : isMobile ? (
+            <IconButton aria-label={backLabel} sx={{ ml: -1 }} onClick={goBack}><ArrowBack /></IconButton>
+          ) : (
+            <Button data-navigation variant="text" aria-label={backLabel} onClick={goBack}
+              startIcon={<ArrowBack />} sx={{ minHeight: 44, flexShrink: 0, ml: -1 }}>
+              {text('返回', 'Back')}
+            </Button>
+          ))}
           {!isMobile && <Box sx={{
             flexShrink: 0, '@container (max-width: 48rem)': { '& .MuiTypography-root': { display: 'none' } },
           }}><BrandLockup /></Box>}
@@ -241,22 +285,11 @@ const Layout: React.FC = () => {
               '@container (max-width: 19rem)': { '& svg': { display: 'none' } },
               '& .MuiButton-root.active': { color:'var(--rehab-nav-ink)', bgcolor:'var(--rehab-nav-bg)' },
             }}>
-              <Button data-navigation="" variant="text" component={NavLink} end to={roleHome}><HomeOutlined fontSize="small" />{text('首页','Home')}</Button>
-              <Button data-navigation="" variant="text" component={NavLink} to="/app/profile"><Apps fontSize="small" />{text('我的','Profile')}</Button>
+              <Button data-navigation="" variant="text" component={NavLink} end state={{rootTab:true}} to={roleHome}><HomeOutlined fontSize="small" />{text('首页','Home')}</Button>
+              <Button data-navigation="" variant="text" component={NavLink} state={{rootTab:true}} to="/app/profile"><Apps fontSize="small" />{text('我的','Profile')}</Button>
             </Box>
           ) : isMobile ? (
             <>
-              {view === 'tools' && location.pathname === roleHome ? (
-                <IconButton component={Link} to={roleHome} aria-label={text('返回工作台', 'Back to workspace')} sx={{ ml: -1 }}>
-                  <ArrowBack />
-                </IconButton>
-              ) : innerPage && <IconButton aria-label={text('返回上一页', 'Go back')} sx={{ ml: -1 }}
-                onClick={() => {
-                  if (window.history.state?.idx > entryIndex.current) navigate(-1);
-                  else navigate(parentDestination && parentPath !== location.pathname ? parentDestination : tabPath, { replace: true });
-                }}>
-                <ArrowBack />
-              </IconButton>}
               <Typography component={profileHeader ? 'h1' : 'span'} fontWeight={700}
                 id={profileHeader && profileView === 'account' ? 'profile-details' : undefined}
                 tabIndex={profileHeader ? -1 : undefined} sx={{ minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.4 }}>
@@ -357,16 +390,21 @@ const Layout: React.FC = () => {
 
       <Box
         component="main"
+        onClickCapture={history.rememberShortcut}
         sx={{
           flexGrow: 1,
-          px: { xs: 2, md: 3 },
-          '& > .MuiBreadcrumbs-root': { maxWidth: 1440, mx: 'auto' },
+          ...workspaceFrame,
+          ...(duplicateCommunicationTitle && { '& [data-communication-title]': visuallyHiddenTitle }),
+          ...(duplicateReportTitle && { '& > .MuiContainer-root > .MuiStack-root > .MuiStack-root:first-child > h1:first-child': visuallyHiddenTitle }),
+          // Only route-level containers inherit the frame. Keep inner forms and dialogs independent.
+          '& > .MuiContainer-root, & > [data-role-outlet] > .MuiContainer-root': {
+            paddingInline: 0, maxWidth: '100%',
+          },
           backgroundImage: `url("${contours}"), linear-gradient(to bottom, ${alpha(theme.palette.primary.main, .018)}, transparent)`,
           backgroundPosition:'right var(--top-bar, 64px), top left',
           backgroundSize:'min(38%, 440px) auto, 100% 12rem',
           backgroundRepeat:'no-repeat',
           '&:has([data-workspace-lead="patient"])': {
-            '& > .MuiBreadcrumbs-root': { maxWidth:theme.breakpoints.values.md },
             backgroundImage: `radial-gradient(ellipse closest-side, ${alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? .11 : .075)}, transparent)`,
             backgroundSize:'min(112%, 880px) 320px',
             backgroundPosition:'calc(50% + min(19vw, 180px)) calc(var(--top-bar, 64px) - 76px)',
@@ -376,16 +414,21 @@ const Layout: React.FC = () => {
           pt:'calc(var(--top-bar, 64px) + 16px)',
           // Keep the last control above the fixed workspace tabs at every mobile width.
           pb: 'calc(var(--bottom-bar, 0px) + 24px)',
-          width:'100%', minWidth:0,
         }}
       >
         {userRole === 'admin' && !isMobile && <AdminWorkspaceTabs key={user?.id} home={roleHome} active={activeNavigation} />}
         {(!isMobile ? userRole !== 'admin' : !workspaceRole) && !patientNav && activeNavigation && !(currentTab && location.pathname === menuPathFor(currentTab.id)) && (
           <Breadcrumbs aria-label={text('当前位置', 'Current location')} sx={{ mb: 2, minWidth: 0 }}
             separator="›">
-            <MuiLink component={Link} to={roleHome} underline="hover" color="text.secondary" variant="body2">
-              {userRole === 'patient' ? text('康复', 'Rehab') : text('工作台', 'Workspace')}
-            </MuiLink>
+            {sourceLabel ? (
+              <MuiLink component="button" type="button" onClick={goBack} underline="hover" color="text.secondary" variant="body2">
+                {sourceLabel}
+              </MuiLink>
+            ) : (
+              <MuiLink component={Link} to={roleHome} state={{rootTab:true}} underline="hover" color="text.secondary" variant="body2">
+                {userRole === 'patient' ? text('康复', 'Rehab') : text('工作台', 'Workspace')}
+              </MuiLink>
+            )}
             {location.pathname === activeNavigation.path
               ? <Typography variant="body2" color="text.primary" aria-current="page">{label(activeNavigation.name)}</Typography>
               : <MuiLink component={Link} to={parentDestination || activeNavigation.path} underline="hover" color="text.secondary" variant="body2">
@@ -394,10 +437,10 @@ const Layout: React.FC = () => {
           </Breadcrumbs>
         )}
         {patientNav && <Box component="nav" aria-label={text('患者导航', 'Patient navigation')}
-          sx={{ display: 'flex', gap: 0.5, mb: 2, mx: 'auto', maxWidth: 1180, flexWrap: 'wrap' }}>
+          sx={{ display: 'flex', gap: 0.5, mb: 2, flexWrap: 'wrap' }}>
           {[
             ['patients', text('患者列表', 'Patient list'), ''],
-            ['communications', text('消息', 'Messages'), patientId ? '/' + encodeURIComponent(patientId) : ''],
+            ['communications', text('医患沟通', 'Messages'), patientId ? '/' + encodeURIComponent(patientId) : ''],
             ['clinical', text('患者操作台', 'Patient workspace'), contactPath ? '?patientId=' + encodeURIComponent(contactPath) : ''],
           ].map(([key, title, suffix]) => (
             <Button data-navigation="" key={key} component={Link} to={section === key ? location : roleHome + '/' + key + suffix}
@@ -408,7 +451,9 @@ const Layout: React.FC = () => {
               sx={{ minHeight: 48, flex: { xs: key === 'clinical' ? '1.25 1 0' : '1 1 0', sm: 'none' }, px: { xs: 0.5, sm: 1 }, textAlign: 'center', flexDirection:{xs:'column',sm:'row'}, '& .MuiButton-startIcon':{mx:{xs:0,sm:0.75}}, overflowWrap:'anywhere' }}>{title}</Button>
           ))}
         </Box>}
-        <Outlet context={{ recentPaths, clearRecentPaths: () => setRecentPaths([]), onLogout: handleLogout, profileHeader }} />
+        <WorkspaceHistory.Provider value={history}>
+          <Outlet context={{ recentPaths, clearRecentPaths: () => setRecentPaths([]), onLogout: handleLogout, profileHeader }} />
+        </WorkspaceHistory.Provider>
       </Box>
       {workspaceRole && isMobile && <RoleWorkspaceNavigation role={workspaceRole} mobile />}
     </Box>

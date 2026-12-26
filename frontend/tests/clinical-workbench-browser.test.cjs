@@ -31,14 +31,14 @@ async function applicationBundle() {
       import { createRoot } from 'react-dom/client';
       import { configureStore } from '@reduxjs/toolkit';
       import { Provider } from 'react-redux';
-      import { BrowserRouter, Route, Routes } from 'react-router-dom';
+      import { createBrowserRouter, RouterProvider } from 'react-router-dom';
       import ClinicalWorkbench from './pages/Clinical/ClinicalWorkbench';
       const role = new URLSearchParams(location.search).get('role') || 'admin';
       const store = configureStore({ reducer: { auth: (state = { user: { id: 'operator', role } }) => state } });
       localStorage.setItem('token', 'synthetic-clinical-token');
-      createRoot(document.getElementById('root')).render(<Provider store={store}><BrowserRouter basename="/medical">
-        <Routes><Route path="/app/:workspace/clinical" element={<ClinicalWorkbench />} /></Routes>
-      </BrowserRouter></Provider>);
+      const router = createBrowserRouter([{ path: '/app/:workspace/clinical', element: <ClinicalWorkbench /> }],
+        { basename: '/medical' });
+      createRoot(document.getElementById('root')).render(<Provider store={store}><RouterProvider router={router} /></Provider>);
     ` },
     bundle: true, platform: 'browser', format: 'iife', write: false, logLevel: 'silent',
     plugins: [{ name: 'mui-icon-esm', setup(build) {

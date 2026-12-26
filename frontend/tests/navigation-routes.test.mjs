@@ -116,6 +116,11 @@ for (const role of ['health_manager', 'doctor']) {
   assert.equal(taskReturn(actor, 'p1', planId, inbox.taskOrigin).state.taskPosition.after, after);
   assert.deepEqual(taskPosition(actor, false, 'episode', { ...inbox.taskOrigin, after: '../' }), {});
   const home = taskSource(actor, true, 'followups')('p1');
+  const preparation = taskSource(actor, false, 'preparation', {page: 2})('p1', planId).taskOrigin;
+  assert.equal(taskReturn(actor, 'p1', planId, preparation).to, root + '/tasks?queue=preparation&page=2');
+  assert.equal(taskReturn(actor, 'p1', 'another', preparation), undefined);
+  assert.equal(taskReturn(actor, 'p2', planId, preparation), undefined);
+  assert.equal(taskReturn(actor, 'p1', null, taskSource(actor, true, 'preparation')('p1').taskOrigin).to, root);
   assert.equal(taskReturn(actor, 'p1', null, home.taskOrigin).to, root);
   const choice = { planId, stage: 'completion', page: 3, feedbackId: 'feedback-1' };
   const state = careRouteState(actor, 'p1', directory, workspace + report + '&ignored=1', choice);

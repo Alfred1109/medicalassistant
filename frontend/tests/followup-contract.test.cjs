@@ -75,4 +75,28 @@ test('elapsed scheduled date does not locally mark missed or lost; manual entry 
   assert.ok(html.includes(`title="${domain.manualEntryText.action}"`));
   assert.ok(domain.manualEntryText.confirmation.includes('审阅通过后才算完成'));
   assert.ok(domain.manualEntryText.success.includes('待医护审阅'));
+  assert.ok(html.includes('录入随访'));
+});
+
+test('team reviews explain responsibility and empty filtered views offer recovery', () => {
+  const team = renderToStaticMarkup(React.createElement(domain.FollowUpList, {
+    records: [{ ...record, status: 'in_review' }], totalCount: 1,
+    onReview() {}, canReview: () => false,
+  }));
+  assert.ok(team.includes('待责任医护审阅'));
+  assert.equal(team.includes('审阅随访'), false);
+  const empty = renderToStaticMarkup(React.createElement(domain.FollowUpList, {
+    records: [], currentFilters: { status: 'overdue', start_date: '2026-12-26' }, onFilterChange() {},
+  }));
+  assert.ok(empty.includes('所选计划日期内没有匹配的逾期随访'));
+  assert.ok(empty.includes('不限日期查看逾期随访'));
+  const other = renderToStaticMarkup(React.createElement(domain.FollowUpList, {
+    records: [], currentFilters: { status: 'in_review' }, onFilterChange() {},
+  }));
+  assert.ok(other.includes('当前筛选条件下没有随访记录'));
+  assert.ok(other.includes('清除筛选'));
+  const zh = value => value;
+  assert.equal(domain.followUpOwner({provider_id:'staff'}, 'staff', zh), '由我跟进');
+  assert.equal(domain.followUpOwner({provider_id:'other',provider_name:'责任医生'}, 'staff', zh), '团队跟进 · 责任医生');
+  assert.equal(domain.followUpOwner({}, 'staff', zh), '负责人待核对');
 });

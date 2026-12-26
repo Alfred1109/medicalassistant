@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMediaQuery } from '@mui/material';
 import { ThemeProvider } from '@mui/material/styles';
-import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
-import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
-import { zhCN as pickerChinese } from '@mui/x-date-pickers/locales';
-import { enUS, zhCN } from 'date-fns/locale';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../store';
 import httpClient from '../services/httpClient';
@@ -143,10 +139,7 @@ export default function InterfaceRoot({ children }: { children: ReactNode }) {
 
   return <InterfaceContext.Provider value={value}>
     <ThemeProvider theme={theme}>
-      <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={language === 'en-US' ? enUS : zhCN}
-        localeText={language === 'zh-CN' ? pickerChinese.components.MuiLocalizationProvider.defaultProps.localeText : undefined}>
-        {children}
-      </LocalizationProvider>
+      {children}
     </ThemeProvider>
   </InterfaceContext.Provider>;
 }

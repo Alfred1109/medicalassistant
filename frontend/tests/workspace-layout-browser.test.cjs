@@ -70,9 +70,9 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
   await page.goto(origin+'/medical/app/admin/workspace');
   const tasks = page.getByRole('region', { name: '待处理事项' });
   await tasks.getByText('状态暂不可用', { exact: false }).waitFor();
-  assert.equal(await tasks.getByText('目前没有待处理事项。').count(), 0);
+  assert.equal(await tasks.getByText('已核对的四类事项目前没有待处理项。').count(), 0);
   await tasks.getByRole('button', { name: '重试' }).click();
-  await tasks.getByText('目前没有待处理事项。').waitFor();
+  await tasks.getByText('已核对的四类事项目前没有待处理项。').waitFor();
   await page.waitForURL('**/app/admin');
   const allTools = page.getByRole('main').getByRole('link',{name:'我的 · 全部功能',exact:true});
   const bounds = await allTools.boundingBox();
@@ -85,7 +85,7 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
   await allTools.click();
   const directory = page.getByRole('navigation', { name: /全部功能|菜单搜索结果/ });
   for (const [label, path] of [
-    ['患者管理','/app/admin/patients'], ['康复计划', '/app/rehab-plans'], ['康复评估', '/app/rehab-assessment'], ['练习库', '/app/exercises'],
+    ['患者管理','/app/admin/patients'], ['康复方案', '/app/rehab-plans'], ['康复评估', '/app/rehab-assessment'], ['练习库', '/app/exercises'],
     ['智能问答', '/app/agents'], ['训练推荐', '/app/exercise-recommendations'], ['权限审计', '/app/admin/permission-audit'],
   ]) {
     assert.equal(await directory.getByRole('link', { name: label, exact: true }).getAttribute('href'), '/medical' + path);
@@ -100,7 +100,7 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
   await directory.getByRole('button', { name: '清除搜索' }).click();
   assert.equal(await serviceSearch.inputValue(), '');
   await directory.locator('section a[href="/medical/app/admin"]').click();
-  await tasks.getByText('目前没有待处理事项。').waitFor();
+  await tasks.getByText('已核对的四类事项目前没有待处理项。').waitFor();
   pending=1;
   await page.getByRole('button', { name: '刷新状态' }).click();
   await page.getByRole('link',{name:/审核接入申请/}).click();
@@ -136,6 +136,14 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
   await openPages.getByRole('button', {name:'关闭医生管理'}).click();
   await page.waitForURL('**/app/admin');
   await openPages.getByRole('link', {name:'医生管理'}).waitFor({state:'detached'});
+
+  for (const suffix of ['', '/new', '/edit/plan-a', '/plan-a']) {
+    await page.goto(origin+'/medical/app/rehab-plans'+suffix);
+    const frame = page.locator('main > .MuiContainer-root');
+    await frame.waitFor();
+    assert.ok(Math.abs((await openPages.boundingBox()).x - (await frame.boundingBox()).x) < 2,
+      'admin plan navigation follows its content frame: ' + suffix);
+  }
 
   await page.goto(origin+'/medical/app/exercise-recommendations');
   await page.getByRole('main').getByRole('heading',{name:'训练推荐'}).waitFor();

@@ -4,6 +4,7 @@ import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React from 'react';
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
+import { usePageBack } from '../../components/Layout/useWorkspaceHistory';
 import { useDispatch, useSelector } from 'react-redux';
 import {
   Alert,
@@ -38,6 +39,7 @@ const AgentDetail = () => {
   const { label: uiLabel, text } = useInterface();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { back, returnTo } = usePageBack();
   const dispatch = useDispatch<AppDispatch>();
   
   const actor = useSelector((state: RootState) => state.auth.user);
@@ -113,12 +115,12 @@ const AgentDetail = () => {
   }
   
   return (
-    <Container maxWidth={false} disableGutters sx={{ maxWidth: 1040, mx: "auto" }}>
+    <Container maxWidth={false} disableGutters>
       {prompt}
       <WorkspaceHeading title={selectedAgent.name}>
         <Button
           startIcon={<ArrowBackIcon />}
-          onClick={() => navigate(taskPath || '/app/agents')}
+          onClick={() => taskPath ? returnTo(taskPath) : back('/app/agents')}
           sx={{ flexShrink: 0 }}
         >
           {taskPath ? text("返回任务", "Back to tasks") : uiLabel("返回")}{' '}</Button>

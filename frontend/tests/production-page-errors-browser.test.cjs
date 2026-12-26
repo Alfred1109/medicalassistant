@@ -10,7 +10,7 @@ const origin = 'https://rehab-page-errors.test';
 const planId = 'a'.repeat(24);
 
 for (const [name, role, routePath, expected] of [
-  ['legacy plan without exercises renders its empty state', 'doctor', '/rehab-plans/' + planId, '该计划暂无训练内容。'],
+  ['legacy plan without exercises renders its publication state', 'doctor', '/rehab-plans/' + planId, '尚未发布处方'],
   ['tag management renders stored hexadecimal colors', 'admin', '/admin/tags', '随访标签'],
   ['unauthorized research user never requests tasks', 'doctor', '/research?status=running&task=fixture', '本账号未获研究工作台授权'],
 ]) {

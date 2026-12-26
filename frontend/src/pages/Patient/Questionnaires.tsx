@@ -147,7 +147,10 @@ export default function Questionnaires() {
   const mode = useSelector((state: RootState) => state.auth.mode);
   const { taskId } = useParams();
   return <Container maxWidth="md"><Stack spacing={2}>
-    <Typography variant="h5" component="h1" sx={{display:"flex",alignItems:"center",gap:1}}><QuizOutlined color="primary" />{text('我的问卷', 'My questionnaires')}</Typography>
+    <Typography variant="h5" component="h1" sx={theme => ({ display:'flex', alignItems:'center', gap:1,
+      [theme.breakpoints.down('md')]: { position:'absolute', width:'1px', height:'1px', padding:0, margin:'-1px',
+        overflow:'hidden', clip:'rect(0, 0, 0, 0)', whiteSpace:'nowrap', border:0 },
+    })}><QuizOutlined color="primary" />{text('我的问卷', 'My questionnaires')}</Typography>
     {import.meta.env.DEV && import.meta.env.VITE_DEMO_JOURNEY === "true" && !taskId ? <DemoForms key={actor?.id} /> : mode !== 'oidc' ? <Alert severity="info">{text('请使用患者本人的 MedVault 账号登录后填写问卷。', 'Sign in with the patient’s own MedVault account to complete questionnaires.')}</Alert> :
       taskId ? validQuestionnaireTaskId(taskId) ? <QuestionnaireDetail key={`${actor?.id}:${taskId}`} taskId={taskId.toLowerCase()} />
         : <Alert severity="error" action={<Button component={Link} to={patientQuestionnairePath}>{text('返回问卷', 'Back to questionnaires')}</Button>}>{text('问卷任务标识无效。', 'Invalid questionnaire task ID.')}</Alert>

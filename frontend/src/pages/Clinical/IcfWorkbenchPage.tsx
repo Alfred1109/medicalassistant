@@ -1,3 +1,4 @@
+import PreparationReturn from '../../components/common/PreparationReturn';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 // ICF 工作台（T71）：ICF 结构化评估、指标自动预警、正式报告查看/审核/导出。
 // 临床口径说明：类目字典、指标阈值与判定结论均为后端可配置默认值，
@@ -86,6 +87,7 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
       {exit.prompt}
       <Stack spacing={2}>
         <Typography variant="h4" component="h1">{text('ICF 评估工作台', 'ICF Assessment Workbench')}</Typography>
+        <PreparationReturn patientId={patientId} />
         {medical && scopedPatient && <PatientJourneyBar actor={{ id: actorId, role }} patient={scopedPatient} current="assessment" />}
         <Alert severity="info">{text(ICF_PENDING_CONFIRMATION_NOTE, 'Default categories, thresholds and decisions require clinical confirmation.')}</Alert>
 

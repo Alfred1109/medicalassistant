@@ -1,5 +1,9 @@
 import api from './httpClient';
 
+export type PreparationItem = { patient_id: string; patient_name: string } & (
+  { step: 'intake' | 'chart' | 'assess' | 'create' } | { step: 'draft'; plan_id: string }
+);
+
 export interface RehabReportSummary {
   kind?: 'progress' | 'outcome';
   id: string;
@@ -57,6 +61,8 @@ const reportPath = (id: string) => `${root}/${encodeURIComponent(id)}`;
 const patientPath = (id: string) => `${root}/patients/${encodeURIComponent(id)}`;
 
 export const rehabReports = {
+  preparation: (skip: number, limit: number, signal: AbortSignal) =>
+    api.get<{ items: PreparationItem[]; total: number }>(root + '/preparation', { params: { skip, limit }, signal }),
   journey: (id: string, planId: string | undefined, signal: AbortSignal) =>
     api.get<Journey>(patientPath(id) + "/journey", { params: { plan_id: planId }, signal }),
   readiness: (id: string, period: ReportPeriod, signal: AbortSignal) =>

@@ -30,8 +30,8 @@ import {
   Alert
 } from '@mui/material';
 import type { ChipProps } from '@mui/material';
-import { LocalizationProvider, DatePicker } from '@mui/x-date-pickers';
-import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
+import { DatePicker } from '@mui/x-date-pickers';
+import { AppPickerProvider } from '../../interface/AppPickerProvider';
 import {
   Visibility as VisibilityIcon,
   FilterList as FilterIcon,
@@ -42,7 +42,6 @@ import {
   VerifiedUser as VerifiedUserIcon
 } from '@mui/icons-material';
 import { endOfDay, isAfter, isValid, parseISO, startOfDay } from 'date-fns';
-import zhCN from 'date-fns/locale/zh-CN';
 import ReactJson from '@microlink/react-json-view';
 
 import { AuditService } from '../../services/audit-service';
@@ -365,7 +364,7 @@ const PermissionAuditLog: React.FC = () => {
             />
           </Grid>
           <Grid item xs={12} md={6}>
-            <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={zhCN}>
+            <AppPickerProvider>
               <DatePicker<Date>
                 label={uiLabel("开始日期")}
                 format="yyyy-MM-dd"
@@ -373,10 +372,10 @@ const PermissionAuditLog: React.FC = () => {
                 onChange={setStartDate}
                 slotProps={{ textField: { fullWidth: true, size: 'small', margin: 'normal' } }}
               />
-            </LocalizationProvider>
+            </AppPickerProvider>
           </Grid>
           <Grid item xs={12} md={6}>
-            <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={zhCN}>
+            <AppPickerProvider>
               <DatePicker<Date>
                 label={uiLabel("结束日期")}
                 format="yyyy-MM-dd"
@@ -384,7 +383,7 @@ const PermissionAuditLog: React.FC = () => {
                 onChange={setEndDate}
                 slotProps={{ textField: { fullWidth: true, size: 'small', margin: 'normal' } }}
               />
-            </LocalizationProvider>
+            </AppPickerProvider>
           </Grid>
         </Grid>
         {(invalidDate || reversedRange) && (

@@ -1,7 +1,7 @@
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React from 'react';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import {
   Box,
@@ -23,24 +23,72 @@ import {
   Paper,
   Typography,
 } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 import FitnessCenterIcon from '@mui/icons-material/FitnessCenter';
 import InfoIcon from '@mui/icons-material/Info';
 
-import { AppDispatch } from '../../store';
+import { usePageBack } from '../../components/Layout/useWorkspaceHistory';
+import { planStatusLabel } from './planStatus';
+import { PlanPatient } from './PlanPatient';
+import type { RootState, AppDispatch } from '../../store';
 import { deleteRehabPlan } from '../../store/slices/rehabSlice';
 import { type Exercise, type RehabPlan } from '../../types/rehab';
-import ExerciseRecommendation from '../../components/Rehabilitation/ExerciseRecommendation';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import httpClient from '../../services/httpClient';
 import { apiErrorMessage } from '../../services/patientErrors';
+import { rehabClinicalWorkbench, type ClinicalPlan } from '../../services/rehabClinicalWorkbench';
+import { interventionLabels } from '../../utils/rehabClinicalWorkbench';
+
+type PlanDetail = RehabPlan & Pick<ClinicalPlan, 'active_draft_version_id' | 'published_version_id' | 'has_publication_history'>;
+
+function PlanPrescription({ plan, id, refresh }: { plan: PlanDetail; id: string; refresh: () => void }) {
+  const { label } = useInterface();
+  const publishedId = ['archived', 'cancelled', 'canceled'].includes(plan.status) ? null : plan.published_version_id;
+  const draftId = plan.active_draft_version_id;
+  const load = React.useCallback(async (signal: AbortSignal) => {
+    const { data } = await rehabClinicalWorkbench.draft(id, signal);
+    const { published, draft } = data;
+    if (data.plan_id !== id || (published?.version_id ?? null) !== (publishedId ?? null) ||
+        (draft?.id ?? null) !== (draftId ?? null) || (published && published.id !== id) ||
+        [published, draft].some(version => version && (!version.content?.name ||
+          !Array.isArray(version.items) || version.items.some(item => !item?.name)))) {
+      throw new Error('处方版本不一致');
+    }
+    return data;
+  }, [id, publishedId, draftId]);
+  const { data, error, loading } = useAsyncResource(load, Boolean(publishedId || draftId));
+  if (loading) return <LinearProgress aria-label={label('正在读取处方')} />;
+  if (error) return <Alert severity="error" action={<Button onClick={refresh}>{label('重试')}</Button>}>
+    {label('处方已变更或暂不可用，请重新读取。')}
+  </Alert>;
+  if (!data) return <Typography color="text.secondary">
+    {label(plan.has_publication_history || plan.published_version_id ? '当前无已发布处方' : '尚未发布处方')}
+  </Typography>;
+  return <>
+    {[data.published, data.draft].map((version, index) => version && (
+      <Box key={index} sx={{ mb: 2, overflowWrap: 'anywhere' }}>
+        <Typography component="h3" variant="subtitle1" fontWeight={600}>
+          {label(index === 0 ? '已发布处方' : '处方草稿 · 未发布')} · {version.content.name}
+        </Typography>
+        {version.items.map((item, i) => <Box key={item.item_id || i}
+          sx={{ display: 'flex', alignItems: 'baseline', gap: 1, mt: 1 }}>
+          <Chip size="small" label={label(interventionLabels[item.intervention_type] || '其他')} />
+          <Typography>{item.name}</Typography>
+        </Box>)}
+        {!version.items.length && <Typography color="text.secondary">{label('暂无处方项目')}</Typography>}
+      </Box>
+    ))}
+  </>;
+}
 
 const RehabPlanDetail: React.FC = () => {
   const { label: uiLabel } = useInterface();
   const { id } = useParams<{ id: string }>();
+  const actor = useSelector((s: RootState) => s.auth.user);
+  const { returnTo: goList } = usePageBack();
+  const [deleting, setDeleting] = React.useState(false);
   const dispatch = useDispatch<AppDispatch>();
   const navigate = useNavigate();
   const { state } = useLocation();
@@ -49,14 +97,13 @@ const RehabPlanDetail: React.FC = () => {
 
   const validId = Boolean(id && id !== 'undefined' && id !== 'null');
   const load = React.useCallback(async (signal: AbortSignal) => {
-    const { data } = await httpClient.get<RehabPlan>(`/rehabilitation/plans/${encodeURIComponent(id || '')}`, { signal });
+    const { data } = await httpClient.get<PlanDetail>(`/rehabilitation/plans/${encodeURIComponent(id || '')}`, { signal });
     if (!data || (data._id ?? data.id) !== id) throw new Error('康复方案响应异常');
     return data;
-  }, [id]);
+  }, [id, actor?.id]);
   const { data: selectedPlan, loading, error, reload } = useAsyncResource(load, validId);
 
   const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false);
-  const [showRecommendations, setShowRecommendations] = React.useState(false);
 
   React.useEffect(() => {
     if (!validId) navigate(returnTo);
@@ -73,32 +120,23 @@ const RehabPlanDetail: React.FC = () => {
     setDeleteDialogOpen(false);
   };
 
-  const handleDeleteConfirm = () => {
-    if (id) {
-      setDeleteError(null);
-      dispatch(deleteRehabPlan(id))
-        .unwrap()
-        .then(() => {
-          navigate(returnTo);
-        })
-        .catch((err) => {
-          setDeleteError(apiErrorMessage(err, '删除康复计划失败，请重试。'));
-        });
+  const handleDeleteConfirm = async () => {
+    if (!id || deleting) return;
+    setDeleteError(null);
+    setDeleting(true);
+    try {
+      await dispatch(deleteRehabPlan(id)).unwrap();
+      goList(returnTo);
+    } catch (err) {
+      setDeleteError(typeof err === 'string' ? err : apiErrorMessage(err, '删除康复方案失败，请重试。'));
+    } finally {
+      setDeleting(false);
+      setDeleteDialogOpen(false);
     }
-    setDeleteDialogOpen(false);
-  };
-
-  const handleAddExercisesClick = () => {
-    setShowRecommendations(true);
-  };
-
-  const handleRecommendationsClose = () => {
-    setShowRecommendations(false);
-    reload();
   };
 
   const formatDate = (dateString: string | undefined) => {
-    return formatAppDate(dateString, 'dayEn', { empty: 'N/A', invalid: 'Invalid date' });
+    return formatAppDate(dateString, 'minute', { assumeUtc: true, empty: uiLabel('未记录'), invalid: uiLabel('日期无效') });
   };
 
   if (error) return <Alert severity="error" action={<Button onClick={reload}>{uiLabel("重试")}</Button>}>
@@ -120,25 +158,25 @@ const RehabPlanDetail: React.FC = () => {
       <Box sx={{ mb: 3 }}>
         <Button
           startIcon={<ArrowBackIcon />}
-          onClick={() => navigate(returnTo)}
+          onClick={() => goList(returnTo)}
           sx={{ mb: 2 }}
         >
-          {uiLabel("返回康复计划列表")}{' '}</Button>
+          {uiLabel("返回康复方案列表")}{' '}</Button>
 
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', overflowWrap: 'anywhere' }}>
           <Typography variant="h4" component="h1" gutterBottom>
-            {selectedPlan.name}
+            {selectedPlan.name || selectedPlan.title || uiLabel('未命名方案')}
           </Typography>
           <Box>
             <IconButton
               color="primary"
-              aria-label={uiLabel("编辑康复计划")}
+              aria-label={uiLabel("编辑康复方案")}
               onClick={() => navigate(`/app/rehab-plans/edit/${id}`, {state:{returnTo}})}
               sx={{ mr: 1 }}
             >
               <EditIcon />
             </IconButton>
-            <IconButton color="error" aria-label={uiLabel("删除康复计划")} onClick={handleDeleteClick}>
+            <IconButton color="error" aria-label={uiLabel("删除康复方案")} onClick={handleDeleteClick}>
               <DeleteIcon />
             </IconButton>
           </Box>
@@ -146,43 +184,54 @@ const RehabPlanDetail: React.FC = () => {
         {deleteError && <Alert severity="error" sx={{ mb: 2 }}>{deleteError}</Alert>}
 
         <Chip
-          label={selectedPlan.status === 'active' ? uiLabel("进行中") : uiLabel("已完成")}
+          label={uiLabel(planStatusLabel(selectedPlan.status))}
           color={selectedPlan.status === 'active' ? 'success' : 'default'}
           size="small"
         />
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          {uiLabel("创建时间:")}{' '}{formatDate(selectedPlan.createdAt)}
+          {uiLabel("创建时间:")}{' '}{formatDate(selectedPlan.created_at ?? selectedPlan.createdAt)}
         </Typography>
       </Box>
 
-      <Alert severity="info" sx={{ my: 2 }} action={<Button color="inherit" component={Link} to="/app/rehab-plans">{uiLabel("打开新版方案工作台")}</Button>}>
-        {uiLabel("旧方案只读")}
-      </Alert>
+      {actor?.role === 'admin'
+        ? selectedPlan.patient_id && <PlanPatient actorId={actor.id} patientId={selectedPlan.patient_id} />
+        : <Button variant="contained" component={Link} to={{ pathname: '/app/rehab-plans',
+            search: new URLSearchParams({ patientId: selectedPlan.patient_id || '', planId: id! }).toString() }}>
+            {uiLabel('进入方案工作台编辑处方')}
+          </Button>}
       <Box sx={{ pt: 2 }}>
         <Grid container spacing={3}>
           <Grid item xs={12} md={4}>
             <Card sx={{ mb: 3, borderRadius: 2 }}>
-              <CardContent>
+              <CardContent sx={{ overflowWrap: 'anywhere' }}>
                 <Typography variant="h6" component="h2" gutterBottom>
-                  {uiLabel("计划详情")}{' '}</Typography>
+                  {uiLabel("方案基础资料")}{' '}</Typography>
                 <Divider sx={{ mb: 2 }} />
 
                 <Typography variant="body1" paragraph>
-                  {selectedPlan.description || '暂无描述信息。'}
+                  {selectedPlan.description || uiLabel('暂无描述信息。')}
                 </Typography>
 
+                {[
+                  ['康复目标', selectedPlan.goal],
+                  ['病症/康复需求', selectedPlan.condition],
+                  ['开始时间', formatDate(selectedPlan.start_date ?? selectedPlan.startDate)],
+                  ['结束时间', selectedPlan.end_date || selectedPlan.endDate ? formatDate(selectedPlan.end_date ?? selectedPlan.endDate) : null],
+                  ['总体安排', selectedPlan.frequency],
+                ].map(([label, value]) => value && <Box key={label} sx={{ mt: 1 }}>
+                  <Typography variant="caption" color="text.secondary">{uiLabel(label!)}</Typography>
+                  <Typography>{value}</Typography>
+                </Box>)}
               </CardContent>
             </Card>
 
-            <Button
-              variant="contained"
-              color="primary"
-              startIcon={<AddIcon />}
-              fullWidth
-              onClick={handleAddExercisesClick}
-              sx={{ mb: 3 }}
-            >
-              {uiLabel("添加训练")}{' '}</Button>
+            {selectedPlan.patient_id && <Button
+              component={Link} fullWidth variant="outlined"
+              to={{ pathname: '/app/exercise-recommendations',
+                search: new URLSearchParams({ patientId: selectedPlan.patient_id }).toString() }}
+              sx={{ mb: 3 }}>
+              {uiLabel('查看训练推荐')}
+            </Button>}
           </Grid>
 
           <Grid item xs={12} md={8}>
@@ -190,25 +239,14 @@ const RehabPlanDetail: React.FC = () => {
               <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
                 <FitnessCenterIcon color="primary" sx={{ mr: 1 }} />
                 <Typography variant="h6" component="h2">
-                  {uiLabel("训练内容")}{' '}</Typography>
+                  {uiLabel("康复处方")}{' '}</Typography>
               </Box>
               <Divider sx={{ mb: 2 }} />
 
-              {exercises.length === 0 ? (
-                <Box sx={{ py: 4, textAlign: 'center' }}>
-                  <Typography variant="body1" color="text.secondary">
-                    {uiLabel("该计划暂无训练内容。")}{' '}</Typography>
-                  <Button
-                    variant="outlined"
-                    color="primary"
-                    startIcon={<AddIcon />}
-                    onClick={handleAddExercisesClick}
-                    sx={{ mt: 2 }}
-                  >
-                    {uiLabel("添加训练")}{' '}</Button>
-                </Box>
-              ) : (
-                <Box>
+              <PlanPrescription key={id} plan={selectedPlan} id={id!} refresh={reload} />
+              {exercises.length > 0 && (
+                <Box sx={{ mt: 2 }}>
+                  <Typography component="h3" variant="subtitle1" gutterBottom>{uiLabel('基础方案练习')}</Typography>
                   {exercises.map((exercise: Exercise) => (
                     <Card
                       key={exercise.id || exercise._id}
@@ -287,37 +325,21 @@ const RehabPlanDetail: React.FC = () => {
       {/* 确认删除对话框 */}
       <Dialog
         open={deleteDialogOpen}
-        onClose={handleDeleteCancel}
+        onClose={deleting ? undefined : handleDeleteCancel}
       >
-        <DialogTitle>{uiLabel("删除康复计划")}</DialogTitle>
+        <DialogTitle>{uiLabel("删除康复方案")}</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            {uiLabel("确定要删除\"")}{selectedPlan.name}{uiLabel("\"康复计划吗？此操作无法撤销。")}
+            {uiLabel("确定要删除\"")}{selectedPlan.name}{uiLabel("\"康复方案吗？此操作无法撤销。")}
           </DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button onClick={handleDeleteCancel}>{uiLabel("取消")}</Button>
-          <Button onClick={handleDeleteConfirm} color="error" autoFocus>
+          <Button autoFocus disabled={deleting} onClick={handleDeleteCancel}>{uiLabel("取消")}</Button>
+          <Button disabled={deleting} onClick={handleDeleteConfirm} color="error">
             {uiLabel("删除")}{' '}</Button>
         </DialogActions>
       </Dialog>
 
-      {/* 训练推荐对话框 */}
-      <Dialog
-        open={showRecommendations}
-        onClose={handleRecommendationsClose}
-        fullWidth
-        maxWidth="md"
-      >
-        <DialogTitle>
-          {uiLabel("添加训练到计划")}{' '}</DialogTitle>
-        <DialogContent dividers>
-          <ExerciseRecommendation planId={id} />
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={handleRecommendationsClose}>{uiLabel("完成")}</Button>
-        </DialogActions>
-      </Dialog>
     </Container>
   );
 };

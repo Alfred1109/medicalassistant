@@ -226,6 +226,7 @@ export default function EpisodeInbox({
                       onStage={(stage) => navigate('/app/rehab-plans?' + params + '&stage=' + stage, { state })}
                       task={{
                         label: text('AI 协作与清单核对', 'AI & checklist'),
+                        claimedByOther: item.owner?.mine === false,
                         onReviewed: (current) => {
                           restoreFocus.current = item.plan_id;
                           setReviewed({ label: (item.patient_name || item.patient_id) + ' · ' + item.name, current });

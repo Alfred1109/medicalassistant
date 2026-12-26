@@ -287,6 +287,7 @@ test(
     wrongFeedback = false;
     feedback.supplements = [{id:'supplement',attachments:[{id:'test-video',name:'补充.webm',content_type:'video/webm'}]}];
     await button('刷新反馈').click();
+    await button('加载附件').click();
     await button('重试加载视频').waitFor();
     assert.ok(await button('核验通过').isDisabled());
     // Generate a short, decodable local WebM so readiness is a real media event.
@@ -298,15 +299,30 @@ test(
       const result = new Promise(resolve => { recorder.ondataavailable = async e =>
         resolve(Array.from(new Uint8Array(await e.data.arrayBuffer()))); });
       recorder.start();
-      canvas.getContext('2d').fillRect(0,0,64,64);
-      await new Promise(resolve => setTimeout(resolve,250));
+      // Supply multiple frames: a one-frame WebM may end at t=0 before play() resolves.
+      const ctx = canvas.getContext('2d');
+      for (let frame = 0; frame < 12; frame++) {
+        ctx.fillStyle = frame % 2 ? 'navy' : 'white';
+        ctx.fillRect(0, 0, 64, 64);
+        await new Promise(resolve => setTimeout(resolve, 60));
+      }
       recorder.stop();
       stream.getTracks().forEach(track => track.stop());
       return result;
     }));
     await button('重试加载视频').press('Enter');
-    await page.getByText('请观看视频后再核验。').waitFor();
+    const reviewVideo = page.locator('video[aria-label="补充.webm"]');
+    await reviewVideo.waitFor();
+    assert.ok(await button('核验通过').isDisabled(), 'loading alone is not playback');
+    await reviewVideo.evaluate(video => video.play());
+    await page.getByText('视频可播放，请观看后进行人工核验。').waitFor();
     assert.ok(await button('核验通过').isEnabled());
+    await reviewVideo.evaluate(video => video.scrollIntoView({block: 'center'}));
+    await shot('playing',320);
+    await page.getByLabel('本次核验意见').fill('');
+    assert.ok(await button('核验通过').isEnabled(), 'verification note is optional');
+    assert.ok(await button('退回补充').isDisabled(), 'return reason is required');
+    await page.getByLabel('本次核验意见').fill('请补充视频');
     await button('退回补充').click();
     await page.getByText(/训练视频人工核验：已退回补充/).waitFor();
     await link('返回任务中心').click();

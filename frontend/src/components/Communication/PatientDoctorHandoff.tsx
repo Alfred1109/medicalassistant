@@ -24,7 +24,9 @@ import { chatApi, type CareContactDto } from '../../services/chatService';
 import { apiErrorMessage } from '../../services/patientErrors';
 
 /** A deliberate handoff into the existing, manually composed patient inbox. */
-export default function PatientDoctorHandoff({ compact = false }: { compact?: boolean }) {
+export default function PatientDoctorHandoff({ compact = false, followUpReturn }: {
+  compact?: boolean; followUpReturn?: { path: string; returnTo?: unknown };
+}) {
   const { label: uiLabel } = useInterface();
   const navigate = useNavigate();
   const [open, setOpen] = React.useState(false);
@@ -54,7 +56,8 @@ export default function PatientDoctorHandoff({ compact = false }: { compact?: bo
       const conversation = await chatApi.createAuthorizedConversation(contact.id);
       if (!conversation?.id) throw new Error('服务端没有返回会话标识，请重试。');
       setOpen(false);
-      navigate(`/app/patient/communications?conversation=${encodeURIComponent(conversation.id)}`);
+      navigate(`/app/patient/communications?conversation=${encodeURIComponent(conversation.id)}`,
+        followUpReturn ? { state: { followUpReturn } } : undefined);
     } catch (openError: any) {
       setError(apiErrorMessage(openError, '无法打开会话，请重试。'));
     } finally {

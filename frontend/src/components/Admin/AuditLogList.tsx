@@ -29,8 +29,8 @@ import {
   Alert
 } from '@mui/material';
 import type { ChipProps } from '@mui/material';
-import { LocalizationProvider, DatePicker } from '@mui/x-date-pickers';
-import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
+import { DatePicker } from '@mui/x-date-pickers';
+import { AppPickerProvider } from '../../interface/AppPickerProvider';
 import {
   Visibility as VisibilityIcon,
   FilterList as FilterIcon,
@@ -39,8 +39,6 @@ import {
   Clear as ClearIcon
 } from '@mui/icons-material';
 import { endOfDay, isAfter, isValid, parseISO, startOfDay } from 'date-fns';
-import zhCN from 'date-fns/locale/zh-CN';
-import { enUS } from 'date-fns/locale';
 
 import { AuditService } from '../../services/audit-service';
 import { AuditLog, AuditLogFilter, AuditAction, AuditResourceType } from '../../types/audit';
@@ -364,7 +362,7 @@ const AuditLogList: React.FC = () => {
             </TextField>
           </Grid>
           <Grid item xs={12} md={6}>
-            <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={preferences.language === 'en-US' ? enUS : zhCN}>
+            <AppPickerProvider>
               <DatePicker<Date>
                 label={uiLabel("开始日期")}
                 format="yyyy-MM-dd"
@@ -372,10 +370,10 @@ const AuditLogList: React.FC = () => {
                 onChange={setStartDate}
                 slotProps={{ textField: { fullWidth: true, size: 'small', margin: 'normal' } }}
               />
-            </LocalizationProvider>
+            </AppPickerProvider>
           </Grid>
           <Grid item xs={12} md={6}>
-            <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={preferences.language === 'en-US' ? enUS : zhCN}>
+            <AppPickerProvider>
               <DatePicker<Date>
                 label={uiLabel("结束日期")}
                 format="yyyy-MM-dd"
@@ -383,7 +381,7 @@ const AuditLogList: React.FC = () => {
                 onChange={setEndDate}
                 slotProps={{ textField: { fullWidth: true, size: 'small', margin: 'normal' } }}
               />
-            </LocalizationProvider>
+            </AppPickerProvider>
           </Grid>
         </Grid>
         {(invalidDate || reversedRange) && (

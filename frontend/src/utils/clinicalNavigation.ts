@@ -74,6 +74,7 @@ export function careDestinations(role: string, patientId: string, context?: Care
   const progress = new URLSearchParams(plan);
   if (context?.feedbackId && progress.has('planId')) progress.set('feedbackId', context.feedbackId);
   return {
+    intake: prefix + '/clinical?' + patient + '&action=intake',
     chart: prefix + '/health-records/' + encodeURIComponent(patientId) + '?entry=chart',
     assessment: prefix + '/icf?' + patient,
     visits: prefix + '/follow-ups?' + patient,
@@ -82,4 +83,15 @@ export function careDestinations(role: string, patientId: string, context?: Care
       : '/app/rehab-plans?' + plan,
     progress: '/app/rehab-progress?' + progress,
   };
+}
+
+export function preparationAction(step: import('../services/rehabReports').PreparationItem['step'],
+  to: ReturnType<typeof careDestinations>, text: (zh: string, en: string) => string): [string, string] {
+  switch (step) {
+    case 'intake': return [text('核对入组资料', 'Review intake'), to.intake];
+    case 'chart': return [text('录入病历', 'Record visit'), to.chart];
+    case 'assess': return [text('开始初评', 'Start assessment'), to.assessment];
+    case 'create': return [text('创建康复方案', 'Create plan'), to.plan + '&create=1'];
+    case 'draft': return [text('核对方案草稿', 'Review draft'), to.plan];
+  }
 }

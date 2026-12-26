@@ -109,12 +109,12 @@ function BindingWorkspace() {
       setBusy(false);
     }
   };
-  return <Box sx={{ maxWidth: 760, overflowWrap: 'anywhere' }}>
+  return <Box sx={{ overflowWrap: 'anywhere' }}>
     <Typography variant="h5" component="h1" gutterBottom>{uiLabel('账号绑定管理')}</Typography>
     <Tabs value={Number(disable)} onChange={(_, next) => exit.requestChange(() => { reset(); setDisable(!!next); })}>
       <Tab label={uiLabel('创建绑定')} /><Tab label={uiLabel('停用绑定')} />
     </Tabs>
-    <Stack spacing={2} sx={{ mt: 2 }}>
+    <Stack spacing={2} sx={{ mt: 2, maxWidth: 760 }}>
       <BindingResultCard result={result} title={uiLabel(disable ? '停用' : '创建')} />
       <Alert severity={disable ? 'warning' : 'info'}>{uiLabel(disable
         ? '按患者 ID 停用其显式绑定。无法预查账号，停用后保留历史，不能恢复或直接重绑。'

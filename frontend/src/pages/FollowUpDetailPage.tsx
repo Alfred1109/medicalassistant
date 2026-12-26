@@ -9,6 +9,7 @@ import { getFollowUpStatusInfo, getFollowUpTypeLabel } from '../constants/follow
 import { canReadFollowUp, followUpDetailError, validFollowUpId, formatFollowUpSchedule } from '../utils/notificationTarget';
 import { planReturn, scopedPlanContext } from '../utils/clinicalNavigation';
 import { useInterface } from '../interface/InterfaceProvider';
+import PatientDoctorHandoff from '../components/Communication/PatientDoctorHandoff';
 
 /** Deliberately projects the patient-facing appointment summary only. */
 export function FollowUpReadOnlySummary({ record }: { record: FollowUpRecord }) {
@@ -78,12 +79,14 @@ function FollowUpDetail({ actor, followUpId }: {
   const workspaceUrl = workspace && record
     ? `${workspace}?patientId=${encodeURIComponent(record.patient_id)}&followUp=${encodeURIComponent(record.id)}`
     : workspace;
-  return <Paper sx={{ p: { xs: 2, md: 3 }, maxWidth: 850, mx: 'auto' }}>
+  return <Paper sx={{ p: { xs: 2, md: 3 } }}>
     <Stack spacing={3}>
       <Typography variant="h5" component="h1">{text('随访安排', 'Follow-up appointment')}</Typography>
       {loading && <Box role="status"><CircularProgress size={24} aria-label={text('正在加载随访', 'Loading follow-up')} /></Box>}
       {error && <Alert severity="error">{error}</Alert>}
       {record && <FollowUpReadOnlySummary record={record} />}
+      {record && actor?.role === 'patient' && followUpId && <PatientDoctorHandoff compact
+        followUpReturn={{ path: '/app/follow-ups/' + followUpId, returnTo: returnToValue }} />}
       <Stack useFlexGap flexWrap="wrap" direction={{ xs: 'column', sm: 'row' }} spacing={1}>
         {resume && <Button onClick={() => navigate(resume, {state:{
           returnTo:location.state?.returnTo, patientDirectory:location.state?.patientDirectory,

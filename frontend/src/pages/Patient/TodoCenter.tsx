@@ -9,13 +9,13 @@ import { formatAppDate } from '../../utils/dateTime';
 import { useInterface } from '../../interface/InterfaceProvider';
 
 import UpcomingFollowUp from './UpcomingFollowUp';
-import TaskAvailability, { loadPatientTasks } from './TaskAvailability';
+import TaskAvailability, { loadPatientTasks, taskLabel, WaitingStage } from './TaskAvailability';
 
 function PatientTodos() {
   const { text } = useInterface();
   const { data, loading, error, reload } = useAsyncResource(loadPatientTasks);
 
-  return <Paper sx={{ p: { xs: 2, md: 3 }, maxWidth: 900, mx: 'auto' }}>
+  return <Paper sx={{ p: { xs: 2, md: 3 } }}>
     <Stack spacing={2}>
       <Box>
         <Typography variant="h5" component="h1">{text('待办中心', 'To-do center')}</Typography>
@@ -23,7 +23,7 @@ function PatientTodos() {
       {loading && <Box role="status"><CircularProgress size={24} aria-label={text('正在加载待办事项', 'Loading to-do items')} /></Box>}
       {!!error && <Alert severity="error" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>{text('待办事项加载失败，请稍后重试。', 'Could not load to-do items. Please try again.')}</Alert>}
       {data && !loading && <TaskAvailability codes={data.source_errors} retry={reload} />}
-      {data?.items.length === 0 && data.source_errors.length === 0 && <Alert severity="info">{text('目前没有待处理事项。', 'There are no pending items right now.')}</Alert>}
+      {data?.items.length === 0 && !data.care_stage && !data.outcome_plan_id && data.source_errors.length === 0 && <Alert severity="info">{text('目前没有待处理事项。', 'There are no pending items right now.')}</Alert>}
       {data?.items.map(item => {
         const Icon = item.type === 'questionnaire' ? AssignmentTurnedInOutlinedIcon : FactCheckOutlinedIcon;
         return <Box key={item.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}>
@@ -36,12 +36,17 @@ function PatientTodos() {
                 {text('创建时间：', 'Created: ')}{formatAppDate(item.created_at, 'minute', { invalid: text('时间无效', 'Invalid time') })}
               </Typography>}
             </Box>
-            <Button component={Link} to={item.href} state={{ returnTo: '/app/patient/todos' }} size="small" aria-label={`${text('处理：', 'Handle: ')}${item.title}`}>{text('去处理', 'Open')}</Button>
+            <Button component={Link} to={item.href} state={{ returnTo: '/app/patient/todos' }} variant="outlined" sx={{minHeight:44}}
+              aria-label={taskLabel(item.type, text) + '：' + item.title}>{taskLabel(item.type, text)}</Button>
           </Stack>
         </Box>;
       })}
+      {data?.care_stage && <WaitingStage stage={data.care_stage} />}
+      {data?.outcome_plan_id && <Button component={Link} variant="outlined"
+        to={'/app/rehab-progress?expanded=' + encodeURIComponent(data.outcome_plan_id)}
+        state={{ returnTo: '/app/patient/todos', outcomeId: data.outcome_report_id }}>{text('查看康复效果报告','View outcome report')}</Button>}
       <UpcomingFollowUp returnTo="/app/patient/todos" />
-      <Button component={Link} to="/app/rehab-plans" state={{ returnTo: '/app/patient/todos' }}>{text('查看康复训练安排','View training plans')}</Button>
+      {!data?.care_stage && !data?.outcome_plan_id && <Button component={Link} to="/app/rehab-plans" state={{ returnTo: '/app/patient/todos' }}>{text('查看康复训练安排','View training plans')}</Button>}
     </Stack>
   </Paper>;
 }

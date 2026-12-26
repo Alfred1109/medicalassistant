@@ -107,7 +107,7 @@ const HealthStatus: React.FC = () => {
   }, [load]);
 
   return (
-    <Paper sx={{ p: { xs: 2, md: 3 }, maxWidth: 900, mx: 'auto' }}>
+    <Paper sx={{ p: { xs: 2, md: 3 } }}>
       <Stack spacing={3}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <MonitorHeartIcon color="primary" />

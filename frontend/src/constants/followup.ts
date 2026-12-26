@@ -4,6 +4,13 @@ import { FOLLOWUP_TYPES } from '../shared/contracts';
 
 export const followUpTypes = FOLLOWUP_TYPES;
 
+// Responsibility for contact is not the same as permission to review a response.
+export function followUpOwner(record: FollowUpRecord, actorId: string, text: (zh: string, en: string) => string) {
+  if (actorId && record.provider_id === actorId) return text('由我跟进', 'My follow-up');
+  if (record.provider_name) return text('团队跟进 · ', 'Team · ') + record.provider_name;
+  return record.provider_id ? text('团队跟进', 'Team follow-up') : text('负责人待核对', 'Check assignment');
+}
+
 // Display/filter metadata only. Transitions remain server-side domain operations.
 export const followUpStatuses = [
   { value: 'pending_schedule', label: '待安排', color: 'default' },

@@ -483,3 +483,44 @@ A：逐步向导，首次建方案较顺，但发布后复查、跨阶段补录�
 - [六人演练与重建说明](isolated-demo-accounts.md)。完整病例已通过本地服务生成、审阅、发布、结案，医患分别下载的 [PDF](../output/Rehabman-Demo-Outcome.pdf) 文本一致。练习答卷不冒充外部核验，公共媒体不作为患者疗效证据。真实 MedVault 跨系统回传、真机与临床验收不在本次验证内。
 - 本机 Chrome：改前 [来源](../output/playwright/journey-1225/before-admin.png)、[工作区](../output/playwright/journey-1225/before-doctor.png)、[患者](../output/playwright/journey-1225/before-patient.png)；改后 [来源](../output/playwright/journey-1225/roster.png)、[工作区](../output/playwright/journey-1225/doctor林八.png)、[320 窄屏](../output/playwright/journey-1225/mobile-陈七.png)、[放大字号](../output/playwright/journey-1225/large.png)、[患者待办](../output/playwright/journey-1225/todos.png)、[本地填写](../output/playwright/journey-1225/forms.png)、[医护只读](../output/playwright/journey-1225/readonly.png)、[依据充足](../output/playwright/journey-1225/ready.png)、[缺少对照](../output/playwright/journey-1225/missing.png)、[患者报告](../output/playwright/journey-1225/patient-end.png)。实测键盘进入各病例下一步、切换日期、取消、评估与随访跳转、结案与新方案入口；未提交真实患者数据。
 - 验证：本地副本集相关后端测试 163 通过，Web 282 通过，路由一致性、lint 与生产构建通过，小程序及共享测试 195 通过。仅切换本机演示服务，未部署。
+
+## 2026-12-26｜方案、核验、报告与性能收敛（本地，G2）
+
+跨角色表单、列表、核验和导航调整，沿用现有工作台、发布服务及角色配色。[原问题与改前截图](../output/playwright/consistency-audit/review.md)；以下截图和复测日志为本机证据，不随仓库发布。
+
+- 管理员按档案选择患者并保存基础草稿，同名时用尾号区分。编辑校验修订号，冲突保留输入，创建结果不确定时先核对列表。基础资料、处方草稿、患者正在执行的发布版分开展示；推荐不是医嘱，管理员不签署。列表先限定权限、筛选、排序再分页，搜索涵盖第 101 条。删除部分失败有逐条反馈；回列表保留条件。原数组接口保留。
+- 待补交独立翻页，可从待办直达第 21 条；切页或重试保留未提交内容。核验通过意见选填、退回原因必填；Web 和微信均以每段视频实际出现播放进度作为可播放条件，仍须医护人工判断。反馈类型按执行当时的患者、方案、发布版本和处方项取数，不用今天的处方重算历史；自报、训练天数、通过核验的运动反馈分别统计。医生统计本人负责方案，康复治疗师统计所管患者方案，月初按上海时区划分。
+- 桌面问卷、知识中心的面包屑与主体分别对齐至 270、220 px；窄屏消除重复页名。入口清单从路由生成并纳入测试：[108 个 Web 登录区节点与 29 个小程序页面](page-inventory.md)。Chrome 使用合成身份和接口，四角色 94 个入口 × 两种视口（1440、320）共 [188 次检查](../output/playwright/converge/visual3.log)，无整页横向溢出；有跨角色重复，并非逐项业务验收。
+- 交互实测覆盖键盘选人、返回保稿、读取失败、重试、冲突、播放与窄屏。独立复核发现并复验了旧推荐入口、重复标题和发布版被旧练习列表误判为空的问题。[新建](../output/playwright/converge/admin/create-320.png) · [同一方案的两个版本](../output/playwright/converge/admin/published-320.png) · [患者补交](../output/playwright/converge/patient/supplements-320.png) · [视频核验](../output/playwright/converge/training/playing320.png) · [医患沟通](../output/playwright/converge/visual3/doctor-doctor-communications-320/viewport.png) · [日历改前](../output/playwright/converge/zh-CN-before.png) / [改后](../output/playwright/converge/zh-CN-after.png)。
+
+### 性能：同入口、同数据比较
+
+仅在显示 AI 摘要和日期选择器时加载对应模块。下表为本地生产构建访问的唯一静态资源合计，单位字节，未压缩，不含 HTML；不代表下载时长或线上提速比例。
+
+| 入口 | 改前 | 改后 | 减少 |
+| --- | ---: | ---: | ---: |
+| 登录（390 px） | 1,032,963 | 945,774 | 8.4% |
+| 患者首页 | 1,018,669 | 967,156 | 5.1% |
+| 医生首页 | 1,447,140 | 1,059,180 | 26.8% |
+| 治疗师首页 | 1,448,072 | 1,060,112 | 26.8% |
+| 管理员首页 | 1,356,714 | 968,584 | 28.6% |
+
+- [测量方法](../output/playwright/converge/perf/README.md)和 [21 组对照](../output/playwright/converge/perf/final.jsonl)：17 个独立文档入口资源均下降。目录内跳转方案的增量资源，管理员减少 6,762 字节，患者增加 2,354 字节，医生和治疗师各增加 3,770 字节。首页接口数量未下降。医护统计页不再下载患者名单来算人数。
+- 患者列表按页批量核对发布快照，拒绝错配引用；5 个方案分 3 个非空页只查 3 次版本，空页不查。训练周期按批读取事件并复用版本；3 周期样本实测事件和版本各查一次。工作统计中方案与自报分别聚合，避免按每种状态重复统计。
+- [本地隔离库 3,000 个合成方案](../output/playwright/converge/perf/compare-count.log)：按发布运动数排序，首批 20 条。相同数据预热后交替测量 10 对、逐次断言结果相同；相关子查询改为按版本主键关联，服务调用中位数从 575.0 降至 230.6 毫秒。对照是本轮分页实现的两个版本，不与原来只取前 100 条的接口混比。非并发压测；全量排序和模糊搜索仍受数据规模影响。
+- [小程序独立复核](../output/playwright/converge/mini-independent/review.txt)：逻辑测试通过；微信开发者工具未渲染训练页，前后视觉、真实 MP4、触控和播放中断仍待可用模拟器或真机验收。未读写生产数据，未发布，未测公网、弱网或真实用户延迟。
+- 验证：[默认套件](../output/tests/batch-ydbbrkyv/) Web 291、小程序 181、后端 1,329 通过，后端 569 跳过；运行时启停、生产构建、ESLint、清单及 [共享测试 17 项](../output/playwright/converge/shared.log) 通过。高负载下四角色导航曾超时，未放宽断言或超时，单独复测及两工作进程整轮复测通过。另用一次性 MongoDB 副本集和单实例执行 [226 项专项回归](../output/playwright/converge/verified.log)，全部通过，与默认套件有重叠，不合计。
+
+## 2026-12-26｜患者、医生与治疗师的下一步（本地，G2）
+
+- 跨页任务、表单和返回行为调整，沿用现有工作台与角色导航。医护准备事项从已有入组、病历、评估及方案记录按授权范围批量读取，未新增独立疗程状态。患者只见公开阶段和已发布结果。清单、训练核验、随访审阅仍是独立动作。
+- 逾期和完成不阻止已授权医护查看提醒历史，发送条件未放宽。进度图按执行日汇总完整筛选范围，不用最近五条推算。演练方案 12 月 18–24 日逐天与明细一致，每天 3 条。
+- 今日记录读取时保留填写，核对成功前不能保存；已有记录和新输入冲突时，须明确选择修改原记录或另外新增。日记自评不预选，独立于训练反馈。小程序日记随入口高亮栏目，原生返回和切换栏目都保护草稿。
+- [本地复验记录、前后截图与限制](../output/playwright/journey-iteration/验收.md)：6 名合成患者分阶段走查；独立复核后修正队列返回、创建草稿、窄屏时间戳挤压与慢请求误新增。Web 293、小程序 204、共享 17、后端专项 390 项通过。微信开发者工具游客模式使用模拟接口复验了患者首页、待办、日记和切栏。部分操作转接浏览器；真机、医护端小程序视觉和首次用户可用性待验，未发布或改动生产数据。
+
+## 2026-12-26｜Web 角色版心统一（本地，G2）
+
+- 跨角色、跨页布局修复。原先首页单独限宽，内页依赖各自容器；现由[公共布局](../frontend/src/components/Layout/Layout.tsx)统一顶栏、二级导航和正文边界。保留局部表单限宽和通栏背景，不改路由、数据与小程序。
+- 本地 Chrome 合成数据，1920px 下从患者首页进入日记，正文由 1872px 收至与首页相同的 720px，左缘从 24px 移至 600px。医生与治疗师工作区 1180px，管理员 1440px。[改前](../output/playwright/web-frames/before-patient-diary.png) / [改后](../output/playwright/web-frames/final-patient-diary.png) / [测量记录](../output/playwright/web-frames/final.txt)。
+- 320、390、820px 下日记正文分别为 288、358、720px。独立评审发现刷新按钮孤立换行，已将刷新与筛选归组；复核[窄屏日记](../output/playwright/web-frames/final-patient-diary320.png)、[对话草稿](../output/playwright/web-frames/assistant1600.png)、[患者工作区](../output/playwright/web-frames/selected1440.png)和[方案列表](../output/playwright/web-frames/admin-list.png)未见新增裁切或重叠。
+- 构建通过，[前端回归](../output/playwright/web-frames/regression.log) 293 项通过，无跳过，覆盖角色入口跳转、键盘操作及失败重试。未发布。

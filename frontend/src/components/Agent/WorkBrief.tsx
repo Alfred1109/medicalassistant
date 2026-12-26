@@ -1,5 +1,4 @@
-import MarkdownRenderer from "../Common/MarkdownRenderer";
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { AutoAwesomeOutlined } from '@mui/icons-material';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -7,6 +6,12 @@ import { useInterface } from '../../interface/InterfaceProvider';
 import { loadAgentCatalog } from '../../services/agentCatalog';
 import { Link } from 'react-router-dom';
 import http from '../../services/httpClient';
+
+// Keep the parser off the dashboard path. If its chunk fails the original answer remains readable, never HTML.
+const MarkdownRenderer = lazy(() => import('../Common/MarkdownRenderer').catch(() => ({
+  default: ({ content }: { content: string; textOnlyLinks?: boolean }) =>
+    <Typography sx={{ whiteSpace: 'pre-wrap' }}>{content}</Typography>,
+})));
 
 type Props = {
   taskPath?: string;
@@ -111,6 +116,8 @@ function BriefDialog({ query, taskPath }: {query:string; taskPath?:string}) {
 function DraftAnswer({title,answer}:{title:string; answer:string}) {
   return <Stack role="status" spacing={1} sx={{overflowWrap:'anywhere'}}>
     <Typography fontWeight={700}>{title}</Typography>
-    <MarkdownRenderer textOnlyLinks content={answer} />
+    <Suspense fallback={<Typography sx={{ whiteSpace: 'pre-wrap' }}>{answer}</Typography>}>
+      <MarkdownRenderer textOnlyLinks content={answer} />
+    </Suspense>
   </Stack>;
 }

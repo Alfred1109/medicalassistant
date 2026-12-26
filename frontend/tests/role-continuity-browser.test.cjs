@@ -22,10 +22,12 @@ test('role journeys preserve only the intended patient, plan and follow-up scope
   t.after(() => browser.close());
   for (const role of ['patient','doctor','health_manager','admin']) await t.test(role, async sub => {
     const page = await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
+    await page.context().addCookies([{name:'__Host-rehab_csrf',value:'fixture',url:origin,secure:true}]);
     sub.after(() => page.close());
     page.setDefaultTimeout(5500);
     const errors = [];
-    let wrongVisit = false;
+    let wrongVisit = false, contactFailure = true;
+    const conversationId = 'f'.repeat(24);
     page.on('pageerror', e => errors.push(e.message));
     const capture = async label => {
       const dir = process.env.REHAB_HOME_EVIDENCE;
@@ -52,6 +54,18 @@ test('role journeys preserve only the intended patient, plan and follow-up scope
       else if (p.endsWith('/auth/session')) json = {authenticated:true,identity_state:'bound',clinical_access:true,
         user:{id:'test-'+role,name:'演示账号',role,is_active:true}};
       else if (p.endsWith('/patient-context')) json = {patient_id:patient};
+      else if (p.endsWith('/communications/contacts')) {
+        if (contactFailure) return route.fulfill({status:503,json:{}});
+        json = [{id:'doctor-account',name:'示例医生',role:'doctor'}];
+      }
+      else if (p.endsWith('/communications/authorized-conversations')) {
+        assert.equal(route.request().headers()['x-csrf-token'], 'fixture');
+        assert.equal(route.request().postDataJSON().participant_id, 'doctor-account');
+        json = {id:conversationId};
+      }
+      else if (p.endsWith('/communications/conversations')) json = [{id:conversationId,other_user:{id:'doctor-account',name:'示例医生',role:'doctor'},can_send:true,unread_count:0}];
+      else if (p.endsWith('/communications/conversations/'+conversationId)) json = {id:conversationId,other_user:{id:'doctor-account',name:'示例医生',role:'doctor'},can_send:true};
+      else if (p.endsWith('/communications/unread-count')) json = {count:0};
       else if (p.endsWith('/health-records/followups')) {
         const statuses = url.searchParams.getAll('status');
         const offset = Number(url.searchParams.get('skip'));
@@ -94,6 +108,15 @@ test('role journeys preserve only the intended patient, plan and follow-up scope
       await button('重新加载').click();
       await page.getByText(/随访说明：恢复训练随访 · 41$/).waitFor();
       await capture('detail');
+      await button('联系医护').click();
+      await page.getByRole('dialog').getByRole('button',{name:'重试'}).waitFor();
+      contactFailure = false;
+      await page.getByRole('dialog').getByRole('button',{name:'重试'}).click();
+      await page.getByRole('dialog').getByText('示例医生').waitFor();
+      await page.getByRole('dialog').getByRole('button',{name:'打开会话'}).click();
+      await page.waitForURL('**/patient/communications?conversation='+conversationId);
+      await button('返回随访安排').click();
+      await page.getByText(/随访说明：恢复训练随访 · 41$/).waitFor();
       await button('返回我的随访').press('Enter');
       await page.waitForURL('**/patient/follow-ups?status=completed&page=1');
       await page.getByText(/恢复训练随访 · 41$/).waitFor();

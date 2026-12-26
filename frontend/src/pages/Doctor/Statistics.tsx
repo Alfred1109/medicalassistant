@@ -15,7 +15,8 @@ import {
 } from '@mui/material';
 import { useSelector } from 'react-redux';
 import { CountBreakdown, metricGrid } from '../../components/Analytics/HealthSummary';
-import api, { apiService } from '../../services/api';
+import api from '../../services/httpClient';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { apiErrorMessage } from '../../services/patientErrors';
 import { RootState } from '../../store';
 import { useInterface } from '../../interface/InterfaceProvider';
@@ -41,75 +42,30 @@ interface WorkStatistics {
 const Statistics: React.FC = () => {
   const { text } = useInterface();
   // 医生与康复治疗师共用本页面，但统计端点按角色分域（各自后端都有角色守卫）
-  const userRole = useSelector((state: RootState) => state.auth.user?.role);
+  const actor = useSelector((state: RootState) => state.auth.user);
+  const userRole = actor?.role;
   const isHealthManager = userRole === 'health_manager';
   const staffPath = isHealthManager ? '/app/health-manager' : '/app/doctor';
   const statisticsPath = isHealthManager ? '/health-managers/statistics' : '/doctors/statistics';
 
-  // 真实数据源：患者列表（空库如实 []）与工作统计（已真实聚合，无数据时如实为 0）
-  const [patientCount, setPatientCount] = React.useState<number | null>(null);
-  const [workStats, setWorkStats] = React.useState<WorkStatistics | null>(null);
-  const [loading, setLoading] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-
-  const loadStats = React.useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      // 患者总数（归属患者列表；空库如实 []，不再返回 mock_* 模拟患者）
-      const response = isHealthManager
-        ? await apiService.healthManager.getPatients()
-        : await apiService.doctor.getPatients();
-      const list: any[] = Array.isArray(response.data) ? response.data : [];
-      setPatientCount(list.length);
-
-      // 工作统计（医生 / 康复治疗师各自端点）
-      const statsRes = await api.get(statisticsPath);
-      const reportStats = statsRes.data?.patientSelfReportsThisMonth;
-      const reportCounts = ['total', 'completed', 'partial', 'not_done']
-        .map(key => Number(reportStats?.[key]));
-      if (!reportStats || reportCounts.some(value => !Number.isInteger(value) || value < 0)
-          || typeof reportStats.periodStart !== 'string' || !reportStats.periodStart
-          || typeof reportStats.periodEnd !== 'string' || !reportStats.periodEnd) {
-        throw new Error('患者自报统计响应缺少有效计数或时间范围');
-      }
-      setWorkStats({
-        patientCount: Number(statsRes.data?.patientCount ?? 0),
-        rehabPlans: {
-          total: Number(statsRes.data?.rehabPlans?.total ?? 0),
-          active: Number(statsRes.data?.rehabPlans?.active ?? 0),
-          completed: Number(statsRes.data?.rehabPlans?.completed ?? 0),
-        },
-        patientSelfReportsThisMonth: {
-          total: reportCounts[0],
-          completed: reportCounts[1],
-          partial: reportCounts[2],
-          not_done: reportCounts[3],
-          periodStart: reportStats.periodStart,
-          periodEnd: reportStats.periodEnd,
-        },
-        medicationSelfReportsThisMonth: statsRes.data?.medicationSelfReportsThisMonth,
-        followUps: statsRes.data?.followUps
-          ? {
-            total: Number(statsRes.data.followUps.total ?? 0),
-            completed: Number(statsRes.data.followUps.completed ?? 0),
-            pending: Number(statsRes.data.followUps.pending ?? 0),
-          }
-          : undefined,
-      });
-    } catch (err: any) {
-      console.error('获取患者统计数据失败:', err);
-      setWorkStats(null);
-      setError(apiErrorMessage(err, '获取患者统计数据失败'));
-    } finally {
-      setLoading(false);
+  // One scoped response, not the length of an independently paged patient directory.
+  const read = React.useCallback(async (signal: AbortSignal) => {
+    const { data } = await api.get<WorkStatistics>(statisticsPath, { signal });
+    const reports = data?.patientSelfReportsThisMonth;
+    const plans = data?.rehabPlans;
+    const visits = data?.followUps;
+    const counts = [data?.patientCount, plans?.total, plans?.active, plans?.completed,
+      reports?.total, reports?.completed, reports?.partial, reports?.not_done,
+      ...(isHealthManager ? [visits?.total, visits?.completed, visits?.pending] : [])];
+    if (counts.some(value => value === undefined || !Number.isSafeInteger(value) || value < 0)
+      || !reports?.periodStart || !reports?.periodEnd
+      || !Number.isFinite(Date.parse(reports.periodStart)) || !Number.isFinite(Date.parse(reports.periodEnd))) {
+      throw new Error('统计信息不完整，请重新读取。');
     }
-  }, [isHealthManager, statisticsPath]);
-
-  React.useEffect(() => {
-    loadStats();
-  }, [loadStats]);
-
+    return data;
+  }, [actor?.id, statisticsPath, isHealthManager]);
+  const { data: workStats, loading, error: failure, reload: loadStats } = useAsyncResource(read, Boolean(actor));
+  const error = failure ? apiErrorMessage(failure, '获取患者统计数据失败') : null;
   return (
     <Box>
       <Typography variant="h5" component="h1" gutterBottom>
@@ -131,7 +87,7 @@ const Statistics: React.FC = () => {
       )}
 
       <Grid container spacing={2} sx={metricGrid}>
-        {/* 患者总数（归属患者列表端点） */}
+        {/* 归属患者总数（非当前页） */}
         <Grid item xs={12} md={6} lg={isHealthManager ? 3 : 4}>
           <Card>
             <CardContent>
@@ -144,7 +100,7 @@ const Statistics: React.FC = () => {
                 <Typography variant="h5" className="health-value" color="primary">
                   <Box component={Link} to={staffPath + '/patients'} aria-label={text('打开患者目录','Open patient list')}
                     sx={{display:'inline-flex',alignItems:'center',minHeight:44,color:'inherit',gap:1}}>
-                    {patientCount ?? '—'} {text('位', 'patients')} <Box component="span" aria-hidden>›</Box>
+                    {workStats?.patientCount ?? '—'} {text('位', 'patients')} <Box component="span" aria-hidden>›</Box>
                   </Box>
                 </Typography>
               )}
@@ -157,7 +113,7 @@ const Statistics: React.FC = () => {
           <Card>
             <CardContent>
               <Typography variant="subtitle1">
-                {text('康复计划', 'Rehabilitation plans')}
+                {isHealthManager ? text('所管患者的方案', 'Plans for assigned patients') : text('我负责的方案', 'Plans I own')}
               </Typography>
               {loading ? (
                 <CircularProgress size={24} sx={{ my: 1.5 }} />

@@ -3,7 +3,8 @@ import { messageBubble } from '../../components/common/messageBubble';
 import React from 'react';
 import { formatAppDate } from '../../utils/dateTime';
 import { useSelector } from 'react-redux';
-import { Link, useMatch, useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useMatch, useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { WorkspaceHistory } from '../../components/Layout/useWorkspaceHistory';
 import { apiErrorMessage } from '../../services/patientErrors';
 import {
   Box,
@@ -79,7 +80,7 @@ const EMPTY_DRAFT: ConversationDraft = { text: '', attachments: [] };
 
 const viewContent = {
   'medical-staff': {
-    title: '患者沟通',
+    title: '医患沟通',
     createLabel: '新建会话',
     ParticipantIcon: PersonIcon,
     roleLabel: (role?: string) => role === 'patient' ? '患者' : role || '',
@@ -100,6 +101,8 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
   const currentUser = useSelector((state: RootState) => state.auth.user);
 
   const navigate = useNavigate();
+  const location = useLocation();
+  const history = React.useContext(WorkspaceHistory);
   const assistantEntry = useMatch('/app/patient/assistant');
   const isPatient = view === 'patient' && currentUser?.role === 'patient';
   const assistantOpen = isPatient && !searchParams.has('conversation') &&
@@ -125,6 +128,10 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
 
   // Component lifetime is scoped to the account. Clinical drafts stay in memory.
   const [drafts, setDrafts] = React.useState(new Map<string, ConversationDraft>());
+  const [returnPrompt, setReturnPrompt] = React.useState(false);
+  const source = location.state?.followUpReturn as { path?: unknown; returnTo?: unknown } | undefined;
+  const followUpReturn = isPatient && typeof source?.path === 'string' && /^\/app\/follow-ups\/[a-f\d]{24}$/i.test(source.path)
+    ? source : undefined;
   const { text: newMessage, attachments: pendingAttachments } = activeId ? drafts.get(activeId) ?? EMPTY_DRAFT : EMPTY_DRAFT;
   const [attachmentUploads, setAttachmentUploads] = React.useState(new Set<string>());
   const uploadingAttachment = !!activeId && attachmentUploads.has(activeId);
@@ -374,22 +381,28 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
   }, [currentUser, loadConversations, loadUnreadTotal]);
 
   const { patientId } = useParams();
-  const selectConversationLink = (id: string | null) => {
+  const selectConversationLink = (id: string | null, assistant = false) => {
+    const next = new URLSearchParams(searchParams);
+    if (assistant) next.set('channel', 'assistant');
+    else next.delete('channel');
+    if (id) next.set('conversation', id);
+    else next.delete('conversation');
     if (assistantEntry) {
-      const params = new URLSearchParams(searchParams);
-      params.delete('channel');
-      if (id) params.set('conversation', id);
-      else params.delete('conversation');
-      navigate({ pathname: '/app/patient/communications', search: params.toString() }, { replace: true });
+      if (!assistant) navigate({ pathname: '/app/patient/communications', search: next.toString() }, { replace: true });
       return;
     }
-    setSearchParams(previous => {
-      const next = new URLSearchParams(previous);
-      next.delete('channel');
-      if (id) next.set('conversation', id);
-      else next.delete('conversation');
-      return next;
-    }, { replace: true });
+    // Entering a thread hides the list on phones. Keep one history step for
+    // that transition, not one step per conversation selected on desktop.
+    const closing = !assistant && !id;
+    if (closing && history?.previous && location.state?.inboxKey === history.previous.key) {
+      history.back(location.pathname);
+      return;
+    }
+    const entering = !closing && !assistantOpen && !searchParams.has('conversation');
+    setSearchParams(next, {
+      replace: !entering,
+      state: entering ? { ...location.state, inboxKey: location.key } : location.state,
+    });
   };
 
   // The URL identifies the conversation. All read/write access stays with the chat API.
@@ -663,14 +676,28 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
 
   const showingThread = assistantOpen || Boolean(activeId);
   return (
-    <Box sx={{ width: '100%', maxWidth: isPatient ? 900 : 1180, mx: 'auto' }}>
+    <Box>
+      {followUpReturn && <Button onClick={() => {
+        if (drafts.size) setReturnPrompt(true);
+        else navigate(followUpReturn.path as string, { state: { returnTo: followUpReturn.returnTo } });
+      }}>{text('返回随访安排', 'Back to follow-up')}</Button>}
+      <Dialog open={returnPrompt} onClose={() => setReturnPrompt(false)}>
+        <DialogTitle>{text('放弃未发送的消息？', 'Discard unsent messages?')}</DialogTitle>
+        <DialogActions>
+          <Button onClick={() => { if (followUpReturn) navigate(followUpReturn.path as string,
+            { state: { returnTo: followUpReturn.returnTo } }); }}>{text('放弃并返回', 'Discard and return')}</Button>
+          <Button autoFocus onClick={() => setReturnPrompt(false)}>{text('继续填写', 'Keep editing')}</Button>
+        </DialogActions>
+      </Dialog>
       <Box sx={{ display: {xs: showingThread ? 'none' : 'flex',md:'flex'}, alignItems: 'center', justifyContent: 'space-between', mb: 2, gap: 1, flexWrap: 'wrap' }}>
-        <Typography variant="h5" component="h1">
-          {text(content.title, view === 'patient' ? 'Doctor messages' : 'Patient messages')}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+          <Typography variant="h5" component="h1" data-communication-title="">
+            {text(content.title, view === 'patient' ? 'Doctor messages' : 'Patient messages')}
+          </Typography>
           {unreadTotal > 0 && (
-            <Chip color="primary" size="small" label={text(`未读 ${unreadTotal}`, `${unreadTotal} unread`)} sx={{ ml: 1 }} />
+            <Chip color="primary" size="small" label={text(`未读 ${unreadTotal}`, `${unreadTotal} unread`)} />
           )}
-        </Typography>
+        </Box>
         <Box sx={{display:'flex',alignItems:'center',gap:1,flexWrap:'wrap'}}>
           {view === 'patient' ? (!assistantOpen && <PatientDoctorHandoff compact />) : <Button variant="outlined" startIcon={<AddIcon />} onClick={() => void openContacts()} sx={{ mr: 1 }}>
             {text(content.createLabel, 'New conversation')}
@@ -688,12 +715,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
           <Paper sx={{ maxHeight: '70dvh', overflow: 'auto' }}>
             {isPatient && <>
               <ListItemButton selected={assistantOpen} aria-pressed={assistantOpen} sx={{ py: 1.5 }}
-                onClick={() => {
-                  const next = new URLSearchParams(searchParams);
-                  next.delete('conversation');
-                  next.set('channel', 'assistant');
-                  setSearchParams(next, { replace: true });
-                }}>
+                onClick={() => selectConversationLink(null, true)}>
                 <ListItemAvatar><Avatar sx={{ bgcolor: 'var(--rehab-lavender-soft)', color:'var(--rehab-lavender)' }}><SmartToyOutlined /></Avatar></ListItemAvatar>
                 <ListItemText primary={text('康复助手', 'Rehab assistant')}
                   secondary={text('AI 对话 · 不自动转发', 'Private AI chat')} />

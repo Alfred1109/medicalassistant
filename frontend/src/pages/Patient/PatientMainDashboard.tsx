@@ -7,7 +7,7 @@ import WorkspaceLead from '../../components/common/WorkspaceLead';
 import { hasWalkingActivity } from '../../shared/contracts';
 import React from 'react';
 import UpcomingFollowUp from './UpcomingFollowUp';
-import TaskAvailability, { loadPatientTasks } from './TaskAvailability';
+import TaskAvailability, { loadPatientTasks, taskLabel, WaitingStage } from './TaskAvailability';
 import { Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -52,13 +52,7 @@ function PatientHome() {
   const homeReturn = { returnTo: '/app/patient/main-dashboard' };
   const taskAction = !todoLoading && nextTodo ? {
     title: nextTodo.title,
-    label: nextTodo.type === 'intake' ? text('完善资料', 'Update intake')
-      : nextTodo.type === 'diary' ? text('写日记', 'Log today')
-      : nextTodo.type === 'training_supplement'
-      ? text('补交训练视频', 'Add training evidence')
-      : nextTodo.type === 'questionnaire'
-        ? text('填写问卷', 'Complete questionnaire')
-        : text('查看知情同意', 'Review consent'),
+    label: taskLabel(nextTodo.type, text),
     description: nextTodo.description,
     href: nextTodo.href,
   } : null;
@@ -73,7 +67,8 @@ function PatientHome() {
     : rehabPlans.length ? text('医护已发布方案', 'Your care team published a plan')
     : text('暂无已发布的康复方案', 'No published rehabilitation plan yet');
 
-  const highlightPlan = !taskAction && !todoLoading && !todoError && !todoSourceErrors.length && visiblePlans.length > 0 && activePlanCount > 0;
+  const waiting = plans && !plans.total ? tasks?.care_stage : undefined;
+  const highlightPlan = !taskAction && !todoLoading && !todoError && !todoSourceErrors.length && (visiblePlans.length > 0 || !!waiting);
   const panelStyle = { px: { xs: 2, sm: 2.5 }, py: 1.5, borderRadius: "18px" };
   const focusStyle = {
     py: 2, boxShadow:'0 4px 18px color-mix(in srgb, var(--rehab-blossom, transparent) 10%, transparent)',
@@ -106,7 +101,7 @@ function PatientHome() {
   const plansPanel = (
     <Paper elevation={0} component="section" aria-labelledby="patient-plan-title" sx={{ ...panelStyle, ...(highlightPlan && focusStyle) }}>
       <Stack direction="row" flexWrap="wrap" useFlexGap justifyContent="space-between" alignItems="center" gap={1} mb={1}>
-        <Typography id="patient-plan-title" component="h2" variant="h6" sx={{display:"flex",alignItems:"center",gap:1}}><FitnessCenterOutlined color="success" />{text('当前方案', 'Current plan')}</Typography>
+        <Typography id="patient-plan-title" component="h2" variant="h6" sx={{display:"flex",alignItems:"center",gap:1}}><FitnessCenterOutlined color="success" />{waiting ? text('康复进度', 'Care status') : text('当前方案', 'Current plan')}</Typography>
         <Button component={Link} to="/app/rehab-plans" state={homeReturn} variant="text" size="small" endIcon={<ChevronRight />} sx={{minHeight:44}}>
           {text('查看全部方案','All plans')}
         </Button>
@@ -114,7 +109,8 @@ function PatientHome() {
       {loading ? <PanelLoading label={text('正在读取方案状态…', 'Loading plan status…')} /> :
         rehabPlansError ? <PanelError message={text('方案状态暂不可用', 'Plan status unavailable')} retryLabel={text('重试', 'Retry')} onRetry={retryPlans} /> :
         <Stack spacing={1} alignItems="flex-start">
-          <Typography component={rehabPlans.length ? "h3" : "p"} variant="body2" sx={{ "&&": {fontSize:"0.875rem", fontWeight:500} }} color={activePlanCount ? 'success.main' : 'text.secondary'}>{stage}</Typography>
+          {waiting ? <WaitingStage stage={waiting} /> :
+            <Typography component={rehabPlans.length ? "h3" : "p"} variant="body2" sx={{ "&&": {fontSize:"0.875rem", fontWeight:500} }} color={activePlanCount ? 'success.main' : 'text.secondary'}>{stage}</Typography>}
           {visiblePlans.map(plan => <Box key={plan.id} sx={{ width:'100%', overflowWrap:'anywhere',
             '& + &': { borderTop: 1, borderColor:'divider', pt:1.5 } }}>
             <Typography component="h4" variant="h6" sx={{textWrap:"balance", mb:0.5}}>{plan.content.name || text('未命名方案','Untitled plan')}</Typography>
@@ -128,8 +124,13 @@ function PatientHome() {
                   aria-label={visiblePlans.length > 1 ? text('查看训练：','Training: ') + plan.content.name : undefined}>
                   {text('开始训练', 'Start training')}
                 </Button>}
+              {plan.completion && <Button component={Link} to={'/app/rehab-progress?expanded=' + encodeURIComponent(plan.id)}
+                state={{ ...homeReturn, outcomeId: tasks?.outcome_plan_id === plan.id ? tasks.outcome_report_id : undefined }}
+                variant={highlightPlan ? 'contained' : 'outlined'} sx={{ minHeight: 46 }}>
+                {tasks?.outcome_plan_id === plan.id ? text('查看康复效果报告','View outcome report') : text('查看进展与报告','View progress and reports')}
+              </Button>}
               <Button component={Link} to={'/app/rehab-plans/' + encodeURIComponent(plan.id)} state={homeReturn}
-                variant={highlightPlan && !hasTraining(plan) ? 'contained' : 'text'}
+                variant={highlightPlan && !plan.completion && !hasTraining(plan) ? 'contained' : 'text'}
                 aria-label={visiblePlans.length > 1 ? text('查看方案：','View plan: ') + plan.content.name : undefined}>
                 {plan.completion ? text('回看已完成方案','Review completed plan') : text('查看方案','View plan')}
               </Button>
@@ -148,8 +149,8 @@ function PatientHome() {
 
   );
   return (
-    <Box sx={{ maxWidth: 720, mx: 'auto' }}>
-      <WorkspaceLead role="patient" scene={highlightPlan && hasWalkingActivity(visiblePlans[0]) ? 'walk' : 'patient'}>
+    <Box>
+      <WorkspaceLead role="patient" scene={highlightPlan && activePlanCount > 0 && hasWalkingActivity(visiblePlans[0]) ? 'walk' : 'patient'}>
         <Typography component="h1" aria-label={text('患者首页', 'Patient home')} variant="h5" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>
           {text(`${actor?.name || '患者'}，你好`, `Hello, ${actor?.name || 'patient'}`)}
         </Typography>

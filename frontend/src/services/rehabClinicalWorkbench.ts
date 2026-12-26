@@ -2,6 +2,7 @@ import api from './httpClient';
 import type { PublishedRehabCourse, PublishedRehabItem, PublishedRehabPlan, PatientRehabFeedback } from './rehabPublications';
 
 export interface ClinicalPlan {
+  condition?: string | null; content_revision?: number; completion?: unknown;
   published_version_id?: string | null; active_draft_version_id?: string | null; has_publication_history?: boolean;
   _id: string; name: string; patient_id: string; description?: string; goal?: string;
   start_date?: string; end_date?: string | null; frequency?: string | null; status?: string;
@@ -97,11 +98,19 @@ export const rehabClinicalWorkbench = {
   plans: (patientId: string, skip: number, limit: number, signal?: AbortSignal) => api.get<ClinicalPlan[]>(
     '/rehabilitation/plans', { params: { patient_id: patientId, skip, limit }, signal }),
   get: (id: string, signal?: AbortSignal) => api.get<ClinicalPlan>(`/rehabilitation/plans/${encodeURIComponent(id)}`, { signal }),
-  create: (patientId: string, content: DraftContent) => api.post<ClinicalPlan>('/rehabilitation/plans', {
+  create: (patientId: string, content: DraftContent, condition?: string) => api.post<ClinicalPlan>('/rehabilitation/plans', {
     patient_id: patientId, name: content.name, description: content.description, goal: content.goal,
+    ...(condition && { condition }),
     start_date: content.start_date, end_date: content.end_date || null, frequency: content.frequency || null,
     status: 'draft', exercises: [],
   }),
+  // Edit base information only. A clinical version is saved/signed through the publication workflow.
+  updateBase: (plan: ClinicalPlan, content: DraftContent, condition: string) =>
+    api.put<ClinicalPlan>(`/rehabilitation/plans/${encodeURIComponent(plan._id)}`, {
+      name: content.name, description: content.description, goal: content.goal,
+      end_date: content.end_date || null, frequency: content.frequency || null, condition: condition || null,
+      expected_content_revision: plan.content_revision ?? 0,
+    }),
   draft: (id: string, signal?: AbortSignal) => api.get<DraftState>(`${planPath(id)}/draft`, { signal }),
   save: (id: string, body: { request_id: string; expected_draft_id: string | null;
     expected_draft_revision: number | null; content: DraftContent; items: DraftItem[] }) => api.put<DraftState>(`${planPath(id)}/draft`, body),

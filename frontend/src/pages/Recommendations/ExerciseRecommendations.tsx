@@ -1,6 +1,6 @@
 import PatientCareLinks from '../../components/common/PatientCareLinks';
 import { useInterface } from '../../interface/InterfaceProvider';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -26,7 +26,7 @@ import PatientSelect from '../../components/common/PatientSelect';
 import { useScopedPatientOption, type PatientOption } from '../../hooks/usePatientOptions';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { apiErrorMessage } from '../../services/patientErrors';
-import httpClient from '../../services/httpClient';
+import { rehabClinicalWorkbench } from '../../services/rehabClinicalWorkbench';
 import { PatientPlanList } from '../RehabPlan/PatientPlans';
 
 /**
@@ -70,7 +70,11 @@ function PatientRecommendations({ role, accountId, patientId, patient, onChange 
 }) {
   const { label: uiLabel, text } = useInterface();
   const dispatch = useDispatch<AppDispatch>();
-  const [draftNotice, setDraftNotice] = useState('');
+  const [draftNotice, setDraftNotice] = useState<{ severity: 'info' | 'error' | 'warning'; message: string; uncertain?: boolean } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+  const [saved, setSaved] = useState<Set<string>>(() => new Set());
+  const savingRef = useRef(false);
 
   // 过滤条件（均为可选，后端对应可选查询参数）
   const [condition, setCondition] = useState('');
@@ -173,10 +177,12 @@ function PatientRecommendations({ role, accountId, patientId, patient, onChange 
           {/* 真实推荐结果 */}
           {!loading && recommendations.length > 0 && (
             <Grid container spacing={3}>
-              {recommendations.map((exercise: Exercise) => {
+              {recommendations.map((exercise: Exercise, index: number) => {
                 const exerciseId = String(exercise.id ?? exercise._id ?? '');
+                const catalogId = exercise.source !== 'configured_model' && /^[0-9a-f]{24}$/i.test(exerciseId);
+                const saveKey = JSON.stringify([criteria, exerciseId, exercise.name, exercise.description]);
                 return (
-                  <Grid item xs={12} md={6} key={exerciseId}>
+                  <Grid item xs={12} md={6} key={`${exerciseId}-${index}`} sx={{ minWidth: 0 }}>
                     <Card sx={{ height: '100%' }}>
                       <CardContent>
                         <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
@@ -184,7 +190,7 @@ function PatientRecommendations({ role, accountId, patientId, patient, onChange 
                           <Typography variant="h6">{exercise.name}</Typography>
                         </Box>
 
-                        <Typography variant="body2" color="text.secondary" paragraph>
+                        <Typography variant="body2" color="text.secondary" paragraph sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                           {exercise.description || '暂无描述'}
                         </Typography>
 
@@ -220,34 +226,48 @@ function PatientRecommendations({ role, accountId, patientId, patient, onChange 
                         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                           {(role === 'doctor' || role === 'health_manager') && <Button
                             variant="outlined"
-                            disabled={!criteria.goal || goal.trim() !== criteria.goal || condition.trim() !== criteria.condition}
+                            disabled={saving || uncertain || saved.has(saveKey) || !criteria.goal || goal.trim() !== criteria.goal || condition.trim() !== criteria.condition}
                             onClick={async () => {
-                              setDraftNotice('');
+                              if (savingRef.current || uncertain || saved.has(saveKey)) return;
+                              savingRef.current = true;
+                              setSaving(true);
+                              setDraftNotice(null);
                               try {
-                                await httpClient.post('/rehabilitation/plans', {
-                                  patient_id: patientId,
+                                const { data: receipt } = await rehabClinicalWorkbench.create(patientId, {
                                   name: exercise.name || '待核对的训练建议',
                                   description: `模型参考，尚未发布，不能当作已签署处方。${exercise.description || ''}`.slice(0, 5000),
                                   goal: criteria.goal,
                                   start_date: new Date().toISOString(),
-                                  status: 'draft',
-                                  exercises: [],
-                                });
-                                setDraftNotice('已存为未发布草稿。患者看不到，需要在康复方案里核对后再发布。');
-                              } catch {
-                                setDraftNotice('没有存成草稿。请确认当前账号可以管理这名患者。');
+                                }, criteria.condition || undefined);
+                                if (!receipt || typeof receipt._id !== 'string' || !receipt._id.trim()
+                                  || receipt.patient_id !== patientId || receipt.status !== 'draft') {
+                                  throw new Error('草稿回执不完整或与当前患者不匹配');
+                                }
+                                setSaved(previous => new Set(previous).add(saveKey));
+                                setDraftNotice({ severity: 'info', message: '已存为未发布草稿，患者暂不可见。请在康复方案中核对后发布。' });
+                              } catch (error) {
+                                const status = (error as { response?: { status?: number } })?.response?.status;
+                                if (!status || status === 408 || status >= 500) {
+                                  setUncertain(true);
+                                  setDraftNotice({ severity: 'warning', uncertain: true, message: '保存结果无法确认。为避免重复创建，请先到该患者的康复方案列表核对，确认后再操作。' });
+                                } else {
+                                  setDraftNotice({ severity: 'error', message: apiErrorMessage(error, '保存草稿失败，请核对患者及权限后重试。') });
+                                }
+                              } finally {
+                                savingRef.current = false;
+                                setSaving(false);
                               }
                             }}
                           >
-                            存为未发布草稿
+                            {saved.has(saveKey) ? '已存为草稿' : saving ? '正在保存…' : '存为未发布草稿'}
                           </Button>}
-                          <Button
+                          {catalogId ? <Button
                             variant="contained"
                             component={Link}
                             to={`/app/exercises/${exerciseId}`}
-                            disabled={!exerciseId}
                           >
-                            {uiLabel("查看详情")}{' '}</Button>
+                            {uiLabel("查看详情")}</Button> : exercise.source === 'configured_model' &&
+                            <Typography variant="body2" color="text.secondary">模型建议没有动作库详情，请核对内容。</Typography>}
                         </Box>
                       </CardContent>
                     </Card>
@@ -259,7 +279,9 @@ function PatientRecommendations({ role, accountId, patientId, patient, onChange 
         </>
       )}
 
-      {draftNotice && <Alert severity="info" sx={{ mt: 2 }}>{draftNotice}</Alert>}
+      {draftNotice && <Alert severity={draftNotice.severity} sx={{ mt: 2 }}>
+        {draftNotice.message}{draftNotice.uncertain && <> <Button component={Link} to={`/app/rehab-plans?${new URLSearchParams({ patientId })}`}>核对方案列表</Button></>}
+      </Alert>}
       {hasPatient && !goal.trim() && (role === 'doctor' || role === 'health_manager') && <Alert severity="info" sx={{ mt: 2 }}>填写康复目标后，才能把一条建议存成未发布草稿。</Alert>}
       {role === 'admin'
         ? <Button component={Link} to="/app/rehab-plans" sx={{ mt: 2 }}>{uiLabel('康复计划')}</Button>

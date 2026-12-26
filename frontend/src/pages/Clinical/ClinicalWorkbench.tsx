@@ -1,3 +1,4 @@
+import PreparationReturn from '../../components/common/PreparationReturn';
 import CareJourney from "./CareJourney";
 import {
   MedicalInformationOutlined, FactCheckOutlined, AssessmentOutlined, FitnessCenterOutlined,
@@ -309,7 +310,8 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
     [text('随访时间待核对', 'Follow-ups missing a valid time'), portrait.missing_followup_time],
   ] as const : [];
 
-  return <Box sx={{ maxWidth: 1440, mx: "auto" }}>
+  return <Box>
+    {isCareStaff && <PreparationReturn patientId={selected} />}
     {returnDirectory && <Button component={Link} to={`${workspacePath}/patients`}
       state={{ patientDirectory: returnDirectory }} size="small" sx={{ mb: 1 }}>
       {text('返回患者目录', 'Back to patient directory')}

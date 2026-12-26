@@ -1,7 +1,7 @@
 // Only navigation position crosses workspaces. Clinical outcomes come from the owning APIs.
 type Actor = { id: string; role: string };
 type Position = { page?: number; after?: string };
-type Queue = 'episode' | 'training' | 'followups' | 'alerts' | 'monitoring';
+type Queue = 'episode' | 'training' | 'followups' | 'alerts' | 'monitoring' | 'preparation';
 type Origin = Position & {
   actorId: string;
   role: string;
@@ -37,19 +37,23 @@ export function taskReturn(actor: Actor, patientId: string, planId: string | nul
     value.role !== actor.role ||
     value.patientId !== patientId ||
     typeof value.home !== 'boolean' ||
-    !['episode', 'training', 'alerts', 'followups', 'monitoring'].includes(value.queue)
+    !['episode', 'training', 'alerts', 'followups', 'monitoring', 'preparation'].includes(value.queue)
   )
     return;
   const { queue, home } = value;
-  if (queue === 'episode' || queue === 'training') {
+  if (queue === 'preparation') {
+    if ((value.planId ?? null) !== planId) return;
+  } else if (queue === 'episode' || queue === 'training') {
     if (!planId || value.planId !== planId) return;
   } else if (planId) return;
   const base = actor.role === 'health_manager' ? '/app/health-manager' : '/app/doctor';
+  const position = taskPosition(actor, home, queue, value);
+  const page = queue === 'preparation' && position.page && position.page > 1 ? '&page=' + position.page : '';
   return {
     home,
-    to: queue === 'monitoring' ? base + '/monitoring' : home ? base : base + '/tasks?queue=' + queue,
+    to: queue === 'monitoring' ? base + '/monitoring' : home ? base : base + '/tasks?queue=' + queue + page,
     state: {
-      taskPosition: { actorId: actor.id, role: actor.role, home, queue, ...taskPosition(actor, home, queue, value) },
+      taskPosition: { actorId: actor.id, role: actor.role, home, queue, ...position },
     },
   };
 }

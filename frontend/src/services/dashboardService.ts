@@ -36,6 +36,9 @@ export interface ActionableTodo {
 export interface TodoCenter {
   items: ActionableTodo[];
   source_errors: string[];
+  care_stage?: 'intake_review' | 'awaiting_assessment' | 'awaiting_plan';
+  outcome_plan_id?: string;
+  outcome_report_id?: string;
 }
 
 export interface PublishedRehabPlans {

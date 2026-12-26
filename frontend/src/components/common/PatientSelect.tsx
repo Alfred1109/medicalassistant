@@ -11,11 +11,12 @@ type Option = { patient: PatientOption } | { page: number; label: string };
 type Props = Pick<TextFieldProps, 'label' | 'size' | 'sx' | 'fullWidth' | 'disabled' | 'required' | 'error'> & {
   role: string;
   actorId: string;
+  showReference?: boolean;
   value?: PatientOption;
   onChange: (item: PatientOption | null) => void;
 };
 
-export default function PatientSelect({ role, actorId, value, onChange, sx, fullWidth, disabled, ...field }: Props) {
+export default function PatientSelect({ role, actorId, value, onChange, sx, fullWidth, disabled, showReference, ...field }: Props) {
   const { text } = useInterface();
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
@@ -39,6 +40,9 @@ export default function PatientSelect({ role, actorId, value, onChange, sx, full
   const selected = value ? { patient: value } : null;
   const includesSelected = value && data?.patients.some(patient => patient.id === value.id);
   const options = selected && !includesSelected ? [...items, selected] : items;
+  const patientLabel = (patient: PatientOption) => showReference
+    ? patient.name + ' · ' + text('档案尾号 ', 'Record ending ') + patient.id.slice(-6)
+    : patient.name;
 
   return <Autocomplete<Option> open={open} onOpen={() => setOpen(true)} onClose={(_, reason) => {
     if (reason !== 'selectOption') {
@@ -74,11 +78,12 @@ export default function PatientSelect({ role, actorId, value, onChange, sx, full
     }}
     renderOption={(props, option) => 'patient' in option
       ? <li {...props} key={option.patient.id}>
-          <span>{option.patient.name}{option.patient.diagnosis ? ' · ' + option.patient.diagnosis : ''}</span>
+          <span>{patientLabel(option.patient)}{option.patient.diagnosis ? ' · ' + option.patient.diagnosis : ''}</span>
         </li>
       : <li {...props} key={option.page}>{option.label} ›</li>}
     renderInput={params => <TextField {...params} {...field}
       placeholder={text('搜索姓名、患者编号或诊断', 'Search name, patient ID or diagnosis')}
+      helperText={showReference && value ? text('档案尾号 ', 'Record ending ') + value.id.slice(-6) : undefined}
       inputProps={{ ...params.inputProps, maxLength: 100 }} />}
   />;
 }

@@ -9,6 +9,7 @@ import FollowUpVisitLinks from './FollowUpVisitLinks';
 import { FollowUpReviewEvidence } from './FollowUpReviewDialog';
 import FollowUpReminderPanel from './FollowUpReminderPanel';
 import FollowUpHandoffDialog, { canHandoffFollowUp } from './FollowUpHandoffDialog';
+import { formatAppDate } from '../../utils/dateTime';
 
 type Props = {
   expectedPatientId?: string;
@@ -106,7 +107,7 @@ function FollowUpDetailsContent({ expectedPatientId, followUpId, actor, onClose,
       {record && <>
         <Typography>{uiLabel("患者：")}{record.patient_name || record.patient_id}</Typography>
         <Typography>{uiLabel("类型：")}{getFollowUpTypeLabel(record.follow_up_type)} {uiLabel("· 状态：")}{getFollowUpStatusBadge(record).label}</Typography>
-        <Typography variant="body2">{text('责任医护编号', 'Responsible clinician ID')} · {record.provider_id}</Typography>
+        <Typography variant="body2">{text('责任医护', 'Responsible clinician')} · {record.provider_name || text('姓名不可用', 'Name unavailable')}</Typography>
         {handoffNotice && <Alert severity="success">{handoffNotice}</Alert>}
         {record.source_alert_id && <Typography variant="body2" color="text.secondary">
           {uiLabel("来源预警")} · {record.source_alert_id}
@@ -122,7 +123,7 @@ function FollowUpDetailsContent({ expectedPatientId, followUpId, actor, onClose,
           if (marker?.restored_at) return <Typography variant="body2" color="text.secondary">{uiLabel("该随访曾被人工恢复（恢复人")}{' '}{marker.restored_by ?? uiLabel("未知")}）</Typography>;
           return null;
         })()}
-        <Typography>{uiLabel("计划日期：")}{record.scheduled_date}</Typography>
+        <Typography>{uiLabel("计划日期：")}{formatAppDate(record.scheduled_date, 'minuteZh', { assumeUtc: true, invalid: '时间不可用' })}</Typography>
         <Typography sx={{ whiteSpace: 'pre-wrap' }}>{uiLabel("说明：")}{record.description || uiLabel("未提供")}</Typography>
         {summaryRows.length > 0 && (
           <Box>
@@ -134,7 +135,7 @@ function FollowUpDetailsContent({ expectedPatientId, followUpId, actor, onClose,
             ))}
             {record.followup_summary?.recorded_at && (
               <Typography variant="caption" color="text.secondary">
-                {uiLabel("记录于")}{' '}{record.followup_summary.recorded_at}
+                {uiLabel("记录于")}{' '}{formatAppDate(record.followup_summary.recorded_at, 'minuteZh', { assumeUtc: true, invalid: '时间不可用' })}
                 {record.followup_summary.recorded_by ? ` · 记录人 ${record.followup_summary.recorded_by}` : ''}
               </Typography>
             )}

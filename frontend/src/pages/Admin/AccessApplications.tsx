@@ -181,7 +181,7 @@ function ApplicationQueue() {
   const rows = useAsyncResource(load);
   const [notice, setNotice] = useState('');
   const dateFormat = new Intl.DateTimeFormat(preferences.language, { dateStyle: 'medium', timeStyle: 'short' });
-  return <Stack spacing={2} sx={{ maxWidth: 1120, mx: 'auto' }}>
+  return <Stack spacing={2}>
     <Stack direction="row" justifyContent="space-between" flexWrap="wrap" gap={1} alignItems="center">
       <Typography variant="h5" component="h1">{text('接入申请', 'Access applications')}</Typography>
       <Button startIcon={<Refresh />} disabled={rows.loading} onClick={rows.reload}>{text('刷新列表', 'Refresh list')}</Button>

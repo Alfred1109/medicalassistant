@@ -89,6 +89,11 @@ export interface PatientRehabFeedback {
   supplements?: { id: string; note: string; submitted_at: string; attachments?: PatientRehabAttachment[] }[];
 }
 
+export interface FeedbackOverview {
+  days: { date: string; count: number }[];
+  review_counts: { pending: number; return_for_supplement: number; verified: number };
+}
+
 export interface PatientTrainingCycle {
   id: string; title: string; start_date: string; end_date: string; status: 'open' | 'accepted';
   acceptance?: { note: string; accepted_at: string } | null;
@@ -182,7 +187,7 @@ export const rehabPublications = {
       `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback`, body),
   feedback: (planId: string, skip: number, limit: number, signal?: AbortSignal,
              filter?: { journal: true; category?: string; day?: string } | { feedback_id: string } | { review_status: 'return_for_supplement' }) =>
-    api.get<{ items: PatientRehabFeedback[]; total: number; week?: { records: number; completed: number; training_days: number } }>(
+    api.get<{ items: PatientRehabFeedback[]; total: number; overview?: FeedbackOverview | null; week?: { records: number; completed: number; training_days: number } }>(
       `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback`, { params: { skip, limit, ...filter }, signal }),
   supplement: (planId: string, feedbackId: string, body: { event_id: string; note: string; media_ids: string[] }) =>
     api.post(`/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/${encodeURIComponent(feedbackId)}/supplements`, body),

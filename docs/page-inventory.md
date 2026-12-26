@@ -1,6 +1,6 @@
 # 页面入口清单
 
-Web 登录区 107 个路由节点（分区 4、菜单 63、默认 5、非菜单 35），旧前缀 6 个，小程序 28 页。
+Web 登录区 108 个路由节点（分区 4、菜单 66、默认 5、非菜单 33），旧前缀 6 个，小程序 29 页。
 
 由 [盘点脚本](../scripts/page-inventory.mjs) 生成。分类依据菜单声明，不含公共首页、登录和站外兜底。分区不是独立业务页；非菜单含详情、快捷入口与兜底。守卫列只表示路由层，不能推断接口授权、菜单可见性或已完成人工验收。
 
@@ -10,14 +10,14 @@ Web 登录区 107 个路由节点（分区 4、菜单 63、默认 5、非菜单 
 | --- | --- | --- | --- | --- |
 | index | /app/ | 默认 | IndexPage | 登录 |
 | dashboard | /app/dashboard | 菜单 | Dashboard | 登录 |
-| notifications | /app/notifications | 非菜单 | NotificationsPage | 登录 |
+| notifications | /app/notifications | 菜单 | NotificationsPage | 登录 |
 | follow-up-detail | /app/follow-ups/:followUpId | 非菜单 | FollowUpDetailPage | 登录 |
 | research-tasks | /app/research | 菜单 | ResearchTasks | doctor / health_manager / admin |
 | report-schedules | /app/report-schedules | 菜单 | ReportSchedules | admin / doctor |
 | content-review | /app/content-review | 菜单 | ContentReviewRegistry | admin / doctor |
 | quality-control | /app/quality-control | 菜单 | QualityControlWorkbench | 登录 |
-| rehab-plans.new | /app/rehab-plans/new | 非菜单 | RehabPlanForm | 登录 |
-| rehab-plans.edit | /app/rehab-plans/edit/:id | 非菜单 | RehabPlanForm | 登录 |
+| rehab-plans.new | /app/rehab-plans/new | 非菜单 | RehabPlanForm | doctor / health_manager / admin |
+| rehab-plans.edit | /app/rehab-plans/edit/:id | 非菜单 | RehabPlanForm | doctor / health_manager / admin |
 | rehab-plans.detail | /app/rehab-plans/:id | 非菜单 | RehabPlanDetailEntry | 登录 |
 | rehab-plans | /app/rehab-plans | 菜单 | RehabPlansEntry | 登录 |
 | exercises.new | /app/exercises/new | 非菜单 | ExerciseForm | 登录 |
@@ -36,7 +36,7 @@ Web 登录区 107 个路由节点（分区 4、菜单 63、默认 5、非菜单 
 | app.not-found | /app/* | 非菜单 | NotFound | 登录 |
 | doctor | /app/doctor | 分区 | DoctorDashboard | doctor |
 | doctor.index | /app/doctor | 默认 | ClinicianHome | doctor |
-| doctor.knowledge | /app/doctor/knowledge | 非菜单 | ClinicalKnowledgeCenter | doctor |
+| doctor.knowledge | /app/doctor/knowledge | 菜单 | ClinicalKnowledgeCenter | doctor |
 | doctor.tasks | /app/doctor/tasks | 菜单 | ClinicianHome | doctor |
 | doctor.patients | /app/doctor/patients | 菜单 | PatientManagement | doctor |
 | doctor.health-records | /app/doctor/health-records/:patientId? | 非菜单 | HealthRecords | doctor |
@@ -44,7 +44,7 @@ Web 登录区 107 个路由节点（分区 4、菜单 63、默认 5、非菜单 
 | doctor.form-fill | /app/doctor/form-fill | 菜单 | FormFillTasksPage | doctor |
 | doctor.clinical | /app/doctor/clinical | 菜单 | ClinicalWorkbench | doctor |
 | doctor.icf | /app/doctor/icf | 非菜单 | IcfWorkbenchPage | doctor |
-| doctor.devices | /app/doctor/devices | 非菜单 | PatientDevices | doctor |
+| doctor.devices | /app/doctor/devices | 菜单 | PatientDevices | doctor |
 | doctor.monitoring | /app/doctor/monitoring/:patientId? | 菜单 | DataMonitoring | doctor |
 | doctor.communications | /app/doctor/communications/:patientId? | 菜单 | Communication | doctor |
 | doctor.statistics | /app/doctor/statistics | 菜单 | Statistics | doctor |
@@ -64,7 +64,7 @@ Web 登录区 107 个路由节点（分区 4、菜单 63、默认 5、非菜单 
 | health-manager.form-fill | /app/health-manager/form-fill | 菜单 | FormFillTasksPage | health_manager |
 | health-manager.clinical | /app/health-manager/clinical | 菜单 | ClinicalWorkbench | health_manager |
 | health-manager.icf | /app/health-manager/icf | 非菜单 | IcfWorkbenchPage | health_manager |
-| health-manager.devices | /app/health-manager/devices | 非菜单 | PatientDevices | health_manager |
+| health-manager.devices | /app/health-manager/devices | 菜单 | PatientDevices | health_manager |
 | health-manager.monitoring | /app/health-manager/monitoring/:patientId? | 菜单 | DataMonitoring | health_manager |
 | health-manager.communications | /app/health-manager/communications/:patientId? | 菜单 | Communication | health_manager |
 | health-manager.statistics | /app/health-manager/statistics | 菜单 | Statistics | health_manager |
@@ -74,6 +74,7 @@ Web 登录区 107 个路由节点（分区 4、菜单 63、默认 5、非菜单 
 | health-manager.form-fill.detail | /app/health-manager/form-fill/:taskId | 非菜单 | FormFillEmbedPage | health_manager |
 | patient | /app/patient | 分区 | PatientDashboard | patient |
 | patient.index | /app/patient | 默认 | Navigate | patient |
+| patient.discover | /app/patient/discover | 非菜单 | ProfileMenu | patient |
 | patient.main-dashboard | /app/patient/main-dashboard | 非菜单 | PatientMainDashboard | patient |
 | patient.todos | /app/patient/todos | 菜单 | TodoCenter | patient |
 | patient.questionnaires | /app/patient/questionnaires | 菜单 | Questionnaires | patient |
@@ -84,7 +85,7 @@ Web 登录区 107 个路由节点（分区 4、菜单 63、默认 5、非菜单 
 | patient.daily-records | /app/patient/daily-records | 菜单 | DailyRecords | patient |
 | patient.devices | /app/patient/devices | 菜单 | DeviceBinding | patient |
 | patient.communications | /app/patient/communications | 菜单 | PatientCommunication | patient |
-| patient.assistant | /app/patient/assistant | 菜单 | PatientAssistant | patient |
+| patient.assistant | /app/patient/assistant | 菜单 | PatientCommunication | patient |
 | patient.contact-doctor | /app/patient/contact-doctor | 菜单 | DoctorContact | patient |
 | patient.statistics | /app/patient/statistics | 菜单 | PatientStatistics | patient |
 | patient.education | /app/patient/education | 菜单 | PatientEducation | patient |
@@ -96,7 +97,7 @@ Web 登录区 107 个路由节点（分区 4、菜单 63、默认 5、非菜单 
 | patient.documents.detail | /app/patient/documents/:documentId | 非菜单 | ConsentDocumentView | patient |
 | admin | /app/admin | 分区 | AdminDashboard | admin |
 | admin.index | /app/admin | 默认 | AdminHome | admin |
-| admin.workspace | /app/admin/workspace | 菜单 | AdminHome | admin |
+| admin.workspace | /app/admin/workspace | 非菜单 | Navigate | admin |
 | admin.doctors | /app/admin/doctors | 菜单 | DoctorManagement | admin |
 | admin.patients | /app/admin/patients | 菜单 | AdminPatientManagement | admin |
 | admin.patient-links | /app/admin/patient-links | 菜单 | PatientLinks | admin |
@@ -127,7 +128,7 @@ Web 登录区 107 个路由节点（分区 4、菜单 63、默认 5、非菜单 
 
 ## Web 表单弹窗候选
 
-按 pages、components 下同文件出现 Dialog 与 TextField 或 Autocomplete 粗筛，共 42 个文件，直接调用共享退出保护的有 7 个。不是表单总量或验收率：含只读、筛选与已有专用保护的页面，不含拆到子组件的控件或非弹窗表单。
+按 pages、components 下同文件出现 Dialog 与 TextField 或 Autocomplete 粗筛，共 44 个文件，直接调用共享退出保护的有 9 个。不是表单总量或验收率：含只读、筛选与已有专用保护的页面，不含拆到子组件的控件或非弹窗表单。
 
 | 组件 | 直接调用 useFormExit |
 | --- | --- |
@@ -148,6 +149,7 @@ Web 登录区 107 个路由节点（分区 4、菜单 63、默认 5、非菜单 
 | [components/HealthManager/FollowUpReviewDialog.tsx](../frontend/src/components/HealthManager/FollowUpReviewDialog.tsx) | 否 |
 | [components/HealthManager/HealthThresholdManagement.tsx](../frontend/src/components/HealthManager/HealthThresholdManagement.tsx) | 否 |
 | [components/Rehabilitation/PlanVersionHistoryDialog.tsx](../frontend/src/components/Rehabilitation/PlanVersionHistoryDialog.tsx) | 否 |
+| [components/common/VoiceInput.tsx](../frontend/src/components/common/VoiceInput.tsx) | 否 |
 | [pages/Admin/AccessApplications.tsx](../frontend/src/pages/Admin/AccessApplications.tsx) | 是 |
 | [pages/Admin/AccountBindings.tsx](../frontend/src/pages/Admin/AccountBindings.tsx) | 是 |
 | [pages/Admin/DeviceIngestionPanel.tsx](../frontend/src/pages/Admin/DeviceIngestionPanel.tsx) | 否 |
@@ -158,15 +160,16 @@ Web 登录区 107 个路由节点（分区 4、菜单 63、默认 5、非菜单 
 | [pages/Admin/TagManagement.tsx](../frontend/src/pages/Admin/TagManagement.tsx) | 否 |
 | [pages/Clinical/ClinicalReviewQueues.tsx](../frontend/src/pages/Clinical/ClinicalReviewQueues.tsx) | 否 |
 | [pages/Clinical/ContentReviewRegistry.tsx](../frontend/src/pages/Clinical/ContentReviewRegistry.tsx) | 是 |
-| [pages/Clinical/PatientIntakePanel.tsx](../frontend/src/pages/Clinical/PatientIntakePanel.tsx) | 否 |
+| [pages/Clinical/PatientIntakePanel.tsx](../frontend/src/pages/Clinical/PatientIntakePanel.tsx) | 是 |
 | [pages/Communication/CommunicationPage.tsx](../frontend/src/pages/Communication/CommunicationPage.tsx) | 否 |
 | [pages/Doctor/FollowUpManagement.tsx](../frontend/src/pages/Doctor/FollowUpManagement.tsx) | 是 |
 | [pages/Doctor/InformedConsent.tsx](../frontend/src/pages/Doctor/InformedConsent.tsx) | 否 |
 | [pages/Integration/FillTaskCreateDialog.tsx](../frontend/src/pages/Integration/FillTaskCreateDialog.tsx) | 是 |
-| [pages/Patient/DailyRecords.tsx](../frontend/src/pages/Patient/DailyRecords.tsx) | 否 |
+| [pages/Patient/DailyRecords.tsx](../frontend/src/pages/Patient/DailyRecords.tsx) | 是 |
 | [pages/Patient/DeviceBinding.tsx](../frontend/src/pages/Patient/DeviceBinding.tsx) | 否 |
 | [pages/Profile/Profile.tsx](../frontend/src/pages/Profile/Profile.tsx) | 否 |
 | [pages/Quality/QualityIssueDetail.tsx](../frontend/src/pages/Quality/QualityIssueDetail.tsx) | 否 |
+| [pages/RehabPlan/CareVisit.tsx](../frontend/src/pages/RehabPlan/CareVisit.tsx) | 否 |
 | [pages/RehabPlan/ClinicianPlanWorkbench.tsx](../frontend/src/pages/RehabPlan/ClinicianPlanWorkbench.tsx) | 否 |
 | [pages/RehabPlan/Episode.tsx](../frontend/src/pages/RehabPlan/Episode.tsx) | 否 |
 | [pages/RehabPlan/PatientSelfTaskCreateDialog.tsx](../frontend/src/pages/RehabPlan/PatientSelfTaskCreateDialog.tsx) | 否 |
@@ -204,5 +207,6 @@ Web 登录区 107 个路由节点（分区 4、菜单 63、默认 5、非菜单 
 - [pages/clinical/tasks/webview/index](../miniprogram-f300/miniprogram/pages/clinical/tasks/webview/index.js)
 - [pages/messages/index/index](../miniprogram-f300/miniprogram/pages/messages/index/index.js)
 - [pages/profile/index/index](../miniprogram-f300/miniprogram/pages/profile/index/index.js)
+- [pages/help/index/index](../miniprogram-f300/miniprogram/pages/help/index/index.js)
 - [pages/patient/consents/index](../miniprogram-f300/miniprogram/pages/patient/consents/index.js)
 - [pages/patient/consent-detail/index](../miniprogram-f300/miniprogram/pages/patient/consent-detail/index.js)

@@ -41,6 +41,7 @@ import { useInterface } from '../../interface/InterfaceProvider';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
 import { useToolJourney } from './useToolJourney';
+import { WorkspaceHistory } from './useWorkspaceHistory';
 
 
 const MENU_ICONS: Record<MenuIconKey, React.ReactElement> = {
@@ -126,7 +127,11 @@ function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
   const { label, text } = useInterface();
   const { common, groups, navigationLinks } = React.useMemo(() => roleMenu(role), [role]);
   const { recentPaths = [] } = useOutletContext<{ recentPaths?: string[] } | null>() ?? {};
-  const [search, setSearch] = useState('');
+  const visit = React.useContext(WorkspaceHistory)?.current;
+  const [search, setSearch] = useState(visit?.toolSearch ?? '');
+  React.useLayoutEffect(() => {
+    if (visit) visit.toolSearch = search;
+  }, [search, visit]);
   const query = search.trim().toLowerCase();
   const recent = recentPaths.flatMap(path => navigationLinks.filter(item => item.path === path && !common.includes(item)));
   const aliases: Record<string, string> = {
@@ -144,7 +149,7 @@ function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
     <Box sx={{ display:'grid', gridTemplateColumns:items.length === 4 ? 'repeat(auto-fit,minmax(min(100%,4.5rem),1fr))' : 'repeat(auto-fill,minmax(min(100%,5.15rem),1fr))',
       columnGap:0.25, rowGap:1, '@media (min-width:600px)':{ gridTemplateColumns:'repeat(auto-fill,minmax(min(100%,6.15rem),1fr))' } }}>
       {items.map(item => (
-        <ButtonBase key={item.path} component={Link} {...link(item.path)} sx={{
+        <ButtonBase key={item.path} component={Link} data-tool-tile="" {...link(item.path)} sx={{
           flexDirection:'column', gap:1, px:0.5, py:1, borderRadius:2, justifyContent:'flex-start',
           fontSize:'0.875rem', lineHeight:1.4, overflowWrap:'anywhere', textAlign:'center', textWrap:'balance',
           '&:hover':{ bgcolor:'action.hover' }, '&:active':{ bgcolor:'action.selected' },
@@ -164,7 +169,7 @@ function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
   );
 
   return <Paper component="nav" aria-label={query ? text('菜单搜索结果','Menu search results') : text('全部功能','All tools')}
-    sx={{ p:{ xs:1.5, sm:3 }, my:2, maxWidth:1180, mx:'auto' }}>
+    sx={{ p:{ xs:1.5, sm:3 }, my:2 }}>
     <Box sx={{ display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:1 }}>
       <Typography variant="h6" component={role === 'admin' ? 'h2' : 'h1'} sx={{display:'flex',alignItems:'center',gap:1}}><AppsOutlined color="primary" />{text('全部功能','All tools')}</Typography>
       <TextField type="search" size="small" placeholder={text(role === 'patient' ? '搜索功能，如打卡、补交' : role === 'admin' ? '搜索功能，如导入人员' : '搜索功能，如复评、训练核验','Search tools')}

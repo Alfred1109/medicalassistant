@@ -4,7 +4,7 @@ import { Box } from '@mui/material';
 
 const DoctorDashboard: React.FC = () => {
   return (
-    <Box sx={{ width: '100%' }}>
+    <Box data-role-outlet="">
       <Outlet />
     </Box>
   );

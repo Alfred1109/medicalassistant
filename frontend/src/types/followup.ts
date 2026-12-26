@@ -66,6 +66,7 @@ export interface FollowUpRecord {
   } | null;
   // Local display enrichment; never used as an identity or authorization key.
   patient_name?: string;
+  provider_name?: string | null;
 }
 
 export interface FollowUpHandoffCandidate {

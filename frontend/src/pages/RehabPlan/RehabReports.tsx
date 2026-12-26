@@ -13,6 +13,7 @@ import { formatAppDate } from '../../utils/dateTime';
 
 interface Context {
   outcome?: boolean;
+  publicationId?: string;
   patientId?: string;
   planId?: string;
   startDate?: string;
@@ -151,7 +152,7 @@ function ReportDialog({ context, reportId, onClose, onChanged }: {
   context: Context; reportId?: string; onClose: () => void; onChanged?: () => void;
 }) {
   const { ask, prompt } = useDecision(JSON.stringify([context.patientId, context.planId, reportId]));
-  const { patientId, planId: initialPlan, startDate, endDate, role } = context;
+  const { patientId, planId: initialPlan, startDate, endDate, role, publicationId } = context;
   const today = beijingDay.format(new Date());
   const [start, setStart] = useState(inputDay(startDate, context.outcome ? beijingDay.format(new Date(Date.now() - 29 * 86400000)) : today.slice(0, 8) + '01'));
   const [end, setEnd] = useState(inputDay(endDate, today));
@@ -200,6 +201,10 @@ function ReportDialog({ context, reportId, onClose, onChanged }: {
     const fetchData = async () => {
       if (reportId) {
         const { data } = await rehabReports.detail(reportId, controller.signal);
+        if (role === 'patient' && (data.id !== reportId || data.status !== 'published' || (initialPlan && data.plan_id !== initialPlan) ||
+          (publicationId && (data.kind !== 'outcome' || data.snapshot?.publication_id !== publicationId)))) {
+          throw Error('已发布报告不匹配');
+        }
         if (!controller.signal.aborted) accept(data);
       } else if (patientId) {
         const { data } = await rehabReports.plans(patientId, controller.signal);
@@ -212,7 +217,7 @@ function ReportDialog({ context, reportId, onClose, onChanged }: {
     fetchData().catch(() => { if (!controller.signal.aborted) setError('报告资料暂时无法读取。'); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [reportId, initialPlan, patientId, revision]);
+  }, [reportId, initialPlan, patientId, revision, role, publicationId]);
 
   async function perform(action: () => Promise<void>) {
     setError('');
@@ -335,6 +340,7 @@ function ReportDialog({ context, reportId, onClose, onChanged }: {
         <TextField label="本期结论" value={conclusion} disabled={busy} multiline minRows={2} inputProps={{ maxLength: 2000 }}
           onChange={e => { setConclusion(e.target.value); setConfirmed(false); }} />
         <TextField label="下一步安排" value={nextSteps} disabled={busy} multiline minRows={2} inputProps={{ maxLength: 2000 }}
+          helperText="患者可见，请写清谁来跟进、患者需要做什么。"
           onChange={e => { setNextSteps(e.target.value); setConfirmed(false); }} />
         {confirmed && <Alert severity="info">发布后患者可查看和下载。</Alert>}
       </>}
@@ -399,9 +405,11 @@ function PublishedSummary({ report, planId }: { report: RehabReportSummary; plan
   </Stack>;
 }
 
-export default function RehabReports({ context }: { context: Context }) {
+export default function RehabReports({ context, initialOutcome }: { context: Context; initialOutcome?: string }) {
   const { patientId, planId, role } = context;
-  const [dialog, setDialog] = useState<{ id?: string; outcome?:boolean }>();
+  const [dialog, setDialog] = useState<{ id?: string; outcome?:boolean; direct?:boolean } | undefined>(() =>
+    role === 'patient' && planId && context.publicationId && typeof initialOutcome === 'string' && /^[a-f\d]{64}$/i.test(initialOutcome)
+      ? { id: initialOutcome, outcome: true, direct: true } : undefined);
   const [rows, setRows] = useState<RehabReportSummary[]>([]);
   const [state, setState] = useState({ loading: true, error: '', more: false });
   const [page, setPage] = useState(0);
@@ -446,7 +454,7 @@ export default function RehabReports({ context }: { context: Context }) {
       <Stack spacing={0.5}>
         <Typography fontWeight={600}>{row.kind === 'outcome' ? '康复效果' : '阶段进展'}{!patient && ' · ' + row.plan_name}</Typography>
         <Typography variant="body2" color="text.secondary"><span style={{whiteSpace:'nowrap'}}>{row.start_date}</span> 至 <span style={{whiteSpace:'nowrap'}}>{row.end_date}</span></Typography>
-        {lead === row && <PublishedSummary key={row.id + ':' + row.revision} report={row} planId={planId} />}
+        {lead === row && !dialog?.direct && <PublishedSummary key={row.id + ':' + row.revision} report={row} planId={planId} />}
       </Stack>
       <Stack direction="row" alignItems="center" spacing={1} sx={{flexShrink:0}}>
         {!patient && <Chip size="small" label={row.status === 'published' ? '已发布' : '草稿'} />}
@@ -459,6 +467,7 @@ export default function RehabReports({ context }: { context: Context }) {
       <Button disabled={state.loading || page === 0} onClick={() => setPage(n => n - 1)}>上一页</Button>
       <Button disabled={state.loading || !state.more} onClick={() => setPage(n => n + 1)}>下一页</Button>
     </Stack>}
-    {dialog && <ReportDialog context={{...context,outcome:dialog.outcome}} reportId={dialog.id} onClose={() => setDialog(undefined)} onChanged={() => reload(n => n + 1)} />}
+    {dialog && <ReportDialog context={{...context,outcome:dialog.outcome,publicationId:dialog.direct ? context.publicationId : undefined}}
+      reportId={dialog.id} onClose={() => setDialog(undefined)} onChanged={() => reload(n => n + 1)} />}
   </Stack></Paper>;
 }

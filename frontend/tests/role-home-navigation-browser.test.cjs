@@ -16,6 +16,27 @@ const roles = {
     tabs: [['康复','patient/main-dashboard'],['联系','patient/communications'],['发现','patient/discover'],['我的','profile']] },
 };
 
+async function checkWorkspaceFrame(page, role) {
+  const limit = {patient:720, doctor:1180, health_manager:1180, admin:1440}[role];
+  const sizes = await page.evaluate(() => {
+    const main = document.querySelector('main');
+    const bar = document.querySelector('header .MuiToolbar-root');
+    const root = main.lastElementChild;
+    const content = root.hasAttribute('data-role-outlet') ? root.firstElementChild : root;
+    return [bar, main, ...main.querySelectorAll(':scope > nav'), content].map(el => {
+      const rect = el.getBoundingClientRect();
+      const padding = el === bar || el === main ? parseFloat(getComputedStyle(el).paddingLeft) : 0;
+      return [rect.x + padding, rect.width - 2 * padding];
+    });
+  });
+  const viewport = await page.evaluate(() => document.documentElement.clientWidth);
+  const expected = Math.min(limit, viewport - (viewport >= 900 ? 48 : 32));
+  for (const [left, width] of sizes) {
+    assert.ok(Math.abs(width - expected) < 1 && Math.abs(left - (viewport - expected) / 2) < 1,
+      JSON.stringify({role, route: new URL(page.url()).pathname, viewport, expected, sizes}));
+  }
+}
+
 const roleWorkers = process.env.REHAB_SERIAL_BROWSER_SCENARIOS === '1' ? 1 : 4;
 test('shared Web entry opens the correct workspace and responsive navigation for each role', {
   skip: !chromium || !existsSync(path.join(dist, 'index.html')), concurrency: roleWorkers, timeout: 45000,
@@ -91,9 +112,33 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       return route.fulfill({ json });
     };
     await page.route('**/*', respond);
+    const deferredAssets = [];
+    const recordDeferred = request => {
+      const filename = new URL(request.url()).pathname.split('/').pop();
+      if (/^(MarkdownRenderer|AppPickerProvider)-.*\.js$/.test(filename)) deferredAssets.push(filename);
+    };
+    page.on('request', recordDeferred);
     await page.goto(origin + '/medical/app');
     await page.waitForURL('**/medical/app/' + home);
     await page.getByRole('main').getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 8000 });
+    page.off('request', recordDeferred);
+    assert.deepEqual(deferredAssets, [], 'home should not preload AI markdown or calendar controls');
+    await page.setViewportSize({ width:1920, height:1080 });
+    await checkWorkspaceFrame(page, role);
+    if (role === 'patient') {
+      await page.locator('main').getByText('日常记录', { exact:true }).click();
+      await page.getByRole('heading', { name:'日常康复记录' }).waitFor();
+      for (const width of [1920, 820, 390]) {
+        await page.setViewportSize({ width, height:900 });
+        await checkWorkspaceFrame(page, role);
+      }
+    } else {
+      await page.goto(origin + '/medical/app/' + home + (role === 'admin' ? '/patients' : '/clinical'));
+      await page.locator('main h1').first().waitFor();
+      await checkWorkspaceFrame(page, role);
+    }
+    await page.goto(origin + '/medical/app/' + home);
+    await page.getByRole('main').getByRole('heading', { name: heading, exact:true }).waitFor();
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 960 });
       const nav = page.getByRole('navigation', { name: '角色导航', exact: true });
@@ -122,6 +167,18 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       const nav = page.getByRole('navigation', { name: '角色导航' });
       const clinical = role === 'doctor' || role === 'health_manager';
       if (clinical) {
+        await page.setViewportSize({width:320,height:844});
+        await page.goto(origin + '/medical/app/' + home + '/communications');
+        const communicationTitle = page.getByRole('main').getByRole('heading',{name:'医患沟通',exact:true});
+        await communicationTitle.waitFor();
+        assert.equal(await communicationTitle.evaluate(el => getComputedStyle(el).position), 'absolute');
+        assert.equal(await page.getByRole('navigation',{name:'患者导航'}).getByRole('link',{name:'患者操作台'}).count(),1);
+        await page.goto(origin + '/medical/app/rehab-progress');
+        const reportTitle = page.getByRole('main').getByRole('heading',{name:'康复报告',exact:true});
+        await reportTitle.waitFor();
+        assert.equal(await reportTitle.evaluate(el => getComputedStyle(el).position), 'absolute');
+        await page.setViewportSize({width:390,height:844});
+        await nav.getByRole('link',{name:'工作台',exact:true}).click();
         await page.getByText('示例患者 · 步行训练').waitFor();
         const row = await page.getByText('示例患者 · 步行训练').boundingBox();
         assert.ok(row && row.y+row.height < 785, 'training row above bottom navigation');
@@ -134,7 +191,7 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         await page.getByRole('navigation',{name:'全部功能'}).waitFor();
         await page.getByRole('link',{name:'返回工作台',exact:true}).press('Enter');
         await nav.getByRole('link',{name:'患者',exact:true}).click();
-        for (const [name, target] of [['消息','communications'],['患者操作台','clinical']]) {
+        for (const [name, target] of [['医患沟通','communications'],['患者操作台','clinical']]) {
           const link = page.getByRole('main').getByRole('link',{name, exact:true});
           assert.equal(await link.getAttribute('href'), '/medical/app/'+home+'/'+target);
         }
@@ -164,6 +221,16 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         assert.deepEqual(sent,['account']);
         const workspace = page.getByRole('navigation',{name:'患者导航'}).getByRole('link',{name:'患者操作台'});
         assert.equal(await workspace.getAttribute('href'), '/medical/app/'+home+'/clinical?patientId=entity');
+        if (role === 'doctor') {
+          await page.setViewportSize({width:1440,height:960});
+          await page.goto(origin + '/medical/app/doctor/knowledge');
+          const crumb = page.getByRole('navigation',{name:'当前位置'});
+          const title = page.getByRole('heading',{name:'知识中心',exact:true});
+          await title.waitFor();
+          assert.ok(Math.abs((await crumb.boundingBox()).x - (await title.boundingBox()).x) < 2,
+            'knowledge breadcrumb follows the reading frame');
+          await page.setViewportSize({width:390,height:844});
+        }
         await nav.getByRole('link',{name:'工作台'}).click();
       }
       const route = clinical ? home + '/tasks' : 'patient/todos';
@@ -181,7 +248,32 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         await page.getByRole('link',{name:'我的问卷',exact:true}).click();
         await page.getByRole('heading',{name:'我的问卷',exact:true}).waitFor();
         await page.getByRole('link',{name:'查看任务',exact:true}).waitFor();
+        assert.equal(await page.locator('header').getByText('我的问卷',{exact:true}).count(),1);
+        assert.equal(await page.getByRole('heading',{name:'我的问卷',exact:true}).evaluate(el => getComputedStyle(el).position),'absolute',
+          'the duplicate mobile title is still available to assistive technology');
         if (screenshots) await page.screenshot({path:path.join(screenshots,'questionnaires-390.png')});
+        await page.setViewportSize({width:1440,height:960});
+        const crumb = page.getByRole('navigation',{name:'当前位置'});
+        const title = page.getByRole('heading',{name:'我的问卷',exact:true});
+        await crumb.waitFor();
+        assert.ok(Math.abs((await crumb.boundingBox()).x - (await title.boundingBox()).x) < 2,
+          'questionnaire breadcrumb follows the page frame');
+        for (const [route, frameSelector] of [
+          ['patient/follow-ups', 'main > .MuiBox-root > .MuiPaper-root'],
+          ['patient/education', 'main > .MuiBox-root > .MuiPaper-root'],
+          ['patient/todos', 'main > .MuiBox-root > .MuiPaper-root'],
+          ['patient/health-status', 'main > .MuiBox-root > .MuiPaper-root'],
+          ['patient/assistant', 'main > .MuiBox-root > .MuiBox-root'],
+          ['exercise-recommendations', 'main > .MuiStack-root'],
+        ]) {
+          await page.goto(origin + '/medical/app/' + route);
+          const frame = page.locator(frameSelector).first();
+          await frame.waitFor();
+          const current = page.getByRole('navigation',{name:'当前位置'});
+          assert.ok(Math.abs((await current.boundingBox()).x - (await frame.boundingBox()).x) < 2,
+            route + ' breadcrumb follows the outer frame');
+        }
+        await page.setViewportSize({width:390,height:844});
         await nav.getByRole('link',{name:'康复'}).click();
         await page.getByRole('heading',{name:'患者首页'}).waitFor();
         await page.getByRole('button',{name:'通知中心'}).waitFor();
@@ -202,6 +294,12 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         for (const width of [1440,390,320]) {
           await page.setViewportSize({width,height:width===1440?960:844});
           assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+          if (width === 1440) {
+            const crumb = page.getByRole('navigation',{name:'当前位置'});
+            const frame = page.locator('main > .MuiBox-root > .MuiStack-root');
+            assert.ok(Math.abs((await crumb.boundingBox()).x - (await frame.boundingBox()).x) < 2,
+              'task breadcrumb follows the outer frame');
+          }
           if (screenshots) await page.screenshot({path:path.join(screenshots, role+'-tasks-'+width+'.png'),animations:'disabled'});
         }
         await page.getByText('领取 30 分钟').press('Enter');
@@ -330,6 +428,45 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       await checkDirectoryEntry(mobile, role, home);
     }
     await page.goto(origin + '/medical/app/' + home);
+    const top = page.locator('header.MuiAppBar-root');
+    const back = top.getByRole('button', {name:'返回上一页', exact:true});
+    if (role === 'doctor' || role === 'health_manager') {
+      const shortcut = page.getByRole('region',{name:'常用业务'}).getByRole('link',{
+        name:role === 'doctor' ? '数据监测' : '医患沟通', exact:true,
+      });
+      await shortcut.press('Enter');
+      await back.press('Enter');
+      await page.waitForURL(origin + '/medical/app/' + home);
+      await shortcut.waitFor();
+      await page.waitForFunction(() => document.activeElement?.closest('[aria-labelledby="clinical-links-title"]'));
+      // While queues load, temporary "view all" links share these totals' URLs.
+      const total = page.getByRole('link',{name:/随访待审/});
+      await total.click();
+      await back.click();
+      await page.waitForFunction(() => document.activeElement?.matches('a') && document.activeElement.textContent.includes('随访待审'));
+      const reviewLink = page.locator('main a[href*="feedbackId=review"]');
+      await reviewLink.click();
+      await page.route('**/training-review-queue**', async route => {
+        await new Promise(resolve => setTimeout(resolve, 150));
+        await route.fallback();
+      }, {times:1});
+      await back.click();
+      await reviewLink.waitFor();
+      await page.waitForFunction(() => document.activeElement?.matches('main a[href*="feedbackId=review"]'));
+      // The last business shortcut must remain above the dock after queues settle.
+      await page.setViewportSize({width:390,height:844});
+      const last = page.getByRole('region',{name:'常用业务'}).getByRole('link',{name:'质量监管'});
+      await last.click();
+      await back.click();
+      await reviewLink.waitFor();
+      await page.waitForFunction(() => {
+        const el = document.activeElement;
+        const dock = document.querySelector('[data-role-dock]');
+        return dock && el?.matches('a[href$="/quality-control"]') &&
+          el.getBoundingClientRect().bottom <= dock.getBoundingClientRect().top;
+      });
+      await page.setViewportSize({width:1440,height:960});
+    }
     await page.getByRole('link', {name:role === 'patient' ? '发现' : '我的',exact:true}).press('Enter');
     const staff = role === 'doctor' || role === 'health_manager';
     const openTools = async () => {
@@ -357,20 +494,58 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       const prefix = '/medical/app/' + root.split('/')[0] + '/';
       assert.equal(links.some(item => item.path.startsWith(prefix)), role === other, role + ' sees ' + prefix);
     }
+    if (role === 'admin') {
+      // The admin desk also opens a tab with the same href as this tile.
+      const tile = hub.locator('section a[href="/medical/app/admin/patient-links"]');
+      await tile.click();
+      await back.click();
+      await tile.waitFor();
+      await page.waitForFunction(() => document.activeElement?.matches('main section a[href="/medical/app/admin/patient-links"]'));
+    }
     await page.setViewportSize({width:320,height:850});
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     if (role === 'patient') await page.getByRole('link',{name:'发现',exact:true}).click();
     const search = page.getByRole('searchbox',{name:'搜索菜单'});
     const [term,target] = role === 'patient' ? ['打卡','/rehab-plans?action=training'] :
       role === 'admin' ? ['关联账号','/admin/patient-links'] : ['复评','/rehab-assessment'];
+    const directoryUrl = page.url();
+    const result = page.locator('nav[aria-label="菜单搜索结果"] a[href="/medical/app'+target+'"]');
     await search.fill(term);
-    await page.locator('nav[aria-label="菜单搜索结果"] a[href="/medical/app'+target+'"]').waitFor();
+    await result.press('Enter');
+    await back.press('Enter');
+    await page.waitForURL(directoryUrl);
+    await result.waitFor();
+    assert.equal(await search.inputValue(),term);
+    await page.waitForFunction(() => document.activeElement?.matches('nav[aria-label="菜单搜索结果"] a'));
+    await page.goForward();
+    await back.click();
+    await result.waitFor();
+    if (staff) {
+      await back.click();
+      await page.waitForURL(origin + '/medical/app/profile');
+      await openTools();
+      await hub.waitFor();
+      assert.equal(await search.inputValue(),'');
+      await search.fill(term);
+    }
     await search.press('Escape');
     await hub.waitFor();
     await search.fill('不存在的菜单项');
     await page.getByText('没有匹配的功能').waitFor();
     await page.getByRole('button',{name:'清除搜索'}).press('Enter');
     await hub.waitFor();
+    // A workspace icon is not a dock change, even if both link to the same tab.
+    const icon = role === 'patient' ? 'patient/communications' : home;
+    await hub.locator('section a[href="/medical/app/'+icon+'"]').click();
+    await page.waitForURL(origin+'/medical/app/'+icon);
+    await back.click();
+    await hub.waitFor();
+    if (role === 'patient') {
+      const nav = page.getByRole('navigation',{name:'角色导航'});
+      await nav.getByRole('link',{name:'联系'}).click();
+      await page.waitForURL(origin+'/medical/app/'+icon);
+      assert.equal(await back.count(),0);
+    }
     if (role !== 'admin') await page.getByRole('link',{name:'我的',exact:true}).click();
     await page.getByRole('button',{name:'个人资料',exact:true}).press('Enter');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'profile-details');
@@ -399,6 +574,12 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       await profile.getByRole('button', { name: '个人资料' }).click();
       await header.getByRole('button', { name: '返回上一页' }).press('Enter');
       await profile.getByRole('button', { name: '个人资料' }).waitFor();
+    }
+    if (staff) {
+      // A fresh deep link must not take Back across the page-load boundary.
+      await page.goto(origin + '/medical/app/' + home + '?view=tools');
+      await header.getByRole('link',{name:'返回工作台'}).click();
+      await page.waitForURL(origin + '/medical/app/' + home);
     }
     display = { theme: 'light', language: 'en-US' };
     await page.goto(origin + '/medical/app/' + home);

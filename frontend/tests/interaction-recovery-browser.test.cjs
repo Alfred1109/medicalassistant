@@ -18,7 +18,7 @@ test('scoped settings, recoverable forms and notification pagination', {
   const button = name => page.getByRole('button', {name, exact:true});
   const tab = name => page.getByRole('tab', {name, exact:true});
   await page.context().addCookies([{name:'__Host-rehab_csrf',value:'test',url:origin,secure:true}]);
-  let role = 'admin', unavailable = true, clears = 0;
+  let role = 'admin', unavailable = true, clears = 0, dailyUnavailable = true, savedDaily = null;
   const writes = [], submissions = [], errors = [];
   const rows = Array.from({length:22}, (_, i) => ({id:String(i+1).padStart(24,'0'), title:'通知'+i,
     content:'合成数据', notification_type:'message', read:false, time:new Date().toISOString()}));
@@ -38,10 +38,14 @@ test('scoped settings, recoverable forms and notification pagination', {
       json = {maintenance_mode:false,data_retention_days:1000,backup_frequency:'daily',
         log_level:'info',session_timeout_minutes:480,login_notifications:true};
     }
+    if (p.endsWith('/patients/daily-records') && request.method() === 'GET') {
+      if (dailyUnavailable) return route.fulfill({status:503,json:{}});
+      json = savedDaily ? [savedDaily] : [];
+    }
     if (p.endsWith('/patients/daily-records') && request.method() === 'POST') {
       submissions.push(request.postDataJSON());
       if (submissions.length === 1) return route.abort('failed');
-      json = {...submissions[0], id:'string:demo'};
+      savedDaily = json = {...submissions[0], id:'string:demo'};
     }
     if (p.endsWith('/notifications/')) {
       const skip = Number(url.searchParams.get('skip'));
@@ -88,13 +92,36 @@ test('scoped settings, recoverable forms and notification pagination', {
   await page.waitForURL('**/app/agents');
 
   role = 'patient';
-  await open('patient/daily-records');
+  await open('patient/daily-records?action=today');
+  await page.getByText('记录未加载，请刷新重试。').waitFor();
+  assert.equal(await page.getByRole('dialog').count(),0);
+  dailyUnavailable = false;
+  await button('刷新记录').click();
+  await page.getByRole('dialog').getByText('添加新记录').waitFor();
+  assert.ok(await button('语音录入').evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= innerHeight && el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  }), '语音录入初始可见且未被操作区遮挡');
+  const completed = page.getByLabel('是否完成训练');
+  assert.equal(await completed.inputValue(), '');
+  assert.equal(await completed.evaluate(el => el.labels[0].getAttribute('data-shrink')), 'true');
+  await button('取消').click();
+  await page.getByRole('dialog').waitFor({state:'detached'});
+  assert.equal(await page.getByRole('dialog').count(),0);
+  await page.locator('main .MuiInputAdornment-root button').first().click();
+  await page.getByRole('gridcell').first().waitFor();
+  assert.match(await page.locator('.MuiPickersCalendarHeader-label').first().innerText(), /月/);
+  await page.keyboard.press('Escape');
+  await page.getByRole('gridcell').first().waitFor({state: 'hidden'});
   await button('添加记录').click();
   await page.getByText('平静',{exact:true}).click();
   await page.getByText('睡得香',{exact:true}).click();
   await page.locator('textarea:visible').first().fill('草稿');
   assert.ok(await button('保存记录').isDisabled());
   await page.getByText('无痛 (0)',{exact:true}).click();
+  assert.ok(await button('保存记录').isDisabled());
+  await page.getByLabel('是否完成训练').selectOption('false');
+  await page.getByRole('button',{name:'语音录入'}).waitFor();
   await button('保存记录').click();
   await page.getByRole('dialog').getByRole('alert').waitFor();
   await page.keyboard.press('Escape');
@@ -105,6 +132,10 @@ test('scoped settings, recoverable forms and notification pagination', {
   assert.equal(submissions[0].pain_level,0);
   assert.ok(submissions[0].request_id);
   assert.deepEqual(submissions[1], submissions[0]);
+  await open('patient/daily-records?action=today');
+  await page.getByRole('dialog').getByText('编辑记录').waitFor();
+  assert.equal(await page.getByLabel('是否完成训练').inputValue(),'false');
+  await button('取消').click();
 
   await open('notifications');
   const menu = async name => {

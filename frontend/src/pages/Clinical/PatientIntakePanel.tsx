@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Alert, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel,
   MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -7,6 +7,8 @@ import { useInterface } from '../../interface/InterfaceProvider';
 import httpClient from '../../services/httpClient';
 import { patientDomainErrorCopy } from '../../services/patientErrors';
 import { formatAppDate } from '../../utils/dateTime';
+import { useFormExit } from '../../hooks/useFormExit';
+import { useDraftExitGuard } from '../../components/Layout/DraftExitGuard';
 
 const KIDNEY_TYPES = {
   non_dialysis: ['慢性肾病（未透析）', 'CKD without dialysis'],
@@ -26,6 +28,7 @@ const EMPTY: Proposal = { kidney_type: '', treatment: '', access: '', concerns: 
 export default function PatientIntakePanel({ patientId, role }: { patientId: string; role: string }) {
   const { text } = useInterface();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const path = '/clinical/patients/' + encodeURIComponent(patientId);
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState<Proposal>(EMPTY);
@@ -33,11 +36,41 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [receipt, setReceipt] = useState('');
+  const baseline = useRef('');
+  const handledIntake = useRef(false);
+  const panel = useRef<HTMLElement>(null);
   const { data: record, loading, error: loadError, reload } = useAsyncResource(useCallback(async signal => {
     const { data } = await httpClient.get<Intake | null>(path + '/intake', { signal });
     if (data !== null && (!data.proposal || !Array.isArray(data.history))) throw new Error('Invalid intake response');
     return data;
   }, [path]));
+  const openIntake = () => {
+    const initial = record?.proposal || EMPTY;
+    baseline.current = JSON.stringify(initial);
+    setDraft(initial); setError(''); setStep(1);
+  };
+  useEffect(() => {
+    if (searchParams.get('action') !== 'intake') { handledIntake.current = false; return; }
+    if (handledIntake.current || loading || step) return;
+    if (role === 'doctor') {
+      handledIntake.current = true;
+      const next = new URLSearchParams(searchParams);
+      next.delete('action');
+      setSearchParams(next, { replace: true, state: location.state });
+      panel.current?.focus({ preventScroll: true });
+      panel.current?.scrollIntoView({ block: 'center' });
+      return;
+    }
+    if (role !== 'patient' || loadError) return;
+    handledIntake.current = true;
+    const next = new URLSearchParams(searchParams);
+    next.delete('action');
+    setSearchParams(next, { replace: true, state: location.state });
+    if (!record || record.status === 'returned') openIntake();
+  }, [searchParams, setSearchParams, location.state, role, loading, loadError, step, record]);
+  const dirty = step > 0 && baseline.current !== JSON.stringify(draft);
+  const exit = useFormExit(dirty, step > 0 && saving, () => setStep(0));
+  useDraftExitGuard(dirty || (step > 0 && saving), exit.requestChange);
   const reports = useAsyncResource(useCallback(async signal => {
     const { data } = await httpClient.get<{ reports: Report[] }>(path + '/reports', { signal });
     return data.reports;
@@ -87,7 +120,7 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
     }
   };
 
-  return <Paper id="patient-intake" tabIndex={-1} component="section" aria-label={text('肾病入组资料', 'Kidney care intake')} variant="outlined" sx={{ p: 2 }}>
+  return <Paper ref={panel} id="patient-intake" tabIndex={-1} component="section" aria-label={text('肾病入组资料', 'Kidney care intake')} variant="outlined" sx={{ p: 2 }}>
     <Stack spacing={1}>
       <Typography component="h2" variant="h6">{text('肾病入组资料', 'Kidney care intake')}</Typography>
       {loading && <Typography role="status">{text('正在读取入组资料…', 'Loading intake…')}</Typography>}
@@ -122,13 +155,13 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
       </>}
       {role === 'patient' && !loading && !loadError && (!record || record.status === 'returned') && (
         <Button variant="outlined" sx={{ alignSelf: 'flex-start' }}
-          onClick={() => { setDraft(record?.proposal || EMPTY); setError(''); setStep(1); }}>
+          onClick={openIntake}>
           {record ? text('补充并重新提交', 'Update and resubmit') : text('填写入组资料', 'Start intake')}
         </Button>
       )}
       {error && !step && <Alert severity="warning" action={<Button onClick={() => { setError(''); reload(); }}>{text('刷新', 'Refresh')}</Button>}>{error}</Alert>}
     </Stack>
-    <Dialog open={step > 0} fullWidth maxWidth="sm" onClose={() => { if (!saving) setStep(0); }}>
+    <Dialog open={step > 0} fullWidth maxWidth="sm" onClose={exit.requestClose}>
       <DialogTitle>{step === 1 ? text('治疗情况与报告', 'Treatment and reports') : text('当前问题与目标', 'Concerns and rehabilitation goal')}</DialogTitle>
       <DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
         {step === 1 ? <>
@@ -157,7 +190,7 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
         {error && <Alert severity="warning">{error}</Alert>}
       </Stack></DialogContent>
       <DialogActions>
-        <Button disabled={saving} onClick={() => setStep(0)}>{text('取消', 'Cancel')}</Button>
+        <Button disabled={saving} onClick={exit.requestClose}>{text('取消', 'Cancel')}</Button>
         {step === 1 ? <Button variant="contained" disabled={!draft.kidney_type} onClick={() => setStep(2)}>{text('下一步', 'Next')}</Button>
           : <>
             <Button disabled={saving} onClick={() => setStep(1)}>{text('上一步', 'Back')}</Button>
@@ -166,5 +199,6 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
           </>}
       </DialogActions>
     </Dialog>
+    {exit.prompt}
   </Paper>;
 }

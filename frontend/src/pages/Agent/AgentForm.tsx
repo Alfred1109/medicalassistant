@@ -4,6 +4,7 @@ import { useInterface } from '../../interface/InterfaceProvider';
 import httpClient from '../../services/httpClient';
 import React from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { usePageBack } from '../../components/Layout/useWorkspaceHistory';
 import { useDispatch, useSelector } from 'react-redux';
 import {
   Box,
@@ -59,6 +60,7 @@ const AgentForm = () => {
 const AgentEditor = ({ id }: { id?: string }) => {
   const { label: uiLabel } = useInterface();
   const navigate = useNavigate();
+  const { back, returnTo } = usePageBack();
   const dispatch = useDispatch<AppDispatch>();
   const isEditMode = !!id;
   const { loading, error } = useSelector((state: RootState) => state.agents);
@@ -224,7 +226,7 @@ const AgentEditor = ({ id }: { id?: string }) => {
       setSaving(false);
       if (result.meta.requestStatus === 'fulfilled') {
         exit.markSaved();
-        navigate(id ? `/app/agents/${id}` : '/app/agents');
+        returnTo(id ? `/app/agents/${id}` : '/app/agents');
       }
     });
   };
@@ -235,7 +237,7 @@ const AgentEditor = ({ id }: { id?: string }) => {
       <Box display="flex" alignItems="center" mb={4}>
         <Button
           startIcon={<ArrowBackIcon />}
-          onClick={() => navigate('/app/agents')}
+          onClick={() => back('/app/agents')}
           sx={{ mr: 2 }}
         >
           {uiLabel("返回")}{' '}</Button>

@@ -24,6 +24,8 @@ import { rehabClinicalWorkbench as api, type ClinicalPlan, type ClinicalFeedback
   type DraftItem, type DraftState, type GenerationBasisPreview, type PublicationSignature, type SignatureDeclaration } from '../../services/rehabClinicalWorkbench';
 import { contentForm, contentPayload, draftContentIssue, emptyContent, findingLines, interventionLabels, operationId, validateItems,
   nextOperationAttempt, workbenchError, type FormContent, type OperationAttempt } from '../../utils/rehabClinicalWorkbench';
+import { ClinicalContentFields } from './ClinicalContentFields';
+export { ClinicalContentFields } from './ClinicalContentFields';
 import { FeedbackAttachments } from './PatientPlans';
 import { PoseAnalysisCard } from '../../components/Rehab/PoseAnalysisCard';
 import { DietDiaryDetails } from './DietDiaryFields';
@@ -33,6 +35,7 @@ import PatientSelfTaskCreateDialog from './PatientSelfTaskCreateDialog';
 import ReviewedDraftRules from './ReviewedDraftRules';
 import PlanCompletion from './PlanCompletion';
 import ProgressOverview, { trainingReview } from './ProgressOverview';
+import type { FeedbackOverview } from '../../services/rehabPublications';
 import RehabReports, { RehabReportAction } from './RehabReports';
 import { formIntegrationService, type PatientSelfTask } from '../../services/formIntegrationService';
 import { patientQuestionnaireStatus, patientQuestionnaireTitle, validQuestionnaireTaskId } from '../../utils/patientSelfQuestionnaire';
@@ -209,27 +212,6 @@ const REHAB_PRESET_TEMPLATES: RehabPresetTemplate[] = [
   },
 ];
 
-export function ClinicalContentFields({ value, onChange, disabled = false, includePatientInstructions = true }: {
-  value: FormContent; onChange: (value: FormContent) => void; disabled?: boolean; includePatientInstructions?: boolean;
-}) {
-  const { label: uiLabel } = useInterface();
-  const field = (key: keyof FormContent, label: string, multiline = false, required = false) => <TextField
-    key={key} label={uiLabel(label)} value={value[key]} disabled={disabled} required={required} fullWidth
-    multiline={multiline} minRows={multiline ? 2 : undefined}
-    inputProps={{ maxLength: key === 'name' ? 200 : key === 'goal' ? 2000 : key === 'frequency' ? 500 : 5000 }}
-    onChange={event => onChange({ ...value, [key]: event.target.value })} />;
-  return <Stack spacing={2}>
-    {field('name', '方案名称', false, true)}{field('description', '方案说明', true, true)}
-    {field('goal', '康复目标', true, true)}
-    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-      <TextField fullWidth label={uiLabel("开始时间")} type="datetime-local" required value={value.start_date} disabled={disabled}
-        InputLabelProps={{ shrink: true }} inputProps={{ step: '0.001' }} onChange={event => onChange({ ...value, start_date: event.target.value })} />
-      <TextField fullWidth label={uiLabel("结束时间（选填）")} type="datetime-local" value={value.end_date} disabled={disabled}
-        InputLabelProps={{ shrink: true }} inputProps={{ step: '0.001' }} onChange={event => onChange({ ...value, end_date: event.target.value })} />
-    </Stack>
-    {field('frequency', '总体安排（选填）')}{includePatientInstructions && field('patient_instructions', '患者注意事项（选填）', true)}
-  </Stack>;
-}
 
 function safeGuidanceVideo(url?: string | null): string {
   const value = url?.trim() || '';
@@ -657,13 +639,16 @@ function FeedbackList({ panels, planId, feedbackId, publication, refreshCycles, 
   const { label: uiLabel } = useInterface();
   const [rows, setRows] = useState<ClinicalFeedback[]>([]);
   const [total, setTotal] = useState(0);
+  const [overview, setOverview] = useState<FeedbackOverview | null>(null);
   const [page, setPage] = useState(0);
   const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [reviewReceipt, setReviewReceipt] = useState('');
   const [tab, setTab] = useState(0);
   const [selected, setSelected] = useState('');
   const [readyVideos, setReadyVideos] = useState<Record<string, boolean>>({});
+  const [openMedia, setOpenMedia] = useState<Record<string, boolean>>({});
   const videosFor = (row: ClinicalFeedback) => [
     ...(row.attachments || []), ...(row.supplements || []).flatMap(entry => entry.attachments || []),
   ].filter(item => item.content_type.startsWith('video/'));
@@ -679,7 +664,7 @@ function FeedbackList({ panels, planId, feedbackId, publication, refreshCycles, 
   useReviewState(onReviewState, reviewing, hasNote);
   useEffect(() => {
     const controller = new AbortController();
-    setRows([]); setReadyVideos({}); setTotal(0); setLoading(true); setError('');
+    setRows([]); setOverview(null); setReadyVideos({}); setOpenMedia({}); setTotal(0); setLoading(true); setError('');
     api.feedback(planId, page * LIMIT, LIMIT, controller.signal, feedbackId).then(({ data }) => {
       if (controller.signal.aborted) return;
       if (!Array.isArray(data.items) || !Number.isSafeInteger(data.total) || data.total < data.items.length ||
@@ -697,6 +682,7 @@ function FeedbackList({ panels, planId, feedbackId, publication, refreshCycles, 
         return next;
       });
       setRows(data.items); setTotal(data.total);
+      setOverview((data as typeof data & { overview?: FeedbackOverview | null }).overview ?? null);
     }).catch(failure => { if (!controller.signal.aborted) setError(workbenchError(failure, '患者反馈加载失败，请重试。')); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
@@ -711,8 +697,8 @@ function FeedbackList({ panels, planId, feedbackId, publication, refreshCycles, 
   const review = async (row: ClinicalFeedback, status: 'verified' | 'return_for_supplement') => {
     if (status === 'verified' && !canVerify(row)) return;
     const note = (reviewNotes[reviewKey(row)] || '').trim();
-    if (!note) { setError('请填写本次视频核验意见。'); return; }
-    setReviewing(true); setError('');
+    if (status === 'return_for_supplement' && !note) { setError('退回补充时请填写原因。'); return; }
+    setReviewing(true); setError(''); setReviewReceipt('');
     try {
       const revision = row.clinical_review?.revision ?? 0;
       const { data } = await api.reviewFeedback(planId, row.id, { expected_revision: revision, status, note });
@@ -722,6 +708,7 @@ function FeedbackList({ panels, planId, feedbackId, publication, refreshCycles, 
         return;
       }
       setReviewNotes(value => ({ ...value, [reviewKey(row)]: '' }));
+      setReviewReceipt(status === 'verified' ? '训练记录核验通过。' : '已退回，等待患者补充训练记录。');
       refreshFeedback();
     } catch (failure) { setError(workbenchError(failure, '视频核验未保存，请刷新反馈后重试。')); }
     finally { setReviewing(false); }
@@ -735,10 +722,16 @@ function FeedbackList({ panels, planId, feedbackId, publication, refreshCycles, 
       <DietDiaryDetails meal={row.diet_log} />
       <MedicationDoseDetails dose={row.medication_log} />
       {row.feelings && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.feelings}</Typography>}
-      <FeedbackAttachments planId={planId} onVideo={videoState(row)} items={row.attachments} />
+      {(row.attachments?.length || row.supplements?.some(s => s.attachments?.length)) && <Button
+        onClick={() => {
+          const key = reviewKey(row);
+          if (openMedia[key]) setReadyVideos(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => !id.startsWith(key + ':'))));
+          setOpenMedia(previous => ({ ...previous, [key]: !previous[key] }));
+        }}>{openMedia[reviewKey(row)] ? '收起附件' : '加载附件'}</Button>}
+      {openMedia[reviewKey(row)] && <FeedbackAttachments planId={planId} onVideo={videoState(row)} items={row.attachments} />}
       {row.supplements?.map(supplement => <Box key={supplement.id}><Typography variant="body2">{uiLabel("患者补充：")}{supplement.note}</Typography>
-        <FeedbackAttachments planId={planId} onVideo={videoState(row)} items={supplement.attachments} /></Box>)}
-      {row.intervention_type === 'exercise' && row.execution_status !== 'not_done' && videosFor(row).length > 0 && (
+        {openMedia[reviewKey(row)] && <FeedbackAttachments planId={planId} onVideo={videoState(row)} items={supplement.attachments} />}</Box>)}
+      {openMedia[reviewKey(row)] && row.intervention_type === 'exercise' && row.execution_status !== 'not_done' && videosFor(row).length > 0 && (
         <PoseAnalysisCard planId={planId} feedbackId={row.id} allowReanalyze />
       )}
       {row.intervention_type === 'exercise' && row.execution_status !== 'not_done' && <Stack spacing={1} sx={{ mt: 1 }}>
@@ -748,17 +741,17 @@ function FeedbackList({ panels, planId, feedbackId, publication, refreshCycles, 
         {row.clinical_review?.status === 'pending' && <>
           <Typography role="status" variant="body2" color="text.secondary">
             {uiLabel(!videosFor(row).length ? '未附训练视频，请退回补充。' : canVerify(row)
-              ? '请观看视频后再核验。' : '请先加载全部训练视频，无法核实时可退回补充。')}
+              ? '视频可播放，请观看后进行人工核验。' : '请加载并播放每段训练视频；无法核实时可退回补充。')}
           </Typography>
-          <TextField label={uiLabel("本次核验意见")} multiline minRows={2} value={reviewNotes[reviewKey(row)] || ''} disabled={reviewing}
+          <TextField label={uiLabel("本次核验意见")} helperText={uiLabel("通过时选填，退回时必填")} multiline minRows={2} value={reviewNotes[reviewKey(row)] || ''} disabled={reviewing}
           inputProps={{ maxLength: 2000 }} onChange={event => setReviewNotes(value => ({ ...value, [reviewKey(row)]: event.target.value }))} />
-          <Stack direction="row" spacing={1}><Button disabled={reviewing || !canVerify(row) || !(reviewNotes[reviewKey(row)] || '').trim()} onClick={() => review(row, 'verified')}>{uiLabel("核验通过")}</Button>
+          <Stack direction="row" spacing={1}><Button disabled={reviewing || !canVerify(row)} onClick={() => review(row, 'verified')}>{uiLabel("核验通过")}</Button>
             <Button color="warning" disabled={reviewing || !(reviewNotes[reviewKey(row)] || '').trim()} onClick={() => review(row, 'return_for_supplement')}>{uiLabel("退回补充")}</Button></Stack></>}
       </Stack>}
     </Paper>;
   return <Stack spacing={1.5}>
     {panels && <>
-      {!loading && !error && <ProgressOverview rows={rows} total={total} page={page} />}
+      {!loading && !error && <ProgressOverview rows={rows} total={total} page={page} overview={overview} />}
       <Tabs value={tab} onChange={(_, value) => setTab(value)} aria-label="进度明细" variant="fullWidth"
         sx={{borderBottom:1,borderColor:'divider','& .MuiTab-root':{minWidth:0,px:0.25}}}>
         {['执行反馈','周期验收','康复报告'].map((title,i) => <Tab key={title} label={title} id={'progress-tab-'+i} aria-controls={'progress-panel-'+i} />)}
@@ -771,6 +764,7 @@ function FeedbackList({ panels, planId, feedbackId, publication, refreshCycles, 
     <Stack direction="row" justifyContent="space-between"><Typography variant="h6">{uiLabel("患者执行反馈")}</Typography>
       <Button onClick={refreshFeedback} disabled={loading || reviewing}>{uiLabel("刷新反馈")}</Button></Stack>
     {loading && <CircularProgress size={24} aria-label={uiLabel("正在加载患者反馈")} />}{error && <Alert severity="error">{error}</Alert>}
+    {reviewReceipt && <Alert severity="success" role="status">{reviewReceipt}</Alert>}
     {!panels && !loading && !error && rows.length === 0 && <Typography>{uiLabel("暂无患者反馈。")}</Typography>}
     {rows.map(row => {
       const name = recordName(row);
@@ -1334,7 +1328,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
               || (generationMode === 'exercise' ? !reviewedSummary.trim() : !generationBasis.matching_definition?.questions.length)}
               onClick={generate}>{uiLabel('生成待审核候选')}</Button></Box>
           </Stack>}
-          <Box><Button variant="contained" onClick={() => setStage('edit')}>{uiLabel('继续编辑草稿')}</Button></Box>
+          {!snapshot.draft && !!snapshot.published_version_id && <Box><Button variant="contained" onClick={() => setStage('edit')}>{uiLabel('继续编辑草稿')}</Button></Box>}
           </>}
           {stage === 'edit' && <>
           <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2, bgcolor: dirty ? 'warning.light' : 'background.default', borderColor: dirty ? 'warning.light' : 'divider' }}>
@@ -1580,7 +1574,11 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
     const next = new URLSearchParams(params); next.delete('create'); next.delete('feedbackId'); next.delete('stage');
     if (plan) next.set('planId', plan._id); else next.delete('planId');
     if (plan) setSelected(plan);
-    setParams(next, {replace: !plan, state:location.state});
+    const origin = location.state?.taskOrigin;
+    // Carry the queue position across the draft's first assigned ID, never across patients.
+    const state = origin?.queue === 'preparation' && taskReturn(actor, patient.id, initialPlanId ?? null, origin)
+      ? { ...location.state, taskOrigin: { ...origin, planId: plan?._id } } : location.state;
+    setParams(next, {replace: !plan || startCreating, state});
   };
   const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -1589,6 +1587,15 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
   // T77 方案版本历史入口：按方案查看版本快照与差异
   const [versionHistoryPlan, setVersionHistoryPlan] = useState<ClinicalPlan | null>(null);
   const [creating, setCreating] = useState(Boolean(startCreating));
+  const closeCreate = () => {
+    if (pending) return;
+    setCreating(false);
+    if (startCreating) {
+      const next = new URLSearchParams(params);
+      next.delete('create');
+      setParams(next, { replace: true, state: location.state });
+    }
+  };
   const [form, setForm] = useState(emptyContent);
   const [pending, setPending] = useState(false);
   const [createError, setCreateError] = useState('');
@@ -1675,7 +1682,7 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
         onClose={() => setVersionHistoryPlan(null)}
       />
     )}
-    <Dialog open={creating} fullWidth maxWidth="sm" onClose={() => { if (!pending) setCreating(false); }}>
+    <Dialog open={creating} fullWidth maxWidth="sm" onClose={closeCreate}>
       <DialogTitle>{uiLabel("新建方案草稿")} · {patient.name}</DialogTitle><DialogContent dividers>
         <Stack spacing={2}>
           <Button disabled={pending || uncertain} onClick={async () => {
@@ -1691,7 +1698,7 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
           }}>{uiLabel("填入已保存的病情和记录")}</Button>
           {sourceNote && <Alert severity="info">{sourceNote}</Alert>}
           <ClinicalContentFields value={form} onChange={setForm} disabled={pending || uncertain} includePatientInstructions={false} />{createError && <Alert severity="error">{createError}</Alert>}</Stack>
-      </DialogContent><DialogActions><Button disabled={pending} onClick={() => setCreating(false)}>{uiLabel("关闭")}</Button>
+      </DialogContent><DialogActions><Button disabled={pending} onClick={closeCreate}>{uiLabel("关闭")}</Button>
         <Button disabled={pending || uncertain} variant="contained" onClick={create}>{uiLabel("创建草稿并继续配置")}</Button></DialogActions>
     </Dialog>
   </Stack>;
@@ -1732,9 +1739,10 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
   };
   return <Container maxWidth="lg" sx={{ py:progress ? {xs:1,sm:3} : 3 }}><Stack spacing={progress ? 1.5 : 2.5}>
     <Stack direction={progress ? 'row' : { xs: 'column', sm: 'row' }} flexWrap="wrap" justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1}>
-      <Typography variant="h4" component="h1">{progress ? uiLabel("康复报告") : uiLabel("康复方案工作台")}</Typography>
+      <Typography variant="h4" component="h1">{progress ? uiLabel(searchParams.get('feedbackId') ? "训练核验" : "康复报告") : uiLabel("康复方案工作台")}</Typography>
       {back && <Button component={Link} to={back.to} state={back.state}>
-        {uiLabel(back.home ? '返回工作台' : '返回任务中心')}
+        {back.home ? uiLabel('返回工作台') : location.state?.taskOrigin?.queue === 'preparation'
+          ? text('返回准备事项','Back to preparation') : uiLabel('返回任务中心')}
       </Button>}
       {patient && <Button component={Link}
         to={workspace.returnTo} state={workspace}>

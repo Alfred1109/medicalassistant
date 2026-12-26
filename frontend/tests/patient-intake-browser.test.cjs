@@ -20,9 +20,10 @@ test('patient links a report and revises intake after a doctor returns it', {
     args: ['--no-sandbox'] });
   t.after(() => browser.close());
   let intake = null;
+  let failIntake = true;
   const history = [];
   const uploads = [];
-  const open = async (role) => {
+  const open = async (role, action = '') => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(8000);
     await page.context().addCookies([{ name: '__Host-rehab_csrf', value: 'intake-test', url: origin, secure: true }]);
@@ -51,6 +52,7 @@ test('patient links a report and revises intake after a doctor returns it', {
         { id: otherReportId, filename: '另一份报告.pdf', report_date: '2026-12-02', review_status: 'pending' },
       ] } });
       if (relative === intakeUrl) {
+        if (request.method() === 'GET' && failIntake) return route.fulfill({status:503,json:{}});
         if (request.method() === 'POST') {
           assert.equal(role, 'patient');
           const { expected_revision, ...proposal } = request.postDataJSON();
@@ -75,15 +77,24 @@ test('patient links a report and revises intake after a doctor returns it', {
       return route.fulfill({ path: path.join(dist, 'index.html') });
     });
     await page.goto(origin + '/medical/app/' + role + '/clinical' +
-      (role === 'doctor' ? '?patientId=' + patientId : ''));
+      (role === 'doctor' ? '?patientId=' + patientId + action : action));
     return page;
   };
 
-  const patient = await open('patient');
+  const patient = await open('patient', '?action=intake');
   const panel = page => page.getByRole('region', { name: '肾病入组资料' });
+  await panel(patient).getByRole('button', { name: '重试' }).waitFor();
+  await patient.getByRole('dialog').waitFor({ state:'hidden' });
+  failIntake = false;
+  await panel(patient).getByRole('button', { name: '重试' }).click();
+  await patient.getByRole('dialog').getByText('治疗情况与报告').waitFor();
+  await patient.getByRole('dialog').getByRole('button', {name:'取消'}).click();
+  await patient.getByRole('dialog').waitFor({ state:'hidden' });
   await panel(patient).getByRole('button', { name: '填写入组资料' }).click();
   await patient.getByRole('combobox', { name: /肾病情况/ }).click();
   await patient.getByRole('option', { name: '血液透析', exact: true }).click();
+  await patient.getByRole('dialog').getByRole('button', {name:'取消'}).click();
+  await patient.getByRole('button', {name:'继续填写'}).click();
   await patient.getByRole('checkbox', { name: /^检查报告.pdf/ }).check();
   await patient.getByRole('button', { name: '下一步' }).click();
   await patient.getByRole('textbox', { name: '当前问题' }).fill('希望记录训练感受');
@@ -91,8 +102,14 @@ test('patient links a report and revises intake after a doctor returns it', {
   await patient.getByRole('button', { name: '提交医生核对' }).click();
   await panel(patient).getByText(/^待医生核对 · /).waitFor();
   assert.deepEqual(uploads[0].report_ids, [reportId]);
+  await patient.goto(origin + '/medical/app/patient/clinical?action=intake');
+  await panel(patient).getByText(/^待医生核对 · /).waitFor();
+  assert.equal(await patient.getByRole('dialog').count(), 0);
 
-  const doctor = await open('doctor');
+  const doctor = await open('doctor', '&action=intake');
+  await panel(doctor).getByText(/^待医生核对 · /).waitFor();
+  await doctor.waitForFunction(() => document.activeElement?.id === 'patient-intake');
+  assert.equal(new URL(doctor.url()).searchParams.has('action'), false);
   await panel(doctor).getByRole('link', { name: '检查报告.pdf' }).click();
   await doctor.waitForURL(new RegExp('reportId=' + reportId + '$'));
   await doctor.getByText(/^检查报告.pdf，日期/).waitFor();

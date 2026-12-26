@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { Alert, Box, Button, Paper, Stack, Typography } from '@mui/material';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { useInterface } from '../../interface/InterfaceProvider';
-import { careDestinations, planReturn, type CareRouteState } from '../../utils/clinicalNavigation';
+import { careDestinations, planReturn, preparationAction, type CareRouteState } from '../../utils/clinicalNavigation';
 import { rehabReports } from '../../services/rehabReports';
 
 type Props = { patientId: string; planId?: string; role: string; state: CareRouteState };
@@ -47,9 +47,9 @@ export default function CareJourney({ patientId, planId, role, state }: Props) {
   ];
   const nextStep = (): [number, string, string] => {
     if (facts.completed) return [7, text('查看报告','View reports'), reports];
-    if (!facts.chart) return [1, text('录入病历','Record visit'), to.chart];
-    if (!checked && !facts.published) return [2, text('开始初评','Start assessment'), to.assessment];
-    if (!facts.published) return [3, planId ? text('核对方案草稿','Review draft') : text('创建康复方案','Create plan'), to.plan];
+    if (!facts.chart) return [1, ...preparationAction('chart', to, text)];
+    if (!checked && !facts.published) return [2, ...preparationAction('assess', to, text)];
+    if (!facts.published) return [3, ...preparationAction(planId ? 'draft' : 'create', to, text)];
     if (facts.pending_review) return [4, text('核验训练反馈','Review activity'), to.progress];
     if (needsCycle) return [5, text('查看训练周期','Check cycles'), to.progress];
     if (!facts.reassessed) return [6, text('核对复评随访','Check reassessment'), to.visits];
@@ -58,14 +58,19 @@ export default function CareJourney({ patientId, planId, role, state }: Props) {
       role === 'doctor' && completion || to.plan];
   };
   const [index, label, href] = nextStep();
+  const reviewFirst = role === 'doctor' && facts.intake === 'pending' && !facts.chart && !facts.published && !facts.completed;
   const intakeLabel = facts.intake === 'approved' ? text('入组资料已核对','Intake reviewed')
     : facts.intake === 'pending' ? text('入组资料待核对','Review intake')
     : facts.intake === 'returned' ? text('待患者补充资料','Intake returned') : text('入组资料未提交','No intake');
   return <Paper component="section" variant="outlined" sx={{p:1.5, mb:1.5, overflowWrap:'anywhere'}}>
     <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1} mb={1}>
       <Typography component="h2" variant="subtitle1" fontWeight={700}>{text('康复全流程','Care journey')}</Typography>
-      <Button size="small" sx={{minHeight:44}} onClick={() => document.getElementById('patient-intake')?.focus()}>{intakeLabel}</Button>
-      <Button variant="contained" component={Link} to={href} state={state} sx={{ml:'auto', minHeight:44}}>{label}</Button>
+      <Button size="small" variant={reviewFirst ? 'contained' : 'text'} sx={{minHeight:44}} onClick={() => {
+        const section = document.getElementById('patient-intake');
+        section?.focus();
+        section?.scrollIntoView({block:'center'});
+      }}>{reviewFirst ? preparationAction('intake', to, text)[0] : intakeLabel}</Button>
+      <Button variant={reviewFirst ? 'outlined' : 'contained'} component={Link} to={href} state={state} sx={{ml:'auto', minHeight:44}}>{label}</Button>
     </Stack>
     <Box component="dl" sx={{m:0, display:'grid', gap:.5, gridTemplateColumns:'repeat(3,minmax(0,1fr))',
       '@container workspace (min-width: 55rem)':{gridTemplateColumns:'repeat(9,minmax(0,1fr))'}}}>

@@ -1,6 +1,5 @@
 import httpClient from '../../services/httpClient';
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import type { AxiosError, AxiosResponse } from 'axios';
 import {
   RehabPlan,
   Exercise,
@@ -23,12 +22,6 @@ export type {
 } from '../../types/rehab';
 
 
-// 后端错误响应体:不同接口分别用 message 或 detail 字段
-interface ApiErrorPayload {
-  message?: string;
-  detail?: string;
-}
-
 // Initial state
 const initialState: RehabState = {
   plans: [],
@@ -41,60 +34,6 @@ const initialState: RehabState = {
 };
 
 // Async thunks
-export const fetchRehabPlans = createAsyncThunk<RehabPlan[], void, ThunkApiConfig>(
-  'rehab/fetchRehabPlans',
-  async (_: void, { rejectWithValue }) => {
-    try {
-      const response: AxiosResponse<RehabPlan[]> = await httpClient.get(`/rehabilitation/plans`);
-      return response.data;
-    } catch (error) {
-      const axiosError = error as AxiosError<ApiErrorPayload>;
-      return rejectWithValue(axiosError.response?.data?.message || '获取康复计划列表失败');
-    }
-  }
-);
-
-export const fetchRehabPlanById = createAsyncThunk<RehabPlan, string, ThunkApiConfig>(
-  'rehab/fetchRehabPlanById',
-  async (id: string, { rejectWithValue }) => {
-    try {
-      const response: AxiosResponse<RehabPlan> = await httpClient.get(`/rehabilitation/plans/${id}`);
-      return response.data;
-    } catch (error) {
-      const axiosError = error as AxiosError<ApiErrorPayload>;
-      return rejectWithValue(axiosError.response?.data?.message || '获取康复计划详情失败');
-    }
-  }
-);
-
-export const createRehabPlan = createAsyncThunk<RehabPlan, Partial<RehabPlan>, ThunkApiConfig>(
-  'rehab/createRehabPlan',
-  async (planData: Partial<RehabPlan>, { rejectWithValue }) => {
-    try {
-      const response = await httpClient.post(`/rehabilitation/plans`, planData);
-      return response.data;
-    } catch (error: any) {
-      return rejectWithValue(error.response?.data?.message || '创建康复计划失败');
-    }
-  }
-);
-
-export const updateRehabPlan = createAsyncThunk<
-  RehabPlan,
-  { id: string; planData: Partial<RehabPlan> },
-  ThunkApiConfig
->(
-  'rehab/updateRehabPlan',
-  async ({ id, planData }: { id: string; planData: Partial<RehabPlan> }, { rejectWithValue }) => {
-    try {
-      const response = await httpClient.put(`/rehabilitation/plans/${id}`, planData);
-      return response.data;
-    } catch (error: any) {
-      return rejectWithValue(error.response?.data?.message || '更新康复计划失败');
-    }
-  }
-);
-
 export const deleteRehabPlan = createAsyncThunk<string, string, ThunkApiConfig>(
   'rehab/deleteRehabPlan',
   async (id: string, { rejectWithValue }) => {
@@ -102,7 +41,7 @@ export const deleteRehabPlan = createAsyncThunk<string, string, ThunkApiConfig>(
       await httpClient.delete(`/rehabilitation/plans/${id}`);
       return id;
     } catch (error: any) {
-      return rejectWithValue(error.response?.data?.message || '删除康复计划失败');
+      return rejectWithValue(error.response?.data?.message || error.response?.data?.detail?.message || (typeof error.response?.data?.detail === 'string' ? error.response.data.detail : '') || '删除康复方案失败');
     }
   }
 );
@@ -234,69 +173,6 @@ const rehabSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      // fetchRehabPlans
-      .addCase(fetchRehabPlans.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(fetchRehabPlans.fulfilled, (state, action) => {
-        state.loading = false;
-        state.plans = action.payload;
-      })
-      .addCase(fetchRehabPlans.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload as string;
-      })
-      
-      // fetchRehabPlanById
-      .addCase(fetchRehabPlanById.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(fetchRehabPlanById.fulfilled, (state, action) => {
-        state.loading = false;
-        state.selectedPlan = action.payload;
-      })
-      .addCase(fetchRehabPlanById.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload as string;
-      })
-      
-      // createRehabPlan
-      .addCase(createRehabPlan.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(createRehabPlan.fulfilled, (state, action) => {
-        state.loading = false;
-        state.plans.push(action.payload);
-        state.selectedPlan = action.payload;
-      })
-      .addCase(createRehabPlan.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload as string;
-      })
-      
-      // updateRehabPlan
-      .addCase(updateRehabPlan.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(updateRehabPlan.fulfilled, (state, action) => {
-        state.loading = false;
-        const index = state.plans.findIndex((plan) => plan.id === action.payload.id);
-        if (index !== -1) {
-          state.plans[index] = action.payload;
-        }
-        if (state.selectedPlan?.id === action.payload.id) {
-          state.selectedPlan = action.payload;
-        }
-      })
-      .addCase(updateRehabPlan.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload as string;
-      })
-      
       // deletePlan
       .addCase(deleteRehabPlan.pending, (state) => {
         state.loading = true;

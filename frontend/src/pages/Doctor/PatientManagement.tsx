@@ -57,7 +57,7 @@ function PatientDirectory({ role, actorId }: { role: string; actorId: string }) 
     navigate(`${basePath}/clinical?patientId=${encodeURIComponent(patientId)}`, { state: { patientDirectory: context } });
   };
 
-  return <Stack spacing={2} sx={{ p: { xs: 0, sm: 1 }, maxWidth: 1180, mx: 'auto' }}>
+  return <Stack spacing={2}>
     <Typography component="h1" sx={visuallyHidden}>{text('患者列表', 'Patient list')}</Typography>
     <Box component="form" onSubmit={event => {
       event.preventDefault();

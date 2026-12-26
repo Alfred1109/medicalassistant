@@ -39,7 +39,7 @@ function KnowledgeForDoctor() {
       .some(value => value?.toLocaleLowerCase().includes(term)));
   const hasResults = materials.length + courses.length > 0;
 
-  return <Stack spacing={2.5} sx={{ maxWidth: 1000, mx: 'auto', width: '100%' }}>
+  return <Stack spacing={2.5}>
     <Box component="header">
       <Typography variant="h4" component="h1" fontWeight={700}>{text('知识中心', 'Knowledge center')}</Typography>
     </Box>

@@ -16,7 +16,7 @@ import { menuPathFor } from '../../config/appRoutes';
 import type { RootState } from '../../store';
 
 export default function AdminDashboard() {
-  return <Box sx={{ width: '100%', px: { xs: 0, md: 2 } }}><Outlet /></Box>;
+  return <Box data-role-outlet=""><Outlet /></Box>;
 }
 
 export function AdminHome() {
@@ -71,7 +71,7 @@ function AdminHomeForAccount() {
   const empty = !checking && !unavailable && pending.length === 0;
   const numbers = new Intl.NumberFormat(preferences.language);
   const refreshing = checking || overview.loading;
-  return <Stack spacing={{ xs: 2, md: 2.5 }} sx={{ maxWidth: 1440, mx: 'auto' }}>
+  return <Stack spacing={{ xs: 2, md: 2.5 }}>
     <WorkspaceLead role="admin">
       <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
         <Box>
@@ -79,8 +79,8 @@ function AdminHomeForAccount() {
           <Typography variant="body2" color="text.secondary" role="status" mt={0.5}>
             {checking ? text('正在核对业务状态…', 'Checking operations…') :
               unavailable === tasks.length ? text('待办状态暂不可用，请重试。', 'Queue status unavailable. Please retry.') :
-              text(`${pending.length} 类业务待处理 · ${unavailable ? unavailable + ' 类待核实' : '已核对 ' + tasks.length + ' 类'}`,
-                `${pending.length} workstreams need attention · ${unavailable ? unavailable + ' unavailable' : tasks.length + ' checked'}`)}
+              text(`已覆盖事项中 ${pending.length} 类待处理 · ${unavailable ? unavailable + ' 类待核实' : '已核对 ' + tasks.length + ' 类'}`,
+                `${pending.length} covered workstreams need attention · ${unavailable ? unavailable + ' unavailable' : tasks.length + ' checked'}`)}
           </Typography>
         </Box>
         <Button variant="outlined" startIcon={<Refresh />} disabled={refreshing} onClick={() => {
@@ -108,8 +108,12 @@ function AdminHomeForAccount() {
         </Stack>
         <Divider />
         <Stack spacing={0.5} sx={{ p: 1.25 }}>
+          <Typography variant="body2" color="text.secondary" sx={{ px: 1, py: 0.5 }}>
+            {text('此处仅核对接入申请、退回材料、同步异常和来源答卷；项目人员关联与负责人分配需另行核对。',
+              'This summary covers access requests, returned materials, sync exceptions and source reconciliation only. Check project links and care-team assignments separately.')}
+          </Typography>
           {empty && <Typography color="text.secondary" role="status" sx={{ px: 1, py: 0.5 }}>
-            {text('目前没有待处理事项。', 'You are all caught up.')}
+            {text('已核对的四类事项目前没有待处理项。', 'No pending items in the four checked workstreams.')}
           </Typography>}
           {tasks.map(({ label: taskLabel, to, value, resource }) => (
             <Box key={to} sx={{ '&:empty': { display: 'none' } }}>
@@ -132,6 +136,17 @@ function AdminHomeForAccount() {
               </Alert>}
             </Box>
           ))}
+          <CardActionArea component={Link} to={menuPathFor('admin.patient-links')} sx={{
+            display: 'flex', justifyContent: 'space-between', gap: 1, p: 1.25, minHeight: 52,
+            borderTop: 1, borderColor: 'divider', '&:hover': { bgcolor: 'action.hover' },
+          }}>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="body2" fontWeight={600}>{text('核对来源项目人员', 'Check source project people')}</Typography>
+              <Typography variant="body2" color="text.secondary">{text('选择项目，在项目人员中查看待关联和未分配负责人。',
+                'Choose a project, then check pending links and unassigned care-team members.')}</Typography>
+            </Box>
+            <ArrowForward fontSize="small" color="primary" aria-hidden />
+          </CardActionArea>
         </Stack>
       </Paper>
 

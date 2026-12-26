@@ -32,16 +32,13 @@ import {
 } from '@mui/material';
 import { isValid, parseISO } from 'date-fns';
 import { formatAppDate } from '../../utils/dateTime';
-import { zhCN } from 'date-fns/locale';
-import { LocalizationProvider, DatePicker } from '@mui/x-date-pickers';
-import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
-import { enUS } from 'date-fns/locale';
+import { DatePicker } from '@mui/x-date-pickers';
+import { AppPickerProvider } from '../../interface/AppPickerProvider';
 import { useInterface } from '../../interface/InterfaceProvider';
 
 // 图标
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
-import DoneIcon from '@mui/icons-material/Done';
 import CancelIcon from '@mui/icons-material/Cancel';
 import EventIcon from '@mui/icons-material/Event';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -51,11 +48,12 @@ import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 
 import type { FollowUpFilters, FollowUpRecord } from '../../types/followup';
 import {
-  followUpTypes, followUpStatuses, getFollowUpStatusBadge, getFollowUpTypeLabel, manualEntryText,
+  followUpOwner, followUpTypes, followUpStatuses, getFollowUpStatusBadge, getFollowUpTypeLabel, manualEntryText,
 } from '../../constants/followup';
 
 // 组件属性
 interface FollowUpListProps {
+  actorId?: string;
   records: FollowUpRecord[];
   loading?: boolean;
   error?: string;
@@ -94,6 +92,7 @@ const FOLLOW_UP_EN: Record<string, string> = {
 };
 
 const FollowUpList: React.FC<FollowUpListProps> = ({
+  actorId,
   records,
   loading = false,
   error,
@@ -121,13 +120,19 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
 }) => {
   const { text, preferences } = useInterface();
   const localized = (zh: string) => text(zh, FOLLOW_UP_EN[zh] ?? zh);
+  const overdueByDate = currentFilters.status === 'overdue' && !!(currentFilters.start_date || currentFilters.end_date);
+  const filtered = Object.entries(currentFilters).some(([key, value]) => key !== 'source_alert_id' && Boolean(value));
+  const responsibility = (record: FollowUpRecord) => actorId && ['overdue', 'scheduled', 'rescheduled', 'awaiting_fill'].includes(record.status)
+    ? <Typography variant="body2" color="text.secondary" sx={{overflowWrap:'anywhere'}}>
+        {followUpOwner(record, actorId, text)}
+      </Typography> : null;
   // 状态
   const [showFilters, setShowFilters] = useState(false);
   const [filters, setFilters] = useState(currentFilters);
   useEffect(() => { setFilters(currentFilters); }, [currentFilters]);
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
   const [actionDialogOpen, setActionDialogOpen] = useState(false);
-  const [actionType, setActionType] = useState<'complete' | 'cancel' | 'reschedule' | null>(null);
+  const [actionType, setActionType] = useState<'cancel' | 'reschedule' | null>(null);
   
   // 过滤器变更处理
   const handleFilterChange = <K extends keyof FollowUpFilters>(field: K, value: FollowUpFilters[K]) => {
@@ -170,7 +175,7 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
   };
   
   // 操作对话框处理
-  const handleActionClick = (id: string, action: 'complete' | 'cancel' | 'reschedule') => {
+  const handleActionClick = (id: string, action: 'cancel' | 'reschedule') => {
     setSelectedRecordId(id);
     setActionType(action);
     setActionDialogOpen(true);
@@ -179,9 +184,6 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
   const handleActionConfirm = () => {
     if (selectedRecordId) {
       switch (actionType) {
-        case 'complete':
-          if (onComplete) onComplete(selectedRecordId);
-          break;
         case 'cancel':
           if (onCancel) onCancel(selectedRecordId);
           break;
@@ -208,20 +210,15 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
       return <Button size="small" color="warning" disabled={canReview ? !canReview(record) : false} onClick={() => onReview(record.id)}>{text('来源答卷已变更 · 退回复核', 'Source changed · Reopen review')}</Button>;
     switch (record.status) {
       case 'in_review':
-        return onReview ? <Button size="small" disabled={canReview ? !canReview(record) : false} onClick={() => onReview(record.id)}>{text('审阅随访', 'Review follow-up')}</Button> : null;
+        return onReview ? (canReview && !canReview(record)
+          ? <Typography variant="caption" color="text.secondary">{text('待责任医护审阅', 'Awaiting assigned clinician')}</Typography>
+          : <Button size="small" onClick={() => onReview(record.id)}>{text('审阅随访', 'Review follow-up')}</Button>) : null;
       case 'scheduled':
       case 'awaiting_fill':
       case 'rescheduled':
         return (
-          <Stack direction="row" spacing={1}>
-            <IconButton 
-              size="small" 
-              color="success" 
-              onClick={() => handleActionClick(record.id, 'complete')}
-              title={manualEntryText.action}
-            >
-              <DoneIcon fontSize="small" />
-            </IconButton>
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+            {onComplete && <Button size="small" title={manualEntryText.action} onClick={() => onComplete(record.id)}>{text('录入随访', 'Enter visit')}</Button>}
             <IconButton 
               size="small" 
               color="primary" 
@@ -351,7 +348,7 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
                 </FormControl>
               </Grid>
               <Grid item xs={12} sm={6} md={3}>
-                <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={preferences.language === 'en-US' ? enUS : zhCN}>
+                <AppPickerProvider>
                   <DatePicker<Date>
                     label={text('开始日期', 'Start date')}
                     format="yyyy-MM-dd"
@@ -363,10 +360,10 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
                     }}
                     slotProps={{ textField: { size: 'small', fullWidth: true } }}
                   />
-                </LocalizationProvider>
+                </AppPickerProvider>
               </Grid>
               <Grid item xs={12} sm={6} md={3}>
-                <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={preferences.language === 'en-US' ? enUS : zhCN}>
+                <AppPickerProvider>
                   <DatePicker<Date>
                     label={text('结束日期', 'End date')}
                     format="yyyy-MM-dd"
@@ -378,7 +375,7 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
                     }}
                     slotProps={{ textField: { size: 'small', fullWidth: true } }}
                   />
-                </LocalizationProvider>
+                </AppPickerProvider>
               </Grid>
               <Grid item xs={12} sm={6} md={3}>
                 <TextField
@@ -427,10 +424,18 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
             <CircularProgress />
           </Box>
         ) : records.length === 0 ? (
-          <Box display="flex" justifyContent="center" alignItems="center" height={200}>
+          <Box display="flex" flexDirection="column" gap={1} justifyContent="center" alignItems="center" minHeight={200}>
             <Typography color="text.secondary">
-              {error ? text('随访记录未能加载，请点击刷新重试。', 'Follow-up records could not be loaded. Refresh to retry.') : text('暂无随访记录', 'No follow-up records yet')}
+              {error ? text('随访记录未能加载，请点击刷新重试。', 'Follow-up records could not be loaded. Refresh to retry.')
+                : overdueByDate ? text('所选计划日期内没有匹配的逾期随访。', 'No overdue visits match the selected dates.')
+                : filtered ? text('当前筛选条件下没有随访记录，请调整或清除筛选。', 'No follow-ups match these filters. Adjust or clear them.') : text('暂无随访记录', 'No follow-up records yet')}
             </Typography>
+            {!error && onFilterChange && overdueByDate && <Button variant="contained"
+              onClick={() => onFilterChange({...currentFilters, start_date:undefined, end_date:undefined})}>
+              {text('不限日期查看逾期随访', 'View overdue visits across dates')}
+            </Button>}
+            {!error && onFilterChange && filtered && !overdueByDate &&
+              <Button onClick={() => onFilterChange({})}>{text('清除筛选', 'Clear filters')}</Button>}
           </Box>
         ) : (
           <>
@@ -451,6 +456,7 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
                           <Typography variant="body2" color="text.secondary">
                             {localized(getFollowUpTypeLabel(record.follow_up_type))} · {formatDate(record.scheduled_date)}
                           </Typography>
+                          {responsibility(record)}
                           {record.actual_date && (
                             <Typography variant="body2" color="text.secondary">{text('实际日期：', 'Actual date: ')}{formatDate(record.actual_date)}</Typography>
                           )}
@@ -491,7 +497,7 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
 
                     return (
                       <TableRow key={record.id}>
-                        <TableCell>{record.patient_name || record.patient_id}</TableCell>
+                        <TableCell>{record.patient_name || record.patient_id}{responsibility(record)}</TableCell>
                         <TableCell>{localized(getFollowUpTypeLabel(record.follow_up_type))}</TableCell>
                         <TableCell>
                           {formatDate(record.scheduled_date)}
@@ -555,14 +561,12 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
         onClose={() => setActionDialogOpen(false)}
       >
         <DialogTitle>
-          {actionType === 'complete' ? localized(manualEntryText.action) :
-           actionType === 'cancel' ? text('取消随访', 'Cancel follow-up') :
+          {actionType === 'cancel' ? text('取消随访', 'Cancel follow-up') :
            actionType === 'reschedule' ? text('重新安排随访', 'Reschedule follow-up') : ''}
         </DialogTitle>
         <DialogContent>
           <Typography>
-            {actionType === 'complete' ? text(manualEntryText.confirmation, 'After submission, this follow-up awaits clinical review. It is complete only after approval.') :
-             actionType === 'cancel' ? text('您确定要取消此随访吗？', 'Are you sure you want to cancel this follow-up?') :
+            {actionType === 'cancel' ? text('您确定要取消此随访吗？', 'Are you sure you want to cancel this follow-up?') :
              actionType === 'reschedule' ? text('您确定要重新安排此随访吗？', 'Are you sure you want to reschedule this follow-up?') : ''}
           </Typography>
         </DialogContent>
@@ -571,7 +575,6 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
           <Button variant="contained"
             onClick={handleActionConfirm} 
             color={
-              actionType === 'complete' ? 'success' :
               actionType === 'cancel' ? 'error' :
               'primary'
             } 

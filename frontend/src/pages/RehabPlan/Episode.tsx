@@ -62,7 +62,7 @@ export function EpisodeFacts({ data, showPeriods = true }: { data: Snapshot; sho
 }
 
 export default function Episode({ planId, patientId, doctor, disabled, onSaved, contextLabel, stage, onStage, identity, task }: {
-  task?: { label: string; onReviewed: (current: boolean) => void };
+  task?: { label: string; claimedByOther?: boolean; onReviewed: (current: boolean) => void };
   stage?: PlanStage; onStage?: (stage: PlanStage) => void; identity?: string;
   contextLabel?: string;
   planId: string; patientId: string; doctor: boolean; disabled: boolean; onSaved: () => void;
@@ -190,6 +190,7 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
     if (reviewResult) task?.onReviewed(reviewResult === 'current');
   };
   const reviewBrief = () => run(async () => {
+    if (task?.claimedByOther) return;
     if (!brief) return;
     const { data: result } = await api.post<{ reviewed: boolean }>(url + '/brief/review', { digest: brief.digest, note: note.trim() });
     if (result?.reviewed !== true) {
@@ -356,7 +357,10 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
                 {brief.references?.map((ref, i) => <div key={i}>同类已审资料索引 · {ref.title}（{ref.version}），适用性待核对</div>)}
                 {!brief.items.length && ' · 暂无待办，不代表目标已达成'}</Alert>}
               {brief?.reviewed && <Typography>已核对本次清单，见下方记录。</Typography>}
-              {brief && !brief.reviewed && <Stack spacing={1}>
+              {brief && !brief.reviewed && task?.claimedByOther && <Alert severity="info">
+                本清单已由同事领取。可查看依据，领取状态变化后请刷新待办。
+              </Alert>}
+              {brief && !brief.reviewed && !task?.claimedByOther && <Stack spacing={1}>
                 <TextField label="随访准备记录（仅医护）" multiline inputProps={{maxLength:200}}
                   disabled={busy} value={note} onChange={e => setNote(e.target.value)} />
                 <Button disabled={busy || !note.trim() || !!decision.trim()} onClick={reviewBrief}>记录清单核对，不代替反馈核验</Button>

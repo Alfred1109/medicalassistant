@@ -1,4 +1,5 @@
 import HelpPage from './HelpPage';
+import { usePageBack } from '../../components/Layout/useWorkspaceHistory';
 import LanguageSwitch from '../../interface/LanguageSwitch';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { getRoleHomePath } from '../../config/appRoutes';
@@ -27,6 +28,7 @@ const Profile = () => {
   const { label: uiLabel, text } = useInterface();
   const { onLogout, profileHeader } = useOutletContext<{ onLogout: () => void; profileHeader: boolean } | null>() ?? {};
   const [params, setParams] = useSearchParams();
+  const { returnTo } = usePageBack();
   const details = params.get('view') === 'account';
   useEffect(() => {
     if (details) document.getElementById('profile-details')?.focus();
@@ -117,11 +119,11 @@ const Profile = () => {
     return <Container maxWidth="lg" sx={{ mt: 4 }}><Alert severity="warning">当前没有已验证的账号资料，请重新登录后查看。</Alert></Container>;
   }
 
-  if (params.get('view') === 'help') return <HelpPage onBack={profileHeader ? undefined : () => setParams({})} />;
+  if (params.get('view') === 'help') return <HelpPage onBack={profileHeader ? undefined : () => returnTo('/app/profile')} />;
   const staff = user.role === 'doctor' || user.role === 'health_manager';
   const personal = staff || user.role === 'patient';
   if (!details) return (
-    <Container maxWidth={personal ? "sm" : "lg"} disableGutters sx={{ mb: 4 }}>
+    <Container maxWidth={false} disableGutters sx={{ mb: 4 }}>
       <Paper sx={{ display:"flex", gap:1.5, flexWrap:"wrap", alignItems:"center", p:2 }}>
         <Avatar src={avatarUrl} sx={{ width:{xs:40,sm:52}, height:{xs:40,sm:52} }}>{user.name?.trim().slice(0,1)}</Avatar>
         <Box sx={{ flex:1, minWidth:60, overflowWrap:"anywhere" }}>
@@ -152,7 +154,7 @@ const Profile = () => {
   return (
     <Container maxWidth="lg" disableGutters sx={{ mb: 4 }}>
       {!profileHeader && <>
-        <Button startIcon={<ArrowBackOutlined />} onClick={() => setParams({})}>{uiLabel('我的')}</Button>
+        <Button startIcon={<ArrowBackOutlined />} onClick={() => returnTo('/app/profile')}>{uiLabel('我的')}</Button>
         <Typography variant="h4" component="h1" id="profile-details" tabIndex={-1} sx={{ scrollMarginTop:"calc(var(--top-bar, 64px) + 16px)" }} gutterBottom>{uiLabel("个人资料")}</Typography>
       </>}
       {message && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setMessage('')}>{message}</Alert>}

@@ -1,3 +1,4 @@
+import PreparationReturn from '../../components/common/PreparationReturn';
 import { useDecision } from '../../hooks/useDecision';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Divider, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
@@ -40,11 +41,12 @@ export default function ChartEntry({ patientId, name, doctor, back, version, swi
     return data;
   }, [url, patientId, version]);
   const { data, error, loading, reload } = useAsyncResource(load);
-  return <Stack spacing={2} sx={{ maxWidth: 960, mx: 'auto', py: 2, overflowWrap: 'anywhere' }}>
+  return <Stack spacing={2} sx={{ py: 2, overflowWrap: 'anywhere' }}>
     <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
       <Typography variant="h5" component="h1">患者病历档案</Typography>
       <Box sx={{display:'flex', flexWrap:'wrap'}}>
         {returnPlan && <Button onClick={returnPlan}>返回康复方案</Button>}
+        <PreparationReturn patientId={patientId} />
         {returnWorkspace && <Button onClick={returnWorkspace}>返回患者工作区</Button>}
         <Button onClick={back}>返回健康档案</Button></Box>
     </Stack>

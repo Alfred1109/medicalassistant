@@ -59,6 +59,16 @@ test('patient inbox separates assistant and clinician drafts, history and receip
     await draft.fill('助手专属草稿');
     await check('assistant');
     assert.deepEqual(writes, []);
+    if (width < 900) {
+      const list = origin+'/medical/app/patient/communications';
+      await page.goBack();
+      await page.waitForURL(list);
+      await assistant.click();
+      await page.locator('header.MuiAppBar-root').getByRole('button',{name:'返回上一页'}).click();
+      await page.waitForURL(list);
+      await assistant.click();
+      assert.equal(await draft.inputValue(), '助手专属草稿');
+    }
     if (width < 900) await back.click();
     await page.getByText('陈医生', { exact:true }).first().click();
     const message = page.getByPlaceholder('输入消息...');

@@ -63,7 +63,7 @@ function Registry({ admin }: { admin: boolean }) {
   const [receipt, setReceipt] = useState('');
   const list = useAsyncResource(useCallback((signal: AbortSignal) =>
     listReferences<Entry>(status, page * PAGE_SIZE, PAGE_SIZE, signal), [page, status]));
-  return <Stack spacing={2} sx={{ maxWidth: 1000 }}>
+  return <Stack spacing={2}>
     <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
       <Typography variant="h5" component="h1">{text('医学内容审核登记', 'Clinical content review register')}</Typography>
       {admin && <Button variant="contained" onClick={() => setSelected('new')}>{text('新建登记', 'New entry')}</Button>}

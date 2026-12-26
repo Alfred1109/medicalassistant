@@ -1,707 +1,180 @@
-import { useInterface } from '../../interface/InterfaceProvider';
 import React from 'react';
-import { useDispatch, useSelector } from 'react-redux';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
-  Box,
-  Button,
-  Card,
-  CardActions,
-  CardContent,
-  Container,
-  Divider,
-  FormControl,
-  Grid,
-  IconButton,
-  InputLabel,
-  LinearProgress,
-  MenuItem,
-  Paper,
-  Select,
-  TextField,
-  Typography
+  Alert, Button, Card, CardActions, CardContent, Checkbox, Chip, Container,
+  Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, FormControl,
+  Grid, InputLabel, LinearProgress, MenuItem, Paper, Select, Stack, TextField, Typography,
 } from '@mui/material';
-import { useTheme } from '@mui/material/styles';
-
-// 需要单独导入的Material UI组件
-import Checkbox from '@mui/material/Checkbox';
-import Chip from '@mui/material/Chip';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogContentText from '@mui/material/DialogContentText';
-import DialogTitle from '@mui/material/DialogTitle';
-import InputAdornment from '@mui/material/InputAdornment';
-import Menu from '@mui/material/Menu';
-import Stack from '@mui/material/Stack';
-import Tooltip from '@mui/material/Tooltip';
-
 import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/Delete';
-import EditIcon from '@mui/icons-material/Edit';
-import MoreVertIcon from '@mui/icons-material/MoreVert';
-import SearchIcon from '@mui/icons-material/Search';
-import ArchiveIcon from '@mui/icons-material/Archive';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import GridViewIcon from '@mui/icons-material/GridView';
-import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
-import ScheduleIcon from '@mui/icons-material/Schedule';
-import ViewListIcon from '@mui/icons-material/ViewList';
-
+import httpClient from '../../services/httpClient';
 import { formatAppDate } from '../../utils/dateTime';
-import { createSelector } from 'reselect';
-import Alert from '@mui/material/Alert';
+import type { RehabPlan } from '../../types/rehab';
+import { planStatusLabel } from './planStatus';
 
-// 导入React hooks
-const { useState, useEffect } = React;
+const PAGE_SIZE = 20;
+type PlanRow = Pick<RehabPlan, 'id' | '_id' | 'patient_id' | 'status' | 'name' | 'title' | 'description' | 'start_date' | 'startDate'> & {
+  exercise_count: number | null;
+  exercise_source: 'published' | 'draft' | 'inactive' | 'base';
+};
+function exerciseSummary(plan: PlanRow) {
+  if (plan.exercise_source === 'published') return plan.exercise_count == null
+    ? '已发布处方暂不可用' : `已发布运动：${plan.exercise_count} 项`;
+  if (plan.exercise_source === 'draft') return '处方草稿 · 未发布';
+  if (plan.exercise_source === 'inactive') return '当前无已发布处方';
+  return plan.exercise_count ? `基础方案练习数量：${plan.exercise_count}` : '尚未发布处方';
+}
+type Page = { items: PlanRow[]; total: number; skip: number; limit: number };
+const idOf = (plan: PlanRow) => plan.id || plan._id || '';
+function errorText(error: unknown, fallback: string): string {
+  const data = (error as { response?: { data?: { message?: unknown; detail?: unknown } } })?.response?.data;
+  if (typeof data?.message === 'string' && data.message) return data.message;
+  if (typeof data?.detail === 'string' && data.detail) return data.detail;
+  if (data?.detail && typeof data.detail === 'object' && 'message' in data.detail &&
+      typeof data.detail.message === 'string') return data.detail.message;
+  return fallback;
+}
 
-// 导入Redux相关
-import { AppDispatch, RootState } from '../../store';
-import { fetchRehabPlans, deleteRehabPlan } from '../../store/slices/rehabSlice';
-import { RehabPlan } from '../../types/rehab';
-
-// 创建记忆化选择器
-const selectRehabPlans = createSelector(
-  [(state: RootState) => state.rehab?.plans || []],
-  (plans) => plans
-);
-
-// 定义状态类型
-
-
-// 定义视图类型
-
-
-/**
- * 康复计划列表页面组件
- */
-const RehabPlans: React.FC = () => {
-  const { label: uiLabel } = useInterface();
-  const dispatch = useDispatch<AppDispatch>();
-  const theme = useTheme();
-
-  // 从Redux中获取康复计划数据
-  const plans = useSelector(selectRehabPlans);
-  const loading = useSelector((state: RootState) => state.rehab.loading);
-
-  // 本地状态
+/** Administrative list: the server owns filtering, sorting, scope and pagination. */
+export default function RehabPlans() {
   const location = useLocation();
   const [params, setParams] = useSearchParams();
-  const setFilter = (key: string, value: string) => {
+  const search = params.get('q') || '';
+  const status = params.get('status') || 'all';
+  const sort = ['startDate', 'name', 'exercises'].includes(params.get('sort') || '') ? params.get('sort')! : 'startDate';
+  const view = params.get('view') === 'list' ? 'list' : 'grid';
+  const parsedPage = Number(params.get('page') || 1);
+  const page = Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+  const [result, setResult] = React.useState<Page | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [failure, setFailure] = React.useState('');
+  const [revision, refresh] = React.useReducer((value: number) => value + 1, 0);
+  const [selected, setSelected] = React.useState<string[]>([]);
+  const [deleteIds, setDeleteIds] = React.useState<string[] | null>(null);
+  const [deleting, setDeleting] = React.useState(false);
+  const [receipt, setReceipt] = React.useState<{success: number; errors: string[]} | null>(null);
+  const sequence = React.useRef(0);
+  const listState = { returnTo: location.pathname + location.search };
+
+  function setFilter(key: string, value: string) {
     const next = new URLSearchParams(params);
-    if (value) next.set(key, value); else next.delete(key);
-    setParams(next, {replace:true});
-  };
-  const searchTerm = params.get('q') || '';
-  const statusFilter = params.get('status') || 'all';
-  const viewMode = params.get('view') === 'list' ? 'list' : 'grid';
-  const sortBy = params.get('sort') || 'startDate';
-  const [selectedPlans, setSelectedPlans] = useState<string[]>([]);
-  const listState = {returnTo:location.pathname + location.search};
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false);
-  const [planToDelete, setPlanToDelete] = useState<string | null>(null);
-  const [menuAnchorEl, setMenuAnchorEl] = useState<null | HTMLElement>(null);
-  const [activePlanId, setActivePlanId] = useState<string | null>(null);
-  // 批量删除：确认对话框与执行状态
-  const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState<boolean>(false);
-  const [bulkDeleting, setBulkDeleting] = useState<boolean>(false);
-  // 批量删除结果：逐条如实上报成功/失败（含后端返回的失败原因）
-  const [bulkDeleteResult, setBulkDeleteResult] = useState<{ succeeded: string[]; failed: { id: string; name: string; reason: string }[] } | null>(null);
+    if (value && value !== 'all') next.set(key, value); else next.delete(key);
+    if (key !== 'page' && key !== 'view') next.delete('page');
+    setParams(next, { replace: true });
+  }
 
-  // 加载康复计划数据
-  useEffect(() => {
-    dispatch(fetchRehabPlans());
-  }, [dispatch]);
-
-  // 菜单处理函数
-  const handleMenuOpen = (event: React.MouseEvent<HTMLElement>, planId: string) => {
-    setMenuAnchorEl(event.currentTarget);
-    setActivePlanId(planId);
-  };
-
-  const handleMenuClose = () => {
-    setMenuAnchorEl(null);
-    setActivePlanId(null);
-  };
-
-  // 删除对话框处理
-  const handleDeleteClick = (planId: string) => {
-    setPlanToDelete(planId);
-    setDeleteDialogOpen(true);
-    handleMenuClose();
-  };
-
-  const handleDeleteConfirm = () => {
-    if (planToDelete) {
-      dispatch(deleteRehabPlan(planToDelete));
-    }
-    setDeleteDialogOpen(false);
-    setPlanToDelete(null);
-  };
-
-  const handleDeleteCancel = () => {
-    setDeleteDialogOpen(false);
-    setPlanToDelete(null);
-  };
-
-  // 选择项处理
-  const handleSelectPlan = (planId: string) => {
-    setSelectedPlans(prev => {
-      if (prev.includes(planId)) {
-        return prev.filter(id => id !== planId);
-      } else {
-        return [...prev, planId];
-      }
-    });
-  };
-
-  const handleSelectAll = () => {
-    if (selectedPlans.length === filteredPlans.length) {
-      setSelectedPlans([]);
-    } else {
-      setSelectedPlans(filteredPlans.map(plan => plan.id || plan._id || ''));
-    }
-  };
-
-  // 打开批量删除确认对话框
-  const handleBulkDeleteClick = () => {
-    setBulkDeleteResult(null);
-    setBulkDeleteDialogOpen(true);
-  };
-
-  // 批量删除：逐个调用真实 DELETE /rehabilitation/plans/{id}（复用 deleteRehabPlan thunk）
-  const handleBulkDeleteConfirm = async () => {
-    setBulkDeleting(true);
-    setBulkDeleteResult(null);
-    try {
-      const results = await Promise.allSettled(
-        selectedPlans.map(planId => dispatch(deleteRehabPlan(planId)).unwrap())
-      );
-      const succeeded: string[] = [];
-      const failed: { id: string; name: string; reason: string }[] = [];
-      results.forEach((result, index) => {
-        const planId = selectedPlans[index];
-        const planName = plans.find(p => (p.id || p._id) === planId)?.name || planId;
-        if (result.status === 'fulfilled') {
-          succeeded.push(planName);
-        } else {
-          // rejectWithValue 的 payload 或异常信息，如实展示
-          failed.push({ id: planId, name: planName, reason: String(result.reason?.message || result.reason || '删除失败') });
+  React.useEffect(() => {
+    const current = ++sequence.current;
+    const controller = new AbortController();
+    setLoading(true); setFailure(''); setResult(null); setSelected([]);
+    const timer = window.setTimeout(() => {
+      void httpClient.get<Page>('/rehabilitation/plans/page', {
+        params: { skip: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE, q: search.trim(),
+          status: status === 'all' ? undefined : status, sort }, signal: controller.signal,
+      }).then(({ data }) => {
+        if (current !== sequence.current) return;
+        if (!Array.isArray(data?.items) || !Number.isSafeInteger(data.total) || data.total < 0 ||
+            data.items.length > PAGE_SIZE || data.items.some((row: PlanRow) => !row || !idOf(row)) || data.skip !== (page - 1) * PAGE_SIZE || data.limit !== PAGE_SIZE) {
+          throw new Error('invalid plan page');
         }
+        const lastPage = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
+        if (page > lastPage) {
+          setParams(previous => { const next = new URLSearchParams(previous); next.set('page', String(lastPage)); return next; }, { replace: true });
+          return;
+        }
+        setResult(data); setLoading(false);
+      }).catch(error => {
+        if (controller.signal.aborted || current !== sequence.current) return;
+        setFailure(errorText(error, '康复方案加载失败，请重试。')); setLoading(false);
       });
-      setBulkDeleteResult({ succeeded, failed });
-      setSelectedPlans([]);
-      // 重新拉取列表，保证与后端状态一致
-      await dispatch(fetchRehabPlans());
-    } finally {
-      setBulkDeleting(false);
-      setBulkDeleteDialogOpen(false);
-    }
-  };
+    }, search ? 200 : 0);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [page, search, status, sort, revision, setParams]);
 
-  // 筛选和排序逻辑
-  const filteredPlans = React.useMemo(() => {
-    let result = [...plans];
-
-    // 搜索过滤
-    if (searchTerm) {
-      const lowerCaseSearch = searchTerm.toLowerCase();
-      result = result.filter(plan =>
-        (plan.name?.toLowerCase() || '').includes(lowerCaseSearch) ||
-        (plan.description?.toLowerCase() || '').includes(lowerCaseSearch)
-      );
-    }
-
-    // 状态过滤
-    if (statusFilter !== 'all') {
-      result = result.filter(plan => plan.status === statusFilter);
-    }
-
-    // 排序
-    result.sort((a, b) => {
-      switch (sortBy) {
-        case 'name':
-          return (a.name || a.title || '').localeCompare(b.name || b.title || '');
-        case 'startDate':
-          return new Date(a.startDate || a.start_date || 0).getTime() - new Date(b.startDate || b.start_date || 0).getTime();
-        case 'exercises':
-          return (b.exercises?.length || 0) - (a.exercises?.length || 0);
-        default:
-          return 0;
-      }
+  const plans = result?.items || [];
+  async function remove() {
+    if (!deleteIds?.length || deleting) return;
+    setDeleting(true);
+    const targets = deleteIds.map(id => ({ id, name: plans.find(plan => idOf(plan) === id)?.name || id }));
+    const outcomes = await Promise.allSettled(targets.map(({ id }) => httpClient.delete('/rehabilitation/plans/' + encodeURIComponent(id))));
+    const errors: string[] = [];
+    let success = 0;
+    outcomes.forEach((outcome, index) => {
+      if (outcome.status === 'fulfilled') success += 1;
+      else errors.push(`${targets[index].name}（${errorText(outcome.reason, '删除失败，请重试')}）`);
     });
+    setReceipt({ success, errors }); setDeleting(false); setDeleteIds(null); setSelected([]); refresh();
+  }
 
-    return result;
-  }, [plans, searchTerm, statusFilter, sortBy]);
-
-  // 格式化日期函数
-  const formatDate = (dateString?: string) =>
-    formatAppDate(dateString, 'day', { empty: 'N/A', invalid: 'Invalid date' });
-
-  // 获取状态芯片样式
-  const getStatusChipColor = (status: string): { color: string; icon?: React.ReactElement } => {
-    switch (status) {
-      case 'active':
-        return {
-          color: 'primary',
-          icon: <PlayCircleOutlineIcon fontSize="small" />
-        };
-      case 'completed':
-        return {
-          color: 'success',
-          icon: <CheckCircleIcon fontSize="small" />
-        };
-      case 'archived':
-        return {
-          color: 'default',
-          icon: <ArchiveIcon fontSize="small" />
-        };
-      default:
-        return {
-          color: 'default'
-        };
-    }
-  };
-
-  // 渲染计划卡片 (网格视图)
-  const renderPlanCard = (plan: RehabPlan) => {
-    const planId = plan.id || plan._id || '';
-    const isSelected = selectedPlans.includes(planId);
-    const statusInfo = getStatusChipColor(plan.status);
-
-    return (
-      <Card
-        sx={{
-          height: '100%',
-          display: 'flex',
-          flexDirection: 'column',
-          position: 'relative',
-          border: isSelected ? `2px solid ${theme.palette.primary.main}` : 'none',
-          transition: 'all 0.2s'
-        }}
-      >
-        {/* 选择框 */}
-        <Checkbox
-          checked={isSelected}
-          onChange={() => handleSelectPlan(planId)}
-          sx={{ position: 'absolute', top: 0, left: 0, zIndex: 1 }}
-        />
-
-        {/* 菜单按钮 */}
-        <IconButton
-          aria-label="more"
-          sx={{ position: 'absolute', top: 0, right: 0 }}
-          onClick={(e) => handleMenuOpen(e, planId)}
-        >
-          <MoreVertIcon />
-        </IconButton>
-
-        <CardContent sx={{ flexGrow: 1, pt: 4 }}>
-          <Stack direction="row" alignItems="center" spacing={1} mb={1}>
-            <Typography variant="h6" component="div" noWrap>
-              {plan.name || plan.title}
-            </Typography>
-            <Chip
-              size="small"
-              label={plan.status}
-              color={statusInfo.color as any}
-              icon={statusInfo.icon}
-            />
-          </Stack>
-
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            {plan.description?.length > 80
-              ? `${plan.description.substring(0, 80)}...`
-              : plan.description}
-          </Typography>
-
-          <Stack spacing={1}>
-            <Typography variant="body2">
-              <ScheduleIcon fontSize="small" sx={{ verticalAlign: 'middle', mr: 0.5 }} />
-              {uiLabel("开始时间:")}{' '}{formatDate(plan.startDate)}
-            </Typography>
-
-            <Typography variant="body2">
-              {uiLabel("练习数量:")}{' '}{plan.exercises?.length || 0}
-            </Typography>
-
-            <Typography variant="body2" color="text.secondary">
-              {uiLabel("训练完成情况由患者自报记录")}
-            </Typography>
-          </Stack>
-        </CardContent>
-        <Divider />
-        <CardActions>
-          <Button
-            size="small"
-            component={Link}
-            to={`/app/rehab-plans/${planId}`} state={listState}
-          >
-            {uiLabel("查看详情")}{' '}</Button>
-          <Button
-            size="small"
-            component={Link}
-            to={`/app/rehab-plans/edit/${planId}`} state={listState}
-          >
-            {uiLabel("编辑")}{' '}</Button>
-        </CardActions>
-      </Card>
-    );
-  };
-
-  // 渲染计划列表项 (列表视图)
-  const renderPlanListItem = (plan: RehabPlan) => {
-    const planId = plan.id || plan._id || '';
-    const isSelected = selectedPlans.includes(planId);
-    const statusInfo = getStatusChipColor(plan.status);
-
-    return (
-      <Paper
-        sx={{
-          p: 2,
-          mb: 2,
-          border: isSelected ? `2px solid ${theme.palette.primary.main}` : 'none',
-          transition: 'all 0.2s'
-        }}
-      >
-        <Grid container alignItems="center">
-          <Grid item xs={1}>
-            <Checkbox
-              checked={isSelected}
-              onChange={() => handleSelectPlan(planId)}
-            />
-          </Grid>
-          <Grid item xs={3}>
-            <Typography variant="subtitle1" noWrap>
-              {plan.name || plan.title}
-            </Typography>
-          </Grid>
-          <Grid item xs={2}>
-            <Chip
-              size="small"
-              label={plan.status}
-              color={statusInfo.color as any}
-              icon={statusInfo.icon}
-            />
-          </Grid>
-          <Grid item xs={2}>
-            <Typography variant="body2">
-              {formatDate(plan.startDate)}
-            </Typography>
-          </Grid>
-          <Grid item xs={2}>
-            <Typography variant="body2" color="text.secondary">
-              {uiLabel("患者自报")}
-            </Typography>
-          </Grid>
-          <Grid item xs={2}>
-            <Stack direction="row" spacing={1}>
-              <Tooltip title={uiLabel("查看详情")}>
-                <IconButton
-                  size="small"
-                  component={Link}
-                  to={`/app/rehab-plans/${planId}`} state={listState}
-                >
-                  <SearchIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title={uiLabel("编辑")}>
-                <IconButton
-                  size="small"
-                  component={Link}
-                  to={`/app/rehab-plans/edit/${planId}`} state={listState}
-                >
-                  <EditIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title={uiLabel("更多操作")}>
-                <IconButton
-                  size="small"
-                  onClick={(e) => handleMenuOpen(e, planId)}
-                >
-                  <MoreVertIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-            </Stack>
-          </Grid>
-        </Grid>
-      </Paper>
-    );
-  };
-
-  return (
-    <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
-      {/* 标题和操作按钮区 */}
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-        <Typography variant="h4" component="h1" gutterBottom>
-          {uiLabel("康复计划管理")}
-        </Typography>
-        <Button
-          variant="contained"
-          color="primary"
-          startIcon={<AddIcon />}
-          component={Link}
-          to="/app/rehab-plans/new" state={listState}
-        >
-          {uiLabel("新建计划")}{' '}</Button>
-      </Box>
-
-      {/* 搜索和筛选区 */}
-      <Paper sx={{ p: 2, mb: 3 }}>
-        <Grid container spacing={2} alignItems="center">
-          <Grid item xs={12} md={6}>
-            <TextField
-              fullWidth
-              placeholder={uiLabel("搜索康复计划...")}
-              value={searchTerm}
-              onChange={(e) => setFilter('q', e.target.value)}
-              variant="outlined"
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon />
-                  </InputAdornment>
-                ),
-              }}
-            />
-          </Grid>
-          <Grid item xs={12} md={3}>
-            <FormControl fullWidth variant="outlined">
-              <InputLabel>{uiLabel("状态")}</InputLabel>
-              <Select
-                value={statusFilter}
-                onChange={(e) => setFilter('status', e.target.value)}
-                label={uiLabel("状态")}
-              >
-                <MenuItem value="all">{uiLabel("所有状态")}</MenuItem>
-                <MenuItem value="active">{uiLabel("进行中")}</MenuItem>
-                <MenuItem value="completed">{uiLabel("已完成")}</MenuItem>
-                <MenuItem value="archived">{uiLabel("已归档")}</MenuItem>
-              </Select>
-            </FormControl>
-          </Grid>
-          <Grid item xs={12} md={3}>
-            <FormControl fullWidth variant="outlined">
-              <InputLabel>{uiLabel("排序方式")}</InputLabel>
-              <Select
-                value={sortBy}
-                onChange={(e) => setFilter('sort', e.target.value)}
-                label={uiLabel("排序方式")}
-              >
-                <MenuItem value="startDate">{uiLabel("按开始日期")}</MenuItem>
-                <MenuItem value="name">{uiLabel("按名称")}</MenuItem>
-                <MenuItem value="exercises">{uiLabel("按练习数量")}</MenuItem>
-              </Select>
-            </FormControl>
-          </Grid>
-        </Grid>
-      </Paper>
-
-      {/* 批量操作工具栏 */}
-      {selectedPlans.length > 0 && (
-        <Paper sx={{ p: 2, mb: 3, bgcolor: theme.palette.primary.light }}>
-          <Box display="flex" justifyContent="space-between" alignItems="center">
-            <Typography variant="subtitle1" color="primary.main">
-              {uiLabel("已选择")}{' '}{selectedPlans.length} {uiLabel("个计划")}
-            </Typography>
-            <Box>
-              <Button
-                size="small"
-                color="error"
-                onClick={handleBulkDeleteClick}
-                startIcon={<DeleteIcon />}
-                sx={{ color: theme.palette.error.main, bgcolor: 'background.paper', mr: 1 }}
-              >
-                {uiLabel("批量删除")}
-              </Button>
-              <Button
-                size="small"
-                onClick={() => setSelectedPlans([])}
-                sx={{ color: theme.palette.primary.main }}
-              >
-                {uiLabel("取消选择")}
-              </Button>
-            </Box>
-          </Box>
-        </Paper>
-      )}
-
-      {/* 视图切换和结果计数 */}
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-        <Typography variant="subtitle1" color="text.secondary">
-          共 {filteredPlans.length} {uiLabel("个康复计划")}
-        </Typography>
-        <Box>
-          <Tooltip title={uiLabel("网格视图")}>
-            <IconButton
-              color={viewMode === 'grid' ? 'primary' : 'default'}
-              onClick={() => setFilter('view', 'grid')}
-            >
-              <GridViewIcon />
-            </IconButton>
-          </Tooltip>
-          <Tooltip title={uiLabel("列表视图")}>
-            <IconButton
-              color={viewMode === 'list' ? 'primary' : 'default'}
-              onClick={() => setFilter('view', 'list')}
-            >
-              <ViewListIcon />
-            </IconButton>
-          </Tooltip>
-        </Box>
-      </Box>
-
-      {/* 加载指示器 */}
-      {loading && (
-        <Box sx={{ width: '100%', mt: 2, mb: 2 }}>
-          <LinearProgress />
-        </Box>
-      )}
-
-      {/* 批量删除结果反馈：成功/失败逐条如实展示 */}
-      {bulkDeleteResult && (
-        <Alert
-          severity={bulkDeleteResult.failed.length === 0 ? 'success' : 'warning'}
-          sx={{ mb: 3 }}
-          onClose={() => setBulkDeleteResult(null)}
-        >
-          {bulkDeleteResult.failed.length === 0
-            ? `已成功删除 ${bulkDeleteResult.succeeded.length} 个康复计划。`
-            : `成功删除 ${bulkDeleteResult.succeeded.length} 个，失败 ${bulkDeleteResult.failed.length} 个：` +
-              bulkDeleteResult.failed.map(f => `${f.name}（${f.reason}）`).join('；')}
-        </Alert>
-      )}
-
-      {/* 内容区 - 网格视图或列表视图 */}
-      {!loading && (
-        <>
-          {filteredPlans.length === 0 ? (
-            <Paper sx={{ p: 4, textAlign: 'center' }}>
-              <Typography variant="body1">
-                {searchTerm || statusFilter !== 'all'
-                  ? '没有找到匹配的康复计划。'
-                  : '您目前还没有康复计划。点击"新建计划"按钮开始创建。'}
-              </Typography>
-            </Paper>
-          ) : (
-            <>
-              {viewMode === 'grid' ? (
-                <Grid container spacing={3}>
-                  {filteredPlans.map((plan: RehabPlan) => (
-                    <Grid
-                      item
-                      xs={12}
-                      sm={6}
-                      md={4}
-                      key={plan.id || plan._id}
-                    >
-                      {renderPlanCard(plan)}
-                    </Grid>
-                  ))}
-                </Grid>
-              ) : (
-                <Box>
-                  {/* 列表标题 */}
-                  <Paper sx={{ p: 2, mb: 2, bgcolor: theme.palette.grey[100] }}>
-                    <Grid container alignItems="center">
-                      <Grid item xs={1}>
-                        <Checkbox
-                          indeterminate={selectedPlans.length > 0 && selectedPlans.length < filteredPlans.length}
-                          checked={selectedPlans.length > 0 && selectedPlans.length === filteredPlans.length}
-                          onChange={handleSelectAll}
-                        />
-                      </Grid>
-                      <Grid item xs={3}>
-                        <Typography variant="subtitle2">{uiLabel("计划名称")}</Typography>
-                      </Grid>
-                      <Grid item xs={2}>
-                        <Typography variant="subtitle2">{uiLabel("状态")}</Typography>
-                      </Grid>
-                      <Grid item xs={2}>
-                        <Typography variant="subtitle2">{uiLabel("开始日期")}</Typography>
-                      </Grid>
-                      <Grid item xs={2}>
-                        <Typography variant="subtitle2">{uiLabel("进度")}</Typography>
-                      </Grid>
-                      <Grid item xs={2}>
-                        <Typography variant="subtitle2">{uiLabel("操作")}</Typography>
-                      </Grid>
-                    </Grid>
-                  </Paper>
-
-                  {/* 列表内容 */}
-                  {filteredPlans.map((plan: RehabPlan) => renderPlanListItem(plan))}
-                </Box>
-              )}
-            </>
-          )}
-        </>
-      )}
-
-      {/* 上下文菜单 */}
-      <Menu
-        anchorEl={menuAnchorEl}
-        open={Boolean(menuAnchorEl)}
-        onClose={handleMenuClose}
-      >
-        <MenuItem
-          component={Link}
-          to={`/app/rehab-plans/${activePlanId}`} state={listState}
-          onClick={handleMenuClose}
-        >
-          <SearchIcon fontSize="small" sx={{ mr: 1 }} />
-          {uiLabel("查看详情")}{' '}</MenuItem>
-        <MenuItem
-          component={Link}
-          to={`/app/rehab-plans/edit/${activePlanId}`} state={listState}
-          onClick={handleMenuClose}
-        >
-          <EditIcon fontSize="small" sx={{ mr: 1 }} />
-          {uiLabel("编辑计划")}
-        </MenuItem>
-        <Divider />
-        <MenuItem onClick={() => activePlanId && handleDeleteClick(activePlanId)}>
-          <DeleteIcon fontSize="small" sx={{ mr: 1, color: theme.palette.error.main }} />
-          <Typography color="error">{uiLabel("删除计划")}</Typography>
-        </MenuItem>
-      </Menu>
-
-      {/* 删除确认对话框 */}
-      <Dialog
-        open={deleteDialogOpen}
-        onClose={handleDeleteCancel}
-      >
-        <DialogTitle>{uiLabel("确认删除")}</DialogTitle>
-        <DialogContent>
-          <DialogContentText>
-            {uiLabel("您确定要删除这个康复计划吗？此操作无法撤销。")}
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={handleDeleteCancel}>{uiLabel("取消")}</Button>
-          <Button onClick={handleDeleteConfirm} color="error" autoFocus>
-            {uiLabel("删除")}{' '}</Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* 批量删除确认对话框 */}
-      <Dialog open={bulkDeleteDialogOpen} onClose={() => !bulkDeleting && setBulkDeleteDialogOpen(false)}>
-        <DialogTitle>{uiLabel("确认批量删除")}</DialogTitle>
-        <DialogContent>
-          <DialogContentText>
-            {uiLabel("您确定要删除已选的")}{' '}{selectedPlans.length} {uiLabel("个康复计划吗？此操作无法撤销。")}
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setBulkDeleteDialogOpen(false)} disabled={bulkDeleting}>
-            {uiLabel("取消")}{' '}</Button>
-          <Button variant="contained" onClick={handleBulkDeleteConfirm} color="error" autoFocus disabled={bulkDeleting}>
-            {bulkDeleting ? '删除中...' : uiLabel("删除")}
-          </Button>
-        </DialogActions>
-      </Dialog>
-    </Container>
-  );
-};
-
-export default RehabPlans;
+  return <Container maxWidth="lg" sx={{ mt: 3, mb: 4 }}>
+    <Stack direction="row" flexWrap="wrap" alignItems="center" justifyContent="space-between" gap={1} mb={2}>
+      <Typography component="h1" variant="h4">康复方案管理</Typography>
+      <Button component={Link} to="/app/rehab-plans/new" state={listState} variant="contained" startIcon={<AddIcon />}>新建方案</Button>
+    </Stack>
+    <Paper sx={{ p: 2, mb: 2 }}><Grid container spacing={2}>
+      <Grid item xs={12} md={6}><TextField fullWidth label="搜索康复方案" placeholder="名称或描述" value={search}
+        onChange={event => setFilter('q', event.target.value)} inputProps={{ maxLength: 200 }} /></Grid>
+      <Grid item xs={12} sm={6} md={3}><FormControl fullWidth><InputLabel id="plan-status-label">状态</InputLabel>
+        <Select labelId="plan-status-label" label="状态" value={status} onChange={event => setFilter('status', event.target.value)}>
+          <MenuItem value="all">所有状态</MenuItem>{['active','completed','paused','cancelled','archived','draft'].map(value =>
+            <MenuItem key={value} value={value}>{planStatusLabel(value)}</MenuItem>)}
+        </Select></FormControl></Grid>
+      <Grid item xs={12} sm={6} md={3}><FormControl fullWidth><InputLabel id="plan-sort-label">排序方式</InputLabel>
+        <Select labelId="plan-sort-label" label="排序方式" value={sort} onChange={event => setFilter('sort', event.target.value)}>
+          <MenuItem value="startDate">按开始日期</MenuItem><MenuItem value="name">按名称</MenuItem><MenuItem value="exercises">按练习数量</MenuItem>
+        </Select></FormControl></Grid>
+    </Grid></Paper>
+    {receipt && <Alert severity={receipt.errors.length ? 'warning' : 'success'} sx={{ mb: 2 }} onClose={() => setReceipt(null)}>
+      成功删除 {receipt.success} 个{receipt.errors.length ? `，失败 ${receipt.errors.length} 个：${receipt.errors.join('；')}` : '。'}
+    </Alert>}
+    {failure && <Alert severity="error" sx={{ mb: 2 }} action={<Button onClick={refresh}>重试</Button>}>{failure}</Alert>}
+    {loading && <LinearProgress aria-label="正在加载康复方案" sx={{ mb: 2 }} />}
+    {result && <>
+      <Stack direction="row" flexWrap="wrap" alignItems="center" gap={1} mb={1}>
+        <Typography role="status" sx={{ mr: 'auto' }}>共 {result.total} 个康复方案</Typography>
+        <Button aria-pressed={view === 'grid'} onClick={() => setFilter('view', 'grid')}>网格视图</Button>
+        <Button aria-pressed={view === 'list'} onClick={() => setFilter('view', 'list')}>列表视图</Button>
+      </Stack>
+      {plans.length > 0 && <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1} mb={1}>
+        <Checkbox checked={selected.length === plans.length && plans.length > 0} indeterminate={selected.length > 0 && selected.length < plans.length}
+          onChange={event => setSelected(event.target.checked ? plans.map(idOf).filter(Boolean) : [])} inputProps={{ 'aria-label': '选择本页全部方案' }} />
+        <Typography>本页已选 {selected.length} 个</Typography>
+        <Button color="error" disabled={!selected.length} onClick={() => { setReceipt(null); setDeleteIds(selected); }}>批量删除</Button>
+      </Stack>}
+      {plans.length === 0 ? <Paper sx={{ p: 3 }}><Typography>{search || status !== 'all' ? '没有找到匹配的康复方案。' : '暂无康复方案。'}</Typography></Paper> :
+        <Grid container spacing={2}>{plans.map(plan => {
+          const id = idOf(plan);
+          return <Grid item xs={12} sm={view === 'grid' ? 6 : 12} md={view === 'grid' ? 4 : 12} key={id}>
+            <Card variant="outlined" sx={{ height: '100%', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+              <CardContent sx={{ flex: 1, minWidth: 0 }}>
+                <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
+                  <Checkbox checked={selected.includes(id)} disabled={!id} inputProps={{ 'aria-label': `选择 ${plan.name || plan.title || '计划'}` }}
+                    onChange={event => setSelected(current => event.target.checked ? [...current, id] : current.filter(item => item !== id))} />
+                  <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{plan.name || plan.title || '未命名方案'}</Typography>
+                  <Chip size="small" label={planStatusLabel(plan.status)} />
+                </Stack>
+                <Typography color="text.secondary" sx={{ overflowWrap: 'anywhere', mt: 1 }}>{plan.description || '暂无描述'}</Typography>
+                <Typography variant="body2" sx={{ mt: 1 }}>开始日期：{formatAppDate(plan.start_date || plan.startDate, 'dayZh', { assumeUtc:true, empty:'未记录', invalid:'日期无效' })}</Typography>
+                <Typography variant="body2">{exerciseSummary(plan)}</Typography>
+                {plan.patient_id && <Typography variant="body2" color="text.secondary">档案尾号 {plan.patient_id.slice(-6)}</Typography>}
+              </CardContent>
+              <CardActions sx={{ flexWrap: 'wrap' }}>
+                <Button component={Link} to={`/app/rehab-plans/${id}`} state={listState}>查看详情</Button>
+                <Button component={Link} to={`/app/rehab-plans/edit/${id}`} state={listState}>编辑</Button>
+                <Button color="error" disabled={!id} onClick={() => { setReceipt(null); setDeleteIds([id]); }}>删除</Button>
+              </CardActions>
+            </Card>
+          </Grid>;
+        })}</Grid>}
+      <Stack direction="row" alignItems="center" justifyContent="center" flexWrap="wrap" gap={1} mt={2}>
+        <Button disabled={page <= 1} onClick={() => setFilter('page', String(page - 1))}>上一页</Button>
+        <Typography>第 {page} / {Math.max(1, Math.ceil(result.total / PAGE_SIZE))} 页</Typography>
+        <Button disabled={page * PAGE_SIZE >= result.total} onClick={() => setFilter('page', String(page + 1))}>下一页</Button>
+      </Stack>
+    </>}
+    <Dialog open={!!deleteIds} onClose={() => !deleting && setDeleteIds(null)}>
+      <DialogTitle>确认删除</DialogTitle><DialogContent><DialogContentText>确定删除所选 {deleteIds?.length || 0} 个康复方案吗？此操作无法撤销；已有发布历史的方案不能删除。</DialogContentText></DialogContent>
+      <DialogActions><Button disabled={deleting} onClick={() => setDeleteIds(null)}>取消</Button>
+        <Button color="error" disabled={deleting} onClick={() => void remove()}>{deleting ? '删除中…' : '确认删除'}</Button></DialogActions>
+    </Dialog>
+  </Container>;
+}

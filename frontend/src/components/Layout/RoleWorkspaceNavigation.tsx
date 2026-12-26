@@ -55,7 +55,7 @@ export default function RoleWorkspaceNavigation({ role, mobile }: { role: keyof 
       pb: 'env(safe-area-inset-bottom)',
     } : { display: 'flex', gap: 0.5, ml: 2, minWidth: 0 }}>
       {roleTabs[role].map(({ id, cn, en, icon: Icon }) => (
-        <ButtonBase key={id} component={Link}
+        <ButtonBase key={id} component={Link} state={{ rootTab: true }}
           to={menuPathFor(id)} aria-current={workspaceTabTitle(role, pathname)?.id === id ? 'page' : undefined}
           sx={{
             flexDirection: mobile ? 'column' : 'row', gap: mobile ? 0.25 : 0.75,

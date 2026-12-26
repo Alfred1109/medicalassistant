@@ -121,7 +121,10 @@ test(
           clinical_review:{status,revision:0},attachments:[],
         }));
         items.push({...items[0],id:'skipped',execution_status:'not_done'});
-        json = {items,total:items.length};
+        json = {items,total:items.length, overview:{
+          days: [0,0,1,0,0,2,2].map((count,i) => ({date:`2026-12-${String(i+2).padStart(2,'0')}`,count})),
+          review_counts:{pending:1,return_for_supplement:1,verified:2},
+        }};
       }
       if (p.endsWith('/followup-workbench')) {
         const items = wrongVisit ? [{id:'f'.repeat(24),patient_id:other,patient_name:'其他患者的随访'}] : [];
@@ -500,7 +503,7 @@ test(
     assert.equal(await summary.inputValue(),'');
     await summary.fill('已核对训练反馈');
     assert.ok(await act('生成待审核候选').isDisabled());
-    await act('继续编辑草稿').click();
+    await act('开始编辑草稿').click();
     const goal = page.getByRole('textbox',{name:/康复目标/});
     assert.equal(await goal.inputValue(),'独立完成日常穿衣动作');
     await goal.fill('医生手填目标');
@@ -527,7 +530,8 @@ test(
     await page.getByText('等待首次执行反馈').waitFor();
     showProgress = true;
     await act('刷新反馈').click();
-    await page.getByText('有训练记录待核验',{exact:true}).waitFor();
+    await page.getByText('训练记录审核状态（含历史，不代表当前待办）',{exact:true}).waitFor();
+    await page.getByLabel('2026-12-08，2条反馈').waitFor();
     for (const width of [1280,390,320]) await capture('feedback',width);
     await page.getByRole('button',{name:/历史方案干预反馈.*待核验/}).press('Enter');
     await page.getByLabel('本次核验意见').fill('请补充');
@@ -691,6 +695,17 @@ test(
     for (const width of [1440,390,320]) await capture('scoped-tools',width);
     const progressLink = tools.getByRole('link',{name:'进度快捷入口'});
     assert.equal(await progressLink.getAttribute('href'), '/medical/app/rehab-progress?patientId='+patient+'&planId='+second);
+    await progressLink.click();
+    await page.waitForURL('**/rehab-progress?patientId='+patient+'&planId='+second);
+    const back = page.locator('header.MuiAppBar-root').getByRole('button',{name:'返回上一页'});
+    await back.press('Enter');
+    await tools.getByText(/当前患者：/).waitFor();
+    assert.equal(await progressLink.getAttribute('href'), '/medical/app/rehab-progress?patientId='+patient+'&planId='+second);
+    await back.click();
+    await checks.getByRole('link',{name:'发布依据'}).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('patientId'),patient);
+    assert.equal(new URL(page.url()).searchParams.get('planId'),second);
+    await page.getByRole('link',{name:'患者相关功能'}).press('Enter');
     await tools.getByRole('link',{name:'清除',exact:true}).click();
     await tools.getByText(/当前患者：/).waitFor({state:'hidden'});
     assert.equal(await progressLink.getAttribute('href'),'/medical/app/rehab-progress');
@@ -711,7 +726,7 @@ test(
     therapist = true;
     showProgress = true;
     await page.goto(origin+'/medical/app/rehab-progress?patientId='+patient+'&planId='+second);
-    await page.getByText('有训练记录待核验',{exact:true}).waitFor();
+    await page.getByText('训练记录审核状态（含历史，不代表当前待办）',{exact:true}).waitFor();
     await capture('therapist',1280);
     const account = page.getByRole('button', { name: '个人中心', exact: true });
     await account.press('Enter');
