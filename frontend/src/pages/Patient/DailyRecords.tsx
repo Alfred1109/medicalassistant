@@ -191,7 +191,7 @@ const DailyRecords: React.FC = () => {
     <Box>
       <Typography variant="h5" component="h1" gutterBottom>{text('日常康复记录', 'Daily rehabilitation records')}</Typography>
       {error && !isAdding && <Alert severity="error" sx={{ mb: 3 }}>{error}</Alert>}
-      <Stack spacing={2}>
+      <Box sx={{ display: "grid", gap: 2, alignItems: "start", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(0, 2fr) minmax(18rem, 1fr)" } }}>
         <Paper sx={{ p: { xs: 2, sm: 3 } }}>
           <Box display="flex" justifyContent="space-between" alignItems="center" gap={1} mb={2} flexWrap="wrap">
             <Typography variant="h6">{text('我的记录', 'My records')}</Typography>
@@ -229,7 +229,7 @@ const DailyRecords: React.FC = () => {
           <Typography variant="body2">{text('记录总数:', 'Total records:')} {loaded ? text(`${records.length} 条`, `${records.length}`) : text('未加载', 'Not loaded')}</Typography>
           <Typography variant="body2">{text('完成训练天数:', 'Days with exercise completed:')} {loaded ? text(`${trainingDays.size} 天`, `${trainingDays.size} days`) : text('未加载', 'Not loaded')}</Typography>
         </CardContent></Card>
-      </Stack>
+      </Box>
       <Dialog open={isAdding} onClose={exit.requestClose} sx={formDialogSx} maxWidth="sm" fullWidth>
         <DialogTitle>{editingId ? text('编辑记录', 'Edit record') : text('添加新记录', 'Add a record')}</DialogTitle>
         <DialogContent dividers>

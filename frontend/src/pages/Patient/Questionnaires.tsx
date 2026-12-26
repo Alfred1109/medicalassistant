@@ -123,7 +123,7 @@ function QuestionnaireDetail({ taskId }: { taskId: string }) {
     }
   };
 
-  return <Stack spacing={2} alignItems="flex-start">
+  return <Stack spacing={2} alignItems="flex-start" sx={{ maxWidth: 720 }}>
     <Button startIcon={<ArrowBackOutlined />} component={Link} to={page ? `${patientQuestionnairePath}?page=${page}` : patientQuestionnairePath}>{text('返回我的问卷', 'Back to my questionnaires')}</Button>
     {loading && <CircularProgress size={24} aria-label={text('正在读取问卷任务', 'Loading questionnaire task')} />}
     {!!error && <Alert severity="error" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>

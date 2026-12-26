@@ -524,3 +524,9 @@ A：逐步向导，首次建方案较顺，但发布后复查、跨阶段补录�
 - 本地 Chrome 合成数据，1920px 下从患者首页进入日记，正文由 1872px 收至与首页相同的 720px，左缘从 24px 移至 600px。医生与治疗师工作区 1180px，管理员 1440px。[改前](../output/playwright/web-frames/before-patient-diary.png) / [改后](../output/playwright/web-frames/final-patient-diary.png) / [测量记录](../output/playwright/web-frames/final.txt)。
 - 320、390、820px 下日记正文分别为 288、358、720px。独立评审发现刷新按钮孤立换行，已将刷新与筛选归组；复核[窄屏日记](../output/playwright/web-frames/final-patient-diary320.png)、[对话草稿](../output/playwright/web-frames/assistant1600.png)、[患者工作区](../output/playwright/web-frames/selected1440.png)和[方案列表](../output/playwright/web-frames/admin-list.png)未见新增裁切或重叠。
 - 构建通过，[前端回归](../output/playwright/web-frames/regression.log) 293 项通过，无跳过，覆盖角色入口跳转、键盘操作及失败重试。未发布。
+
+## 2026-12-26｜Web 全角色统一版心（本地，G2）
+
+- 取代上一版按角色限宽。四角色顶栏、二级导航和正文共用 1280px 上限。患者从首页的待办、方案或常用功能进入内页时不跳宽；宽屏分栏，窄屏单列，原有任务排序与返回路径不变。
+- 本地 Chrome 合成数据：[首页改前](../output/playwright/web-frames/original-patient-home.png)、[改后](../output/playwright/web-frames/unified-patient-home.png)、[日记](../output/playwright/web-frames/unified-patient-diary.png)、[消息](../output/playwright/web-frames/unified-patient-patient_communications.png)。[四角色测量](../output/playwright/web-frames/unified.txt)在 1920px 下左缘均为 320px；[响应式复测](../output/playwright/web-frames/unified-home.txt)在 1280、1024、390px 下正文分别为 1232、976、358px，未见整页横溢。
+- 独立截图复核未发现新增阻断。390px 问候语中姓名拆行在[原版](../output/playwright/web-frames/original-patient-home390.png)和[新版](../output/playwright/web-frames/unified-patient-home390.png)均存在。另以[有数据的管理员方案列表](../output/playwright/web-frames/unified/admin-list.png)核对三列操作和筛选、分页、失败重试。未发布。

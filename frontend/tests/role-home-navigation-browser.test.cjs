@@ -17,7 +17,7 @@ const roles = {
 };
 
 async function checkWorkspaceFrame(page, role) {
-  const limit = {patient:720, doctor:1180, health_manager:1180, admin:1440}[role];
+  const limit = 1280;
   const sizes = await page.evaluate(() => {
     const main = document.querySelector('main');
     const bar = document.querySelector('header .MuiToolbar-root');
@@ -128,7 +128,7 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     if (role === 'patient') {
       await page.locator('main').getByText('日常记录', { exact:true }).click();
       await page.getByRole('heading', { name:'日常康复记录' }).waitFor();
-      for (const width of [1920, 820, 390]) {
+      for (const width of [1920, 1440, 1366, 1280, 1024, 820, 390]) {
         await page.setViewportSize({ width, height:900 });
         await checkWorkspaceFrame(page, role);
       }

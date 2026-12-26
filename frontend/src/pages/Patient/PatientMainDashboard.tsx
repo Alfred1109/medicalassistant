@@ -161,33 +161,36 @@ function PatientHome() {
         </Typography>}
       </WorkspaceLead>
 
-      <Stack spacing={2} sx={{ mt: 1, mb: 3 }}>
-        {highlightPlan ? plansPanel : todosPanel}
-        <Paper elevation={0} sx={{ borderRadius: '18px' }}>
+      <Box sx={{ display: 'grid', gap: 2, mt: 1, alignItems: 'start',
+        gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1.8fr) minmax(20rem, 1fr)' } }}>
+        <Stack spacing={2}>
+          {highlightPlan ? plansPanel : todosPanel}
           {highlightPlan ? todosPanel : plansPanel}
-          <Box sx={{ mx: { xs: 2, sm: 2.5 }, py: 1.5, borderTop: 1, borderColor: 'divider' }}>
+        </Stack>
+        <Box>
+          <Paper elevation={0} sx={panelStyle}>
             <UpcomingFollowUp returnTo={homeReturn.returnTo} />
-          </Box>
-        </Paper>
-      </Stack>
-      <Typography component="h2" variant="h6" sx={{ mb: 1.5, mt: 1 }}>{text('常用功能', 'Quick actions')}</Typography>
-      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 0, bgcolor:'background.paper', borderRadius:'18px', '@container workspace (max-width: 19rem)': { gridTemplateColumns: '1fr' } }}>
-        {[
-          { id: 'patient.daily-records' as const, mark: <EditCalendarOutlined />, title: text('日常记录', 'Daily log'), desc: text('疼痛、心情与睡眠', 'Pain, mood & sleep'), bg: 'var(--rehab-sage-soft)', fg: 'var(--rehab-sage)' },
-          { id: 'patient.education' as const, mark: <MenuBookOutlined />, title: text('健康教育', 'Education'), desc: text('医护分配的课程', 'Assigned lessons'), bg: 'var(--rehab-butter-soft)', fg: 'var(--rehab-butter)' },
-          { id: 'patient.assistant' as const, mark: <SmartToyOutlined />, title: text('康复助手', 'Assistant'), desc: text('提问与康复咨询', 'Ask rehab questions'), bg: 'var(--rehab-lavender-soft)', fg: 'var(--rehab-lavender)' },
-        ].map(item => (
-          <Paper elevation={0} key={item.id} component={Link} to={menuPathFor(item.id)} state={homeReturn}
-            sx={{ px: 1, py: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', overflowWrap: 'anywhere', '@container workspace (max-width: 19rem)': { flexDirection: 'row', textAlign: 'left' }, gap: 1, textDecoration: 'none', '&:focus-visible': {outline:'2px solid',outlineColor:'primary.main'}, '&:active':{bgcolor:'action.selected'}, color: 'text.primary', '@media (prefers-reduced-motion: no-preference)': { transition: 'transform 0.15s', '&:hover': { transform: 'translateY(-2px)' } } }}>
-            <Box sx={{ width: 42, height: 42, borderRadius: '50%', display: 'grid', placeItems: 'center', bgcolor: item.bg, color: item.fg, fontWeight: 700, fontSize: '1.05rem', flexShrink: 0 }}>
-              {item.mark}
-            </Box>
-            <Box sx={{ minWidth: 0 }}>
-              <Typography variant="body2" fontWeight={500}>{item.title}</Typography>
-              <Typography sx={{ display: { xs: "none", sm: "block" } }} variant="body2" color="text.secondary">{item.desc}</Typography>
-            </Box>
           </Paper>
-        ))}
+          <Typography component="h2" variant="h6" sx={{ mb: 1.5, mt: 1 }}>{text('常用功能', 'Quick actions')}</Typography>
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 0, bgcolor:'background.paper', borderRadius:'18px', '@container workspace (max-width: 19rem)': { gridTemplateColumns: '1fr' } }}>
+            {[
+              { id: 'patient.daily-records' as const, mark: <EditCalendarOutlined />, title: text('日常记录', 'Daily log'), desc: text('疼痛、心情与睡眠', 'Pain, mood & sleep'), bg: 'var(--rehab-sage-soft)', fg: 'var(--rehab-sage)' },
+              { id: 'patient.education' as const, mark: <MenuBookOutlined />, title: text('健康教育', 'Education'), desc: text('医护分配的课程', 'Assigned lessons'), bg: 'var(--rehab-butter-soft)', fg: 'var(--rehab-butter)' },
+              { id: 'patient.assistant' as const, mark: <SmartToyOutlined />, title: text('康复助手', 'Assistant'), desc: text('提问与康复咨询', 'Ask rehab questions'), bg: 'var(--rehab-lavender-soft)', fg: 'var(--rehab-lavender)' },
+            ].map(item => (
+              <Paper elevation={0} key={item.id} component={Link} to={menuPathFor(item.id)} state={homeReturn}
+                sx={{ px: 1, py: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', overflowWrap: 'anywhere', '@container workspace (max-width: 19rem)': { flexDirection: 'row', textAlign: 'left' }, gap: 1, textDecoration: 'none', '&:focus-visible': {outline:'2px solid',outlineColor:'primary.main'}, '&:active':{bgcolor:'action.selected'}, color: 'text.primary', '@media (prefers-reduced-motion: no-preference)': { transition: 'transform 0.15s', '&:hover': { transform: 'translateY(-2px)' } } }}>
+                <Box sx={{ width: 42, height: 42, borderRadius: '50%', display: 'grid', placeItems: 'center', bgcolor: item.bg, color: item.fg, fontWeight: 700, fontSize: '1.05rem', flexShrink: 0 }}>
+                  {item.mark}
+                </Box>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="body2" fontWeight={500}>{item.title}</Typography>
+                  <Typography sx={{ display: { xs: "none", sm: "block" } }} variant="body2" color="text.secondary">{item.desc}</Typography>
+                </Box>
+              </Paper>
+            ))}
+          </Box>
+        </Box>
       </Box>
     </Box>
   );

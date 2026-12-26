@@ -133,8 +133,8 @@ const Layout: React.FC = () => {
   const tools = location.pathname === roleHome && view === 'tools';
   const discover = menuPathFor('patient.discover');
   // Both the fixed toolbar and main keep their full-width background. Their
-  // content shares one role frame, even before a lazy route finishes loading.
-  const contentWidth = userRole === 'patient' ? 720 : userRole === 'admin' ? 1440 : 1180;
+  // content shares one frame across roles, even before a lazy route finishes loading.
+  const contentWidth = 1280;
   const gutter = (units: number) => `max(${theme.spacing(units)}, calc(50% - ${contentWidth / 2}px))`;
   const workspaceFrame = { width: '100%', minWidth: 0, px: { xs: gutter(2), md: gutter(3) } };
   const launcher = location.pathname === roleHome || location.pathname === discover ||
