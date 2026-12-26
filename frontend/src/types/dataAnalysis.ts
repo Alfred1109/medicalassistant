@@ -23,9 +23,10 @@ export type ChartType = 'line' | 'bar' | 'pie' | 'area' | 'scatter' | 'composed'
 export interface StatsOverview {
   patientCount: number | null;
   weekPatientChange: number | null;
+  weekPatientDelta?: number | null;
   doctorCount: number;
   totalDevices: number;
-  activeDeviceRate: number;
+  activeDeviceRate: number | null;
   avgTrainingTime: number | null;
   rehabilitationRate: number;
   patientSatisfaction: number;

@@ -25,6 +25,18 @@ import AnalyticsChart from '../../components/Analytics/AnalyticsChart';
 import { analyticsService } from '../../services/analyticsService';
 import { useInterface } from '../../interface/InterfaceProvider';
 
+function csvCell(value: unknown): string {
+  if (value == null) return '';
+  let raw = String(value);
+  // Prevent an imported cell from becoming a spreadsheet formula.
+  if (typeof value === 'string' && /^[\s]*[=+\-@\t\r]/.test(raw)) raw = `'${raw}`;
+  return `"${raw.replace(/"/g, '""')}"`;
+}
+
+function periodText(value: unknown): string {
+  return typeof value === 'string' ? value.replace('T', ' ').replace(/\.\d+(?=[+-]\d\d:\d\d$)/, '') : '';
+}
+
 function CountingRules({ note }: { note?: string }) {
   const { text } = useInterface();
   if (!note) return null;
@@ -62,6 +74,7 @@ const DataVisualization: React.FC = () => {
   }, [dataType, timeRange]);
   const charts = useAsyncResource(loadCharts, dataType !== 'patient' || patientsAvailable);
   const { trendData = [], distributionData = [], comparisonData = [], regionData = [] } = charts.data ?? {};
+  const period = comparisonData[0];
   const loading = charts.loading;
   // 处理类型变更
   const handleDataTypeChange = (event: SelectChangeEvent<string>) => {
@@ -116,8 +129,12 @@ const DataVisualization: React.FC = () => {
               <Typography variant="h4" className="health-value" component="div">
                 {patientsAvailable ? statsData.patientCount : text('暂不可用', 'Unavailable')}
               </Typography>
-              {weekChange != null && <Typography variant="body2" color="text.secondary">
-                {weekChange > 0 ? '+' : ''}{text(`${weekChange}% 较上周`, `${weekChange}% from last week`)}
+              {patientsAvailable && <Typography variant="body2" color="text.secondary">
+                {statsData.weekPatientDelta == null
+                  ? text('近 7 天新增档案数暂不可用', 'New records over the past 7 days are unavailable')
+                  : weekChange == null
+                    ? text(`近 7 天新增 ${statsData.weekPatientDelta} 人，较早档案为 0，比例不可计算`, `${statsData.weekPatientDelta} new in 7 days; no earlier records to compare`)
+                    : text(`近 7 天新增 ${statsData.weekPatientDelta} 人，占较早档案 ${weekChange}%`, `${statsData.weekPatientDelta} new in 7 days, ${weekChange}% of earlier records`)}
               </Typography>}
             </CardContent>
           </Card>
@@ -146,7 +163,8 @@ const DataVisualization: React.FC = () => {
                 {statsData.totalDevices ?? '—'}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                {text(`活跃率: ${statsData.activeDeviceRate ?? '—'}%`, `Active: ${statsData.activeDeviceRate ?? '—'}%`)}
+                {statsData.activeDeviceRate == null ? text('活跃率 —', 'Active rate —')
+                  : text(`活跃率 ${statsData.activeDeviceRate}%`, `Active ${statsData.activeDeviceRate}%`)}
               </Typography>
             </CardContent>
           </Card>
@@ -222,12 +240,15 @@ const DataVisualization: React.FC = () => {
             startIcon={<DownloadIcon />}
             disabled={!charts.data || !(trendData.length || distributionData.length || comparisonData.length)}
             onClick={() => {
-              const rows = [
-                ...trendData.map(row => `${text('趋势', 'Trend')},${row.date},${row.value}`),
-                ...distributionData.map(row => `${text('分布', 'Distribution')},${row.name},${row.value}`),
-                ...comparisonData.map(row => `${text('对比', 'Comparison')},${row.category},${row.currentValue},${row.compareValue}`),
+              const rows: unknown[][] = [
+                [text('种类', 'Type'), text('名称', 'Name'), text('数值', 'Value'), text('对比', 'Comparison'),
+                  text('本期开始', 'Current start'), text('本期截止', 'Current as of'),
+                  text('上期开始', 'Previous start'), text('上期截止', 'Previous end'), text('时区', 'Timezone'), text('范围', 'Scope')],
+                ...trendData.map(row => [text('趋势', 'Trend'), row.date, row.value, '', period?.currentStart, period?.currentEnd, '', '', period?.timeZone, text('本期新增', 'New this period')]),
+                ...distributionData.map(row => [text('分布', 'Distribution'), row.name, row.value, '', '', '', '', '', '', text('当前总体', 'Current total')]),
+                ...comparisonData.map(row => [text('对比', 'Comparison'), row.category, row.currentValue, row.compareValue, row.currentStart, row.currentEnd, row.compareStart, row.compareEnd, row.timeZone, text('本期与上期相同已过时长，较短周期截至末尾', 'Elapsed portion of current and previous periods, capped at the earlier period end')]),
               ];
-              const blob = new Blob([`\uFEFF${text('种类,名称,数值,对比', 'Type,Name,Value,Comparison')}\n${rows.join('\n')}`], { type: 'text/csv;charset=utf-8' });
+              const blob = new Blob([`\uFEFF${rows.map(row => row.map(csvCell).join(',')).join('\n')}`], { type: 'text/csv;charset=utf-8' });
               const url = URL.createObjectURL(blob);
               const anchor = document.createElement('a');
               anchor.href = url;
@@ -241,7 +262,11 @@ const DataVisualization: React.FC = () => {
         </Box>
       </Box>
 
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{text('筛选和导出仅适用于图表', 'Overview totals · Filters and exports apply to charts only')}</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{text('趋势与对比使用北京时间的自然周期。分布图统计当前总体，不受时间范围影响。', 'Trends and comparisons use Shanghai calendar periods. Distributions show current totals and are not filtered by time.')}</Typography>
+      {period?.currentStart && period?.currentEnd && <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+        {text(`本期 ${periodText(period.currentStart)} 至 ${periodText(period.currentEnd)}。`, `Current period ${periodText(period.currentStart)} to ${periodText(period.currentEnd)}. `)}
+        {period.compareStart && period.compareEnd && text(`上期 ${periodText(period.compareStart)} 至 ${periodText(period.compareEnd)}（不含终点），按相同已过时长比较，较短周期截至末尾。`, `Previous period ${periodText(period.compareStart)} to ${periodText(period.compareEnd)} (end exclusive), matching elapsed time and capped at the period end.`)}
+      </Typography>}
 
       {!!charts.error && <Alert severity="error" sx={{ mb: 3 }} action={<Button onClick={charts.reload}>{text('重试图表', 'Retry charts')}</Button>}>
         {text('当前筛选的图表暂不可用', 'Charts unavailable for the current filters')}
@@ -297,7 +322,7 @@ const DataVisualization: React.FC = () => {
                 loading={loading}
                 nameKey="name"
                 valueKey="value"
-                title={text('分布情况', 'Distribution')}
+                title={text('当前总体分布', 'Current total distribution')}
               />
             </Paper>
           </Grid>
@@ -320,7 +345,7 @@ const DataVisualization: React.FC = () => {
                 height={400}
                 loading={loading}
                 xKey="category"
-                yKeys={Object.keys(comparisonData[0] || {}).filter(k => k !== 'category')}
+                yKeys={['currentValue', 'compareValue']}
                 title={text('时间段对比', 'Time period comparison')}
               />
             </Paper>
@@ -338,7 +363,7 @@ const DataVisualization: React.FC = () => {
                 {text('患者所在地', 'Patient locations')}
               </Typography>
               <Divider sx={{ mb: 2 }} />
-              {regionData.length === 0 ? <Typography>{text('还没有可汇总的患者资料。', 'No patient location data is available yet.')}</Typography> : regionData.map(row => (
+              {!patientsAvailable ? <Typography>{text('患者资料暂不可用。', 'Patient information is unavailable.')}</Typography> : regionData.length === 0 ? <Typography>{text('还没有可汇总的患者资料。', 'No patient location data is available yet.')}</Typography> : regionData.map(row => (
                 <Typography key={row.name}>{row.name}：{row.value}</Typography>
               ))}
             </Paper>
@@ -357,7 +382,7 @@ const DataVisualization: React.FC = () => {
                 loading={loading}
                 nameKey="name"
                 valueKey="value"
-                title={text('类别分布图', 'Category distribution chart')}
+                title={text('当前总体分布', 'Current total distribution')}
               />
             </Paper>
           </Grid>

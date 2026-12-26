@@ -17,7 +17,7 @@ import hashlib
 from ..db.mongodb import get_db
 from ..patients.repository import PATIENTS as CANONICAL_PATIENTS_COLLECTION
 from .analytics_service import observe_patient_domain_state
-from .analytics_service import AnalyticsService
+from .analytics_service import AnalyticsService, _calendar_period
 
 # 患者域唯一集合名（legacy 模式：患者统一存于 users 集合，按 role 区分）。
 # T66 域感知：legacy 分支仍读此常量（users + role 过滤，口径逐字不变）；
@@ -53,7 +53,8 @@ TIME_RANGES = {"day", "week", "month", "quarter", "year"}
 
 OVERVIEW_METRICS = {
     "patientCount": ("患者总数", ""),
-    "weekPatientChange": ("近一周患者变化", "%"),
+    "weekPatientDelta": ("近 7 天新增患者档案", " 人"),
+    "weekPatientChange": ("近 7 天新增占较早患者档案比例", "%"),
     "doctorCount": ("医生总数", ""),
     "totalDevices": ("设备总数", ""),
     "activeDeviceRate": ("活跃设备占比", "%"),
@@ -63,7 +64,7 @@ OVERVIEW_METRICS = {
 }
 
 REPORT_TABLES = {
-    "trend": (("timestamp", "统计时间（UTC）"), ("value", "新增数量")),
+    "trend": (("timestamp", "统计时间（北京时间）"), ("value", "新增数量")),
     "distribution": (("category", "类别"), ("value", "数量")),
     "comparison": (("category", "指标"), ("currentValue", "本期新增"), ("compareValue", "上期新增")),
 }
@@ -190,7 +191,9 @@ class ReportSchedulerService:
             raise ValueError("不支持该报表类型")
         if time_range not in TIME_RANGES:
             raise ValueError("不支持该统计周期")
-        analytics = AnalyticsService(self.db)
+        # Use one clock for both the saved interval and the aggregation.
+        as_of = datetime.now(timezone.utc)
+        analytics = AnalyticsService(self.db, clock=lambda: as_of)
         if report_id == "overview":
             metrics = await analytics.get_stats_overview()
             unavailable = {field: None for field, available in metrics.get("dataAvailable", {}).items()
@@ -206,6 +209,8 @@ class ReportSchedulerService:
         result = {"kind": kind, "dataType": data_type, "data": rows}
         if kind != "distribution":
             result["timeRange"] = time_range
+            start, end, _ = _calendar_period(time_range, as_of)
+            result["period"] = {"start": start.isoformat(), "end": end.isoformat(), "timeZone": "Asia/Shanghai"}
         return result
 
     @staticmethod
@@ -227,9 +232,18 @@ class ReportSchedulerService:
                 "<tr>" + "".join(f"<td>{escape(str(cell) if cell is not None else '暂无可用数据')}</td>"
                                  for cell in row) + "</tr>" for row in rows)
             table = f"<table><thead><tr>{header}</tr></thead><tbody>{body}</tbody></table>"
-        ranges = {"day": "近 1 天", "week": "近 7 天", "month": "近一月",
-                  "quarter": "近一季", "year": "近一年"}
+        ranges = {"day": "今日", "week": "本周", "month": "本月",
+                  "quarter": "本季度", "year": "本年度"}
         period = ranges.get(report_data.get("timeRange"), "生成时的业务概况")
+        if kind == "distribution":
+            period = "当前总体分布"
+        scope = report_data.get("period")
+        if scope:
+            period += f"，北京时间 {scope['start']} 至 {scope['end']}"
+        if kind == "comparison" and data and data[0].get("compareStart"):
+            first = data[0]
+            period += (f"，上期 {first['compareStart']} 至 {first['compareEnd']}（不含终点），"
+                       "按相同已过时长比较，较短周期截至末尾")
         generated = generated_at.strftime("%Y-%m-%d %H:%M:%S UTC")
         safe_title = escape(title)
         return (
@@ -240,7 +254,7 @@ class ReportSchedulerService:
             "font:1rem/1.55 system-ui,sans-serif;color:#152238}table{width:100%;border-collapse:collapse}"
             "th,td{padding:.5rem .7rem;text-align:left;border-bottom:1px solid #dbe2ec}"
             "th{background:#eef3f9}tbody tr:nth-child(even){background:#f8fafd}</style></head>"
-            f"<body><h1>{safe_title}</h1><p>生成时间 {generated} · {period}</p>{table}</body></html>"
+            f"<body><h1>{safe_title}</h1><p>生成时间 {generated} · {escape(period)}</p>{table}</body></html>"
         )
     
     async def _get_chart_data(self, chart_type: str, data_type: str, time_range: str) -> List[Dict[str, Any]]:

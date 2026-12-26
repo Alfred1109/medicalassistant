@@ -134,7 +134,7 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
   const displayed = single ? data[0] : active[0];
   const tooltipStyle = {
     background: 'var(--rehab-surface)', color: 'var(--rehab-ink)', border: '1px solid var(--rehab-line)',
-    borderRadius: 14, fontSize: '.875rem',
+    borderRadius: 'var(--radius-inset)', fontVariantNumeric: 'tabular-nums', fontSize: '.875rem',
   };
   const tick = { fontSize: 12, fill: 'var(--rehab-muted)' };
   const details = <Box component="details" sx={{ mt: 1 }}>
@@ -248,7 +248,7 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
         return (
           <ResponsiveContainer width="100%" height={height}>
             <ScatterChart>
-              <CartesianGrid />
+              <CartesianGrid stroke="currentColor" strokeOpacity={0.09} />
               <XAxis type="number" dataKey={xKey} name={xKey} />
               <YAxis dataKey={actualYKeys[0]} name={actualYKeys[0]} />
               <Tooltip contentStyle={tooltipStyle} cursor={{ strokeDasharray: '3 3' }} formatter={tooltipFormatter || defaultTooltipFormatter} />

@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { existsSync, mkdirSync } = require('node:fs');
+const { existsSync, mkdirSync, readFileSync } = require('node:fs');
 const path = require('node:path');
 let chromium;
 try { ({ chromium } = require(process.env.REHAB_PLAYWRIGHT_MODULE || 'playwright')); } catch {}
@@ -27,7 +27,7 @@ test('statistics, monitoring and report scopes recover independently', {
     sub.after(() => page.close());
     page.setDefaultTimeout(5500);
     const errors = [];
-    let fail = true, failFeedback = false, invalidPlan = false;
+    let fail = true, failFeedback = false, invalidPlan = false, singleReport = false;
     let unavailable = false, failCharts = false;
     page.on('pageerror', e => errors.push(e.message));
     const capture = async label => {
@@ -73,11 +73,12 @@ test('statistics, monitoring and report scopes recover independently', {
         if (url.searchParams.has('review_status')) return route.fulfill({json:{items:[],total:0}});
         const skip = Number(url.searchParams.get('skip'));
         const limit = Number(url.searchParams.get('limit'));
-        json = {items:Array.from({length:101},(_,i)=>({
+        const total = singleReport ? 1 : 101;
+        json = {items:Array.from({length:total},(_,i)=>({
           id:i.toString(16).padStart(24,'0'), version_id:plan, prescription_item_id:patient, plan_id:plan,
           recorded_by: failFeedback && i === 100 ? 'another-user' : 'test-patient', performed_at:stamp,
-          feelings:'', execution_status:i === 100 ? 'partial' : 'completed',
-        })).slice(skip,skip+limit),total:101};
+          intervention_type:i === 0 ? 'diet' : 'exercise', feelings:'', execution_status:i === 100 ? 'partial' : 'completed',
+        })).slice(skip,skip+limit),total};
       } else if (p.endsWith('/health-records/'+patient)) json = {id:patient,name,medications:[]};
       else if (p.endsWith('/rehabilitation/plans')) json = [
         {_id:plan,patient_id:invalidPlan ? 'other' : patient,name:'步行耐力训练',status:'active',start_date:'2026-11-01'},
@@ -85,7 +86,7 @@ test('statistics, monitoring and report scopes recover independently', {
       ];
       else if (p.endsWith('/visualization/overview')) {
         if (fail) return route.fulfill({status:503,json:{}});
-        json = {data:{patientCount:unavailable ? null : 0,weekPatientChange:0,doctorCount:2,totalDevices:5,activeDeviceRate:20,
+        json = {data:{patientCount:unavailable ? null : 5,weekPatientChange:null,weekPatientDelta:unavailable ? null : 5,doctorCount:2,totalDevices:0,activeDeviceRate:null,
           dataAvailable:{patientCount:!unavailable,weekPatientChange:!unavailable}}};
       } else if (p.endsWith('/analytics/clinical-operations')) {
         if (fail) return route.fulfill({status:503,json:{}});
@@ -93,7 +94,11 @@ test('statistics, monitoring and report scopes recover independently', {
           followUpCompletion:{completed:2,total:3,excluded:1}}};
       } else if (p.includes('/analytics/')) {
         if (failCharts) return route.fulfill({status:503,json:{}});
-        json = {data:p.endsWith('/trend') ? [{timestamp:stamp,value:3}] : []};
+        json = {data:p.endsWith('/trend') ? [{timestamp:stamp,value:3}] : p.endsWith('/comparison') ? [{
+          category:'新增患者',currentValue:5,compareValue:0,currentStart:'2026-12-01T00:00:00+08:00',
+          currentEnd:'2026-12-26T12:00:00+08:00',compareStart:'2026-11-01T00:00:00+08:00',
+          compareEnd:'2026-11-26T12:00:00+08:00',timeZone:'Asia/Shanghai',
+        }] : []};
       }
       else if (p.endsWith('/report-schedules/catalog')) json = {items:[]};
       else if (p.endsWith('/report-schedules/runs')) json = {items:[],total:0};
@@ -116,7 +121,14 @@ test('statistics, monitoring and report scopes recover independently', {
       failFeedback = false;
       await page.getByText('重试反馈').click();
       await page.getByText(/已完成 100 \/ 共 101/).waitFor();
+      await page.getByText('饮食 1 次 · 运动 100 次', {exact:true}).waitFor();
       await capture('recovered');
+      singleReport = true;
+      await page.reload();
+      await page.getByText('执行自报', {exact:true}).waitFor();
+      await page.getByText('饮食 · 已完成', {exact:true}).waitFor();
+      assert.equal(await page.getByText('训练自报', {exact:true}).count(), 0);
+      await capture('diet');
       await page.getByRole('link',{name:'查看方案与我的执行反馈'}).click();
       await page.getByText('问问助手').waitFor();
       await page.getByText('返回我的康复数据').click();
@@ -137,10 +149,18 @@ test('statistics, monitoring and report scopes recover independently', {
       await capture('analytics');
       fail = false;
       await page.getByText('重试概览').press('Enter');
-      await page.getByText('0% 较上周',{exact:true}).waitFor();
+      await page.getByText('近 7 天新增 5 人，较早档案为 0，比例不可计算',{exact:true}).waitFor();
+      await page.getByText('活跃率 —',{exact:true}).waitFor();
+      await page.getByText(/趋势与对比使用北京时间的自然周期/).waitFor();
+      await page.getByText(/本期 2026-12-01 00:00:00\+08:00/).waitFor();
       await page.getByText('重试',{exact:true}).click();
       await page.getByText(/完成 2 \/ 3，作废 1/).waitFor();
       await page.locator('button:enabled').filter({hasText:'导出当前图表'}).waitFor();
+      const [report] = await Promise.all([page.waitForEvent('download'), download.click()]);
+      const csv = readFileSync(await report.path(), 'utf8');
+      assert.match(csv, /本期开始/);
+      assert.match(csv, /2026-12-01T00:00:00\+08:00/);
+      assert.match(csv, /本期与上期相同已过时长/);
       failCharts = true;
       await page.getByRole('combobox',{name:'时间范围'}).click();
       await page.getByRole('option',{name:'本周'}).click();

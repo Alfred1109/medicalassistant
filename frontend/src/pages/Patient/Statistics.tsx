@@ -26,9 +26,13 @@ async function loadVisits(signal: AbortSignal) {
   }
 }
 
+function reportCountsForPage() {
+  return { completed: 0, partial: 0, not_done: 0, types: new Map<string, number>() };
+}
+
 async function feedbackCounts(id: string, account: string, signal: AbortSignal) {
   const seen = new Set<string>();
-  const counts = { completed: 0, partial: 0, not_done: 0 };
+  const counts = reportCountsForPage();
   for (;;) {
     const { data } = await rehabPublications.feedback(id, seen.size, 100, signal);
     if (!Number.isSafeInteger(data.total) || !Array.isArray(data.items) ||
@@ -39,6 +43,9 @@ async function feedbackCounts(id: string, account: string, signal: AbortSignal) 
       }
       seen.add(row.id);
       counts[row.execution_status]++;
+      // The API resolves this from the exact published version, including historical reports.
+      const kind = row.intervention_type || 'unknown';
+      counts.types.set(kind, (counts.types.get(kind) || 0) + 1);
     }
     if (seen.size === data.total) return counts;
     if (!data.items.length) throw new Error('反馈不完整');
@@ -80,16 +87,24 @@ const PatientStatistics: React.FC<{ account: string }> = ({ account }) => {
   }, [planPage, location.state]);
   const loadReports = React.useCallback(async (signal: AbortSignal) => {
     const counts = await Promise.all((planPage?.items ?? []).map(plan => feedbackCounts(plan.id, account, signal)));
-    return counts.reduce((sum, item) => ({
-      completed: sum.completed + item.completed,
-      partial: sum.partial + item.partial,
-      not_done: sum.not_done + item.not_done,
-    }), { completed: 0, partial: 0, not_done: 0 });
+    const total = reportCountsForPage();
+    for (const item of counts) {
+      total.completed += item.completed;
+      total.partial += item.partial;
+      total.not_done += item.not_done;
+      item.types.forEach((n, kind) => total.types.set(kind, (total.types.get(kind) || 0) + n));
+    }
+    return total;
   }, [planPage, account]);
   const feedback = useAsyncResource(loadReports, !!planPage);
-  const reportCounts = feedback.data ?? { completed: 0, partial: 0, not_done: 0 };
+  const reportCounts = feedback.data ?? reportCountsForPage();
   const reportTotal = reportCounts.completed + reportCounts.partial + reportCounts.not_done;
-  const reportRate = reportTotal ? Math.round((reportCounts.completed / reportTotal) * 1000) / 1000 : null;
+  const reportRate = reportTotal ? reportCounts.completed / reportTotal : null;
+  const typeName = (kind: string) => ({
+    exercise: text('运动', 'Exercise'), diet: text('饮食', 'Diet'),
+    medication: text('用药', 'Medication'), psychology: text('心理', 'Psychological care'),
+  }[kind] || text('其他', 'Other'));
+  const breakdown = Array.from(reportCounts.types, ([kind, n]) => text(`${typeName(kind)} ${n} 次`, `${typeName(kind)} ${n}`)).join(' · ');
   const chartRows = [
     { name: text('已完成', 'Completed'), count: reportCounts.completed },
     { name: text('部分完成', 'Partial'), count: reportCounts.partial },
@@ -109,13 +124,13 @@ const PatientStatistics: React.FC<{ account: string }> = ({ account }) => {
       </Grid>
       <Grid item xs={12} md={6}>
         <Card><CardContent>
-          <Typography variant="h6">{reportTotal === 1 ? text('训练自报','Training report') : text('本页自报完成率', 'Self-reported completion on this page')}</Typography>
+          <Typography variant="h6">{reportTotal === 1 ? text('执行自报', 'Activity report') : text('本页自报中已完成的占比', 'Share of reports marked complete on this page')}</Typography>
             <Typography variant="h3" className="health-value" color="primary" sx={{ my: 1 }}>{loading || feedback.loading ? '…' : reportTotal === 1 ? text('1 次', '1 report') : reportRate == null ? '—' : `${Math.round(reportRate * 100)}%`}</Typography>
 
-          {feedback.data && reportTotal === 1 && <Typography>{chartRows.find(row => row.count)?.name}</Typography>}
-          {feedback.data && reportTotal === 1 && <Typography variant="body2" color="text.secondary">{text('自报记录，非医护核验场次','Self-report, not a verified session')}</Typography>}
+          {feedback.data && reportTotal === 1 && <Typography>{typeName(reportCounts.types.keys().next().value || 'unknown')} · {chartRows.find(row => row.count)?.name}</Typography>}
+          {feedback.data && reportTotal === 1 && <Typography variant="body2" color="text.secondary">{text('仅统计本页自报，不代表医护核验结果','This page only. Self-reported, not clinically verified.')}</Typography>}
           {feedback.data && reportTotal !== 1 && <Typography color="text.secondary">{text(`已完成 ${reportCounts.completed} / 共 ${reportTotal} 次自报（非医护核验场次）`, `Completed ${reportCounts.completed} of ${reportTotal} self-reports. Not clinician-verified sessions.`)}</Typography>}
-          {!!feedback.error && <Alert severity="error" action={<Button onClick={feedback.reload}>{text('重试反馈', 'Retry feedback')}</Button>}>{text('训练反馈暂不可用', 'Training feedback unavailable')}</Alert>}
+          {!!feedback.error && <Alert severity="error" action={<Button onClick={feedback.reload}>{text('重试反馈', 'Retry feedback')}</Button>}>{text('执行自报暂不可用', 'Activity reports unavailable')}</Alert>}
           {!!visits.error && <Alert severity="error" action={<Button onClick={visits.reload}>{text('重试随访', 'Retry visits')}</Button>}>{text('随访统计暂不可用', 'Follow-up statistics unavailable')}</Alert>}
           <Typography variant="body2" sx={{ mt: 1 }}>{text('随访完成率', 'Follow-up completion')}{' '}{visits.loading ? '…' : followupCompletion?.value == null ? '—' : `${Math.round(followupCompletion.value * 100)}%`}{' '}{text(`（${followupCompletion?.completed ?? '—'} / ${followupCompletion?.total ?? '—'}，作废 ${followupCompletion?.excluded ?? '—'}）`, `(${followupCompletion?.completed ?? '—'} / ${followupCompletion?.total ?? '—'}, voided ${followupCompletion?.excluded ?? '—'})`)}</Typography>
         </CardContent></Card>
@@ -123,6 +138,7 @@ const PatientStatistics: React.FC<{ account: string }> = ({ account }) => {
       {feedback.data && reportTotal !== 1 && <Grid item xs={12}>
         <Paper sx={{ p: { xs: 2, sm: 3 }, borderRadius: '20px' }}>
           <Typography variant="h6" gutterBottom>{text('本页自报次数', 'Self-reports on this page')}</Typography>
+          {reportTotal > 1 && <Typography variant="body2" color="text.secondary">{breakdown}</Typography>}
           <CountBreakdown rows={chartRows} />
         </Paper>
       </Grid>}

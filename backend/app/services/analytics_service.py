@@ -1,5 +1,7 @@
 from typing import Dict, List, Any, Optional
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from calendar import monthrange
+from zoneinfo import ZoneInfo
 from pymongo.database import Database
 
 from ..core.followup_semantics import FOLLOWUP_COMPLETION_NOTE, followup_completion
@@ -11,6 +13,48 @@ from .device_health_data import SOURCE_AUTOMATED_SIMULATED
 # T66 域感知：legacy 分支仍读此常量（users + role 过滤，口径逐字不变）；
 # canonical 分支改读 clinical_patients（集合名取自 patients/repository.py
 # 的 PATIENTS 常量，不再散落硬编码）。
+SHANGHAI = ZoneInfo("Asia/Shanghai")
+
+
+def _shift_months(value: datetime, months: int) -> datetime:
+    month_index = value.year * 12 + value.month - 1 + months
+    year, month0 = divmod(month_index, 12)
+    return value.replace(year=year, month=month0 + 1,
+                         day=min(value.day, monthrange(year, month0 + 1)[1]))
+
+
+def _utc_naive(value: datetime) -> datetime:
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def _calendar_period(time_range: str, now: Optional[datetime] = None):
+    """Local start, as-of end and previous start for a Shanghai calendar period."""
+    if now is None:
+        now = datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        raise ValueError("analytics clock must include a timezone")
+    local = now.astimezone(SHANGHAI)
+    today = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    if time_range == "day":
+        start = today
+        previous = start - timedelta(days=1)
+    elif time_range == "week":
+        start = today - timedelta(days=today.weekday())
+        previous = start - timedelta(days=7)
+    elif time_range == "month":
+        start = today.replace(day=1)
+        previous = _shift_months(start, -1)
+    elif time_range == "quarter":
+        start = today.replace(month=((today.month - 1) // 3) * 3 + 1, day=1)
+        previous = _shift_months(start, -3)
+    elif time_range == "year":
+        start = today.replace(month=1, day=1)
+        previous = _shift_months(start, -12)
+    else:
+        raise ValueError("unsupported analytics period")
+    return start, local, previous
+
+
 PATIENTS_COLLECTION_NAME = "users"
 
 # canonical 域患者聚合的可用性载体：clinical_patients 文档没有 role/is_active，
@@ -43,13 +87,14 @@ class AnalyticsService:
     - 任何异常如实上抛（由路由层转 500），不再回退模拟数据。
     """
 
-    def __init__(self, db: Database):
+    def __init__(self, db: Database, *, clock=None):
         """初始化数据分析服务
 
         Args:
             db: MongoDB数据库连接
         """
         self.db = db
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
         # 患者集合来源按域分派，见 _patient_source（legacy: users + role 过滤；
         # canonical: clinical_patients + status=="active"）；doctors 仍属医生域
         # （users 按 role 区分），不在患者读取收敛范围内
@@ -67,13 +112,13 @@ class AnalyticsService:
         "rehabilitation": ("rehab_plans", {}),
     }
 
-    # 趋势窗口配置：time_range -> (桶数量, 桶单位, $dateToString 格式)
+    # 自然周期内逐小时、逐日或逐月，桶数按当前时间确定。
     _TREND_BUCKETS = {
-        "day": (24, "hour", "%Y-%m-%dT%H:00:00"),
-        "week": (7, "day", "%Y-%m-%d"),
-        "month": (30, "day", "%Y-%m-%d"),
-        "quarter": (90, "day", "%Y-%m-%d"),
-        "year": (12, "month", "%Y-%m"),
+        "day": ("hour", "%Y-%m-%dT%H:00:00"),
+        "week": ("day", "%Y-%m-%d"),
+        "month": ("day", "%Y-%m-%d"),
+        "quarter": ("day", "%Y-%m-%d"),
+        "year": ("month", "%Y-%m"),
     }
 
     # 分布聚合的数据源：data_type -> (集合名, 过滤条件, 分组字段表达式)
@@ -99,15 +144,6 @@ class AnalyticsService:
         "rehabilitation": ("rehab_plans", {}, "新增康复计划"),
     }
 
-    # 对比窗口长度：time_range -> 当前统计窗口时长
-    _COMPARISON_WINDOW = {
-        "day": timedelta(hours=24),
-        "week": timedelta(days=7),
-        "month": timedelta(days=30),
-        "quarter": timedelta(days=90),
-        "year": timedelta(days=365),
-    }
-
     # 患者聚合源 legacy 域口径（users + role 过滤，与 _TREND_SOURCES /
     # _DISTRIBUTION_SOURCES / _COMPARISON_SOURCES 的 patient 条目同源）；
     # canonical 域口径见 _patient_source。
@@ -131,23 +167,20 @@ class AnalyticsService:
         return None
 
     @classmethod
-    def _trend_bucket_starts(cls, time_range: str) -> List[datetime]:
-        """按 time_range 计算趋势序列各桶的起始时间（升序，含当前桶）。"""
-        count, unit, _fmt = cls._TREND_BUCKETS[time_range]
-        now = datetime.utcnow()
-        if unit == "hour":
-            hour0 = now.replace(minute=0, second=0, microsecond=0)
-            return [hour0 - timedelta(hours=count - 1 - i) for i in range(count)]
-        if unit == "day":
-            day0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
-            return [day0 - timedelta(days=count - 1 - i) for i in range(count)]
-        # month：自然月对齐
-        this_month_index = now.year * 12 + (now.month - 1)
+    def _trend_bucket_starts(cls, time_range: str, now: Optional[datetime] = None) -> List[datetime]:
+        """上海自然周期从开始至当前的各桶起点。"""
+        start, end, _ = _calendar_period(time_range, now)
+        unit, _fmt = cls._TREND_BUCKETS[time_range]
         starts = []
-        for i in range(count):
-            total = this_month_index - (count - 1 - i)
-            year, month0 = divmod(total, 12)
-            starts.append(datetime(year, month0 + 1, 1))
+        cursor = start
+        while cursor <= end:
+            starts.append(cursor)
+            if unit == "hour":
+                cursor += timedelta(hours=1)
+            elif unit == "day":
+                cursor += timedelta(days=1)
+            else:
+                cursor = _shift_months(cursor, 1)
         return starts
 
     async def get_stats_overview(self) -> Dict[str, Any]:
@@ -175,17 +208,25 @@ class AnalyticsService:
         if patient_source is not None:
             collection_name, match = patient_source
             patient_count = await self.db[collection_name].count_documents(match)
-            one_week_ago = datetime.utcnow() - timedelta(days=7)
+            now = datetime.utcnow()
+            one_week_ago = now - timedelta(days=7)
             previous_patient_count = await self.db[collection_name].count_documents(
-                {**match, "created_at": {"$lt": one_week_ago}}
+                {**match, "created_at": {"$lt": one_week_ago, "$type": "date"}}
             )
-            week_patient_change = ((patient_count - previous_patient_count) / previous_patient_count * 100) if previous_patient_count > 0 else 0
-            week_patient_change = round(week_patient_change, 1)
+            recent_patient_count = await self.db[collection_name].count_documents(
+                {**match, "created_at": {"$gte": one_week_ago, "$lte": now, "$type": "date"}}
+            )
+            # A missing or future date cannot be assigned to either interval.
+            dates_complete = patient_count == previous_patient_count + recent_patient_count
+            week_patient_delta = recent_patient_count if dates_complete else None
+            week_patient_change = (round(recent_patient_count / previous_patient_count * 100, 1)
+                                   if dates_complete and previous_patient_count > 0 else None)
         else:
             # unknown 降级：患者总量如实「不可知」（None）而非 0——0 会断言
             # 「没有患者」，与事实不符；由下方 dataAvailable 降级标记
             patient_count = None
             week_patient_change = None
+            week_patient_delta = None
 
         # 计算医生数量
         doctor_count = await self.doctors_collection.count_documents({"role": "doctor"})
@@ -195,14 +236,15 @@ class AnalyticsService:
 
         # 计算活跃设备比例
         active_devices = await self.devices_collection.count_documents({"status": "active"})
-        active_device_rate = (active_devices / device_count * 100) if device_count > 0 else 0
+        active_device_rate = round(active_devices / device_count * 100, 1) if device_count > 0 else None
 
         result = {
             "patientCount": patient_count,
             "weekPatientChange": week_patient_change,
+            "weekPatientDelta": week_patient_delta,
             "doctorCount": doctor_count,
             "totalDevices": device_count,
-            "activeDeviceRate": round(active_device_rate, 1),
+            "activeDeviceRate": active_device_rate,
             "avgTrainingTime": None,
             # 康复有效率/患者满意度：全库无疗效评定与满意度评价的写入路径，
             # 无真实数据源，如实返回 0 并显式标记不可用（此前为硬编码模拟值 68/92）
@@ -253,17 +295,19 @@ class AnalyticsService:
             if patient_source is None:
                 return []
             collection_name, extra_match = patient_source
-        _count, _unit, fmt = self._TREND_BUCKETS[time_range]
-        starts = self._trend_bucket_starts(time_range)
+        _unit, fmt = self._TREND_BUCKETS[time_range]
+        now = self._clock()
+        _start, end, _previous = _calendar_period(time_range, now)
+        starts = self._trend_bucket_starts(time_range, now)
 
         pipeline = [
             {"$match": {
                 **extra_match,
                 # $type: "date" 排除遗留字符串日期，避免 $dateToString 对非日期类型报错
-                "created_at": {"$gte": starts[0], "$type": "date"},
+                "created_at": {"$gte": _utc_naive(starts[0]), "$lte": _utc_naive(end), "$type": "date"},
             }},
             {"$group": {
-                "_id": {"$dateToString": {"format": fmt, "date": "$created_at"}},
+                "_id": {"$dateToString": {"format": fmt, "date": "$created_at", "timezone": "Asia/Shanghai"}},
                 "count": {"$sum": 1},
             }},
         ]
@@ -326,8 +370,9 @@ class AnalyticsService:
         """获取对比数据
 
         语义：对应实体在当前窗口（按 time_range）的"新增数量"与对比窗口的
-        "新增数量"对比。compare_with=lastPeriod 为紧邻的等长上一窗口，
-        lastYear 为一年前的等长窗口，target 无真实目标值数据源返回 null。
+        "新增数量"对比。环比采用上海自然周期和相同已过时长，较短的上期
+        不超过周期末；同比采用上年对应日期和时刻，闰日映射至上年二月末。
+        target 无真实目标值数据源返回 null。
         未知 data_type / time_range 返回空列表；未知 compare_with 上抛 ValueError；
         异常如实上抛。
 
@@ -345,7 +390,7 @@ class AnalyticsService:
             对比数据列表 [{category, currentValue, compareValue}, ...]
         """
         source = self._COMPARISON_SOURCES.get(data_type)
-        if source is None or time_range not in self._COMPARISON_WINDOW:
+        if source is None or time_range not in self._TREND_BUCKETS:
             return []
 
         collection_name, extra_match, label = source
@@ -354,33 +399,45 @@ class AnalyticsService:
             if patient_source is None:
                 return []
             collection_name, extra_match = patient_source
-        window = self._COMPARISON_WINDOW[time_range]
-        now = datetime.utcnow()
-        current_start = now - window
-
-        current_value = await self.db[collection_name].count_documents(
-            {**extra_match, "created_at": {"$gte": current_start, "$type": "date"}}
-        )
-
-        if compare_with == "target":
-            # 无真实目标值数据源，返回 null 而非伪造目标
-            compare_value = None
-        else:
-            if compare_with == "lastPeriod":
-                prev_start, prev_end = current_start - window, current_start
-            elif compare_with == "lastYear":
-                prev_start, prev_end = current_start - timedelta(days=365), current_start
+        current_start, current_end, previous_start = _calendar_period(time_range, self._clock())
+        elapsed = current_end - current_start
+        if compare_with == "lastPeriod":
+            compare_start = previous_start
+            compare_end = min(compare_start + elapsed, current_start)
+        elif compare_with == "lastYear":
+            compare_start = _shift_months(current_start, -12)
+            if time_range == "day":
+                limit = compare_start + timedelta(days=1)
+            elif time_range == "week":
+                limit = compare_start + timedelta(days=7)
+            elif time_range == "month":
+                limit = _shift_months(compare_start, 1)
+            elif time_range == "quarter":
+                limit = _shift_months(compare_start, 3)
             else:
-                raise ValueError(f"不支持的对比对象: {compare_with}")
-            compare_value = await self.db[collection_name].count_documents(
-                {**extra_match,
-                 "created_at": {"$gte": prev_start, "$lt": prev_end, "$type": "date"}}
-            )
+                limit = _shift_months(compare_start, 12)
+            # A calendar date a year earlier, rather than a fixed 365/366-day
+            # offset, preserves the same month/day after a leap February.
+            compare_end = min(_shift_months(current_end, -12), limit)
+        elif compare_with == "target":
+            compare_start = compare_end = None
+        else:
+            raise ValueError(f"不支持的对比对象: {compare_with}")
 
+        current_value = await self.db[collection_name].count_documents({
+            **extra_match, "created_at": {"$gte": _utc_naive(current_start),
+                                           "$lte": _utc_naive(current_end), "$type": "date"},
+        })
+        compare_value = None if compare_start is None else await self.db[collection_name].count_documents({
+            **extra_match, "created_at": {"$gte": _utc_naive(compare_start),
+                                           "$lt": _utc_naive(compare_end), "$type": "date"},
+        })
         return [{
-            "category": label,
-            "currentValue": current_value,
-            "compareValue": compare_value,
+            "category": label, "currentValue": current_value, "compareValue": compare_value,
+            "currentStart": current_start.isoformat(), "currentEnd": current_end.isoformat(),
+            "compareStart": compare_start.isoformat() if compare_start else None,
+            "compareEnd": compare_end.isoformat() if compare_end else None,
+            "timeZone": "Asia/Shanghai",
         }]
 
     async def get_clinical_operations(self) -> Dict[str, Any]:

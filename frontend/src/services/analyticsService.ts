@@ -1,4 +1,3 @@
-import { formatAppDate } from '../utils/dateTime';
 import {
   ChartDataType,
   StatsOverview,
@@ -46,13 +45,26 @@ interface RawDistributionRow {
 interface RawComparisonRow {
   category: string;
   currentValue?: number | string;
-  compareValue?: number | string;
+  compareValue?: number | string | null;
+  currentStart?: string;
+  currentEnd?: string;
+  compareStart?: string | null;
+  compareEnd?: string | null;
+  timeZone?: string;
 }
 
 // 将后端 timestamp 格式化为图表 x 轴标签
 const formatTrendLabel = (timestamp: string, timeRange: TimeRange): string => {
-  const pattern = timeRange === 'year' ? 'yyyy-MM' : timeRange === 'day' ? "MM-dd HH':00'" : 'MM-dd';
-  return formatAppDate(timestamp, pattern, { parse: 'native', invalid: String(timestamp) });
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return timestamp;
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', hourCycle: 'h23',
+  }).formatToParts(date);
+  const part = (type: string) => parts.find(item => item.type === type)?.value ?? '';
+  return timeRange === 'year' ? `${part('year')}-${part('month')}`
+    : timeRange === 'day' ? `${part('month')}-${part('day')} ${part('hour')}:00`
+    : `${part('month')}-${part('day')}`;
 };
 
 export interface ClinicalOperations {
@@ -174,7 +186,12 @@ export const analyticsService = {
     return rows.map(row => ({
       category: String(row.category ?? ''),
       currentValue: toNumber(row.currentValue),
-      compareValue: toNumber(row.compareValue)
+      compareValue: row.compareValue == null ? null : toNumber(row.compareValue),
+      currentStart: row.currentStart,
+      currentEnd: row.currentEnd,
+      compareStart: row.compareStart,
+      compareEnd: row.compareEnd,
+      timeZone: row.timeZone,
     }));
   },
 

@@ -18,11 +18,13 @@
 """
 
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 from app.patients.repository import SCHEMA_VERSION, STATE_ID
 from app.services.analytics_service import AnalyticsService
+from app.services.report_scheduler_service import ReportSchedulerService
 
 
 # ---------------------------------------------------------------------------
@@ -160,7 +162,8 @@ class FakeCollection:
                 date_val = _get_path(d, sub["date"].lstrip("$"))
                 if not isinstance(date_val, datetime):
                     raise AssertionError("打桩仅支持日期类型 $dateToString 分组键")
-                grouped.setdefault(date_val.strftime(sub["format"]), []).append(d)
+                local = date_val.replace(tzinfo=timezone.utc).astimezone(ZoneInfo(sub.get("timezone", "UTC")))
+                grouped.setdefault(local.strftime(sub["format"]), []).append(d)
         elif "$ifNull" in id_spec:
             field, fallback = id_spec["$ifNull"]
             for d in docs:
@@ -202,8 +205,8 @@ class FakeDatabase:
         return getattr(self, name)
 
 
-def _service(db):
-    return AnalyticsService(db)
+def _service(db, clock=None):
+    return AnalyticsService(db, clock=clock)
 
 
 class StatsOverviewContractTests(unittest.IsolatedAsyncioTestCase):
@@ -215,8 +218,9 @@ class StatsOverviewContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stats["patientCount"], 0)
         self.assertEqual(stats["doctorCount"], 0)
         self.assertEqual(stats["totalDevices"], 0)
-        self.assertEqual(stats["activeDeviceRate"], 0)
-        self.assertEqual(stats["weekPatientChange"], 0)
+        self.assertIsNone(stats["activeDeviceRate"])
+        self.assertIsNone(stats["weekPatientChange"])
+        self.assertEqual(stats["weekPatientDelta"], 0)
         self.assertIsNone(stats["avgTrainingTime"])
         self.assertFalse(stats["dataAvailable"]["avgTrainingTime"])
         self.assertNotEqual(stats, {
@@ -260,6 +264,21 @@ class StatsOverviewContractTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeError):
             await _service(db).get_stats_overview()
 
+    async def test_zero_baselines_and_missing_dates_are_not_reported_as_rates(self):
+        db = FakeDatabase()
+        now = datetime.utcnow()
+        for i in range(5):
+            db.users.insert({"_id": str(i), "role": "patient", "created_at": now})
+        stats = await _service(db).get_stats_overview()
+        self.assertEqual(stats["patientCount"], 5)
+        self.assertEqual(stats["weekPatientDelta"], 5)
+        self.assertIsNone(stats["weekPatientChange"])
+        self.assertIsNone(stats["activeDeviceRate"])
+        db.users.insert({"_id": "undated", "role": "patient"})
+        stats = await _service(db).get_stats_overview()
+        self.assertIsNone(stats["weekPatientDelta"])
+        self.assertIsNone(stats["weekPatientChange"])
+
 
 class TrendDataContractTests(unittest.IsolatedAsyncioTestCase):
     """get_trend_data：按 created_at 新增数量真实聚合。"""
@@ -267,24 +286,24 @@ class TrendDataContractTests(unittest.IsolatedAsyncioTestCase):
     async def test_patient_trend_counts_creations_per_day(self):
         """week 粒度：按天统计新增患者，桶补 0，医生不计入患者序列。"""
         db = FakeDatabase()
-        now = datetime.utcnow()
-        today = now.replace(hour=12, minute=0, second=0, microsecond=0)
+        now = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
+        today = datetime(2026, 12, 23, 10)
         users = db.users
         users.insert({"_id": "p1", "role": "patient", "created_at": today})
         users.insert({"_id": "p2", "role": "patient", "created_at": today})
-        users.insert({"_id": "p3", "role": "patient", "created_at": today - timedelta(days=3)})
+        users.insert({"_id": "p3", "role": "patient", "created_at": today})
         users.insert({"_id": "d1", "role": "doctor", "created_at": today})
         # 遗留字符串日期不计入（$type: date 过滤）
         users.insert({"_id": "p4", "role": "patient", "created_at": "2020-01-01T00:00:00"})
 
-        rows = await _service(db).get_trend_data("patient", "week")
-        self.assertEqual(len(rows), 7)
+        rows = await _service(db, lambda: now).get_trend_data("patient", "week")
+        self.assertEqual(len(rows), 3)
         self.assertEqual(sum(r["value"] for r in rows), 3)
-        # 今天桶为 2
-        today_key = today.strftime("%Y-%m-%d")
+        # 今天桶为 3，按上海日期归属。
+        today_key = today.replace(tzinfo=timezone.utc).astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
         today_rows = [r for r in rows if r["timestamp"].startswith(today_key)]
         self.assertEqual(len(today_rows), 1)
-        self.assertEqual(today_rows[0]["value"], 2)
+        self.assertEqual(today_rows[0]["value"], 3)
         # 时间戳升序
         timestamps = [r["timestamp"] for r in rows]
         self.assertEqual(timestamps, sorted(timestamps))
@@ -316,11 +335,29 @@ class TrendDataContractTests(unittest.IsolatedAsyncioTestCase):
     async def test_year_trend_buckets_by_month(self):
         """year 粒度：12 个自然月桶，本月新增计入当月桶。"""
         db = FakeDatabase()
-        now = datetime.utcnow()
-        db.users.insert({"_id": "p1", "role": "patient", "created_at": now})
-        rows = await _service(db).get_trend_data("patient", "year")
-        self.assertEqual(len(rows), 12)
+        now = datetime(2026, 8, 20, 12, tzinfo=timezone.utc)
+        db.users.insert({"_id": "p1", "role": "patient", "created_at": datetime(2026, 8, 20, 10)})
+        rows = await _service(db, lambda: now).get_trend_data("patient", "year")
+        self.assertEqual(len(rows), 8)
         self.assertEqual(sum(r["value"] for r in rows), 1)
+
+    async def test_month_uses_shanghai_boundaries_and_excludes_future_records(self):
+        db = FakeDatabase()
+        now = datetime(2026, 12, 26, 6, 0, tzinfo=timezone.utc)
+        for i, when in enumerate((datetime(2026, 11, 30, 15, 59, 59),
+                                  datetime(2026, 11, 30, 16, 0),
+                                  datetime(2026, 12, 25, 17, 0),
+                                  datetime(2026, 12, 27, 1, 0))):
+            db.users.insert({"_id": str(i), "role": "patient", "created_at": when})
+        service = _service(db, lambda: now)
+        rows = await service.get_trend_data("patient", "month")
+        self.assertEqual(len(rows), 26)
+        self.assertEqual(rows[0]["timestamp"], "2026-12-01T00:00:00+08:00")
+        self.assertEqual(rows[0]["value"], 1)
+        self.assertEqual(rows[-1]["value"], 1)
+        self.assertEqual(sum(row["value"] for row in rows), 2)
+        comparison = await service.get_comparison_data("patient", "month", "lastPeriod")
+        self.assertEqual(comparison[0]["currentValue"], 2)
 
 
 class DistributionDataContractTests(unittest.IsolatedAsyncioTestCase):
@@ -384,15 +421,15 @@ class ComparisonDataContractTests(unittest.IsolatedAsyncioTestCase):
     """get_comparison_data：当前窗口 vs 对比窗口新增数量。"""
 
     async def test_last_period_comparison(self):
-        """month 窗口（30 天）：本期 2 名新增患者 vs 上一窗口 1 名。"""
+        """自然月与上一月相同已过时长，排除其他时间的记录。"""
         db = FakeDatabase()
-        now = datetime.utcnow()
+        now = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
         users = db.users
-        users.insert({"_id": "p1", "role": "patient", "created_at": now - timedelta(days=1)})
-        users.insert({"_id": "p2", "role": "patient", "created_at": now - timedelta(days=2)})
-        users.insert({"_id": "p3", "role": "patient", "created_at": now - timedelta(days=40)})
-
-        rows = await _service(db).get_comparison_data("patient", "month", "lastPeriod")
+        users.insert({"_id": "p1", "role": "patient", "created_at": datetime(2026, 12, 1)})
+        users.insert({"_id": "p2", "role": "patient", "created_at": datetime(2026, 12, 25)})
+        users.insert({"_id": "p3", "role": "patient", "created_at": datetime(2026, 11, 25)})
+        users.insert({"_id": "p4", "role": "patient", "created_at": datetime(2026, 11, 27)})
+        rows = await _service(db, lambda: now).get_comparison_data("patient", "month", "lastPeriod")
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["category"], "新增患者")
         self.assertEqual(rows[0]["currentValue"], 2)
@@ -400,14 +437,52 @@ class ComparisonDataContractTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_last_year_comparison(self):
         db = FakeDatabase()
-        now = datetime.utcnow()
+        now = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
         users = db.users
-        users.insert({"_id": "p1", "role": "patient", "created_at": now - timedelta(days=10)})
-        users.insert({"_id": "p2", "role": "patient", "created_at": now - timedelta(days=400)})
+        users.insert({"_id": "p1", "role": "patient", "created_at": datetime(2026, 12, 20)})
+        users.insert({"_id": "p2", "role": "patient", "created_at": datetime(2025, 12, 20)})
+        users.insert({"_id": "p3", "role": "patient", "created_at": datetime(2026, 9, 20)})
 
-        rows = await _service(db).get_comparison_data("patient", "year", "lastYear")
+        rows = await _service(db, lambda: now).get_comparison_data("patient", "month", "lastYear")
         self.assertEqual(rows[0]["currentValue"], 1)
         self.assertEqual(rows[0]["compareValue"], 1)
+
+    async def test_leap_year_prior_february_is_clipped_at_period_end(self):
+        db = FakeDatabase()
+        # 29 February 2024, 12:00 Shanghai. Previous February has only 28 days.
+        now = datetime(2024, 2, 29, 4, 0, tzinfo=timezone.utc)
+        for i, when in enumerate((datetime(2023, 1, 31, 16),
+                                  datetime(2023, 2, 27, 16),
+                                  datetime(2023, 2, 28, 16),
+                                  datetime(2024, 2, 28, 16),
+                                  datetime(2024, 2, 29, 5))):
+            db.devices.insert({"_id": str(i), "created_at": when})
+        result = (await _service(db, lambda: now).get_comparison_data("device", "month", "lastYear"))[0]
+        self.assertEqual(result["currentValue"], 1)
+        self.assertEqual(result["compareValue"], 2)
+        self.assertEqual(result["currentStart"], "2024-02-01T00:00:00+08:00")
+        self.assertEqual(result["compareStart"], "2023-02-01T00:00:00+08:00")
+        self.assertEqual(result["compareEnd"], "2023-02-28T12:00:00+08:00")
+
+    async def test_year_over_year_after_leap_day_matches_calendar_date(self):
+        db = FakeDatabase()
+        now = datetime(2024, 3, 1, 4, tzinfo=timezone.utc)
+        for i, when in enumerate((datetime(2023, 3, 1, 3), datetime(2023, 3, 1, 5),
+                                  datetime(2024, 3, 1, 3))):
+            db.devices.insert({"_id": str(i), "created_at": when})
+        result = (await _service(db, lambda: now).get_comparison_data("device", "year", "lastYear"))[0]
+        self.assertEqual(result["compareEnd"], "2023-03-01T12:00:00+08:00")
+        self.assertEqual(result["compareValue"], 1)
+
+    async def test_previous_month_compares_only_elapsed_portion(self):
+        db = FakeDatabase()
+        now = datetime(2026, 12, 2, 4, tzinfo=timezone.utc)
+        for i, when in enumerate((datetime(2026, 11, 1), datetime(2026, 11, 20),
+                                  datetime(2026, 12, 1))):
+            db.devices.insert({"_id": str(i), "created_at": when})
+        result = (await _service(db, lambda: now).get_comparison_data("device", "month", "lastPeriod"))[0]
+        self.assertEqual((result["currentValue"], result["compareValue"]), (1, 1))
+        self.assertEqual(result["compareEnd"], "2026-11-02T12:00:00+08:00")
 
     async def test_target_has_no_source_returns_null(self):
         """target：无真实目标值数据源，compareValue 为 null 而非伪造 100。"""
@@ -425,6 +500,22 @@ class ComparisonDataContractTests(unittest.IsolatedAsyncioTestCase):
             await _service(db).get_comparison_data("patient", "decade", "lastPeriod"), [])
         with self.assertRaises(ValueError):
             await _service(db).get_comparison_data("patient", "week", "bogus")
+
+    async def test_scheduled_report_keeps_the_same_calendar_scope(self):
+        db = FakeDatabase()
+        db.devices.insert({"_id": "dev", "created_at": datetime.utcnow() - timedelta(minutes=1)})
+        scheduler = ReportSchedulerService(db)
+        comparison = await scheduler._generate_supported_report("comparison:device", "month")
+        self.assertEqual(comparison["period"]["start"], comparison["data"][0]["currentStart"])
+        self.assertEqual(comparison["period"]["end"], comparison["data"][0]["currentEnd"])
+        html = scheduler._render_html("设备统计", comparison, datetime.utcnow())
+        self.assertIn("本月", html)
+        self.assertIn("按相同已过时长比较", html)
+        self.assertIn(comparison["data"][0]["compareStart"], html)
+        trend = await scheduler._generate_supported_report("trend:device", "month")
+        self.assertIn("统计时间（北京时间）", scheduler._render_html("设备趋势", trend, datetime.utcnow()))
+        distribution = await scheduler._generate_supported_report("distribution:device", "month")
+        self.assertIn("当前总体分布", scheduler._render_html("设备分布", distribution, datetime.utcnow()))
 
 
 class PatientDomainDispatchTests(unittest.IsolatedAsyncioTestCase):
@@ -492,18 +583,18 @@ class PatientDomainDispatchTests(unittest.IsolatedAsyncioTestCase):
         legacy users 患者与停用临床患者不计入。"""
         db = FakeDatabase()
         self._seed_state(db, "canonical")
-        now = datetime.utcnow()
-        today = now.replace(hour=12, minute=0, second=0, microsecond=0)
+        now = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
+        today = datetime(2026, 12, 23, 10)
         db.clinical_patients.insert({"_id": "cp1", "patient_id": "cp1", "status": "active",
                                      "created_at": today})
         db.clinical_patients.insert({"_id": "cp2", "patient_id": "cp2", "status": "inactive",
                                      "created_at": today})
         db.users.insert({"_id": "u1", "role": "patient", "created_at": today})
 
-        rows = await _service(db).get_trend_data("patient", "week")
+        rows = await _service(db, lambda: now).get_trend_data("patient", "week")
         self.assertEqual(sum(r["value"] for r in rows), 1)
 
-        comparison = await _service(db).get_comparison_data("patient", "week", "lastPeriod")
+        comparison = await _service(db, lambda: now).get_comparison_data("patient", "week", "lastPeriod")
         self.assertEqual(comparison[0]["currentValue"], 1)
         self.assertEqual(comparison[0]["compareValue"], 0)
 
