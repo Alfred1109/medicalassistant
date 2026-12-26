@@ -1,4 +1,5 @@
 <view class="page dialogue {{themeClass}}">
+  <page-back id="page-back" />
   <view wx:if="{{!authorized}}" class="notice">请使用已确认的医生或治疗师账号登录。</view>
   <block wx:else>
     <view class="card">

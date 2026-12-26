@@ -1,4 +1,5 @@
 {
   "navigationBarTitleText": "设备台账",
-  "enablePullDownRefresh": true
+  "enablePullDownRefresh": true,
+  "usingComponents": { "page-back": "../../../components/page-back/index" }
 }

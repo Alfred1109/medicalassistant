@@ -1,4 +1,5 @@
 <view class="inventory staff-layout {{themeClass}}">
+  <page-back id="page-back" />
   <view wx:if="{{!permitted}}" class="notice">请使用已确认身份的管理员账号查看设备台账。</view>
   <block wx:else>
     <view class="card search-panel">

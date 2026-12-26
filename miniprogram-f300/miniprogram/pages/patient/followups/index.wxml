@@ -1,4 +1,5 @@
 <view class="page {{themeClass}}">
+  <page-back id="page-back" />
   <view class="heading">
     <view class="entry-heading"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/followups.svg" /><view class="title">{{detailMode ? '随访详情' : '随访安排'}}</view></view>
     <button wx:if="{{detailMode}}" class="followup-list-link" bindtap="showAllFollowups">全部随访 ›</button>

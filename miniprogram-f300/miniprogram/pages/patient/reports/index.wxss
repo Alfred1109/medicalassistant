@@ -24,6 +24,13 @@
 .report-section-title { font-size: var(--type-section); font-weight: 700; color: var(--ink); }
 button.refresh-btn { flex: none; width: auto; min-height: 76rpx; padding: 0 26rpx; font-size: var(--type-status); }
 .report-details { margin-top: 14rpx; padding: 18rpx 20rpx; border-radius: 16rpx; background: var(--canvas); }
+.comparison-card { padding: 20rpx; margin: 16rpx 0; border-radius: 20rpx; background: var(--surface); }
+.comparison-heading { font-weight: 600; color: var(--ink); }
+.comparison-values { display: flex; align-items: center; flex-wrap: wrap; gap: 20rpx; margin-top: 8rpx; }
+.comparison-values .report-meta { margin: 0; }
+.comparison-value { font-size: var(--type-object); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
+.comparison-arrow { color: var(--muted); }
+.comparison-change { margin-left: auto; padding: 5rpx 12rpx; border-radius: 12rpx; background: var(--canvas); font-size: var(--type-secondary); color: var(--ink); }
 
 .entry-heading { display:flex; align-items:center; gap:16rpx; }
 .entry-heading image { width:52rpx; height:52rpx; flex-shrink:0; }

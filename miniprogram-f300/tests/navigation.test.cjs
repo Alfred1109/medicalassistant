@@ -42,6 +42,14 @@ test('role navigation keeps the auth root and returns directly to an existing to
   assert.equal(component.data.activeKey, 'messages');
   definition.observers['current, patient, doctor'].call(component, 'followups', true, false);
   assert.equal(component.data.activeKey, 'home');
+  pages.push({ route: 'pages/patient/daily-records/index' });
+  definition.observers['current, patient, doctor'].call(component, 'daily', true, false);
+  assert.equal(component.data.activeKey, 'home');
+  pages[1].options = { view: 'discover' };
+  definition.observers['current, patient, doctor'].call(component, 'daily', true, false);
+  assert.equal(component.data.activeKey, 'discover');
+  pages.pop();
+  delete pages[1].options;
 
   select('messages');
   assert.deepEqual(calls.splice(0), [['replace', '/pages/messages/index/index']]);
@@ -71,12 +79,15 @@ test('role navigation keeps the auth root and returns directly to an existing to
   assert.deepEqual(calls, []);
 });
 
-test('each page with role navigation resolves the component relative to its page', () => {
+test('each page resolves its navigation components relative to the page on cold launch', () => {
   for (const route of registered) {
     const base = path.join(miniRoot, route);
-    if (!fs.readFileSync(base + '.wxml', 'utf8').includes('<role-nav')) continue;
-    const component = JSON.parse(fs.readFileSync(base + '.json', 'utf8')).usingComponents['role-nav'];
-    assert.equal(path.resolve(path.dirname(base), component), path.join(miniRoot, 'components/role-nav/index'));
+    const view = fs.readFileSync(base + '.wxml', 'utf8');
+    for (const name of ['role-nav', 'page-back']) {
+      if (!view.includes('<' + name)) continue;
+      const component = JSON.parse(fs.readFileSync(base + '.json', 'utf8')).usingComponents[name];
+      assert.equal(path.resolve(path.dirname(base), component), path.join(miniRoot, 'components', name, 'index'));
+    }
   }
 });
 
@@ -255,6 +266,15 @@ test('registered pages have an incoming reference outside their own page, includ
   }
 });
 
+test('draft confirmations fit the native four-character modal button limit', () => {
+  for (const file of ['services/navigation.js', 'components/page-back/index.js', ...[...registered].map(page => page + '.js')]) {
+    const source = fs.readFileSync(path.join(miniRoot, file), 'utf8');
+    for (const [, label] of source.matchAll(/(?:confirmText|cancelText):\s*['"]([^'"]+)['"]/g)) {
+      assert.ok([...label].length <= 4, file + ': ' + label);
+    }
+  }
+});
+
 test('tab switch guards nested forms and ignores stale confirmation', () => {
   let modal, blocked = 0, redirects = 0;
   const form = { route: 'pages/patient/daily-records/index', navigationState: () => 'draft' };
@@ -273,4 +293,59 @@ test('tab switch guards nested forms and ignores stale confirmation', () => {
   form.navigationState = () => 'draft';
   go(); modal.success({confirm: true});
   assert.equal(redirects, 1);
+});
+
+test('secondary direct entry offers a guarded role-home fallback without duplicating native back', () => {
+  let definition, modal, session = { role: 'doctor', identityConfirmed: true };
+  let state = '', pages = [{ route: 'pages/clinical/knowledge/index', navigationState: () => state }];
+  const calls = [];
+  const context = {
+    module: { exports: {} }, getCurrentPages: () => pages,
+    Component(value) { definition = value; },
+    wx: {
+      redirectTo({url, complete}) { calls.push(['replace', url]); complete?.(); },
+      reLaunch({url}) { calls.push(['relaunch', url]); },
+      showToast({title}) { calls.push(['toast', title]); },
+      showModal(options) { modal = options; },
+    },
+    require(name) {
+      if (name.endsWith('/api')) return { getSession: () => session };
+      if (name.endsWith('/navigation')) return context.module.exports;
+      throw Error(name);
+    },
+  };
+  evalModule('services/navigation.js', context);
+  evalModule('components/page-back/index.js', context);
+  const component = { ...definition.methods, data: {main: false}, setData(patch) { Object.assign(this.data, patch); } };
+  component.refresh();
+  assert.equal(component.data.visible, true);
+  assert.equal(component.data.label, '返回首页');
+  pages = [{route:'pages/index/index'}, {route:'pages/clinical/index/index'}, pages[0]];
+  component.refresh();
+  assert.equal(component.data.visible, false, 'native back remains the only back control in a page stack');
+  pages = [pages[2]];
+  component.data.main = true; component.refresh();
+  assert.equal(component.data.visible, false, 'main destinations do not gain a second home button');
+  component.data.main = false; component.refresh();
+  state = 'pending'; component.back();
+  assert.deepEqual(calls.splice(0), [['toast', '正在提交，请稍候']]);
+  state = 'draft'; component.back();
+  modal.success({confirm: false});
+  assert.deepEqual(calls, []);
+  component.back(); state = 'pending'; modal.success({confirm: true});
+  assert.deepEqual(calls.splice(0), [['toast', '正在提交，请稍候']]);
+  state = 'draft'; component.back(); modal.success({confirm: true});
+  assert.deepEqual(calls.splice(0), [['replace', '/pages/clinical/index/index?view=workbench']], 'confirmed draft is not prompted twice');
+  state = ''; session = null; component.back();
+  assert.deepEqual(calls, [['relaunch', '/pages/index/index']]);
+});
+
+test('secondary journeys preserve their real callers while top-level navigation remains separate', () => {
+  const source = fs.readFileSync(path.join(miniRoot, 'pages/clinical/index/index.js'), 'utf8');
+  const home = fs.readFileSync(path.join(miniRoot, 'pages/patient/home/index.js'), 'utf8');
+  const profile = fs.readFileSync(path.join(miniRoot, 'pages/profile/index/index.js'), 'utf8');
+  assert.match(source, /wx\.navigateTo\(\{ url: '\/pages\/clinical\/' \+ tool \+ '\/index' \}\)/);
+  assert.match(source, /wx\.navigateTo\(\{ url: `\/pages\/clinical\/tasks\/index\?/);
+  assert.match(home, /if \(routes\[key\]\) wx\.navigateTo\(\{ url: routes\[key\] \}\)/);
+  assert.match(profile, /wx\.navigateTo\(\{ url: '\/pages\/capture\/ecg\/index\?/);
 });

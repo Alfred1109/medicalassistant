@@ -1,4 +1,5 @@
 <view class="history {{patient ? 'patient' : 'staff'}} {{themeClass}}">
+  <page-back id="page-back" />
   <view class="heading">{{title}}</view>
   <view wx:if="{{permitted}}" class="range">
     <button wx:for="{{periods}}" wx:key="*this" data-days="{{item}}" class="{{days === item ? 'selected' : ''}}" bindtap="selectDays">近 {{item}} 天</button>

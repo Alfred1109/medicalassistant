@@ -28,10 +28,10 @@ function getRoleHome(role) {
   return getRoleNavigation(role)[0]?.url || AUTH_HOME;
 }
 
-function returnToRoleHome(role) {
+function returnToRoleHome(role, confirmedPages) {
   const home = getRoleHome(role);
   if (home === AUTH_HOME) wx.reLaunch({ url: home });
-  else switchTopLevel(home);
+  else switchTopLevel(home, confirmedPages);
 }
 
 function openMetricHistory(metrics, id) {
@@ -77,7 +77,7 @@ function switchTopLevel(url, confirmedPages) {
   if (states.includes('draft') && !confirmedPages) {
     switchingTopLevel = true;
     wx.showModal({
-      title: '放弃未保存的内容？', content: '切换栏目会关闭正在填写的页面。', confirmText: '放弃并切换', cancelText: '继续填写',
+      title: '放弃未保存的内容？', content: '切换栏目会关闭正在填写的页面。', confirmText: '放弃填写', cancelText: '继续填写',
       success(result) {
         complete();
         const stack = getCurrentPages();

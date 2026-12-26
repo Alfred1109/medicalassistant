@@ -1,5 +1,53 @@
+<template name="rehabDetail">
+  <view class="report-details">
+    <view wx:if="{{report.snapshot.goal}}" class="report-note">康复目标：{{report.snapshot.goal}}</view>
+    <block wx:if="{{report.kind === 'outcome'}}">
+      <view class="report-title">本期前后对照</view>
+      <view class="report-meta">前后变化不能单独证明训练效果。</view>
+      <view wx:if="{{!report.snapshot.comparisons.length}}" class="report-meta">暂无可比记录。</view>
+      <view wx:for="{{report.snapshot.comparisons}}" wx:for-item="comparison" wx:key="index" class="comparison-card">
+        <view class="comparison-heading">{{comparison.heading}}</view>
+        <view class="comparison-values">
+          <view><view class="report-meta">初次</view><text class="comparison-value">{{comparison.priorText}}</text></view>
+          <text class="comparison-arrow" aria-hidden="true">→</text>
+          <view><view class="report-meta">末次</view><text class="comparison-value">{{comparison.valueText}}</text></view>
+          <text class="comparison-change">{{comparison.changeText}}</text>
+        </view>
+        <view class="report-meta">{{comparison.sourceText}} · {{comparison.periodText}}</view>
+      </view>
+      <view wx:if="{{report.snapshot.hasVideoComparison}}" class="report-meta">视频角度仅供参考，不替代临床测量。</view>
+    </block>
+    <view wx:for="{{report.snapshot.measurements}}" wx:for-item="measurement" wx:key="index" class="report-finding"><text>{{measurement.label}}</text><view>{{measurement.value}} {{measurement.unit}}</view></view>
+    <view class="report-title">康复结论</view><view class="report-note">{{report.conclusion || '暂无内容'}}</view>
+    <view class="report-title">后续建议</view><view class="report-note">{{report.next_steps || '暂无内容'}}</view>
+  </view>
+</template>
 <view class="page report-page care-cover {{themeClass}}">
+  <page-back id="page-back" />
   <view wx:if="{{!patientAccess}}" class="report-card">请先使用患者账号登录并确认身份。</view>
+  <block wx:elif="{{rehabView}}">
+    <view class="report-heading"><text class="report-section-title">康复报告</text><button class="secondary refresh-btn" disabled="{{rehabLoading}}" bindtap="refreshRehabReports" aria-label="刷新康复报告">↻</button></view>
+    <view wx:if="{{invalidOutcome}}" class="report-card report-error">报告入口无效，请返回方案重试。</view>
+    <view wx:if="{{focusedRehabLoading}}" class="report-card report-meta">正在读取康复效果报告…</view>
+    <view wx:if="{{focusedRehabError}}" class="report-card report-error">{{focusedRehabError}}<button class="secondary" bindtap="loadFocusedOutcome">重新读取效果报告</button></view>
+    <view wx:if="{{focusedRehab}}" class="report-card">
+      <view class="report-title">康复效果报告</view>
+      <view class="report-meta">{{focusedRehab.plan_name || '康复方案'}} · {{focusedRehab.start_date}} 至 {{focusedRehab.end_date}}</view>
+      <template is="rehabDetail" data="{{report: focusedRehab}}" />
+    </view>
+    <view wx:if="{{rehabLoading && !rehabLoaded}}" class="report-card report-meta">正在读取康复报告…</view>
+    <view wx:if="{{rehabError}}" class="report-card report-error">{{rehabError}}<button class="secondary" bindtap="refreshRehabReports">重新读取</button></view>
+    <view wx:if="{{rehabLoaded && !rehabLoading && !rehabError && !rehabReports.length && !focusedRehab && !focusedRehabLoading}}" class="report-card report-meta">暂无其他已发布的康复报告，可联系医护了解进度。</view>
+    <view wx:for="{{rehabReports}}" wx:key="id" wx:if="{{item.id !== focusedRehab.id}}" class="report-card">
+      <view class="report-title">{{item.kindLabel}}</view>
+      <view class="report-meta">{{item.plan_name || '康复方案'}} · {{item.start_date}} 至 {{item.end_date}}</view>
+      <button class="secondary" disabled="{{rehabDetailLoading}}" data-id="{{item.id}}" bindtap="openRehabReport">{{rehabSelected.id === item.id ? '收起报告' : '查看报告'}}</button>
+      <template wx:if="{{rehabSelected.id === item.id}}" is="rehabDetail" data="{{report: rehabSelected}}" />
+    </view>
+    <view wx:if="{{rehabDetailLoading}}" class="report-meta">正在读取报告内容…</view>
+    <view wx:if="{{rehabDetailError}}" class="report-error">{{rehabDetailError}} 点击报告可重试。</view>
+    <button wx:if="{{rehabHasMore}}" class="secondary" loading="{{rehabLoading}}" disabled="{{rehabLoading}}" bindtap="loadMoreRehab">加载更多</button>
+  </block>
   <block wx:else>
     <view class="care-heading">
       <button class="{{uploadOpen ? 'secondary' : 'primary'}} report-toggle" disabled="{{choosing || uploading}}" bindtap="toggleUpload">{{uploadOpen ? '收起上传' : '＋ 上传检查报告'}}</button>

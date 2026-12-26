@@ -2,6 +2,7 @@
   "navigationBarTitleText": "健康",
   "enablePullDownRefresh": true,
   "usingComponents": {
+    "page-back": "../../../components/page-back/index",
     "role-nav": "../../../components/role-nav/index"
   },
   "navigationBarBackgroundColor": "#f2f4f3",

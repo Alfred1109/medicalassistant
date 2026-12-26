@@ -1,4 +1,5 @@
 <view class="page {{themeClass}}">
+  <page-back id="page-back" />
   <view wx:if="{{!permitted}}" class="card" role="status">{{message}}</view>
   <block wx:else>
     <view class="card">

@@ -1,3 +1,4 @@
 {
-  "navigationBarTitleText": "F300 设备测试"
+  "navigationBarTitleText": "F300 设备测试",
+  "usingComponents": { "page-back": "../../../components/page-back/index" }
 }

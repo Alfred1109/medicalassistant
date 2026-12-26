@@ -107,7 +107,7 @@ Page({
     if (state === 'pending') return;
     const back = () => wx.navigateBack({ fail: () => this.goHome() });
     if (!state) return back();
-    wx.showModal({ title: '放弃其他未提交的反馈？', confirmText: '放弃并返回', cancelText: '继续填写',
+    wx.showModal({ title: '放弃其他未提交的反馈？', confirmText: '放弃填写', cancelText: '继续填写',
       success: result => { if (result.confirm && this.navigationState() !== 'pending') back(); } });
   },
   onLoad(options = {}) {
@@ -150,6 +150,12 @@ Page({
   onPullDownRefresh() { if (this.data.recordingOpen) return wx.stopPullDownRefresh(); this.loadPlan().finally(() => wx.stopPullDownRefresh()); },
   retryPlan() { return this.loadPlan(); },
   goHome() { returnToRoleHome(getSession()?.role); },
+  openPlanReport() {
+    const session = getSession();
+    const id = String(this.data.planId || '');
+    if (!sameSession(session) || this._planSessionKey !== sessionKey(session) || !this.data.plan?.completion || !/^[a-f\d]{24}$/i.test(id)) return;
+    wx.navigateTo({ url: `/pages/patient/reports/index?view=rehab&plan_id=${encodeURIComponent(id)}` });
+  },
   retryTrainingCycles() { return this.loadTrainingCycles(); },
   async loadPlan(session = getSession() || {}) {
     if (!session.identityConfirmed || session.role !== 'patient') return this.setData({ plan: null, feedback: [], loaded: true, error: '请先使用患者账号登录并确认身份。' });

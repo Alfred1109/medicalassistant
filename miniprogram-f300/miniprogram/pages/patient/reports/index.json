@@ -1,5 +1,8 @@
 {
-  "usingComponents": { "role-nav": "../../../components/role-nav/index" },
+  "usingComponents": {
+    "page-back": "../../../components/page-back/index",
+    "role-nav": "../../../components/role-nav/index"
+  },
   "navigationBarTitleText": "我的检查报告",
   "enablePullDownRefresh": true,
   "navigationBarBackgroundColor": "#f2f4f3",

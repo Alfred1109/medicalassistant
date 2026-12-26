@@ -1,4 +1,5 @@
 <view class="page dialogue {{themeClass}}">
+  <page-back id="page-back" />
   <view class="identity"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/assistant.svg" />康复助手</view>
   <view class="shortcuts">
     <button class="link" data-key="ecg" bindtap="openShortcut">手表心电</button>

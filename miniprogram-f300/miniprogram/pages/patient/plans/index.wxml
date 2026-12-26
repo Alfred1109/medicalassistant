@@ -1,4 +1,5 @@
 <view class="page care-cover {{themeClass}}">
+  <page-back id="page-back" />
 
   <view wx:if="{{!plans.length}}" class="patient-list">
     <view wx:if="{{loading && !loaded}}" class="state art-loading">正在读取康复方案…</view>
@@ -26,6 +27,7 @@
       <view class="plan-actions">
         <button wx:if="{{item.canTrain}}" class="history-link train" hover-class="patient-pressed" data-id="{{item.id}}" data-view="feedback" bindtap="openPlan">记录训练</button>
         <button class="history-link" hover-class="patient-pressed" aria-label="查看{{item.content.name || '康复方案'}}的执行记录" data-id="{{item.id}}" data-view="history" bindtap="openPlan">执行记录</button>
+        <button wx:if="{{item.completion}}" class="history-link" data-id="{{item.id}}" bindtap="openPlanReport">查看康复报告</button>
       </view>
     </view>
   </block>

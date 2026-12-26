@@ -1,5 +1,7 @@
 const { request, getSession, getAccessToken } = require('../../../services/api');
 const { matchesTrainingReview, matchesTrainingCycle } = require('../../../shared/contracts');
+const { webAppUrl } = require('../../../services/webNavigation');
+const { apiBaseUrl } = require('../../../config');
 
 const statusLabels = { completed: '已执行', partial: '部分执行', not_done: '未执行' };
 const reviewLabels = { pending: '待核验', verified: '核验通过', return_for_supplement: '退回补充' };
@@ -204,7 +206,7 @@ Page({
     const generation = this._generation;
     const open = () => this.current(generation) && this.selectPlan({ currentTarget: { dataset: { id: idOf(plan) } } });
     if (this.navigationState() !== 'draft') return open();
-    wx.showModal({ title: '切换方案？', content: '未保存的核验意见和周期编辑将被清除。', confirmText: '放弃并切换',
+    wx.showModal({ title: '切换方案？', content: '未保存的核验意见和周期编辑将被清除。', confirmText: '放弃填写', cancelText: '继续填写',
       success: result => { if (result.confirm) open(); } });
   },
   showAllFeedback() {
@@ -224,7 +226,7 @@ Page({
       return this.loadFeedback(true);
     };
     if (!this.data.feedback.some(row => row.note)) return apply();
-    wx.showModal({ title: '切换筛选？', content: '未保存的核验意见将被清除。', confirmText: '放弃并切换',
+    wx.showModal({ title: '切换筛选？', content: '未保存的核验意见将被清除。', confirmText: '放弃填写',
       cancelText: '继续填写', success: result => { if (result.confirm) apply(); } });
   },
   retryFeedback() { return this.loadFeedback(true); },
@@ -266,19 +268,21 @@ Page({
   async loadFeedbackVideos(event) {
     const index = Number(event.currentTarget.dataset.index);
     const row = this.data.feedback[index];
-    if (!row || row.videoLoading || row.videoReady || !row.reviewAttachments.length) return;
+    if (!row || row.videoLoading || !row.reviewAttachments.length) return;
     const generation = this._generation;
     const token = getAccessToken();
     if (!token) return this.markVideoError(generation, index, '登录状态已失效，请重新登录后核验视频。');
     this.setData({ [`feedback[${index}].videoLoading`]: true, [`feedback[${index}].videoError`]: '' });
-    const videos = [];
+    const videos = (row.videos || []).slice();
     try {
       for (const [attachmentIndex, attachment] of row.reviewAttachments.entries()) {
+        if (videos[attachmentIndex]?.url) continue;
         const url = await this.downloadVideo(generation, this.data.selectedPlanId, attachment, token);
         if (!this.current(generation)) return;
-        videos[attachmentIndex] = { ...attachment, url };
+        videos[attachmentIndex] = { ...attachment, url, playable: false };
+        this.setData({ [`feedback[${index}].videos`]: videos.slice() });
       }
-      this.setData({ [`feedback[${index}].videos`]: videos, [`feedback[${index}].videoReady`]: videos.length === row.reviewAttachments.length,
+      this.setData({ [`feedback[${index}].videos`]: videos, [`feedback[${index}].videoReady`]: videos.length === row.reviewAttachments.length && videos.every(video => video?.playable),
         [`feedback[${index}].videoLoading`]: false, [`feedback[${index}].videoError`]: '' });
       this.loadPoseAnalysis(generation, index, row);
     } catch (error) {
@@ -308,10 +312,10 @@ Page({
         header: { Authorization: `Bearer ${token}` },
         success: result => {
           if (!this.current(generation)) return reject(new Error('登录状态已变化，视频未加载。'));
-          if (result.statusCode !== 200 || !result.tempFilePath) return reject(new Error('训练视频加载失败，暂不能核验。'));
+          if (result.statusCode !== 200 || !result.tempFilePath) return reject(new Error('训练视频下载失败，暂不能核验。'));
           resolve(result.tempFilePath);
         },
-        fail: () => reject(new Error('训练视频加载失败，暂不能核验。')),
+        fail: () => reject(new Error('训练视频下载失败，暂不能核验。')),
       });
       if (task) (this._videoDownloads || (this._videoDownloads = [])).push(task);
     });
@@ -320,13 +324,27 @@ Page({
     if (!this.current(generation)) return;
     const feedback = this.data.feedback.slice();
     if (!feedback[index]) return;
-    feedback[index] = { ...feedback[index], videoLoading: false, videoReady: false, videos: [], videoError: message };
+    feedback[index] = { ...feedback[index], videoLoading: false, videoReady: false, videoError: message };
     this.setData({ feedback });
+  },
+  videoPlayable(event) {
+    if (!(Number(event.detail?.currentTime) > 0)) return;
+    const { id, url } = event.currentTarget.dataset;
+    const index = this.data.feedback.findIndex(row => row.id === id && row.videos.some(video => video?.url === url));
+    if (index < 0 || !this.current(this._generation) || this.data.feedback[index].videoLoading) return;
+    const row = this.data.feedback[index];
+    if (row.videos.find(video => video?.url === url)?.playable) return;
+    const videos = row.videos.map(video => video?.url === url ? { ...video, playable: true } : video);
+    this.setData({ [`feedback[${index}].videos`]: videos,
+      [`feedback[${index}].videoReady`]: !row.videoLoading && videos.length === row.reviewAttachments.length && videos.every(video => video?.playable) });
   },
   videoUnavailable(event) {
     const { id, url } = event.currentTarget.dataset;
-    const index = this.data.feedback.findIndex(row => row.id === id && row.videos.some(video => video.url === url));
-    if (index >= 0) this.markVideoError(this._generation, index, '视频无法播放，暂不能核验。');
+    const index = this.data.feedback.findIndex(row => row.id === id && row.videos.some(video => video?.url === url));
+    if (index < 0 || !this.current(this._generation) || this.data.feedback[index].videoLoading) return;
+    const videos = this.data.feedback[index].videos.map(video => video?.url === url ? { ...video, url: '', playable: false } : video);
+    this.setData({ [`feedback[${index}].videos`]: videos });
+    this.markVideoError(this._generation, index, '视频无法播放，暂不能核验。');
   },
   loadMoreFeedback() { return this.loadFeedback(false); },
   async loadFeedback(reset) {
@@ -374,6 +392,17 @@ Page({
     }, '训练周期已保存。', { cycleTitle: '', cycleStart: '', cycleEnd: '' });
   },
   onReviewNote(event) { this.setData({ [`feedback[${Number(event.currentTarget.dataset.index)}].note`]: event.detail.value }); },
+  copyWebReview(event) {
+    if (!this.current(this._generation)) return;
+    const row = this.data.feedback[Number(event.currentTarget.dataset.index)];
+    const { patientId, selectedPlanId } = this.data;
+    if (!row || !/^[A-Za-z0-9_-]{1,128}$/.test(patientId) || !/^[a-f\d]{24}$/i.test(selectedPlanId) || !/^[a-f\d]{24}$/i.test(row.id)) {
+      return wx.showToast({ title: '当前上下文无法生成链接', icon: 'none' });
+    }
+    const url = webAppUrl(apiBaseUrl, `/app/rehab-progress?patientId=${encodeURIComponent(patientId)}&planId=${encodeURIComponent(selectedPlanId)}&feedbackId=${encodeURIComponent(row.id)}`);
+    if (!url || typeof wx.setClipboardData !== 'function') return wx.showToast({ title: '无法生成电脑端链接', icon: 'none' });
+    wx.setClipboardData({ data: url, success: () => wx.showToast({ title: '已复制，请在电脑端登录', icon: 'none' }) });
+  },
   async reviewFeedback(event) {
     const index = Number(event.currentTarget.dataset.index);
     const row = this.data.feedback[index];

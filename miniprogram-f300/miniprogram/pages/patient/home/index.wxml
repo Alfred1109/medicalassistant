@@ -1,4 +1,5 @@
 <view class="page {{themeClass}} {{!taskView && !discover ? 'care-cover' : ''}}">
+  <page-back id="page-back" main="{{!taskView}}" />
   <view wx:if="{{error}}" class="state error">{{error}}</view>
   <view wx:elif="{{discover}}" class="discover">
     <view class="tool-search">
@@ -21,7 +22,7 @@
       <view class="hero-copy">
         <view class="brand">e智同行</view>
         <view class="title">{{userName}}，你好</view>
-        <view class="hero-subtitle" wx:if="{{todoLoaded && !todoError && !todoWarning && todos.length}}">有 {{todos.length}} 项待办</view>
+        <view class="hero-subtitle" wx:if="{{todoLoaded && !todoError && !todoWarning && todos.length}}">有 {{todos.length}} 项{{hasSuggestions ? '待办与建议' : '待办'}}</view>
         <view class="hero-subtitle" wx:elif="{{todoLoading && !todoLoaded}}">正在读取待办…</view>
       </view>
 
@@ -45,7 +46,7 @@
         <block wx:else>
           <view wx:if="{{nextTodo}}" class="next-task-content">
             <view class="next-label-row">
-              <view class="next-label">待你处理</view>
+              <view class="next-label">{{nextTodo.isSuggestion ? '建议完成' : '待你处理'}}</view>
               <view wx:if="{{todos.length > 1}}" class="todo-count-pill">共 {{todos.length}} 项</view>
             </view>
             <view class="next-title">{{nextTodo.title || '待处理事项'}}</view>
@@ -62,7 +63,7 @@
       <view class="patient-list data-section plan-section" aria-live="polite">
         <view wx:if="{{plansLoading && !plansLoaded}}" class="mini-state">正在读取康复方案…</view>
         <view wx:elif="{{plansError}}" class="mini-state error">{{plansError}}<button class="retry" data-block="plans" bindtap="retryBlock">重试</button></view>
-        <view wx:elif="{{plansLoaded && !plans.length && !planHint}}" class="empty-state"><image class="art-small" mode="aspectFit" aria-hidden="true" src="/art/route.svg" />目前没有已发布方案</view>
+        <view wx:elif="{{plansLoaded && !plans.length && !planHint}}" class="empty-state"><image class="art-small" mode="aspectFit" aria-hidden="true" src="/art/route.svg" />{{careStage || '目前没有已发布方案'}}<button class="heading-link" data-key="messages" bindtap="openSection">联系医护 ›</button></view>
         <view wx:for="{{plans}}" wx:key="id" class="plan-overview">
           <view class="plan-heading"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/plans.svg" />
             <text class="plan-name">{{item.content.name || '康复方案'}}</text>
@@ -73,6 +74,7 @@
           <view class="plan-actions">
             <button wx:if="{{!item.completion && item.hasExercise}}" class="plan-action primary" data-id="{{item.id}}" data-view="feedback" bindtap="openPlan">记录训练</button>
             <button class="plan-action secondary" data-id="{{item.id}}" bindtap="openPlan">{{item.completion ? '回看方案' : '查看方案'}}</button>
+            <button wx:if="{{item.completion}}" class="plan-action {{outcomePlanId === item.id && outcomeReportId ? 'primary' : 'secondary'}}" data-id="{{item.id}}" bindtap="openPlanReport">{{outcomePlanId === item.id && outcomeReportId ? '查看康复效果报告' : '查看康复报告'}}</button>
           </view>
           <navigator wx:if="{{item.canAsk}}" class="plan-ask" url="/pages/patient/assistant/index?version={{item.version_id}}"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/assistant.svg" />就此方案提问 ›</navigator>
         </view>
@@ -87,16 +89,24 @@
         <view wx:elif="{{todoError}}" class="mini-state error">{{todoError}}<button class="retry" data-block="todos" bindtap="retryBlock">重试</button></view>
         <block wx:else>
           <view wx:if="{{todoWarning}}" class="source-warning">{{todoWarning}}</view>
-          <view wx:if="{{todoLoaded && !todos.length && !todoWarning}}" class="empty-state"><image class="art-small" mode="aspectFit" aria-hidden="true" src="/art/journal.svg" />暂无待办</view>
+          <view wx:if="{{todoLoaded && !todos.length && !todoWarning && !careStage && !(outcomePlanId && outcomeReportId)}}" class="empty-state"><image class="art-small" mode="aspectFit" aria-hidden="true" src="/art/journal.svg" />暂无待办</view>
           <button wx:for="{{todos}}" wx:key="id" class="patient-link todo-row" hover-class="patient-pressed" data-id="{{item.id}}" bindtap="openTodo">
             <view class="patient-link-text">
-              <view class="row-title">{{item.title || '待处理事项'}}</view>
+              <view class="row-title">{{item.title || '待处理事项'}}{{item.isSuggestion ? ' · 建议' : ''}}</view>
               <view wx:if="{{item.description}}" class="data-meta">{{item.description}}</view>
             </view>
             <view aria-hidden="true" class="patient-link-arrow"/>
           </button>
         </block>
-        <button class="patient-link" data-key="plans" bindtap="openSection">
+        <button wx:if="{{outcomePlanId && outcomeReportId}}" class="patient-link" data-id="{{outcomePlanId}}" bindtap="openPlanReport">
+          <view class="patient-link-text">查看康复效果报告</view>
+          <view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
+        <button wx:elif="{{careStage}}" class="patient-link" data-key="messages" bindtap="openSection">
+          <view class="patient-link-text">{{careStage}}<text class="patient-link-detail">联系医护</text></view>
+          <view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
+        <button wx:elif="{{todoLoaded && !todoError}}" class="patient-link" data-key="plans" bindtap="openSection">
           <view class="patient-link-text">查看康复训练安排</view>
           <view aria-hidden="true" class="patient-link-arrow"/>
         </button>
@@ -114,7 +124,7 @@
         <button class="patient-link" hover-class="patient-pressed" data-key="followups" bindtap="openSection"><view class="patient-link-text">全部随访</view><view aria-hidden="true" class="patient-link-arrow"/></button>
       </view>
     <block wx:if="{{!taskView}}">
-      <view class="patient-list daily-entry">
+      <view wx:if="{{!hasDiarySuggestion}}" class="patient-list daily-entry">
         <button class="patient-link" hover-class="patient-pressed" data-key="daily-records" bindtap="openSection">
           <image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/daily-records.svg" />
           <view class="patient-link-text">记录今日感受<text class="patient-link-detail">疼痛、心情与睡眠</text></view>

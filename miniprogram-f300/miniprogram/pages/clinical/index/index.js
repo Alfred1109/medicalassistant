@@ -2,6 +2,8 @@ const { showDecision } = require('../../../utils/decision');
 const { request, getSession } = require('../../../services/api');
 const { patientSelfSnapshotDigest } = require('../../../utils/reviewEvidence');
 const { openCapture } = require('../../../services/navigation');
+const { webAppUrl } = require('../../../services/webNavigation');
+const { apiBaseUrl } = require('../../../config');
 const {
   validObjectId, matchesFollowupReview,
   VITAL_LABELS: vitalLabels,
@@ -17,10 +19,23 @@ const ALERTS_PATH = '/health/alerts/alerts';
 const alertStatusLabels = { active: '待处置', resolved: '已解决', ignored: '已忽略' };
 const emptyCareWork = {
   trainingQueue: [], trainingQueueLoading: false, trainingQueueError: '', trainingSkip: 0, trainingHasMore: false,
+  preparationOpen: false, preparationItems: [], preparationLoading: false, preparationError: '', preparationSkip: 0, preparationTotal: null, preparationHasMore: false,
   healthAlerts: [], alertsLoading: false, alertsError: '', alertStatus: 'active', alertsSkip: 0, alertsHasMore: false,
     selectedAlert: null, alertNote: '', alertSaving: false, alertDispositionError: '',
 };
 const roleLabels = { doctor: ROLE_LABELS.doctor, health_manager: ROLE_LABELS.health_manager };
+const preparationLabels = { intake: '核对入组资料', chart: '录入病历', assess: '开始初评', create: '创建康复方案', draft: '核对方案草稿' };
+const validRouteId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+function preparationWebPath(item, role) {
+  if (!validRouteId(item?.patient_id) || !Object.prototype.hasOwnProperty.call(preparationLabels, item.step)) return '';
+  const patient = encodeURIComponent(item.patient_id);
+  const prefix = role === 'health_manager' ? '/app/health-manager' : '/app/doctor';
+  if (item.step === 'intake') return role === 'doctor' ? `${prefix}/clinical?patientId=${patient}&action=intake` : '';
+  if (item.step === 'chart') return `${prefix}/health-records/${patient}?entry=chart`;
+  if (item.step === 'assess') return `${prefix}/icf?patientId=${patient}`;
+  if (item.step === 'draft' && !validRouteId(item.plan_id)) return '';
+  return `/app/rehab-plans?patientId=${patient}${item.step === 'create' ? '&create=1' : '&planId=' + encodeURIComponent(item.plan_id)}`;
+}
 const statusLabels = {
   pending_schedule: '待安排', scheduled: '待随访', awaiting_fill: '待填写', in_review: '待审阅', completed: '已完成',
   overdue: '逾期', lost: '已失访', canceled: '已取消', cancelled: '已取消', missed: '未到访', rescheduled: '已改期',
@@ -153,7 +168,10 @@ Page({
     if (!this.identityFrom(getSession()) || this.identityFrom(getSession()).key !== this._identityKey) { this.syncIdentity(); return; }
     if (this.data.selectedPatientId && !this.data.healthRecord && !this.data.detailLoading && !this.data.busy) this.loadPatientDetail(true);
     else if (['workbench', 'followups'].includes(this.data.viewMode) && !this.data.overviewLoading && !this.data.busy) this.loadFollowupOverview(true);
-    if (this.data.viewMode === 'workbench' && !this.data.selectedPatientId) this.loadCareWork();
+    if (this.data.viewMode === 'workbench' && !this.data.selectedPatientId) {
+      this.loadCareWork();
+      if (this.data.preparationOpen) this.loadPreparation();
+    }
   },
   identityFrom(session) {
     const user = session && session.user;
@@ -213,7 +231,7 @@ Page({
     return true;
   },
   async refresh() {
-    if (this.data.viewMode === 'workbench' && !this.data.selectedPatientId) await Promise.all([this.loadFollowupOverview(true), this.loadCareWork()]);
+    if (this.data.viewMode === 'workbench' && !this.data.selectedPatientId) await Promise.all([this.loadFollowupOverview(true), this.loadCareWork(), ...(this.data.preparationOpen ? [this.loadPreparation()] : [])]);
     else if (this.data.viewMode === 'followups' && !this.data.selectedPatientId) await this.loadFollowupOverview(true);
     else if (this.data.selectedPatientId) await Promise.all([
       this.loadPatientDetail(true), this.refreshSelectedAlert(),
@@ -358,6 +376,45 @@ Page({
   async loadMoreOverview() { await this.loadFollowupOverview(false); },
   async loadCareWork() {
     await Promise.all([this.loadTrainingQueue(), this.loadAlerts()]);
+  },
+  togglePreparation() {
+    if (!this.reconcileIdentity()) return;
+    const open = !this.data.preparationOpen;
+    this.setData({ preparationOpen: open });
+    if (open && this.data.preparationTotal === null && !this.data.preparationLoading) return this.loadPreparation();
+  },
+  async loadPreparation(more = false) {
+    if (this.data.preparationLoading || !this.isCurrentIdentity() || (more && !this.data.preparationHasMore)) return;
+    const generation = this._careWorkGeneration;
+    const identityKey = this._identityKey;
+    const skip = more ? this.data.preparationSkip : 0;
+    this.setData({ preparationLoading: true, preparationError: '' });
+    try {
+      const result = await request(`/rehabilitation/reports/preparation?skip=${skip}&limit=${WORKBENCH_PREVIEW_SIZE}`);
+      if (generation !== this._careWorkGeneration || !this.reconcileIdentity(identityKey)) return;
+      if (!Array.isArray(result?.items) || !Number.isSafeInteger(result.total) || result.items.length > WORKBENCH_PREVIEW_SIZE
+          || result.total < skip + result.items.length || (!result.items.length && skip < result.total)
+          || result.items.some(item => !preparationWebPath(item, this.data.sessionRole))) throw new Error('方案准备事项格式异常。');
+      const rows = result.items.map(item => ({ ...item, stepLabel: preparationLabels[item.step] }));
+      const previous = more ? this.data.preparationItems : [];
+      const preparationItems = [...new Map(previous.concat(rows).map(row => [row.patient_id + ':' + row.step + ':' + (row.plan_id || ''), row])).values()];
+      this.setData({ preparationItems, preparationSkip: skip + rows.length, preparationTotal: result.total,
+        preparationHasMore: rows.length > 0 && skip + rows.length < result.total });
+    } catch (error) {
+      if (generation === this._careWorkGeneration && this.reconcileIdentity(identityKey)) this.setData({ preparationError: errorText(error, '方案准备事项暂时无法读取。') });
+    } finally {
+      if (generation === this._careWorkGeneration && this.isCurrentIdentity(identityKey)) this.setData({ preparationLoading: false });
+    }
+  },
+  loadMorePreparation() { return this.loadPreparation(true); },
+  retryPreparation() { return this.loadPreparation(false); },
+  copyPreparationLink(event) {
+    if (!this.reconcileIdentity()) return;
+    const item = this.data.preparationItems[Number(event.currentTarget.dataset.index)];
+    const path = preparationWebPath(item, this.data.sessionRole);
+    const url = path && webAppUrl(apiBaseUrl, path);
+    if (!url || typeof wx.setClipboardData !== 'function') return wx.showToast({ title: '无法生成电脑端链接', icon: 'none' });
+    wx.setClipboardData({ data: url, success: () => wx.showToast({ title: '已复制，请在电脑端登录', icon: 'none' }) });
   },
   async loadTrainingQueue(more = false) {
     if (this.data.trainingQueueLoading || !this.isCurrentIdentity() || (more && !this.data.trainingHasMore)) return;
@@ -679,9 +736,10 @@ Page({
     const type = followupTypes.find((option) => option.value === item.follow_up_type);
     const evidenceSource = item.current_evidence && item.current_evidence.source;
     const manualEvidence = !item.effective_response && (evidenceSource === 'manual_entry' || (item.completion_data && item.completion_data.source === 'manual_entry'));
-    const canReview = (item.status === 'in_review' || (item.status === 'completed' && !!item.source_review_required))
-      && (item.provider_handed_off ? String(item.provider_id) === this.data.actorId
-        : [item.provider_id, item.created_by].map(String).includes(this.data.actorId));
+    const responsibleIds = Array.isArray(item.review_responsible_ids) ? item.review_responsible_ids.map(String)
+      : (item.provider_handed_off ? [item.provider_id] : [item.provider_id, item.created_by]).filter(Boolean).map(String);
+    const canReview = !!this.data.actorId && (item.status === 'in_review' || (item.status === 'completed' && !!item.source_review_required))
+      && responsibleIds.includes(this.data.actorId);
     const canApprove = canReview && item.status === 'in_review' && !item.source_review_required && manualEvidence;
     const canReevaluate = ['completed', 'canceled', 'missed', 'overdue'].includes(item.status) && !item.next_visit_id && !item.next_follow_up_id;
     const appointment = item.appointment_response;
@@ -693,6 +751,9 @@ Page({
       dispositionReason: dispositionReason(item),
       statusLabel: item.source_review_required ? '来源答卷待复核' : (statusLabels[item.status] || valueText(item.status)),
       typeLabel: type ? type.label : valueText(item.follow_up_type), dateLabel,
+      responsibilityLabel: item.provider_id ? (String(item.provider_id) === this.data.actorId ? '当前负责人：本人' : '当前负责人：其他医护') : '当前负责人未明确',
+      reviewResponsibilityLabel: (item.status === 'in_review' || item.source_review_required)
+        ? (canReview ? '本人可审阅' : '需责任医护审阅') : '',
       canComplete: ['scheduled', 'awaiting_fill', 'overdue', 'rescheduled'].includes(item.status),
       canReview, canApprove, canReevaluate,
       canDecideAppointment, appointmentLabel: appointment?.state === 'reschedule_requested' && !canDecideAppointment

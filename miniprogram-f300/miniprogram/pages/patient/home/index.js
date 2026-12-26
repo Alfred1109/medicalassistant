@@ -2,6 +2,10 @@ const { request, getSession } = require('../../../services/api');
 const { localRecordTime } = require('../../../utils/recordTime');
 const { hasWalkingActivity } = require('../../../shared/contracts');
 const { openCapture: openWatchCapture } = require('../../../services/navigation');
+const { webAppUrl } = require('../../../services/webNavigation');
+const { apiBaseUrl } = require('../../../config');
+const diaryUrl = '/pages/patient/daily-records/index';
+const todayDiaryUrl = diaryUrl + '?action=today';
 const sessionKey = (session) => `${String(session && session.user && (session.user.id || session.user.actor_id) || '')}|${String(session && session.sessionId || '')}`;
 const sameSession = (expected) => {
   const current = getSession() || {};
@@ -10,11 +14,18 @@ const sameSession = (expected) => {
 
 const emptySections = {
   nextFollowup: null, followupError: '', followupLoading: true,
-  todos: [], nextTodo: null, todoLoading: false, todoLoaded: false, todoError: '', todoWarning: '',
+  todos: [], nextTodo: null, hasSuggestions: false, hasDiarySuggestion: false, careStage: '', outcomePlanId: '', outcomeReportId: '',
+  todoLoading: false, todoLoaded: false, todoError: '', todoWarning: '',
   plans: [], planHint: '', plansTotal: null, plansLoading: false, plansLoaded: false, plansError: '',
 };
 
 function resolveTodo(item) {
+  if (item?.type === 'intake' && item.id === 'intake') {
+    return { label: '查看填写方式', guidance: true };
+  }
+  if (item?.type === 'diary' && /^diary:\d{4}-\d{2}-\d{2}$/.test(item.id || '')) {
+    return { label: '记录今日感受', url: todayDiaryUrl };
+  }
   if (item?.type === 'training_supplement'
       && /^[a-f\d]{24}$/i.test(item.plan_id || '') && /^[a-f\d]{24}$/i.test(item.feedback_id || '')) {
     return { label: '去补交训练材料',
@@ -73,22 +84,29 @@ Page({
     const current = () => sameSession(expected) && revision === this._todoRevision;
     this.setData({ todoLoading: true, todoError: '', todoWarning: '' });
     try {
-      const result = await request('/patients/todo-center');
+      const result = await request('/patients/todo-center?routine=true');
       if (!current()) return;
       if (!Array.isArray(result?.items) || !Array.isArray(result?.source_errors)) throw new Error('待办接口响应有误。');
+      const todos = result.items.map(item => ({ ...item, isSuggestion: item.type === 'intake' || item.type === 'diary' }));
+      const stages = { intake_review: '入组资料已提交，等待医护核对', awaiting_assessment: '资料已核对，等待初评',
+        awaiting_plan: '评估已完成，等待医护安排方案' };
       let nextTodo = null;
-      for (const item of result.items) {
+      for (const item of todos) {
         const action = resolveTodo(item);
         if (action) {
           nextTodo = { ...item, actionLabel: action.label };
           break;
         }
       }
-      this.setData({ todos: result.items, nextTodo, todoLoaded: true,
+      this.setData({ todos, nextTodo, hasSuggestions: todos.some(item => item.isSuggestion),
+        hasDiarySuggestion: todos.some(item => item.type === 'diary' && resolveTodo(item)),
+        careStage: todos.some(item => item.type === 'intake') ? '' : (stages[result.care_stage] || ''),
+        outcomePlanId: /^[a-f\d]{24}$/i.test(result.outcome_plan_id || '') ? result.outcome_plan_id : '', todoLoaded: true,
+        outcomeReportId: /^[a-f\d]{64}$/i.test(result.outcome_report_id || '') ? result.outcome_report_id : '',
         todoWarning: result.source_errors.length ? '部分待办来源暂时无法读取，以下为目前已加载的事项。' : '' });
     } catch (error) {
       if (!current()) return;
-      this.setData({ todos: [], nextTodo: null, todoLoaded: true, todoError: error.message || '待办事项加载失败。', todoWarning: '' });
+      this.setData({ todos: [], nextTodo: null, hasSuggestions: false, hasDiarySuggestion: false, careStage: '', outcomePlanId: '', outcomeReportId: '', todoLoaded: true, todoError: error.message || '待办事项加载失败。', todoWarning: '' });
     } finally { if (current()) this.setData({ todoLoading: false }); }
   },
   openTodo(event) {
@@ -97,6 +115,18 @@ Page({
     const item = this.data.todos.find(row => row.id === event.currentTarget.dataset.id);
     const action = resolveTodo(item);
     if (!action) return wx.showToast({ title: '该事项暂不能从此处打开', icon: 'none' });
+    if (action.guidance) {
+      const url = webAppUrl(apiBaseUrl, '/app/patient/clinical?action=intake');
+      const canCopy = !!url && typeof wx.setClipboardData === 'function';
+      return wx.showModal({ title: '填写入组资料',
+        content: canCopy ? '请将链接粘贴到浏览器，使用同一 MedVault 账号登录后填写。'
+          : '请在浏览器打开康复平台，使用同一 MedVault 账号登录，从康复首页补充入组资料。',
+        showCancel: canCopy, confirmText: canCopy ? '复制链接' : '知道了',
+        success: result => {
+          if (canCopy && result.confirm && sameSession(session)) wx.setClipboardData({ data: url,
+            fail: () => wx.showToast({title:'复制失败，请从浏览器的康复首页进入', icon:'none'}) });
+        } });
+    }
     wx.navigateTo({ url: action.url });
   },
   async loadUpcomingFollowup(session) {
@@ -189,7 +219,7 @@ Page({
       tasks: '/pages/patient/home/index?view=tasks',
       plans: '/pages/patient/plans/index',
       records: '/pages/patient/records/index',
-      'daily-records': '/pages/patient/daily-records/index',
+      'daily-records': this.data.discover ? diaryUrl : todayDiaryUrl,
       assistant: '/pages/patient/assistant/index',
       education: '/pages/patient/education/index',
       messages: '/pages/messages/index/index',
@@ -211,5 +241,15 @@ Page({
     if (!plan) return;
     const view = event.currentTarget.dataset.view === 'feedback' && !plan.completion ? '&view=feedback' : '';
     wx.navigateTo({ url: `/pages/patient/plan-detail/index?plan_id=${encodeURIComponent(id)}${view}` });
+  },
+  openPlanReport(event) {
+    const session = getSession();
+    const id = String(event.currentTarget.dataset.id || '');
+    if (!sameSession(session) || sessionKey(session) !== this._sessionKey || !/^[a-f\d]{24}$/i.test(id)) return;
+    const outcome = this.data.outcomePlanId === id && this.data.outcomeReportId ? '&outcome_id=' + this.data.outcomeReportId : '';
+    // Task view has no plan list. Only the authenticated to-do response may supply its destination.
+    if (this.data.taskView ? !outcome || this.data.todoLoading || this.data.todoError
+      : !this.data.plans.some(plan => plan.id === id && plan.completion)) return;
+    wx.navigateTo({ url: `/pages/patient/reports/index?view=rehab&plan_id=${encodeURIComponent(id)}${outcome}` });
   },
 });

@@ -1,1 +1,7 @@
-{"navigationBarTitleText":"心电记录","enablePullDownRefresh":true}
+{
+  "navigationBarTitleText": "心电记录",
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "page-back": "../../../components/page-back/index"
+  }
+}

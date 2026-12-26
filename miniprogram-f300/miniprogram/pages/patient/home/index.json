@@ -4,6 +4,7 @@
   "backgroundColor": "#f2f4f3",
   "enablePullDownRefresh": true,
   "usingComponents": {
+    "page-back": "../../../components/page-back/index",
     "role-nav": "../../../components/role-nav/index"
   }
 }

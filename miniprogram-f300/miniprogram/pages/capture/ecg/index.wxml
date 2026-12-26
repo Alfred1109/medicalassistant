@@ -1,4 +1,5 @@
 <view class="archive {{patient ? 'patient-layout' : 'staff-layout'}} {{themeClass}}">
+  <page-back id="page-back" />
   <view wx:if="{{detailOpen}}" class="top-row">
     <button class="secondary back" bindtap="showList">全部心电记录</button>
   </view>

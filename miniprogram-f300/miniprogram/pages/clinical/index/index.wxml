@@ -1,4 +1,5 @@
 <view class="page {{viewMode === 'workbench' && !selectedPatientId ? 'staff-home' : ''}} {{themeClass}}">
+  <page-back id="page-back" main="{{viewMode === 'workbench' || viewMode === 'patients'}}" />
   <view wx:if="{{viewMode === 'workbench' && !selectedPatientId}}" class="staff-banner scene-heading">
     <view class="scene-copy">
       <view class="staff-brand">e智同行</view>
@@ -28,6 +29,22 @@
   </view>
 
   <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="staff-tasks-title art-heading">{{sessionRole === 'health_manager' ? '服务跟进' : '临床待办'}}<view class="trail" aria-hidden="true"></view></view>
+  <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="card staff-queue-panel">
+    <view class="section-heading staff-overview-heading"><view class="staff-section-title">方案准备事项<text wx:if="{{preparationTotal !== null && !preparationError}}" class="staff-count">{{preparationTotal}} 项</text></view>
+      <button class="staff-link" bindtap="togglePreparation">{{preparationOpen ? '收起' : '查看事项'}} ›</button></view>
+    <block wx:if="{{preparationOpen}}">
+      <view class="muted">清单包括待核对入组、待建档、待初评和方案准备；未提交的入组资料不在此清单。请复制链接后使用同一医护账号在电脑端处理。</view>
+      <view wx:if="{{preparationError}}" class="notice error">{{preparationError}}<button class="secondary small" bindtap="retryPreparation">重新读取</button></view>
+      <view wx:elif="{{preparationLoading && !preparationItems.length}}" class="muted">正在读取准备事项…</view>
+      <view wx:elif="{{preparationTotal === 0}}" class="muted">当前清单暂无可处理准备事项。</view>
+      <view wx:for="{{preparationItems}}" wx:key="index" class="followup">
+        <view class="followup-title">{{item.patient_name || '患者'}} · {{item.stepLabel}}</view>
+        <view class="muted">下一步：{{item.stepLabel}}（电脑端）</view>
+        <button class="secondary small" data-index="{{index}}" bindtap="copyPreparationLink">复制电脑端处理链接</button>
+      </view>
+      <button wx:if="{{preparationHasMore}}" class="secondary more" loading="{{preparationLoading}}" disabled="{{preparationLoading}}" bindtap="loadMorePreparation">加载更多准备事项</button>
+    </block>
+  </view>
   <block wx:if="{{sessionRole === 'doctor'}}"><include src="./training-queue.wxml" /></block>
   <view wx:if="{{(viewMode === 'followups' || (viewMode === 'workbench' && actorId)) && !selectedPatientId}}" class="card staff-queue-panel">
     <view wx:if="{{viewMode === 'workbench'}}" class="section-heading staff-overview-heading">
@@ -51,16 +68,19 @@
       <button class="{{followupFilters[followupFilterIndex].status === 'overdue' ? 'active' : ''}}" data-status="overdue" aria-pressed="{{followupFilters[followupFilterIndex].status === 'overdue'}}" bindtap="chooseQueueStatus">已逾期</button>
       <button class="{{followupFilters[followupFilterIndex].status === 'lost' ? 'active' : ''}}" data-status="lost" aria-pressed="{{followupFilters[followupFilterIndex].status === 'lost'}}" bindtap="chooseQueueStatus">已失访</button>
     </view>
+    <view wx:if="{{viewMode === 'followups' && actorId}}" class="muted">状态：{{followupFilters[followupFilterIndex].label}} · 计划日期：{{visitDay || '不限'}}</view>
+    <view wx:if="{{viewMode === 'followups' && actorId}}" class="muted">“已逾期”按记录状态筛选；日期按计划时间筛选，两个条件同时生效。</view>
     <picker wx:if="{{viewMode === 'followups' && actorId}}" range="{{followupFilters}}" range-key="label" value="{{followupFilterIndex}}"
       disabled="{{busy}}" bindchange="selectFollowupStatus">
       <view class="picker" aria-label="按随访状态筛选">更多状态　›</view>
     </picker>
     <button wx:if="{{error && !overviewLoading}}" class="secondary small" bindtap="refresh">重新读取随访</button>
     <view wx:if="{{overviewLoading}}" class="muted">正在读取随访记录…</view>
-    <view wx:elif="{{overviewItems.length === 0}}" class="empty">{{error ? '暂时无法读取随访记录，请下拉重试。' : (viewMode === 'workbench' ? '暂无随访待办。' : '当前授权范围内暂无随访记录。')}}</view>
+    <view wx:elif="{{overviewItems.length === 0}}" class="empty">{{error ? '暂时无法读取随访记录，请下拉重试。' : (viewMode === 'workbench' ? '暂无随访待办。' : ((visitDay || followupFilterIndex) ? '当前筛选条件下暂无随访记录。' : '当前授权范围内暂无随访记录。'))}}</view>
     <view wx:for="{{overviewItems}}" wx:key="id" class="followup">
       <view class="followup-head"><view class="followup-title">{{item.patientName}} · {{item.typeLabel}}</view><view class="status-tag">{{item.statusLabel}}</view></view>
       <view class="muted followup-date">{{item.dateLabel}}</view>
+      <view class="muted">{{item.responsibilityLabel}}{{item.reviewResponsibilityLabel ? ' · ' + item.reviewResponsibilityLabel : ''}}</view>
       <view class="description">{{item.descriptionLabel}}</view>
       <view wx:if="{{item.dispositionReason}}" class="muted description">处理原因 · {{item.dispositionReason}}</view>
       <view wx:if="{{item.appointmentLabel}}" class="muted">{{item.appointmentLabel}}{{item.appointmentDateLabel ? ' · ' + item.appointmentDateLabel : ''}}</view>
@@ -68,8 +88,8 @@
       <view wx:if="{{item.status === 'in_review'}}" class="muted">证据：{{item.evidenceLabel}}</view>
       <view class="actions">
         <button wx:if="{{item.canDecideAppointment}}" class="primary small" data-id="{{item.id}}" bindtap="openAppointmentDecision">处理改期</button>
-        <button wx:if="{{item.canComplete}}" class="{{viewMode === 'workbench' ? 'primary' : 'secondary'}} small" data-id="{{item.id}}" bindtap="openCompletion">录入结果</button>
-        <button wx:if="{{item.canReview}}" class="{{viewMode === 'workbench' ? 'primary' : 'secondary'}} small" data-id="{{item.id}}" bindtap="openReview">审阅</button>
+        <button wx:if="{{item.canComplete}}" class="{{viewMode === 'workbench' ? 'primary' : 'secondary'}} small" data-id="{{item.id}}" bindtap="openCompletion">手工录入</button>
+        <button wx:if="{{item.canReview}}" class="{{viewMode === 'workbench' ? 'primary' : 'secondary'}} small" data-id="{{item.id}}" bindtap="openReview">审阅结果</button>
         <button class="secondary small" data-patient-id="{{item.patientId}}" data-patient-name="{{item.patientName}}" bindtap="viewPatientFromFollowup">查看患者</button>
         <button wx:if="{{item.canReevaluate || item.managementActions.length}}" class="secondary small" data-id="{{item.id}}" bindtap="openFollowupMoreActions">更多操作</button>
       </view>
@@ -226,6 +246,7 @@
       <view wx:for="{{followups}}" wx:key="id" class="followup">
         <view class="followup-head"><view class="followup-title">{{item.typeLabel}}</view><view class="status-tag">{{item.statusLabel}}</view></view>
         <view class="muted followup-date">{{item.dateLabel}}</view>
+        <view class="muted">{{item.responsibilityLabel}}{{item.reviewResponsibilityLabel ? ' · ' + item.reviewResponsibilityLabel : ''}}</view>
         <view class="description">{{item.descriptionLabel}}</view>
         <view wx:if="{{item.dispositionReason}}" class="muted description">处理原因 · {{item.dispositionReason}}</view>
         <view wx:if="{{item.appointmentLabel}}" class="muted">{{item.appointmentLabel}}{{item.appointmentDateLabel ? ' · ' + item.appointmentDateLabel : ''}}</view>
@@ -234,8 +255,8 @@
         <view wx:if="{{item.followup_summary}}" class="muted">小结：{{item.followup_summary.conclusion}}</view>
         <view class="actions">
           <button wx:if="{{item.canDecideAppointment}}" class="primary small" data-id="{{item.id}}" bindtap="openAppointmentDecision">处理改期</button>
-          <button wx:if="{{item.canComplete}}" class="secondary small" data-id="{{item.id}}" bindtap="openCompletion">录入结果</button>
-          <button wx:if="{{item.canReview}}" class="secondary small" data-id="{{item.id}}" bindtap="openReview">审阅</button>
+          <button wx:if="{{item.canComplete}}" class="secondary small" data-id="{{item.id}}" bindtap="openCompletion">手工录入</button>
+          <button wx:if="{{item.canReview}}" class="secondary small" data-id="{{item.id}}" bindtap="openReview">审阅结果</button>
           <button wx:if="{{item.canReevaluate}}" class="secondary small" data-id="{{item.id}}" bindtap="openReevaluate">安排复评</button>
           <button wx:if="{{item.managementActions.length}}" class="secondary small" data-id="{{item.id}}" bindtap="openFollowupManagement">管理随访</button>
         </view>
@@ -258,7 +279,9 @@
   </view>
   <view wx:if="{{completionTarget}}" class="modal-mask">
     <view class="modal">
-      <view class="section-title">录入随访结果</view>
+      <view class="section-title">手工录入随访结果</view>
+      <view class="detail-block">{{completionTarget.patientName || selectedPatientName || '当前患者'}} · {{completionTarget.typeLabel}} · {{completionTarget.dateLabel}}</view>
+      <view class="muted">提交后进入待医护审阅，不等于审阅通过；问卷答卷请在问卷任务中核实。</view>
       <view wx:if="{{error}}" class="notice error">{{error}}</view>
       <view wx:for="{{completionTarget.questions}}" wx:key="question_id" class="answer-row">
         <view>{{item.question_text}}{{item.required ? '（必填）' : ''}}</view>
@@ -272,6 +295,7 @@
   <view wx:if="{{reviewTarget}}" class="modal-mask">
     <view class="modal">
       <view class="section-title">审阅随访</view>
+      <view class="muted">请核对来源与结果；通过后才完成本次审阅。</view>
       <view class="detail-block">{{reviewTarget.patientName}} · {{reviewTarget.patient_id}}<view>{{reviewTarget.typeLabel}} · {{reviewTarget.dateLabel}}</view></view>
       <view wx:if="{{error}}" class="notice error">{{error}}</view>
       <view>结果：{{reviewTarget.resultLabel || '未记录'}}</view><view>证据：{{reviewTarget.evidenceLabel}}</view>

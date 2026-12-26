@@ -10,8 +10,7 @@
 .label { margin: 20rpx 0 10rpx; color: var(--ink); font-size: var(--type-body); font-weight: 600; }
 .field, .textarea { box-sizing: border-box; width: 100%; margin-top: 10rpx; padding: 22rpx; border-radius: 16rpx; background: var(--canvas); border: 1rpx solid var(--line); color: var(--ink); font-size: var(--type-body); }
 .textarea { min-height: 150rpx; }
-.switch-row, .row { display: flex; align-items: center; justify-content: space-between; }
-.switch-row { margin: 24rpx 0; color: var(--ink); font-size: var(--type-body); }
+.row { display: flex; align-items: center; justify-content: space-between; }
 .primary { margin-top: 22rpx; color: var(--on-accent); background: var(--accent); font-size: var(--type-action); }
 .secondary { margin-top: 16rpx; color: var(--accent); background: var(--accent-soft); font-size: var(--type-status); }
 .record-actions { display: flex; gap: 16rpx; margin-top: 20rpx; }
@@ -35,11 +34,12 @@
 
 .quick-chips { display: flex; flex-wrap: wrap; gap: 10rpx; margin: 8rpx 0 6rpx; }
 button.quick-chip {
-  flex: 0 0 auto; width: auto; min-height: 76rpx; margin: 0; padding: 12rpx 22rpx;
+  flex: 0 0 auto; width: auto; min-height: 44px; margin: 0; padding: 12rpx 22rpx;
   border-radius: 999rpx; border: 1rpx solid var(--line); background: var(--canvas);
   color: var(--ink); font-size: var(--type-status); font-weight: 400; line-height: 1.35;
 }
 button.quick-chip::after { border: 0; }
+.exercise-choice button.quick-chip { flex: 1; font-size: var(--type-body); }
 button.quick-chip.selected {
   border-color: var(--accent); background: var(--accent-soft);
   color: var(--accent); font-weight: 700;

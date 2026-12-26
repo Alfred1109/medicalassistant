@@ -66,4 +66,11 @@ Page({
     const history = view === 'history' ? '&view=history' : view === 'feedback' ? '&view=feedback' : '';
     wx.navigateTo({ url: `/pages/patient/plan-detail/index?plan_id=${encodeURIComponent(id)}${history}` });
   },
+  openPlanReport(event) {
+    const session = getSession();
+    const id = String(event.currentTarget.dataset.id || '');
+    if (!sameSession(session) || this._sessionKey !== sessionKey(session) || !/^[a-f\d]{24}$/i.test(id) ||
+      !this.data.plans.some(plan => plan.id === id && plan.completion)) return;
+    wx.navigateTo({ url: `/pages/patient/reports/index?view=rehab&plan_id=${encodeURIComponent(id)}` });
+  },
 });

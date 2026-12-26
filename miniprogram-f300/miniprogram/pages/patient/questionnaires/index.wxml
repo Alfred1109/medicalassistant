@@ -1,4 +1,5 @@
 <view class="page {{themeClass}}">
+  <page-back id="page-back" />
   <view class="heading"><view class="entry-heading"><image aria-hidden="true" src="/pages/patient/home/icons/questionnaires.svg" /><view class="title">我的问卷</view></view></view>
   <view wx:if="{{!taskDetail}}" class="task-filters">
     <button wx:for="{{filters}}" wx:key="value" class="task-filter {{statusFilter === item.value ? 'selected' : ''}}"

@@ -1,4 +1,7 @@
 {
   "navigationBarTitleText": "知识中心",
-  "usingComponents": { "role-nav": "../../../components/role-nav/index" }
+  "usingComponents": {
+    "page-back": "../../../components/page-back/index",
+    "role-nav": "../../../components/role-nav/index"
+  }
 }

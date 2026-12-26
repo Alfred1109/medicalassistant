@@ -405,7 +405,7 @@ test('patient home opens the exact training supplement and the plan focuses it e
   const todo = { id: 'training-supplement:' + feedbackId, type: 'training_supplement', plan_id: planId, feedback_id: feedbackId };
   const home = loadPage('pages/patient/home/index.js', {
     session: patientSession(),
-    respond: (url) => url === '/patients/todo-center' ? { items: [todo], source_errors: [] }
+    respond: (url) => url === '/patients/todo-center?routine=true' ? { items: [todo], source_errors: [] }
       : url.includes('my-plans') ? { items: [], total: 0 } : [],
   });
   const details = loadPage('pages/patient/plan-detail/index.js', {
@@ -764,7 +764,7 @@ test('patient home prioritizes the next todo and the current published plan whil
     session: patientSession(),
     wxStub: { navigateTo: ({ url }) => navigation.push(url) },
     respond: async (url) => {
-      if (url === '/patients/todo-center') return {
+      if (url === '/patients/todo-center?routine=true') return {
         items: [{ id: 'questionnaire:0123456789abcdef01234567', type: 'questionnaire', title: '出院随访问卷', description: '请在本周完成' }],
         source_errors: ['consents_unavailable'],
       };
@@ -775,7 +775,7 @@ test('patient home prioritizes the next todo and the current published plan whil
   page.onShow();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(calls.map(call => call.url), [
-    '/patients/todo-center', '/rehabilitation/publications/my-plans?skip=0&limit=5', '/health-records/followups/upcoming?days=7',
+    '/patients/todo-center?routine=true', '/rehabilitation/publications/my-plans?skip=0&limit=5', '/health-records/followups/upcoming?days=7',
   ]);
   assert.equal(page.data.todos[0].title, '出院随访问卷');
   assert.match(page.data.todoWarning, /以下为目前已加载的事项/);
@@ -811,7 +811,7 @@ test('patient home routes a completed plan to its history instead of the feedbac
         items: [{ intervention_type: 'exercise' }],
         completion: { completed_at: '2026-12-02T02:00:00Z' },
       }] };
-      if (url === '/patients/todo-center') return { items: [], source_errors: [] };
+      if (url === '/patients/todo-center?routine=true') return { items: [], source_errors: [] };
       return [];
     },
   });
@@ -835,7 +835,7 @@ test('full task view shows the canonical to-do feed and upcoming follow-up', asy
   page.onShow();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(page.data.todoLoaded, true);
-  assert.deepEqual(calls.map(call => call.url), ['/patients/todo-center', '/health-records/followups/upcoming?days=7']);
+  assert.deepEqual(calls.map(call => call.url), ['/patients/todo-center?routine=true', '/health-records/followups/upcoming?days=7']);
   assert.equal(page.data.nextFollowup.title, '电话随访');
 });
 
@@ -897,8 +897,8 @@ test('patient home surfaces todo failures for retry and leaves other sections in
   const { page, calls } = loadPage('pages/patient/home/index.js', {
     session: patientSession(),
     respond: async (url) => {
-      if (url === '/patients/todo-center' && todoRequests++ === 0) throw new Error('服务暂不可用');
-      if (url === '/patients/todo-center') return { items: [], source_errors: [] };
+      if (url === '/patients/todo-center?routine=true' && todoRequests++ === 0) throw new Error('服务暂不可用');
+      if (url === '/patients/todo-center?routine=true') return { items: [], source_errors: [] };
       if (url.startsWith('/rehabilitation/publications/my-plans')) return { items: [] };
       return {};
     },
@@ -911,7 +911,7 @@ test('patient home surfaces todo failures for retry and leaves other sections in
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(page.data.todoError, '');
   assert.equal(page.data.todoLoaded, true);
-  assert.equal(calls.filter(call => call.url === '/patients/todo-center').length, 2);
+  assert.equal(calls.filter(call => call.url === '/patients/todo-center?routine=true').length, 2);
 });
 
 test('patient home ignores stale section results after switching accounts', async () => {
@@ -923,7 +923,7 @@ test('patient home ignores stale section results after switching accounts', asyn
     respond: async (url) => {
       const owner = current.user.id;
       if (owner === 'patient-1') await firstSession;
-      if (url === '/patients/todo-center') return { items: [{ id: owner }], source_errors: [] };
+      if (url === '/patients/todo-center?routine=true') return { items: [{ id: owner }], source_errors: [] };
       return { items: [{ id: owner }], total: 1 };
     },
   });
@@ -1402,4 +1402,95 @@ test('plan list formats API timestamps locally without shifting calendar-only da
   assert.equal(plan.startLabel, new Date(start).getDate() === 25 ? '2026-12-25' : '2026-12-24');
   assert.equal(plan.endLabel, '2027-01-07');
   assert.equal(plan.content.start_date, start);
+});
+
+test('patient routine suggestions route only known types and never auto-open a web page', async () => {
+  const navigation = [], dialogs = [], toasts = [];
+  const { page } = loadPage('pages/patient/home/index.js', {
+    session: patientSession(),
+    respond: url => url.includes('todo-center') ? { items: [
+      { id: 'intake', type: 'intake', title: '补充入组资料' },
+      { id: 'diary:2026-12-26', type: 'diary', title: '今日记录' },
+      { id: 'diary:bad', type: 'diary' },
+    ], source_errors: [], care_stage: 'awaiting_plan' } : url.includes('my-plans') ? { items: [], total: 0 } : [],
+  });
+  await page.onShow();
+  assert.equal(page.data.nextTodo.isSuggestion, true);
+  assert.equal(page.data.hasDiarySuggestion, true);
+  assert.equal(page.data.careStage, '');
+  const previous = global.wx;
+  global.wx = { navigateTo: ({ url }) => navigation.push(url), showModal: value => dialogs.push(value), showToast: value => toasts.push(value) };
+  try {
+    for (const id of ['intake', 'diary:2026-12-26', 'diary:bad']) page.openTodo({ currentTarget: { dataset: { id } } });
+    const diary = { currentTarget: { dataset: { key: 'daily-records' } } };
+    page.openSection(diary);
+    page.setData({ discover: true });
+    page.openSection(diary);
+  } finally { global.wx = previous; }
+  assert.match(dialogs[0].content, /浏览器/);
+  assert.equal(dialogs[0].showCancel, false);
+  assert.deepEqual(navigation, [
+    '/pages/patient/daily-records/index?action=today',
+    '/pages/patient/daily-records/index?action=today',
+    '/pages/patient/daily-records/index',
+  ]);
+  assert.equal(toasts.length, 1);
+});
+
+test('intake handoff copies only the configured patient form on confirmation', async () => {
+  const copies = [], dialogs = [];
+  let session = patientSession();
+  const { page } = loadPage('pages/patient/home/index.js', { session: () => session,
+    respond: url => url.includes('todo-center') ? {items:[{id:'intake',type:'intake',href:'https://untrusted.test/'}],source_errors:[]}
+      : url.includes('my-plans') ? {items:[],total:0} : [] });
+  await page.onShow();
+  const previous = global.wx;
+  global.wx = { showModal: modal => dialogs.push(modal), setClipboardData: ({data}) => copies.push(data) };
+  try {
+    const open = () => page.openTodo({ currentTarget: { dataset: { id: 'intake' } } });
+    open();
+    assert.equal(copies.length, 0);
+    dialogs[0].success({confirm:false});
+    assert.equal(copies.length, 0);
+    open();
+    dialogs[1].success({confirm:true});
+    assert.deepEqual(copies, [require('../miniprogram/config').apiBaseUrl.replace(/\/api\/?$/, '') + '/app/patient/clinical?action=intake']);
+    open();
+    session = patientSession('other');
+    dialogs[2].success({confirm:true});
+    assert.equal(copies.length, 1);
+  } finally { global.wx = previous; }
+});
+
+test('patient home shows only recognised care stages and links completed plan report with matching context', async () => {
+  const id = 'a'.repeat(24), navigated = [];
+  const { page } = loadPage('pages/patient/home/index.js', { session: patientSession(),
+    respond: url => url.includes('todo-center') ? { items: [], source_errors: [], care_stage: 'awaiting_assessment', outcome_plan_id: id, outcome_report_id: 'a'.repeat(64) }
+      : url.includes('my-plans') ? { items: [{ id, content: {}, items: [], completion: {} }], total: 1 } : [] });
+  await page.onShow();
+  assert.equal(page.data.careStage, '资料已核对，等待初评');
+  assert.equal(page.data.outcomePlanId, id);
+  const previous = global.wx;
+  global.wx = { navigateTo: ({ url }) => navigated.push(url) };
+  try { page.openPlanReport({ currentTarget: { dataset: { id } } }); } finally { global.wx = previous; }
+  assert.deepEqual(navigated, [`/pages/patient/reports/index?view=rehab&plan_id=${id}&outcome_id=${'a'.repeat(64)}`]);
+});
+
+test('patient task view opens only the reported outcome without loading a second plan list', async () => {
+  const id = 'b'.repeat(24), report = 'e'.repeat(64), navigated = [];
+  const { page, calls } = loadPage('pages/patient/home/index.js', { session: patientSession(),
+    respond: url => url.includes('todo-center') ? {items:[],source_errors:[],outcome_plan_id:id,outcome_report_id:report} : [] });
+  page.onLoad({view:'tasks'});
+  await page.onShow();
+  assert.equal(calls.some(call => call.url.includes('my-plans')),false);
+  const previous = global.wx;
+  global.wx = {navigateTo: ({url}) => navigated.push(url)};
+  try {
+    const open = id => page.openPlanReport({currentTarget:{dataset:{id}}});
+    open('a'.repeat(24));
+    open(id);
+    page.setData({outcomeReportId:''});
+    open(id);
+    assert.deepEqual(navigated,[`/pages/patient/reports/index?view=rehab&plan_id=${id}&outcome_id=${report}`]);
+  } finally { global.wx = previous; }
 });

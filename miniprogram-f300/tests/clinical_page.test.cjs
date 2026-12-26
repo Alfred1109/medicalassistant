@@ -12,6 +12,8 @@ function harness(handler) {
   const wx = {
     getStorageSync() { return ''; }, removeStorageSync() {}, stopPullDownRefresh() {},
     showModal(options) { options.success({ confirm: true }); },
+    showToast(options) { calls.push({ toast: options.title }); },
+    setClipboardData(options) { calls.push({ clipboard: options.data }); options.success?.(); },
     navigateTo({ url }) { calls.push({ navigationUrl: url }); },
     navigateBack() { calls.push({ wentBack: true }); },
     pageScrollTo(options) { if (options.selector) calls.push({ selector: options.selector }); },
@@ -31,6 +33,8 @@ function harness(handler) {
       if (name === '../../../utils/decision') return require('../miniprogram/utils/decision');
       if (name === '../../../services/api') return api;
       if (name === '../../../services/navigation') return { openCapture: (patientId, intent) => calls.push({ capturePatientId: patientId, intent }) };
+      if (name === '../../../services/webNavigation') return require('../miniprogram/services/webNavigation');
+      if (name === '../../../config') return { apiBaseUrl: 'https://rehab.example/api' };
       if (name === '../../../utils/reviewEvidence') return require('../miniprogram/utils/reviewEvidence');
       if (name === '../../../shared/contracts') return require('../miniprogram/shared/contracts');
       throw new Error(`Unexpected require: ${name}`);
@@ -753,6 +757,92 @@ test('follow-up calendar combines clinic days with status and clears them indepe
   const cleared = new URL(calls.at(-1).url).searchParams;
   assert.equal(cleared.get('status'),'in_review');
   assert.equal(cleared.has('start_date'),false);
+});
+
+test('follow-up responsibility uses server reviewer scope and does not confuse author with handed-off owner', () => {
+  const { page } = harness(() => []);
+  page.setData({ actorId: 'staff-a' });
+  const base = { status:'in_review', provider_id:'staff-b', created_by:'staff-a', current_evidence:{source:'manual_entry'} };
+  const handed = page.formatFollowup({...base, provider_handed_off:true, review_responsible_ids:['staff-b']});
+  assert.equal(handed.canReview, false);
+  assert.equal(handed.responsibilityLabel, '当前负责人：其他医护');
+  assert.equal(handed.reviewResponsibilityLabel, '需责任医护审阅');
+  const shared = page.formatFollowup({...base, review_responsible_ids:['staff-a','staff-b']});
+  assert.equal(shared.canReview, true);
+  assert.equal(shared.reviewResponsibilityLabel, '本人可审阅');
+  assert.equal(page.formatFollowup({...base, review_responsible_ids:[]}).canReview, false);
+  assert.equal(page.formatFollowup({...base, provider_id:'staff-a'}).responsibilityLabel, '当前负责人：本人');
+});
+
+test('preparation loads only on request, paginates, and copies scoped computer links', async () => {
+  const items = [
+    { patient_id:'p1', patient_name:'患者甲', step:'intake' },
+    { patient_id:'p2', patient_name:'患者乙', step:'chart' },
+    { patient_id:'p3', patient_name:'患者丙', step:'assess' },
+    { patient_id:'p4', patient_name:'患者丁', step:'create' },
+    { patient_id:'p5', patient_name:'患者戊', step:'draft', plan_id:'plan5' },
+  ];
+  const { page, api, calls } = harness(({ url }) => {
+    if (!url.includes('/preparation?')) throw new Error('unexpected request');
+    const query = new URL(url).searchParams;
+    const skip = Number(query.get('skip'));
+    return { items:items.slice(skip, skip + 3), total:items.length };
+  });
+  api.setSession({ id:'doctor-1', role:'doctor' });
+  page._identityKey = 'doctor:doctor-1:1'; page._careWorkGeneration = 0;
+  page.setData({ actorId:'doctor-1', sessionRole:'doctor', viewMode:'workbench' });
+  assert.equal(calls.length, 0, 'preparation is not preloaded');
+  await page.togglePreparation();
+  assert.equal(page.data.preparationItems.length, 3);
+  assert.equal(page.data.preparationHasMore, true);
+  await page.loadMorePreparation();
+  assert.equal(page.data.preparationItems.length, 5);
+  assert.equal(page.data.preparationHasMore, false);
+  page.copyPreparationLink({currentTarget:{dataset:{index:0}}});
+  page.copyPreparationLink({currentTarget:{dataset:{index:3}}});
+  page.copyPreparationLink({currentTarget:{dataset:{index:4}}});
+  assert.deepEqual(calls.filter(call => call.clipboard).map(call => call.clipboard), [
+    'https://rehab.example/app/doctor/clinical?patientId=p1&action=intake',
+    'https://rehab.example/app/rehab-plans?patientId=p4&create=1',
+    'https://rehab.example/app/rehab-plans?patientId=p5&planId=plan5',
+  ]);
+  api.setSession({id:'another',role:'doctor'});
+  page.copyPreparationLink({currentTarget:{dataset:{index:0}}});
+  assert.equal(calls.filter(call => call.clipboard).length, 3, 'another identity cannot copy prior account data');
+});
+
+test('therapist cannot follow a doctor-only intake link from preparation', async () => {
+  const { page, api, calls } = harness(() => ({items:[{patient_id:'p1',patient_name:'示例',step:'intake'}],total:1}));
+  api.setSession({id:'staff',role:'health_manager'});
+  page._identityKey = 'health_manager:staff:1'; page._careWorkGeneration = 0;
+  page.setData({actorId:'staff',sessionRole:'health_manager',viewMode:'workbench'});
+  await page.togglePreparation();
+  assert.match(page.data.preparationError,/格式异常/);
+  assert.equal(page.data.preparationItems.length,0);
+  page.copyPreparationLink({currentTarget:{dataset:{index:0}}});
+  assert.equal(calls.filter(call => call.clipboard).length,0);
+});
+
+test('preparation rejects incomplete pages and discards results after identity change', async () => {
+  let finish;
+  const { page, api } = harness(() => new Promise(resolve => { finish = resolve; }));
+  api.setSession({id:'doctor-1',role:'doctor'});
+  page._identityKey = 'doctor:doctor-1:1'; page._careWorkGeneration = 0;
+  page.setData({actorId:'doctor-1',sessionRole:'doctor',viewMode:'workbench'});
+  const pending = page.togglePreparation();
+  api.clearSession();
+  finish({items:[{patient_id:'p1',patient_name:'示例',step:'intake'}],total:1});
+  await pending;
+  assert.equal(page.data.preparationItems.length,0);
+  assert.equal(page.data.preparationOpen,false);
+  api.setSession({id:'doctor-1',role:'doctor'});
+  page._identityKey = page.identityFrom(api.getSession()).key;
+  page.setData({actorId:'doctor-1',sessionRole:'doctor',viewMode:'workbench'});
+  const invalid = page.togglePreparation();
+  finish({items:[],total:2});
+  await invalid;
+  assert.match(page.data.preparationError,/格式异常/);
+  assert.equal(page.data.preparationTotal,null);
 });
 
 test('patient messages remain available to both clinical roles; only knowledge stays doctor scoped', () => {

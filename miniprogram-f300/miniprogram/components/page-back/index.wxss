@@ -1,0 +1,2 @@
+button.page-back { display: flex; align-items: center; width: max-content; min-height: 80rpx; margin: 0 0 12rpx; padding: 0 18rpx; border: 1rpx solid var(--line, #d8ceca); border-radius: 14rpx; background: var(--surface, #fff); color: var(--accent, #925963); font-size: var(--type-secondary, 28rpx); line-height: 1.4; }
+button.page-back::after { border: 0; }

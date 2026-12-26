@@ -1,0 +1,1 @@
+<button wx:if="{{visible}}" class="page-back" bindtap="back" aria-label="{{label}}">‹ {{label}}</button>

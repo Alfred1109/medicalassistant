@@ -1,4 +1,5 @@
 <view class="page {{themeClass}}">
+  <page-back id="page-back" />
   <view class="heading"><view class="art-heading"><view class="title">康复指导与宣教</view><image class="art-side" mode="aspectFit" aria-hidden="true" src="/art/book.svg" /></view></view>
   <view class="section-title">医护分配的课程和材料</view>
   <view wx:if="{{assignedLoading && !assignedLoaded}}" class="state art-loading">正在读取宣教…</view>

@@ -1,4 +1,5 @@
 <view class="page {{session.role === 'patient' ? 'patient-layout' : 'staff-layout'}} {{session && messageView === 'conversations' && mobileListCollapsed ? 'thread-layout' : ''}} {{themeClass}}">
+  <page-back id="page-back" main="{{messageView === 'conversations'}}" />
   <view wx:if="{{error}}" class="notice error">{{error}}</view>
   <view wx:if="{{notice}}" class="notice">{{notice}}</view>
 

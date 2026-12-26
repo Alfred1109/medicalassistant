@@ -20,6 +20,8 @@ function harness(handler, { miniToken = 'test-token', storedToken = '' } = {}) {
       );
     },
     downloadFile(options) { downloads.push(options); return { abort() {} }; },
+    showToast(options) { calls.push({ toast: options.title }); },
+    setClipboardData(options) { calls.push({ clipboard: options.data }); options.success?.(); },
     pageScrollTo(options) { scrollTargets.push(options.selector); },
   };
   const api = apiFactory('https://rehab.example/api', () => wx);
@@ -31,6 +33,7 @@ function harness(handler, { miniToken = 'test-token', storedToken = '' } = {}) {
     require(name) {
       if (name === '../../../services/api') return api;
       if (name === '../../../shared/contracts') return require('../miniprogram/shared/contracts');
+      if (name === '../../../services/webNavigation') return require('../miniprogram/services/webNavigation');
       if (name === '../../../config') return { apiBaseUrl: 'https://rehab.example/api' };
       throw new Error(`Unexpected require: ${name}`);
     },
@@ -77,10 +80,22 @@ test('training page loads clinician-scoped plans, cycles and feedback videos', a
   await loading;
   assert.equal(page.data.feedback[0].videos[0].url, '/tmp/training.mp4');
   assert.equal(page.data.feedback[0].videos[1].supplementNote, '补充正面视角');
+  assert.equal(page.data.feedback[0].videoReady, false, 'download alone does not establish playback');
+  page.videoPlayable({detail:{currentTime:1},currentTarget:{dataset:{id:feedback.id,url:'/tmp/training.mp4'}}});
+  assert.equal(page.data.feedback[0].videoReady, false, 'every video must be playable');
+  page.videoPlayable({detail:{currentTime:1},currentTarget:{dataset:{id:feedback.id,url:'/tmp/supplement.mp4'}}});
   assert.equal(page.data.feedback[0].videoReady, true);
   page.videoUnavailable({currentTarget:{dataset:{id:feedback.id,url:'/tmp/supplement.mp4'}}});
   assert.equal(page.data.feedback[0].videoReady,false);
   assert.match(page.data.feedback[0].videoError,/无法播放/);
+  const retry = page.loadFeedbackVideos({ currentTarget: { dataset: { index: '0' } } });
+  assert.equal(downloads.length, 3, 'retry downloads only the failed video');
+  assert.match(downloads[2].url, /media\/media-2$/);
+  downloads[2].success({statusCode:200,tempFilePath:'/tmp/retry.mp4'});
+  await retry;
+  assert.equal(page.data.feedback[0].videoReady, false);
+  page.videoPlayable({detail:{currentTime:1},currentTarget:{dataset:{id:feedback.id,url:'/tmp/retry.mp4'}}});
+  assert.equal(page.data.feedback[0].videoReady, true);
   assert.ok(calls.some(call => call.url.includes('patient_id=patient-1')));
 });
 
@@ -149,11 +164,14 @@ test('clinician can verify feedback and accept an ended cycle with no pending re
     throw new Error(`Unexpected API call: ${request.url}`);
   });
   page.data = { ...page.data, plans: [{ id: 'plan-1', status: 'active' }], selectedPlanId: 'plan-1',
-    feedback: [{ id: 'feedback-3', clinical_review: { revision: 2 }, note: '视频动作符合要求', videoReady: true, canReview: true, hasVideo: true }],
+    feedback: [{ id: 'feedback-3', clinical_review: { revision: 2 }, note: '', videoReady: false, canReview: true, hasVideo: true }],
     cycles: [{ id: 'cycle-9', status: 'open', end_date: endDate, pending_reviews_count: 0, revision: 6 }], cycleNotes: { 'cycle-9': '完成本周期复核' } };
   await page.reviewFeedback({ currentTarget: { dataset: { index: '0', status: 'verified' } } });
+  assert.equal(requests.some(request => request.url.endsWith('/review')), false, 'downloaded but unplayable video cannot be verified');
+  page.data.feedback[0].videoReady = true;
+  await page.reviewFeedback({ currentTarget: { dataset: { index: '0', status: 'verified' } } });
   const review = requests.find(request => request.url.includes('/review'));
-  assert.deepEqual(JSON.parse(JSON.stringify(review.data)), { expected_revision: 2, status: 'verified', note: '视频动作符合要求' });
+  assert.deepEqual(JSON.parse(JSON.stringify(review.data)), { expected_revision: 2, status: 'verified', note: '' });
 
   page.data = { ...page.data, saving: false, cycles: [{ id: 'cycle-9', status: 'open', end_date: endDate, pending_reviews_count: 0, revision: 6 }], cycleNotes: { 'cycle-9': '完成本周期复核' } };
   await page.acceptCycle({ currentTarget: { dataset: { index: '0' } } });
@@ -204,6 +222,36 @@ test('revoked session blocks delayed private-video download from entering page s
   assert.match(page.data.error, /身份已变化/);
 });
 
+test('partial download failure preserves prior videos and retries only missing media', async () => {
+  const { page, downloads } = harness(request => {
+    if (request.url.includes('/rehabilitation/plans?')) return [{ patient_id: 'patient-1', id: 'plan-1', status: 'active' }];
+    if (request.url.endsWith('/training-cycles')) return { items: [], total: 0 };
+    if (request.url.includes('/patient-feedback?')) return { total: 1, items: [{ id:'feedback-1', plan_id:'plan-1',
+      intervention_type:'exercise', execution_status:'completed', clinical_review:{status:'pending',revision:0},
+      attachments: [{id:'one',content_type:'video/mp4'}, {id:'two',content_type:'video/mp4'}] }] };
+    throw new Error('Unexpected request');
+  });
+  await page.loadPlans();
+  const first = page.loadFeedbackVideos({currentTarget:{dataset:{index:0}}});
+  downloads[0].success({statusCode:200,tempFilePath:'/tmp/one.mp4'});
+  while (downloads.length < 2) await new Promise(resolve => setTimeout(resolve, 0));
+  downloads[1].fail({});
+  await first;
+  assert.match(page.data.feedback[0].videoError, /下载失败/);
+  assert.equal(page.data.feedback[0].videoReady, false);
+  assert.equal(page.data.feedback[0].videos[0].url, '/tmp/one.mp4');
+  const retry = page.loadFeedbackVideos({currentTarget:{dataset:{index:0}}});
+  assert.equal(downloads.length, 3);
+  assert.match(downloads[2].url, /media\/two$/);
+  downloads[2].success({statusCode:200,tempFilePath:'/tmp/two.mp4'});
+  await retry;
+  page.videoPlayable({detail:{currentTime:0},currentTarget:{dataset:{id:'feedback-1',url:'/tmp/one.mp4'}}});
+  assert.equal(page.data.feedback[0].videoReady, false);
+  page.videoPlayable({detail:{currentTime:1},currentTarget:{dataset:{id:'feedback-1',url:'/tmp/one.mp4'}}});
+  page.videoPlayable({detail:{currentTime:1},currentTarget:{dataset:{id:'feedback-1',url:'/tmp/two.mp4'}}});
+  assert.equal(page.data.feedback[0].videoReady, true);
+});
+
 test('video download resolves the legacy access token through the shared API client', async () => {
   const { page, downloads } = harness(request => {
     if (request.url.includes('/rehabilitation/plans?')) return [{ patient_id: 'patient-1', id: 'plan-1', name: '方案一', status: 'active' }];
@@ -217,6 +265,8 @@ test('video download resolves the legacy access token through the shared API cli
   assert.equal(downloads[0].header.Authorization, 'Bearer legacy-token');
   downloads[0].success({ statusCode: 200, tempFilePath: '/tmp/legacy.mp4' });
   await loading;
+  assert.equal(page.data.feedback[0].videoReady, false);
+  page.videoPlayable({detail:{currentTime:1},currentTarget:{dataset:{id:'f1',url:'/tmp/legacy.mp4'}}});
   assert.equal(page.data.feedback[0].videoReady, true);
 });
 
@@ -241,6 +291,18 @@ test('a training queue link resolves a plan outside the first page and opens the
   await page.showAllFeedback();
   assert.equal(page.data.focusFeedbackId, '');
   assert.match(calls.at(-1).url, /patient-feedback\?skip=0&limit=20$/);
+});
+
+test('computer handoff keeps the exact patient, plan and feedback and rejects stale identity', () => {
+  const { page, api, calls } = harness(() => []);
+  const planId = 'b'.repeat(24), feedbackId = 'c'.repeat(24);
+  page.data = { ...page.data, patientId:'patient-1', selectedPlanId:planId, feedback:[{id:feedbackId}] };
+  page.copyWebReview({currentTarget:{dataset:{index:0}}});
+  assert.equal(calls.find(call => call.clipboard)?.clipboard,
+    `https://rehab.example/app/rehab-progress?patientId=patient-1&planId=${planId}&feedbackId=${feedbackId}`);
+  api.setSession({id:'different',role:'doctor'});
+  page.copyWebReview({currentTarget:{dataset:{index:0}}});
+  assert.equal(calls.filter(call => call.clipboard).length, 1);
 });
 
 test('training status filters use server totals and review continues across the current page boundary', async () => {

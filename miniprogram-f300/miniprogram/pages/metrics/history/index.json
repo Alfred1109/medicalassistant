@@ -1,4 +1,5 @@
 {
   "navigationBarTitleText": "指标历史",
-  "enablePullDownRefresh": true
+  "enablePullDownRefresh": true,
+  "usingComponents": { "page-back": "../../../components/page-back/index" }
 }

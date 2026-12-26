@@ -1,4 +1,5 @@
 <view class="page {{themeClass}}">
+  <page-back id="page-back" />
   <view class="card search-row">
     <input class="search" aria-label="搜索帮助" placeholder="搜索帮助" value="{{query}}" bindinput="search" confirm-type="search" />
     <button class="clear" wx:if="{{query}}" bindtap="clear">清空</button>

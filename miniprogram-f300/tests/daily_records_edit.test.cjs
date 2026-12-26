@@ -197,12 +197,159 @@ test('daily feedback checks never select completion or leak a previous day into 
   const first = page.checkTrainingDay();
   resolve(day); await first;
   assert.equal(page.data.trainingDay.counts.completed, 2);
-  assert.equal(page.data.exerciseCompleted, false);
+  assert.equal(page.data.exerciseCompleted, null);
   const second = page.checkTrainingDay();
   page.onDateChange({ detail: { value: '2020-01-02' } });
   resolve(day); await second;
   assert.equal(page.data.trainingDay, null);
   assert.equal(page.data.dayLoading, false);
+});
+
+test('completion is required and an explicit no is an unsaved draft', async () => {
+  const { page, calls } = loadPage({ session: patientSession(), respond: async () => [] });
+  page.setData({ painLevel: '0', mood: '好', sleep: '一般', note: '自评' });
+  assert.equal(page.data.exerciseCompleted, null);
+  await page.saveRecord();
+  assert.equal(calls.length, 0);
+  assert.match(page.data.error, /请选择当天是否完成/);
+  page.setData({ painLevel: '', mood: '', sleep: '', note: '' });
+  page.selectExercise({ currentTarget: { dataset: { value: 'no' } } });
+  assert.equal(page.data.exerciseCompleted, false);
+  assert.equal(page.navigationState(), 'draft');
+  page.selectExercise({ currentTarget: { dataset: { value: 'yes' } } });
+  assert.equal(page.data.exerciseCompleted, true);
+});
+
+test('today entry waits for successful read, opens today once, and preserves cancellation', async () => {
+  let count = 0;
+  const row = { ...record(), date: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10), exercise_completed: false };
+  const { page } = loadPage({ session: patientSession(), respond: async () => {
+    if (++count === 1) throw new Error('断网');
+    return [row];
+  } });
+  page.onLoad({ action: 'today' });
+  await page.onShow();
+  assert.equal(page.data.editingRecordId, '');
+  assert.equal(page.data.exerciseCompleted, null);
+  assert.equal(page.data.loadError, '断网');
+  assert.equal(page.data.error, '');
+  assert.equal(page.data.todayPending, true);
+  await page.loadRecords();
+  assert.equal(page.data.editingRecordId, row.id);
+  assert.equal(page.data.todayPending, false);
+  assert.equal(page.navigationState(), undefined, 'opening an unchanged record is not a draft');
+  assert.equal(page.data.exerciseCompleted, false);
+  assert.equal(page.data.note, row.note);
+  page.cancelEdit();
+  assert.equal(page.data.editingRecordId, '');
+  assert.equal(page.data.exerciseCompleted, null);
+  await page.loadRecords();
+  assert.equal(page.data.editingRecordId, '');
+});
+
+test('today entry opens a new blank record only after a valid response and never replaces typing', async () => {
+  let resolve;
+  const { page } = loadPage({ session: patientSession(), respond: () => new Promise(done => { resolve = done; }) });
+  page.onLoad({ action: 'today' });
+  const pending = page.onShow();
+  page.onNoteInput({ detail: { value: '我的语音录入' } });
+  resolve([{ ...record(), date: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10) }]);
+  await pending;
+  assert.equal(page.data.note, '我的语音录入');
+  assert.equal(page.data.editingRecordId, '');
+  assert.equal(page.data.exerciseCompleted, null);
+  assert.equal(page.data.existingToday, record().id);
+
+  const blank = loadPage({ session: patientSession(), respond: async () => [] }).page;
+  blank.onLoad({ action: 'today' });
+  await blank.onShow();
+  assert.equal(blank.data.date, new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10));
+  assert.equal(blank.data.exerciseCompleted, null);
+  assert.equal(blank.data.editingRecordId, '');
+  assert.equal(blank.data.loaded, true);
+});
+
+test('today request cannot reopen records after switching accounts or a malformed response', async () => {
+  let session = patientSession('a', 1), resolveOld;
+  const day = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+  const { page } = loadPage({ session: () => session, respond: async (_, __, n) => n === 1
+    ? new Promise(done => { resolveOld = done; }) : [ { ...record('new-account'), date: day } ] });
+  page.onLoad({ action: 'today' });
+  const old = page.onShow();
+  session = patientSession('b', 2);
+  await page.onShow();
+  resolveOld([{ ...record('old-account'), date: day }]);
+  await old;
+  assert.equal(page.data.editingRecordId, '');
+  assert.equal(page.data.records[0].id, 'new-account');
+  assert.equal(page.data.note, '');
+  let valid = false;
+  const broken = loadPage({ session: patientSession(), respond: async () => valid ? [] : ({items:[]}) }).page;
+  broken.onLoad({ action: 'today' });
+  await broken.onShow();
+  assert.match(broken.data.loadError, /格式异常/);
+  assert.equal(broken.data.editingRecordId, '');
+  valid = true;
+  await broken.loadRecords();
+  assert.equal(broken.data.loadError, '');
+  assert.equal(broken.data.exerciseCompleted, null);
+});
+
+test('slow or failed today lookup never silently creates a second record', async () => {
+  const row = { ...record(), date: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10) };
+  let finish;
+  const { page, calls } = loadPage({ session: patientSession(),
+    wxStub: { getRandomValues({ length, success }) { success({ randomValues: new Uint8Array(length).buffer }); } },
+    respond: async (_, options, n) => n === 1 ? new Promise(resolve => { finish = resolve; }) : options.method ? row : [row] });
+  page.onLoad({ action: 'today' });
+  const pending = page.onShow();
+  validForm(page);
+  page.setData({ date: row.date });
+  await page.saveRecord();
+  assert.equal(calls.length, 1);
+  finish({});
+  await pending;
+  await page.saveRecord();
+  assert.equal(calls.length, 1);
+  assert.match(page.data.loadError, /格式异常/);
+  await page.loadRecords();
+  await page.saveRecord();
+  assert.equal(calls.length, 2);
+  assert.equal(page.data.existingToday, row.id);
+  assert.equal(page.data.note, '恢复中');
+  page.continueNew();
+  await page.saveRecord();
+  assert.equal(calls[2].options.method, 'POST');
+  assert.equal(calls[2].options.data.note, '恢复中');
+});
+
+test('native back alert follows unsaved edits, not viewing a saved row or a previous identity', async () => {
+  const alerts = [];
+  let session = patientSession();
+  const row = record();
+  const { page } = loadPage({ session: () => session, respond: async () => [row],
+    wxStub: { enableAlertBeforeUnload: () => alerts.push(true), disableAlertBeforeUnload: () => alerts.push(false) } });
+  await page.onShow();
+  page.editRecord({ currentTarget: { dataset: { id: row.id } } });
+  assert.deepEqual(alerts, []);
+  page.selectExercise({ currentTarget: { dataset: { value: 'no' } } });
+  page.selectExercise({ currentTarget: { dataset: { value: 'yes' } } });
+  assert.deepEqual(alerts, [true, false]);
+  page.onNoteInput({ detail: { value: '本次填写' } });
+  page.onHide();
+  await page.onShow();
+  assert.equal(page.data.note, '本次填写');
+  await page.saveRecord();
+  assert.deepEqual(alerts, [true, false, true, false, true, false]);
+  page.selectExercise({ currentTarget: { dataset: { value: 'no' } } });
+  await page.saveRecord();
+  assert.match(page.data.error, /疼痛/);
+  assert.equal(page.data.loadError, '');
+  assert.equal(alerts.at(-1), true);
+  session = patientSession('another', 2);
+  await page.onShow();
+  assert.equal(alerts.at(-1), false);
+  assert.equal(page.data.exerciseCompleted, null);
 });
 
 test('replacing or cancelling dirty records requires consent and a slow write locks inputs', async () => {
