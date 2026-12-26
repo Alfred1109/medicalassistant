@@ -623,7 +623,8 @@ Page({
       this.setData({ message: result.failure });
       return;
     }
-    if (result.progress !== null) this.setData({ captureProgress: result.progress });
+    if (result.progress !== null) this.setData({ captureProgress: result.progress,
+      ...(result.message && { message: result.message }) });
     if (result.raw) {
       this.stopMeasurement(false);
       this.setData({ historyResult: JSON.stringify(result.raw, null, 2), historyCount: 1 });

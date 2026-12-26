@@ -40,6 +40,8 @@ async function run() {
   const features = {
     veepooSendHeartRateTestSwitchManager(args) { commands.push(['heart', args]); },
     veepooSendBloodOxygenControlDataManager(args) { commands.push(['spo2', args]); },
+    veepooSendBodyCompositionTestStartDataManager() { commands.push(['body-start']); },
+    veepooSendBodyCompositionTestStopDataManager() { commands.push(['body-stop']); },
     veepooSendECGmeasureStartDataManager() { commands.push(['ecg']); },
     veepooSendECGmeasureStopDataManager() {},
     veepooSendReadTestSeavDataIdDataManager(args) { commands.push(['ecgIds', args]); },
@@ -196,6 +198,37 @@ async function run() {
   assert.equal(page.data.pendingReading.value, '98');
   assert.equal(commands.at(-1)[1].switch, 'stop');
   page.discardCapture();
+
+  page.onSdkEvent({ name: '手环功能汇总', FeatureType: { bodyCompositionType: 1 } });
+  choose('bodyComposition');
+  const uploadsBefore = uploads.length;
+  page.startMeasurement();
+  assert.equal(commands.at(-1)[0], 'body-start');
+  const liveBody = { type: 32, name: '身体成分检测' };
+  page.onSdkEvent({ ...liveBody, progress: 100, content: { BMI: 22, muscleRate: 101 } });
+  assert.equal(page.data.measuring, false);
+  assert.match(page.data.message, /范围/);
+  assert.equal(page.data.pendingRaw, null, 'an impossible field invalidates the entire packet');
+  page.startMeasurement();
+  page.onSdkEvent({ ...liveBody, content: { BMI: 22 } });
+  assert.equal(page.data.pendingRaw, null, 'a retry must first receive its own progress');
+  page.onSdkEvent({ ...liveBody, progress: 100, lead: 'leadThrough' });
+  assert.equal(page.data.measuring, true);
+  assert.equal(page.data.pendingRaw, null);
+  page.onSdkEvent({ type: 32, name: '根据Id获取身体成分数据', progress: 100, content: { BMI: 24 } });
+  assert.equal(page.data.pendingRaw, null, 'a historical result cannot finish a live capture');
+  page.onSdkEvent({ ...liveBody, content: { BMI: '  ', bodyFatPercentage: null } });
+  assert.equal(page.data.pendingRaw, null);
+  page.onSdkEvent({ ...liveBody, content: { BMI: '21.5', muscleMass: 30, ignored: 99 } });
+  assert.equal(page.data.measuring, false);
+  assert.equal(commands.at(-1)[0], 'body-stop');
+  assert.equal(page.data.pendingRaw.label, '身体成分');
+  assert.equal(page._rawCapture.payload.kind, 'bodyComposition');
+  assert.deepEqual(page._rawCapture.payload.records[0], { BMI: 21.5, muscleMass: 30 });
+  assert.equal(uploads.length, uploadsBefore, 'collecting a result must not save it');
+  page.discardCapture();
+  page.onSdkEvent({ ...liveBody, content: { BMI: 25 } });
+  assert.equal(page.data.pendingRaw, null, 'late packets cannot repopulate a discarded capture');
 
   const beforeSelectingEcg = commands.length;
   choose('ecg');

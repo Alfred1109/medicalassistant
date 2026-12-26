@@ -26,6 +26,8 @@ function stubPage(role = 'health_manager') {
     veepooBlePasswordCheckManager(args) { calls.push(args.isPair ? 'paired auth' : 'non-pairing auth'); },
     veepooSendHeartRateTestSwitchManager(args) { calls.push(args.switch ? 'start heart rate' : 'stop heart rate'); },
     veepooSendECGmeasureStartDataManager() { calls.push('start ECG'); },
+    veepooSendBodyCompositionTestStartDataManager() { calls.push('start body'); },
+    veepooSendBodyCompositionTestStopDataManager() { calls.push('stop body'); },
     veepooSendECGmeasureStopDataManager() { calls.push('stop ECG'); },
   };
   const root = path.resolve(__dirname, '../miniprogram');
@@ -98,6 +100,59 @@ test('staff can test the authenticated F300 and read a sample without persistenc
   page.onUnload();
   assert.equal(calls.at(-1), 'close adapter');
   assert.equal(page.data.reading, '');
+});
+
+test('body composition keeps progress separate from data and counts lead losses per test', () => {
+  const { page, callbacks, calls } = stubPage('doctor');
+  discoverAndConnect(page, callbacks);
+  callbacks.notify({ name: '手环功能汇总', FeatureType: { bodyCompositionType: 1 } });
+  callbacks.notify(authentication);
+  const index = page.data.options.findIndex(option => option.id === 'bodyComposition');
+  assert.ok(index >= 0);
+  page.selectMeasurement({ detail: { value: index } });
+  const body = { name: '身体成分检测', type: 32 };
+  page.startMeasurement();
+  for (let i = 0; i < 4; i++) callbacks.notify({ ...body, lead: 'leadShedding', progress: i });
+  assert.equal(page.data.phase, 'measuring');
+  callbacks.notify({ ...body, lead: 'leadShedding', progress: 10 });
+  assert.equal(page.data.phase, 'ready');
+  assert.equal(calls.at(-1), 'stop body');
+  assert.match(page.data.message, /导联/);
+  page.startMeasurement();
+  callbacks.notify({ ...body, lead: 'leadShedding', progress: 7 });
+  callbacks.notify({ ...body, lead: 'leadThrough', progress: 100 });
+  assert.equal(page.data.phase, 'measuring');
+  assert.match(page.data.message, /等待/);
+  callbacks.notify({ ...body, content: { bodyFatPercentage: 18 } });
+  assert.equal(page.data.phase, 'result');
+  assert.equal(calls.at(-1), 'stop body');
+  assert.match(page.data.reading, /已收到 1 项/);
+});
+
+test('body composition rejects impossible values without mixing in a previous attempt', () => {
+  const { page, callbacks, calls } = stubPage('doctor');
+  discoverAndConnect(page, callbacks);
+  callbacks.notify({ name: '手环功能汇总', FeatureType: { bodyCompositionType: 1 } });
+  callbacks.notify(authentication);
+  const index = page.data.options.findIndex(option => option.id === 'bodyComposition');
+  page.selectMeasurement({ detail: { value: index } });
+  const body = { name: '身体成分检测', type: 32 };
+  for (const content of [{ BMI: -1 }, { BMI: 0 }, { muscleMass: -2 }, { BMI: 22, bodyFatPercentage: 150 },
+    { bodyMoisture: '103' }, { skeletalMuscleRate: -1 }, { proportionOfProtein: 101 }, { subcutaneousFat: 160 }]) {
+    page.startMeasurement();
+    callbacks.notify({ ...body, progress: 100 });
+    callbacks.notify({ ...body, content });
+    assert.equal(page.data.phase, 'ready');
+    assert.equal(page.data.reading, '');
+    assert.match(page.data.message, /范围/);
+    assert.equal(calls.at(-1), 'stop body');
+  }
+  page.startMeasurement();
+  callbacks.notify({ ...body, content: { BMI: 21 } });
+  assert.equal(page.data.phase, 'measuring', 'do not accept an uncorrelated result before progress');
+  callbacks.notify({ ...body, progress: 100, content: { bodyMoisture: 55, waterContent: 105 } });
+  assert.equal(page.data.phase, 'result');
+  assert.match(page.data.reading, /已收到 2 项/);
 });
 
 test('firmware-reported ECG support exposes ECG but declares success only after a complete waveform', () => {

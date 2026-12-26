@@ -1,5 +1,9 @@
 const { heartRateCallbackFailure, normalizeHeartRateCallback, callbackTimestamp } = require('./readings');
 
+// SDK 9.28.1 reports bodyMoisture in percent and waterContent in kg.
+const bodyPercentFields = new Set(['bodyFatPercentage', 'muscleRate', 'subcutaneousFat',
+  'bodyMoisture', 'skeletalMuscleRate', 'proportionOfProtein']);
+
 const measurements = [
   { id: 'heartRate', label: '心率', type: 51, manager: 'veepooSendHeartRateTestSwitchManager',
     mode: 'continuous', supported: (f) => f.heartRateFunctionType === undefined || f.heartRateFunctionType === 0 },
@@ -47,7 +51,9 @@ function availableMeasurements(features, sdk) {
 }
 
 function getMeasurement(id) {
-  return measurements.find((entry) => entry.id === id);
+  const entry = measurements.find((option) => option.id === id);
+  // Both flags belong to one attempt, never to the shared device catalogue.
+  return entry?.id === 'bodyComposition' ? { ...entry, leadLosses: 0, sawProgress: false } : entry;
 }
 
 function sendMeasurementCommand(sdk, entry, starting) {
@@ -64,6 +70,14 @@ function sendMeasurementCommand(sdk, entry, starting) {
 
 function parseMeasurement(entry, event, hardwareId, receivedAt) {
   if (Number(event.type) !== entry.type) return null;
+  // SDK 1.2.1, section 9.28. Live progress and results are separate type-32
+  // packets. History, saved IDs and unsolicited reports also use type 32.
+  const liveBody = entry.id === 'bodyComposition';
+  if (liveBody && event.name !== '身体成分检测') return null;
+  if (liveBody && event.lead === 'leadShedding') {
+    entry.leadLosses += 1;
+    if (entry.leadLosses > 4) return { failure: '导联多次脱落，已停止测量。请核对佩戴和接触后重试。' };
+  }
   const content = event.content || {};
   const failure = heartRateCallbackFailure(event);
   if (failure) return { failure: failure === 'not_worn' ? '手环未检测到佩戴。' : '设备正忙。' };
@@ -83,16 +97,33 @@ function parseMeasurement(entry, event, hardwareId, receivedAt) {
     return reading ? { ...state, readings: [reading] } : state;
   }
   if (entry.rawFields) {
-    const microReport = entry.id === 'microExam' && event.runState === 'ReportSuccess' && Number(event.dataType) === 1;
-    if (entry.id === 'microExam' ? !microReport : progress !== 100) return state;
+    if (entry.id === 'microExam') {
+      if (event.runState !== 'ReportSuccess' || Number(event.dataType) !== 1) return state;
+    } else if (liveBody) {
+      // The SDK has no measurement ID. Ignore any result already in flight
+      // when a new attempt starts, until this attempt sees live progress.
+      if (rawProgress != null) {
+        if (!Number.isFinite(progress) || progress < 0 || progress > 100
+            || typeof rawProgress === 'boolean' || !String(rawProgress).trim()) return null;
+        entry.sawProgress = true;
+        if (progress !== 100) return state;
+      }
+      if (!entry.sawProgress) return state;
+      if (progress === 100) state.message = '正在等待手表返回身体成分结果。';
+    } else if (progress !== 100) return state;
     const metrics = {};
     for (const key of entry.rawFields) {
       const candidate = key === 'bloodGlucose' && content[key] && typeof content[key] === 'object'
         ? content[key].bloodGlucose : content[key];
-      if ((typeof candidate === 'number' || (typeof candidate === 'string' && candidate.trim()))
-          && Number.isFinite(Number(candidate))) metrics[key] = Number(candidate);
+      if (typeof candidate !== 'number' && !(typeof candidate === 'string' && candidate.trim())) continue;
+      const value = Number(candidate);
+      if (liveBody && (!Number.isFinite(value) || value < 0 || (key === 'BMI' && value === 0)
+          || (bodyPercentFields.has(key) && value > 100))) {
+        return { failure: '手表返回的身体成分数据超出范围，请重新测量。' };
+      }
+      if (Number.isFinite(value)) metrics[key] = value;
     }
-    return Object.keys(metrics).length ? { ...state, raw: metrics, complete: true } : state;
+    return Object.keys(metrics).length ? { progress: state.progress, raw: metrics, complete: true } : state;
   }
   if (!entry.fields || (entry.mode !== 'continuous' && entry.mode !== 'snapshot' && progress !== 100)) return state;
   if (entry.id === 'activity' && content.day !== 'today') return state;

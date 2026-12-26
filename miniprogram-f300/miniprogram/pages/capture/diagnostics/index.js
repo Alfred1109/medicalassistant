@@ -206,7 +206,8 @@ Page({
     const result = parseMeasurement(this._measurement, event, this._hardwareId, Date.now());
     if (!result) return;
     if (result.failure) return this.finishMeasurement('', result.failure);
-    if (result.progress != null) this.setData({ progress: result.progress });
+    if (result.progress != null) this.setData({ progress: result.progress,
+      ...(result.message && { message: result.message }) });
     if (result.readings?.length) {
       return this.finishMeasurement(result.readings.map(row => row.value + ' ' + row.unit).join(' / '));
     }
