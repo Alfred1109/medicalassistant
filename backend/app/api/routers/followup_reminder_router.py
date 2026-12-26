@@ -41,7 +41,7 @@ async def reminder_history(response: Response, followup_id: Optional[str] = Quer
     if followup_id:
         if not ObjectId.is_valid(followup_id):
             raise HTTPException(422, detail="随访ID无效")
-        record = await FollowupService(db).get_reminder_source(followup_id)
+        record = await FollowupService(db).get_reminder_history_source(followup_id)
         if not record or record.get("deleted"):
             raise HTTPException(404, detail="随访不存在")
         await ensure_followup_patient_access(db, str(record["patient_id"]), actor)

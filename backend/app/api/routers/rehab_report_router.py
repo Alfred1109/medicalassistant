@@ -7,6 +7,7 @@ from app.db.mongodb import get_database
 from app.schemas.rehab_report import ReportPeriod, ReportReview
 from app.services.rehab_publication_service import error
 from app.services.rehab_report_service import RehabReportService
+from app.services.rehab_preparation import list_preparation
 
 
 router = APIRouter(prefix="/rehabilitation/reports", tags=["康复报告"], dependencies=[Depends(private)])
@@ -14,6 +15,12 @@ router = APIRouter(prefix="/rehabilitation/reports", tags=["康复报告"], depe
 
 def service(db=Depends(get_database)):
     return RehabReportService(db)
+
+
+@router.get("/preparation")
+async def preparation(skip: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=50),
+                      actor=Depends(get_current_active_user), db=Depends(get_database)):
+    return await list_preparation(db, actor, skip, limit)
 
 
 @router.get("")

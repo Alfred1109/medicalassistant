@@ -137,6 +137,69 @@ class FeedbackReplicaTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(other["total"], 0)
             self.assertEqual(other["week"], page["week"])
 
+    async def test_overview_is_filtered_complete_and_stable_across_pages_and_roles(self):
+        source_id = (await self.submit()).feedback.id
+        source = await self.db.rehab_execution_events.find_one({"_id": ObjectId(source_id)})
+        await self.db.rehab_execution_events.delete_one({"_id": source["_id"]})
+        diet = str(ObjectId())
+        await self.db.rehab_plan_versions.update_one({"_id": self.version}, {"$push": {"items_snapshot": {
+            "item_id": diet, "name": "饮食", "intervention_type": "diet"}}})
+        rows = [
+            (datetime(2026, 12, 2, 15, 59, tzinfo=timezone.utc), "partial", "pending", str(self.item)),
+            (datetime(2026, 12, 2, 16, 0, tzinfo=timezone.utc), "completed", "verified", str(self.item)),
+            (datetime(2026, 12, 2, 16, 1, tzinfo=timezone.utc), "partial", "return_for_supplement", str(self.item)),
+            (datetime(2026, 12, 2, 16, 2, tzinfo=timezone.utc), "not_done", "pending", str(self.item)),
+            (datetime(2026, 12, 2, 16, 3, tzinfo=timezone.utc), "completed", "pending", diet),
+            (datetime(2026, 11, 20, 16, 0, tzinfo=timezone.utc), "partial", "pending", str(self.item)),
+        ]
+        await self.db.rehab_execution_events.insert_many([{**source, "_id": ObjectId(), "event_id": uuid4().hex,
+            "performed_at": at, "execution_status": status, "prescription_item_id": item,
+            "clinical_review": {"status": review, "revision": 1}} for at, status, review, item in rows])
+        path = f"/api/rehabilitation/plans/{self.plan}/patient-feedback"
+        first = await self.client.get(path, params={"limit": 2})
+        second = await self.client.get(path, params={"limit": 2, "skip": 2})
+        self.assertEqual(first.status_code, 200, first.text)
+        overview = first.json()["overview"]
+        self.assertEqual(first.json()["total"], 6)
+        self.assertEqual(overview, second.json()["overview"])
+        self.assertEqual(overview["days"], [{"date": f"2026-11-{day:02}", "count": 0} for day in (27, 28, 29, 30)] + [
+            {"date": "2026-12-01", "count": 0}, {"date": "2026-12-02", "count": 1},
+            {"date": "2026-12-03", "count": 4}])
+        self.assertEqual(overview["review_counts"], {"pending": 2, "verified": 1, "return_for_supplement": 1})
+        diet_page = await self.client.get(path, params={"category": "diet", "limit": 1})
+        self.assertEqual(diet_page.json()["overview"]["days"][-1]["count"], 1)
+        self.assertEqual(diet_page.json()["overview"]["review_counts"],
+                         {"pending": 0, "verified": 0, "return_for_supplement": 0})
+        self.actor = SimpleNamespace(id=str(self.doctor), role="doctor", is_active=True)
+        clinician = await self.client.get(path, params={"skip": 4, "limit": 1})
+        self.assertEqual(clinician.json()["overview"], overview)
+        self.actor = SimpleNamespace(id=str(self.other), role="patient", is_active=True)
+        self.assertEqual((await self.client.get(path)).status_code, 403)
+
+    async def test_journal_uses_published_snapshot_for_legacy_and_mistyped_events(self):
+        now = datetime.now(ZoneInfo("Asia/Shanghai"))
+        original = (await self.submit(self.payload(execution_status="completed", performed_at=now))).feedback
+        source = await self.db.rehab_execution_events.find_one({"_id": ObjectId(original.id)})
+        diet_id = str(ObjectId())
+        await self.db.rehab_plan_versions.update_one({"_id": self.version}, {"$push": {"items_snapshot": {
+            "item_id": diet_id, "name": "饮食", "intervention_type": "diet"}}})
+        await self.db.rehab_execution_events.update_one({"_id": source["_id"]},
+            {"$unset": {"intervention_type": ""}})
+        await self.db.rehab_execution_events.insert_one({**source, "_id": ObjectId(),
+            "event_id": "snapshot-diet", "prescription_item_id": diet_id,
+            "intervention_type": "exercise", "execution_status": "not_done"})
+        path = f"/api/rehabilitation/plans/{self.plan}/patient-feedback"
+        params = {"journal": "true", "day": now.date().isoformat()}
+        exercise = (await self.client.get(path, params={**params, "category": "exercise"})).json()
+        diet = (await self.client.get(path, params={**params, "category": "diet"})).json()
+        self.assertEqual(exercise["total"], 1)
+        self.assertEqual(exercise["items"][0]["intervention_type"], "exercise")
+        self.assertEqual(exercise["week"], {"records": 2, "completed": 1, "training_days": 1})
+        self.assertEqual(diet["total"], 1)
+        self.assertEqual(diet["items"][0]["intervention_type"], "diet")
+        counts = await self.service.training_day(self.actor, now.date())
+        self.assertEqual(counts["counts"], {"completed": 1, "partial": 0, "not_done": 0})
+
     async def test_concurrent_identical_submit_is_one_immutable_report_and_no_derived_progress(self):
         payload = self.payload()
         results = await asyncio.gather(*(self.submit(payload) for _ in range(5)))

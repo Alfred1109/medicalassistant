@@ -3,7 +3,7 @@ from pathlib import Path as FilePath
 
 from fastapi import APIRouter, Depends, File, HTTPException, status, Body, Path, Query, UploadFile
 from fastapi.responses import FileResponse
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Literal
 from datetime import datetime
 
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -31,7 +31,7 @@ from app.api.dependencies import (
     get_database,
     verify_patient_access,
 )
-from app.core.patient_access import ensure_patient_access
+from app.core.patient_access import ensure_patient_access, load_patient_doc
 from app.core.auth import get_current_active_user
 from app.services.pose_analysis_service import PoseAnalysisService
 
@@ -152,10 +152,32 @@ async def create_rehab_plan(
     rehab_service: RehabilitationService = Depends(get_rehabilitation_service)
 ):
     """Create a new rehabilitation plan"""
+    if current_user.role not in {"admin", "doctor", "health_manager"}:
+        raise HTTPException(status_code=403, detail="需要医生、康复治疗师或管理员权限")
     # AUTH01：patient_id 来自请求体，校验操作者与患者归属
     await ensure_patient_access(db, plan_data.patient_id,
                                 str(current_user.id), current_user.role)
+    if current_user.role == "admin":
+        patient = await load_patient_doc(db, plan_data.patient_id)
+        if patient.get("is_active") is False:
+            raise HTTPException(status_code=404, detail="患者不存在或已停用")
     return await rehab_service.create_rehab_plan(plan_data)
+
+@router.get("/plans/page", response_model=Dict[str, Any])
+async def page_rehab_plans(
+    patient_id: Optional[str] = None,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=100),
+    q: str = Query("", max_length=200),
+    plan_status: Optional[str] = Query(None, alias="status", max_length=40),
+    sort: Literal["startDate", "name", "exercises"] = "startDate",
+    current_user: Any = Depends(get_current_active_user),
+    rehab_service: RehabilitationService = Depends(get_rehabilitation_service),
+):
+    return await rehab_service.page_rehab_plans(
+        patient_id, skip, limit, q.strip(), plan_status or None, sort,
+        actor_id=str(current_user.id), actor_role=current_user.role)
+
 
 @router.get("/plans/{plan_id}", response_model=Dict[str, Any])
 async def get_rehab_plan(

@@ -13,6 +13,7 @@
 """
 
 import unittest
+from statistics_fixture import count_groups
 from datetime import datetime
 from unittest.mock import patch
 
@@ -123,6 +124,9 @@ class FakeCollection:
     def find(self, filter_, projection=None, **kwargs):
         return FakeCursor([doc for doc in self.docs.values() if _match(doc, filter_)])
 
+    def aggregate(self, pipeline):
+        return FakeCursor(count_groups(pipeline, self.docs.values(), _match, _get_path))
+
     async def count_documents(self, filter_):
         return sum(1 for doc in self.docs.values() if _match(doc, filter_))
 
@@ -205,7 +209,7 @@ class HealthManagerStatisticsContractTests(HealthManagerStatisticsContractTestBa
                                     "scheduled_date": datetime.utcnow(), "deleted": True})
 
         now = datetime(2026, 12, 1, 8)
-        month_start = datetime(2026, 12, 1)
+        month_start = datetime(2026, 11, 30, 16)  # Shanghai midnight
         # 历史集合虽有记录，也不应进入新的自报统计。
         db.rehab_progress.insert({"_id": "pg1", "patient_id": PATIENT_ID, "completed": True,
                                   "date": month_start})
@@ -217,7 +221,7 @@ class HealthManagerStatisticsContractTests(HealthManagerStatisticsContractTestBa
             "execution_status": "completed", "performed_at": now})
 
         self._setup(db, _make_user())
-        with patch("app.api.routers.doctor_router.datetime", wraps=datetime) as clock:
+        with patch("app.services.work_statistics.datetime", wraps=datetime) as clock:
             clock.utcnow.return_value = now
             response = await self._client.get("/api/health-managers/statistics")
         self.assertEqual(response.status_code, 200, response.text)
@@ -280,6 +284,7 @@ class HealthManagerStatisticsContractTests(HealthManagerStatisticsContractTestBa
         self._setup(db, _make_user())
         response = await self._client.get("/api/health-managers/statistics")
         self.assertEqual(response.status_code, 404, response.text)
+        self.assertEqual(response.json()["detail"], "未找到康复治疗师信息")
 
     async def test_ambiguous_patient_identity_returns_503(self):
         """同一患者标识双文档：适配器 PATIENT_IDENTITY_AMBIGUOUS/503 透传，

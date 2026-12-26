@@ -4,7 +4,7 @@ import importlib
 import unittest
 from datetime import datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from bson import ObjectId
@@ -15,7 +15,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 
 from app.core.exceptions import AppBaseException
 from app.models.health_record import FollowUpRecord
-from app.services.followup_service import FollowupService
+from app.services.followup_service import FollowupService, map_followup_record_to_response
 
 URI = os.environ.get("REHAB_TEST_WORKBENCH_MONGO_URI")
 routes = importlib.import_module("app.api.routers.health_record_router")
@@ -34,6 +34,24 @@ def application(actor, service):
 
 
 class WorkbenchValidationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_display_names_use_patient_domain_and_never_resolve_ambiguous_provider(self):
+        provider = str(ObjectId())
+        patient = str(ObjectId())
+        record = map_followup_record_to_response(FollowUpRecord(
+            patient_id=patient, created_by=provider, follow_up_type="phone",
+            scheduled_date=datetime(2026, 11, 9), status="scheduled"))
+        service = FollowupService({FollowUpRecord.collection_name: object()})
+        with patch("app.services.followup_service.patient_domain_mode", new=AsyncMock(return_value="canonical")), \
+             patch("app.services.followup_service.ClinicalPatientRepository") as repository, \
+             patch("app.services.followup_service.load_identity_groups", new=AsyncMock(return_value={provider: [
+                 {"_id": provider, "role": "doctor", "name": "甲"},
+                 {"_id": provider, "role": "doctor", "name": "乙"}]})):
+            repository.return_value.names = AsyncMock(return_value={patient: "患者甲"})
+            result = (await service._with_display_names([record]))[0]
+            self.assertEqual(result.patient_name, "患者甲")
+            self.assertIsNone(result.provider_name)
+            repository.return_value.names.assert_awaited_once_with({patient})
+
     async def test_non_medical_roles_cannot_enumerate_workbench(self):
         for role in ("patient", "researcher", "organization_admin"):
             service = SimpleNamespace(list_workbench=AsyncMock())

@@ -64,6 +64,7 @@ class RehabPlanCreate(RehabPlanBase):
     pass
     
 class RehabPlanUpdate(BaseModel):
+    expected_content_revision: Optional[int] = Field(default=None, ge=0, strict=True)
     name: Optional[str] = None
     description: Optional[str] = None
     practitioner_id: Optional[str] = None

@@ -8,9 +8,9 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from app.db.crud_services import PatientCRUD
 from app.models.user import Patient
 from app.services.followup_service import FollowupService
+from app.services.work_statistics import collect_work_statistics, WorkStatisticsOperatorNotFound
 from app.core.followup_access import ensure_followup_patient_access, followup_patient_scope
-from app.api.routers.doctor_router import (
-    collect_work_statistics, load_provider_health_record, load_provider_monitoring)
+from app.api.routers.doctor_router import load_provider_health_record, load_provider_monitoring
 
 router = APIRouter()
 
@@ -153,6 +153,8 @@ async def get_manager_statistics(
         )
         statistics["timeRange"] = time_range
         return statistics
+    except WorkStatisticsOperatorNotFound:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="未找到康复治疗师信息") from None
     except (HTTPException, AppBaseException):
         # PatientAccessError 与适配器的 LegacyPatientIdentityError 均为 AppBaseException
         raise

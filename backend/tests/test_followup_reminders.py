@@ -398,9 +398,17 @@ class ReminderReplicaTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result.json()["total"], 2)
             self.assertTrue(result.json()["items"][0]["planned_at"].endswith("+00:00"))
             self.assertNotIn("recipient_id", result.json()["items"][0])
+            for visit_status in ("overdue", "lost", "in_review", "completed", "canceled"):
+                await self.db.followup_records.update_one({"_id": self.followup}, {"$set": {"status": visit_status}})
+                history = await client.get("/api/health-records/followup-reminders", params={"followup_id": str(self.followup)})
+                self.assertEqual(history.status_code, 200, (visit_status, history.text))
+                self.assertEqual(history.json()["total"], 2)
             actor.id = str(ObjectId())
             self.assertEqual((await client.get("/api/health-records/followup-reminders")).json()["total"], 0)
             self.assertEqual((await client.get("/api/health-records/followup-reminders", params={"followup_id": str(self.followup)})).status_code, 403)
+            actor.id = str(self.doctor)
+            await self.db.followup_records.update_one({"_id": self.followup}, {"$set": {"deleted": True}})
+            self.assertEqual((await client.get("/api/health-records/followup-reminders", params={"followup_id": str(self.followup)})).status_code, 404)
             actor.role = "patient"
             self.assertEqual((await client.get("/api/health-records/followup-reminders/status")).status_code, 403)
             self.assertEqual((await client.get("/api/health-records/followup-reminders")).status_code, 403)

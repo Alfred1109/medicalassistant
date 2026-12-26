@@ -136,6 +136,18 @@ async def _exercise_report_api():
             assert output.headers["cache-control"] == "no-store"
 
             from unittest.mock import AsyncMock, patch
+            exercise_id, diet_id = str(ObjectId()), str(ObjectId())
+            await db.rehab_plan_versions.update_one({"_id": publication}, {"$set": {"items_snapshot": [
+                {"item_id": exercise_id, "intervention_type": "exercise"},
+                {"item_id": diet_id, "intervention_type": "diet"},
+            ]}})
+            await db.rehab_execution_events.insert_many([
+                {**event, "version_id": str(publication), "prescription_item_id": exercise_id,
+                 "execution_status": "completed"},
+                {**event, "version_id": str(publication), "prescription_item_id": diet_id,
+                 "intervention_type": "exercise", "execution_status": "not_done",
+                 "diet_log": {"food_and_portions": "午餐"}},
+            ])
             outcome = {**period, "kind": "outcome"}
             before = await db.rehab_progress_reports.count_documents({})
             preview = f"/patients/{patient}/readiness"
@@ -150,11 +162,17 @@ async def _exercise_report_api():
             assert await db.rehab_progress_reports.count_documents({}) == before
             created = await request("POST", f"/patients/{patient}", "manager", json=outcome)
             assert created.status_code == 200, created.text
+            assert created.json()["snapshot"]["training_count"] == 1
+            assert created.json()["snapshot"]["verified_training_count"] == 1
+            assert created.json()["snapshot"]["diet_count"] == 1
+            assert created.json()["snapshot"]["missed_count"] == 0
             path = "/" + created.json()["id"]
             assert path != report and not created.json()["snapshot"]["comparisons"]
             assert (await request("POST", path + "/compose?revision=1", "manager")).status_code == 422
             assert (await request("POST", path + "/compose?revision=1", "patient")).status_code == 403
             assert (await request("POST", path + "/compose?revision=1", "outside")).status_code == 403
+            await db.rehab_plan_versions.update_one({"_id": publication}, {"$push": {"items_snapshot": {
+                "item_id": "a", "intervention_type": "exercise"}}})
             for kind, day, value in [("initial", 2, 7), ("follow_up", 20, 3)]:
                 await db.rehab_assessments.insert_one({"patient_id":patient,"plan_id":str(plan),
                     "assessment_type":kind,"created_at":at.replace(day=day),"pain_level":{"左膝":value}})
@@ -162,7 +180,7 @@ async def _exercise_report_api():
                     "source":"manual","items":[{"name":"步行","code":"d450","qualifier_kind":"numeric","qualifier":value//2}]})
                 result = await db.rehab_execution_events.insert_one({**event, "performed_at":at.replace(day=day),
                     "attachments":[{"id":kind,"content_type":"video/mp4"}],
-                    "version_id":str(publication),"prescription_item_id":"a","intervention_type":"exercise","execution_status":"completed"})
+                    "version_id":str(publication),"prescription_item_id":"a","intervention_type":"diet","execution_status":"completed"})
                 await db.rehab_pose_analyses.insert_one({"patient_id":patient,"plan_id":str(plan),
                     "feedback_id":str(result.inserted_id),"prescription_item_id":"a","status":"completed",
                     "media_id":kind,"evaluation":{"assessment":"adequate"},

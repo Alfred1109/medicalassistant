@@ -9,7 +9,8 @@ class DashboardTodoCenterTests(unittest.IsolatedAsyncioTestCase):
     async def test_diary_is_actionable_only_for_active_plan_and_missing_day(self):
         db = MagicMock()
         actor = SimpleNamespace(id="account", role="patient")
-        db.rehab_plans.find_one = AsyncMock(side_effect=[None, {"_id": 1}, {"_id": 1}])
+        db.rehab_plans.find_one = AsyncMock(side_effect=[None, None, {"_id": 1}, {"_id": 1}])
+        db.icf_assessments.find_one = AsyncMock(return_value=None)
         diary = db["patientmanager.daily_records"].find_one = AsyncMock(side_effect=[None, {"_id": 2}])
         with patch.dict("os.environ", REHAB_DEMO_JOURNEY="0"), patch(
                 "app.services.dashboard_service.resolve_self_patient_entity", AsyncMock(return_value="person")), patch(
@@ -21,8 +22,37 @@ class DashboardTodoCenterTests(unittest.IsolatedAsyncioTestCase):
                 await DashboardService.append_routine(db, actor, result)
                 self.assertEqual(result["source_errors"], [])
                 self.assertEqual([row["type"] for row in result["items"]], types)
+                if types:
+                    self.assertEqual(result["items"][0]["href"], "/app/patient/daily-records?action=today")
+                    self.assertNotIn("care_stage", result)
         self.assertEqual(diary.await_args.args[0]["user_id"], "account")
-        self.assertEqual(db.rehab_plans.find_one.await_args.args[0], {"patient_id": "person", "status": "active"})
+        self.assertEqual(db.rehab_plans.find_one.await_args.args[0],
+                         {"patient_id": "person", "status": {"$in": ["active", "draft"]}})
+
+    async def test_waiting_stage_only_exposes_public_milestones(self):
+        db = MagicMock()
+        db.rehab_plans.find_one = AsyncMock(return_value=None)
+        for status, assessment, expected in [
+            ("pending", None, "intake_review"), ("approved", None, "awaiting_assessment"),
+            ("approved", {"_id": "private"}, "awaiting_plan"), ("returned", None, None)
+        ]:
+            db.icf_assessments.find_one = AsyncMock(return_value=assessment)
+            result = {}
+            await DashboardService._waiting_stage(db, {"patient_id": "person"}, {"status": status}, result)
+            self.assertEqual(result, {"care_stage": expected} if expected else {})
+
+    async def test_only_signed_outcome_for_latest_visible_completed_version(self):
+        db = MagicMock()
+        db.rehab_plans.find_one = AsyncMock(return_value={"_id": "plan", "published_version_id": "version"})
+        reports = db.rehab_progress_reports.find_one = AsyncMock(side_effect=[None, {"_id": "report"}])
+        visible = {"patient_id": "person", "published_version_id": {"$ne": None}}
+        for expected in ({}, {"outcome_plan_id": "plan", "outcome_report_id": "report"}):
+            result = {}
+            await DashboardService._waiting_stage(db, visible, {"status": "approved"}, result)
+            self.assertEqual(result, expected)
+        self.assertEqual(db.rehab_plans.find_one.await_args.args[0], {**visible, "status": "completed"})
+        self.assertEqual(reports.await_args.args[0], {"patient_id": "person", "plan_id": "plan",
+                         "kind": "outcome", "status": "published", "snapshot.publication_id": "version"})
 
     async def test_aggregates_only_actionable_stored_tasks_and_pending_consents(self):
         tasks = {"items": [

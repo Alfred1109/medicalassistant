@@ -3,6 +3,7 @@ from collections import defaultdict
 import json
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.services.rehab_feedback_snapshot import snapshot_feedback_type
 from app.core.agent_runtime import ASSESSMENT_REPORT
 from app.core.llm_transport import complete_text
 from app.services.assessment_report import evidence
@@ -31,11 +32,13 @@ def icf_values(record):
 
 async def video_pairs(db, events, session):
     # Compare only within one prescription version/item. One observation per feedback.
-    query = {**events, "intervention_type": "exercise", "clinical_review.status": "verified",
+    query = {**events, "clinical_review.status": "verified",
              "execution_status": {"$in": ["completed", "partial"]}}
     groups = defaultdict(list)
     cursor = db.rehab_execution_events.aggregate([
         {"$match": query},
+        *snapshot_feedback_type(),
+        {"$match": {"_feedback_type": "exercise"}},
         {"$project": {"performed_at": 1, "version_id": 1, "prescription_item_id": 1,
                       "attachments": 1, "supplements.attachments": 1, "feedback": {"$toString": "$_id"}}},
         {"$lookup": {"from": "rehab_pose_analyses", "localField": "feedback", "foreignField": "feedback_id",
@@ -112,8 +115,9 @@ async def compose(snapshot):
         reply = await ASSESSMENT_REPORT.invoke(complete_text, messages=[
             {"role": "system", "content": (
                 "你为康复医生起草简短中文康复效果报告。仅输出 JSON 对象，conclusion 为观察到的变化和局限，"
-                "next_steps 为下一次复评应核对的具体问题。输入为各维度记录值出现过的变化方向（up 升高、same 持平、down 降低），不含次数。"
-                "资料来源仅表示存在相应记录，不能推断记录内容或完整性。下一步结合已有资料提出一项核对问题。"
+                "next_steps 用患者能理解的口语，写下一次复评时可与医护沟通的一个具体问题。不要要求患者核对系统数据、审核记录或推测缺失原因。"
+                "输入为各维度记录值出现过的变化方向（up 升高、same 持平、down 降低），不含次数。"
+                "资料来源仅表示存在相应记录，不能推断记录内容或完整性。"
                 "只描述输入提供的维度与方向，保留相反方向，不写任何数字、疾病、治疗处方或未提供的事实。"
                 "icf 是患者同期限定值，video 是视频角度范围而非临床关节活动度。不能据此推断达标、疗效或因果。"
                 "每段不超过一百五十字。")},

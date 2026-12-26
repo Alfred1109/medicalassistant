@@ -4,6 +4,7 @@ from hashlib import sha256
 from math import isfinite
 from zoneinfo import ZoneInfo
 
+from app.services.rehab_feedback_snapshot import snapshot_feedback_type
 from app.services import rehab_outcomes
 from app.episodes.scope import evidence_filter
 from app.core.patient_access import patient_domain_context, resolve_self_patient_entity
@@ -177,15 +178,24 @@ class RehabReportService:
         extra = {}
         if kind == "outcome":
             extra["comparisons"] = await rehab_outcomes.comparisons(self.db, events, session)
-            extra["diet_count"] = await self.db.rehab_execution_events.count_documents(
-                {**events, "intervention_type": "diet", "diet_log": {"$type": "object"}}, session=session)
-            training = {**events, "intervention_type": "exercise",
-                        "execution_status": {"$in": ["completed", "partial"]}}
-            extra["training_count"] = await self.db.rehab_execution_events.count_documents(training, session=session)
-            extra["verified_training_count"] = await self.db.rehab_execution_events.count_documents(
-                {**training, "clinical_review.status": "verified"}, session=session)
-            extra["missed_count"] = await self.db.rehab_execution_events.count_documents(
-                {**events, "intervention_type": "exercise", "execution_status": "not_done"}, session=session)
+            rows = await self.db.rehab_execution_events.aggregate([
+                {"$match": events}, *snapshot_feedback_type(),
+                {"$group": {"_id": {"type": "$_feedback_type", "status": "$execution_status",
+                    "review": "$clinical_review.status", "has_diet": {"$eq": [{"$type": "$diet_log"}, "object"]}},
+                    "count": {"$sum": 1}}}
+            ], session=session).to_list(length=None)
+            extra.update(diet_count=0, training_count=0, verified_training_count=0, missed_count=0)
+            for row in rows:
+                key, count = row["_id"], row["count"]
+                if key.get("type") == "diet" and key.get("has_diet"):
+                    extra["diet_count"] += count
+                if key.get("type") == "exercise":
+                    if key.get("status") in {"completed", "partial"}:
+                        extra["training_count"] += count
+                        if key.get("review") == "verified":
+                            extra["verified_training_count"] += count
+                    elif key.get("status") == "not_done":
+                        extra["missed_count"] += count
             context = await patient_domain_context(self.db, session=session)
             diary_owner = (await context.linked_account_id(plan["patient_id"]) if context.is_canonical
                            else str(plan["patient_id"]))
@@ -218,6 +228,7 @@ class RehabReportService:
 
     async def journey(self, patient_id, actor, plan_id):
         from app.services.rehab_feedback_service import RehabFeedbackService
+        from app.services.rehab_preparation import has_reviewed_icf
         self._staff(actor)
 
         async def read(session):
@@ -233,8 +244,7 @@ class RehabReportService:
                                        {"local_patient_id": patient_id, "status": "verified"}),
                 "chart": await exists(self.db.clinical_charts, {"_id": patient_id, "revision": {"$gt": 0}}),
                 "intake": (intake or {}).get("status"),
-                "icf": await exists(self.db.icf_assessments, {**scope, "deleted": {"$ne": True},
-                                                              "review_status": "reviewed"}),
+                "icf": await has_reviewed_icf(self.db, patient_id, session=session),
             }
             if not plan_id:
                 return facts

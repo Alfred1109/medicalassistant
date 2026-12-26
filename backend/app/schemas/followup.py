@@ -335,6 +335,7 @@ class FollowUpRecordResponse(FollowUpBase, TimestampModel):
 class FollowUpWorkbenchItem(FollowUpRecordResponse):
     """医护工作台显示信息；姓名不参与授权或身份匹配。"""
     patient_name: Optional[str] = None
+    provider_name: Optional[str] = None
 
 
 class FollowUpWorkbenchPage(BaseModel):

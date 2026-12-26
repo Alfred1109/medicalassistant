@@ -252,8 +252,13 @@ class PublicationMongoTests(unittest.IsolatedAsyncioTestCase):
                 await self.db.rehab_plans.update_one({"_id": ObjectId(self.plan)}, {"$set": {
                     "status": "completed", "completion": {"publication_id": published["version_id"],
                     "note": "done", "completed_at": datetime.now(timezone.utc)}}})
-        pages = [await self.svc.patient_list(self.patient, skip=skip, limit=2) for skip in (0, 2, 4, 6)]
+        with (patch.object(self.svc.versions, "find", wraps=self.svc.versions.find) as batch,
+              patch.object(self.svc.versions, "find_one", wraps=self.svc.versions.find_one) as individual):
+            pages = [await self.svc.patient_list(self.patient, skip=skip, limit=2) for skip in (0, 2, 4, 6)]
+            self.assertEqual(batch.call_count, 3)  # one per nonempty page, even across the history boundary
+            individual.assert_not_called()
         self.assertEqual([p["total"] for p in pages], [5] * 4)
+        self.assertEqual(pages[0]["status_counts"], {"active": 3, "completed": 2})
         self.assertEqual([row["id"] for p in pages for row in p["items"]], ids[:3][::-1] + ids[3:][::-1])
         self.assertIn("completion", pages[1]["items"][1])
         self.assertEqual(pages[-1]["items"], [])
@@ -263,6 +268,12 @@ class PublicationMongoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([page["total"] for page in diets], [2, 2, 2])
         self.assertEqual([row["id"] for page in diets for row in page["items"]], [ids[2], ids[0]])
         self.assertEqual((await self.svc.patient_list(self.patient, intervention="exercise"))["total"], 3)
+        # A substituted link to another plan of the same patient must not be accepted.
+        await self.db.rehab_plans.update_one({"_id": ObjectId(ids[0])}, {
+            "$set": {"published_version_id": published["version_id"]}})
+        with self.assertRaises(AppBaseException) as failure:
+            await self.svc.patient_list(self.patient)
+        self.assertEqual(failure.exception.error_code, "REHAB_PUBLICATION_NOT_FOUND")
 
     async def test_midnight_alone_does_not_reopen_reviewed_work(self):
         from datetime import date

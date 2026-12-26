@@ -1,5 +1,6 @@
 from app.core.llm import LLMConfigurationError
 import json
+import re
 from typing import List, Dict, Any, Optional
 from datetime import datetime
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -125,6 +126,10 @@ class RehabilitationService:
                 return None
             self._require_uncompleted_plan(plan)
             update_data = plan_data.model_dump(exclude_unset=True)
+            expected_revision = update_data.pop("expected_content_revision", None)
+            if expected_revision is not None and expected_revision != (plan.get("content_revision") or 0):
+                raise AppBaseException("计划已被其他请求修改，请重新读取", status_code=409,
+                                       error_code="REHAB_PLAN_CONFLICT")
             update_data["updated_at"] = datetime.utcnow()
             publication_guard = {key: plan.get(key) for key in (
                 "published_version_id", "has_publication_history", "publication_revision", "_publication_fence")}
@@ -206,11 +211,8 @@ class RehabilitationService:
             raise AppBaseException("康复计划删除失败，请稍后重试", status_code=503,
                                    error_code="REHAB_PLAN_DELETE_FAILED") from exc
             
-    async def list_rehab_plans(
-        self, patient_id: Optional[str] = None, skip: int = 0, limit: int = 100,
-        *, actor_id: str, actor_role: str,
-    ) -> List[Dict[str, Any]]:
-        """Apply patient authorization in the query before pagination."""
+    async def _plan_scope(self, patient_id: Optional[str], actor_id: str, actor_role: str) -> Dict[str, Any]:
+        """Build the same patient boundary for legacy and paginated reads."""
         filter_dict = {}
         if actor_role == "admin":
             if patient_id:
@@ -229,7 +231,14 @@ class RehabilitationService:
             raise PatientAccessError("无权访问康复方案", error_code="REHAB_ROLE_FORBIDDEN")
         if patient_id and actor_role != "admin":
             filter_dict["patient_id"] = patient_id
-            
+        return filter_dict
+
+    async def list_rehab_plans(
+        self, patient_id: Optional[str] = None, skip: int = 0, limit: int = 100,
+        *, actor_id: str, actor_role: str,
+    ) -> List[Dict[str, Any]]:
+        """Apply patient authorization in the query before pagination."""
+        filter_dict = await self._plan_scope(patient_id, actor_id, actor_role)
         cursor = self.plans_collection.find(filter_dict).skip(skip).limit(limit)
         plans = []
         
@@ -238,6 +247,95 @@ class RehabilitationService:
             plans.append(plan)
             
         return plans
+
+    @staticmethod
+    def _plan_exercise_counts():
+        # Mirror the publication read boundary. A broken reference is not zero
+        # exercises, and an old base array cannot replace a clinical version.
+        valid = {"$and": [
+            {"$ne": ["$__version", None]},
+            {"$eq": ["$$v.workflow", "patient_publication"]},
+            {"$eq": ["$$v.status", "published"]},
+            {"$eq": ["$$v.plan_id", {"$toString": "$_id"}]},
+            {"$eq": ["$$v.patient_id", "$patient_id"]},
+            {"$isArray": "$$v.items_snapshot"},
+        ]}
+        exercises = {"$filter": {"input": "$$v.items_snapshot", "as": "item",
+                                 "cond": {"$eq": ["$$item.intervention_type", "exercise"]}}}
+        # A plain unique-key join avoids a separate correlated sub-pipeline for every
+        # record when ranking by exercise count. Discard the document before sorting.
+        return [
+            {"$lookup": {"from": "rehab_plan_versions", "localField": "__version",
+                         "foreignField": "_id", "as": "__snapshot"}},
+            {"$set": {"exercise_count": {"$switch": {"branches": [
+                {"case": {"$eq": ["$exercise_source", "published"]},
+                 "then": {"$let": {"vars": {"v": {"$first": "$__snapshot"}},
+                                   "in": {"$cond": [valid, {"$size": exercises}, None]}}}},
+                {"case": {"$eq": ["$exercise_source", "base"]}, "then": "$exercise_count"},
+            ], "default": None}}}},
+            {"$unset": ["__version", "__snapshot"]},
+        ]
+
+    async def page_rehab_plans(
+        self, patient_id: Optional[str], skip: int, limit: int, search: str,
+        status: Optional[str], sort: str, *, actor_id: str, actor_role: str,
+    ) -> Dict[str, Any]:
+        """Count and page the authorized, filtered result; never page before filtering."""
+        query = await self._plan_scope(patient_id, actor_id, actor_role)
+        if search:
+            pattern = re.escape(search)
+            query["$or"] = [{field: {"$regex": pattern, "$options": "i"}}
+                            for field in ("name", "title", "description")]
+        if status:
+            query["status"] = status
+        # The legacy UI offered three sorts. Compute comparable keys on the server,
+        # with an ID tie-breaker so records do not shuffle between pages.
+        keys = {
+            "name": {"$ifNull": ["$name", {"$ifNull": ["$title", ""]}]},
+            "startDate": {"$convert": {
+                "input": {"$ifNull": ["$start_date", "$startDate"]}, "to": "date",
+                "onError": datetime(1970, 1, 1), "onNull": datetime(1970, 1, 1)}},
+            "exercises": {"$literal": None},
+        }
+        source = {"$switch": {"branches": [
+            {"case": {"$and": ["$published_version_id",
+                               {"$not": [{"$in": ["$status", ["cancelled", "canceled", "archived"]]}]}]},
+             "then": "published"},
+            {"case": "$active_draft_version_id", "then": "draft"},
+            {"case": {"$or": ["$has_publication_history", "$published_version_id"]}, "then": "inactive"},
+        ], "default": "base"}}
+        # Only sorting by count needs to resolve snapshots before pagination.
+        counts = self._plan_exercise_counts()
+        by_count = sort == "exercises"
+        order = {"exercise_count": -1, "_id": 1} if by_count else {"__page_sort": 1, "_id": 1}
+        # One filtered stream feeds both columns and total, including when the page is empty.
+        # Project before sorting: never send prescription contents, notes or history to a list.
+        pipeline = [
+            {"$match": query},
+            {"$project": {"name": 1, "title": 1, "description": 1, "status": 1, "patient_id": 1,
+                          "start_date": 1, "startDate": 1, "exercise_source": source,
+                          "exercise_count": {"$cond": [{"$isArray": "$exercises"}, {"$size": "$exercises"}, None]},
+                          "__version": {"$convert": {"input": "$published_version_id", "to": "objectId",
+                                                    "onError": None, "onNull": None}},
+                          "__page_sort": keys[sort]}},
+            *(counts if by_count else []),
+            {"$facet": {
+                "count": [{"$count": "total"}],
+                "items": [{"$sort": order}, {"$skip": skip}, {"$limit": limit}, {"$unset": "__page_sort"},
+                          *([] if by_count else counts)],
+            }},
+        ]
+        try:
+            rows = await self.plans_collection.aggregate(pipeline).to_list(length=1)
+            result = rows[0]
+            total = result["count"][0]["total"] if result["count"] else 0
+            items = result["items"]
+        except PyMongoError as exc:
+            raise AppBaseException("康复计划读取失败，请稍后重试", status_code=503,
+                                   error_code="REHAB_PLAN_READ_FAILED") from exc
+        for item in items:
+            item["_id"] = str(item["_id"])
+        return {"items": items, "total": total, "skip": skip, "limit": limit}
     
     async def generate_rehab_plan_with_llm(
         self, 

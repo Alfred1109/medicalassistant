@@ -55,6 +55,7 @@ def mini_bearer_route(method, path):
             "/api/admin/patients", "/api/admin/clinical-patients",
             "/api/auth/access-applications", "/api/auth/access-applications/summary",
             "/api/rehabilitation/plans/training-review-queue", "/api/health/alerts/alerts",
+            "/api/rehabilitation/reports", "/api/rehabilitation/reports/preparation",
             "/api/integrations/forms/change-sync", "/api/integrations/forms/change-sync/reconciliation",
             "/api/devices/", "/api/devices/inventory", "/api/patients/dashboard-data", "/api/patients/health-metrics",
             "/api/patients/todo-items", "/api/patients/todo-center", "/api/patients/daily-records",
@@ -77,6 +78,8 @@ def mini_bearer_route(method, path):
     if method == "GET" and re.fullmatch(r"/api/auth/access-applications/[0-9a-fA-F]{24}/candidates", path):
         return True
     if method == "GET" and re.fullmatch(r"/api/rehabilitation/plans/[0-9a-fA-F]{24}", path):
+        return True
+    if method == "GET" and re.fullmatch(r"/api/rehabilitation/reports/[0-9a-fA-F]{64}", path):
         return True
     if method == "POST" and re.fullmatch(
             r"/api/auth/access-applications/[0-9a-fA-F]{24}/decision", path):

@@ -32,7 +32,7 @@ from app.schemas.followup import (
     FollowUpRecordCreate, FollowUpRecordUpdate, FollowUpRecordResponse,
     CompleteFollowUpRequest, CancelFollowUpRequest, RescheduleFollowUpRequest,
     ReviewFollowUpRequest, ReEvaluateFollowUpRequest, FollowUpType, FollowUpStatus,
-    FollowUpDispositionRequest, FollowUpWorkbenchPage,
+    FollowUpDispositionRequest, FollowUpWorkbenchPage, FollowUpWorkbenchItem,
     FollowUpSummaryPayload, FollowUpDispositionRules, FollowUpDispositionRulesUpdate,
     FollowUpAppointmentResponseRequest, FollowUpAppointmentDecisionRequest,
     FollowUpHandoffCandidate, FollowUpHandoffRequest,
@@ -345,7 +345,7 @@ async def get_upcoming_followups(
 
     return result
 
-@router.get("/followups/{followup_id}", response_model=FollowUpRecordResponse)
+@router.get("/followups/{followup_id}", response_model=FollowUpWorkbenchItem)
 async def get_followup_record(
     followup_id: str = Path(..., description="随访记录ID"),
     current_user: User = Depends(get_current_user),
@@ -366,7 +366,7 @@ async def get_followup_record(
     
     await ensure_followup_patient_access(followup_service.db, result.patient_id, current_user)
     
-    return result
+    return (await followup_service._with_display_names([result]))[0]
 
 @router.put("/followups/{followup_id}", response_model=FollowUpRecordResponse)
 async def update_followup_record(

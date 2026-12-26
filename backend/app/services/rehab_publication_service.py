@@ -616,17 +616,40 @@ class RehabPublicationService:
             projected["signed_at"] = utc_iso(signature["signed_at"])
         return projected or None
 
-    async def _published(self, plan, session):
+    @staticmethod
+    def _published_filter(plan):
         if plan.get("status") in {"cancelled", "canceled", "archived"}:
             raise error("REHAB_PUBLICATION_NOT_FOUND", "该康复方案已停止展示", 404)
         identifier = plan.get("published_version_id")
         if not identifier or not ObjectId.is_valid(identifier):
             raise error("REHAB_PUBLICATION_NOT_FOUND", "尚无可查看的已发布康复方案", 404)
-        version = await self.versions.find_one({"_id": ObjectId(identifier), "plan_id": str(plan["_id"]),
-            "patient_id": str(plan["patient_id"]), "workflow": WORKFLOW, "status": "published"}, session=session)
+        return {"_id": ObjectId(identifier), "plan_id": str(plan["_id"]),
+                "patient_id": str(plan["patient_id"]), "workflow": WORKFLOW, "status": "published"}
+
+    async def _published(self, plan, session):
+        version = await self.versions.find_one(self._published_filter(plan), session=session)
         if not version:
             raise error("REHAB_PUBLICATION_NOT_FOUND", "已发布康复方案不可用", 404)
         return version
+
+    async def _patient_page(self, rows, session):
+        if not rows:
+            return []
+        # Keep plan/version pairs together: two swapped links must fail closed,
+        # even if both versions belong to this patient and appear on this page.
+        links = [self._published_filter(row) for row in rows]
+        versions = self.versions.find({"$or": links}, {
+            "plan_id": 1, "publication_revision": 1, "published_at": 1,
+            "snapshot": 1, "items_snapshot": 1,
+        }, session=session)
+        by_link = {(v["plan_id"], v["_id"]): v async for v in versions}
+        result = []
+        for row, link in zip(rows, links):
+            version = by_link.get((link["plan_id"], link["_id"]))
+            if not version:
+                raise error("REHAB_PUBLICATION_NOT_FOUND", "已发布康复方案不可用", 404)
+            result.append(self._patient_projection(row, version))
+        return result
 
     async def patient_detail(self, plan_id, actor):
         async def read(session):
@@ -672,22 +695,27 @@ class RehabPublicationService:
                 query["published_version_id"] = {"$in": [str(row["_id"]) async for row in versions]}
                 query["status"]["$nin"].append("completed")
             # Page across the two ordered sets, not just within each fetched page.
-            total = await self.plans.count_documents(query, session=session)
+            counts = await self.plans.aggregate([
+                {"$match": query},
+                {"$group": {"_id": None, "total": {"$sum": 1},
+                    "completed": {"$sum": {"$cond": [{"$eq": ["$status", "completed"]}, 1, 0]}},
+                    "active": {"$sum": {"$cond": [{"$in": ["$status", ["active", "draft"]]}, 1, 0]}}}},
+            ], session=session).to_list(length=1)
+            totals = counts[0] if counts else {"total": 0, "completed": 0, "active": 0}
+            total, completed, active = totals["total"], totals["completed"], totals["active"]
             completed_query = {**query, "status": "completed"}
-            completed = 0 if intervention else await self.plans.count_documents(completed_query, session=session)
             current = total - completed
             order = [("published_at", -1), ("_id", -1)]
+            fields = {"patient_id": 1, "status": 1, "published_version_id": 1, "completion": 1}
             rows = []
             if skip < current:
                 current_query = {**query, "status": {"$nin": [*query["status"]["$nin"], "completed"]}}
-                rows = await self.plans.find(current_query, session=session).sort(order).skip(skip).limit(limit).to_list(length=limit)
+                rows = await self.plans.find(current_query, fields, session=session).sort(order).skip(skip).limit(limit).to_list(length=limit)
             if len(rows) < limit and completed:
                 remaining = limit - len(rows)
-                history = self.plans.find(completed_query, session=session).sort(order).skip(max(0, skip - current))
+                history = self.plans.find(completed_query, fields, session=session).sort(order).skip(max(0, skip - current))
                 rows.extend(await history.limit(remaining).to_list(length=remaining))
-            values = [self._patient_projection(row, await self._published(row, session)) for row in rows]
-            active = await self.plans.count_documents(
-                {**query, "status": {"$in": ["active", "draft"]}}, session=session)
+            values = await self._patient_page(rows, session)
             return {"items": values, "total": total, "status_counts": {"active": active, "completed": completed},
                     "skip": skip, "limit": limit}
         return await run_rehab_transaction(self.db, read)

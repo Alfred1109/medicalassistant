@@ -2,6 +2,7 @@
 import hashlib
 import json
 from datetime import date, datetime, time, timedelta, timezone
+from bisect import bisect_right
 from zoneinfo import ZoneInfo
 
 from bson import ObjectId
@@ -88,26 +89,42 @@ class RehabTrainingCycleService:
                            if key in counts})
         return result
 
+    async def _cycle_item_types(self, plan_id, version_ids, session=None):
+        if any(not isinstance(item, str) or not ObjectId.is_valid(item) for item in version_ids):
+            raise _error("REHAB_TRAINING_CYCLE_HISTORY_INVALID", "周期内存在无法识别的反馈版本，暂不能验收", 503)
+        versions = await self.db.rehab_plan_versions.find({"_id": {"$in": [ObjectId(item) for item in version_ids]},
+            "plan_id": plan_id, "workflow": "patient_publication", "status": {"$in": ["published", "withdrawn"]}},
+            {"items_snapshot.item_id": 1, "items_snapshot.intervention_type": 1, "patient_id": 1}, session=session).to_list(length=len(version_ids)) if version_ids else []
+        if len(versions) != len(version_ids):
+            raise _error("REHAB_TRAINING_CYCLE_HISTORY_INVALID", "周期内存在无法识别的方案版本，暂不能验收", 503)
+        item_types = {}
+        owners = {str(version["_id"]): version.get("patient_id") for version in versions}
+        for version in versions:
+            for item in version.get("items_snapshot") or []:
+                if isinstance(item, dict):
+                    key = (str(version["_id"]), item.get("item_id"))
+                    if key in item_types:
+                        raise _error("REHAB_TRAINING_CYCLE_HISTORY_INVALID", "周期内方案处方项重复，暂不能验收", 503)
+                    item_types[key] = item.get("intervention_type")
+        return item_types, owners
+
+    @staticmethod
+    def _check_cycle_rows(docs, item_types, owners):
+        for row in docs:
+            if (not isinstance(row.get("version_id"), str) or
+                    not isinstance(row.get("prescription_item_id"), str) or
+                    owners.get(row.get("version_id")) != row.get("patient_id") or
+                    item_types.get((row.get("version_id"), row.get("prescription_item_id"))) not in
+                    {"exercise", "diet", "medication", "psychology"}):
+                raise _error("REHAB_TRAINING_CYCLE_HISTORY_INVALID", "周期内存在无法识别的处方项，暂不能验收", 503)
+
     async def _count_cycle_feedback(self, plan_id, cycle, session=None):
         start, end = _period_bounds(cycle["start_date"], cycle["end_date"])
         docs = await self.db.rehab_execution_events.find({"plan_id": plan_id,
             "event_type": PATIENT_REPORT, "schema_version": REPORT_SCHEMA,
             "performed_at": {"$gte": start, "$lt": end}}, session=session).to_list(length=None)
-        version_ids = {row.get("version_id") for row in docs}
-        if any(not isinstance(item, str) or not ObjectId.is_valid(item) for item in version_ids):
-            raise _error("REHAB_TRAINING_CYCLE_HISTORY_INVALID", "周期内存在无法识别的反馈版本，暂不能验收", 503)
-        versions = await self.db.rehab_plan_versions.find({"_id": {"$in": [ObjectId(item) for item in version_ids]},
-            "plan_id": plan_id}, {"items_snapshot": 1}, session=session).to_list(length=len(version_ids)) if version_ids else []
-        if len(versions) != len(version_ids):
-            raise _error("REHAB_TRAINING_CYCLE_HISTORY_INVALID", "周期内存在无法识别的方案版本，暂不能验收", 503)
-        item_types = {}
-        for version in versions:
-            for item in version.get("items_snapshot") or []:
-                if isinstance(item, dict):
-                    item_types[(str(version["_id"]), item.get("item_id"))] = item.get("intervention_type")
-        for row in docs:
-            if (row.get("version_id"), row.get("prescription_item_id")) not in item_types:
-                raise _error("REHAB_TRAINING_CYCLE_HISTORY_INVALID", "周期内存在无法识别的处方项，暂不能验收", 503)
+        item_types, owners = await self._cycle_item_types(plan_id, {row.get("version_id") for row in docs}, session)
+        self._check_cycle_rows(docs, item_types, owners)
         relevant = [row for row in docs if item_types[(row.get("version_id"),
                       row.get("prescription_item_id"))] == "exercise"
                     and row.get("execution_status") in {"completed", "partial"}]
@@ -125,9 +142,45 @@ class RehabTrainingCycleService:
         plan = await self._plan(plan_id)
         await self.publication._authorize(plan, actor, None, write=False)
         cycles = await self.cycles.find({"plan_id": str(plan["_id"])}).sort("start_date", 1).to_list(length=200)
-        items = []
-        for cycle in cycles:
-            items.append(self._projection(cycle, await self._count_cycle_feedback(str(plan["_id"]), cycle)))
+        if not cycles:
+            return {"items": [], "total": 0, **({"tracking": await tracking_summary(self.db, plan)}
+                if plan.get("episode_id") and actor.role in {"doctor", "health_manager"} else {})}
+        bounds = [_period_bounds(cycle["start_date"], cycle["end_date"]) for cycle in cycles]
+        query = {"plan_id": str(plan["_id"]), "event_type": PATIENT_REPORT, "schema_version": REPORT_SCHEMA,
+                 "$or": [{"performed_at": {"$gte": start, "$lt": end}} for start, end in bounds]}
+        # Read only the fields needed for counts. Resolve frozen versions once per
+        # distinct version, in batches, from the same rows that are counted.
+        item_types, owners = {}, {}
+        counts = [{"feedback_count": 0, "verified_count": 0, "pending_reviews_count": 0} for _ in cycles]
+        starts = [start for start, _ in bounds]
+        maximum_ends = []
+        for _, end in bounds:
+            maximum_ends.append(max(maximum_ends[-1], end) if maximum_ends else end)
+        cursor = self.db.rehab_execution_events.find(query, {"version_id": 1, "patient_id": 1,
+            "prescription_item_id": 1, "performed_at": 1, "execution_status": 1, "clinical_review.status": 1})
+        while batch := await cursor.to_list(length=512):
+            if any(not isinstance(row.get("version_id"), str) for row in batch):
+                raise _error("REHAB_TRAINING_CYCLE_HISTORY_INVALID", "周期内存在无法识别的反馈版本，暂不能验收", 503)
+            missing = {row["version_id"] for row in batch} - owners.keys()
+            if missing:
+                types, patients = await self._cycle_item_types(str(plan["_id"]), missing)
+                item_types.update(types)
+                owners.update(patients)
+            self._check_cycle_rows(batch, item_types, owners)
+            for row in batch:
+                at = row["performed_at"]
+                if at.tzinfo is None:
+                    at = at.replace(tzinfo=timezone.utc)
+                index = bisect_right(starts, at) - 1
+                while index >= 0 and at < maximum_ends[index]:
+                    if (at < bounds[index][1] and
+                            item_types[(row["version_id"], row["prescription_item_id"])] == "exercise" and
+                            row.get("execution_status") in {"completed", "partial"}):
+                        counts[index]["feedback_count"] += 1
+                        key = "verified_count" if (row.get("clinical_review") or {}).get("status") == "verified" else "pending_reviews_count"
+                        counts[index][key] += 1
+                    index -= 1
+        items = [self._projection(cycle, count) for cycle, count in zip(cycles, counts)]
         page = {"items": items, "total": len(items)}
         if plan.get("episode_id") and actor.role in {"doctor", "health_manager"}:
             page["tracking"] = await tracking_summary(self.db, plan)

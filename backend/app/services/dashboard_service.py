@@ -159,12 +159,13 @@ class DashboardService:
         import os
         from zoneinfo import ZoneInfo
         from app.clinical import intake
+        proposal = None
         try:
             pid = await resolve_self_patient_entity(db, actor)
             proposal = await intake.get_intake(db, actor, pid)
             if not proposal or proposal["status"] == "returned":
                 result["items"].append(dict(id="intake", type="intake", title="补充入组资料",
-                    description="记录目前的情况和康复目标", status="pending", href="/app/patient/clinical"))
+                    description="记录目前的情况和康复目标", status="pending", href="/app/patient/clinical?action=intake"))
             if os.getenv("REHAB_DEMO_JOURNEY") == "1":
                 from app.tools.demo_runtime import sandbox
                 await sandbox(db)
@@ -177,12 +178,40 @@ class DashboardService:
         try:
             # A daily log remains available to everyone, but is only a task during active care.
             plans = await RehabPublicationService(db).visible_patient_plans(actor, None)
-            if not await db.rehab_plans.find_one({**plans, "status": "active"}, {"_id": 1}):
+            if not await db.rehab_plans.find_one({**plans, "status": {"$in": ["active", "draft"]}}, {"_id": 1}):
+                try:
+                    await DashboardService._waiting_stage(db, plans, proposal, result)
+                except Exception:
+                    result["source_errors"].append("care_stage_unavailable")
                 return
             day = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
             if not await db["patientmanager.daily_records"].find_one(
                     {"user_id": str(actor.id), "date": {"$regex": "^" + day + "(T| |$)"}}, {"_id": 1}):
                 result["items"].append(dict(id="diary:" + day, type="diary", title="今日记录",
-                    description="记录疼痛、心情和睡眠", status="pending", href="/app/patient/daily-records"))
+                    description="记录疼痛、心情和睡眠", status="pending", href="/app/patient/daily-records?action=today"))
         except Exception:
             result["source_errors"].append("diary_unavailable")
+
+    @staticmethod
+    async def _waiting_stage(db, visible, proposal, result):
+        """Only public milestones for the authenticated patient, never draft details."""
+        from app.services.rehab_preparation import has_reviewed_icf
+
+        patient_id = visible["patient_id"]
+        latest = await db.rehab_plans.find_one(
+            {**visible, "status": "completed"}, {"_id": 1, "published_version_id": 1},
+            sort=[("published_at", -1), ("_id", -1)])
+        if latest:
+            plan_id = str(latest["_id"])
+            outcome = await db.rehab_progress_reports.find_one({
+                "patient_id": patient_id, "plan_id": plan_id, "kind": "outcome",
+                "status": "published", "snapshot.publication_id": latest["published_version_id"],
+            }, {"_id": 1}, sort=[("end_date", -1), ("published_at", -1), ("_id", -1)])
+            if outcome:
+                result["outcome_plan_id"] = plan_id
+                result["outcome_report_id"] = str(outcome["_id"])
+        elif proposal and proposal["status"] == "pending":
+            result["care_stage"] = "intake_review"
+        elif proposal and proposal["status"] == "approved":
+            reviewed = await has_reviewed_icf(db, patient_id)
+            result["care_stage"] = "awaiting_plan" if reviewed else "awaiting_assessment"

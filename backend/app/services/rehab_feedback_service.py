@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 from bson import ObjectId
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
+from app.services.rehab_feedback_snapshot import snapshot_feedback_type
 from app.core.exceptions import AppBaseException
 from app.core.patient_access import PatientAccessError, is_domain_state_unavailable, patient_domain_context
 from app.patients.repository import ACCOUNT_LINKS
@@ -132,27 +133,6 @@ async def ensure_feedback_indexes(db):
         raise _error("REHAB_FEEDBACK_INDEX_UNAVAILABLE", "反馈唯一索引不可用，暂不能保存", 503) from None
 
 
-def _training_feedback_version():
-    """Use the frozen prescription to identify exercise feedback, including older reports."""
-    return [
-        {"$set": {"version_oid": {"$convert": {
-            "input": "$version_id", "to": "objectId", "onError": None, "onNull": None}}}},
-        {"$lookup": {"from": "rehab_plan_versions", "localField": "version_oid", "foreignField": "_id",
-            "let": {"plan_id": "$plan_id", "patient": "$patient_id", "item_id": "$prescription_item_id"},
-            "pipeline": [
-                {"$match": {"workflow": "patient_publication", "status": {"$in": ["published", "withdrawn"]},
-                    "$expr": {"$and": [{"$eq": ["$plan_id", "$$plan_id"]}, {"$eq": ["$patient_id", "$$patient"]}]}}},
-                {"$project": {"snapshot.name": 1, "item": {"$filter": {
-                    "input": {"$cond": [{"$isArray": "$items_snapshot"}, "$items_snapshot", []]},
-                    "as": "row", "cond": {"$eq": ["$$row.item_id", "$$item_id"]},
-                }}}},
-                {"$match": {"item": {"$size": 1}, "item.intervention_type": "exercise"}},
-                {"$unwind": "$item"},
-            ], "as": "version"}},
-        {"$unwind": "$version"},
-    ]
-
-
 def _training_review_sources():
     """Resolve the same frozen item and training day used by review/supplement writes."""
     return [
@@ -168,7 +148,7 @@ def _training_review_sources():
                 "$expr": {"$eq": ["$patient_id", "$$patient"]}}}, {"$project": {"name": 1}}],
             "as": "plan"}},
         {"$unwind": "$plan"},
-        *_training_feedback_version(),
+        *snapshot_feedback_type(exercise_only=True),
         {"$lookup": {"from": "rehab_training_cycles", "localField": "plan_id", "foreignField": "plan_id",
             "let": {"day": "$day"},
             "pipeline": [{"$match": {"$expr": {"$and": [
@@ -201,8 +181,9 @@ class RehabFeedbackService:
             events = self.events.aggregate([
                 {"$match": {"patient_id": scope["patient_id"], "plan_id": {"$in": ids},
                             "recorded_by": str(actor.id), "event_type": PATIENT_REPORT, "schema_version": REPORT_SCHEMA,
-                            "intervention_type": "exercise", "execution_status": {"$in": list(counts)},
+                            "execution_status": {"$in": list(counts)},
                             "performed_at": {"$gte": start, "$lt": start + timedelta(days=1)}}},
+                *snapshot_feedback_type(exercise_only=True),
                 {"$group": {"_id": "$execution_status", "count": {"$sum": 1}}},
             ], session=session)
             async for row in events:
@@ -540,7 +521,7 @@ class RehabFeedbackService:
                         "event_type": PATIENT_REPORT, "schema_version": REPORT_SCHEMA,
                         "performed_at": {"$gte": now - timedelta(days=14), "$lte": now},
                         "execution_status": {"$in": ["partial", "not_done"]}}},
-            *_training_feedback_version(),
+            *snapshot_feedback_type(exercise_only=True),
             {"$group": {"_id": "$execution_status", "count": {"$sum": 1}}},
         ], session=session).to_list(length=2)
         return {row["_id"]: row["count"] for row in rows}
@@ -550,7 +531,7 @@ class RehabFeedbackService:
             {"$match": {"plan_id": plan_id, "event_type": PATIENT_REPORT, "schema_version": REPORT_SCHEMA,
                         "execution_status": {"$in": REVIEWABLE_EXECUTION},
                         "clinical_review.status": {"$ne": "verified"}}},
-            *_training_feedback_version(),
+            *snapshot_feedback_type(exercise_only=True),
             {"$limit": 1}, {"$project": {"_id": 1}},
         ], session=session).to_list(length=1)
         return bool(rows)
@@ -683,34 +664,50 @@ class RehabFeedbackService:
             else:
                 query["clinical_review.status"] = review_status
                 if clinician:
-                    review_stages = _training_feedback_version()
+                    review_stages = snapshot_feedback_type(exercise_only=True)
             if clinician:
                 query["execution_status"] = {"$in": REVIEWABLE_EXECUTION}
         filters = {}
         if category:
-            filters["intervention_type"] = category
+            filters["_feedback_type"] = category
         if day:
             start = datetime.combine(day, datetime.min.time(), tzinfo=SHANGHAI)
             filters["performed_at"] = {"$gte": start, "$lt": start + timedelta(days=1)}
         selection = [{"$match": filters}] if filters else []
         facets = {"items": [*selection, {"$skip": skip}, {"$limit": limit}],
                   "count": [*selection, {"$count": "total"}]}
+        facets["overview_days"] = [*selection, {"$match": {"performed_at": {"$type": "date"}}},
+            {"$group": {"_id": {"$dateToString": {"date": "$performed_at", "format": "%Y-%m-%d",
+                                                     "timezone": "Asia/Shanghai"}}, "count": {"$sum": 1}}},
+            {"$sort": {"_id": -1}}, {"$limit": 7}]
+        pending = {"$or": [{"$eq": ["$clinical_review.status", "pending"]},
+                           {"$eq": [{"$ifNull": ["$clinical_review", None]}, None]},
+                           {"$eq": ["$clinical_review", {}]}]}
+        facets["overview_reviews"] = [*selection,
+            *([] if category or review_stages else snapshot_feedback_type()),
+            {"$match": {"_feedback_type": "exercise", "execution_status": {"$in": REVIEWABLE_EXECUTION}}},
+            {"$group": {"_id": None,
+                "pending": {"$sum": {"$cond": [pending, 1, 0]}},
+                "return_for_supplement": {"$sum": {"$cond": [{"$eq": ["$clinical_review.status", "return_for_supplement"]}, 1, 0]}},
+                "verified": {"$sum": {"$cond": [{"$eq": ["$clinical_review.status", "verified"]}, 1, 0]}}}}]
         if journal:
             now = datetime.now(SHANGHAI)
             monday = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=now.weekday())
             # The weekly overview is for this plan, independent of the selected day/category.
             facets["week"] = [
                 {"$match": {"performed_at": {"$gte": monday, "$lte": now}}},
+                # Without a type filter only this week's rows require snapshot resolution.
+                *([] if category or review_stages else snapshot_feedback_type()),
                 {"$group": {"_id": {"$dateToString": {"date": "$performed_at", "format": "%Y-%m-%d",
                                                      "timezone": "Asia/Shanghai"}},
                             "records": {"$sum": 1},
                             "completed": {"$sum": {"$cond": [{"$eq": ["$execution_status", "completed"]}, 1, 0]}},
                             "trained": {"$max": {"$cond": [{"$and": [
-                                {"$eq": ["$intervention_type", "exercise"]},
+                                {"$eq": ["$_feedback_type", "exercise"]},
                                 {"$in": ["$execution_status", ["completed", "partial"]]}]}, 1, 0]}}}}
             ]
         rows = await self.events.aggregate([
-            {"$match": query}, *review_stages,
+            {"$match": query}, *review_stages, *(snapshot_feedback_type() if category and not review_stages else []),
             {"$sort": {"performed_at" if journal else "created_at": -1, "_id": -1}},
             {"$facet": facets}
         ]).to_list(length=1)
@@ -740,7 +737,14 @@ class RehabFeedbackService:
         week = {"records": sum(row["records"] for row in days),
                 "completed": sum(row["completed"] for row in days),
                 "training_days": sum(row["trained"] for row in days)} if journal else None
-        return PatientFeedbackPage(week=week, items=[_response(item) for item in page["items"]],
+        daily = {row["_id"]: row["count"] for row in page.get("overview_days", [])}
+        last = date.fromisoformat(max(daily)) if daily else None
+        overview = {"days": [{"date": (last - timedelta(days=offset)).isoformat(),
+                              "count": daily.get((last - timedelta(days=offset)).isoformat(), 0)}
+                             for offset in range(6, -1, -1)] if last else [],
+                    "review_counts": {key: (page.get("overview_reviews") or [{}])[0].get(key, 0)
+                                      for key in ("pending", "return_for_supplement", "verified")}}
+        return PatientFeedbackPage(week=week, overview=overview, items=[_response(item) for item in page["items"]],
             total=page["count"][0]["total"] if page["count"] else 0, skip=skip, limit=limit)
 
     async def _claim_media(self, plan, event_id, media_ids, session):

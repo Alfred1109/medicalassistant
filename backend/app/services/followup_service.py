@@ -420,10 +420,15 @@ class FollowupService:
         await self.followup_records.create_index([("status", 1), ("scheduled_date", 1)], name="reminder_due_scan")
 
     async def get_reminder_source(self, followup_id, *, session=None):
-        """Internal source read; external callers still apply object authorization."""
+        """Read a reminder-dispatch candidate, not a history lookup."""
         return await self.followup_records.find_one(
             {"_id": ObjectId(followup_id), "deleted": {"$ne": True},
              "status": {"$in": list(FOLLOWUP_REMINDER_STATUSES)}}, session=session)
+
+    async def get_reminder_history_source(self, followup_id, *, session=None):
+        """History remains readable after a visit leaves the dispatchable states."""
+        return await self.followup_records.find_one(
+            {"_id": ObjectId(followup_id), "deleted": {"$ne": True}}, session=session)
 
     def reminder_candidate_cursor(self, now):
         # 提醒扫描窗口（reminder_due_scan 索引）与患者域分派无关：
@@ -586,15 +591,31 @@ class FollowupService:
         ]).to_list(length=1)
         batch = result[0] if result else {"items": [], "count": []}
         documents = batch["items"]
-        ids = {str(row["patient_id"]) for row in documents}
-        names = await LegacyPatientRepository(self.db).names(ids)
-        items = [FollowUpWorkbenchItem(**record.model_dump(), patient_name=names.get(record.patient_id))
-                 for record in await self._responses_with_source_review(documents)]
+        items = await self._with_display_names(await self._responses_with_source_review(documents))
         return FollowUpWorkbenchPage(items=items,
             total=batch["count"][0]["total"] if batch["count"] else 0,
             skip=skip, limit=limit,
             status_counts={row["_id"]: row["count"]
                            for row in (batch.get("statuses") or []) if row.get("_id")})
+
+    async def _with_display_names(self, records):
+        """Enrich already-authorized records; names never establish access."""
+        if not records:
+            return []
+        ids = {record.patient_id for record in records}
+        repository = (ClinicalPatientRepository(self.db) if await patient_domain_mode(self.db) == "canonical"
+                      else LegacyPatientRepository(self.db))
+        names = await repository.names(ids)
+        provider_ids = {str(record.provider_id) for record in records if record.provider_id}
+        groups = await load_identity_groups(self.db, provider_ids,
+                                            projection={"role": 1, "full_name": 1, "name": 1})
+        def provider_name(identifier):
+            accounts = groups.get(identity_key(identifier), []) if identifier else []
+            if len(accounts) != 1 or accounts[0].get("role") not in {"doctor", "health_manager"}:
+                return None
+            return accounts[0].get("full_name") or accounts[0].get("name")
+        return [FollowUpWorkbenchItem(**record.model_dump(), patient_name=names.get(record.patient_id),
+                                      provider_name=provider_name(record.provider_id)) for record in records]
 
     async def _list_records(
         self, query: Dict[str, Any], *, skip: int = 0, limit: int = 100,

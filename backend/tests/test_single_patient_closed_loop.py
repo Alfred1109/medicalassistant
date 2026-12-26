@@ -40,6 +40,7 @@ from pydantic import SecretStr
 from bson import ObjectId
 
 from followup_transaction_fake import FakeTransactionClient
+from statistics_fixture import count_groups
 from tests import test_integration_forms_contract as contract
 from tests import test_oidc_fill_interop as fill_base
 
@@ -55,12 +56,16 @@ from app.services.user_service import UserService
 
 
 def _matches(doc, query):
-    """contract._doc_matches 的闭环扩展：补 $nin/$type（patient_list 门控用）。
+    """contract._doc_matches 的闭环扩展：补 $nin/$type/$or（patient_list 门控用）。
 
     $in/$ne/点路径语义逐字沿用 contract._doc_matches；不含已知运算符的
     dict 值维持「不约束」的原行为，保证既有闭环步骤零变化。
     """
     for key, value in query.items():
+        if key == "$or":
+            if not any(_matches(doc, branch) for branch in value):
+                return False
+            continue
         current = doc
         for part in key.split("."):
             if not isinstance(current, dict) or part not in current:
@@ -213,11 +218,14 @@ class ClosedLoopCollection:
         return SimpleNamespace(deleted_count=len(removed))
 
     def aggregate(self, pipeline, **kwargs):
-        """最小聚合执行器：$match/$sort/$facet($skip/$limit/$count)。
+        """最小聚合执行器：$match/$sort/方案状态分组/$facet($skip/$limit/$count)。
 
         覆盖反馈列表（$facet 分页/计数）所需形状；未建模的阶段回退为空
         结果，与旧假件行为一致（quality_process_snapshot 等仍得到 {}）。
         """
+        if (len(pipeline) == 2 and "$match" in pipeline[0]
+                and set(pipeline[1].get("$group", {})) == {"_id", "total", "active", "completed"}):
+            return ClosedLoopCursor(count_groups(pipeline, self.docs.values(), _matches, dict.get))
         try:
             rows = [deepcopy(doc) for doc in self.docs.values()]
             for stage in pipeline:

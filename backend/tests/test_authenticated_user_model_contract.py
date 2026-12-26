@@ -71,4 +71,5 @@ class AuthenticatedUserModelContractTests(unittest.IsolatedAsyncioTestCase):
         result = await self.client.post("/api/health/alerts/thresholds",
             json={"name": "Threshold", "data_type": "custom", "created_by": "forged"})
         self.assertEqual(result.status_code, 200)
-        self.assertEqual(service.create_threshold.call_args.kwargs["created_by"], self.user.id)
+        service.create_threshold.assert_awaited_once()
+        self.assertEqual(service.create_threshold.await_args.args[0].created_by, str(self.user.id))

@@ -172,8 +172,25 @@ class ExecutionWeek(BaseModel):
     training_days: int
 
 
+class FeedbackOverviewDay(BaseModel):
+    date: str
+    count: int = Field(ge=0)
+
+
+class FeedbackReviewCounts(BaseModel):
+    pending: int = Field(ge=0)
+    return_for_supplement: int = Field(ge=0)
+    verified: int = Field(ge=0)
+
+
+class FeedbackOverview(BaseModel):
+    days: List[FeedbackOverviewDay]
+    review_counts: FeedbackReviewCounts
+
+
 class PatientFeedbackPage(BaseModel):
     week: ExecutionWeek | None = None
+    overview: FeedbackOverview | None = None
     items: List[PatientFeedbackResponse]
     total: int = Field(ge=0)
     skip: int = Field(ge=0)

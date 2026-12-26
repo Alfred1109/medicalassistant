@@ -12,6 +12,7 @@
 """
 
 import unittest
+from statistics_fixture import count_groups
 from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
@@ -122,6 +123,9 @@ class FakeCollection:
         self.last_cursor = FakeCursor([doc for doc in self.docs.values() if _match(doc, filter_)])
         return self.last_cursor
 
+    def aggregate(self, pipeline):
+        return FakeCursor(count_groups(pipeline, self.docs.values(), _match, _get_path))
+
     async def count_documents(self, filter_):
         return sum(1 for doc in self.docs.values() if _match(doc, filter_))
 
@@ -231,13 +235,15 @@ class DoctorStatisticsContractTests(DoctorRouterContractTestBase):
         self.assertEqual(body["patientCount"], 0)
         self.assertEqual(body["rehabPlans"], {"total": 0, "active": 0, "completed": 0})
         self.assertEqual(body["patientSelfReportsThisMonth"]["total"], 0)
-        self.assertEqual(body["patientSelfReportsThisMonth"]["periodStart"].split("T")[0],
-                         datetime.utcnow().strftime("%Y-%m-01"))
+        start = datetime.fromisoformat(body["patientSelfReportsThisMonth"]["periodStart"])
+        self.assertEqual(start.strftime("%H:%M:%S"), "16:00:00")
+        self.assertEqual((start + timedelta(hours=8)).strftime("%Y-%m-%d"),
+                         (datetime.utcnow() + timedelta(hours=8)).strftime("%Y-%m-01"))
 
     async def test_seeded_statistics_aggregated(self):
         """命中数据：患者数和计划状态按真实集合聚合，不读取旧执行集合。"""
         now = datetime(2026, 12, 1, 8)
-        month_start = datetime(2026, 12, 1)
+        month_start = datetime(2026, 11, 30, 16)  # Shanghai midnight
         db = FakeDatabase()
         db.users.insert({"_id": ObjectId(DOCTOR_ID), "role": "doctor", "name": "医生",
                          "patients": [PATIENT_ID, OTHER_PATIENT_ID]})
@@ -253,6 +259,9 @@ class DoctorStatisticsContractTests(DoctorRouterContractTestBase):
         db.rehab_progress.insert({"_id": "pg1", "patient_id": PATIENT_ID, "completed": True,
                                   "date": month_start})
         reports = db.rehab_execution_events
+        reports.insert({"_id": "before", "patient_id": PATIENT_ID, "event_type": "patient_report",
+                        "schema_version": 1, "source": "patient_self_report",
+                        "execution_status": "not_done", "performed_at": month_start - timedelta(milliseconds=1)})
         reports.insert({"_id": "ev1", "patient_id": PATIENT_ID, "event_type": "patient_report",
                         "schema_version": 1, "source": "patient_self_report",
                         "execution_status": "completed", "performed_at": month_start})
@@ -264,7 +273,7 @@ class DoctorStatisticsContractTests(DoctorRouterContractTestBase):
                         "execution_status": "completed", "performed_at": now})
 
         self._setup(db, _make_user())
-        with patch("app.api.routers.doctor_router.datetime", wraps=datetime) as clock:
+        with patch("app.services.work_statistics.datetime", wraps=datetime) as clock:
             clock.utcnow.return_value = now
             response = await self._client.get("/api/doctors/statistics")
         self.assertEqual(response.status_code, 200, response.text)
@@ -272,6 +281,7 @@ class DoctorStatisticsContractTests(DoctorRouterContractTestBase):
         self.assertEqual(body["patientCount"], 2)
         self.assertEqual(body["rehabPlans"], {"total": 3, "active": 2, "completed": 1})
         self.assertEqual(body["patientSelfReportsThisMonth"]["total"], 2)
+        self.assertEqual(body["patientSelfReportsThisMonth"]["periodStart"], "2026-11-30T16:00:00Z")
         self.assertEqual(body["patientSelfReportsThisMonth"]["completed"], 1)
         self.assertEqual(body["patientSelfReportsThisMonth"]["partial"], 1)
         self.assertEqual(body["patientSelfReportsThisMonth"]["not_done"], 0)
@@ -281,6 +291,7 @@ class DoctorStatisticsContractTests(DoctorRouterContractTestBase):
         self._setup(db, _make_user())
         response = await self._client.get("/api/doctors/statistics")
         self.assertEqual(response.status_code, 404, response.text)
+        self.assertEqual(response.json()["detail"], "未找到医生信息")
 
 
 class PatientMonitoringContractTests(DoctorRouterContractTestBase):
