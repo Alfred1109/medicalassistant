@@ -1,6 +1,6 @@
 # 页面入口清单
 
-Web 登录区 108 个路由节点（分区 4、菜单 66、默认 5、非菜单 33），旧前缀 6 个，小程序 29 页。
+Web 登录区 110 个路由节点（分区 4、菜单 66、默认 5、非菜单 35），旧前缀 6 个，小程序 29 页。
 
 由 [盘点脚本](../scripts/page-inventory.mjs) 生成。分类依据菜单声明，不含公共首页、登录和站外兜底。分区不是独立业务页；非菜单含详情、快捷入口与兜底。守卫列只表示路由层，不能推断接口授权、菜单可见性或已完成人工验收。
 
@@ -35,6 +35,7 @@ Web 登录区 108 个路由节点（分区 4、菜单 66、默认 5、非菜单 
 | settings | /app/settings | 非菜单 | SystemSettings | 登录 |
 | app.not-found | /app/* | 非菜单 | NotFound | 登录 |
 | doctor | /app/doctor | 分区 | DoctorDashboard | doctor |
+| doctor.discover | /app/doctor/discover | 非菜单 | ProfileMenu | doctor |
 | doctor.index | /app/doctor | 默认 | ClinicianHome | doctor |
 | doctor.knowledge | /app/doctor/knowledge | 菜单 | ClinicalKnowledgeCenter | doctor |
 | doctor.tasks | /app/doctor/tasks | 菜单 | ClinicianHome | doctor |
@@ -54,6 +55,7 @@ Web 登录区 108 个路由节点（分区 4、菜单 66、默认 5、非菜单 
 | doctor.documents.detail | /app/doctor/documents/:documentId | 非菜单 | ConsentDocumentView | doctor |
 | doctor.form-fill.detail | /app/doctor/form-fill/:taskId | 非菜单 | FormFillEmbedPage | doctor |
 | health-manager | /app/health-manager | 分区 | HealthManagerDashboard | health_manager |
+| health-manager.discover | /app/health-manager/discover | 非菜单 | ProfileMenu | health_manager |
 | health-manager.index | /app/health-manager | 默认 | ClinicianHome | health_manager |
 | health-manager.tasks | /app/health-manager/tasks | 菜单 | ClinicianHome | health_manager |
 | health-manager.patients | /app/health-manager/patients | 菜单 | PatientManagement | health_manager |

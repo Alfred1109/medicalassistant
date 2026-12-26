@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import PatientCareLinks from '../../components/common/PatientCareLinks';
 import AssessmentDraft from './AssessmentDraft';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
@@ -122,12 +123,9 @@ function AssessmentWorkspace({ role, accountId }: { role: string; accountId: str
   };
 
   return <Container maxWidth="lg">
-    <Paper sx={{ p: 3, mb: 3 }}>
-      <Stack direction="row" alignItems="center" spacing={2}>
-        <AssessmentIcon color="primary" />
-        <Typography variant="h5" component="h1">{uiLabel("康复评估报告")}</Typography>
-      </Stack>
-      <Box sx={{ maxWidth: 420, mt: 2 }}>
+    <Paper sx={{ p: { xs: 2, md: 3 }, mb: 3 }}>
+      <WorkspaceHeading icon={<AssessmentIcon color="primary" />} title={uiLabel("康复评估报告")} />
+      <Box sx={{ maxWidth: 420 }}>
         <PatientSelect fullWidth label={uiLabel("选择患者")} role={role} actorId={accountId}
           value={requested ? (chosen?.id === requested ? chosen : scoped.data ?? { id: requested, name: requested }) : undefined}
           onChange={changePatient} />

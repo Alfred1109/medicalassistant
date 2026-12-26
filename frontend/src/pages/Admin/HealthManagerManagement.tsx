@@ -127,7 +127,7 @@ const HealthManagerManagement: React.FC = () => {
         <TextField
           size="small" inputProps={{ 'aria-label': text('查找康复治疗师', 'Find rehabilitation therapist') }}
           fullWidth
-          placeholder={uiLabel("搜索管理师姓名、科室或专长...")}
+          placeholder={text("姓名、科室或专长", "Name, department or specialty")}
           variant="outlined"
           value={searchTerm}
           onChange={event => setSearchTerm(event.target.value)}
@@ -146,7 +146,15 @@ const HealthManagerManagement: React.FC = () => {
 
       </Box>
 
-      {filteredManagers.length > 0 && <Paper variant="outlined" sx={{ display: { xs: 'block', md: 'none' } }}>
+      {filteredManagers.length === 0 ? <Paper sx={{ p: 4, textAlign: 'center' }}>
+        <Typography variant="body1" color="text.secondary">
+          {uiLabel("暂无康复治疗师数据")}
+        </Typography>
+        <Typography variant="caption" color="text.disabled" display="block" sx={{ mt: 1 }}>
+          {searchTerm || filterDepartment !== null ? '没有符合筛选条件的康复治疗师' : '暂无康复治疗师'}
+        </Typography>
+      </Paper> : <>
+      <Paper variant="outlined" sx={{ display: { xs: 'block', md: 'none' } }}>
         {filteredManagers.map((manager, index) => (
           <Box key={manager.id || index} sx={{ p: 2, overflowWrap: 'anywhere', '& + &': { borderTop: 1, borderColor: 'divider' } }}>
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
@@ -160,9 +168,9 @@ const HealthManagerManagement: React.FC = () => {
             <AccountStatusButton account={manager} role="health_manager" onUpdated={reload} />
           </Box>
         ))}
-      </Paper>}
-      <TableContainer component={Paper} sx={{ display: { xs: filteredManagers.length ? 'none' : 'block', md: 'block' } }}>
-        <Table>
+      </Paper>
+      <TableContainer component={Paper} sx={{ display: { xs: 'none', md: 'block' }, '& th': { whiteSpace: 'nowrap' } }}>
+        <Table sx={{ minWidth: 790 }}>
           <TableHead>
             <TableRow>
               <TableCell>{uiLabel("姓名")}</TableCell>
@@ -172,24 +180,11 @@ const HealthManagerManagement: React.FC = () => {
               <TableCell>{uiLabel("联系方式")}</TableCell>
               <TableCell>{uiLabel("管理患者数")}</TableCell>
               <TableCell>{uiLabel("状态")}</TableCell>
+              <TableCell align="right">{uiLabel("操作")}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
-            {filteredManagers.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={7}>
-                  <Box sx={{ p: 4, textAlign: 'center' }}>
-                    <Typography variant="body1" color="text.secondary">
-                      {uiLabel("暂无康复治疗师数据")}
-                    </Typography>
-                    <Typography variant="caption" color="text.disabled" display="block" sx={{ mt: 1 }}>
-                      {searchTerm || filterDepartment !== null ? '没有符合筛选条件的康复治疗师' : '暂无康复治疗师'}
-                    </Typography>
-                  </Box>
-                </TableCell>
-              </TableRow>
-            ) : (
-              filteredManagers.map((manager, index) => (
+            {filteredManagers.map((manager, index) => (
                 <TableRow key={manager.id || `manager-${index}`}>
                   <TableCell>{renderText(manager.name)}</TableCell>
                   <TableCell>{renderText(manager.department)}</TableCell>
@@ -210,14 +205,16 @@ const HealthManagerManagement: React.FC = () => {
                     ) : (
                       '—'
                     )}
+                  </TableCell>
+                  <TableCell align="right">
                     <AccountStatusButton account={manager} role="health_manager" onUpdated={reload} />
                   </TableCell>
                 </TableRow>
-              ))
-            )}
+              ))}
           </TableBody>
         </Table>
       </TableContainer>
+      </>}
       <AccountCreateDialog open={createOpen} title={uiLabel("添加康复治疗师")} path="/admin/health-managers" role="health_manager" onClose={() => setCreateOpen(false)} onCreated={reload} />
     </Box>
   );

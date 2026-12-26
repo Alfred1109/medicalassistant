@@ -278,7 +278,7 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
           <span role="columnheader" key={label}>{label}</span>)}
       </Box>}
       {people.map(person => <Fragment key={person.id}><Box role="row" id={'person-' + person.id} tabIndex={-1} sx={{ px: 2, py: 1.25, display: 'grid', gap: 1, alignItems: 'center',
-        gridTemplateColumns: { xs: 'minmax(0, 1fr) minmax(0, 1fr)', md: '1.2fr 1.4fr 1.3fr 1fr 1.3fr' }, '& + &': { borderTop: 1, borderColor: 'divider' } }}>
+        gridTemplateColumns: { xs: 'minmax(0, 1fr) minmax(0, 1fr)', md: '1.2fr 1.4fr 1.3fr 1fr 1.3fr' }, borderTop: 1, borderColor: 'divider' }}>
         <Box role="cell">
           <Typography variant="subtitle1">{person.name || '未命名人员'}</Typography>
           <Typography variant="body2" color="text.secondary">

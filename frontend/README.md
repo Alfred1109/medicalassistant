@@ -26,6 +26,7 @@ React、TypeScript、Vite、Material UI、Redux Toolkit 与 Axios。浏览器负
 | [医学内容审核](src/pages/Clinical/ContentReviewRegistry.tsx) | `/app/content-review`。管理员可从工作台直达 `?status=returned`；医生默认待审。状态和页码可刷新恢复，历史与当前意见分开，审核通过不等于发布 |
 | [问卷任务](src/pages/Integration/FormFillTasksPage.tsx) | 管理员、医生、健康管理师各自工作台路径下的 `form-fill`。创建前核对患者、来源、用途与可选随访；校验回执后进入任务并保留返回筛选 |
 | [医护工作台](src/pages/Clinical/ClinicianHome.tsx) | `/app/doctor` 或 `/app/health-manager`。患者检索、预警、随访和训练核验；疗程预览按原队列顺序最多展示两份未核对清单，不推算患者总数或风险顺序。知识中心和 AI 助手在医生常用业务中，健康管理师优先显示医患沟通与随访 |
+| [医护发现](src/components/Layout/ProfileMenu.tsx) | 医生与治疗师均使用「工作台、患者、发现、我的」。角色首页路径追加 `/discover` 进入分组目录；从患者工作区进入时保留授权患者上下文。旧 `?view=tools` 入口兼容 |
 | [任务中心](src/pages/RehabPlan/EpisodeInbox.tsx) | 工作台路径追加 `/tasks`。可选 `?queue=episode`（默认）、`alerts`、`followups`、`training`，刷新与浏览器返回按 URL 恢复分类；只读当前分类的队列。按患者和方案打开协作助手、准备清单或进入方案；领取不等于完成 |
 | [患者工作区](src/pages/Clinical/ClinicalWorkbench.tsx) | [医护全景](src/pages/Clinical/PatientPanorama.tsx)并列展示确认事实、就诊版本和同来源 ICF 观察。多方案先选择，再查看目标、执行与核验或主动分析。切换患者清除原方案；全局“康复”只携带患者编号 |
 | [健康档案](src/pages/Doctor/HealthRecords.tsx) | `/app/doctor/health-records/:patientId` 或 `/app/health-manager/health-records/:patientId`。档案 ID 不一定等于患者 ID |
@@ -56,6 +57,10 @@ ICF 和随访按患者读取和写入，不以当前浏览的方案过滤或创�
 [通用 API](src/services/api.ts)、[医护方案](src/services/rehabClinicalWorkbench.ts)与[正式发布投影](src/services/rehabPublications.ts)各自处理所属契约，页面也可调用统一客户端。新类型遵守[类型边界](src/types/README.md)。
 
 ## 工作台外观
+
+- 先用留白和分隔线表达同一组内的关系。独立面板用轻描边、浅色低阴影；深色靠明度与边缘区分，内层不叠加阴影。面板、内层、控件、弹窗分别取[共享圆角](../shared/design.mjs) 20、14、12、22px，不把像素数传给 MUI 的倍数圆角。
+- [功能图标](src/components/common/FeatureIcon.tsx)用 52px 底座、15px 圆角、26px 图形，导航图标 24px；小程序按设计基准换算为 rpx。入口始终显示名称，文字和图标构成同一个点击目标。优先复用[线性图标](src/components/common/LineIcons.tsx)，不以颜色代替业务语义。
+- 同一操作区突出下一步，普通操作用浅边框，返回与刷新可用文字按钮。键盘焦点须清晰，禁用和报错不能被悬停样式覆盖。列表数值对齐，状态标签不冒充可点击操作。
 
 - 桌面和 H5 的顶栏、导航与正文统一由[公共布局](src/components/Layout/Layout.tsx)控制，所有角色的首页、内页统一最大宽度 1280px。患者首页与日记在桌面按主次分栏，窄屏依次堆叠；问卷任务详情在版心内限宽 720px。背景通栏，内容居中，两侧至少留 16px（从 900px 起为 24px）。路由根容器不另设限宽或重复加边距；表单、弹窗可局部限宽，宽表按容器重排或内部滚动，不以整页裁切隐藏溢出。新增入口按[角色导航回归](tests/role-home-navigation-browser.test.cjs)核对跳转前后的边界。
 

@@ -67,9 +67,36 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
     else return route.fulfill({path:path.join(dist,'index.html')});
     return route.fulfill({body:JSON.stringify(json),contentType:'application/json'});
   });
+  await page.setViewportSize({width:320,height:844});
+  await page.goto(origin+'/medical/app/admin/tags');
+  const categories = page.getByRole('combobox',{name:/按类别筛选/});
+  await categories.waitFor();
+  const label = page.getByText('按类别筛选:',{exact:true});
+  for (const scale of [100,200]) {
+    await page.evaluate(scale => document.documentElement.style.fontSize = scale + '%', scale);
+    const bounds = await label.boundingBox();
+    const control = await categories.locator('..').boundingBox();
+    assert.ok(bounds.height < 2 * parseFloat(await label.evaluate(el => getComputedStyle(el).fontSize)));
+    assert.ok(Math.abs(bounds.x-control.x) < 1 && bounds.y+bounds.height < control.y);
+    assert.ok(control.x+control.width <= 320);
+  }
+  await categories.press('Enter');
+  await page.getByRole('listbox').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('listbox').waitFor({state:'hidden'});
+  assert.ok(await categories.evaluate(el => document.activeElement === el));
   await page.goto(origin+'/medical/app/admin/workspace');
   const tasks = page.getByRole('region', { name: '待处理事项' });
   await tasks.getByText('状态暂不可用', { exact: false }).waitFor();
+  const delta = await tasks.getByRole('alert').filter({hasText:'状态暂不可用'}).evaluate(alert => {
+    const range = document.createRange();
+    range.selectNodeContents(alert.querySelector('.MuiAlert-message'));
+    const first = range.getClientRects()[0];
+    const icon = alert.querySelector('.MuiAlert-icon svg').getBoundingClientRect();
+    return Math.abs(icon.y+icon.height/2-first.y-first.height/2);
+  });
+  assert.ok(delta < 3, 'alert icon follows its first line at 320px');
+  await page.setViewportSize({width:390,height:844});
   assert.equal(await tasks.getByText('已核对的四类事项目前没有待处理项。').count(), 0);
   await tasks.getByRole('button', { name: '重试' }).click();
   await tasks.getByText('已核对的四类事项目前没有待处理项。').waitFor();

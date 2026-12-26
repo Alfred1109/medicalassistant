@@ -39,6 +39,23 @@ test('admin queue states its scope and links to project people even when a cover
   const tasks = page.getByRole('region', { name: '待处理事项' });
   await tasks.getByText('已核对的四类事项目前没有待处理项。').waitFor();
   await tasks.getByText('此处仅核对接入申请、退回材料、同步异常和来源答卷', { exact: false }).waitFor();
+  const assertDesktopHeadersAligned = async () => {
+    await page.setViewportSize({ width: 1280, height: 844 });
+    const geometry = await page.evaluate(() => {
+      const task = document.querySelector('#admin-tasks-heading');
+      const overview = document.querySelector('#admin-overview-heading');
+      const measure = heading => {
+        const section = heading.closest('section');
+        return { top: heading.getBoundingClientRect().top,
+          inset: heading.getBoundingClientRect().left - section.getBoundingClientRect().left,
+          divider: section.querySelector('hr').getBoundingClientRect().top };
+      };
+      return [measure(task), measure(overview)];
+    });
+    for (const key of ['top', 'inset', 'divider']) assert.ok(Math.abs(geometry[0][key] - geometry[1][key]) < 1, key);
+    await page.setViewportSize({ width: 390, height: 844 });
+  };
+  await assertDesktopHeadersAligned();
   await tasks.getByText('选择项目，在项目人员中查看待关联和未分配负责人。').waitFor();
   assert.equal(await tasks.getByRole('link', { name: /核对来源项目人员/ }).getAttribute('href'), '/medical/app/admin/patient-links');
   assert.equal(peopleRequests, 0);
@@ -47,6 +64,7 @@ test('admin queue states its scope and links to project people even when a cover
   await page.getByRole('button', { name: '刷新状态' }).click();
   await tasks.getByText('处理同步异常', { exact: false }).waitFor();
   await tasks.getByText('状态暂不可用', { exact: false }).waitFor();
+  await assertDesktopHeadersAligned();
   assert.equal(await tasks.getByText('已核对的四类事项目前没有待处理项。').count(), 0);
   assert.equal(await tasks.getByRole('link', { name: /核对来源项目人员/ }).count(), 1);
   syncFailure = false;

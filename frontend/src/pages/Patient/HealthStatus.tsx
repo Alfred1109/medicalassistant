@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import React from 'react';
 import {
   Alert,
@@ -109,10 +110,7 @@ const HealthStatus: React.FC = () => {
   return (
     <Paper sx={{ p: { xs: 2, md: 3 } }}>
       <Stack spacing={3}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <MonitorHeartIcon color="primary" />
-          <Typography variant="h5" component="h1">{text('健康指标与预警', 'Health indicators and alerts')}</Typography>
-        </Box>
+        <WorkspaceHeading icon={<MonitorHeartIcon color="primary" />} title={text('健康指标与预警', 'Health indicators and alerts')} mb={0} />
         {loading && <Box role="status"><CircularProgress size={24} aria-label={text('正在加载健康数据', 'Loading health data')} /></Box>}
         {error && <Alert severity="error">{error}</Alert>}
 

@@ -555,7 +555,7 @@ const HealthThresholdManagement = ({ patientId, patientName }: HealthThresholdMa
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+      <Box display="flex" flexWrap="wrap" gap={1} justifyContent="space-between" alignItems="center" mb={3}>
         <Typography component="h2" variant="h6">{uiLabel("当前阈值")}</Typography>
         <Button
           variant="contained"
@@ -741,4 +741,4 @@ const HealthThresholdManagement = ({ patientId, patientName }: HealthThresholdMa
   );
 };
 
-export default HealthThresholdManagement; 
+export default HealthThresholdManagement;

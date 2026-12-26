@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import VoiceInput from '../../components/common/VoiceInput';
 import React from 'react';
 import {
@@ -90,11 +91,9 @@ const Education: React.FC = () => {
   return (
     <Paper sx={{ p: { xs: 2, md: 3 } }}>
       <Stack spacing={2}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <MenuBookIcon color="primary" />
-          <Typography variant="h5" component="h1">{text('我的宣教课程', 'My education courses')}</Typography>
+        <WorkspaceHeading icon={<MenuBookIcon color="primary" />} title={text('我的宣教课程', 'My education courses')} mb={0}>
           {unread > 0 && <Chip label={text(`未读 ${unread}`, `${unread} unread`)} color="warning" size="small" />}
-        </Box>
+        </WorkspaceHeading>
         {loading && <Box role="status"><CircularProgress size={24} aria-label={text('正在加载宣教材料', 'Loading educational materials')} /></Box>}
         {error && <Alert severity="error">{error}</Alert>}
         {!loading && !error && materials.length === 0 && courses.length === 0 && (

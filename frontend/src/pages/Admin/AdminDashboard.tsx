@@ -3,6 +3,7 @@ import WorkspaceLead from '../../components/common/WorkspaceLead';
 import WorkBrief from '../../components/Agent/WorkBrief';
 import { listReferences } from '../../services/contentRegister';
 import { useCallback } from 'react';
+import type { ReactNode } from 'react';
 import { Alert, Box, Button, Card, CardActionArea, Chip, CircularProgress, Divider, Paper, Stack, Typography } from '@mui/material';
 import { ArrowForward, AssignmentTurnedInOutlined, FolderSharedOutlined, Inventory2Outlined, Refresh } from '@mui/icons-material';
 import { alpha } from '@mui/material/styles';
@@ -25,6 +26,14 @@ export function AdminHome() {
 }
 
 const syncPath = '/integrations/forms/change-sync';
+
+function SectionHeader({ id, title, action }: { id: string; title: string; action?: ReactNode }) {
+  return <Stack direction="row" flexWrap="wrap" alignItems="center" justifyContent="space-between"
+    gap={1} px={2} py={1} sx={{ minHeight: 60 }}>
+    <Typography id={id} component="h2" variant="h6" fontWeight={700}>{title}</Typography>
+    {action}
+  </Stack>;
+}
 
 function AdminHomeForAccount() {
   const { text, preferences } = useInterface();
@@ -98,14 +107,10 @@ function AdminHomeForAccount() {
       gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1.15fr) minmax(0, 1fr)' },
     }}>
       <Paper variant="outlined" component="section" aria-labelledby="admin-tasks-heading" sx={{ gridArea: 'tasks', overflow: 'hidden' }}>
-        <Stack direction="row" flexWrap="wrap" alignItems="center" justifyContent="space-between" px={2} py={0.5}>
-          <Typography id="admin-tasks-heading" component="h2" variant="h6" fontWeight={700}>
-            {text('待处理事项', 'Needs attention')}
-          </Typography>
-          {!checking && unavailable < tasks.length && <WorkBrief scope="admin" facts={{
+        <SectionHeader id="admin-tasks-heading" title={text('待处理事项', 'Needs attention')}
+          action={!checking && unavailable < tasks.length && <WorkBrief scope="admin" facts={{
             applications:queue.data, returned:returned.data, sync:sync.data, answers:reconciliation.data,
-          }} />}
-        </Stack>
+          }} />} />
         <Divider />
         <Stack spacing={0.5} sx={{ p: 1.25 }}>
           <Typography variant="body2" color="text.secondary" sx={{ px: 1, py: 0.5 }}>
@@ -182,9 +187,7 @@ function AdminHomeForAccount() {
       </Box>
 
       <Paper variant="outlined" component="section" aria-busy={overview.loading} aria-labelledby="admin-overview-heading" sx={{ gridArea: 'overview', overflow: 'hidden' }}>
-        <Typography id="admin-overview-heading" component="h2" variant="h6" fontWeight={700} sx={{ px: 2.5, pt: 2, pb: 1.25 }}>
-          {text('系统概览', 'System overview')}
-        </Typography>
+        <SectionHeader id="admin-overview-heading" title={text('系统概览', 'System overview')} />
         <Divider />
         {!!overview.error && <Alert severity="warning" action={<Button onClick={overview.reload}>{text('重试', 'Retry')}</Button>}>
           {text('系统概览暂时无法加载。', 'System overview unavailable.')}

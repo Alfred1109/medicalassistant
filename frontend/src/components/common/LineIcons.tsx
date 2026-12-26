@@ -21,3 +21,7 @@ export const Book = lineIcon('M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'
 export const Bell = lineIcon('M6 10a6 6 0 0 1 12 0q0 5 2.5 7h-17Q6 15 6 10ZM10 20q2 2 4 0M12 4V2');
 export const Back = lineIcon('M15 4l-8 8 8 8');
 export const Microphone = lineIcon('M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 10v1a7 7 0 0 0 14 0v-1M12 18v4M9 22h6');
+export const Folder = lineIcon('M3 7q0-2 2-2h5l2 3h7q2 0 2 2v8q0 2-2 2H5q-2 0-2-2ZM3 11h18');
+export const Monitor = lineIcon('M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM3 12h5l2-4 4 8 2-4h5');
+export const Report = lineIcon('M5 5q0-2 2-2h7l5 5v11q0 2-2 2H7q-2 0-2-2ZM13 3v6h6M9 13h6m-6 4h4');
+export const Chart = lineIcon('M3 4v14q0 2 2 2h16M8 15v-4m5 4V5m5 10V8');

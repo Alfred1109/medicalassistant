@@ -76,10 +76,11 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
   const isSoftLight = !dark && (patientPalette === 'peach' || patientPalette === 'candy');
   const family = palettes[patientPalette || 'professional'];
   const tokens = family[dark ? 'dark' : 'light'];
-  const surfaceShadow = dark ? 'none' : 'blossom' in tokens
-    ? '0 3px 14px ' + alpha(tokens.accent, .055)
-    : '0 1px 3px rgba(23, 30, 52, .045)';
-  const navSurface = 'nav' in tokens ? tokens.nav : tokens.surface;
+  const edge = 'inset 0 0 0 1px ' + alpha(tokens.ink, dark ? .11 : .055);
+  const surfaceShadow = dark ? edge : [
+    edge, '0 2px 4px ' + alpha(tokens.ink, .025), '0 8px 24px ' + alpha(tokens.accent, .045),
+  ].join(', ');
+  const navSurface = tokens.nav;
   const primaryPalette = {
     main: tokens.accent, light: tokens['accent-soft'], dark: tokens.hover, contrastText: tokens['on-accent'],
   };
@@ -160,6 +161,8 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       buttonHover: '0 3px 10px ' + alpha(primaryPalette.main, .15),
     },
     components: {
+      // Margins on siblings indent the first item after a wrap and leave no row gap.
+      MuiStack: { defaultProps: { useFlexGap: true } },
       MuiSelect: { styleOverrides: { select: {
         '&.MuiSelect-select': { whiteSpace:'normal', overflowWrap:'anywhere', height:'auto' },
       } } },
@@ -183,9 +186,14 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       MuiTab: { styleOverrides: { root: { fontSize:rem(sizes.status), fontWeight:weights.medium, lineHeight:1.45 } } },
       MuiAlert: {
         styleOverrides: {
-          root: { flexWrap:'wrap', alignItems:'center', borderRadius:radii.control },
-          message: { flex:'1 1 8rem', overflowWrap:'anywhere' },
-          action: { flex:'0 0 auto', maxWidth:'100%', flexWrap:'wrap', py:0 },
+          root: { flexWrap:'wrap', alignItems:'flex-start', columnGap:'min(0.7em, 10px)', borderRadius:radii.control },
+          // Give the icon the same first line box as the message, even with larger text.
+          icon: {
+            marginRight:0, paddingBlock:8, fontSize:'inherit', alignItems:'center',
+            '& > svg': { fontSize:'inherit', width:'min(1.4em, 24px)', height:'1lh' },
+          },
+          message: { flex:'1 1 min(7em, calc(100% - 2.2em))', minWidth:0, paddingBlock:8, overflowWrap:'anywhere' },
+          action: { alignSelf:'center', flex:'0 0 auto', maxWidth:'100%', flexWrap:'wrap', padding:0, marginRight:0, gap:8 },
 
           standardError: { color: tokens.danger, backgroundColor: tokens['danger-soft'] },
           standardWarning: { color: tokens.butter, backgroundColor: tokens['butter-soft'] },
@@ -203,6 +211,8 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
         defaultProps: { variant: 'outlined' },
         styleOverrides: {
           sizeSmall: { fontSize:rem(sizes.status), lineHeight:leading.action },
+          startIcon: { marginLeft: 0, marginRight: '0.45em' },
+          endIcon: { marginRight: 0, marginLeft: '0.45em' },
           root: {
             maxWidth: '100%', minWidth: 'min(4rem, 100%)', textAlign: 'center',
             whiteSpace: 'normal', overflowWrap:'anywhere',
@@ -235,8 +245,8 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
             ':hover': { boxShadow: 'none' },
           },
           outlinedPrimary: {
-            backgroundColor: alpha(tokens.accent, dark ? .16 : .075),
-            borderColor: 'transparent',
+            backgroundColor: alpha(tokens.accent, dark ? .10 : .035),
+            borderColor: alpha(tokens.accent, dark ? .42 : .27),
             ':hover': { backgroundColor: tokens['accent-soft'] },
           },
         },
@@ -246,7 +256,7 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
           root: {
             transition: animate ? 'box-shadow 0.15s' : 'none',
             '&[href]:hover, &[role=button]:hover': {
-              boxShadow: '0 4px 16px ' + alpha(tokens.ink, .12),
+              boxShadow: dark ? 'inset 0 0 0 1px ' + tokens.accent : '0 4px 16px ' + alpha(tokens.ink, .10),
             },
           },
         },
@@ -284,9 +294,9 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       },
       MuiToggleButtonGroup: {
         styleOverrides: { root: {
-          padding: 3, gap: 2, borderRadius: radii.control, backgroundColor: alpha(tokens.muted, .1),
+          padding: 3, gap: 2, borderRadius: radii.inset, backgroundColor: alpha(tokens.muted, .1),
           '& .MuiToggleButtonGroup-grouped': {
-            border: 0, borderRadius: radii.inset, margin: 0, textTransform: 'none',
+            border: 0, borderRadius: radii.control, margin: 0, textTransform: 'none',
             '&.Mui-selected': { backgroundColor: tokens.surface, color: tokens.accent, boxShadow: surfaceShadow },
           },
         } },
@@ -316,7 +326,7 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
           head: {
             backgroundColor: tokens.canvas,
             fontWeight: 600,
-            color: tokens.muted,
+            color: tokens.ink,
           },
         },
       },
@@ -396,16 +406,19 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
               },
             },
             'main': { containerName: 'workspace', containerType: 'inline-size' },
+            '@container workspace (max-width: 12rem)': {
+              '.MuiAlert-root.MuiPaper-root': { paddingInline:12, columnGap:8 },
+            },
             '@container workspace (max-width: 18rem)': {
-              '.MuiTextField-root > .MuiInputLabel-outlined': {
-                position: 'static', transform: 'none', whiteSpace:'normal', maxWidth:'100%',
+              '.MuiFormControl-root > .MuiInputLabel-root.MuiInputLabel-outlined': {
+                position: 'static', transform: 'none', whiteSpace:'normal', maxWidth:'100%', overflowWrap:'anywhere',
                 fontSize:rem(sizes.secondary), lineHeight:1.5, marginBottom:'0.3em',
               },
-              '.MuiTextField-root > .MuiInputLabel-outlined + .MuiOutlinedInput-root legend': { display:'none' },
+              '.MuiFormControl-root > .MuiInputLabel-outlined + .MuiOutlinedInput-root fieldset': {
+                top:0, '& legend': { display:'none' },
+              },
               '.MuiFormControl-root': { maxWidth:'100%' },
             },
-            // The shell owns page gutters; embedded form containers keep their own spacing.
-            'main > .MuiContainer-root': { paddingInline: 0, marginBlock: 0 },
             // Keep nested content flat. Explicit outlines still mark selectable rows.
             'main .MuiPaper-root .MuiPaper-elevation1:not(.MuiAlert-root, .MuiAppBar-root)': {
               boxShadow: 'none',
@@ -448,6 +461,9 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       MuiOutlinedInput: { styleOverrides: { root: {
         borderRadius: radii.control,
         backgroundColor: alpha(tokens.muted, dark ? .12 : .045),
+        '&.Mui-focused:not(.Mui-error, .Mui-disabled)': {
+          boxShadow: '0 0 0 3px ' + alpha(tokens.accent, .13),
+        },
         '&:not(.Mui-error, .Mui-focused, .Mui-disabled, :hover) .MuiOutlinedInput-notchedOutline': {
           borderColor: alpha(tokens.muted, .55),
         },
@@ -457,10 +473,10 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
           root: {
             '& .MuiOutlinedInput-root': {
               borderRadius: radii.control,
-              '&:hover .MuiOutlinedInput-notchedOutline': {
+              '&:hover:not(.Mui-error, .Mui-disabled) .MuiOutlinedInput-notchedOutline': {
                 borderColor: primaryPalette.main,
               },
-              '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
+              '&.Mui-focused:not(.Mui-error, .Mui-disabled) .MuiOutlinedInput-notchedOutline': {
                 borderColor: primaryPalette.main,
                 borderWidth: '1.5px',
               },

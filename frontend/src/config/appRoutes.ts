@@ -165,6 +165,7 @@ export const APP_ROUTES: AppRouteNode[] = [
     allowedRoles: DOCTOR_ROLES,
     menu: { name: '医生工作站', icon: 'doctor' },
     children: [
+      { id: 'doctor.discover', path: 'discover', hidden: true },
       { id: 'doctor.index', index: true, hidden: true },
       { id: 'doctor.knowledge', path: 'knowledge', menu: { name: '知识中心', icon: 'menuBook' } },
       { id: 'doctor.tasks', path: 'tasks', menu: { name: '任务中心', icon: 'assignment' } },
@@ -191,6 +192,7 @@ export const APP_ROUTES: AppRouteNode[] = [
     allowedRoles: HEALTH_MANAGER_ROLES,
     menu: { name: '康复治疗师', icon: 'healthManager' },
     children: [
+      { id: 'health-manager.discover', path: 'discover', hidden: true },
       { id: 'health-manager.index', index: true, hidden: true },
       { id: 'health-manager.tasks', path: 'tasks', menu: { name: '任务中心', icon: 'assignment' } },
       { id: 'health-manager.patients', path: 'patients', menu: { name: '患者列表', icon: 'patient' } },

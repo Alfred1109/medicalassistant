@@ -132,7 +132,7 @@ const PatientManagement: React.FC = () => {
         }>{error}</Alert>}
         <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
           <TextField
-            placeholder={text('搜索患者姓名、ID、诊断或医生...', 'Search by name, ID, diagnosis, or doctor…')}
+            placeholder={text('姓名、ID、诊断或医生', 'Name, ID, diagnosis or doctor')}
             inputProps={{ maxLength: 100, 'aria-label': text('搜索患者', 'Search patients') }}
             variant="outlined"
             size="small"
@@ -172,7 +172,7 @@ const PatientManagement: React.FC = () => {
                       <Typography variant="subtitle1" fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{renderText(patient.name)}</Typography>
                       <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{renderText(patient.id)}</Typography>
                     </Box>
-                    <Chip label={statusLabel(patient.status)} size="small" />
+                    <Chip label={statusLabel(patient.status)} size="small" sx={{ flexShrink: 0 }} />
                   </Box>
                   <Box mt={1} display="grid" gridTemplateColumns="auto minmax(0,1fr)" columnGap={1} rowGap={0.75}>
                     <Typography variant="body2" color="text.secondary">{text('年龄/性别', 'Age / gender')}</Typography><Typography variant="body2">{patient.age != null ? `${patient.age}${text('岁', ' y/o')}` : '—'} / {renderText(patient.gender)}</Typography>
@@ -186,8 +186,8 @@ const PatientManagement: React.FC = () => {
               </Card>
             ))}
           </Stack>
-          <TableContainer sx={{ display: { xs: 'none', md: 'block' } }}>
-            <Table>
+          <TableContainer sx={{ display: { xs: 'none', md: 'block' }, '& th': { whiteSpace: 'nowrap' } }}>
+            <Table sx={{ minWidth: 950 }}>
               <TableHead>
                 <TableRow>
                   <TableCell>{text('患者ID', 'Patient ID')}</TableCell>

@@ -126,11 +126,11 @@ const Profile = () => {
     <Container maxWidth={false} disableGutters sx={{ mb: 4 }}>
       <Paper sx={{ display:"flex", gap:1.5, flexWrap:"wrap", alignItems:"center", p:2 }}>
         <Avatar src={avatarUrl} sx={{ width:{xs:40,sm:52}, height:{xs:40,sm:52} }}>{user.name?.trim().slice(0,1)}</Avatar>
-        <Box sx={{ flex:1, minWidth:60, overflowWrap:"anywhere" }}>
+        <Box sx={{ flex:'1 1 5.25rem', minWidth:0, overflowWrap:"anywhere" }}>
           <Typography variant="h6" component="h1">{user.name || uiLabel("我的")}</Typography>
           <Typography variant="body2" color="text.secondary">{uiLabel(roleNames[user.role] || user.role)}</Typography>
         </Box>
-        <Button startIcon={<ManageAccountsOutlined />} sx={{ px:1, minHeight:44 }} onClick={() => setParams({ view: 'account' })}>{uiLabel("个人资料")}</Button>
+        <Button startIcon={<ManageAccountsOutlined />} sx={{ px:1, minHeight:44, ml:'auto' }} onClick={() => setParams({ view: 'account' })}>{uiLabel("个人资料")}</Button>
       </Paper>
       <Paper sx={{ display: { xs: 'flex', md: 'none' }, mt: 2, px: 2, py: 1, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' }}>
         <LanguageSwitch />
@@ -139,7 +139,7 @@ const Profile = () => {
       {personal ? <Paper sx={{ mt:2, p:1 }}>
         {[
           { name:text('个人设置','Personal settings'), path:'/app/settings', icon:<TuneOutlined /> },
-          { name:text('全部功能','All tools'), path:staff ? getRoleHomePath(user.role) + '?view=tools' : '/app/patient/discover', icon:<AppsOutlined /> },
+          { name:text('全部功能','All tools'), path:staff ? getRoleHomePath(user.role) + '/discover' : '/app/patient/discover', icon:<AppsOutlined /> },
           { name:text('使用帮助','Help'), path:'/app/profile?view=help', icon:<HelpOutline /> },
         ].map(({name,path,icon}) => <Button variant="text" data-navigation key={path} fullWidth component={Link} to={path}
           sx={{ justifyContent:'flex-start', gap:1.5, p:1.5,borderRadius:0,'& + &':{borderTop:1,borderColor:'divider'}, color:'text.primary', textAlign:'left',

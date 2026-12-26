@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import React from 'react';
 import {
   Alert,
@@ -79,10 +80,7 @@ function FollowUpHistory({ accountId }: { accountId: string }) {
   return (
     <Paper sx={{ p: { xs: 2, md: 3 } }}>
       <Stack spacing={2}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <EventNoteIcon color="primary" />
-          <Typography variant="h5" component="h1">{text('我的随访', 'My follow-ups')}</Typography>
-        </Box>
+        <WorkspaceHeading icon={<EventNoteIcon color="primary" />} title={text('我的随访', 'My follow-ups')} mb={0} />
         <Tabs variant="fullWidth" aria-label={text('随访状态', 'Follow-up status')} value={statusTab} onChange={(_e, next: 'all' | 'pending' | 'completed') => setSearchParams(queryFor(next, 0))} sx={{ borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { minWidth: 0, px: 0.5 } }}>
           <Tab value="all" label={text('全部', 'All')} />
           <Tab value="pending" label={text('待随访', 'Pending')} />

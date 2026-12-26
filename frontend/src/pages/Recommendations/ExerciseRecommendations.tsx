@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import PatientCareLinks from '../../components/common/PatientCareLinks';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { useState, useCallback, useRef } from 'react';
@@ -100,12 +101,8 @@ function PatientRecommendations({ role, accountId, patientId, patient, onChange 
 
   return (
     <Container maxWidth="lg">
-      <Paper sx={{ p: 3, mb: 3 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
-          <RecommendIcon color="primary" sx={{ mr: 2, fontSize: 32 }} />
-          <Typography variant="h5" component="h1">
-            {uiLabel("训练推荐")}{' '}</Typography>
-        </Box>
+      <Paper sx={{ p: { xs: 2, md: 3 }, mb: 3 }}>
+        <WorkspaceHeading icon={<RecommendIcon color="primary" />} title={uiLabel("训练推荐")} />
         <Typography variant="body1" color="text.secondary" paragraph>
           AI 建议，非处方
         </Typography>

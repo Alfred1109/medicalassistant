@@ -323,7 +323,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
         value={selected ? { id: selected, name: selectedPatientName } : undefined}
         sx={{ width: { xs: '100%', sm: 340 }, ml: { sm: 'auto' } }} onChange={choosePatient} />
       {isCareStaff && patientDataReady && currentPortrait && <Button variant="outlined" component={Link}
-        to={workspacePath + '?view=tools'} state={{ ...journey, toolsPatient: {
+        to={workspacePath + '/discover'} state={{ ...journey, toolsPatient: {
           actorId: actor.id, role: actor.role, id: selected, name: selectedPatientName,
         } }}>
         {text('患者相关功能', 'Patient tools')}
@@ -409,12 +409,14 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
           variant="outlined" size="small" sx={{ minHeight: 44 }}>{label}</Button>)}
       </Box>
     </Box>}
-    {contextError && <Alert severity="warning" sx={{ mb: 2 }}>{contextError}
-      <Button size="small" onClick={() => setContextRevision(value => value + 1)}>重试</Button>
+    {contextError && <Alert severity="warning" sx={{ mb: 2 }}
+      action={<Button size="small" onClick={() => setContextRevision(value => value + 1)}>重试</Button>}>
+      {contextError}
     </Alert>}
     {error && <Alert severity="warning" sx={{ mb: 2 }}>{error}</Alert>}
-    {resourceStatus[tab]?.patientId === selected && resourceStatus[tab]?.error && <Alert severity="warning" sx={{ mb: 2 }}>
-      {resourceStatus[tab].error} <Button size="small" onClick={() => void load(selected, tab)}>重试</Button>
+    {resourceStatus[tab]?.patientId === selected && resourceStatus[tab]?.error && <Alert severity="warning" sx={{ mb: 2 }}
+      action={<Button size="small" onClick={() => void load(selected, tab)}>重试</Button>}>
+      {resourceStatus[tab].error}
     </Alert>}
     {selected && !patientDataReady && !error && !resourceStatus[tab]?.error && <Typography role="status" color="text.secondary" sx={{ mb: 2 }}>
       {text('正在加载所选患者资料…', 'Loading the selected patient records…')}

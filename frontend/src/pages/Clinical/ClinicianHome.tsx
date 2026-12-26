@@ -1,20 +1,15 @@
 import ProfileMenu from '../../components/Layout/ProfileMenu';
-import { AppsOutlined } from '@mui/icons-material';
 import WorkspaceLead from '../../components/common/WorkspaceLead';
 import WorkBrief from '../../components/Agent/WorkBrief';
 import { useCallback } from 'react';
-import { Alert, Box, Button, CardActionArea, CircularProgress, Paper, Stack, Typography } from '@mui/material';
-import { alpha } from '@mui/material/styles';
+import { Alert, Box, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
 import {
   PhoneOutlined,
   PendingActionsOutlined,
   EditCalendarOutlined,
-  MenuBookOutlined,
-  AutoAwesomeOutlined,
   FactCheckOutlined,
   ArrowForward as ArrowForwardIcon,
   AssignmentOutlined as AssignmentIcon,
-  ChatBubbleOutline as ChatIcon,
   EventNoteOutlined as FollowUpIcon,
   FitnessCenterOutlined as TrainingIcon,
   MonitorHeartOutlined as MonitorIcon,
@@ -149,7 +144,6 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
             {isManager ? text('今日随访', 'Today’s visits') : text('全部任务', 'All tasks')}
           </Button>
           {isManager && <Button component={Link} to={taskPath} startIcon={<AssignmentIcon />}>{text('全部任务', 'All tasks')}</Button>}
-          <Button component={Link} to="?view=tools" startIcon={<AppsOutlined />} sx={{ ml: 'auto' }}>{text('全部功能', 'All tools')}</Button>
         </Stack>
       )}
 
@@ -441,120 +435,8 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
               </Box>
             </Paper>
           )}
-          <ClinicalTools basePath={basePath} isManager={isManager} />
         </Stack>
       </Box>
     </Stack>
-  );
-}
-
-function ClinicalTools({ basePath, isManager }: { basePath: string; isManager: boolean }) {
-  const { text } = useInterface();
-  const followupsPath = basePath + '/follow-ups';
-  const messages = {
-    label: text('医患沟通', 'Care messages'),
-    detail: text('查看消息与沟通记录', 'Messages and conversations'),
-    to: `${basePath}/communications`,
-    icon: ChatIcon,
-  };
-  const links = [
-    ...(isManager ? [messages] : []),
-    {
-      label: text('随访管理', 'Follow-ups'),
-      detail: text('安排或查看随访', 'Schedule or review follow-ups'),
-      to: followupsPath,
-      icon: FollowUpIcon,
-    },
-    {
-      label: text('问卷填报', 'Questionnaires'),
-      detail: text('处理问卷填报任务', 'Open questionnaire tasks'),
-      to: `${basePath}/form-fill`,
-      icon: AssignmentIcon,
-    },
-    {
-      label: text('康复方案', 'Care plans'),
-      detail: text('方案与训练核验', 'Plans and training review'),
-      to: '/app/rehab-plans',
-      icon: TrainingIcon,
-    },
-    {
-      label: text('数据监测', 'Monitoring'),
-      detail: text('查看患者健康数据', 'Review patient health data'),
-      to: `${basePath}/monitoring`,
-      icon: MonitorIcon,
-    },
-    ...(!isManager ? [messages] : []),
-    ...(!isManager
-      ? [
-          {
-            label: text('知识中心', 'Knowledge'),
-            detail: text('查阅专业资料', 'Clinical resources'),
-            to: '/app/doctor/knowledge',
-            icon: MenuBookOutlined,
-          },
-        ]
-      : []),
-    {
-      label: text('AI 助手', 'AI assistant'),
-      detail: text('打开智能助手列表', 'Browse assistants'),
-      to: '/app/agents',
-      icon: AutoAwesomeOutlined,
-    },
-    {
-      label: text('质量监管', 'Quality'),
-      detail: text('核对过程与质量问题', 'Review process and issues'),
-      to: '/app/quality-control',
-      icon: FactCheckOutlined,
-    },
-  ];
-
-  return (
-    <Paper
-      component="section"
-      variant="outlined"
-      aria-labelledby="clinical-links-title"
-      sx={{ ...card, p: { xs: 1.5, sm: 2.5 } }}
-    >
-      <Typography id="clinical-links-title" variant="h6" component="h2" fontWeight={700}>
-        {text('常用业务', 'Common tasks')}
-      </Typography>
-      <Stack sx={{ mt: 1.5, display: 'grid', gridTemplateColumns: {xs:'repeat(auto-fit,minmax(min(8rem,100%),1fr))',md:'1fr'}, gap: 0.5 }}>
-        {links.map(({ label, detail, to, icon: Icon }) => (
-          <CardActionArea
-            key={to}
-            component={Link}
-            to={to}
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 0.75,
-              borderRadius: 1,
-              p: 1,
-              minHeight: 58,
-              flexWrap: 'wrap',
-              justifyContent: 'flex-start',
-            }}
-          >
-            <Box
-              sx={{
-                width: 30,
-                height: 30,
-                borderRadius: 1.5,
-                display: 'grid',
-                placeItems: 'center',
-                flex: '0 0 auto',
-                color: 'primary.main',
-                bgcolor: (theme) => alpha(theme.palette.primary.main, 0.09),
-              }}
-            >
-              <Icon fontSize="small" />
-            </Box>
-            <Typography variant="body2" fontWeight={600} title={detail} sx={{ overflowWrap: 'anywhere' }}>
-              {label}
-            </Typography>
-          </CardActionArea>
-        ))}
-      </Stack>
-    </Paper>
   );
 }

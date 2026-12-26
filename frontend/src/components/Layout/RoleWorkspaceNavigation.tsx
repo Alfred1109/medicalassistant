@@ -1,5 +1,5 @@
 import { Box, ButtonBase } from '@mui/material';
-import { Contact, Discover, Rehab, Patients, Profile } from '../common/LineIcons';
+import { Contact, Discover, Tasks, Rehab, Patients, Profile } from '../common/LineIcons';
 import { Link, useLocation } from 'react-router-dom';
 import { menuPathFor } from '../../config/appRoutes';
 import { useInterface } from '../../interface/InterfaceProvider';
@@ -7,8 +7,9 @@ import { useInterface } from '../../interface/InterfaceProvider';
 const profile = { id: 'profile', cn: '我的', en: 'Profile', icon: Profile };
 function clinicalTabs(base: string) {
   return [
-    { id: base + '.index', cn: '工作台', en: 'Workspace', icon: Discover },
+    { id: base + '.index', cn: '工作台', en: 'Workspace', icon: Tasks },
     { id: base + '.patients', cn: '患者', en: 'Patients', icon: Patients },
+    { id: base + '.discover', cn: '发现', en: 'Discover', icon: Discover },
     profile,
   ];
 }
@@ -59,18 +60,20 @@ export default function RoleWorkspaceNavigation({ role, mobile }: { role: keyof 
           to={menuPathFor(id)} aria-current={workspaceTabTitle(role, pathname)?.id === id ? 'page' : undefined}
           sx={{
             flexDirection: mobile ? 'column' : 'row', gap: mobile ? 0.25 : 0.75,
-            flex: mobile ? '1 0 auto' : undefined, maxWidth:'100%', minHeight: mobile ? 58 : 44, minWidth: 0,
-            px: mobile ? 0.25 : 1.25, borderRadius: mobile ? 0 : 1.5,
+            flex: mobile ? '1 1 0' : undefined, maxWidth:'100%', minHeight: mobile ? 58 : 44, minWidth: 0,
+            justifyContent: mobile ? 'flex-start' : undefined,
+            px: mobile ? 0 : 1.25, borderRadius: mobile ? 0 : 'var(--radius-control)',
             color: 'text.secondary', fontSize: mobile ? 'var(--rehab-nav-size)' : '0.875rem', lineHeight: 1.3,
             textAlign: 'center', overflowWrap:'anywhere', textWrap:'balance', py: 0.5,
+            '@media (hover:hover)': { '&:hover': { bgcolor:'action.hover' } },
             '&[aria-current="page"]': { color: 'primary.main', fontWeight: 600, bgcolor: mobile ? undefined : 'action.selected',
-              '& svg path': { strokeWidth: 2.25 },
+              '& svg path': { strokeWidth: 2 },
               ...(mobile && { '& svg': { borderRadius:'12px', backgroundColor:'primary.light',
                 boxShadow:'0 0 0 2px var(--rehab-accent-soft)' } }) },
             '&:focus-visible': { outline: '2px solid', outlineOffset: -2 },
           }}>
-          <Icon sx={{ fontSize: mobile ? 24 : 20 }} />
-          {text(cn, en)}
+          <Icon sx={{ fontSize: 24 }} />
+          <Box component="span" sx={{ display:'block', maxWidth:'100%', overflowWrap:'anywhere' }}>{text(cn, en)}</Box>
         </ButtonBase>
       ))}
     </Box>

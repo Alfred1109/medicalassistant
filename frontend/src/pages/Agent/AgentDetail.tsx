@@ -12,6 +12,7 @@ import {
   Button,
   Container,
   Paper,
+  Stack,
   Typography,
 
   CircularProgress,
@@ -86,13 +87,12 @@ const AgentDetail = () => {
       <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
         <Paper sx={{ p: 4, textAlign: 'center' }}>
           <Typography color="error">{text('未能加载助手','Could not load assistant')}</Typography>
-          <Button onClick={reload}>{text('重试','Retry')}</Button>
-          <Button 
-            variant="contained" 
-            onClick={() => navigate('/app/agents')} 
-            sx={{ mt: 2 }}
-          >
-            {uiLabel("返回助手列表")}{' '}</Button>
+          <Stack direction="row" justifyContent="center" flexWrap="wrap" gap={1} mt={2}>
+            <Button onClick={reload}>{text('重试','Retry')}</Button>
+            <Button variant="contained" onClick={() => navigate('/app/agents')}>
+              {uiLabel("返回助手列表")}
+            </Button>
+          </Stack>
         </Paper>
       </Container>
     );

@@ -1,4 +1,5 @@
 import { useAdminDirectory } from '../../components/Admin/useAdminDirectory';
+import { recordTable } from '../../components/common/recordTable';
 import DirectoryGroups from '../../components/Admin/DirectoryGroups';
 import { useMediaQuery, useTheme } from '@mui/material';
 import { formDialogSx } from '../../hooks/useFormExit';
@@ -165,7 +166,7 @@ const DoctorManagement: React.FC = () => {
 
       {!error && !isLoading && <DirectoryGroups title={uiLabel("科室")} values={doctors.map(person => person.department)}
         selected={filterDepartment} onSelect={setFilterDepartment} />}
-      <Box mb={2} display="flex" alignItems="center" flexWrap="wrap" gap={1}>
+      <Box sx={{ mb: 2, display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'minmax(0, 1fr) minmax(120px, 160px)' }, alignItems: 'center', gap: 1 }}>
         <TextField
           size="small" inputProps={{ 'aria-label': text('查找医生', 'Find doctor') }}
           fullWidth
@@ -173,7 +174,6 @@ const DoctorManagement: React.FC = () => {
           variant="outlined"
           value={searchTerm}
           onChange={event => setSearchTerm(event.target.value)}
-          sx={{ flex: '1 1 160px' }}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
@@ -185,7 +185,7 @@ const DoctorManagement: React.FC = () => {
 
 
 
-        <FormControl sx={{ minWidth: 120 }}>
+        <FormControl fullWidth>
           <InputLabel>{uiLabel("职称")}</InputLabel>
           <Select
             value={filterTitle}
@@ -215,7 +215,7 @@ const DoctorManagement: React.FC = () => {
         </Paper>
       ) : tabValue === 0 ? (
         <TableContainer component={Paper} sx={{ '& th': { whiteSpace: 'nowrap' } }}>
-          <Table>
+          <Table sx={recordTable}>
             <TableHead>
               <TableRow>
                 <TableCell>{uiLabel("医生姓名")}</TableCell>
@@ -231,7 +231,7 @@ const DoctorManagement: React.FC = () => {
             <TableBody>
               {filteredDoctors.map((doctor: Doctor) => (
                 <TableRow key={doctor.id}>
-                  <TableCell>
+                  <TableCell data-field={uiLabel("医生姓名")}>
                     <Box display="flex" alignItems="center">
                       <Avatar sx={{ mr: 1, bgcolor: 'primary.main' }}>
                         {doctor.name?.charAt(0) || '?'}
@@ -239,27 +239,31 @@ const DoctorManagement: React.FC = () => {
                       {doctor.name}
                     </Box>
                   </TableCell>
-                  <TableCell>{doctor.department || '—'}</TableCell>
-                  <TableCell>{doctor.title || '—'}</TableCell>
-                  <TableCell>{doctor.specialty || '—'}</TableCell>
-                  <TableCell>
+                  <TableCell data-field={uiLabel("科室")}>{doctor.department || '—'}</TableCell>
+                  <TableCell data-field={uiLabel("职称")}>{doctor.title || '—'}</TableCell>
+                  <TableCell data-field={uiLabel("专长")}>{doctor.specialty || '—'}</TableCell>
+                  <TableCell data-field={uiLabel("联系方式")}>
+                    <Box sx={{ minWidth: 0 }}>
                     <Typography variant="body2" color="text.secondary">
                       {doctor.phone || '—'}
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
                       {doctor.email || '—'}
                     </Typography>
+                    </Box>
                   </TableCell>
-                  <TableCell>{doctor.patients ?? uiLabel("暂无")}</TableCell>
-                  <TableCell>
+                  <TableCell data-field={uiLabel("患者数")}>{doctor.patients ?? uiLabel("暂无")}</TableCell>
+                  <TableCell data-field={uiLabel("状态")}>
+                    <Box sx={{ minWidth: 0 }}>
                     <Chip
                       label={doctor.status || uiLabel("未知")}
                       color={getStatusColor(doctor.status)}
                       size="small"
                     />
                     <Typography variant="caption" component="div">{loginLabel(doctor)}</Typography>
+                    </Box>
                   </TableCell>
-                  <TableCell align="center">
+                  <TableCell data-field={uiLabel("操作")} align="center">
                     <IconButton
                       color="primary"
                     aria-label={uiLabel("查看医生详情") + " · " + doctor.name}

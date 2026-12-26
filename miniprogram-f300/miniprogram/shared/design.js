@@ -2,6 +2,7 @@
 module.exports = {
   "peach": {
     "light": {
+      "nav": "#FFF6FA",
       "surface": "#FFFFFF",
       "lavender": "#7042AB",
       "lavender-soft": "#F2EAFF",
@@ -25,12 +26,12 @@ module.exports = {
       "ink": "#1D1D1F",
       "blossom": "#FF6B9D",
       "petal": "#FFB3C7",
-      "nav": "#FFF6FA",
       "accent": "#CD2164",
       "accent-soft": "#FFF0F5",
       "hover": "#AE174F"
     },
     "dark": {
+      "nav": "#261C24",
       "surface": "#241F25",
       "lavender": "#D6BBFF",
       "lavender-soft": "#392653",
@@ -53,7 +54,6 @@ module.exports = {
       "chart-third": "#90E4AF",
       "blossom": "#FF86AC",
       "petal": "#78324D",
-      "nav": "#261C24",
       "accent": "#FF98BE",
       "accent-soft": "#51223A",
       "hover": "#FFB2CE",
@@ -62,6 +62,7 @@ module.exports = {
   },
   "candy": {
     "light": {
+      "nav": "#FFFFFF",
       "surface": "#FFFFFF",
       "lavender": "#7042AB",
       "lavender-soft": "#F2EAFF",
@@ -88,6 +89,7 @@ module.exports = {
       "hover": "#802149"
     },
     "dark": {
+      "nav": "#1C1C1E",
       "surface": "#1C1C1E",
       "lavender": "#D6BBFF",
       "lavender-soft": "#392653",
@@ -116,6 +118,7 @@ module.exports = {
   },
   "professional": {
     "light": {
+      "nav": "#FFFFFF",
       "surface": "#FFFFFF",
       "lavender": "#7042AB",
       "lavender-soft": "#F2EAFF",
@@ -142,6 +145,7 @@ module.exports = {
       "hover": "#064999"
     },
     "dark": {
+      "nav": "#1C1C1E",
       "surface": "#1C1C1E",
       "lavender": "#D6BBFF",
       "lavender-soft": "#392653",

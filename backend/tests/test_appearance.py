@@ -109,7 +109,9 @@ class AppearanceTest(unittest.IsolatedAsyncioTestCase):
             {'$set': {'ui.palette': '</style><script>', 'ui.theme': 'auto'}})
         style = await account_style(self.db, actor)
         self.assertNotIn('<script>', style)
-        self.assertIn('--accent:#563391;', style)
+        # The administrator's role palette is professional blue; arbitrary
+        # persisted palette strings must never be interpolated into the CSS.
+        self.assertIn('--accent:#095EC4;', style)
         self.assertIn('prefers-color-scheme', style)
         self.assertIn('&lt;script&gt;', message_page('<script>'))
 

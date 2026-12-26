@@ -1,4 +1,5 @@
 import { useInterface } from '../../interface/InterfaceProvider';
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Box,
@@ -132,25 +133,22 @@ const TagManagement: React.FC = () => {
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-        <Typography variant="h5" component="h1">
-          {uiLabel("标签管理")}{' '}</Typography>
-        <Box textAlign="right">
-          <Button variant="contained" color="primary" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
-            {uiLabel("添加标签")}{' '}</Button>
-        </Box>
-      </Box>
+      <WorkspaceHeading title={uiLabel("标签管理")}>
+        <Button variant="contained" color="primary" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
+          {uiLabel("添加标签")}
+        </Button>
+      </WorkspaceHeading>
 
-      <Paper sx={{ p: 3, mb: 3 }}>
+      <Paper sx={{ p: { xs: 2, md: 3 }, mb: 3 }}>
         {error && <Typography color="error" role="alert" sx={{ mb: 2 }}>{error}</Typography>}
         {actionError && <Typography color="error" role="alert" sx={{ mb: 2 }}>{actionError}</Typography>}
         {isLoading && <CircularProgress size={20} sx={{ mb: 1 }} />}
-        <Box display="flex" alignItems="center" mb={3}>
-          <Typography variant="subtitle1" sx={{ mr: 2 }}>
+        <Box display="flex" alignItems="center" flexWrap="wrap" gap={1} mb={3}>
+          <Typography id="tag-category-label" variant="subtitle1">
             {uiLabel("按类别筛选:")}
           </Typography>
-          <FormControl variant="outlined" size="small" sx={{ minWidth: 200 }}>
-            <Select value={currentCategory} onChange={handleCategoryChange}>
+          <FormControl variant="outlined" size="small" sx={{ width: { xs: '100%', sm: 200 } }}>
+            <Select labelId="tag-category-label" value={currentCategory} onChange={handleCategoryChange}>
               {allCategories.map((category) => (
                 <MenuItem key={category} value={category}>
                   {category}

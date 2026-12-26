@@ -6,6 +6,7 @@ export function messageBubble(outgoing: boolean) {
       ? 'var(--radius-bubble) var(--radius-bubble) var(--radius-tail) var(--radius-bubble)'
       : 'var(--radius-bubble) var(--radius-bubble) var(--radius-bubble) var(--radius-tail)',
     bgcolor: outgoing ? 'primary.light' : 'background.default',
+    boxShadow: 'inset 0 0 0 1px color-mix(in srgb, currentColor 6%, transparent)',
     color: 'text.primary',
   } as const;
 }

@@ -9,9 +9,9 @@ const dist = process.env.REHAB_WEB_DIST || path.resolve(__dirname, '../dist');
 const roles = {
   admin: { home: 'admin', heading: '管理工作台', name: '示例管理员' },
   doctor: { home: 'doctor', heading: '患者工作', name: '示例医生',
-    tabs: [['工作台','doctor'],['患者','doctor/patients'],['我的','profile']] },
+    tabs: [['工作台','doctor'],['患者','doctor/patients'],['发现','doctor/discover'],['我的','profile']] },
   health_manager: { home: 'health-manager', heading: '患者工作', name: '示例健管师',
-    tabs: [['工作台','health-manager'],['患者','health-manager/patients'],['我的','profile']] },
+    tabs: [['工作台','health-manager'],['患者','health-manager/patients'],['发现','health-manager/discover'],['我的','profile']] },
   patient: { home: 'patient/main-dashboard', heading: '待办', name: '示例患者',
     tabs: [['康复','patient/main-dashboard'],['联系','patient/communications'],['发现','patient/discover'],['我的','profile']] },
 };
@@ -35,6 +35,17 @@ async function checkWorkspaceFrame(page, role) {
     assert.ok(Math.abs(width - expected) < 1 && Math.abs(left - (viewport - expected) / 2) < 1,
       JSON.stringify({role, route: new URL(page.url()).pathname, viewport, expected, sizes}));
   }
+}
+
+async function checkMobileDirectoryColumns(page) {
+  const { widths, starts } = await page.evaluate(() => ({
+    widths: [...document.querySelectorAll('[data-role-dock] a')].map(el => el.getBoundingClientRect().width),
+    starts: [...document.querySelectorAll('main nav section')]
+      .map(group => group.querySelector('[data-tool-tile] > span[aria-hidden=true]'))
+      .filter(Boolean).map(icon => icon.getBoundingClientRect().left),
+  }));
+  assert.ok(widths.length > 1 && Math.max(...widths) - Math.min(...widths) < 1, 'equal width mobile navigation');
+  assert.ok(starts.length > 1 && Math.max(...starts) - Math.min(...starts) < 1, 'all groups share the first icon column');
 }
 
 const roleWorkers = process.env.REHAB_SERIAL_BROWSER_SCENARIOS === '1' ? 1 : 4;
@@ -158,6 +169,24 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         assert.ok(width === 390 ? rect.y > 700 && rect.y + rect.height <= 845 : rect.y < 100, JSON.stringify({ role, width, rect }));
       }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), role + ' overflow at ' + width);
+      if (role === 'patient' && width === 390) {
+        const lines = await page.locator('[data-workspace-lead="patient"]').evaluate(lead => {
+          function lineCount(element, part) {
+            if (!element) return 0;
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+            let node;
+            while ((node = walker.nextNode()) && !node.textContent?.includes(part)) {}
+            const offset = node?.textContent?.indexOf(part) ?? -1;
+            if (!node || offset < 0) return 0;
+            const range = document.createRange();
+            range.setStart(node, offset);
+            range.setEnd(node, offset + part.length);
+            return range.getClientRects().length;
+          }
+          return [lineCount(lead.querySelector('h1'), '示例患者'), lineCount(lead.querySelector('p'), '健康任务')];
+        });
+        assert.deepEqual(lines, [1, 1], '患者姓名与健康任务在窄屏中保持完整');
+      }
       if (screenshots) {
         await page.waitForLoadState('networkidle');
         await page.screenshot({ path: path.join(screenshots, role + '-' + width + '.png'), animations: 'disabled' });
@@ -182,14 +211,16 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         await page.getByText('示例患者 · 步行训练').waitFor();
         const row = await page.getByText('示例患者 · 步行训练').boundingBox();
         assert.ok(row && row.y+row.height < 785, 'training row above bottom navigation');
-        const tools = page.getByRole('region',{name:'常用业务'});
-        for (const title of role==='doctor'?['知识中心','AI 助手']:['医患沟通','随访管理'])
-          await tools.getByRole('link',{name:title,exact:true}).waitFor();
-      }
-      if (clinical) {
-        await page.getByRole('main').getByRole('link',{name:'全部功能',exact:true}).click();
-        await page.getByRole('navigation',{name:'全部功能'}).waitFor();
-        await page.getByRole('link',{name:'返回工作台',exact:true}).press('Enter');
+        assert.equal(await page.getByRole('region',{name:'常用业务'}).count(),0);
+        assert.equal(await page.getByRole('main').getByRole('link',{name:'全部功能',exact:true}).count(),0);
+        await nav.getByRole('link',{name:'发现',exact:true}).press('Enter');
+        const tools = page.getByRole('navigation',{name:'全部功能'});
+        await tools.waitFor();
+        assert.equal(await nav.locator('[aria-current=page]').textContent(),'发现');
+        assert.equal(new URL(page.url()).pathname, '/medical/app/'+home+'/discover');
+        for (const path of [home+'/communications',home+'/follow-ups',home+'/form-fill',home+'/monitoring','rehab-plans','agents','quality-control'])
+          await tools.locator('a[href="/medical/app/'+path+'"]').first().waitFor();
+        assert.equal(!!await tools.locator('a[href="/medical/app/doctor/knowledge"]').count(),role==='doctor');
         await nav.getByRole('link',{name:'患者',exact:true}).click();
         for (const [name, target] of [['医患沟通','communications'],['患者操作台','clinical']]) {
           const link = page.getByRole('main').getByRole('link',{name, exact:true});
@@ -238,6 +269,7 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         await nav.getByRole('link',{name:'发现'}).click();
         await page.getByRole('navigation',{name:'全部功能'}).waitFor();
         await page.getByRole('navigation',{name:'全部功能'}).getByRole('link',{name:'通知',exact:true}).waitFor();
+        await checkMobileDirectoryColumns(page);
         if (screenshots) await page.screenshot({path:path.join(screenshots,'discover-390.png')});
         await page.getByRole('link',{name:'知情同意文档',exact:true}).press('Enter');
         await page.getByText('待签署',{exact:true}).waitFor();
@@ -410,6 +442,13 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     }));
     assert.equal(zoom.overflow,0,role);
     assert.ok(zoom.title >= zoom.header, role+' title under header');
+    if (tabs) {
+      await mobile.setViewportSize({width:320,height:844});
+      const lines = await mobile.locator('[data-role-dock] a > span').evaluateAll(items =>
+        items.map(item => item.getBoundingClientRect().height / parseFloat(getComputedStyle(item).lineHeight)));
+      assert.ok(lines.length === tabs.length && lines.every(count => count <= 1.05), role+' single-line dock at 200%');
+      await mobile.setViewportSize({width:390,height:844});
+    }
     await mobile.evaluate(()=>document.documentElement.style.removeProperty('font-size'));
     if (role === 'patient') {
       await checkPlanEntry(mobile, home);
@@ -431,14 +470,17 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     const top = page.locator('header.MuiAppBar-root');
     const back = top.getByRole('button', {name:'返回上一页', exact:true});
     if (role === 'doctor' || role === 'health_manager') {
-      const shortcut = page.getByRole('region',{name:'常用业务'}).getByRole('link',{
-        name:role === 'doctor' ? '数据监测' : '医患沟通', exact:true,
-      });
+      const dock = page.getByRole('navigation',{name:'角色导航'});
+      await dock.getByRole('link',{name:'发现'}).press('Enter');
+      const directory = page.getByRole('navigation',{name:'全部功能'});
+      const targetPath = '/medical/app/' + home + (role === 'doctor' ? '/monitoring' : '/communications');
+      const shortcut = directory.locator('section a[href="' + targetPath + '"]').last();
       await shortcut.press('Enter');
       await back.press('Enter');
-      await page.waitForURL(origin + '/medical/app/' + home);
+      await page.waitForURL(origin + '/medical/app/' + home + '/discover');
       await shortcut.waitFor();
-      await page.waitForFunction(() => document.activeElement?.closest('[aria-labelledby="clinical-links-title"]'));
+      await page.waitForFunction(path => document.activeElement?.getAttribute('href') === path, targetPath);
+      await dock.getByRole('link',{name:'工作台'}).click();
       // While queues load, temporary "view all" links share these totals' URLs.
       const total = page.getByRole('link',{name:/随访待审/});
       await total.click();
@@ -455,10 +497,21 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       await page.waitForFunction(() => document.activeElement?.matches('main a[href*="feedbackId=review"]'));
       // The last business shortcut must remain above the dock after queues settle.
       await page.setViewportSize({width:390,height:844});
-      const last = page.getByRole('region',{name:'常用业务'}).getByRole('link',{name:'质量监管'});
+      await dock.getByRole('link',{name:'发现'}).click();
+      const last = directory.locator('section a[href$="/quality-control"]').last();
+      await last.waitFor();
+      for (const width of [320,390]) {
+        await page.setViewportSize({width,height:844});
+        const dimensions = await directory.locator('[data-tool-tile] > span[aria-hidden=true]').evaluateAll(nodes =>
+          nodes.map(node => [node.offsetWidth,node.offsetHeight,getComputedStyle(node).borderRadius]));
+        assert.ok(dimensions.length && dimensions.every(([w,h,r]) => w === 52 && h === 52 && r === '15px'));
+        await checkMobileDirectoryColumns(page);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),width);
+        if (screenshots) await page.screenshot({path:path.join(screenshots,role+'-discover-'+width+'.png')});
+      }
       await last.click();
       await back.click();
-      await reviewLink.waitFor();
+      await last.waitFor();
       await page.waitForFunction(() => {
         const el = document.activeElement;
         const dock = document.querySelector('[data-role-dock]');
@@ -466,6 +519,8 @@ test('shared Web entry opens the correct workspace and responsive navigation for
           el.getBoundingClientRect().bottom <= dock.getBoundingClientRect().top;
       });
       await page.setViewportSize({width:1440,height:960});
+      // Wait for the desktop navigation to replace the mobile dock before pressing Enter.
+      await page.locator('header').getByRole('link',{name:'我的',exact:true}).waitFor();
     }
     await page.getByRole('link', {name:role === 'patient' ? '发现' : '我的',exact:true}).press('Enter');
     const staff = role === 'doctor' || role === 'health_manager';
@@ -479,6 +534,18 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     await openTools();
     const hub = page.getByRole('navigation', {name:'全部功能',exact:true});
     await hub.waitFor();
+    if (role === 'patient') {
+      await page.setViewportSize({width:390,height:844});
+      const consent = hub.getByRole('link',{name:'知情同意文档',exact:true});
+      const lines = await consent.evaluate(element => {
+        const node = Array.from(element.childNodes).find(item => item.nodeType === Node.TEXT_NODE && item.textContent.includes('知情同意文档'));
+        if (!node) return 0;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getClientRects().length;
+      });
+      assert.equal(lines, 1, '知情同意文档在常用手机宽度下完整展示');
+    }
     assert.equal(await page.locator('.MuiDrawer-root').count(), 0);
     const tiles = hub.locator('section a');
     const links = await tiles.evaluateAll(nodes => nodes.map(a => ({

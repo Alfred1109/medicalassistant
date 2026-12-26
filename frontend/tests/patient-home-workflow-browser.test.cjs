@@ -71,6 +71,7 @@ test('patient follows a published exercise, submits feedback and can revisit the
   let rejectFirst = true;
   const exactLookups = [];
   let showTrainingHistory = false;
+  let poseState = 'ready';
   const timelineFilters = [];
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
@@ -105,6 +106,12 @@ test('patient follows a published exercise, submits feedback and can revisit the
       return route.fulfill({ json: { items: [currentPlan()], total: 1, status_counts: { active: completed ? 0 : 1, completed: completed ? 1 : 0 }, skip: 0, limit: Number(url.searchParams.get('limit')) } });
     }
     if (relative === '/api/rehabilitation/publications/my-plans/' + plan.id) return route.fulfill({ json: currentPlan() });
+    if (relative.endsWith('/pose-analyses') && poseState === 'pending') {
+      return route.fulfill({json:{items:[],pose_binding_pending:true}});
+    }
+    if (relative.endsWith('/pose-analyses') && poseState === 'offline') {
+      return route.fulfill({status:503,json:{detail:'temporary failure'}});
+    }
     if (relative.endsWith('/pose-analyses')) return route.fulfill({json:{items:[{
       media_id:'d'.repeat(32),status:'completed',video_meta:{sampled_frames:60,detected_frames:50},
       quality:{warnings:[],person_detected:true,paired_angle_gaps:{elbow:{samples:35,mean_abs_deg:8.2}}},
@@ -212,8 +219,20 @@ test('patient follows a published exercise, submits feedback and can revisit the
     assert.ok(name.width > 60 && name.y + name.height <= status.y + 1,
       '执行时间和状态应在动作名称下方，不得把名称挤成竖排或遮挡名称');
   }
+  poseState = 'pending';
   await page.getByRole('link',{name:'执行记录', exact:true}).click();
+  const bindAgain = page.getByRole('button',{name:'重试关联'}).first();
+  await bindAgain.evaluate(node => node.scrollIntoView({block:'center'}));
+  await capture('pose-binding-pending');
+  poseState = 'offline';
+  await bindAgain.press('Enter');
+  const readAgain = page.getByRole('button',{name:'重新读取视频分析'}).first();
+  await readAgain.evaluate(node => node.scrollIntoView({block:'center'}));
+  await capture('pose-offline');
+  poseState = 'ready';
+  await readAgain.press('Enter');
   await page.getByText('肘 8.2° · 35 帧').first().scrollIntoViewIfNeeded();
+  assert.equal(submitted.length, 0);
   await capture('server-sampling');
   await page.getByRole('button',{name:'返回方案',exact:true}).click();
   await page.waitForFunction(id => document.activeElement?.id === 'feedback-' + id, feedback.id);

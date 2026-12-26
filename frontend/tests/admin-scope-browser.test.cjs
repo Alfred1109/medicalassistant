@@ -345,6 +345,12 @@ test('admin operations keep identity, source, role and organization changes sepa
   await page.getByText(/新导入 0 人/).waitFor();
   const count=writes.length;
   await page.getByText('林医生',{exact:true}).first().locator('../..').getByRole('button',{name:'管理'}).click();
+  const nextPersonBorder = await rosterTable.evaluate(table => {
+    const expanded = table.querySelector('[aria-expanded="true"]')?.closest('[role="row"]');
+    const nextPerson = expanded?.nextElementSibling?.nextElementSibling;
+    return nextPerson ? getComputedStyle(nextPerson).borderTopWidth : null;
+  });
+  assert.equal(nextPersonBorder, '1px');
   const management=rosterTable.getByRole('cell',{name:'林医生的人员管理'});
   assert.equal(await management.getAttribute('aria-colspan'),'5');
   assert.equal(await rosterTable.getByRole('row').filter({hasText:'林医生'}).first().getByRole('cell').count(),5);

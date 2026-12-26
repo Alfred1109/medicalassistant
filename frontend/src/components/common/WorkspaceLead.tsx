@@ -28,9 +28,11 @@ export default function WorkspaceLead({ role, scene = 'patient', compact, childr
       gridTemplateColumns: compact
         ? 'minmax(0,1fr) min(42%, 216px)'
         : 'minmax(0,1fr) min(49%, 252px)',
+      '@container workspace (max-width: 28rem)': {
+        ...(!compact && { gridTemplateColumns:'minmax(0,1fr) 30%' }),
+      },
       '@container workspace (max-width: 21rem)': {
-        gridTemplateColumns: compact ? 'minmax(0,1fr) 34%' : 'minmax(0,1fr) 45%',
-        ...(compact && { '& img': {height:'min(16cqi, 60px)' } }),
+        ...(compact && { gridTemplateColumns:'minmax(0,1fr) 34%', '& img': {height:'min(16cqi, 60px)' } }),
       },
     } : {
       gridTemplateColumns:'minmax(0,1fr) 30%',

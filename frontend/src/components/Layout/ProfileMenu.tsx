@@ -1,3 +1,4 @@
+import { FeatureIcon } from '../common/FeatureIcon';
 import React, { useState } from 'react';
 import { Link, useLocation, useOutletContext } from 'react-router-dom';
 import { Box, Button, ButtonBase, Chip, InputAdornment, Paper, TextField, Typography } from '@mui/material';
@@ -10,16 +11,12 @@ import {
   HealthAndSafetyOutlined as HealthManagerIcon,
   HomeOutlined as HomeIcon,
   BusinessOutlined as BusinessIcon,
-  FolderOutlined as FolderIcon,
-  MonitorHeartOutlined as MonitorHeartIcon,
   QueryStatsOutlined as QueryStatsIcon,
   TimelineOutlined as TimelineIcon,
   TuneOutlined as TuneIcon,
   LabelOutlined as LabelIcon,
   DevicesOutlined as DevicesIcon,
   InsightsOutlined as InsightsIcon,
-  DescriptionOutlined as DescriptionIcon,
-  AssessmentOutlined as AssessmentIcon,
   StarOutlined as StarIcon,
   HistoryOutlined as HistoryIcon,
   AccessibilityOutlined as AccessibilityIcon,
@@ -32,6 +29,7 @@ import {
   SearchOutlined as SearchIcon,
 } from '@mui/icons-material';
 import {
+  Folder as FolderIcon, Monitor as MonitorHeartIcon, Report as DescriptionIcon, Chart as AssessmentIcon,
   Discover as DashboardIcon, Discover as AppsOutlined, Profile as PatientIcon, Contact as ChatIcon,
   Assistant as SmartToyOutlined, Rehab as FitnessCenterIcon, Calendar as EventNoteIcon,
   Book as MenuBookIcon, Tasks as FactCheckOutlined, Bell as NotificationsOutlined,
@@ -78,6 +76,7 @@ const MENU_ICONS: Record<MenuIconKey, React.ReactElement> = {
 };
 
 const distinctIcons: Record<string, React.ReactElement> = {
+  [menuPathFor('agents')]: <SmartToyOutlined />,
   [menuPathFor('patient.assistant')]: <SmartToyOutlined />,
   [menuPathFor('patient.contact-doctor')]: <SupportAgentOutlined />,
   [menuPathFor('patient.todos')]: <FactCheckOutlined />,
@@ -90,13 +89,14 @@ const distinctIcons: Record<string, React.ReactElement> = {
 };
 
 // Colour reinforces the destination; names and pictograms remain the primary cue.
-function toolTone({path}: ResolvedNavItem) {
+function toolTone(item: ResolvedNavItem) {
+  const path = item.path.replace(/^\/app\/(health-manager|doctor|patient)\//, '');
   if (/assistant|agents/.test(path)) return 'lavender';
   if (/plan|exercise|training/.test(path)) return 'sage';
-  if (/diet|meal|nutrition/.test(path)) return 'butter';
-  if (/assessment/.test(path)) return 'accent';
+  if (/diet|meal|nutrition|education|knowledge/.test(path)) return 'butter';
+  if (/assessment|questionnaire|document|todo/.test(path)) return 'accent';
   if (/health|device|record/.test(path)) return 'sage';
-  if (/statistics|progress|clinical|icf/.test(path)) return 'chart';
+  if (/statistics|progress|clinical|icf|report/.test(path)) return 'chart';
   if (/contact|communication|follow|patient[s]?$/.test(path)) return 'mist';
   return 'muted';
 }
@@ -146,11 +146,12 @@ function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
   const results = [...shortcuts.filter(item => matches(item.name)), ...common.filter(item => matches(item.name)), ...groups.flatMap(group =>
     [label(group.name),group.name].some(title => title.toLowerCase() === query) ? group.items : group.items.filter(item => matches(item.name)))];
   const tiles = (items: ResolvedNavItem[]) => (
-    <Box sx={{ display:'grid', gridTemplateColumns:items.length === 4 ? 'repeat(auto-fit,minmax(min(100%,4.5rem),1fr))' : 'repeat(auto-fill,minmax(min(100%,5.15rem),1fr))',
-      columnGap:0.25, rowGap:1, '@media (min-width:600px)':{ gridTemplateColumns:'repeat(auto-fill,minmax(min(100%,6.15rem),1fr))' } }}>
+    <Box sx={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(min(100%,5.75rem),1fr))',
+      columnGap:0.25, rowGap:1,
+      '@media (min-width:600px)':{ gridTemplateColumns:'repeat(auto-fill,minmax(min(100%,6.15rem),1fr))' } }}>
       {items.map(item => (
         <ButtonBase key={item.path} component={Link} data-tool-tile="" {...link(item.path)} sx={{
-          flexDirection:'column', gap:1, px:0.5, py:1, borderRadius:2, justifyContent:'flex-start',
+          flexDirection:'column', gap:1, px:0.5, py:1, borderRadius:'var(--radius-control)', justifyContent:'flex-start',
           fontSize:'0.875rem', lineHeight:1.4, overflowWrap:'anywhere', textAlign:'center', textWrap:'balance',
           '&:hover':{ bgcolor:'action.hover' }, '&:active':{ bgcolor:'action.selected' },
           '@media (prefers-reduced-motion: no-preference)': {
@@ -158,9 +159,7 @@ function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
             '&:active svg':{transform:'scale(.92)'},
           }, '&:focus-visible':{ outline:'2px solid', outlineColor:'primary.main' },
         }}>
-          <Box sx={{ display:'grid', placeItems:'center', width:44, height:44, borderRadius:3,
-            color:'var(--rehab-' + toolTone(item) + ')',
-            bgcolor:'color-mix(in srgb, currentColor 10%, transparent)' }}>{iconFor(item)}</Box>
+          <FeatureIcon tone={toolTone(item)}>{iconFor(item)}</FeatureIcon>
           {label(item.name)}
           {item.chip && <Chip size="small" color={item.chip.color} label={label(item.chip.text)} />}
         </ButtonBase>
@@ -169,9 +168,10 @@ function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
   );
 
   return <Paper component="nav" aria-label={query ? text('菜单搜索结果','Menu search results') : text('全部功能','All tools')}
-    sx={{ p:{ xs:1.5, sm:3 }, my:2 }}>
+    sx={{ p:{ xs:2, md:3 }, my:role === 'admin' ? 2 : 0 }}>
     <Box sx={{ display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:1 }}>
-      <Typography variant="h6" component={role === 'admin' ? 'h2' : 'h1'} sx={{display:'flex',alignItems:'center',gap:1}}><AppsOutlined color="primary" />{text('全部功能','All tools')}</Typography>
+      <Typography variant="h6" component={role === 'admin' ? 'h2' : 'h1'} sx={{display:'flex',alignItems:'flex-start',gap:1,
+        '& > svg':{ fontSize:'inherit', width:'0.85em', height:'1lh' }}}><AppsOutlined color="primary" />{text('全部功能','All tools')}</Typography>
       <TextField type="search" size="small" placeholder={text(role === 'patient' ? '搜索功能，如打卡、补交' : role === 'admin' ? '搜索功能，如导入人员' : '搜索功能，如复评、训练核验','Search tools')}
         sx={{ width:{ xs:'100%', sm:300 } }} value={search} onChange={event => setSearch(event.target.value)}
         onKeyDown={event => { if (event.key === 'Escape') setSearch(''); }}
@@ -186,19 +186,19 @@ function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
       {results.length ? tiles(results) : <Typography role="status" sx={{display:"flex",alignItems:"center",gap:1,p:2}}><SearchOffOutlined color="action" />{text('没有匹配的功能','No matching tools')}</Typography>}
       <Button onClick={() => setSearch('')}>{text('清除搜索','Clear search')}</Button>
     </Box> : <>
-      <Box sx={{mt:2,borderRadius:3,bgcolor:'action.hover',p:0.5}}>
+      <Box sx={{mt:2,borderRadius:'var(--radius-inset)',bgcolor:'action.hover',p:0.5}}>
         <Box sx={{display:'flex',alignItems:'center',flexWrap:'wrap',justifyContent:'space-evenly'}}>
-          {flow.map(([title,path],i) => <React.Fragment key={path}>
+          {flow.map(([title,path],i) => <Box component="span" key={path} sx={{ display:'inline-flex', alignItems:'center',
+            flex:role === 'admin' ? '1 0 40%' : '1 0 auto' }}>
             {i > 0 && role !== 'admin' && <Typography aria-hidden color="text.secondary">›</Typography>}
             <Button data-navigation="" variant="text" component={Link} {...link(path)} aria-label={label(title) + text('快捷入口',' shortcut')}
-              sx={{minHeight:44,minWidth:44,px:0.5,flex:role === 'admin' ? '1 0 40%' : '1 0 auto',
-                '@media (min-width:600px)':{flex:'1 0 auto'}}}>{label(title)}
+              sx={{minHeight:44,minWidth:44,px:{xs:0,sm:0.5},whiteSpace:'nowrap',flex:'1 0 auto'}}>{label(title)}
               {role === 'admin' && path === pending.path && !!pending.count && <Chip color="primary" size="small" sx={{ml:0.5}} label={pending.count} />}
             </Button>
-          </React.Fragment>)}
+          </Box>)}
         </Box>
       </Box>
-      <Box sx={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:1, mt:1, '&:empty':{display:'none'}}}>
+      <Box sx={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:1, mt:1.5, '& > a':{flex:{xs:'1 1 42%',sm:'0 1 auto'}}, '& > .MuiButton-contained':{flexBasis:{xs:'100%',sm:'auto'}}, '&:empty':{display:'none'}}}>
         {role !== 'admin' && !!pending.count && <Button variant="contained" component={Link} to={pending.path} sx={{minHeight:44}}>
           {label(pending.name)} <Chip size="small" sx={{ml:0.75, bgcolor:'background.paper', color:'primary.main'}} label={pending.count} />
         </Button>}

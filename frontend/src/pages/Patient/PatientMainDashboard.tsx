@@ -1,3 +1,4 @@
+import { FeatureIcon } from '../../components/common/FeatureIcon';
 import { ChevronRight } from '@mui/icons-material';
 import {
   Calendar as EditCalendarOutlined, Book as MenuBookOutlined, Assistant as SmartToyOutlined,
@@ -69,7 +70,7 @@ function PatientHome() {
 
   const waiting = plans && !plans.total ? tasks?.care_stage : undefined;
   const highlightPlan = !taskAction && !todoLoading && !todoError && !todoSourceErrors.length && (visiblePlans.length > 0 || !!waiting);
-  const panelStyle = { px: { xs: 2, sm: 2.5 }, py: 1.5, borderRadius: "18px" };
+  const panelStyle = { px: { xs: 2, sm: 2.5 }, py: 1.5, borderRadius:'var(--radius-panel)' };
   const focusStyle = {
     py: 2, boxShadow:'0 4px 18px color-mix(in srgb, var(--rehab-blossom, transparent) 10%, transparent)',
   };
@@ -152,12 +153,14 @@ function PatientHome() {
     <Box>
       <WorkspaceLead role="patient" scene={highlightPlan && activePlanCount > 0 && hasWalkingActivity(visiblePlans[0]) ? 'walk' : 'patient'}>
         <Typography component="h1" aria-label={text('患者首页', 'Patient home')} variant="h5" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>
-          {text(`${actor?.name || '患者'}，你好`, `Hello, ${actor?.name || 'patient'}`)}
+          {text('', 'Hello, ')}<Box component="span" sx={{ display:'inline-block', maxWidth:'100%', overflowWrap:'anywhere', verticalAlign:'top' }}>
+            {actor?.name || text('患者', 'patient')}{text('，', '')}
+          </Box>{text('你好', '')}
         </Typography>
         {(todoLoading || todoError || todoSourceErrors.length > 0 || todoItems.length > 0) && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
           {todoLoading ? text('正在读取健康任务…', 'Loading your health tasks…') :
             todoError || todoSourceErrors.length ? text('部分健康任务暂时无法读取', 'Some health tasks are unavailable') :
-            text(`你有 ${todoItems.length} 项健康任务待处理`, `You have ${todoItems.length} health tasks`)}
+            <>{text('你有 ', 'You have ')}{todoItems.length}{text(' 项', ' ')}<Box component="span" sx={{ display:'inline-block' }}>{text('健康任务', 'health tasks')}</Box>{text('待处理', '')}</>}
         </Typography>}
       </WorkspaceLead>
 
@@ -172,17 +175,15 @@ function PatientHome() {
             <UpcomingFollowUp returnTo={homeReturn.returnTo} />
           </Paper>
           <Typography component="h2" variant="h6" sx={{ mb: 1.5, mt: 1 }}>{text('常用功能', 'Quick actions')}</Typography>
-          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 0, bgcolor:'background.paper', borderRadius:'18px', '@container workspace (max-width: 19rem)': { gridTemplateColumns: '1fr' } }}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 0, bgcolor:'background.paper', borderRadius:'var(--radius-panel)', '@container workspace (max-width: 19rem)': { gridTemplateColumns: '1fr' } }}>
             {[
-              { id: 'patient.daily-records' as const, mark: <EditCalendarOutlined />, title: text('日常记录', 'Daily log'), desc: text('疼痛、心情与睡眠', 'Pain, mood & sleep'), bg: 'var(--rehab-sage-soft)', fg: 'var(--rehab-sage)' },
-              { id: 'patient.education' as const, mark: <MenuBookOutlined />, title: text('健康教育', 'Education'), desc: text('医护分配的课程', 'Assigned lessons'), bg: 'var(--rehab-butter-soft)', fg: 'var(--rehab-butter)' },
-              { id: 'patient.assistant' as const, mark: <SmartToyOutlined />, title: text('康复助手', 'Assistant'), desc: text('提问与康复咨询', 'Ask rehab questions'), bg: 'var(--rehab-lavender-soft)', fg: 'var(--rehab-lavender)' },
+              { id: 'patient.daily-records' as const, mark: <EditCalendarOutlined />, title: text('日常记录', 'Daily log'), desc: text('疼痛、心情与睡眠', 'Pain, mood & sleep'), tone: 'sage' as const },
+              { id: 'patient.education' as const, mark: <MenuBookOutlined />, title: text('健康教育', 'Education'), desc: text('医护分配的课程', 'Assigned lessons'), tone: 'butter' as const },
+              { id: 'patient.assistant' as const, mark: <SmartToyOutlined />, title: text('康复助手', 'Assistant'), desc: text('提问与康复咨询', 'Ask rehab questions'), tone: 'lavender' as const },
             ].map(item => (
               <Paper elevation={0} key={item.id} component={Link} to={menuPathFor(item.id)} state={homeReturn}
                 sx={{ px: 1, py: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', overflowWrap: 'anywhere', '@container workspace (max-width: 19rem)': { flexDirection: 'row', textAlign: 'left' }, gap: 1, textDecoration: 'none', '&:focus-visible': {outline:'2px solid',outlineColor:'primary.main'}, '&:active':{bgcolor:'action.selected'}, color: 'text.primary', '@media (prefers-reduced-motion: no-preference)': { transition: 'transform 0.15s', '&:hover': { transform: 'translateY(-2px)' } } }}>
-                <Box sx={{ width: 42, height: 42, borderRadius: '50%', display: 'grid', placeItems: 'center', bgcolor: item.bg, color: item.fg, fontWeight: 700, fontSize: '1.05rem', flexShrink: 0 }}>
-                  {item.mark}
-                </Box>
+                <FeatureIcon tone={item.tone}>{item.mark}</FeatureIcon>
                 <Box sx={{ minWidth: 0 }}>
                   <Typography variant="body2" fontWeight={500}>{item.title}</Typography>
                   <Typography sx={{ display: { xs: "none", sm: "block" } }} variant="body2" color="text.secondary">{item.desc}</Typography>

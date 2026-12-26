@@ -1,12 +1,12 @@
 // Shared semantic roles. Status is independent of brand; chart series are not risk levels.
 const light = {
-  surface:'#FFFFFF', lavender:'#7042AB', 'lavender-soft':'#F2EAFF', muted:'#60616A', line:'#E3E4E9', disabled:'#60616A', 'disabled-bg':'#ECECF0',
+  nav:'#FFFFFF', surface:'#FFFFFF', lavender:'#7042AB', 'lavender-soft':'#F2EAFF', muted:'#60616A', line:'#E3E4E9', disabled:'#60616A', 'disabled-bg':'#ECECF0',
   sage:'#196343', 'sage-soft':'#E2F5EA', butter:'#805408', 'butter-soft':'#FFF2CF',
   mist:'#235987', 'mist-soft':'#E4F1FF', danger:'#A6343E', 'danger-soft':'#FCE8EA',
   chart:'#0965CE', 'chart-alt':'#087967', 'chart-third':'#AC5500', 'on-accent':'#FFFFFF',
 };
 const dark = {
-  surface:'#1C1C1E', lavender:'#D6BBFF', 'lavender-soft':'#392653', canvas:'#101114', ink:'#F3F4F6', muted:'#C4CBD6', line:'#455268',
+  nav:'#1C1C1E', surface:'#1C1C1E', lavender:'#D6BBFF', 'lavender-soft':'#392653', canvas:'#101114', ink:'#F3F4F6', muted:'#C4CBD6', line:'#455268',
   disabled:'#ADB8C8', 'disabled-bg':'#344154',
   sage:'#91DBB4', 'sage-soft':'#153E33', butter:'#FFCE79', 'butter-soft':'#46341B',
   mist:'#A4D1FF', 'mist-soft':'#1B3855', danger:'#FFACB0', 'danger-soft':'#50262F',
@@ -57,4 +57,4 @@ export const typography = {
 
 // CSS pixels at the reference viewport. Only surfaces share geometry; semantic
 // pills, charts and native controls retain their own shapes.
-export const radii = { panel: 18, control: 12, inset: 10, dialog: 22, bubble: 18, tail: 4 };
+export const radii = { panel: 20, control: 12, inset: 14, icon: 15, dialog: 22, bubble: 18, tail: 4 };

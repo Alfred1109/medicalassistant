@@ -131,7 +131,7 @@ const Layout: React.FC = () => {
   const profile = location.pathname === '/app/profile';
   const profileView = profile && view;
   const tools = location.pathname === roleHome && view === 'tools';
-  const discover = menuPathFor('patient.discover');
+  const discover = userRole === 'patient' ? menuPathFor('patient.discover') : roleHome + '/discover';
   // Both the fixed toolbar and main keep their full-width background. Their
   // content shares one frame across roles, even before a lazy route finishes loading.
   const contentWidth = 1280;
@@ -398,7 +398,7 @@ const Layout: React.FC = () => {
           ...(duplicateReportTitle && { '& > .MuiContainer-root > .MuiStack-root > .MuiStack-root:first-child > h1:first-child': visuallyHiddenTitle }),
           // Only route-level containers inherit the frame. Keep inner forms and dialogs independent.
           '& > .MuiContainer-root, & > [data-role-outlet] > .MuiContainer-root': {
-            paddingInline: 0, maxWidth: '100%',
+            padding: 0, marginBlock: 0, maxWidth: '100%',
           },
           backgroundImage: `url("${contours}"), linear-gradient(to bottom, ${alpha(theme.palette.primary.main, .018)}, transparent)`,
           backgroundPosition:'right var(--top-bar, 64px), top left',
@@ -437,7 +437,7 @@ const Layout: React.FC = () => {
           </Breadcrumbs>
         )}
         {patientNav && <Box component="nav" aria-label={text('患者导航', 'Patient navigation')}
-          sx={{ display: 'flex', gap: 0.5, mb: 2, flexWrap: 'wrap' }}>
+          sx={{ display: { xs:'grid', sm:'flex' }, gridTemplateColumns:'1fr 1fr 1.25fr', gap: 0.5, mb: 2, flexWrap: 'wrap' }}>
           {[
             ['patients', text('患者列表', 'Patient list'), ''],
             ['communications', text('医患沟通', 'Messages'), patientId ? '/' + encodeURIComponent(patientId) : ''],
@@ -448,7 +448,9 @@ const Layout: React.FC = () => {
               startIcon={key === 'patients' ? <PeopleOutline /> : key === 'communications' ? <ChatBubbleOutline /> : <MedicalInformationOutlined />}
               aria-current={section === key ? 'page' : undefined}
               variant={section === key ? 'contained' : 'text'}
-              sx={{ minHeight: 48, flex: { xs: key === 'clinical' ? '1.25 1 0' : '1 1 0', sm: 'none' }, px: { xs: 0.5, sm: 1 }, textAlign: 'center', flexDirection:{xs:'column',sm:'row'}, '& .MuiButton-startIcon':{mx:{xs:0,sm:0.75}}, overflowWrap:'anywhere' }}>{title}</Button>
+              sx={{ minHeight: 48, minWidth:0, px: { xs: 0.5, sm: 1 }, textAlign: 'center',
+                flexDirection:{xs:'column',sm:'row'}, justifyContent:{xs:'flex-start',sm:'center'},
+                '& .MuiButton-startIcon':{mx:{xs:0,sm:0.75}}, overflowWrap:'anywhere' }}>{title}</Button>
           ))}
         </Box>}
         <WorkspaceHistory.Provider value={history}>

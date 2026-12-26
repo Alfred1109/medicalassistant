@@ -119,7 +119,7 @@ function PatientDirectory({ role, actorId }: { role: string; actorId: string }) 
       </TableContainer>
       <Stack sx={{ display: { xs: 'flex', md: 'none' } }} spacing={1}>
         {patients.map(patient => <Paper key={patient.id} data-directory-patient={patient.id} variant="outlined" sx={{ p: 1.5 }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
+          <Stack direction="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" gap={1}>
             <Typography component="h2" variant="subtitle1" fontWeight={700} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{patient.name}</Typography>
             <Chip label={statusLabel(patient.status)} size="small" />
           </Stack>
