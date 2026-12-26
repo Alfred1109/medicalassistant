@@ -21,7 +21,7 @@
 .load-more { padding: 20rpx 22rpx; text-align: center; }
 .error-text { font-size: var(--type-secondary); }
 
-.section-heading { padding: 8rpx 28rpx 16rpx; display: flex; align-items: center; gap: 12rpx; font-weight: 700; font-size: var(--type-object); }
+.section-heading { padding: 8rpx var(--page-gutter) 16rpx; display: flex; align-items: center; gap: 12rpx; font-weight: 700; font-size: var(--type-object); }
 .section-heading.care-heading { padding-top: 0; font-size: var(--type-section); }
 .plan-status { flex: none; background: var(--sage-soft); border-radius: 24rpx; padding: 4rpx 16rpx; color: var(--sage); font-size: var(--type-status); }
 .plan-actions button.history-link.train { background: var(--accent); color: var(--on-accent); }

@@ -10,7 +10,7 @@
     <view wx:if="{{filteredGroups && !filteredGroups.length}}" class="state">没有匹配的功能</view>
     <view wx:for="{{filteredGroups || toolGroups}}" wx:key="title" wx:for-item="group">
       <view class="home-heading">{{group.title}}<view class="trail" aria-hidden="true"></view></view>
-      <view class="tool-grid {{group.tools.length === 4 ? 'four' : ''}}">
+      <view class="tool-grid">
         <button wx:for="{{group.tools}}" wx:key="key" class="tool" hover-class="patient-pressed" data-key="{{item.key}}" bindtap="openSection">
           <view class="tool-art tool-{{item.key}}"><image aria-hidden="true" class="tool-icon" src="./icons/{{item.key}}.svg" /></view>{{item.label}}
         </button>

@@ -1,5 +1,5 @@
 .staff-banner {
-  margin: -24rpx -24rpx 0;
+  margin: -24rpx calc(0rpx - var(--page-gutter)) 0;
   padding: 36rpx 32rpx 32rpx;
   color: var(--ink);
   background: var(--canvas);
@@ -10,10 +10,10 @@
   position: relative;
   margin: 0 0 22rpx;
   padding: 24rpx 12rpx 12rpx;
-  border: 1rpx solid var(--line);
+  border: 0;
   border-radius: var(--radius-panel);
   background: var(--surface);
-  box-shadow: 0 6rpx 16rpx rgba(24,65,116,.07);
+  box-shadow: var(--panel-shadow);
 }
 .staff-section-title { color: var(--ink); font-size: var(--type-section); font-weight: 700; }
 .staff-shortcuts .staff-section-title { padding: 0 12rpx; }
@@ -25,23 +25,23 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 12rpx;
   min-width: 0;
   min-height: 136rpx;
   margin: 0;
   padding: 12rpx 4rpx;
-  border-radius: 14rpx;
+  border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--ink);
   font-size: var(--type-status);
   font-weight: 400;
 }
-.staff-symbol { display: grid; place-items: center; width: 68rpx; height: 68rpx; border-radius: 19rpx; }
-.staff-symbol.blue { color: var(--accent); background: var(--accent-soft); }
-.staff-symbol.violet { color: var(--accent); background: var(--accent-soft); }
-.staff-symbol.teal { color: var(--sage); background: var(--sage-soft); }
-.staff-symbol.pink { color: var(--danger); background: var(--danger-soft); }
+.staff-symbol { flex-shrink: 0; display: grid; place-items: center; width: 68rpx; height: 68rpx; border-radius: 20rpx; }
+.staff-symbol.blue { color: var(--accent); background-color: var(--accent-soft); }
+.staff-symbol.violet { color: var(--lavender); background-color: var(--lavender-soft); }
+.staff-symbol.teal { color: var(--sage); background-color: var(--sage-soft); }
+
 .staff-icon { position: relative; display: block; width: 36rpx; height: 36rpx; box-sizing: border-box; }
 .staff-icon::before, .staff-icon::after { position: absolute; box-sizing: border-box; content: ''; }
 .staff-icon.people::before { inset: 1rpx 11rpx auto; height: 14rpx; border: 3rpx solid currentColor; border-radius: 50%; }

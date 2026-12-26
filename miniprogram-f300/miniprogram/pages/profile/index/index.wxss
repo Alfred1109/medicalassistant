@@ -1,6 +1,6 @@
-.page { min-height: 100vh; padding: 24rpx 24rpx 150rpx; box-sizing: border-box; color: var(--ink); }
+.page { min-height: 100vh; padding: 24rpx var(--page-gutter) 150rpx; box-sizing: border-box; color: var(--ink); }
 .profile-content { display: flex; flex-direction: column; gap: 20rpx; }
-.card { padding: 28rpx; border: 1rpx solid var(--line); border-radius: 24rpx; background: var(--surface); box-shadow: 0 6rpx 22rpx rgba(130, 82, 92, .05); }
+.card { padding: var(--panel-inset); border: 1rpx solid var(--line); border-radius: 24rpx; background: var(--surface); box-shadow: 0 6rpx 22rpx rgba(130, 82, 92, .05); }
 .hero { display: flex; align-items: center; gap: 22rpx; padding: 34rpx 28rpx; background: linear-gradient(135deg, var(--surface) 0%, var(--accent-soft) 100%); }
 .avatar { width: 104rpx; height: 104rpx; flex: 0 0 104rpx; display: flex; align-items: center; justify-content: center; border-radius: 30rpx; color: var(--on-accent); background: var(--accent); font-size: var(--type-page); font-weight: 700; }
 .identity { min-width: 0; }

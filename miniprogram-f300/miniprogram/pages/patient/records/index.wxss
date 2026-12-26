@@ -1,7 +1,7 @@
 @import "../patient-theme.wxss";
 
 .page { min-height: 100vh; padding: 12rpx 0 42rpx; box-sizing: border-box; }
-.card, .state { margin: 0 22rpx; padding: 28rpx; border-radius: 24rpx; background: var(--surface); box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
+.card, .state { margin: 0 var(--page-gutter); padding: var(--panel-inset); border-radius: 24rpx; background: var(--surface); box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
 .card + .card { margin-top: 14rpx; }
 .record-title { color: var(--ink); font-size: var(--type-object); font-weight: 700; }
 .meta, .tags { margin-top: 12rpx; color: var(--muted); font-size: var(--type-secondary); overflow-wrap: anywhere; }
@@ -24,7 +24,7 @@ button.metric-row { display: block; width: 100%; margin: 0; background: var(--su
 button.metric-row::after { border: 0; }
 .metric-drill { margin-top: 8rpx; color: var(--accent); font-size: var(--type-secondary); }
 
-.record-tabs { display: flex; gap: 8rpx; margin: 16rpx 22rpx 0; padding: 8rpx; border-radius: 20rpx; background: var(--accent-soft); }
+.record-tabs { display: flex; gap: 8rpx; margin: 16rpx var(--page-gutter) 0; padding: 8rpx; border-radius: 20rpx; background: var(--accent-soft); }
 button.record-tab { flex: 1; min-width: 0; min-height: 84rpx; margin: 0; padding: 12rpx 8rpx; border-radius: 14rpx; color: var(--muted); background: transparent; font-size: var(--type-action); font-weight: 600; line-height: 1.4; }
 button.record-tab::after { border: 0; }
 button.record-tab.selected { color: var(--accent); background: var(--surface); font-weight: 700; box-shadow: 0 2rpx 8rpx rgba(130, 82, 92, 0.08); }

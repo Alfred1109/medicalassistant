@@ -30,7 +30,7 @@ input.field, input.input, input.search {
 .input-placeholder, .textarea-placeholder { color: var(--muted); }
 button::after { border: 0; }
 button.primary { color: var(--on-accent); background: var(--accent); }
-button.secondary { color: var(--accent); background: var(--accent-soft); }
+button.secondary { box-shadow: inset 0 0 0 1rpx var(--line); color: var(--accent); background: var(--accent-soft); }
 button[disabled] { color: var(--disabled) !important; background: var(--disabled-bg) !important; }
 
 .theme-peach, .theme-candy, .theme-professional { font-size:var(--type-body); overflow-wrap:anywhere; color: var(--ink); background-color: var(--canvas); }
@@ -67,17 +67,39 @@ input, textarea { font-size:var(--type-body); }
 /* Shared reading rhythm for task, record and clinical surfaces. */
 .page, .inventory, .history, .archive {
   --panel-radius: var(--radius-panel);
-  --panel-shadow: 0 2rpx 6rpx rgba(29, 32, 52, .035);
+  --panel-edge: inset 0 0 0 1rpx rgba(29,32,52,.07);
+  --panel-shadow: var(--panel-edge), 0 4rpx 8rpx rgba(29,32,52,.025), 0 16rpx 48rpx rgba(24,65,116,.045);
+  /* 外框和内容面板各自控制，旧 gutter 保持为面板基准。 */
+  --page-gutter: 24rpx;
   --gutter: 28rpx;
+  --panel-inset: var(--gutter);
 }
+/* 同页的各组入口保留空列，搜索和权限变化只影响内容。 */
+.page { --tool-columns: 3; }
+@media (min-width: 365px) {
+  .page { --tool-columns: 4; }
+}
+.page.reading-large { --tool-columns: 2; }
 .page .card, .page .patient-list, .page .report-card, .page .empty-card,
 .page .list-card, .page .chat-card, .inventory .card, .archive .card, .history .list {
   border-radius: var(--panel-radius);
   box-shadow: var(--panel-shadow);
   border-color: transparent;
 }
-.page.theme-peach:not(.mode-dark) { --panel-shadow: 0 6rpx 28rpx rgba(205,33,100,.055); }
-.mode-dark .card, .mode-dark .list-card, .mode-dark .chat-card { box-shadow:none; }
+.page.theme-peach:not(.mode-dark) { --panel-shadow: var(--panel-edge), 0 6rpx 28rpx rgba(205,33,100,.055); }
+.page.mode-dark, .inventory.mode-dark, .history.mode-dark, .archive.mode-dark {
+  --panel-shadow: inset 0 0 0 1rpx var(--line);
+}
+.page .tool-art, .page .staff-symbol {
+  background-image: linear-gradient(155deg, rgba(255,255,255,.4), transparent);
+  box-shadow: inset 0 0 0 1rpx rgba(29,32,52,.07);
+}
+.page.mode-dark .tool-art, .page.mode-dark .staff-symbol.with-image {
+  background-image: linear-gradient(155deg, rgba(255,255,255,.85), rgba(255,255,255,.72));
+}
+.page input.field:focus, .page textarea.textarea:focus, .page input.input:focus {
+  box-shadow: 0 0 0 6rpx var(--accent-soft);
+}
 .page .card .card { border-radius:var(--radius-inset); box-shadow:none; border-color:var(--line); }
 .page button.primary, .page button.secondary, .inventory button.primary,
 .page button.next-action, .page button.plan-action { border-radius:var(--radius-control); }
@@ -89,7 +111,7 @@ input, textarea { font-size:var(--type-body); }
   background: var(--accent-soft); border-radius: 22rpx;
 }
 .page .state:not(.error), .page .empty-state, .page .metric-state:not(.error) {
-  padding: 36rpx var(--gutter); color: var(--muted); line-height: 1.65;
+  padding: 36rpx var(--panel-inset); color: var(--muted); line-height: 1.65;
   text-align: center; font-size: var(--type-secondary);
 }
 .page .notice.error, .page .state.error { border-left: 6rpx solid var(--danger); padding-left: 20rpx; }

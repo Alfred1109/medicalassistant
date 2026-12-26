@@ -5,9 +5,11 @@ const { createHash } = require('node:crypto');
 
 const root = path.resolve(__dirname, '../miniprogram');
 const stamp = 'build-id.js';
+// Opening the inner directory in DevTools leaves local project metadata here.
+const excluded = new Set([stamp, 'project.config.json', 'project.private.config.json']);
 const files = fs.readdirSync(root, { recursive: true })
   .map(name => name.split(path.sep).join('/'))
-  .filter(name => name !== stamp && fs.statSync(path.join(root, name)).isFile())
+  .filter(name => !excluded.has(name) && fs.statSync(path.join(root, name)).isFile())
   .sort();
 
 const hash = createHash('sha256');

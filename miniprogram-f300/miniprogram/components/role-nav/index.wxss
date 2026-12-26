@@ -49,5 +49,5 @@ button.role-nav-item.active { color: var(--accent); font-weight: 700; }
 .shape-knowledge::after { content: ''; top: 7rpx; right: 3rpx; width: 9rpx; border-top: 2rpx solid currentColor; }
 .active .symbol::before {
   content: ""; position: absolute; inset: -4rpx -24rpx;
-  border-radius: 40rpx; background: var(--accent-soft);
+  border-radius: var(--radius-control); background: var(--accent-soft);
 }

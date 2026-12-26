@@ -16,6 +16,8 @@ const {
 const PATIENT_PAGE_SIZE = 100;
 const WORKBENCH_PREVIEW_SIZE = 3;
 const ALERTS_PATH = '/health/alerts/alerts';
+let followupSequence = 0;
+const followupRequestId = () => `followup-${Date.now()}-${++followupSequence}-${Math.random().toString(36).slice(2, 12)}`;
 const alertStatusLabels = { active: '待处置', resolved: '已解决', ignored: '已忽略' };
 const emptyCareWork = {
   trainingQueue: [], trainingQueueLoading: false, trainingQueueError: '', trainingSkip: 0, trainingHasMore: false,
@@ -114,7 +116,7 @@ Page({
     this._alertsGeneration = 0;
     const requestedView = options?.view;
     const fromAlertLink = options?.alertId !== undefined;
-    const viewMode = fromAlertLink ? 'alert' : ['workbench', 'followups'].includes(requestedView) ? requestedView : 'patients';
+    const viewMode = fromAlertLink ? 'alert' : ['workbench', 'followups', 'discover'].includes(requestedView) ? requestedView : 'patients';
     this.setView({ viewMode });
     if (!this.syncIdentity(viewMode === 'patients' && options?.intent === 'device') || !fromAlertLink) return;
     if (!validObjectId(options.alertId)) return this.setData({ error: '预警入口无效，请从消息列表重新打开。' });
@@ -122,11 +124,18 @@ Page({
     return this.loadAlertLink();
   },
   navigationState() {
-    if (this.data.alertSaving) return 'pending';
-    if (this.data.alertNote?.trim()) return 'draft';
+    if (this.data.alertSaving || this.data.busy) return 'pending';
+    if (this.data.alertNote?.trim() || (this.data.createOpen && (this.data.description?.trim() || this._followupAttempt?.uncertain))) return 'draft';
   },
-  onHide() { this._visible = false; },
+  guardClinicalBack(active) {
+    if (!!this._clinicalBackGuarded === active) return;
+    this._clinicalBackGuarded = active;
+    if (active) wx.enableAlertBeforeUnload?.({ message: '内容尚未保存，离开后本次填写会丢失。' });
+    else wx.disableAlertBeforeUnload?.();
+  },
+  onHide() { this._visible = false; this.guardClinicalBack(false); },
   onUnload() {
+    this.guardClinicalBack(false);
     this._visible = false;
     this._patientsGeneration += 1;
     this._patientGeneration += 1;
@@ -141,7 +150,7 @@ Page({
   onPullDownRefresh() { this.refresh().finally(() => wx.stopPullDownRefresh()); },
   onPageScroll(event) {
     if (!this.data.selectedPatientId && this.data.viewMode === 'patients') this._patientScrollTop = event.scrollTop;
-    if (!this.data.selectedPatientId && ['workbench', 'followups'].includes(this.data.viewMode)) this._overviewScrollTop = event.scrollTop;
+    if (!this.data.selectedPatientId && ['workbench', 'followups', 'discover'].includes(this.data.viewMode)) this._overviewScrollTop = event.scrollTop;
   },
   onSelectTopLevel() {
     if (this.data.selectedPatientId || this.data.chooseForSchedule || this.data.chooseForCapture) this.backToPatients();
@@ -158,6 +167,7 @@ Page({
       : chooseForCapture ? '选择采集对象'
       : chooseForSchedule ? '选择随访对象'
       : viewMode === 'workbench' ? '工作台'
+      : viewMode === 'discover' ? '发现'
       : viewMode === 'followups' ? '随访记录' : '患者';
     wx.setNavigationBarTitle?.({ title });
   },
@@ -166,6 +176,7 @@ Page({
     this.syncNavigationTitle();
     if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     if (!this.identityFrom(getSession()) || this.identityFrom(getSession()).key !== this._identityKey) { this.syncIdentity(); return; }
+    this.guardClinicalBack(this.navigationState() === 'draft');
     if (this.data.selectedPatientId && !this.data.healthRecord && !this.data.detailLoading && !this.data.busy) this.loadPatientDetail(true);
     else if (['workbench', 'followups'].includes(this.data.viewMode) && !this.data.overviewLoading && !this.data.busy) this.loadFollowupOverview(true);
     if (this.data.viewMode === 'workbench' && !this.data.selectedPatientId) {
@@ -200,6 +211,10 @@ Page({
     this._alertsGeneration += 1;
     this._alertLink = '';
     this._alertAttempt = null;
+    this._alertLeavePrompt = false;
+    this._createLeavePrompt = false;
+    this._followupAttempt = null;
+    this.guardClinicalBack(false);
     this._overviewNeedsRefresh = false;
     this._patientScrollTop = 0;
     this._overviewScrollTop = 0;
@@ -238,7 +253,7 @@ Page({
     ]);
     else if (this.data.viewMode === 'alert') await this.loadAlertLink();
     else if (this.data.viewMode === 'patients') await this.loadPatients(true);
-    else await this.loadFollowupOverview(true);
+    else if (this.data.viewMode !== 'discover') await this.loadFollowupOverview(true);
   },
   async loadPatients(reset = false) {
     if (this.data.patientLoading || this.data.patientSearchPending) return;
@@ -539,7 +554,11 @@ Page({
     return this.loadPatientDetail(true);
   },
   onAlertNote(event) {
-    this.setData({ alertNote: event.detail.value, alertDispositionError: '' });
+    const alertNote = event.detail.value;
+    const wasDraft = !!this.data.alertNote?.trim();
+    const isDraft = !!String(alertNote || '').trim();
+    this.setData({ alertNote, alertDispositionError: '' });
+    if (isDraft !== wasDraft) this.guardClinicalBack(isDraft || !!(this.data.createOpen && this.data.description?.trim()));
   },
   openAlertMetric() {
     const alert = this.data.selectedAlert;
@@ -581,6 +600,7 @@ Page({
       }
       this._alertAttempt = null;
       const confirmed = updated.status === status && updated.version === version + 1 && updated.resolution_notes === note;
+      if (updated.status !== 'active') this.guardClinicalBack(!!(this.data.createOpen && this.data.description?.trim()));
       this.setData({
         selectedAlert: formatAlert(updated, alert.patientName),
         alertNote: updated.status === 'active' ? note : '',
@@ -691,7 +711,7 @@ Page({
   },
   detailSection() {
     const source = this.data.returnView || this.data.viewMode;
-    return source === 'workbench' ? 'home' : source === 'followups' ? 'followups' : 'patients';
+    return source === 'discover' ? 'discover' : source === 'workbench' ? 'home' : source === 'followups' ? 'followups' : 'patients';
   },
   async loadPatientDetail(reset) {
     const patientId = this.data.selectedPatientId;
@@ -895,7 +915,31 @@ Page({
     }
   },
   backToPatients() {
-    if (this.data.alertSaving) return;
+    if (this.data.alertSaving || this.data.busy) return;
+    if (this.data.alertNote?.trim()) {
+      if (this._alertLeavePrompt) return;
+      const identityKey = this._identityKey;
+      const alertId = this.data.selectedAlert?.id;
+      const patientId = this.data.selectedPatientId;
+      const note = this.data.alertNote;
+      this._alertLeavePrompt = true;
+      return showDecision(wx, this.data.theme, {
+        title: '放弃未保存的处置意见？', content: '返回后，这份处置意见将不会保存。',
+        confirmText: '放弃填写', cancelText: '继续填写', destructive: true,
+        success: result => {
+          this._alertLeavePrompt = false;
+          if (!result.confirm || !this.isCurrentIdentity(identityKey) || this.data.alertSaving || this.data.busy
+              || this.data.selectedAlert?.id !== alertId || this.data.selectedPatientId !== patientId
+              || this.data.alertNote !== note) return;
+          this.finishBackToPatients();
+        },
+        fail: () => { this._alertLeavePrompt = false; },
+      });
+    }
+    this.finishBackToPatients();
+  },
+  finishBackToPatients() {
+    this.guardClinicalBack(false);
     if (this.data.viewMode === 'alert') return wx.navigateBack();
     this._alertAttempt = null;
     this.closeReview();
@@ -907,19 +951,49 @@ Page({
     () => wx.pageScrollTo?.({ scrollTop: (returnView ? this._overviewScrollTop : this._patientScrollTop) || 0, duration: 0 }));
     if (returnView && this._overviewNeedsRefresh) {
       this._overviewNeedsRefresh = false;
-      this.loadFollowupOverview(true);
+      if (returnView !== 'discover') this.loadFollowupOverview(true);
     }
   },
   openCreate() {
+    if (this.data.createOpen) return;
+    this._followupAttempt = null;
     const now = new Date();
     const date = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     this.setData({ createOpen: true, typeIndex: 0, scheduledDate: date, scheduledTime: '09:00', description: '' });
   },
-  closeCreate() { this.setData({ createOpen: false }); },
+  closeCreate() {
+    if (this.data.busy || this._createLeavePrompt) return;
+    if (!this.data.description?.trim() && !this._followupAttempt?.uncertain) {
+      this._followupAttempt = null;
+      return this.setData({ createOpen: false });
+    }
+    const identityKey = this._identityKey;
+    const patientId = this.data.selectedPatientId;
+    const description = this.data.description;
+    const uncertain = !!this._followupAttempt?.uncertain;
+    this._createLeavePrompt = true;
+    return showDecision(wx, this.data.theme, {
+      title: '放弃本次填写？',
+      content: uncertain ? '此前的保存结果未确认。退出后请先查看随访列表，避免重复安排。' : '关闭后，本次填写的随访说明将清空。',
+      confirmText: '放弃填写', cancelText: '继续填写', destructive: true,
+      success: result => {
+        this._createLeavePrompt = false;
+        if (!result.confirm || !this.isCurrentIdentity(identityKey) || this.data.busy
+            || this.data.selectedPatientId !== patientId || this.data.description !== description) return;
+        this._followupAttempt = null;
+        this.setData({ createOpen: false, error: '' });
+        this.guardClinicalBack(!!this.data.alertNote?.trim());
+      },
+      fail: () => { this._createLeavePrompt = false; },
+    });
+  },
   onTypeChange(event) { this.setData({ typeIndex: Number(event.detail.value) || 0 }); },
   onScheduledDate(event) { this.setData({ scheduledDate: event.detail.value }); },
   onScheduledTime(event) { this.setData({ scheduledTime: event.detail.value }); },
-  onDescriptionInput(event) { this.setData({ description: event.detail.value }); },
+  onDescriptionInput(event) {
+    this.setData({ description: event.detail.value });
+    this.guardClinicalBack(this.navigationState() === 'draft');
+  },
   async createFollowup() {
     if (this.data.busy || !this.data.selectedPatientId) return;
     if (!this.reconcileIdentity()) return;
@@ -929,22 +1003,47 @@ Page({
     const scheduledDate = this.data.scheduledDate && this.data.scheduledTime ? new Date(`${this.data.scheduledDate}T${this.data.scheduledTime}:00`).toISOString() : '';
     const description = String(this.data.description || '').trim();
     if (!scheduledDate || !description) return this.setData({ error: '请填写计划时间和随访说明。' });
+    const patientId = this.data.selectedPatientId;
+    const payload = {
+      patient_id: patientId,
+      follow_up_type: this.data.typeOptions[this.data.typeIndex].value,
+      scheduled_date: scheduledDate,
+      provider_id: String(actor.id || actor.actor_id),
+      description,
+      questions: [],
+    };
+    if (this._followupAttempt && (this._followupAttempt.identityKey !== identityKey || this._followupAttempt.patientId !== patientId)) {
+      return this.setData({ error: '患者或登录状态已变化，请重新打开随访安排。' });
+    }
+    const fingerprint = JSON.stringify(payload);
+    this._followupAttempt ||= { id: followupRequestId(), identityKey, patientId, fingerprint, uncertain: false };
+    const attempt = this._followupAttempt;
+    const requestId = attempt.id;
     this.setData({ busy: true, error: '', message: '' });
+    let saved = false;
     try {
-      await request('/health-records/followups', { method: 'POST', data: {
-        patient_id: this.data.selectedPatientId,
-        follow_up_type: this.data.typeOptions[this.data.typeIndex].value,
-        scheduled_date: scheduledDate,
-        provider_id: String(actor.id || actor.actor_id),
-        description,
-        questions: [],
+      const receipt = await request('/health-records/followups', { method: 'POST', data: {
+        ...payload, request_id: requestId,
       }, header: { 'content-type': 'application/json' } });
       if (!this.reconcileIdentity(identityKey)) return;
+      if (!receipt || typeof receipt.id !== 'string' || !receipt.id) throw new Error('保存结果未确认，请重试同一内容。');
+      saved = true;
+      if (this._followupAttempt === attempt) this._followupAttempt = null;
+      if (this.data.selectedPatientId !== patientId) return;
       this.setData({ createOpen: false, message: '随访计划已保存。' });
+      this.guardClinicalBack(!!this.data.alertNote?.trim());
       await this.refreshFollowups();
     } catch (error) {
       if (!this.reconcileIdentity(identityKey)) return;
+      if (this.data.selectedPatientId !== patientId) return;
+      const previousUncertain = attempt.uncertain;
+      if (!saved && this._followupAttempt === attempt) {
+        attempt.uncertain ||= !error.statusCode || error.statusCode >= 500 || error.statusCode === 408 || error.statusCode === 409;
+      }
       if (error.statusCode === 401) this.clearSensitiveState('登录已失效，请重新登录后查看患者信息。');
+      else if (saved) this.setData({ error: '随访计划已保存，列表暂未更新，请刷新查看。' });
+      else if (error.statusCode === 409 && previousUncertain && attempt.fingerprint !== fingerprint) this.setData({ error: '本次随访内容与已提交的内容不一致，请先查看随访列表核对上次是否已安排。' });
+      else if (!error.statusCode || error.statusCode >= 500 || error.statusCode === 408) this.setData({ error: '保存结果未确认，请检查网络后重试同一内容。' });
       else this.setData({ error: errorText(error, '随访计划未保存。') });
     }
     finally { if (this.isCurrentIdentity(identityKey)) this.setData({ busy: false }); }

@@ -1,11 +1,11 @@
 @import "../../clinical/workbench.wxss";
 
-.page { min-height: 100vh; box-sizing: border-box; padding: 24rpx 24rpx 140rpx; color: var(--ink); background: var(--canvas); }
+.page { min-height: 100vh; box-sizing: border-box; padding: 24rpx var(--page-gutter) 140rpx; color: var(--ink); background: var(--canvas); }
 .toolbar,.patient-head,.search-row,.actions,.patient-actions { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; }
 .section-title { font-size: var(--type-section); font-weight: 600; }
 .toolbar { justify-content: flex-start; flex-wrap: wrap; margin: 12rpx 0 24rpx; }
 .toolbar button.toolbar-refresh { margin-left: auto; }
-.card { box-sizing: border-box; padding: 24rpx; margin-bottom: 18rpx; border: 1rpx solid var(--line); border-radius: 20rpx; background: var(--surface); box-shadow: 0 6rpx 22rpx rgba(22,52,82,.055); }
+.card { box-sizing: border-box; padding: var(--panel-inset); margin-bottom: 18rpx; border: 1rpx solid var(--line); border-radius: 20rpx; background: var(--surface); box-shadow: 0 6rpx 22rpx rgba(22,52,82,.055); }
 .muted { margin-top: 8rpx; color: var(--muted); font-size: var(--type-caption); line-height: 1.6; overflow-wrap: anywhere; }
 .count { margin: 0 4rpx 14rpx; }
 .patient-name { flex: 1; min-width: 0; word-break: break-word; color: var(--ink); font-size: var(--type-secondary); font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }

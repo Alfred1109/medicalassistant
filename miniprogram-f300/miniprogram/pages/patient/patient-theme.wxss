@@ -11,14 +11,14 @@ button.primary, button[type="primary"] { color: var(--on-accent); background: va
 button.secondary { color: var(--accent); background: var(--accent-soft); }
 
 .patient-group-label {
-  margin: 32rpx 28rpx 12rpx;
+  margin: 32rpx var(--page-gutter) 12rpx;
   color: var(--muted);
   font-size: var(--type-body);
   font-weight: 600;
 }
 
 .patient-list {
-  margin: 0 22rpx;
+  margin: 0 var(--page-gutter);
   overflow: hidden;
   border-radius: 24rpx;
   background: var(--surface);
@@ -32,7 +32,7 @@ button.patient-link {
   width: 100%;
   min-height: 112rpx;
   margin: 0;
-  padding: 22rpx 26rpx;
+  padding: 22rpx var(--panel-inset);
   border-radius: 0;
   color: var(--ink);
   background: var(--surface);

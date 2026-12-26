@@ -310,10 +310,144 @@ test('followup creation follows FollowUpRecordCreate and refreshes the workbench
   assert.deepEqual(JSON.parse(JSON.stringify(post.data)), {
     patient_id: 'patient-7', follow_up_type: 'phone',
     scheduled_date: new Date('2026-11-17T09:30:00').toISOString(),
-    provider_id: 'doctor-1', description: '电话核对康复训练执行情况', questions: [],
+    provider_id: 'doctor-1', description: '电话核对康复训练执行情况', questions: [], request_id: post.data.request_id,
   });
+  assert.match(post.data.request_id, /^[A-Za-z0-9_-]{8,96}$/);
   assert.equal(page.data.message, '随访计划已保存。');
   assert.match(calls.find((call) => call.url.includes('/followup-workbench')).url, /patient_id=patient-7&skip=0&limit=50$/);
+});
+
+test('followup retries preserve the operation identity until success and a new appointment uses a new identity', async () => {
+  let attempts = 0;
+  const { page, api, calls } = harness(request => {
+    if (request.method === 'POST' && request.url.endsWith('/health-records/followups')) {
+      attempts += 1;
+      if (attempts === 1) throw Object.assign(new Error('回执未收到，请重试'), { statusCode: 503 });
+      return { id: 'f1', status: 'scheduled' };
+    }
+    return workbenchPage();
+  });
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  page._identityKey = 'doctor:doctor-1:1';
+  page.data = { ...page.data, sessionRole: 'doctor', actorId: 'doctor-1', selectedPatientId: 'patient-7',
+    scheduledDate: '2026-11-17', scheduledTime: '09:30', description: '电话核对', typeIndex: 0, createOpen: true };
+  page.refreshFollowups = async () => {};
+
+  await page.createFollowup();
+  assert.equal(page.data.createOpen, true);
+  assert.match(page.data.error, /保存结果未确认/);
+  await page.createFollowup();
+  assert.equal(page.data.createOpen, false);
+  const submitted = calls.filter(call => call.method === 'POST');
+  assert.equal(submitted.length, 2);
+  assert.equal(submitted[0].data.request_id, submitted[1].data.request_id);
+  assert.match(submitted[0].data.request_id, /^[A-Za-z0-9_-]{8,96}$/);
+
+  page.setData({ createOpen: true });
+  await page.createFollowup();
+  assert.notEqual(calls.filter(call => call.method === 'POST')[2].data.request_id, submitted[0].data.request_id);
+});
+
+test('a malformed receipt is retried with the same identity and a later list failure does not undo a confirmed save', async () => {
+  let attempt = 0;
+  const { page, api, calls } = harness(request => {
+    if (request.method === 'POST') return ++attempt === 1 ? {} : { id: 'f1' };
+    return workbenchPage();
+  });
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  page._identityKey = 'doctor:doctor-1:1';
+  page.setData({ sessionRole: 'doctor', actorId: 'doctor-1', selectedPatientId: 'p1',
+    scheduledDate: '2026-11-17', scheduledTime: '09:30', description: '电话核对', typeIndex: 0, createOpen: true });
+  page.refreshFollowups = async () => { throw new Error('列表加载失败'); };
+  await page.createFollowup();
+  assert.equal(page.data.createOpen, true);
+  assert.match(page.data.error, /保存结果未确认/);
+  await page.createFollowup();
+  const posted = calls.filter(call => call.method === 'POST');
+  assert.equal(posted[0].data.request_id, posted[1].data.request_id);
+  assert.equal(page.data.createOpen, false);
+  assert.match(page.data.message, /已保存/);
+  assert.match(page.data.error, /已保存，列表暂未更新/);
+});
+
+test('closing a followup draft asks before discarding and warns if its receipt is uncertain', async () => {
+  const { page, api, wx } = harness(request => {
+    if (request.method === 'POST') throw Object.assign(new Error('网络中断'), { statusCode: 503 });
+    return workbenchPage();
+  });
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  page._identityKey = 'doctor:doctor-1:1';
+  page.setData({ sessionRole: 'doctor', actorId: 'doctor-1', selectedPatientId: 'p1',
+    scheduledDate: '2026-11-17', scheduledTime: '09:30', typeIndex: 0, createOpen: true });
+  let modal;
+  let enabled = 0;
+  let disabled = 0;
+  wx.showModal = options => { modal = options; };
+  wx.enableAlertBeforeUnload = () => { enabled += 1; };
+  wx.disableAlertBeforeUnload = () => { disabled += 1; };
+  page.onDescriptionInput({ detail: { value: '电话核对' } });
+  assert.equal(page.navigationState(), 'draft');
+  assert.equal(enabled, 1);
+  await page.createFollowup();
+  page.closeCreate();
+  assert.match(modal.content, /结果未确认/);
+  modal.success({ confirm: false });
+  assert.equal(page.data.createOpen, true);
+  assert.equal(page.data.description, '电话核对');
+  page.closeCreate();
+  modal.success({ confirm: true });
+  assert.equal(page.data.createOpen, false);
+  assert.equal(disabled, 1);
+});
+
+test('a followup attempt cannot be submitted for a different patient', async () => {
+  const { page, api, calls } = harness(request => {
+    if (request.method === 'POST') throw Object.assign(new Error('网络中断'), { statusCode: 503 });
+    return workbenchPage();
+  });
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  page._identityKey = 'doctor:doctor-1:1';
+  page.setData({ sessionRole: 'doctor', actorId: 'doctor-1', selectedPatientId: 'patient-7',
+    scheduledDate: '2026-11-17', scheduledTime: '09:30', description: '电话核对', typeIndex: 0, createOpen: true });
+  await page.createFollowup();
+  page.setData({ selectedPatientId: 'patient-8' });
+  await page.createFollowup();
+  assert.match(page.data.error, /患者或登录状态已变化/);
+  page.setData({ selectedPatientId: 'patient-7' });
+  await page.createFollowup();
+  const posted = calls.filter(call => call.method === 'POST');
+  assert.equal(posted.length, 2);
+  assert.equal(posted[0].data.request_id, posted[1].data.request_id);
+});
+
+test('editing an unconfirmed followup reuses its identity and displays a conflict until explicitly abandoned', async () => {
+  let attempts = 0;
+  const { page, api, wx, calls } = harness(request => {
+    if (request.method === 'POST') {
+      attempts++;
+      throw Object.assign(new Error(attempts === 1 ? '网络中断' : '操作内容冲突'), { statusCode: attempts === 1 ? 503 : 409 });
+    }
+    return workbenchPage();
+  });
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  page._identityKey = 'doctor:doctor-1:1';
+  page.setData({ sessionRole: 'doctor', actorId: 'doctor-1', selectedPatientId: 'p1',
+    scheduledDate: '2026-11-17', scheduledTime: '09:30', description: '原说明', typeIndex: 0, createOpen: true });
+  await page.createFollowup();
+  page.setData({ description: '修改后的说明' });
+  await page.createFollowup();
+  const first = calls.filter(call => call.method === 'POST');
+  assert.equal(first[0].data.request_id, first[1].data.request_id);
+  assert.match(page.data.error, /先查看随访列表核对/);
+  let modal;
+  wx.showModal = options => { modal = options; };
+  page.closeCreate();
+  assert.match(modal.content, /结果未确认/);
+  modal.success({ confirm: true });
+  page.openCreate();
+  page.setData({ scheduledDate: '2026-11-17', scheduledTime: '09:30', description: '修改后的说明' });
+  await page.createFollowup();
+  assert.notEqual(calls.filter(call => call.method === 'POST')[2].data.request_id, first[0].data.request_id);
 });
 
 test('manual followup submission sends the optimistic version and real completion payload', async () => {
@@ -594,6 +728,79 @@ test('stale alert dispositions reload the current record without dropping the no
   assert.equal(page.data.selectedAlert.version, 3);
   assert.equal(page.data.alertNote, '复核后记录');
   assert.equal(page.data.alertDispositionError, '');
+});
+
+test('alert draft stays on cancel and is discarded only after confirmation for the same alert', () => {
+  const { page, api, wx, calls } = harness(() => ({}));
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  page._identityKey = 'doctor:doctor-1:1';
+  const alert = { id: 'a'.repeat(24), patient_id: 'patient-1', status: 'active' };
+  page.setData({ viewMode: 'patients', returnView: 'workbench', selectedPatientId: 'patient-1', selectedAlert: alert });
+  let modal;
+  let enabled = 0;
+  let disabled = 0;
+  wx.showModal = options => { modal = options; };
+  wx.enableAlertBeforeUnload = () => { enabled += 1; };
+  wx.disableAlertBeforeUnload = () => { disabled += 1; };
+
+  page.onAlertNote({ detail: { value: '已联系患者' } });
+  page.onAlertNote({ detail: { value: '已联系患者并核实' } });
+  assert.equal(enabled, 1);
+  assert.equal(page.navigationState(), 'draft');
+  page.backToPatients();
+  assert.match(modal.title, /放弃未保存/);
+  modal.success({ confirm: false });
+  assert.equal(page.data.selectedAlert.id, alert.id);
+  assert.equal(page.data.alertNote, '已联系患者并核实');
+  assert.equal(disabled, 0);
+  page.backToPatients();
+  modal.success({ confirm: true });
+  assert.equal(page.data.selectedAlert, null);
+  assert.equal(page.data.alertNote, '');
+  assert.equal(page.data.viewMode, 'workbench');
+  assert.equal(disabled, 1);
+  assert.equal(calls.some(call => call.method === 'PUT'), false);
+});
+
+test('a stale leave confirmation cannot clear another alert or a changed draft', () => {
+  const { page, api, wx } = harness(() => ({}));
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  page._identityKey = 'doctor:doctor-1:1';
+  page.setData({ viewMode: 'patients', returnView: 'workbench', selectedPatientId: 'p1',
+    selectedAlert: { id: 'alert-1', patient_id: 'p1' }, alertNote: '第一份意见' });
+  let modal;
+  wx.showModal = options => { modal = options; };
+  page.backToPatients();
+  page.setData({ selectedPatientId: 'p2', selectedAlert: { id: 'alert-2', patient_id: 'p2' }, alertNote: '第二份意见' });
+  modal.success({ confirm: true });
+  assert.equal(page.data.selectedPatientId, 'p2');
+  assert.equal(page.data.alertNote, '第二份意见');
+
+  page.backToPatients();
+  page.setData({ alertNote: '修改后的意见' });
+  modal.success({ confirm: true });
+  assert.equal(page.data.selectedPatientId, 'p2');
+  assert.equal(page.data.alertNote, '修改后的意见');
+});
+
+test('alert link prompts before navigating back, and submitting blocks return', () => {
+  const { page, api, wx, calls } = harness(() => ({}));
+  api.setSession({ id: 'doctor-1', role: 'doctor' });
+  page._identityKey = 'doctor:doctor-1:1';
+  page.setData({ viewMode: 'alert', selectedPatientId: 'p1', selectedAlert: { id: 'alert-1' }, alertNote: '处置意见' });
+  let modal;
+  wx.showModal = options => { modal = options; };
+  page.setData({ alertSaving: true });
+  page.backToPatients();
+  assert.equal(modal, undefined);
+  assert.equal(page.navigationState(), 'pending');
+  page.setData({ alertSaving: false });
+  page.backToPatients();
+  modal.success({ confirm: false });
+  assert.equal(calls.some(call => call.wentBack), false);
+  page.backToPatients();
+  modal.success({ confirm: true });
+  assert.equal(calls.filter(call => call.wentBack).length, 1);
 });
 
 test('a receipt showing a later disposition displays its history without claiming this write succeeded', async () => {
@@ -879,4 +1086,31 @@ test('clinical native title follows the visible view, never a patient name or a 
   page.onHide();
   page.setView({ viewMode: 'workbench' });
   assert.deepEqual(titles.slice(-5), ['工作台', '随访记录', '患者详情', '患者', '健康预警']);
+});
+
+test('clinical discovery opens role tools without loading the workbench or a patient list', async () => {
+  for (const role of ['doctor', 'health_manager']) {
+    const { page, api, calls, wx } = harness(() => []);
+    const titles = [];
+    wx.setNavigationBarTitle = ({ title }) => titles.push(title);
+    api.setSession({ id: role + '-1', role });
+    page.onLoad({ view: 'discover' });
+    page.onShow();
+    await page.refresh();
+    assert.equal(page.data.viewMode, 'discover');
+    assert.equal(titles.at(-1), '发现');
+    assert.equal(calls.length, 0);
+    page.openTasks();
+    page.openClinicalTool({ currentTarget: { dataset: { tool: 'assistant' } } });
+    page.openClinicalTool({ currentTarget: { dataset: { tool: 'knowledge' } } });
+    assert.deepEqual(calls.map(call => call.navigationUrl), [
+      '/pages/clinical/tasks/index?section=discover',
+      '/pages/clinical/assistant/index',
+      ...(role === 'doctor' ? ['/pages/clinical/knowledge/index'] : []),
+    ]);
+    page.choosePatientForNewFollowup();
+    assert.equal(page.data.chooseForSchedule, true);
+    page.backToPatients();
+    assert.equal(page.data.viewMode, 'discover');
+  }
 });

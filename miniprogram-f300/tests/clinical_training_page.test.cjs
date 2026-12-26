@@ -32,6 +32,7 @@ function harness(handler, { miniToken = 'test-token', storedToken = '' } = {}) {
     encodeURIComponent, JSON,
     require(name) {
       if (name === '../../../services/api') return api;
+      if (name === '../../../services/trainingCycles') return require('../miniprogram/services/trainingCycles');
       if (name === '../../../shared/contracts') return require('../miniprogram/shared/contracts');
       if (name === '../../../services/webNavigation') return require('../miniprogram/services/webNavigation');
       if (name === '../../../config') return { apiBaseUrl: 'https://rehab.example/api' };
@@ -443,4 +444,31 @@ test('more plans preserve the current patient and selection; analysis requires a
   await page.analyzePlan();
   assert.equal(page.data.advice, null);
   assert.ok(page.data.adviceError);
+});
+
+test('clinician loads and reaches a 201st unaccepted cycle while keeping existing notes', async () => {
+  const planId = 'plan-1';
+  const history = Array.from({length:200}, (_, i) => ({plan_id:planId,id:`old-${i}`,title:`已验收 ${i}`,
+    start_date:'2025-01-01',end_date:'2025-01-02',status:'accepted',revision:0,feedback_count:0,verified_count:0,pending_reviews_count:0}));
+  const pending = {plan_id:planId,id:'last',title:'待验收的第 201 周期',start_date:'2025-01-03',end_date:'2025-01-04',
+    status:'open',revision:0,feedback_count:0,verified_count:0,pending_reviews_count:0};
+  const { page, calls } = harness(request => {
+    if (request.url.includes('/rehabilitation/plans?')) return [{patient_id:'patient-1',id:planId,name:'合成方案',status:'active'}];
+    if (request.url.includes('/training-cycles')) {
+      const skip = Number(new URL(request.url).searchParams.get('skip') || 0);
+      return {items:[...history,pending].slice(skip,skip+200),total:201};
+    }
+    if (request.url.includes('/patient-feedback?')) return {items:[],total:0};
+    throw new Error('unexpected request');
+  });
+  await page.loadPlans();
+  assert.equal(page.data.cycles.length, 200);
+  assert.equal(page.data.cycleTotal, 201);
+  page.setData({ cycleNotes:{'old-1':'仍保留的草稿'} });
+  await page.loadMoreCycles();
+  assert.equal(page.data.cycles.length, 201);
+  assert.equal(page.data.cycles[0].id, 'last');
+  assert.equal(page.data.cycles[0].canAccept, true);
+  assert.equal(page.data.cycleNotes['old-1'], '仍保留的草稿');
+  assert.ok(calls.some(call => call.url.includes('skip=200&limit=200')));
 });

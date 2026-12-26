@@ -1,4 +1,4 @@
-.archive { box-sizing: border-box; min-height: 100vh; padding: 24rpx 24rpx calc(32rpx + env(safe-area-inset-bottom)); background: var(--canvas); color: var(--ink); }
+.archive { box-sizing: border-box; min-height: 100vh; padding: 24rpx var(--page-gutter) calc(32rpx + env(safe-area-inset-bottom)); background: var(--canvas); color: var(--ink); }
 .archive button.secondary { background: var(--accent-soft); color: var(--accent); }
 .top-row { margin-bottom: 18rpx; }
 .back { display: inline-flex; align-items: center; margin: 0; }

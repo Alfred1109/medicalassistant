@@ -1,9 +1,9 @@
-.page { padding: 24rpx 24rpx 120rpx; color: var(--ink); background: var(--canvas); min-height: 100vh; box-sizing: border-box; }
+.page { padding: 24rpx var(--page-gutter) 120rpx; color: var(--ink); background: var(--canvas); min-height: 100vh; box-sizing: border-box; }
 .hero { padding: 24rpx 10rpx 28rpx; }
 .title { font-size: var(--type-page); font-weight: 700; }
 .subtitle,.muted,.meta,.hint { overflow-wrap: anywhere; word-break: break-word; color: var(--muted); font-size: var(--type-secondary); line-height: 1.65; }
 .subtitle { margin-top: 8rpx; }
-.card { background: var(--surface); border: 1rpx solid var(--line); border-radius: 20rpx; padding: 26rpx; margin-bottom: 22rpx; box-shadow: 0 6rpx 22rpx rgba(22,52,82,.055); }
+.card { background: var(--surface); border: 1rpx solid var(--line); border-radius: 20rpx; padding: var(--panel-inset); margin-bottom: 22rpx; box-shadow: 0 6rpx 22rpx rgba(22,52,82,.055); }
 .section-title { color: var(--ink); font-size: var(--type-section); font-weight: 700; margin-bottom: 20rpx; }
 .subheading { font-size: var(--type-secondary); font-weight: 600; margin: 28rpx 0 10rpx; }
 .picker,.input,.textarea { box-sizing: border-box; width: 100%; min-height: 88rpx; padding: 18rpx; border: 1rpx solid var(--line); border-radius: 12rpx; margin: 12rpx 0; color: var(--ink); background: var(--surface); font-size: var(--type-secondary); }

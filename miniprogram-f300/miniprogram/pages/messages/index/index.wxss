@@ -1,4 +1,4 @@
-.page { min-height: 100vh; padding: 24rpx 24rpx 150rpx; box-sizing: border-box; color: var(--ink); }
+.page { min-height: 100vh; padding: 24rpx var(--page-gutter) 150rpx; box-sizing: border-box; color: var(--ink); }
 .refresh, .new-chat, .secondary, .older { min-height: 84rpx; margin: 0; padding: 0 24rpx; border: 1rpx solid var(--line); border-radius: 16rpx; color: var(--accent); background: var(--accent-soft); font-size: var(--type-status); }
 .layout { display: flex; flex-direction: column; gap: 18rpx; }
 .list-card, .chat-card { overflow: hidden; border: 1rpx solid var(--line); border-radius: 24rpx; background: var(--surface); box-shadow: 0 6rpx 22rpx rgba(130, 82, 92, .05); }

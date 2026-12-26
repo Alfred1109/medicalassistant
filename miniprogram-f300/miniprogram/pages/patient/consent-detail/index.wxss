@@ -1,7 +1,7 @@
 @import "../patient-theme.wxss";
 
-.page { min-height: 100vh; padding: 28rpx 24rpx 64rpx; background: var(--canvas); box-sizing: border-box; }
-.card, .state { margin: 18rpx 0; padding: 30rpx; border-radius: 24rpx; background: var(--surface); box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
+.page { min-height: 100vh; padding: 28rpx var(--page-gutter) 64rpx; background: var(--canvas); box-sizing: border-box; }
+.card, .state { margin: 18rpx 0; padding: var(--panel-inset); border-radius: 24rpx; background: var(--surface); box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
 .header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14rpx; }
 .title { flex: 1; min-width: 0; overflow-wrap: anywhere; word-break: break-word; color: var(--ink); font-size: var(--type-page); font-weight: 700; line-height: 1.35; }
 .status { flex: none; padding: 8rpx 18rpx; border-radius: 999rpx; background: var(--accent-soft); color: var(--accent); font-size: var(--type-status); font-weight: 600; }

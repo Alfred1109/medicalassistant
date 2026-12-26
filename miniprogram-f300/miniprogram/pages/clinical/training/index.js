@@ -1,3 +1,4 @@
+const { readTrainingCycles } = require('../../../services/trainingCycles');
 const { request, getSession, getAccessToken } = require('../../../services/api');
 const { matchesTrainingReview, matchesTrainingCycle } = require('../../../shared/contracts');
 const { webAppUrl } = require('../../../services/webNavigation');
@@ -52,7 +53,7 @@ function feedbackRow(row) {
 Page({
   data: {
     patientId: '', patientName: '', section: 'patients', plans: [], advice: null, analyzing: false, adviceError: '', morePlans: false, loadingPlans: false, selectedPlanId: '', selectedPlanName: '', selectedPlanIndex: 0,
-    tracking: null, cycles: [], feedback: [], feedbackSkip: 0, feedbackHasMore: false, feedbackTotal: null,
+    tracking: null, cycles: [], cycleTotal: 0, cyclesLoadingMore: false, feedback: [], feedbackSkip: 0, feedbackHasMore: false, feedbackTotal: null,
     reviewFilters, reviewFilter: 'all', focusFeedbackId: '', nextFeedbackId: '',
     loading: false, saving: false, uncertain: false, error: '', message: '', cycleTitle: '', cycleStart: '', cycleEnd: '',
     cycleNotes: {}, editingCycle: null,
@@ -65,7 +66,7 @@ Page({
     if (!patientId) return this.setData({ error: '缺少患者信息，请从授权患者档案进入。' });
     let patientName = String(options.patientName || '');
     try { patientName = decodeURIComponent(patientName); } catch (_) {}
-    const section = ['home', 'patients', 'followups'].includes(options.section) ? options.section : 'patients';
+    const section = ['home', 'patients', 'followups', 'discover'].includes(options.section) ? options.section : 'patients';
     this._requestedPlanId = /^[0-9a-f]{24}$/i.test(options.planId || '') ? options.planId : '';
     const focusFeedbackId = this._requestedPlanId && /^[0-9a-f]{24}$/i.test(options.feedbackId || '') ? options.feedbackId : '';
     this.setData({ patientId, patientName, section, focusFeedbackId });
@@ -176,28 +177,46 @@ Page({
     const focusFeedbackId = planId === this._requestedPlanId ? this.data.focusFeedbackId : '';
     this.abortVideoDownloads();
     const generation = ++this._generation;
-    this.setData({ selectedPlanId: planId, loadingPlans: false, advice: null, adviceError: '', analyzing: false, focusFeedbackId, selectedPlanName: plan.displayName || plan.name || '康复方案', selectedPlanIndex: this.data.plans.findIndex(row => idOf(row) === planId), tracking: null, cycles: [],
+    this.setData({ selectedPlanId: planId, loadingPlans: false, advice: null, adviceError: '', analyzing: false, focusFeedbackId, selectedPlanName: plan.displayName || plan.name || '康复方案', selectedPlanIndex: this.data.plans.findIndex(row => idOf(row) === planId), tracking: null, cycles: [], cycleTotal: 0, cyclesLoadingMore: false,
       feedback: [], feedbackSkip: 0, feedbackHasMore: false, feedbackTotal: null, nextFeedbackId: '',
       loading: true, uncertain: false, error: '', message: '', cycleNotes: {}, editingCycle: null, cycleTitle: '', cycleStart: '', cycleEnd: '' });
     try {
       const [cycles, feedback] = await Promise.all([
-        request(`/rehabilitation/plans/${encodeURIComponent(planId)}/training-cycles`),
+        readTrainingCycles(request, planId, () => this.current(generation)),
         this.fetchFeedbackWindow(generation, continuation?.size || windowSize),
       ]);
       if (!this.current(generation)) return;
       if (!cycles || !Array.isArray(cycles.items) || cycles.items.some(cycle => !cycle?.id || cycle.plan_id !== planId || !Number.isSafeInteger(cycle.revision))) throw new Error('训练周期响应格式异常。');
       const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
-      const cycleRows = cycles.items.map(cycle => ({ ...cycle,
+      const cycleRows = cycles.items.sort((a, b) => Number(a.status === 'accepted') - Number(b.status === 'accepted')).map(cycle => ({ ...cycle,
         canAccept: cycle.status === 'open' && cycle.end_date < today && !(cycle.pending_reviews_count > 0),
         canEdit: cycle.status === 'open' && cycle.start_date > today && cycle.feedback_count === 0,
       }));
-      this.setData({ tracking: cycles.tracking || null, cycles: cycleRows, ...this.feedbackPageData(feedback.items.map(feedbackRow), feedback.items.length, feedback.total), error: '' });
+      this.setData({ tracking: cycles.tracking || null, cycles: cycleRows, cycleTotal: cycles.total, ...this.feedbackPageData(feedback.items.map(feedbackRow), feedback.items.length, feedback.total), error: '' });
       if (continuation) this.focusNextFeedback(continuation);
     } catch (error) {
       if (this.current(generation)) this.setData({ error: error.message || '训练记录加载失败，请重试。' });
     } finally {
       if (this.current(generation)) this.setData({ loading: false });
     }
+  },
+  async loadMoreCycles() {
+    const { selectedPlanId: planId, cycles, cycleTotal, cyclesLoadingMore, loading, saving } = this.data;
+    const generation = this._generation;
+    if (!planId || loading || saving || cyclesLoadingMore || cycles.length >= cycleTotal) return;
+    this.setData({ cyclesLoadingMore: true });
+    try {
+      const page = await readTrainingCycles(request, planId, () => this.current(generation) && this.data.selectedPlanId === planId, cycles, cycleTotal);
+      if (!this.current(generation)) return;
+      if (page.items.some(cycle => cycle.plan_id !== planId || !Number.isSafeInteger(cycle.revision))) throw new Error('训练周期响应格式异常。');
+      const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
+      this.setData({ cycles: page.items.sort((a, b) => Number(a.status === 'accepted') - Number(b.status === 'accepted')).map(cycle => ({ ...cycle,
+        canAccept: cycle.status === 'open' && cycle.end_date < today && !(cycle.pending_reviews_count > 0),
+        canEdit: cycle.status === 'open' && cycle.start_date > today && cycle.feedback_count === 0,
+      })), cycleTotal: page.total, error: '' });
+    } catch (error) {
+      if (this.current(generation)) this.setData({ error: error.message || '训练周期加载失败，请重新读取。' });
+    } finally { if (this.current(generation)) this.setData({ cyclesLoadingMore: false }); }
   },
   onPlanChange(event) {
     if (this.data.loading || this.data.saving || this.data.analyzing) return;

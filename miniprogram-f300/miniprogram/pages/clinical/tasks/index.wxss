@@ -1,9 +1,9 @@
-.page { padding: 24rpx 24rpx 120rpx; color: var(--ink); background: var(--canvas); min-height: 100vh; box-sizing: border-box; }
+.page { padding: 24rpx var(--page-gutter) 120rpx; color: var(--ink); background: var(--canvas); min-height: 100vh; box-sizing: border-box; }
 .header,.task-head { display: flex; justify-content: space-between; align-items: center; gap: 14rpx; }
 .header { padding: 18rpx 8rpx 28rpx; }
 .title { font-size: var(--type-page); font-weight: 700; letter-spacing: 1rpx; }
 .muted { color: var(--muted); font-size: var(--type-caption); line-height: 1.65; overflow-wrap: anywhere; margin-top: 4rpx; }
-.card { background: var(--surface); border: 1rpx solid var(--line); border-radius: 20rpx; padding: 24rpx; margin-bottom: 20rpx; box-shadow: 0 6rpx 22rpx rgba(22,52,82,.055); }
+.card { background: var(--surface); border: 1rpx solid var(--line); border-radius: 20rpx; padding: var(--panel-inset); margin-bottom: 20rpx; box-shadow: 0 6rpx 22rpx rgba(22,52,82,.055); }
 .task-title { min-width: 0; overflow-wrap: anywhere; word-break: break-word; color: var(--ink); font-size: var(--type-body); font-weight: 600; flex: 1; line-height: 1.45; }
 .status { flex-shrink: 0; border-radius: 999rpx; padding: 6rpx 14rpx; background: var(--accent-soft); color: var(--accent); font-size: var(--type-status); line-height: 1.5; }
 .task-modes { display: flex; gap: 12rpx; padding: 8rpx; margin: 0 0 18rpx; border-radius: 18rpx; background: var(--line); }

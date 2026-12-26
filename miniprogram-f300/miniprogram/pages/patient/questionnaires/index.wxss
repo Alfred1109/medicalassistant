@@ -1,10 +1,10 @@
 @import "../patient-theme.wxss";
 
-.page { min-height: 100vh; box-sizing: border-box; padding: 30rpx 26rpx 150rpx; background: var(--canvas); }
-.heading { padding: 14rpx 8rpx 22rpx; }
+.page { min-height: 100vh; box-sizing: border-box; padding: 30rpx var(--page-gutter) 150rpx; background: var(--canvas); }
+.heading { padding: 14rpx 0 22rpx; }
 .title { color: var(--ink); font-size: var(--type-page); font-weight: 700; }
 .subtitle, .muted { margin-top: 12rpx; color: var(--muted); font-size: var(--type-body); line-height: 1.55; }
-.card, .state { margin: 18rpx 0; padding: 30rpx; border: 1rpx solid var(--line); border-radius: 24rpx; background: var(--surface); box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
+.card, .state { margin: 18rpx 0; padding: var(--panel-inset); border: 1rpx solid var(--line); border-radius: 24rpx; background: var(--surface); box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
 .task-title { color: var(--ink); font-size: var(--type-object); font-weight: 700; line-height: 1.45; }
 .task-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12rpx; margin-top: 14rpx; }
 .task-meta .muted { margin: 0; font-size: var(--type-secondary); }

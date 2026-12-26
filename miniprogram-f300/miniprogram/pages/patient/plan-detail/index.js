@@ -1,3 +1,4 @@
+const { readTrainingCycles } = require('../../../services/trainingCycles');
 const { emptyMeal, mealActions, mealLabels, mealTypes, diary } = require('./meal');
 const { request, uploadFile, getSession, getAccessToken } = require('../../../services/api');
 const { returnToRoleHome, openCapture } = require('../../../services/navigation');
@@ -29,7 +30,7 @@ const interventionLabels = {
 const SUPPLEMENT_PAGE_SIZE = 20;
 const emptyUpload = { submitPhase: '', uploadProgress: 0 };
 const emptySupplements = {
-  supplementSent: false, supplementRows: [], supplementSkip: 0, supplementHasMore: false, supplementsLoading: false, supplementsError: '',
+  supplementSent: false, supplementPosePending: false, supplementRows: [], supplementSkip: 0, supplementHasMore: false, supplementsLoading: false, supplementsError: '',
 };
 const questionnaireStatusLabels = {
   assigned: '待填写', active: '填写中', submitted: '已提交，待医护核验', confirmed: '已核实',
@@ -89,7 +90,7 @@ Page({
     mealLabels, meal: emptyMeal(), recognizing: false,
     journal: false, week: null, day: '', categoryIndex: 0, recordId: '',
     journalLabels: ['全部类型', '运动', '饮食', '用药', '心理'],
-    expandedId: '', receiptId: '', latestRows: {}, planId: '', plan: null, feedbackItems: [], feedback: [], ...emptySupplements, trainingCycles: [], currentTrainingCycle: null,
+    expandedId: '', receiptId: '', receiptPosePending: false, latestRows: {}, planId: '', plan: null, feedbackItems: [], feedback: [], ...emptySupplements, trainingCycles: [], cycleTotal: 0, cyclesLoadingMore: false, currentTrainingCycle: null,
     cycleLoading: false, cycleError: '', loading: false, loaded: false, submitting: false, ...emptyUpload,
     error: '', feedbackError: '', submitError: '', feedbackSkip: 0, feedbackHasMore: false, feedbackLoading: false, selectedItemIndex: 0, selectedStatusIndex: 0,
     statusOptions: ['已完成', '部分完成', '未完成'], statusValues: ['completed', 'partial', 'not_done'], feelings: '',
@@ -128,7 +129,7 @@ Page({
       this._pendingFeedback = null;
       this._itemDrafts = new Map();
       this.resetSupplements();
-      this.setData({ meal: emptyMeal(), recognizing: false, plan: null, week: null, feedbackItems: [], feedback: [], trainingCycles: [], currentTrainingCycle: null,
+      this.setData({ meal: emptyMeal(), recognizing: false, plan: null, week: null, feedbackItems: [], feedback: [], trainingCycles: [], cycleTotal: 0, cyclesLoadingMore: false, acceptedCount: 0, currentTrainingCycle: null, receiptPosePending: false, receiptId: '',
         cycleLoading: false, cycleError: '', loaded: true, loading: false, submitting: false, ...emptyUpload,
         feedbackLoading: false, feedbackSkip: 0, feedbackHasMore: false, selectedItemIndex: 0,
         error: '请先使用患者账号登录并确认身份。', feedbackError: '', feelings: '', alternateNote: '', selectedVideoPath: '', selectedVideoName: '' });
@@ -139,7 +140,7 @@ Page({
       this._pendingFeedback = null;
       this._itemDrafts = new Map();
       this.resetSupplements();
-      this.setData({ meal: emptyMeal(), recognizing: false, plan: null, week: null, feedbackItems: [], feedback: [], trainingCycles: [], currentTrainingCycle: null,
+      this.setData({ meal: emptyMeal(), recognizing: false, plan: null, week: null, feedbackItems: [], feedback: [], trainingCycles: [], cycleTotal: 0, cyclesLoadingMore: false, acceptedCount: 0, currentTrainingCycle: null, receiptPosePending: false, receiptId: '',
         cycleLoading: false, cycleError: '', loaded: false, loading: false, submitting: false, ...emptyUpload,
         feedbackLoading: false, feedbackSkip: 0, feedbackHasMore: false, selectedItemIndex: 0, error: '',
         feedbackError: '', feelings: '', alternateNote: '', selectedVideoPath: '', selectedVideoName: '' });
@@ -208,7 +209,7 @@ Page({
         this._pendingFeedback = null;
         this._itemDrafts = new Map();
         this.resetSupplements();
-        this.setData({ meal: emptyMeal(), recognizing: false, plan: null, feedback: [], feedbackItems: [], trainingCycles: [], currentTrainingCycle: null,
+        this.setData({ meal: emptyMeal(), recognizing: false, plan: null, feedback: [], feedbackItems: [], trainingCycles: [], cycleTotal: 0, cyclesLoadingMore: false, acceptedCount: 0, currentTrainingCycle: null, receiptPosePending: false, receiptId: '',
           submitting: false, feelings: '', alternateNote: '', selectedVideoPath: '', selectedVideoName: '', ...emptyUpload });
       }
       this.setData({ loaded: true, error: error.message || '暂时无法读取康复方案。' });
@@ -216,16 +217,30 @@ Page({
   },
   async loadTrainingCycles(session = getSession() || {}) {
     if (!this.data.planId || !session.identityConfirmed || session.role !== 'patient') return;
-    this.setData({ cycleLoading: true, cycleError: '' });
+    return this.readCyclePage(session, false);
+  },
+  async loadMoreCycles() {
+    const session = getSession() || {};
+    if (!session.identityConfirmed || session.role !== 'patient' || !this.data.planId || this.data.cycleLoading ||
+        this.data.cyclesLoadingMore || this.data.trainingCycles.length >= this.data.cycleTotal) return;
+    return this.readCyclePage(session, true);
+  },
+  async readCyclePage(session, more) {
+    const { trainingCycles, cycleTotal, planId } = this.data;
+    const ticket = this._cycleRead = (this._cycleRead || 0) + 1;
+    const current = () => sameSession(session) && this.data.planId === planId && this._cycleRead === ticket;
+    this.setData({ cycleLoading: !more, cyclesLoadingMore: more, cycleError: '' });
     try {
-      const result = await request(`/rehabilitation/plans/${encodeURIComponent(this.data.planId)}/training-cycles`);
-      if (!sameSession(session)) return;
-      if (!result || !Array.isArray(result.items) || typeof result.total !== 'number' || result.total < result.items.length) throw new Error('训练周期响应格式异常');
-      this.setData({ trainingCycles: result.items, acceptedCount: result.items.filter(cycle => cycle.status === 'accepted').length, currentTrainingCycle: currentCycle(result.items), cycleError: '' });
+      const result = await readTrainingCycles(request, planId, current,
+        more ? trainingCycles : [], more ? cycleTotal : undefined);
+      if (current()) this.setData({ trainingCycles: result.items, cycleTotal: result.total,
+        acceptedCount: result.items.filter(cycle => cycle.status === 'accepted').length,
+        currentTrainingCycle: currentCycle(result.items) });
     } catch (error) {
-      if (!sameSession(session)) return;
-      this.setData({ cycleError: error.message || '暂时无法读取训练周期。' });
-    } finally { if (sameSession(session)) this.setData({ cycleLoading: false }); }
+      if (current()) this.setData({ cycleError: error.message || '暂时无法读取训练周期。' });
+    } finally {
+      if (current()) this.setData({ cycleLoading: false, cyclesLoadingMore: false });
+    }
   },
   async loadFeedback(session = getSession() || {}, reset = true) {
     const plan = this.data.plan;
@@ -294,11 +309,12 @@ Page({
     for (const row of videoRows) {
       if (!session || !sameSession(session)) return;
       const version = this.data.plan?.version_id;
-      let latest;
+      let latest, bindingPending;
       try {
         const res = await request('/rehabilitation/plans/' + encodeURIComponent(this.data.planId) +
           '/patient-feedback/' + encodeURIComponent(row.id) + '/pose-analyses');
-        latest = res?.items?.[res.items.length - 1];
+        bindingPending = res?.pose_binding_pending;
+        latest = bindingPending ? null : res?.items?.[res.items.length - 1];
       } catch (_) { /* Keep the clinical review visible and allow refresh. */ }
       if (!sameSession(session) || version !== this.data.plan?.version_id) return;
       const idx = this.data.feedback.findIndex(item => item.id === row.id);
@@ -318,7 +334,7 @@ Page({
           ? '服务器采样 ' + meta.sampled_frames + ' 帧，其中 ' + meta.detected_frames + ' 帧检测到人体' : '',
         poseDetails: done ? Array.from(new Set([...(latest.quality?.warnings || []), ...(latest.evaluation?.key_findings || [])])).slice(1) : [],
         posePending: pending, previewId: done && latest.has_preview ? latest.media_id : '', preview: '',
-        poseSummary: done ? latest.evaluation?.summary || '请查看医护意见' :
+        poseSummary: bindingPending ? '反馈已保存，视频分析尚未关联，请稍后刷新。' : done ? latest.evaluation?.summary || '请查看医护意见' :
           !latest ? '暂未取得结果' : pending ? '骨架分析排队中' : '未能分析，请联系医护核对。',
         poseHint: done ? latest.quality?.warnings?.[0] || latest.evaluation?.key_findings?.[0] || '' : '',
         joints: joints.map(j => j.label + ' ' + j.min_deg + '°–' + j.max_deg + '°'),
@@ -494,7 +510,7 @@ Page({
       this.setData({
         feedback: this.data.feedback.map(item => item.id === id ? row : item),
         supplementRows: this.data.supplementRows.filter(item => item.id !== id),
-        supplementSent: true,
+        supplementSent: true, supplementPosePending: !!result.pose_binding_pending,
       });
       wx.showToast?.({ title: '材料已提交，待医护核验', icon: 'success' });
       this.loadPoseSummaries(session, [row]);
@@ -765,7 +781,7 @@ Page({
         pending.uploadedPath = isDiet ? meal.photo : this.data.selectedVideoPath;
       }
       this.setData({ submitPhase: 'submitting' });
-      await request(`/rehabilitation/plans/${encodeURIComponent(this.data.planId)}/patient-feedback`, {
+      const receipt = await request(`/rehabilitation/plans/${encodeURIComponent(this.data.planId)}/patient-feedback`, {
         method: 'POST',
         data: pending.data,
         header: { 'content-type': 'application/json' },
@@ -776,7 +792,7 @@ Page({
       const index = plan.items.findIndex(entry => entry.item_id === item.item_id);
       const nextIndex = plan.items.findIndex((entry, i) => i > index && entry.item_id);
       this.setData({ expandedId: '', receiptId: item.item_id, receiptName: item.name || '执行反馈',
-        receiptReview: isExercise && fields.execution_status !== 'not_done', nextIndex }, () => {
+        receiptPosePending: !!receipt?.pose_binding_pending, receiptReview: isExercise && fields.execution_status !== 'not_done', nextIndex }, () => {
         wx.pageScrollTo?.({ selector: '#instruction-' + index, duration: 0 });
       });
       wx.showToast({ title: '反馈已记录', icon: 'success' });

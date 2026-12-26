@@ -1,4 +1,4 @@
-.page { max-width: 920rpx; margin: 0 auto; padding: 24rpx 24rpx calc(48rpx + env(safe-area-inset-bottom)); }
+.page { max-width: 920rpx; margin: 0 auto; padding: 24rpx var(--page-gutter) calc(48rpx + env(safe-area-inset-bottom)); }
 .entry-page { padding-top: 48rpx; min-height: 100vh; box-sizing: border-box; }
 .card {
   background: var(--surface);

@@ -1,10 +1,10 @@
-.page { max-width: 920rpx; margin: 0 auto; padding: 24rpx 24rpx calc(48rpx + env(safe-area-inset-bottom)); }
+.page { max-width: 920rpx; margin: 0 auto; padding: 24rpx var(--page-gutter) calc(48rpx + env(safe-area-inset-bottom)); }
 .entry-page { padding-top: 48rpx; }
 .card {
   background: var(--surface);
   border: 1rpx solid var(--line);
   border-radius: 26rpx;
-  padding: 28rpx;
+  padding: var(--panel-inset);
   margin: 20rpx 0;
   box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05);
 }

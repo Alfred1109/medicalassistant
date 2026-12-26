@@ -1,4 +1,4 @@
-.history { min-height: 100vh; box-sizing: border-box; padding: 28rpx 24rpx; background: var(--canvas); color: var(--ink); }
+.history { min-height: 100vh; box-sizing: border-box; padding: 28rpx var(--page-gutter); background: var(--canvas); color: var(--ink); }
 .heading { font-size: var(--type-page); font-weight: 700; }
 .range { display: flex; gap: 12rpx; margin: 24rpx 0; }
 .range button { flex: 1; min-height: 86rpx; margin: 0; color: var(--muted); background: var(--surface); font-size: var(--type-action); }

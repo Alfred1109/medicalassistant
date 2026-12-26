@@ -62,12 +62,15 @@ test('role navigation keeps the auth root and returns directly to an existing to
 
   session = { role: 'doctor', identityConfirmed: true };
   component.refresh();
-  assert.deepEqual(Array.from(component.data.items, item => item.label), ['工作台', '患者', '我的']);
+  assert.deepEqual(Array.from(component.data.items, item => item.label), ['工作台', '患者', '发现', '我的']);
   definition.observers['current, patient, doctor'].call(component, 'messages', false, true);
   assert.equal(component.data.activeKey, 'patients');
+  assert.equal(component.data.items[2].url, '/pages/clinical/index/index?view=discover');
+  definition.observers['current, patient, doctor'].call(component, 'assistant', false, true);
+  assert.equal(component.data.activeKey, 'discover');
   session = { role: 'health_manager', identityConfirmed: true };
   component.refresh();
-  assert.deepEqual(Array.from(component.data.items, item => item.label), ['工作台', '患者', '我的']);
+  assert.deepEqual(Array.from(component.data.items, item => item.label), ['工作台', '患者', '发现', '我的']);
   session = { role: 'admin', identityConfirmed: true };
   component.refresh();
   assert.deepEqual(Array.from(component.data.items, item => item.label), ['工作台', '我的']);

@@ -77,9 +77,10 @@
   <view wx:if="{{selectedPlanId}}" class="card">
     <view class="section-title">训练周期管理</view>
     <view wx:if="{{!cycles.length && !loading && !error}}" class="empty">暂无训练周期</view>
+    <button wx:if="{{cycles.length < cycleTotal}}" class="secondary more" loading="{{cyclesLoadingMore}}" disabled="{{cyclesLoadingMore || loading || saving}}" bindtap="loadMoreCycles">加载更多周期（{{cycles.length}} / {{cycleTotal}}）</button>
     <view wx:for="{{cycles}}" wx:key="id" class="record">
       <view class="record-title">{{item.title}}</view>
-      <view class="meta">{{item.start_date}} 至 {{item.end_date}} · {{item.status === 'accepted' ? '已验收' : '进行中'}}</view>
+      <view class="meta">{{item.start_date}} 至 {{item.end_date}} · {{item.status === 'accepted' ? '已验收' : '尚未验收'}}</view>
       <view class="meta">执行反馈 {{item.feedback_count || 0}} 条，视频核验通过 {{item.verified_count || 0}} 条，待核验 {{item.pending_reviews_count || 0}} 条</view>
       <view wx:if="{{item.acceptance}}" class="note">验收意见：{{item.acceptance.note}}</view>
       <button wx:if="{{item.canEdit}}" class="secondary" disabled="{{saving}}" data-index="{{index}}" bindtap="editCycle">调整未来周期</button>

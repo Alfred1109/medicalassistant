@@ -10,7 +10,7 @@ Component({
     'current, patient, doctor'(current, patient, doctor) {
       const patientTabs = { health: 'discover', daily: 'home', followups: 'home', questionnaires: 'home', assistant: 'messages',
         consents: 'home', education: 'discover', todos: 'home', plans: 'home', notifications: 'home' };
-      const staffTabs = { followups: 'home', messages: 'patients', assistant: 'home', knowledge: 'home' };
+      const staffTabs = { followups: 'home', messages: 'patients', assistant: 'discover', knowledge: 'discover' };
       const tabs = patient ? patientTabs : staffTabs;
       let activeKey = tabs[current] || current;
       if (patient && patientTabs[current] && current !== 'assistant' && typeof getCurrentPages === 'function') {

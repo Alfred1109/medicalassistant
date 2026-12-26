@@ -1,12 +1,12 @@
 @import "../patient-theme.wxss";
 
-.page { min-height: 100vh; padding: 30rpx 26rpx 64rpx; background: var(--canvas); box-sizing: border-box; }
-.heading { padding: 14rpx 8rpx 22rpx; }
+.page { min-height: 100vh; padding: 30rpx var(--page-gutter) 64rpx; background: var(--canvas); box-sizing: border-box; }
+.heading { padding: 14rpx 0 22rpx; }
 .title { color: var(--ink); font-size: var(--type-page); font-weight: 700; }
 .subtitle { margin-top: 12rpx; color: var(--muted); font-size: var(--type-body); line-height: 1.5; }
-.card, .state { margin: 18rpx 0; padding: 30rpx; border-radius: 24rpx; background: var(--surface); box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
+.card, .state { margin: 18rpx 0; padding: var(--panel-inset); border-radius: 24rpx; background: var(--surface); box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
 .section-title, .section-heading { color: var(--ink); font-size: var(--type-section); font-weight: 700; }
-.section-heading { margin: 32rpx 8rpx 14rpx; }
+.section-heading { margin: 0; }
 .label { margin: 20rpx 0 10rpx; color: var(--ink); font-size: var(--type-body); font-weight: 600; }
 .field, .textarea { box-sizing: border-box; width: 100%; margin-top: 10rpx; padding: 22rpx; border-radius: 16rpx; background: var(--canvas); border: 1rpx solid var(--line); color: var(--ink); font-size: var(--type-body); }
 .textarea { min-height: 150rpx; }
@@ -28,8 +28,8 @@
 .form-hint { margin-top: 10rpx; color: var(--muted); font-size: var(--type-secondary); line-height: 1.5; }
 .tap-active { opacity: .8; }
 
-.history-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 12rpx; }
-.history-tools .section-heading { flex: 1; }
+.history-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 12rpx; margin: 32rpx 0 14rpx; }
+.history-tools .section-heading { flex: 1 1 6em; min-width: 0; }
 .history-date, button.history-clear { min-height: 82rpx; margin: 0; padding: 0 12rpx; line-height: 1.45; color: var(--accent); background: transparent; font-size: var(--type-status); display: flex; align-items: center; justify-content: center; }
 
 .quick-chips { display: flex; flex-wrap: wrap; gap: 10rpx; margin: 8rpx 0 6rpx; }

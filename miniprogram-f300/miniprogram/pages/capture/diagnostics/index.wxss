@@ -1,5 +1,5 @@
-.page { padding: 24rpx 24rpx calc(36rpx + env(safe-area-inset-bottom)); }
-.card, .notice { padding: 28rpx; border-radius: 20rpx; }
+.page { padding: 24rpx var(--page-gutter) calc(36rpx + env(safe-area-inset-bottom)); }
+.card, .notice { padding: var(--panel-inset); border-radius: 20rpx; }
 .notice { margin-bottom: 18rpx; color: var(--accent); background: var(--accent-soft); font-size: var(--type-secondary); }
 .card { margin-bottom: 18rpx; background: var(--surface); border: 1rpx solid var(--line); }
 .heading { margin-bottom: 10rpx; font-size: var(--type-page); font-weight: 700; }

@@ -10,6 +10,7 @@ const patientNavigation = [
 const clinicalNavigation = [
   { key: 'home', label: '工作台', url: '/pages/clinical/index/index?view=workbench' },
   { key: 'patients', label: '患者', url: '/pages/clinical/index/index?view=patients', showsUnread: true },
+  { key: "discover", label: "发现", url: "/pages/clinical/index/index?view=discover" },
   PROFILE,
 ];
 const adminNavigation = [

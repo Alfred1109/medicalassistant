@@ -286,7 +286,7 @@ test('exercise feedback uploads a selected video before submission and reuses it
     session,
     upload: async (url, filePath) => { uploads += 1; assert.match(url, /patient-feedback\/media$/); assert.equal(filePath, '/tmp/training.mp4'); return { id: 'b'.repeat(32), content_type: 'video/mp4', name: 'training.mp4' }; },
     respond: async (url, options) => {
-      if (options.method === 'POST') { posts += 1; if (posts === 1) throw new Error('network timeout'); return { created: true }; }
+      if (options.method === 'POST') { posts += 1; if (posts === 1) throw new Error('network timeout'); return { created: true, pose_binding_pending: true }; }
       return { items: [], total: 0 };
     },
   });
@@ -301,6 +301,8 @@ test('exercise feedback uploads a selected video before submission and reuses it
   assert.equal(body.length, 2);
   assert.deepEqual(body[0], body[1]);
   assert.deepEqual(body[0].media_ids, ['b'.repeat(32)]);
+  assert.equal(page.data.receiptPosePending, true);
+  assert.equal(page.data.feedbackSent, true);
 });
 
 test('exercise completed feedback cannot be submitted without a video', async () => {
@@ -381,7 +383,7 @@ test('returned training feedback accepts a video supplement and sends the review
     respond: async (url, options) => {
       calls.push({ url, options });
       return options.method === 'POST'
-        ? { created: true, feedback: { id, clinical_review: { status: 'pending' } } }
+        ? { created: true, pose_binding_pending: true, feedback: { id, clinical_review: { status: 'pending' } } }
         : { items: [], total: 0 };
     },
   });
@@ -396,6 +398,7 @@ test('returned training feedback accepts a video supplement and sends the review
   assert.match(submission.url, /patient-feedback\/1123456789abcdef01234567\/supplements$/);
   assert.deepEqual(submission.options.data.media_ids, ['c'.repeat(32)]);
   assert.equal(submission.options.data.note, '已按要求补拍');
+  assert.equal(page.data.supplementPosePending, true);
   assert.deepEqual(page.data.supplementRows, []);
 });
 

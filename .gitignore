@@ -63,3 +63,6 @@ token.json
 output/
 frontend/vite.config.pilot.ts
 frontend/.env.local
+miniprogram-f300/project.private.config.json
+miniprogram-f300/miniprogram/project.config.json
+miniprogram-f300/miniprogram/project.private.config.json

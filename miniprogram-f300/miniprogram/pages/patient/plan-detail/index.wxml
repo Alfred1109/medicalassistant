@@ -29,6 +29,7 @@
       <navigator wx:if="{{plan.canAsk}}" class="ask-plan" hover-class="patient-pressed" url="/pages/patient/assistant/index?version={{plan.version_id}}"><image src="/pages/patient/home/icons/assistant.svg" aria-hidden="true"/>问问助手</navigator>
     </view>
     </block>
+    <view wx:if="{{supplementPosePending}}" class="hint" aria-live="polite">材料已保存，查看执行记录时会重试关联视频分析，无需重复提交。</view>
     <button wx:if="{{supplementSent && !supplementRows.length && !supplementHasMore}}" class="retry" bindtap="returnToSource">材料已提交 · 返回上一页</button>
     <view wx:if="{{requestedFeedbackStatus}}" class="card">
       <view class="hint">{{requestedFeedbackStatus}}</view>
@@ -57,6 +58,7 @@
       <button wx:if="{{supplementHasMore}}" class="retry" loading="{{supplementsLoading}}" disabled="{{supplementsLoading}}" bindtap="loadMoreSupplements">加载更多待补交</button>
     </view>
     <block wx:if="{{!journal}}">
+    <view wx:if="{{!currentTrainingCycle && trainingCycles.length < cycleTotal}}" class="meta">当前周期可能在尚未加载的记录中，请在训练周期中加载更多。</view>
     <view wx:if="{{currentTrainingCycle}}" class="card current-cycle">
       <view class="section-title art-heading">本周期<image class="art-side" mode="aspectFit" aria-hidden="true" src="/art/route.svg" /></view>
       <view class="item-name">{{currentTrainingCycle.title}}</view>
@@ -90,7 +92,7 @@
         </button>
       <view wx:if="{{receiptId === item.item_id}}" class="receipt" aria-live="polite">
         <view class="session-label">已提交 · {{receiptName}}</view>
-        <view class="session-copy">{{receiptReview ? '视频等待医护核验，可在执行记录中查看 AI 预审。' : '医护可以查看本次记录。'}}</view>
+        <view class="session-copy">{{receiptPosePending ? '反馈已保存，查看执行记录时会重试关联视频分析，无需重复提交。' : receiptReview ? '视频等待医护核验，可在执行记录中查看 AI 预审。' : '医护可以查看本次记录。'}}</view>
         <view class="training-actions"><button bindtap="goToHistory">查看记录</button><button wx:if="{{nextIndex >= 0}}" data-index="{{nextIndex}}" bindtap="toggleDrawer">下一项 ›</button><button wx:else bindtap="returnToSource">返回上一页</button></view>
       </view>
         <view wx:if="{{expandedId === item.item_id}}" class="drawer-body">
@@ -177,7 +179,8 @@
       <view class="section-title">训练周期与验收</view>
       <view wx:if="{{cycleLoading && !trainingCycles.length}}" class="state art-loading">正在读取训练周期…</view>
       <view wx:if="{{cycleError}}" class="inline-error">{{cycleError}} <button class="retry" bindtap="retryTrainingCycles">重试</button></view>
-      <view wx:if="{{trainingCycles.length && trainingCycles.length < 200 && !cycleError}}" class="meta">已验收周期 {{acceptedCount}} / {{trainingCycles.length}}</view>
+      <view wx:if="{{trainingCycles.length && !cycleError}}" class="meta">已显示的周期中，已验收 {{acceptedCount}} / {{trainingCycles.length}}</view>
+      <button wx:if="{{trainingCycles.length < cycleTotal}}" class="secondary" loading="{{cyclesLoadingMore}}" disabled="{{cyclesLoadingMore || cycleLoading}}" bindtap="loadMoreCycles">加载更多周期（{{trainingCycles.length}} / {{cycleTotal}}）</button>
       <view wx:for="{{trainingCycles}}" wx:key="id" class="cycle-item">
         <view class="item-name">{{item.title}}</view>
         <view class="meta">周期：{{item.start_date}} 至 {{item.end_date}}</view>

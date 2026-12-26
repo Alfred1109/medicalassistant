@@ -43,7 +43,7 @@ Page({
       identity,
       patientId: String(options.patientId || '').slice(0, 128),
       patientName: String(options.patientName || '').slice(0, 240),
-      section: ['home', 'patients', 'followups'].includes(options.section) ? options.section : 'home',
+      section: ['home', 'patients', 'followups', 'discover'].includes(options.section) ? options.section : 'home',
     } : null;
     if (this._initialContext) {
       try { this._initialContext.patientName = decodeURIComponent(this._initialContext.patientName); } catch {}

@@ -1,7 +1,7 @@
 .inventory {
   min-height: 100vh;
   box-sizing: border-box;
-  padding: 24rpx 24rpx calc(26rpx + env(safe-area-inset-bottom));
+  padding: 24rpx var(--page-gutter) calc(26rpx + env(safe-area-inset-bottom));
   color: var(--ink);
   background: var(--canvas);
 }

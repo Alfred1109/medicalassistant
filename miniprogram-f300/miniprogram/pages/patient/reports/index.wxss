@@ -3,7 +3,7 @@
 .report-page .care-heading { margin-bottom: 24rpx; }
 .report-page .report-toggle { margin: 0; min-width: 0; }
 .report-page button.refresh-btn { color:var(--muted); background:transparent; box-shadow:none; min-width:44px; font-size:var(--type-section); }
-.report-page { padding: 24rpx; }
+.report-page { padding: 24rpx var(--page-gutter); }
 .report-card { margin-bottom: 18rpx; padding: 32rpx; border-radius: 36rpx; background: var(--surface); overflow-wrap: anywhere; box-shadow: 0 6rpx 20rpx rgba(130, 82, 92, 0.05); }
 .report-title { color: var(--ink); font-weight: 700; font-size: var(--type-object); }
 .report-meta, .report-note, .report-error, .report-receipt { margin: 12rpx 0; font-size: var(--type-body); line-height: 1.6; }
