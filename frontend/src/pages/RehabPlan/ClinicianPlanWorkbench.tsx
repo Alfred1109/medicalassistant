@@ -1,3 +1,4 @@
+import { readTrainingCycles } from '../../services/trainingCycles';
 import { FactCheck, EditNote, Publish, FitnessCenter, Forum, TaskAlt, History, FolderShared, Assignment, Add, Refresh } from '@mui/icons-material';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 import { useDecision } from '../../hooks/useDecision';
@@ -489,6 +490,8 @@ function TrainingCycles({ compact, planId, patientId, role, refreshToken, onRevi
 }) {
   const { label: uiLabel } = useInterface();
   const [cycles, setCycles] = useState<TrainingCycle[]>([]);
+  const [cycleTotal, setCycleTotal] = useState(0);
+  const [loadingMoreCycles, setLoadingMoreCycles] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
@@ -504,17 +507,36 @@ function TrainingCycles({ compact, planId, patientId, role, refreshToken, onRevi
   const hasAcceptanceNote = cycles.some(cycle => cycle.status === 'open' && note[cycleNoteKey(cycle)]?.trim());
   useReviewState(onReviewState, pending, cycleFormChanged || hasAcceptanceNote);
   const cycleAttempt = useRef<OperationAttempt | null>(null);
+  const cycleGeneration = useRef(0);
   useEffect(() => {
+    const generation = ++cycleGeneration.current;
     const controller = new AbortController();
-    setLoading(true); setError('');
-    api.trainingCycles(planId, controller.signal).then(({ data }) => {
-      if (controller.signal.aborted) return;
+    setLoading(true); setLoadingMoreCycles(false); setError('');
+    readTrainingCycles(async skip => {
+      const { data } = await api.trainingCycles(planId, controller.signal, skip);
       if (!data || !Array.isArray(data.items) || data.items.some(item => item.plan_id !== planId)) throw new Error('训练周期数据格式异常');
-      setCycles(data.items);
+      return data;
+    }).then(result => {
+      if (controller.signal.aborted || generation !== cycleGeneration.current) return;
+      setCycles(result.items); setCycleTotal(result.total);
     }).catch(failure => { if (!controller.signal.aborted) setError(workbenchError(failure, '训练周期加载失败，请重试。')); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
+    return () => { controller.abort(); cycleGeneration.current += 1; };
   }, [planId, reload, refreshToken]);
+  const loadMoreCycles = async () => {
+    if (loading || loadingMoreCycles || pending || cycles.length >= cycleTotal) return;
+    const generation = cycleGeneration.current;
+    setLoadingMoreCycles(true); setError('');
+    try {
+      const result = await readTrainingCycles(async skip => {
+        const { data } = await api.trainingCycles(planId, undefined, skip);
+        if (data.items.some(item => item.plan_id !== planId)) throw new Error('训练周期数据格式异常');
+        return data;
+      }, cycles, cycleTotal);
+      if (generation === cycleGeneration.current) { setCycles(result.items); setCycleTotal(result.total); }
+    } catch (failure) { if (generation === cycleGeneration.current) setError(workbenchError(failure, '训练周期加载失败，请重新读取。')); }
+    finally { if (generation === cycleGeneration.current) setLoadingMoreCycles(false); }
+  };
   const create = async () => {
     if (!title.trim() || !start || !end || end < start) { setError('请填写周期名称和有效的起止日期。'); return; }
     setPending(true); setError('');
@@ -594,15 +616,18 @@ function TrainingCycles({ compact, planId, patientId, role, refreshToken, onRevi
     </Drawer>}
     {error && <Alert severity="error" action={<Button disabled={pending || loading} onClick={() => setReload(value => value + 1)}>重新读取训练周期</Button>}>{error}</Alert>}{loading && <CircularProgress size={22} aria-label={uiLabel("正在读取训练周期")} />}
     {!loading && !error && !cycles.length && <Typography color="text.secondary">{uiLabel("尚未设置训练周期。")}</Typography>}
-    {cycles.map(cycle => {
+    {!loading && cycles.length < cycleTotal && <Button disabled={pending || loadingMoreCycles} onClick={loadMoreCycles}>{loadingMoreCycles ? '正在读取周期…' : `加载更多周期（已显示 ${cycles.length} / ${cycleTotal}）`}</Button>}
+    {[...cycles].sort((a, b) => Number(a.status === 'accepted') - Number(b.status === 'accepted')).map(cycle => {
       const ended = cycle.end_date < today;
+      const upcoming = cycle.start_date > today;
+      const periodLabel = ended ? '周期已结束' : upcoming ? '尚未开始' : '进行中';
       const pendingReviews = cycle.pending_reviews_count;
       const mayAccept = !loading && !error && cycle.status === 'open' && ended && pendingReviews === 0;
       return <Paper variant="outlined" key={cycle.id} sx={{ p: 1.5 }}><Stack spacing={1}>
         <Stack direction="row" spacing={1} alignItems="center"><Typography fontWeight="medium">{cycle.title}</Typography>
-          <Chip size="small" label={cycle.status === 'accepted' ? '已验收' : ended ? '周期已结束' : uiLabel("进行中")} color={cycle.status === 'accepted' ? 'success' : 'default'} /></Stack>
+          <Chip size="small" label={cycle.status === 'accepted' ? '已验收' : uiLabel(periodLabel)} color={cycle.status === 'accepted' ? 'success' : 'default'} /></Stack>
         <Typography variant="body2">{uiLabel("周期：")}{cycle.start_date} 至 {cycle.end_date}</Typography>
-        {!readOnly && cycle.status === 'open' && cycle.start_date > today && cycle.feedback_count === 0 &&
+        {!readOnly && cycle.status === 'open' && upcoming && cycle.feedback_count === 0 &&
           <Box><Button size="small" disabled={pending || cycleFormChanged} onClick={() => { cycleAttempt.current = null; setFormOpen(true); setEditingCycle(cycle); setTitle(cycle.title); setStart(cycle.start_date); setEnd(cycle.end_date); }}>{uiLabel("调整周期")}</Button></Box>}
         {typeof cycle.feedback_count === 'number' && <Typography variant="body2">{uiLabel("训练反馈")}{' '}{cycle.feedback_count} {uiLabel("条 · 已核验")}{' '}{cycle.verified_count ?? 0} {uiLabel("条 · 待核验")}{' '}{pendingReviews ?? '—'} 条</Typography>}
         {cycle.acceptance && <><Typography variant="body2">{uiLabel("验收时间：")}{dateText(cycle.acceptance.accepted_at)}</Typography>
@@ -1153,7 +1178,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
     if (blocker.state === 'blocked') blocker.proceed();
     else pendingLocalExit?.();
   };
-  const planActions = <Box><Button disabled={pending || loading} onClick={() => {
+  const planActions = <Box sx={{display:"flex",flexWrap:"wrap",gap:1}}><Button variant="text" disabled={pending || loading} onClick={() => {
         const reloadDraft = () => { setCompletionDraft({ publication: '', note: '' }); setReload(value => value + 1); };
         if (unsaved) confirmLocalExit(reloadDraft);
         else reloadDraft();
@@ -1168,7 +1193,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
       <Box sx={{ bgcolor: 'background.paper', py: 1 }}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
         <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{patientName}</Typography>
-        <Button sx={{flexShrink:0}} disabled={pending} onClick={onClose}>{uiLabel('返回方案列表')}</Button>
+        <Button data-navigation="" variant="text" sx={{flexShrink:0}} disabled={pending} onClick={onClose}>{uiLabel('返回方案列表')}</Button>
       </Stack>
       <Typography variant="h5" component="h2" sx={{ overflowWrap: 'anywhere', textWrap: 'balance' }}>{plan.name}</Typography>
       <Stack direction={{xs:'column',sm:'row'}} alignItems={{xs:'flex-start',sm:'center'}} gap={0.5}>
@@ -1213,7 +1238,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
         {snapshot.completion_reassessment_id && <Button component={Link} size="small"
           state={journeyState} to={`/app/follow-ups/${encodeURIComponent(snapshot.completion_reassessment_id)}`}>{uiLabel('查看末次复评记录')}</Button>}
       </Alert>}
-      {!progress && planActions}
+      {planActions}
       {snapshot && <>
         {!progress && !snapshot.published?.completion && <>
         {stage === 'basis' && <Box sx={{display:'grid', gap:1.5, gridTemplateColumns:{xs:'1fr',sm:'repeat(2,minmax(0,1fr))'}, '& > h3':{gridColumn:'1/-1'}}}>
@@ -1486,10 +1511,10 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
           </Paper>
         </>}
         </>}
-        {!progress && stage === 'progress' && !snapshot.published?.completion && <Box>
+        {!progress && stage === 'progress' && !snapshot.published?.completion && <Stack direction="row" flexWrap="wrap" gap={1}>
           <Button onClick={() => setStage('followup')}>{text('准备患者随访','Prepare follow-up')}</Button>
           <Button onClick={() => setStage('completion')}>{text('核对复评与结案条件','Check completion requirements')}</Button>
-        </Box>}
+        </Stack>}
         {(stage === 'progress' || snapshot.published?.completion) && <>{feedbackId && <Button onClick={showAllFeedback}>{uiLabel('查看此方案全部训练反馈')}</Button>}
         {!progress && cycles}
         <FeedbackList panels={progress && !feedbackId ? {
@@ -1503,14 +1528,13 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
           </Stack>,
         } : undefined} onReviewState={setFeedbackState} feedbackId={feedbackId} key={`${plan._id}:${snapshot.published_version_id}`} planId={plan._id} publication={snapshot.published}
           refreshCycles={() => setCycleRefresh(value => value + 1)} /></>}
-        {progress && <Stack direction="row" alignItems="center" flexWrap="wrap" sx={{borderTop:1,borderColor:'divider',pt:1}}>
-          {planActions}
+        {progress && <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1} sx={{borderTop:1,borderColor:'divider',pt:2, '& > a':{flex:{xs:'1 1 42%',sm:'0 1 auto'}}, '& > a.MuiButton-contained':{flexBasis:{xs:'100%',sm:'auto'}}}}>
           {feedbackId && <Button component={Link} to={destinations.assessment} state={journeyState}>{text('核对 ICF 评估','Review ICF')}</Button>}
           <Button component={Link} to={planReturn(patientId, journeyState.planContext) || destinations.plan} state={journeyState}>
             {text('返回康复方案', 'Return to plan')}
           </Button>
           <Button component={Link} to={destinations.visits} state={journeyState}>{text('查看患者随访','Patient visits')}</Button>
-        {!snapshot.published?.completion && <Button component={Link}
+        {!snapshot.published?.completion && <Button variant="contained" component={Link} sx={{width:{xs:'100%',sm:'auto'},ml:{sm:'auto'}}}
           to={'/app/rehab-plans?' + new URLSearchParams({patientId, planId, stage:'followup'})} state={journeyState}>
           {text('继续办理随访与复评','Continue to follow-up and reassessment')}
         </Button>}
@@ -1744,7 +1768,7 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
         {back.home ? uiLabel('返回工作台') : location.state?.taskOrigin?.queue === 'preparation'
           ? text('返回准备事项','Back to preparation') : uiLabel('返回任务中心')}
       </Button>}
-      {patient && <Button component={Link}
+      {patient && <Button data-navigation="" variant="text" component={Link}
         to={workspace.returnTo} state={workspace}>
         {uiLabel("返回患者工作区")}
       </Button>}

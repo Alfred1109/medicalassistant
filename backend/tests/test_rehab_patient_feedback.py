@@ -3,6 +3,8 @@ import asyncio
 import os
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
@@ -14,6 +16,7 @@ from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import ValidationError
+from pymongo.errors import AutoReconnect
 
 from app.core.exceptions import AppBaseException
 from app.schemas.rehab_feedback import ClinicalFeedbackReview, PatientFeedbackCreate
@@ -199,6 +202,143 @@ class FeedbackReplicaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(diet["items"][0]["intervention_type"], "diet")
         counts = await self.service.training_day(self.actor, now.date())
         self.assertEqual(counts["counts"], {"completed": 1, "partial": 0, "not_done": 0})
+
+    async def _video_with_pose(self, media_id):
+        await self.db.patient_feedback_media.insert_one({"_id": media_id, "plan_id": str(self.plan),
+            "patient_id": str(self.patient), "name": "示例.mp4", "content_type": "video/mp4",
+            "bound_event_id": None})
+        await self.db.rehab_pose_analyses.insert_one({"media_id": media_id, "plan_id": str(self.plan),
+            "patient_id": str(self.patient), "status": "pending", "feedback_id": None})
+
+    async def test_report_returns_saved_receipt_and_retry_repairs_only_missing_pose(self):
+        payload = self.payload()
+        media_id = payload.media_ids[0]
+        await self._video_with_pose(media_id)
+        url = f"/api/rehabilitation/plans/{self.plan}/patient-feedback"
+        body = payload.model_dump(mode="json")
+        with patch("app.services.pose_analysis_service.PoseAnalysisService.bind_feedback_context",
+                   side_effect=AutoReconnect("test write failed")):
+            first = await self.client.post(url, json=body)
+            self.assertEqual(first.status_code, 201, first.text)
+            self.assertTrue(first.json()["pose_binding_pending"])
+            self.assertEqual(await self.db.rehab_execution_events.count_documents({}), 1)
+        replay = await self.client.post(url, json=body)
+        self.assertEqual(replay.status_code, 200)
+        self.assertFalse(replay.json().get("pose_binding_pending"))
+        self.assertEqual(first.json()["feedback"], replay.json()["feedback"])
+        bound = await self.db.rehab_pose_analyses.find_one({"media_id": media_id})
+        self.assertEqual(bound["feedback_id"], first.json()["feedback"]["id"])
+        self.assertEqual(bound["exercise_name"], "医护确认项目")
+        self.assertEqual(bound["prescription_item_id"], str(self.item))
+        await self.client.post(url, json=body)
+        self.assertEqual(await self.db.rehab_pose_analyses.find_one({"media_id": media_id}), bound)
+        self.assertEqual(await self.db.rehab_execution_events.count_documents({}), 1)
+
+    async def test_authorized_read_recreates_only_missing_job_for_bound_file_once(self):
+        payload = self.payload()
+        media_id = payload.media_ids[0]
+        receipt = await self.submit(payload)
+        self.assertTrue(receipt.pose_binding_pending)
+        url = f"/api/rehabilitation/plans/{self.plan}/patient-feedback/{receipt.feedback.id}/pose-analyses"
+        media = self.db.patient_feedback_media
+        original = await media.find_one({"_id": media_id})
+        with TemporaryDirectory() as root, patch("app.services.rehab_feedback_service.MEDIA_DIR", Path(root)), \
+                patch("app.services.pose_analysis_service.PoseAnalysisService._schedule_task") as schedule:
+            pending = (await self.client.get(url)).json()
+            self.assertTrue(pending["pose_binding_pending"])
+            self.assertEqual(pending["items"], [])
+            (Path(root) / (media_id + ".mp4")).write_bytes(b"fixture")
+            await media.update_one({"_id": media_id}, {"$set": {"bound_event_id": "other-report"}})
+            self.assertTrue((await self.client.get(url)).json()["pose_binding_pending"])
+            await media.replace_one({"_id": media_id}, original)
+            patient = self.actor
+            self.actor = SimpleNamespace(role="patient", id=str(self.other))
+            self.assertIn((await self.client.get(url)).status_code, (403, 404))
+            schedule.assert_not_called()
+            self.actor = patient
+            await asyncio.gather(*(self.client.get(url) for _ in range(4)))
+            recovered = (await self.client.get(url)).json()
+            schedule.assert_called_once_with(media_id)
+            self.assertFalse(recovered.get("pose_binding_pending"))
+            self.assertEqual([row["feedback_id"] for row in recovered["items"]], [receipt.feedback.id])
+            self.assertEqual(await self.db.rehab_pose_analyses.count_documents({}), 1)
+            self.assertEqual(await self.db.rehab_execution_events.count_documents({}), 1)
+
+    async def test_supplement_retry_and_authorized_pose_read_recover_after_interruption(self):
+        payload = self.payload()
+        await self._video_with_pose(payload.media_ids[0])
+        result = await self.submit(payload)
+        fid = result.feedback.id
+        url = f"/api/rehabilitation/plans/{self.plan}/patient-feedback/{fid}"
+        videos = [uuid4().hex, uuid4().hex]
+        first_body = None
+        with patch("app.services.pose_analysis_service.PoseAnalysisService.bind_feedback_context",
+                   side_effect=AutoReconnect("test disconnect")):
+            for video in videos:
+                await self._video_with_pose(video)
+                await self.db.rehab_execution_events.update_one({"_id": ObjectId(fid)},
+                    {"$set": {"clinical_review.status": "return_for_supplement"}})
+                body = {"event_id": str(uuid4()), "note": "补交", "media_ids": [video]}
+                first_body = first_body or body
+                saved = await self.client.post(url + "/supplements", json=body)
+                self.assertEqual(saved.status_code, 201, saved.text)
+                self.assertTrue(saved.json()["pose_binding_pending"])
+            pending = (await self.client.get(url + "/pose-analyses")).json()
+            self.assertTrue(pending["pose_binding_pending"])
+            self.assertEqual(len(pending["items"]), 1)
+        replay = await self.client.post(url + "/supplements", json=first_body)
+        self.assertEqual(replay.status_code, 200)
+        self.assertEqual(len(replay.json()["feedback"]["supplements"]), 2)
+        poses = self.db.rehab_pose_analyses
+        self.assertEqual((await poses.find_one({"media_id": videos[0]}))["feedback_id"], fid)
+        self.assertIsNone((await poses.find_one({"media_id": videos[1]}))["feedback_id"])
+        owner = self.actor
+        self.actor = SimpleNamespace(role="patient", id=str(self.other))
+        self.assertIn((await self.client.get(url + "/pose-analyses")).status_code, (403, 404))
+        self.assertIsNone((await poses.find_one({"media_id": videos[1]}))["feedback_id"])
+        self.actor = owner
+        repaired = (await self.client.get(url + "/pose-analyses")).json()
+        self.assertFalse(repaired.get("pose_binding_pending"))
+        self.assertEqual([r["feedback_id"] for r in repaired["items"]], [fid] * 3)
+        await poses.update_one({"media_id": videos[0]}, {"$set": {"feedback_id": "another"}})
+        guarded = (await self.client.get(url + "/pose-analyses")).json()
+        self.assertTrue(guarded["pose_binding_pending"])
+        self.assertEqual(len(guarded["items"]), 2)
+        self.assertEqual((await poses.find_one({"media_id": videos[0]}))["feedback_id"], "another")
+
+    async def test_missing_supplement_job_requires_its_own_event_and_patient(self):
+        payload = self.payload()
+        await self._video_with_pose(payload.media_ids[0])
+        fid = (await self.submit(payload)).feedback.id
+        url = f"/api/rehabilitation/plans/{self.plan}/patient-feedback/{fid}"
+        events = self.db.rehab_execution_events
+        await events.update_one({"_id": ObjectId(fid)},
+            {"$set": {"clinical_review.status": "return_for_supplement"}})
+        media_id = uuid4().hex
+        media = self.db.patient_feedback_media
+        await media.insert_one({"_id": media_id, "plan_id": str(self.plan),
+            "patient_id": str(self.patient), "content_type": "video/mp4", "suffix": ".mp4"})
+        saved = await self.client.post(url + "/supplements", json={
+            "event_id": str(uuid4()), "note": "补交视频", "media_ids": [media_id]})
+        self.assertEqual(saved.status_code, 201, saved.text)
+        self.assertTrue(saved.json()["pose_binding_pending"])
+        event = await events.find_one({"_id": ObjectId(fid)})
+        with TemporaryDirectory() as root, patch("app.services.rehab_feedback_service.MEDIA_DIR", Path(root)), \
+                patch("app.services.pose_analysis_service.PoseAnalysisService._schedule_task") as schedule:
+            (Path(root) / (media_id + ".mp4")).write_bytes(b"fixture")
+            await media.update_one({"_id": media_id}, {"$set": {"bound_event_id": event["event_id"]}})
+            self.assertTrue((await self.client.get(url + "/pose-analyses")).json()["pose_binding_pending"])
+            schedule.assert_not_called()
+            await media.update_one({"_id": media_id}, {"$set": {
+                "bound_event_id": event["supplements"][0]["event_id"]}})
+            recovered = (await self.client.get(url + "/pose-analyses")).json()
+            schedule.assert_called_once_with(media_id)
+            self.assertEqual([r["media_id"] for r in recovered["items"]], [payload.media_ids[0], media_id])
+            await self.db.rehab_pose_analyses.update_one({"media_id": media_id},
+                {"$set": {"patient_id": str(self.other)}})
+            guarded = (await self.client.get(url + "/pose-analyses")).json()
+            self.assertTrue(guarded["pose_binding_pending"])
+            self.assertEqual([r["media_id"] for r in guarded["items"]], [payload.media_ids[0]])
 
     async def test_concurrent_identical_submit_is_one_immutable_report_and_no_derived_progress(self):
         payload = self.payload()
@@ -685,6 +825,19 @@ class FeedbackReplicaTests(unittest.IsolatedAsyncioTestCase):
             await self.submit()
         self.assertEqual(failure.exception.error_code, "REHAB_FEEDBACK_INDEX_UNAVAILABLE")
         self.assertEqual(await self.db.rehab_execution_events.count_documents({"event_type": "patient_report"}), 0)
+
+    async def test_completion_blocks_new_reports_without_invalidating_a_saved_receipt(self):
+        payload = self.payload(execution_status="not_done")
+        saved = await self.submit(payload)
+        await self.db.rehab_plans.update_one({"_id": self.plan}, {"$set": {
+            "status": "completed", "completion": {"reassessment_id": str(ObjectId())}}})
+        old = await self.submit(payload)
+        self.assertFalse(old.created)
+        self.assertEqual(old.feedback.id, saved.feedback.id)
+        with self.assertRaises(AppBaseException) as denied:
+            await self.submit(self.payload(execution_status="not_done"))
+        self.assertEqual(denied.exception.error_code, "REHAB_PLAN_ALREADY_COMPLETED")
+        self.assertEqual(await self.db.rehab_execution_events.count_documents({}), 1)
 
     async def test_completed_plan_allows_self_report_but_cancelled_and_archived_do_not(self):
         await self.db.rehab_plans.update_one({"_id": self.plan}, {"$set": {"status": "completed"}})

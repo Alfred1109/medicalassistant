@@ -32,7 +32,7 @@ async def training_review_queue(response: Response, skip: int = Query(0, ge=0), 
     return result
 
 
-@router.post("/{plan_id}/patient-feedback", response_model=PatientFeedbackResult)
+@router.post("/{plan_id}/patient-feedback", response_model=PatientFeedbackResult, response_model_exclude_unset=True)
 async def submit_patient_feedback(plan_id: str, payload: PatientFeedbackCreate, response: Response,
                                   actor=Depends(get_current_active_user), db=Depends(get_database)):
     result = await RehabFeedbackService(db).submit(plan_id, payload, actor)
@@ -149,8 +149,9 @@ async def supplement_patient_feedback(plan_id: str, feedback_id: str, payload: P
 
 @router.get("/{plan_id}/training-cycles")
 async def list_training_cycles(plan_id: str, response: Response,
+                               skip: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=200),
                                actor=Depends(get_current_active_user), db=Depends(get_database)):
-    result = await RehabTrainingCycleService(db).list(plan_id, actor)
+    result = await RehabTrainingCycleService(db).list(plan_id, actor, skip=skip, limit=limit)
     private(response)
     return result
 

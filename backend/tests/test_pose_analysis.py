@@ -99,7 +99,8 @@ class _FakeCollection:
                     self.docs[idx] = {**doc, **deepcopy(update["$set"])}
                 return SimpleNamespace(matched_count=1, modified_count=1)
         if upsert:
-            new_doc = {**deepcopy(filt), **deepcopy(update.get("$set", {}))}
+            new_doc = {**deepcopy(filt), **deepcopy(update.get("$setOnInsert", {})),
+                       **deepcopy(update.get("$set", {}))}
             self.docs.append(new_doc)
             return SimpleNamespace(matched_count=0, modified_count=1)
         return SimpleNamespace(matched_count=0, modified_count=0)
@@ -312,6 +313,70 @@ class PoseAsyncServiceAndRouterTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         await self.client.aclose()
+
+    async def test_binding_and_completion_races_keep_evaluation_in_sync(self):
+        for binding_wins in (True, False):
+            with self.subTest(binding_wins=binding_wins):
+                db = _FakeDB()
+                service = PoseAnalysisService(db)
+                coll = db.rehab_pose_analyses
+                await coll.insert_one({"media_id": self.media_id, "plan_id": self.plan_id,
+                    "patient_id": self.patient_id, "file_path": "/tmp/video.mp4", "status": "pending",
+                    "attempt_id": "attempt-a", "exercise_name": "", "body_part": "",
+                    "feedback_id": None, "prescription_item_id": None})
+                result = {"video_meta": {}, "quality": {"ok": True}, "joint_rom": {"angle": 42},
+                    "evaluation": {"context": "initial"}}
+                original_update = coll.update_one
+                injected = False
+                bind_args = dict(media_ids=[self.media_id], feedback_id="feedback-a",
+                    prescription_item_id="item-a", exercise_name="肩部动作", body_part="肩部", plan_id=self.plan_id)
+
+                async def interleaved_update(filt, update, **kwargs):
+                    nonlocal injected
+                    is_completion = update.get("$set", {}).get("status") == "completed"
+                    is_bind = update.get("$set", {}).get("feedback_id") == "feedback-a"
+                    if not injected and ((binding_wins and is_completion) or (not binding_wins and is_bind)):
+                        injected = True
+                        if binding_wins:
+                            self.assertTrue(await service.bind_feedback_context(**bind_args))
+                        else:
+                            await service.process_media_job(self.media_id)
+                    return await original_update(filt, update, **kwargs)
+
+                def evaluate(rom, quality, **kwargs):
+                    self.assertEqual(rom, result["joint_rom"])
+                    return {"context": kwargs["exercise_name"]}
+
+                with patch.object(coll, "update_one", side_effect=interleaved_update), \
+                     patch("app.services.pose_analysis_service.analyze_video_file", return_value=result) as decode, \
+                     patch("app.services.pose_analysis_service.evaluate_pose_from_metrics", side_effect=evaluate):
+                    if binding_wins:
+                        await service.process_media_job(self.media_id)
+                    else:
+                        self.assertTrue(await service.bind_feedback_context(**bind_args))
+                doc = await coll.find_one({"media_id": self.media_id})
+                self.assertTrue(injected)
+                self.assertEqual(decode.call_count, 1)
+                self.assertEqual(doc["status"], "completed")
+                self.assertEqual(doc["feedback_id"], "feedback-a")
+                self.assertEqual(doc["evaluation"], {"context": "肩部动作"})
+
+    async def test_binding_race_does_not_claim_replacement_attempt(self):
+        service = PoseAnalysisService(self.db)
+        coll = self.db.rehab_pose_analyses
+        await coll.insert_one({"media_id": self.media_id, "plan_id": self.plan_id, "status": "processing",
+            "attempt_id": "old", "feedback_id": None, "prescription_item_id": None})
+        original_update = coll.update_one
+        async def replace_attempt(filt, update, **kwargs):
+            await original_update({"media_id": self.media_id}, {"$set": {"attempt_id": "new", "status": "pending"}})
+            return await original_update(filt, update, **kwargs)
+        with patch.object(coll, "update_one", side_effect=replace_attempt):
+            bound = await service.bind_feedback_context(media_ids=[self.media_id], feedback_id="feedback-a",
+                prescription_item_id="item-a", plan_id=self.plan_id)
+        self.assertFalse(bound)
+        row = await coll.find_one({"media_id": self.media_id})
+        self.assertEqual(row["attempt_id"], "new")
+        self.assertIsNone(row["feedback_id"])
 
     async def test_enqueue_complete_and_bind_context_reevaluates(self):
         fake_result = {

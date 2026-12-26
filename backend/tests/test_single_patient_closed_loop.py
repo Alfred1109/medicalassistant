@@ -162,9 +162,10 @@ class ClosedLoopCursor:
 class ClosedLoopCollection:
     """内存集合：insert/find/find_one/update_one/find_one_and_update/count。"""
 
-    def __init__(self):
+    def __init__(self, collections):
         self.docs = {}
         self.indexes = {}
+        self.collections = collections
 
     async def insert_one(self, doc, *args, **kwargs):
         doc = deepcopy(dict(doc))
@@ -242,10 +243,69 @@ class ClosedLoopCollection:
         except _UnsupportedPipeline:
             return ClosedLoopCursor([])
 
-    @staticmethod
-    def _facet(rows, facets):
+    def _facet(self, rows, facets):
+        from app.services.rehab_feedback_snapshot import snapshot_feedback_type
+
         result = {}
         for name, sub_pipeline in facets.items():
+            if name == "overview_days":
+                expected = [{"$match": {"performed_at": {"$type": "date"}}},
+                    {"$group": {"_id": {"$dateToString": {"date": "$performed_at", "format": "%Y-%m-%d",
+                                                              "timezone": "Asia/Shanghai"}}, "count": {"$sum": 1}}},
+                    {"$sort": {"_id": -1}}, {"$limit": 7}]
+                if sub_pipeline != expected:
+                    raise _UnsupportedPipeline(sub_pipeline)
+                counts = {}
+                for row in rows:
+                    stamp = row.get("performed_at")
+                    if isinstance(stamp, datetime):
+                        if stamp.tzinfo is None:
+                            stamp = stamp.replace(tzinfo=timezone.utc)
+                        day = stamp.astimezone(ZoneInfo("Asia/Shanghai")).date().isoformat()
+                        counts[day] = counts.get(day, 0) + 1
+                result[name] = [{"_id": day, "count": counts[day]} for day in sorted(counts, reverse=True)[:7]]
+                continue
+            if name == "overview_reviews":
+                # Resolve the exact frozen version and item, never the mutable
+                # event type hint. Fail closed if this branch changes shape.
+                stages = snapshot_feedback_type()
+                pending = {"$or": [{"$eq": ["$clinical_review.status", "pending"]},
+                    {"$eq": [{"$ifNull": ["$clinical_review", None]}, None]},
+                    {"$eq": ["$clinical_review", {}]}]}
+                group = {"$group": {"_id": None,
+                    "pending": {"$sum": {"$cond": [pending, 1, 0]}},
+                    "return_for_supplement": {"$sum": {"$cond": [
+                        {"$eq": ["$clinical_review.status", "return_for_supplement"]}, 1, 0]}},
+                    "verified": {"$sum": {"$cond": [
+                        {"$eq": ["$clinical_review.status", "verified"]}, 1, 0]}}}}
+                if (sub_pipeline[:len(stages)] != stages or len(sub_pipeline) != len(stages) + 2
+                        or sub_pipeline[-2] != {"$match": {"_feedback_type": "exercise",
+                            "execution_status": {"$in": ["completed", "partial"]}}}
+                        or sub_pipeline[-1] != group):
+                    raise _UnsupportedPipeline(sub_pipeline)
+                counts = {"pending": 0, "return_for_supplement": 0, "verified": 0}
+                versions = self.collections.get("rehab_plan_versions")
+                for row in rows:
+                    if row.get("execution_status") not in {"completed", "partial"}:
+                        continue
+                    version_id = row.get("version_id")
+                    version = (versions.docs.get(ObjectId(version_id)) if versions and
+                               isinstance(version_id, str) and ObjectId.is_valid(version_id) else None)
+                    if not version or any((version.get("plan_id") != row.get("plan_id"),
+                            version.get("patient_id") != row.get("patient_id"),
+                            version.get("workflow") != "patient_publication",
+                            version.get("status") not in {"published", "withdrawn"})):
+                        continue
+                    items = [item for item in version.get("items_snapshot", [])
+                             if item.get("item_id") == row.get("prescription_item_id")]
+                    if len(items) != 1 or items[0].get("intervention_type") != "exercise":
+                        continue
+                    review = row.get("clinical_review") or {}
+                    state = review.get("status", "pending")
+                    if state in counts:
+                        counts[state] += 1
+                result[name] = [{"_id": None, **counts}] if sum(counts.values()) else []
+                continue
             items = rows
             for stage in sub_pipeline:
                 if "$skip" in stage:
@@ -305,12 +365,12 @@ class ClosedLoopDatabase:
         return ClosedLoopTransactionClient(self._collections, hello=self.hello)
 
     def __getitem__(self, name):
-        return self._collections.setdefault(name, ClosedLoopCollection())
+        return self._collections.setdefault(name, ClosedLoopCollection(self._collections))
 
     def __getattr__(self, name):
         if name.startswith("_"):
             raise AttributeError(name)
-        return self._collections.setdefault(name, ClosedLoopCollection())
+        return self._collections.setdefault(name, ClosedLoopCollection(self._collections))
 
     async def list_collection_names(self):
         return list(self._collections)
@@ -629,6 +689,8 @@ class SinglePatientClosedLoopLocalTests(unittest.IsolatedAsyncioTestCase):
         doctor = SimpleNamespace(id=contract.OPERATOR_ID, role="doctor")
         seen = await feedback.list(plan, doctor)
         self.assertEqual(seen.total, 1)
+        self.assertEqual(seen.overview.review_counts.pending, 1)
+        self.assertEqual(sum(day.count for day in seen.overview.days), 1)
         self.assertEqual(seen.items[0].version_id, version_id)
         self.assertEqual(seen.items[0].attachments[0].id, media_id)
         self.assertEqual(

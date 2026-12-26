@@ -148,8 +148,8 @@ export const rehabClinicalWorkbench = {
   reviewFeedback: (planId: string, feedbackId: string, body: { expected_revision: number;
     status: 'verified' | 'return_for_supplement'; note: string }) => api.post<{ feedback: ClinicalFeedback }>(
     `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/${encodeURIComponent(feedbackId)}/review`, body),
-  trainingCycles: (planId: string, signal?: AbortSignal) => api.get<{ items: TrainingCycle[]; total: number }>(
-    `/rehabilitation/plans/${encodeURIComponent(planId)}/training-cycles`, { signal }),
+  trainingCycles: (planId: string, signal?: AbortSignal, skip = 0) => api.get<{ items: TrainingCycle[]; total: number }>(
+    `/rehabilitation/plans/${encodeURIComponent(planId)}/training-cycles`, { signal, ...(skip > 0 && { params: { skip, limit: 200 } }) }),
   createTrainingCycle: (planId: string, body: { request_id: string; title: string; start_date: string; end_date: string }) =>
     api.post<{ cycle: TrainingCycle; created: boolean }>(`/rehabilitation/plans/${encodeURIComponent(planId)}/training-cycles`, body),
   updateTrainingCycle: (planId: string, cycleId: string, body: { request_id: string; expected_revision: number;

@@ -138,12 +138,14 @@ class RehabTrainingCycleService:
                     "reviewed_at": (row.get("clinical_review") or {}).get("reviewed_at")}
                     for row in verified]}
 
-    async def list(self, plan_id, actor):
+    async def list(self, plan_id, actor, skip=0, limit=200):
         plan = await self._plan(plan_id)
         await self.publication._authorize(plan, actor, None, write=False)
-        cycles = await self.cycles.find({"plan_id": str(plan["_id"])}).sort("start_date", 1).to_list(length=200)
+        query = {"plan_id": str(plan["_id"])}
+        total = await self.cycles.count_documents(query)
+        cycles = await self.cycles.find(query).sort([("start_date", 1), ("_id", 1)]).skip(skip).limit(limit).to_list(length=limit)
         if not cycles:
-            return {"items": [], "total": 0, **({"tracking": await tracking_summary(self.db, plan)}
+            return {"items": [], "total": total, "skip": skip, "limit": limit, **({"tracking": await tracking_summary(self.db, plan)}
                 if plan.get("episode_id") and actor.role in {"doctor", "health_manager"} else {})}
         bounds = [_period_bounds(cycle["start_date"], cycle["end_date"]) for cycle in cycles]
         query = {"plan_id": str(plan["_id"]), "event_type": PATIENT_REPORT, "schema_version": REPORT_SCHEMA,
@@ -181,7 +183,7 @@ class RehabTrainingCycleService:
                         counts[index][key] += 1
                     index -= 1
         items = [self._projection(cycle, count) for cycle, count in zip(cycles, counts)]
-        page = {"items": items, "total": len(items)}
+        page = {"items": items, "total": total, "skip": skip, "limit": limit}
         if plan.get("episode_id") and actor.role in {"doctor", "health_manager"}:
             page["tracking"] = await tracking_summary(self.db, plan)
         return page
@@ -221,8 +223,8 @@ class RehabTrainingCycleService:
                 raise _error("REHAB_TRAINING_CYCLE_CONFLICT", "训练周期已创建，请刷新后重试") from None
             await self.publication._touch_plan(plan, session)
             await self._record_operation(operation_key, fingerprint, str(plan["_id"]), actor, cycle["_id"], session)
-            return {"cycle": self._projection(cycle, {"feedback_count": 0, "verified_count": 0,
-                    "pending_reviews_count": 0}), "created": True}
+            counts = await self._count_cycle_feedback(str(plan["_id"]), cycle, session=session)
+            return {"cycle": self._projection(cycle, counts), "created": True}
         return await run_rehab_transaction(self.db, write)
 
     async def update(self, plan_id, cycle_id, actor, payload: TrainingCycleUpdate):

@@ -1,7 +1,7 @@
 """Training review, supplement and plan-level cycle acceptance integration tests."""
 import os
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -137,6 +137,52 @@ class TrainingCycleReplicaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(error.exception.error_code, "REHAB_TRAINING_CYCLE_HISTORY_INVALID")
         with self.assertRaises(AppBaseException):
             await self.cycles.list(str(self.plan), SimpleNamespace(id=str(ObjectId()), role="patient", is_active=True))
+
+    async def test_cycle_pagination_exposes_hidden_unaccepted_cycle(self):
+        # Reproduce the previously unreachable 201st cycle without touching another database.
+        start = datetime(2025, 1, 1, tzinfo=timezone.utc)
+        rows = []
+        for number in range(201):
+            date = (start + timedelta(days=number)).date().isoformat()
+            rows.append({"_id": str(ObjectId()), "plan_id": str(self.plan), "patient_id": str(self.patient),
+                         "title": f"周期 {number + 1}", "start_date": date, "end_date": date,
+                         "status": "open" if number == 200 else "accepted", "revision": 0,
+                         **({"acceptance": {"note": "已核验", "accepted_at": start}} if number < 200 else {})})
+        await self.db.rehab_training_cycles.insert_many(rows)
+        base = f"/api/rehabilitation/plans/{self.plan}/training-cycles"
+        first = await self.client.get(base)
+        last = await self.client.get(base, params={"skip": 200, "limit": 200})
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(last.status_code, 200)
+        self.assertEqual(first.json()["total"], 201)
+        self.assertEqual(len(first.json()["items"]), 200)
+        self.assertEqual(last.json()["total"], 201)
+        self.assertEqual([item["id"] for item in last.json()["items"]], [rows[-1]["_id"]])
+        self.assertEqual((await self.client.get(base, params={"skip": 201})).json()["total"], 201)
+        self.assertEqual((await self.client.get(base, params={"limit": 201})).status_code, 422)
+        self.route_actor = self.doctor_actor
+        accepted = await self.client.post(f"{base}/{rows[-1]['_id']}/acceptance", json={
+            "request_id": "accept-last-201-cycle", "expected_revision": 0, "note": "已核对训练"})
+        self.assertEqual(accepted.status_code, 200, accepted.text)
+        self.assertEqual(accepted.json()["cycle"]["status"], "accepted")
+        self.assertEqual((await self.client.get(base, params={"skip": 200})).json()["items"][0]["status"], "accepted")
+
+    async def test_create_receipt_counts_existing_feedback_before_retry(self):
+        await self.db.rehab_execution_events.insert_one({
+            "plan_id": str(self.plan), "patient_id": str(self.patient), "event_type": "patient_report",
+            "schema_version": 1, "version_id": str(self.version), "prescription_item_id": str(self.item),
+            "event_id": uuid4().hex, "performed_at": datetime(2025, 1, 15, tzinfo=timezone.utc),
+            "execution_status": "completed", "clinical_review": {"status": "pending"},
+        })
+        self.route_actor = self.doctor_actor
+        base = f"/api/rehabilitation/plans/{self.plan}/training-cycles"
+        body = {"request_id": "existing-feedback-test", "title": "合成周期", "start_date": "2025-01-01", "end_date": "2025-01-31"}
+        created = await self.client.post(base, json=body)
+        replay = await self.client.post(base, json=body)
+        self.assertEqual((created.status_code, replay.status_code), (201, 200))
+        for response in (created, replay):
+            cycle = response.json()["cycle"]
+            self.assertEqual((cycle["feedback_count"], cycle["verified_count"], cycle["pending_reviews_count"]), (1, 0, 1))
 
     async def test_review_return_requires_patient_supplement_before_verification_and_acceptance(self):
         await self.cycles.create(str(self.plan), self.doctor_actor,

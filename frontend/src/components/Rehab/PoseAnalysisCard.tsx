@@ -49,19 +49,25 @@ function SkeletonPreview({ planId, mediaId }: { planId: string; mediaId: string 
   </>;
 }
 
-export function PoseAnalysisCard({
-  planId,
-  feedbackId,
-  allowReanalyze = false,
-  compact = false,
-}: {
+interface PoseAnalysisProps {
   planId: string;
   feedbackId: string;
   allowReanalyze?: boolean;
   compact?: boolean;
-}) {
+}
+
+export function PoseAnalysisCard(props: PoseAnalysisProps) {
+  return <FeedbackAnalysis key={`${props.planId}/${props.feedbackId}`} {...props} />;
+}
+
+function FeedbackAnalysis({
+  planId, feedbackId, allowReanalyze = false, compact = false,
+}: PoseAnalysisProps) {
   const [items, setItems] = useState<PoseAnalysisResult[]>([]);
   const [loading, setLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
+  const [bindingPending, setBindingPending] = useState(false);
+  const [readFailed, setReadFailed] = useState(false);
   const [reanalyzingId, setReanalyzingId] = useState('');
   const pollCount = useRef(0);
 
@@ -69,9 +75,14 @@ export function PoseAnalysisCard({
     return rehabPublications.feedbackPoseAnalyses(planId, feedbackId, signal).then(({ data }) => {
       if (signal?.aborted) return;
       const list = Array.isArray(data?.items) ? data.items : [];
+      setReadFailed(false);
+      setBindingPending(!!data?.pose_binding_pending);
       setItems(list);
     }).catch(() => {
-      if (!signal?.aborted) setItems([]);
+      if (!signal?.aborted) {
+        setReadFailed(true);
+        setItems([]);
+      }
     }).finally(() => {
       if (!signal?.aborted) setLoading(false);
     });
@@ -83,11 +94,11 @@ export function PoseAnalysisCard({
     setLoading(true);
     load(controller.signal);
     return () => controller.abort();
-  }, [load]);
+  }, [load, retry]);
 
   useEffect(() => {
     const hasPending = items.some(item => item.status === 'pending' || item.status === 'processing');
-    if (!hasPending || pollCount.current >= 6) return;
+    if (loading || !hasPending || pollCount.current >= 6) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       pollCount.current += 1;
@@ -97,7 +108,7 @@ export function PoseAnalysisCard({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [items, load]);
+  }, [items, load, loading]);
 
   const handleReanalyze = async (mediaId: string) => {
     setReanalyzingId(mediaId);
@@ -119,10 +130,14 @@ export function PoseAnalysisCard({
     );
   }
 
-  if (items.length === 0) return null;
+  if (!items.length && !bindingPending && !readFailed) return null;
 
   return (
     <Stack spacing={1} sx={{ mt: 0.5 }}>
+      {(bindingPending || readFailed) && <Box role="status">
+        <Typography variant="body2">{readFailed ? '暂时无法读取视频分析，反馈已保存。' : '反馈已保存，部分视频分析尚未关联。'}</Typography>
+        <Button size="small" disabled={loading} onClick={() => setRetry(value => value + 1)}>{readFailed ? '重新读取视频分析' : '重试关联'}</Button>
+      </Box>}
       {items.map(item => {
         const evalData = item.evaluation;
         const badge = evalData ? ASSESSMENT_META[evalData.assessment] : null;

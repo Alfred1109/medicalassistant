@@ -1,3 +1,4 @@
+import { readTrainingCycles } from '../../services/trainingCycles';
 import VoiceInput from '../../components/common/VoiceInput';
 import ProgressOverview, { trainingReview } from './ProgressOverview';
 import WorkspaceLead from '../../components/common/WorkspaceLead';
@@ -199,10 +200,12 @@ function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable }: { pl
         uploaded.current.push({ key, id: data.id });
         mediaIds.push(data.id);
       }
-      await rehabPublications.submitFeedback(plan.id, { event_id: attempt.current, version_id: plan.version_id,
+      const { data: receipt } = await rehabPublications.submitFeedback(plan.id, { event_id: attempt.current, version_id: plan.version_id,
         prescription_item_id: itemId, execution_status: status, feelings: feelings.trim(),
         performed_at: new Date(when).toISOString(), media_ids: mediaIds, ...(diary ? { diet_log: diary } : {}) });
-      const notice = isDiet ? text('饮食记录已提交，医护可以查看。', 'Your care team can now see your meal entry.')
+      const notice = receipt?.pose_binding_pending
+        ? text('反馈已保存，视频分析尚未关联。查看执行记录时会重试，无需重复提交。', 'Feedback saved. Video analysis will reconnect when you open the record. No need to resubmit.')
+        : isDiet ? text('饮食记录已提交，医护可以查看。', 'Your care team can now see your meal entry.')
         : isExercise && status !== 'not_done' ? text('执行记录已提交，训练视频等待医护核验。', 'Your activity was recorded; the video awaits clinical review.')
         : uiLabel("反馈已提交，医护可以查看。");
       setFeelings(''); setWhen(''); setStatus(''); setFiles([]); setMealType(''); setFoods(''); clearEstimate();
@@ -278,7 +281,7 @@ function QuestionnairePlanItem({ item }: { item: PublishedRehabPlan['items'][num
   </Paper>;
 }
 
-function SupplementForm({ planId, feedbackId, onSaved }: { planId: string; feedbackId: string; onSaved: () => void }) {
+function SupplementForm({ planId, feedbackId, onSaved }: { planId: string; feedbackId: string; onSaved: (pending: boolean) => void }) {
   const { label: uiLabel } = useInterface();
   const [note, setNote] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -298,8 +301,8 @@ function SupplementForm({ planId, feedbackId, onSaved }: { planId: string; feedb
         if (!data?.id) throw new Error('视频上传失败');
         uploaded.current = { file, id: data.id };
       }
-      await rehabPublications.supplement(planId, feedbackId, { event_id: attempt.current, note: note.trim(), media_ids: [uploaded.current.id] });
-      setNote(''); setFile(null); attempt.current = null; uploaded.current = null; onSaved();
+      const { data: receipt } = await rehabPublications.supplement(planId, feedbackId, { event_id: attempt.current, note: note.trim(), media_ids: [uploaded.current.id] });
+      setNote(''); setFile(null); attempt.current = null; uploaded.current = null; onSaved(!!receipt?.pose_binding_pending);
     } catch { setError(uiLabel("补充提交失败，请刷新反馈或重试。")); }
     finally { setPending(false); }
   };
@@ -499,27 +502,43 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
 function PatientCycles({ planId }: { planId: string }) {
   const { label: uiLabel } = useInterface();
   const [cycles, setCycles] = useState<PatientTrainingCycle[]>([]);
+  const [cycleTotal, setCycleTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [reload, setReload] = useState(0);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     const controller = new AbortController();
-    rehabPublications.trainingCycles(planId, controller.signal).then(({ data }) => {
-      if (!Array.isArray(data.items)) throw new Error('invalid cycles');
-      if (!controller.signal.aborted) setCycles(data.items);
+    setLoading(true);
+    setError('');
+    readTrainingCycles(async skip => (await rehabPublications.trainingCycles(planId, controller.signal, skip)).data).then(result => {
+      if (!controller.signal.aborted) { setCycles(result.items); setCycleTotal(result.total); }
     }).catch(() => { if (!controller.signal.aborted) setError(uiLabel("暂时无法读取训练周期。")); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [planId, uiLabel]);
+  }, [planId, uiLabel, reload]);
+  const loadMore = async () => {
+    if (loadingMore || cycles.length >= cycleTotal) return;
+    setLoadingMore(true); setError('');
+    try {
+      const result = await readTrainingCycles(async skip => (await rehabPublications.trainingCycles(planId, undefined, skip)).data, cycles, cycleTotal);
+      setCycles(result.items); setCycleTotal(result.total);
+    } catch { setError(uiLabel('暂时无法继续读取，已保留当前列表。')); }
+    finally { setLoadingMore(false); }
+  };
   if (!loading && !error && !cycles.length) return null;
   const accepted = cycles.filter(cycle => cycle.status === "accepted").length;
   return <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}><Stack spacing={1}>
     <Typography variant="h6">{uiLabel("训练周期与验收")}</Typography>
-    {error && <Alert severity="error">{error}</Alert>}
+    {error && <Alert severity="error">{error}
+      <Box><Button onClick={() => setReload(value => value + 1)}>{uiLabel('重新读取训练周期')}</Button></Box>
+    </Alert>}
     {loading && <CircularProgress size={20} aria-label={uiLabel("正在加载训练周期")} />}
-    {!error && cycles.length > 0 && cycles.length < 200 && <>
-      <Typography variant="body2">{uiLabel('已验收周期')} {accepted} / {cycles.length}</Typography>
+    {!error && cycles.length > 0 && <>
+      <Typography variant="body2">{uiLabel('已显示的周期中，已验收')} {accepted} / {cycles.length}</Typography>
       <LinearProgress variant="determinate" aria-label={uiLabel('已验收周期')} value={100 * accepted / cycles.length} />
     </>}
+    {!loading && !error && cycles.length < cycleTotal && <Button disabled={loadingMore} onClick={loadMore}>{loadingMore ? uiLabel('正在读取周期…') : `${uiLabel('加载更多周期')}（${cycles.length} / ${cycleTotal}）`}</Button>}
     {cycles.map(cycle => <Box key={cycle.id}><Typography>{cycle.title} · {cycle.start_date} – {cycle.end_date}</Typography>
       <Typography variant="body2">{cycle.status === 'accepted' ? uiLabel("医护已完成周期验收") : uiLabel("周期尚未验收")}{cycle.acceptance?.accepted_at ? ` · ${dateText(cycle.acceptance.accepted_at)}` : ''}</Typography>
       {cycle.acceptance?.note && <Typography variant="body2">{uiLabel("医护验收意见：")}{cycle.acceptance.note}</Typography>}</Box>)}
@@ -600,7 +619,7 @@ function PatientProgressSummary({ plan, accountId }: { plan: PublishedRehabPlan;
       </Box>)}
     </Stack>
     <Stack spacing={1.5}>
-      <PatientCycles planId={plan.id} />
+      <PatientCycles key={plan.id} planId={plan.id} />
     </Stack></Box>
   </Stack>;
 }
@@ -733,7 +752,7 @@ export function PatientPlanDetail() {
 }
 
 function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: string }) {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
   const { returnTo } = usePageBack();
   const navigate = useNavigate();
   const location = useLocation();
@@ -765,13 +784,13 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
   const [targetRow, setTargetRow] = useState<PatientRehabFeedback | null>(null);
   const [targetError, setTargetError] = useState(false);
   const [resolvedTarget, setResolvedTarget] = useState('');
-  const [supplementSaved, setSupplementSaved] = useState(false);
+  const [supplementSaved, setSupplementSaved] = useState<'saved' | 'pending' | null>(null);
   const [openSupplements, setOpenSupplements] = useState<string[]>([]);
   const [visitedSupplements, setVisitedSupplements] = useState<string[]>([]);
   const loadedPages = useRef(1);
   const nextRequest = useRef<AbortController | null>(null);
   const targetFeedbackId = /^#feedback-([a-f\d]{24})$/i.exec(location.hash)?.[1];
-  useEffect(() => { setSupplementSaved(false); }, [targetFeedbackId]);
+  useEffect(() => { setSupplementSaved(null); }, [targetFeedbackId]);
   const publishedPlanId = plan?.id;
   const outstandingFeedback = [...outstandingRows];
   if (targetRow && !outstandingFeedback.some(row => row.id === targetRow.id)) outstandingFeedback.push(targetRow);
@@ -914,7 +933,7 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
     {plan && (outstandingError || targetError) && <Alert severity="warning" action={<Button onClick={() => setHistoryReload(value => value + 1)}>{uiLabel("重试")}</Button>}>
       {uiLabel("部分待补交的训练反馈暂时无法读取。")}
     </Alert>}
-    {plan && supplementSaved && <Alert severity="success">{uiLabel('补充材料已提交，等待医护重新核验。')}</Alert>}
+    {plan && supplementSaved && <Alert severity="success">{supplementSaved === 'pending' ? text('补充材料已保存，视频分析尚未关联。查看执行记录时会重试，无需重复提交。', 'Supplement saved. Video analysis will reconnect when you open the record. No need to resubmit.') : uiLabel('补充材料已提交，等待医护重新核验。')}</Alert>}
     {plan && !supplementSaved && targetFeedbackId && resolvedTarget === targetFeedbackId && <Alert severity="info">
       {uiLabel("这条反馈当前没有待补交事项。")}
     </Alert>}
@@ -931,7 +950,7 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
             {uiLabel(openSupplements.includes(record.id) ? '收起补交' : '填写补交')}
           </Button>
           {visitedSupplements.includes(record.id) && <Box sx={{ display: openSupplements.includes(record.id) ? 'block' : 'none' }}>
-            <SupplementForm planId={plan.id} feedbackId={record.id} onSaved={() => { setSupplementSaved(true); setHistoryReload(value => value + 1); }} />
+            <SupplementForm planId={plan.id} feedbackId={record.id} onSaved={pending => { setSupplementSaved(pending ? 'pending' : 'saved'); setHistoryReload(value => value + 1); }} />
           </Box>}
         </Box>)}
         {loadedPages.current * 20 < outstandingTotal && <Button disabled={outstandingLoading} onClick={loadMoreOutstanding}>
@@ -942,7 +961,7 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
     {plan && <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}><PlanSummary key={plan.version_id} plan={plan} history={recent}
       onFeedbackSaved={() => { setHistoryPage(0); setHistoryReload(value => value + 1); }}
       onUnavailable={() => { setPlan(null); setHistory([]); setError(uiLabel("当前无权查看该方案或方案已撤回，请刷新确认。")); }} /></Paper>}
-    {plan && <PatientCycles planId={plan.id} />}
+    {plan && <PatientCycles key={plan.id} planId={plan.id} />}
     </Stack>
     {journal && plan && <Paper id="execution-history" tabIndex={-1} variant="outlined" sx={{ scrollMarginTop:96, p: { xs: 2, sm: 3 } }}><Stack spacing={2}>
       <Typography component="h1" variant="h5">{uiLabel("执行记录")}</Typography>

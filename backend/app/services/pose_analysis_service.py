@@ -196,7 +196,9 @@ class PoseAnalysisService:
         await ensure_pose_analysis_indexes(self.db)
         now = _now_utc()
         existing = await self.coll.find_one({"media_id": media_id})
-        if existing and existing.get("status") in {"pending", "processing", "completed"}:
+        if existing:
+            if existing.get("plan_id") != plan_id or existing.get("patient_id") != patient_id:
+                raise ValueError("Analysis media owner mismatch")
             return _project_analysis(existing)  # type: ignore[return-value]
 
         doc = {
@@ -220,7 +222,16 @@ class PoseAnalysisService:
             "updated_at": now,
             "completed_at": None,
         }
-        await self.coll.update_one({"media_id": media_id}, {"$set": doc}, upsert=True)
+        # Two readers can both notice a missing job. Only its creator may schedule
+        # it, and a later read must not erase a concurrent binding or a retry.
+        inserted = await self.coll.update_one(
+            {"media_id": media_id}, {"$setOnInsert": doc}, upsert=True)
+        if inserted.matched_count:
+            current = await self.coll.find_one({
+                "media_id": media_id, "plan_id": plan_id, "patient_id": patient_id})
+            if not current:
+                raise ValueError("Analysis media owner mismatch")
+            return _project_analysis(current)  # type: ignore[return-value]
         self._schedule_task(media_id)
         return _project_analysis(doc)  # type: ignore[return-value]
 
@@ -279,35 +290,55 @@ class PoseAnalysisService:
         exercise_name: str = "",
         body_part: str = "",
         guidance_video_url: str = "",
-    ) -> None:
-        if not media_ids:
-            return
+        plan_id: Optional[str] = None,
+        patient_id: Optional[str] = None,
+    ) -> bool:
+        complete = True
         reference_profile = None
-        if guidance_video_url:
-            reference_profile = await self.get_or_extract_reference(guidance_video_url)
-
-        now = _now_utc()
+        reference_loaded = False
         for media_id in media_ids:
-            doc = await self.coll.find_one({"media_id": media_id})
-            if not doc:
-                continue
-            updates: Dict[str, Any] = {
-                "feedback_id": feedback_id,
-                "prescription_item_id": prescription_item_id,
-                "exercise_name": exercise_name,
-                "body_part": body_part,
-                "guidance_video_url": guidance_video_url,
-                "updated_at": now,
-            }
-            if doc.get("status") == "completed" and doc.get("joint_rom") is not None and doc.get("quality") is not None:
-                updates["evaluation"] = evaluate_pose_from_metrics(
-                    doc["joint_rom"],
-                    doc["quality"],
-                    exercise_name=exercise_name,
-                    body_part=body_part,
-                    reference_profile=reference_profile,
-                )
-            await self.coll.update_one({"media_id": media_id}, {"$set": updates})
+            query = {"media_id": media_id}
+            if plan_id is not None:
+                query["plan_id"] = plan_id
+            if patient_id is not None:
+                query["patient_id"] = patient_id
+            doc = await self.coll.find_one(query)
+            attempt_id = doc.get("attempt_id") if doc else None
+            for _ in range(16):
+                if not doc or doc.get("attempt_id") != attempt_id or doc.get("feedback_id") not in (None, feedback_id):
+                    complete = False
+                    break
+                if doc.get("feedback_id") == feedback_id:
+                    if doc.get("prescription_item_id") != prescription_item_id:
+                        complete = False
+                    break
+                if guidance_video_url and not reference_loaded:
+                    reference_profile = await self.get_or_extract_reference(guidance_video_url)
+                    reference_loaded = True
+                updates: Dict[str, Any] = {
+                    "feedback_id": feedback_id,
+                    "prescription_item_id": prescription_item_id,
+                    "exercise_name": exercise_name,
+                    "body_part": body_part,
+                    "guidance_video_url": guidance_video_url,
+                    "updated_at": _now_utc(),
+                }
+                if doc.get("status") == "completed" and doc.get("joint_rom") is not None and doc.get("quality") is not None:
+                    updates["evaluation"] = evaluate_pose_from_metrics(
+                        doc["joint_rom"], doc["quality"], exercise_name=exercise_name,
+                        body_part=body_part, reference_profile=reference_profile,
+                    )
+                # Completion can win after the read. Retry against its metrics, but
+                # never attach this feedback to a replacement attempt or owner.
+                saved = await self.coll.update_one({**query, "feedback_id": doc.get("feedback_id"),
+                    "prescription_item_id": doc.get("prescription_item_id"),
+                    "attempt_id": attempt_id, "status": doc.get("status")}, {"$set": updates})
+                if saved.matched_count:
+                    break
+                doc = await self.coll.find_one(query)
+            else:
+                complete = False
+        return complete
 
     async def preview(self, plan_id, media_id, path):
         from app.services.pose_preview import render_preview
@@ -377,48 +408,46 @@ class PoseAnalysisService:
                 exercise_name=initial_name,
                 body_part=initial_part,
             )
-            latest = await self.coll.find_one({"media_id": media_id}) or doc
-            final_name = latest.get("exercise_name") or initial_name
-            final_part = latest.get("body_part") or initial_part
-            final_guidance_url = latest.get("guidance_video_url") or doc.get("guidance_video_url") or ""
-            reference_profile = None
-            if final_guidance_url:
-                reference_profile = await self.get_or_extract_reference(final_guidance_url)
-            evaluation = result["evaluation"]
-            if (final_name, final_part) != (initial_name, initial_part) or reference_profile is not None:
-                evaluation = evaluate_pose_from_metrics(
-                    result["joint_rom"],
-                    result["quality"],
-                    exercise_name=final_name,
-                    body_part=final_part,
-                    reference_profile=reference_profile,
+            # A binding may arrive while reference extraction or evaluation runs.
+            # Compare the exact context used for evaluation before publishing it.
+            for _ in range(16):
+                latest = await self.coll.find_one(attempt)
+                if not latest or latest.get("status") != "processing":
+                    break
+                final_name = latest.get("exercise_name") or ""
+                final_part = latest.get("body_part") or ""
+                final_guidance_url = latest.get("guidance_video_url") or ""
+                reference_profile = None
+                if final_guidance_url:
+                    reference_profile = await self.get_or_extract_reference(final_guidance_url)
+                evaluation = result["evaluation"]
+                if (final_name, final_part) != (initial_name, initial_part) or reference_profile is not None:
+                    evaluation = evaluate_pose_from_metrics(
+                        result["joint_rom"], result["quality"], exercise_name=final_name,
+                        body_part=final_part, reference_profile=reference_profile,
+                    )
+                now = _now_utc()
+                context = {key: latest.get(key) for key in (
+                    "feedback_id", "prescription_item_id", "exercise_name", "body_part", "guidance_video_url")}
+                saved = await self.coll.update_one(
+                    {**attempt, "status": "processing", **context},
+                    {"$set": {"status": "completed", "preview": result.get("preview"),
+                        "video_meta": result["video_meta"], "quality": result["quality"],
+                        "joint_rom": result["joint_rom"], "evaluation": evaluation, "error": None,
+                        "updated_at": now, "completed_at": now}},
                 )
-
-            now = _now_utc()
-            await self.coll.update_one(
-                attempt,
-                {
-                    "$set": {
-                        "status": "completed",
-                        "preview": result.get("preview"),
-                        "video_meta": result["video_meta"],
-                        "quality": result["quality"],
-                        "joint_rom": result["joint_rom"],
-                        "evaluation": evaluation,
-                        "error": None,
-                        "updated_at": now,
-                        "completed_at": now,
-                    }
-                },
-            )
+                if saved.matched_count:
+                    break
+            else:
+                raise RuntimeError("分析上下文持续变化，请重新分析")
         except asyncio.CancelledError:
-            await self.coll.update_one(attempt, {"$set": {
+            await self.coll.update_one({**attempt, "status": "processing"}, {"$set": {
                 "status": "failed", "error": "分析中断，请重新分析", "updated_at": _now_utc()}})
             raise
         except Exception as exc:
             logger.warning("Pose analysis failed for media %s: %s", media_id, exc)
             await self.coll.update_one(
-                attempt,
+                {**attempt, "status": "processing"},
                 {
                     "$set": {
                         "status": "failed",

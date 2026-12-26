@@ -14,11 +14,11 @@ Only the authenticated patient can submit. The transaction rechecks plan ownersh
 New submissions require the parent's current publication pointer, a published
 `patient_publication` version belonging to that plan and patient, and an item
 present in that version's frozen `items_snapshot`. A version change requires the
-patient to refresh and reconfirm. Cancellation, archive or withdrawal prevents
-new submissions. A completed plan can retain its published version and accept
-patient recollections. Authenticated, authorized users can still read historical
-reports, including after a withdrawal; every historical reference is validated
-against its exact frozen publication and item.
+patient to refresh and reconfirm. Cancellation, archive, withdrawal and a recorded
+clinical closure (`completion`) prevent new submissions. Older plans with only
+`status=completed` can still accept recollections against a current publication.
+Authorized users retain access to historical reports, including after withdrawal.
+Every historical reference is checked against its frozen publication and item.
 
 `rehab_execution_events` is the only report store. New reports use
 `event_type=patient_report`, `schema_version=1` and the protected stored event key
@@ -32,6 +32,19 @@ failure stops writes; there is no read-before-insert fallback. Payloads are
 normalized and hashed. A matching request returns the original record; the same
 key with changed content returns conflict. A successful request can be replayed
 after a new version is published, because a replay does not create new feedback.
+
+The same replay rule applies after clinical closure. A committed report or
+supplement may include `pose_binding_pending: true`. Show the saved receipt and
+offer to refresh the video analysis. Retrying the same event keeps its original
+identity. Never submit a second report to retry video processing.
+
+An authorized `GET …/patient-feedback/{feedback_id}/pose-analyses` can repair a
+missing association using the frozen exercise. For a missing analysis job it
+checks the plan, patient, exact report or supplement event and original file
+before scheduling work. A missing file leaves that video pending. Only results
+matching the patient, feedback and prescription item are shown. Completion
+checks the evaluation context again in case an association changed while video
+processing was under way. This technical recovery does not perform clinical review.
 
 Writes use MongoDB snapshot/majority transactions. Real internal `_access_fence`
 writes on accounts and `_publication_fence` writes on the parent plan cause

@@ -183,19 +183,19 @@ export const rehabPublications = {
   submitFeedback: (planId: string, body: { event_id: string; version_id: string; prescription_item_id: string;
     execution_status: PatientRehabFeedback['execution_status']; feelings: string; performed_at: string; media_ids?: string[];
     diet_log?: DietDiaryEntry; medication_log?: MedicationDoseEntry }) =>
-    api.post<{ feedback: PatientRehabFeedback; created: boolean }>(
+    api.post<{ feedback: PatientRehabFeedback; created: boolean; pose_binding_pending?: boolean }>(
       `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback`, body),
   feedback: (planId: string, skip: number, limit: number, signal?: AbortSignal,
              filter?: { journal: true; category?: string; day?: string } | { feedback_id: string } | { review_status: 'return_for_supplement' }) =>
     api.get<{ items: PatientRehabFeedback[]; total: number; overview?: FeedbackOverview | null; week?: { records: number; completed: number; training_days: number } }>(
       `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback`, { params: { skip, limit, ...filter }, signal }),
   supplement: (planId: string, feedbackId: string, body: { event_id: string; note: string; media_ids: string[] }) =>
-    api.post(`/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/${encodeURIComponent(feedbackId)}/supplements`, body),
-  trainingCycles: (planId: string, signal?: AbortSignal) => api.get<{ items: PatientTrainingCycle[] }>(
-    `/rehabilitation/plans/${encodeURIComponent(planId)}/training-cycles`, { signal }),
+    api.post<{ feedback: PatientRehabFeedback; created: boolean; pose_binding_pending?: boolean }>(`/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/${encodeURIComponent(feedbackId)}/supplements`, body),
+  trainingCycles: (planId: string, signal?: AbortSignal, skip = 0) => api.get<{ items: PatientTrainingCycle[]; total?: number }>(
+    `/rehabilitation/plans/${encodeURIComponent(planId)}/training-cycles`, { signal, ...(skip > 0 && { params: { skip, limit: 200 } }) }),
   mediaPoseAnalysis: (planId: string, mediaId: string, signal?: AbortSignal) => api.get<PoseAnalysisResult>(
     `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/media/${encodeURIComponent(mediaId)}/pose-analysis`, { signal }),
-  feedbackPoseAnalyses: (planId: string, feedbackId: string, signal?: AbortSignal) => api.get<{ feedback_id: string; items: PoseAnalysisResult[] }>(
+  feedbackPoseAnalyses: (planId: string, feedbackId: string, signal?: AbortSignal) => api.get<{ feedback_id: string; items: PoseAnalysisResult[]; pose_binding_pending?: boolean }>(
     `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/${encodeURIComponent(feedbackId)}/pose-analyses`, { signal }),
   reanalyzeMediaPose: (planId: string, mediaId: string, body?: { exercise_name?: string; body_part?: string }) => api.post<PoseAnalysisResult>(
     `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/media/${encodeURIComponent(mediaId)}/pose-analysis/reanalyze`, body ?? {}),

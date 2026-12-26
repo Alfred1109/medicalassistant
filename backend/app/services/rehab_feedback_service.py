@@ -18,6 +18,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.services.rehab_feedback_snapshot import snapshot_feedback_type
 from app.core.exceptions import AppBaseException
+from app.core.logging import app_logger as logger
 from app.core.patient_access import PatientAccessError, is_domain_state_unavailable, patient_domain_context
 from app.patients.repository import ACCOUNT_LINKS
 from app.schemas.rehab_feedback import (
@@ -379,16 +380,11 @@ class RehabFeedbackService:
             except AppBaseException as error:
                 if not isinstance(error.__cause__, DuplicateKeyError) or attempt == 2:
                     raise
-        if result.created and result.feedback.intervention_type == "exercise":
-            video_ids = [item.id for item in result.feedback.attachments if item.content_type.startswith("video/")]
-            if video_ids:
-                await self._bind_pose_context(
-                    plan_id=result.feedback.plan_id,
-                    version_id=result.feedback.version_id,
-                    prescription_item_id=result.feedback.prescription_item_id,
-                    feedback_id=result.feedback.id,
-                    video_ids=video_ids,
-                )
+        feedback = result.feedback
+        if feedback.intervention_type == "exercise":
+            videos = [item.id for item in feedback.attachments if item.content_type.startswith("video/")]
+            if videos and not await self._ensure_pose_binding(feedback, videos):
+                result.pose_binding_pending = True
         return result
 
     async def review(self, plan_id, feedback_id, payload: ClinicalFeedbackReview, actor):
@@ -498,19 +494,13 @@ class RehabFeedbackService:
                        "clinical_review": review}
             return {"feedback": _response(updated), "created": True}
         result = await run_rehab_transaction(self.db, write)
-        if result.get("created"):
-            fb = result["feedback"]
-            last_sup = (fb.supplements or [{}])[-1]
-            video_ids = [item["id"] for item in (last_sup.get("attachments") or [])
-                         if str(item.get("content_type", "")).startswith("video/")]
-            if video_ids:
-                await self._bind_pose_context(
-                    plan_id=fb.plan_id,
-                    version_id=fb.version_id,
-                    prescription_item_id=fb.prescription_item_id,
-                    feedback_id=fb.id,
-                    video_ids=video_ids,
-                )
+        # A replay can refer to an earlier supplement, never assume it is the last one.
+        fb = result["feedback"]
+        saved = next(item for item in fb.supplements if item["event_id"] == supplement_event_id)
+        videos = [item["id"] for item in saved["attachments"]
+                  if str(item.get("content_type", "")).startswith("video/")]
+        if videos and not await self._ensure_pose_binding(fb, videos):
+            result["pose_binding_pending"] = True
         return result
 
     async def training_gaps(self, plan_id, patient_id, version_id, session):
@@ -812,31 +802,28 @@ class RehabFeedbackService:
             raise _error("REHAB_FEEDBACK_MEDIA_MISSING", "附件文件不存在", 404)
         return path, row["content_type"]
 
-    async def _bind_pose_context(self, *, plan_id: str, version_id: str, prescription_item_id: str,
-                                 feedback_id: str, video_ids: list[str]) -> None:
-        exercise_name, body_part, guidance_video_url = "", "", ""
-        if ObjectId.is_valid(version_id):
+    async def _ensure_pose_binding(self, feedback: PatientFeedbackResponse, video_ids: list[str]) -> bool:
+        """The committed, authorized feedback is the durable source for any retry."""
+        try:
             version = await self.db.rehab_plan_versions.find_one(
-                {"_id": ObjectId(version_id), "plan_id": plan_id},
-                {"items_snapshot": 1},
-            )
-            snapshot_item = next(
-                (entry for entry in (version or {}).get("items_snapshot", [])
-                 if isinstance(entry, dict) and entry.get("item_id") == prescription_item_id),
-                None,
-            )
-            if snapshot_item:
-                exercise_name = str(snapshot_item.get("name") or "")
-                body_part = str(snapshot_item.get("body_part") or "")
-                guidance_video_url = str(snapshot_item.get("guidance_video_url") or "")
-        await PoseAnalysisService(self.db).bind_feedback_context(
-            media_ids=video_ids,
-            feedback_id=feedback_id,
-            prescription_item_id=prescription_item_id,
-            exercise_name=exercise_name,
-            body_part=body_part,
-            guidance_video_url=guidance_video_url,
-        )
+                {"_id": ObjectId(feedback.version_id), "plan_id": feedback.plan_id},
+                {"items_snapshot": 1, "patient_id": 1})
+            item = next((row for row in (version or {}).get("items_snapshot", [])
+                         if isinstance(row, dict) and row.get("item_id") == feedback.prescription_item_id
+                         and row.get("intervention_type") == "exercise"), None)
+            if not item or not version.get("patient_id"):
+                return False
+            return await PoseAnalysisService(self.db).bind_feedback_context(
+                media_ids=video_ids, feedback_id=feedback.id, plan_id=feedback.plan_id,
+                patient_id=version["patient_id"],
+                prescription_item_id=feedback.prescription_item_id,
+                exercise_name=str(item.get("name") or ""), body_part=str(item.get("body_part") or ""),
+                guidance_video_url=str(item.get("guidance_video_url") or ""))
+        except Exception as exc:
+            # This optional analysis cannot roll back a committed patient report.
+            # Neither the patient text nor local video paths belong in this log.
+            logger.warning("Pose binding deferred after feedback commit (%s)", type(exc).__name__)
+            return False
 
     async def _authorized_media_row(self, plan_id: str, media_id: str, actor):
         plan = await self._plan(plan_id)
@@ -858,8 +845,19 @@ class RehabFeedbackService:
         pose_service = PoseAnalysisService(self.db)
         analysis = await pose_service.get_by_media_id(str(plan["_id"]), media_id)
         if analysis:
+            if analysis.get("patient_id") != plan["patient_id"]:
+                raise _error("REHAB_FEEDBACK_MEDIA_MISSING", "附件不存在", 404)
             return analysis
-        path = MEDIA_DIR / f"{media_id}{row.get('suffix') or ''}"
+        return await self._enqueue_saved_video(plan, row, pose_service)
+
+    @staticmethod
+    async def _enqueue_saved_video(plan, row, pose_service):
+        media_id = row["_id"]
+        suffix = MEDIA_TYPES.get(row.get("content_type", ""))
+        if (len(media_id) != 32 or any(char not in "0123456789abcdef" for char in media_id)
+                or suffix not in (".mp4", ".webm") or suffix != row.get("suffix")):
+            raise _error("REHAB_FEEDBACK_MEDIA_MISSING", "附件不存在", 404)
+        path = MEDIA_DIR / f"{media_id}{suffix}"
         if not path.is_file():
             raise _error("REHAB_FEEDBACK_MEDIA_MISSING", "附件文件不存在", 404)
         return await pose_service.enqueue_media_analysis(
@@ -899,15 +897,39 @@ class RehabFeedbackService:
         document = await self.events.find_one(query)
         if not document:
             raise _error("REHAB_FEEDBACK_NOT_FOUND", "训练反馈不存在", 404)
-        video_ids = [
-            item["id"] for item in (document.get("attachments") or [])
-            if str(item.get("content_type", "")).startswith("video/")
-        ]
-        for supplement in document.get("supplements") or []:
-            video_ids.extend(
-                item["id"] for item in (supplement.get("attachments") or [])
-                if str(item.get("content_type", "")).startswith("video/")
-            )
-        deduped = list(dict.fromkeys(video_ids))
-        items = await PoseAnalysisService(self.db).list_by_media_ids(str(plan["_id"]), deduped)
-        return {"feedback_id": feedback_id, "items": items}
+        video_events = {}
+        for event in [document, *(document.get("supplements") or [])]:
+            for item in event.get("attachments") or []:
+                if str(item.get("content_type", "")).startswith("video/"):
+                    video_events.setdefault(item["id"], event.get("event_id"))
+        deduped = list(video_events)
+        pose = PoseAnalysisService(self.db)
+        items = await pose.list_by_media_ids(str(plan["_id"]), deduped)
+        # A committed attachment may outlive the process that was enqueuing it.
+        # Only restore jobs for files owned by this exact report or supplement.
+        known = {item["media_id"] for item in items}
+        for media_id, event_id in video_events.items():
+            if media_id in known or not event_id:
+                continue
+            try:
+                row = await self.db.patient_feedback_media.find_one({
+                    "_id": media_id, "plan_id": str(plan["_id"]),
+                    "patient_id": plan["patient_id"], "bound_event_id": event_id})
+                if row:
+                    items.append(await self._enqueue_saved_video(plan, row, pose))
+            except Exception as exc:
+                logger.warning("Pose job recovery deferred (%s)", type(exc).__name__)
+        # Recover after an interrupted post-commit binding even without a second submit.
+        # Never present an unbound evaluation as belonging to this exercise.
+        def matches(item):
+            return (item["patient_id"] == plan["patient_id"]
+                    and item["feedback_id"] == str(document["_id"])
+                    and item["prescription_item_id"] == document["prescription_item_id"])
+
+        unbound = [item["media_id"] for item in items if not matches(item)]
+        if unbound:
+            await self._ensure_pose_binding(_response(document), unbound)
+            items = await pose.list_by_media_ids(str(plan["_id"]), deduped)
+        bound = [item for item in items if matches(item)]
+        return {"feedback_id": feedback_id, "items": bound,
+                **({"pose_binding_pending": True} if len(bound) < len(deduped) else {})}

@@ -164,6 +164,7 @@ class PatientFeedbackSupplement(BaseModel):
 class PatientFeedbackResult(BaseModel):
     feedback: PatientFeedbackResponse
     created: bool
+    pose_binding_pending: bool = False
 
 
 class ExecutionWeek(BaseModel):
