@@ -28,7 +28,6 @@ import {
 import {
   Add as AddIcon,
   Search as SearchIcon,
-  FitnessCenter as FitnessCenterIcon,
 } from '@mui/icons-material';
 
 import { RootState, AppDispatch } from '../../store';
@@ -63,7 +62,7 @@ const difficultyLevels = [
 ];
 
 const Exercises: React.FC = () => {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
   const dispatch = useDispatch<AppDispatch>();
   const exercises = useSelector(selectExercises);
   const { loading, error } = useReduxSelector((state: RootState) => state.rehab);
@@ -123,7 +122,7 @@ const Exercises: React.FC = () => {
   
   return (
     <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 3 }}>
         <Typography variant="h4" component="h1" gutterBottom>
           {uiLabel("康复练习库")}
         </Typography>
@@ -144,10 +143,11 @@ const Exercises: React.FC = () => {
       {/* 过滤器和搜索栏 */}
       <Paper sx={{ p: 2, mb: 3 }}>
         <Grid container spacing={2} alignItems="center">
-          <Grid item xs={12} sm={4}>
+          <Grid item xs={12}>
             <TextField
               fullWidth
               placeholder={uiLabel("搜索康复练习...")}
+              inputProps={{ 'aria-label': uiLabel("搜索康复练习...") }}
               value={searchTerm}
               onChange={handleSearchChange}
               InputProps={{
@@ -161,7 +161,11 @@ const Exercises: React.FC = () => {
               size="small"
             />
           </Grid>
-          <Grid item xs={12} sm={4}>
+          <Grid item xs={12}>
+            <Box component="details" sx={{ '& summary': { cursor: 'pointer', color: 'primary.main', py: 1 }, '& .MuiGrid-container': { mt: 0 } }}>
+              <summary>{text('筛选', 'Filters')}{(bodyPartFilter !== 'all' || difficultyFilter !== 'all') && ` (${(bodyPartFilter !== 'all' ? 1 : 0) + (difficultyFilter !== 'all' ? 1 : 0)})`}</summary>
+              <Grid container spacing={2}>
+          <Grid item xs={12} sm={6}>
             <FormControl fullWidth size="small">
               <InputLabel id="body-part-filter-label">{uiLabel("身体部位")}</InputLabel>
               <Select
@@ -179,7 +183,7 @@ const Exercises: React.FC = () => {
               </Select>
             </FormControl>
           </Grid>
-          <Grid item xs={12} sm={4}>
+          <Grid item xs={12} sm={6}>
             <FormControl fullWidth size="small">
               <InputLabel id="difficulty-filter-label">{uiLabel("难度级别")}</InputLabel>
               <Select
@@ -196,6 +200,9 @@ const Exercises: React.FC = () => {
                 ))}
               </Select>
             </FormControl>
+          </Grid>
+              </Grid>
+            </Box>
           </Grid>
         </Grid>
       </Paper>
@@ -255,25 +262,13 @@ const Exercises: React.FC = () => {
           {filteredExercises.map((exercise: any) => (
             <Grid item xs={12} sm={6} md={4} key={exercise._id || exercise.id}>
               <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-                {exercise.image_url ? (
+                {exercise.image_url && (
                   <CardMedia
                     component="img"
                     sx={{ height: 140 }}
                     image={exercise.image_url}
                     alt={exercise.name}
                   />
-                ) : (
-                  <Box 
-                    sx={{ 
-                      height: 140, 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      justifyContent: 'center',
-                      bgcolor: 'action.hover'
-                    }}
-                  >
-                    <FitnessCenterIcon fontSize="large" color="disabled" />
-                  </Box>
                 )}
                 <CardContent sx={{ flexGrow: 1 }}>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>

@@ -38,7 +38,7 @@ import { PatientPlanList } from '../RehabPlan/PatientPlans';
  * condition / goal 可选，用于过滤）。
  *
  * 后端不提供推荐历史与训练反馈接口，相关虚构板块已移除；
- * 选中患者后即以当前输入的病症/目标发起真实查询。
+ * 选中患者后可填写病症或目标，主动查询时才请求推荐。
  */
 
 // 难度中文映射（后端枚举 easy/medium/hard）
@@ -104,21 +104,21 @@ function PatientRecommendations({ role, accountId, patientId, patient, onChange 
       <Paper sx={{ p: { xs: 2, md: 3 }, mb: 3 }}>
         <WorkspaceHeading icon={<RecommendIcon color="primary" />} title={uiLabel("训练推荐")} />
         <Typography variant="body1" color="text.secondary" paragraph>
-          AI 建议，非处方
+          {text('AI 建议，非处方', 'AI suggestions, not a prescription')}
         </Typography>
 
         {/* 查询控件：患者（必填，后端 patient_id 必填） + 病症/目标（可选过滤） */}
         <Grid container spacing={2} alignItems="center">
-          <Grid item xs={12} sm={4}>
+          <Grid item xs={12} sm={hasPatient ? 4 : 6}>
             <PatientSelect fullWidth label={uiLabel("选择患者")} role={role} actorId={accountId}
               value={patientId ? (patient ?? { id: patientId, name: patientId }) : undefined}
               onChange={onChange} />
           </Grid>
+          {hasPatient && <>
           <Grid item xs={12} sm={3}>
             <TextField
               fullWidth
               label={uiLabel("病症（可选）")}
-              disabled={!hasPatient}
               value={condition}
               onChange={(e) => setCondition(e.target.value)}
             />
@@ -127,7 +127,6 @@ function PatientRecommendations({ role, accountId, patientId, patient, onChange 
             <TextField
               fullWidth
               label={uiLabel("康复目标（可选）")}
-              disabled={!hasPatient}
               value={goal}
               onChange={(e) => setGoal(e.target.value)}
             />
@@ -136,15 +135,14 @@ function PatientRecommendations({ role, accountId, patientId, patient, onChange 
             <Button
               variant="contained"
               fullWidth
-              disabled={!hasPatient || loading}
+              disabled={loading}
               onClick={submitCriteria}
             >
               {uiLabel("查询推荐")}
             </Button>
           </Grid>
+          </>}
         </Grid>
-
-
       </Paper>
 
       {/* 未选择患者 */}

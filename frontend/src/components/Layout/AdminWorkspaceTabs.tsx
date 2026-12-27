@@ -46,6 +46,8 @@ export default function AdminWorkspaceTabs({ home, active }: { home: string; act
     navigate(next?.destination ?? home, { state: { adminTabClose: id } });
   };
 
+  if (!pages.length && !activePath) return null;
+
   return <Box component="nav" aria-label={text('管理工作页', 'Open administration pages')} sx={{
     display: 'flex', alignItems: 'stretch', gap: '2px', overflowX: 'auto', mb: 2, px: 0.5, pt: 0.5,
     bgcolor: theme => alpha(theme.palette.primary.main, 0.07),

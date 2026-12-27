@@ -10,6 +10,8 @@ import {
   Alert,
   Box,
   Button,
+  Menu,
+  MenuItem,
   Container,
   Paper,
   Stack,
@@ -57,6 +59,7 @@ const AgentDetail = () => {
   const { data: selectedAgent, loading, error, reload } = useAsyncResource(load);
   const { ask, prompt } = useDecision(id);
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
+  const [managementAnchor, setManagementAnchor] = React.useState<HTMLElement | null>(null);
 
   const handleDelete = async () => {
     if (id && await ask('remove', '确定要删除这个助手吗？')) {
@@ -125,22 +128,20 @@ const AgentDetail = () => {
         >
           {taskPath ? text("返回任务", "Back to tasks") : uiLabel("返回")}{' '}</Button>
         {!selectedAgent.builtin && <>
-        <Button
-          variant="outlined"
-          color="primary"
-          startIcon={<EditIcon />}
-          component={Link}
-          to={`/app/agents/edit/${selectedAgent._id}`}
-          sx={{ mr: 1 }}
-        >
-          {uiLabel("编辑")}{' '}</Button>
-        <Button
-          variant="outlined"
-          color="error"
-          startIcon={<DeleteIcon />}
-          onClick={handleDelete}
-        >
-          {uiLabel("删除")}{' '}</Button>
+          <Button variant="outlined" aria-haspopup="menu" aria-expanded={Boolean(managementAnchor)}
+            aria-controls={managementAnchor ? 'agent-management-menu' : undefined}
+            onClick={event => setManagementAnchor(event.currentTarget)}>
+            {text('管理助手', 'Manage assistant')}
+          </Button>
+          <Menu id="agent-management-menu" anchorEl={managementAnchor} open={Boolean(managementAnchor)}
+            onClose={() => setManagementAnchor(null)}>
+            <MenuItem component={Link} to={`/app/agents/edit/${selectedAgent._id}`} onClick={() => setManagementAnchor(null)}>
+              <EditIcon fontSize="small" sx={{ mr: 1 }} />{uiLabel('编辑')}
+            </MenuItem>
+            <MenuItem onClick={() => { setManagementAnchor(null); void handleDelete(); }} sx={{ color: 'error.main' }}>
+              <DeleteIcon fontSize="small" sx={{ mr: 1 }} />{uiLabel('删除')}
+            </MenuItem>
+          </Menu>
         </>}
       </WorkspaceHeading>
       {deleteError && <Alert severity="error" sx={{ mb: 2 }}>{deleteError}</Alert>}

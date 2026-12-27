@@ -215,7 +215,7 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
   return <>
     {prompt}
     <Button disabled={disabled} onClick={() => start(false)} variant={contextLabel ? 'outlined' : 'text'}>{task?.label ?? (contextLabel ? '打开协作助手与疗程' : '疗程目标与随访准备')}</Button>
-    {stage && <Button startIcon={<AutoAwesome />} sx={{bgcolor:"action.hover"}} disabled={disabled} variant="outlined" onClick={() => start(true)}>
+    {stage && <Button startIcon={<AutoAwesome />} disabled={disabled} variant="text" onClick={() => start(true)}>
       AI 协作 · 分析{stageReview[stage].label}
     </Button>}
     <Dialog open={open} onClose={close} fullWidth maxWidth="sm" aria-labelledby={titleId}>
@@ -267,7 +267,7 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
                   刷新疗程
                 </Button>
               </Alert>}
-              <Button disabled={busy || dirty || !!decision.trim()} sx={{minHeight:44}} variant="outlined" onClick={() => run(analyze)}>分析全程依据</Button>
+              <Button disabled={busy || dirty || !!decision.trim()} sx={{minHeight:44, alignSelf:'flex-start'}} variant="text" onClick={() => run(analyze)}>分析全程依据</Button>
               {expired && <Alert ref={analysisResult} tabIndex={-1} severity="warning">
                 依据已变化或该次意见已处理，旧结果已停用。请重新分析后再决定。
                 {decision && <Typography variant="body2">原意见（未确认）：{decision}</Typography>}
@@ -332,9 +332,11 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
             {data.requires_binding && <Alert severity="warning">存在其他方案。请医生明确关联依据后再生成草稿或选择末次复评。</Alert>}
             {!data.assignment && !editable && !busy && <Typography>本方案尚未关联疗程。</Typography>}
             {data.facts && <>
+              <Divider />
+              <Typography component="h3" variant="subtitle1">随访准备与依据</Typography>
               <EpisodeFacts data={data} showPeriods={!advice?.periods} />
               {data.facts.stale && <Alert severity="warning">原随访依据已变化，需移除旧版并重新核对。</Alert>}
-              {!data.closed && data.assignment && <Button variant="outlined" disabled={busy || dirty} onClick={() => run(async () => {
+              {!data.closed && data.assignment && <Button variant="text" sx={{alignSelf:'flex-start', minHeight:44}} disabled={busy || dirty} onClick={() => run(async () => {
                 if (!await discard()) return;
                 setNote(''); setBrief(undefined); setSaved(false);
                 const result = await api.post<Brief>(url + '/brief', {}, {timeout:20000});
@@ -375,6 +377,8 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
               {data.assignment.conclusion && <><br/>阶段评价：{outcomes[data.assignment.outcome]} · {data.assignment.conclusion}</>}
             </Typography>}
             {!task && !data.closed && (data.assignment || doctor) && <>
+              <Divider />
+              <Typography component="h3" variant="subtitle1">本方案目标与跟踪</Typography>
               <TextField select label="所属疗程" value={form.episode_id || ''} disabled={!editable}
                 SelectProps={{displayEmpty:true, sx:{"&& .MuiSelect-select.MuiSelect-outlined":{whiteSpace:"normal",overflowWrap:"anywhere",height:"auto"}}}} InputLabelProps={{shrink:true}}
                 onChange={e => change({episode_id:e.target.value || null})}>

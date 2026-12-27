@@ -126,6 +126,9 @@ const groupByOptions = [
   { value: 'week', label: '按周分组' },
   { value: 'month', label: '按月分组' }
 ];
+const timeRangeEnglish: Record<string, string> = { all: 'All time', today: 'Today', week: 'This week', month: 'This month', last7: 'Last 7 days', last30: 'Last 30 days', last90: 'Last 90 days' };
+const groupByEnglish: Record<string, string> = { none: 'No grouping', type: 'By type', day: 'By day', week: 'By week', month: 'By month' };
+const dataTypeEnglish: Record<string, string> = { blood_pressure: 'Blood pressure', heart_rate: 'Heart rate', body_temperature: 'Temperature', weight: 'Weight', height: 'Height', blood_glucose: 'Blood glucose', oxygen_saturation: 'Oxygen saturation', respiratory_rate: 'Respiratory rate', step_count: 'Steps', sleep: 'Sleep', diet: 'Diet', default: 'Other' };
 
 // 健康数据时间线项目类型
 interface HealthDataTimelineItem {
@@ -170,7 +173,8 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
   onShare,
   onDataFilterChange
 }) => {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
+  const typeLabel = (type: string) => text(dataTypeLabels[type] || type, dataTypeEnglish[type] || type);
   // 状态
   const [timelineData, setTimelineData] = useState<HealthDataTimelineItem[]>([]);
   const [timeRange, setTimeRange] = useState<string>('last30');
@@ -514,7 +518,7 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
   const renderTimelineContent = () => {
     if (timelineData.length === 0) {
       return (
-        <Box display="flex" justifyContent="center" alignItems="center" height={200}>
+        <Box display="flex" justifyContent="center" alignItems="center" minHeight={120}>
           <Typography color="text.secondary">
             {uiLabel("暂无符合条件的健康数据记录")}
           </Typography>
@@ -544,11 +548,13 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
   
   return (
     <Paper elevation={1}>
-      <Box p={3}>
-        <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-          <Typography variant="h6">{title}</Typography>
+      <Box sx={{ p: { xs: 2, sm: 3 } }}>
+        <Box display="flex" justifyContent="space-between" alignItems="center" mb={1}>
+          <Typography variant="h6" component="h2">
+            {title}{!loading && !error && <Box component="span" role="status"> · {timelineData.length}</Box>}
+          </Typography>
           <Box>
-            <IconButton onClick={handleMenuClick} aria-label={uiLabel("更多选项")}>
+            <IconButton onClick={handleMenuClick} sx={{ minWidth: 44, minHeight: 44 }} aria-label={uiLabel("更多选项")}>
               <MoreVertIcon />
             </IconButton>
             <Menu
@@ -590,10 +596,15 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
           </Box>
         </Box>
         
-        <Divider sx={{ mb: 3 }} />
+        {!loading && !error && timelineData[0] && <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+          {text('最近记录', 'Latest')}: {formatDate(timelineData[0].timestamp)}
+        </Typography>}
+        <Divider sx={{ mb: 1 }} />
         
         {/* 过滤器区域 */}
-        <Box mb={3}>
+        <Box component="details" sx={{ mb: 2, '& summary': { cursor: 'pointer', minHeight: 44, py: 1, color: 'primary.main', overflowWrap: 'anywhere' } }}>
+          <summary>{text('筛选与分组', 'Filters and grouping')} · {text(timeRangeOptions.find(option => option.value === timeRange)?.label || timeRange, timeRangeEnglish[timeRange] || timeRange)} · {text(groupByOptions.find(option => option.value === groupBy)?.label || groupBy, groupByEnglish[groupBy] || groupBy)} · {selectedTypes.length === availableTypes.length ? text('全部类型', 'All types') : selectedTypes.map(typeLabel).join('、')}{searchTerm ? ` · ${text('搜索', 'Search')}: ${searchTerm}` : ''}</summary>
+        <Box sx={{ mb: 2, mt: 1 }}>
           <Grid container spacing={2}>
             <Grid item xs={12} sm={4}>
               <FormControl fullWidth size="small">
@@ -605,7 +616,7 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
                 >
                   {timeRangeOptions.map(option => (
                     <MenuItem key={option.value} value={option.value}>
-                      {option.label}
+                      {text(option.label, timeRangeEnglish[option.value])}
                     </MenuItem>
                   ))}
                 </Select>
@@ -624,7 +635,7 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
                 >
                   {groupByOptions.map(option => (
                     <MenuItem key={option.value} value={option.value}>
-                      {option.label}
+                      {text(option.label, groupByEnglish[option.value])}
                     </MenuItem>
                   ))}
                 </Select>
@@ -650,7 +661,7 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
             {availableTypes.map(type => (
               <Chip
                 key={type}
-                label={dataTypeLabels[type] || type}
+                label={typeLabel(type)}
                 color={selectedTypes.includes(type) ? getColorForDataType(type) : 'default'}
                 onClick={() => handleTypeToggle(type)}
                 icon={
@@ -663,6 +674,7 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
             ))}
           </Stack>
         </Box>
+        </Box>
         
         {error && (
           <Alert severity="error" sx={{ mb: 2 }}>
@@ -672,7 +684,7 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
         
         {/* 时间线内容 */}
         {loading ? (
-          <Box display="flex" justifyContent="center" alignItems="center" height={200}>
+          <Box display="flex" justifyContent="center" alignItems="center" minHeight={120}>
             <CircularProgress />
           </Box>
         ) : (

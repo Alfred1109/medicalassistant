@@ -334,6 +334,12 @@ test('shared Web entry opens the correct workspace and responsive navigation for
           }
           if (screenshots) await page.screenshot({path:path.join(screenshots, role+'-tasks-'+width+'.png'),animations:'disabled'});
         }
+        await page.getByRole('button', {name:'查看全部分类'}).press('Enter');
+        const allCategories = page.getByRole('navigation',{name:'任务分类'});
+        assert.equal(await allCategories.getByRole('link').count(),5);
+        assert.ok(await allCategories.evaluate(el => el.scrollWidth <= el.clientWidth));
+        assert.equal(await allCategories.locator('[aria-current="page"]').textContent(), '疗程跟踪');
+        await page.getByRole('button', {name:'收起分类'}).press('Enter');
         await page.getByText('领取 30 分钟').press('Enter');
         await page.getByText('释放待办').waitFor();
         assert.equal(await page.evaluate(()=>document.activeElement.textContent), '释放待办');

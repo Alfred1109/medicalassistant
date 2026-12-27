@@ -204,26 +204,14 @@ const ExerciseDetail: React.FC = () => {
       
       <Grid container spacing={3}>
         <Grid item xs={12} md={5}>
-          <Paper sx={{ p: 0, overflow: 'hidden' }}>
-            {selectedExercise.image_url ? (
+          {(selectedExercise.image_url || selectedExercise.video_url) && <Paper sx={{ p: 0, overflow: 'hidden' }}>
+            {selectedExercise.image_url && (
               <CardMedia
                 component="img"
                 sx={{ width: '100%', height: 'auto', maxHeight: 300, objectFit: 'contain' }}
                 image={selectedExercise.image_url}
                 alt={selectedExercise.name}
               />
-            ) : (
-              <Box 
-                sx={{ 
-                  height: 300, 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  justifyContent: 'center',
-                  bgcolor: 'action.hover'
-                }}
-              >
-                <FitnessCenterIcon fontSize="large" color="disabled" />
-              </Box>
             )}
             
             {selectedExercise.video_url && (
@@ -238,9 +226,9 @@ const ExerciseDetail: React.FC = () => {
                 </Button>
               </Box>
             )}
-          </Paper>
+          </Paper>}
           
-          <Paper sx={{ p: 3, mt: 3 }}>
+          <Paper sx={{ p: 3, mt: selectedExercise.image_url || selectedExercise.video_url ? 3 : 0 }}>
             <Typography variant="h6" gutterBottom>
               {uiLabel("基本信息")}{' '}</Typography>
             <Divider sx={{ mb: 2 }} />

@@ -19,6 +19,9 @@ import {
   CircularProgress,
   FormHelperText,
   Alert,
+  Accordion,
+  AccordionSummary,
+  AccordionDetails,
   List,
   ListItem,
   ListItemText,
@@ -30,6 +33,7 @@ import {
   Add as AddIcon,
   Delete as DeleteIcon,
   Save as SaveIcon,
+  ExpandMore as ExpandMoreIcon,
 } from '@mui/icons-material';
 
 import { AppDispatch, RootState } from '../../store';
@@ -77,16 +81,16 @@ const difficultyLevels = [
 ];
 
 const ExerciseForm: React.FC = () => {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const dispatch = useDispatch<AppDispatch>();
-  
+
   const { selectedExercise, loading } = useSelector((state: RootState) => state.rehab);
-  
+
   // 是否为编辑模式
   const isEditMode = !!id;
-  
+
   // 表单状态
   const [formData, setFormData] = useState<ExerciseFormState>({
     name: '',
@@ -102,7 +106,7 @@ const ExerciseForm: React.FC = () => {
     contraindications: [] as string[],
     benefits: [] as string[],
   });
-  
+
   // 表单验证错误
   const [formErrors, setFormErrors] = useState({
     name: '',
@@ -115,27 +119,28 @@ const ExerciseForm: React.FC = () => {
   });
 
   // 媒体链接校验错误（宽松校验：非空时必须是 http/https 链接）
+  const [mediaOpen, setMediaOpen] = useState(false);
   const [mediaErrors, setMediaErrors] = useState({
     image_url: '',
     video_url: '',
   });
-  
+
   // 临时输入字段
   const [newInstruction, setNewInstruction] = useState('');
   const [newContraindication, setNewContraindication] = useState('');
   const [newBenefit, setNewBenefit] = useState('');
-  
+
   // 提交状态
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  
+
   // 获取练习详情（编辑模式）
   useEffect(() => {
     if (isEditMode && id) {
       dispatch(fetchExerciseById(id));
     }
   }, [dispatch, id, isEditMode]);
-  
+
   // 填充表单数据（编辑模式）
   useEffect(() => {
     if (isEditMode && selectedExercise) {
@@ -155,16 +160,16 @@ const ExerciseForm: React.FC = () => {
       });
     }
   }, [isEditMode, selectedExercise]);
-  
+
   // 处理文本输入变化
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement> | SelectChangeEvent<string>) => {
     const { name, value } = e.target;
-    
+
     setFormData((prev) => ({
       ...prev,
       [name as string]: value,
     }));
-    
+
     // 清除对应的错误
     if (formErrors[name as keyof typeof formErrors]) {
       setFormErrors((prev) => ({
@@ -173,7 +178,7 @@ const ExerciseForm: React.FC = () => {
       }));
     }
   };
-  
+
   // 处理数字输入变化
   const handleNumberInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -191,7 +196,7 @@ const ExerciseForm: React.FC = () => {
         }));
       }
     }
-    
+
     // 清除对应的错误
     if (formErrors[name as keyof typeof formErrors]) {
       setFormErrors((prev) => ({
@@ -200,7 +205,7 @@ const ExerciseForm: React.FC = () => {
       }));
     }
   };
-  
+
   // 处理媒体链接输入：后端暂无文件上传接口，此处仅接受用户粘贴的已有 URL
   const handleMediaUrlChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -244,7 +249,7 @@ const ExerciseForm: React.FC = () => {
       setNewInstruction('');
     }
   };
-  
+
   // 删除指导说明
   const handleDeleteInstruction = (index: number) => {
     setFormData((prev) => ({
@@ -252,7 +257,7 @@ const ExerciseForm: React.FC = () => {
       instructions: prev.instructions.filter((_, i) => i !== index),
     }));
   };
-  
+
   // 添加禁忌症
   const handleAddContraindication = () => {
     if (newContraindication.trim()) {
@@ -263,7 +268,7 @@ const ExerciseForm: React.FC = () => {
       setNewContraindication('');
     }
   };
-  
+
   // 删除禁忌症
   const handleDeleteContraindication = (index: number) => {
     setFormData((prev) => ({
@@ -271,7 +276,7 @@ const ExerciseForm: React.FC = () => {
       contraindications: prev.contraindications.filter((_, i) => i !== index),
     }));
   };
-  
+
   // 添加康复获益
   const handleAddBenefit = () => {
     if (newBenefit.trim()) {
@@ -282,7 +287,7 @@ const ExerciseForm: React.FC = () => {
       setNewBenefit('');
     }
   };
-  
+
   // 删除康复获益
   const handleDeleteBenefit = (index: number) => {
     setFormData((prev) => ({
@@ -290,7 +295,7 @@ const ExerciseForm: React.FC = () => {
       benefits: prev.benefits.filter((_, i) => i !== index),
     }));
   };
-  
+
   // 表单验证
   const validateForm = () => {
     const errors = {
@@ -302,58 +307,79 @@ const ExerciseForm: React.FC = () => {
       repetitions: '',
       sets: '',
     };
-    
+
     let isValid = true;
-    
+
     if (!formData.name.trim()) {
       errors.name = '请输入练习名称';
       isValid = false;
     }
-    
+
     if (!formData.description.trim()) {
       errors.description = '请输入练习描述';
       isValid = false;
     }
-    
+
     if (!formData.body_part) {
       errors.body_part = '请选择身体部位';
       isValid = false;
     }
-    
+
     if (!formData.difficulty) {
       errors.difficulty = '请选择难度级别';
       isValid = false;
     }
-    
+
     if (Number(formData.duration_minutes) <= 0) {
       errors.duration_minutes = '持续时间必须大于0';
       isValid = false;
     }
-    
+
     if (Number(formData.repetitions) <= 0) {
       errors.repetitions = '重复次数必须大于0';
       isValid = false;
     }
-    
+
     if (Number(formData.sets) <= 0) {
       errors.sets = '组数必须大于0';
       isValid = false;
     }
-    
+
     setFormErrors(errors);
+    if (!isValid) {
+      const first = Object.entries(errors).find(([, message]) => message)?.[0];
+      if (first) requestAnimationFrame(() => {
+        const target = first === 'body_part' ? document.getElementById('body-part')
+          : first === 'difficulty' ? document.getElementById('difficulty')
+          : document.querySelector<HTMLElement>(`[name="${first}"]`);
+        target?.focus();
+        target?.scrollIntoView({ block: 'center' });
+      });
+    }
     return isValid;
   };
-  
+
   // 提交表单
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     if (!validateForm()) {
       return;
     }
 
     // 媒体链接宽松校验（后端无上传接口，仅接受合法 URL）
     if (!validateMediaUrls()) {
+      setMediaOpen(true);
+      const localMedia = /^\/api\/rehabilitation\/exercises\/media\/[a-z0-9]+\.(jpg|png|mp4|webm)$/;
+      const invalid = ['image_url', 'video_url'].find(key => {
+        const value = formData[key as 'image_url' | 'video_url'].trim();
+        return value && !/^https?:\/\//i.test(value) && !localMedia.test(value);
+      });
+      requestAnimationFrame(() => {
+        const target = document.querySelector<HTMLElement>(`[name="${invalid}"]`);
+        target?.focus();
+        target?.scrollIntoView({ block: 'center' });
+      });
       return;
     }
 
@@ -366,7 +392,7 @@ const ExerciseForm: React.FC = () => {
         image_url: formData.image_url.trim(),
         video_url: formData.video_url.trim(),
       };
-      
+
       if (isEditMode && id) {
         // 更新现有练习
         await dispatch(updateExercise({ id, exerciseData: submitData })).unwrap();
@@ -374,7 +400,7 @@ const ExerciseForm: React.FC = () => {
         // 创建新练习
         await dispatch(createExercise(submitData)).unwrap();
       }
-      
+
       // 导航回练习列表
       navigate('/app/exercises');
     } catch (err: any) {
@@ -383,9 +409,9 @@ const ExerciseForm: React.FC = () => {
       setIsSubmitting(false);
     }
   };
-  
+
   return (
-    <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
+    <Container maxWidth={false} sx={{ ml: 0, width: 'min(100%, 58rem)', mt: 4, mb: 4 }}>
       <Box sx={{ mb: 4 }}>
         <Button
           startIcon={<ArrowBackIcon />}
@@ -393,29 +419,35 @@ const ExerciseForm: React.FC = () => {
           sx={{ mb: 2 }}
         >
           {uiLabel("返回练习列表")}{' '}</Button>
-        
+
         <Typography variant="h4" component="h1" gutterBottom>
           {isEditMode ? '编辑练习' : '创建新练习'}
         </Typography>
       </Box>
-      
+
       {submitError && (
         <Alert severity="error" sx={{ mb: 3 }}>
           {submitError}
         </Alert>
       )}
-      
+
       {loading && isEditMode && !isSubmitting && !selectedExercise ? (
         <Box display="flex" justifyContent="center" my={4}>
           <CircularProgress />
         </Box>
       ) : (
-        <Box component="form" onSubmit={handleSubmit}>
-          <Paper sx={{ p: 3, mb: 3 }}>
+        <Box component="form" onSubmit={handleSubmit} noValidate>
+          <Box component="nav" aria-label={text('表单分段', 'Form sections')} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+            <Button href="#exercise-basic" variant="text">{text('基本信息', 'Basic information')}</Button>
+            <Button href="#exercise-steps" variant="text">{text('执行步骤', 'Instructions')}</Button>
+            <Button href="#exercise-contraindications" variant="text">{text('禁忌症', 'Contraindications')}</Button>
+            <Button href="#exercise-media" variant="text" onClick={() => setMediaOpen(true)}>{text('图片与视频', 'Images and video')}</Button>
+          </Box>
+          <Paper id="exercise-basic" variant="outlined" sx={{ p: { xs: 2, sm: 3 }, mb: 3, scrollMarginTop: 90 }}>
             <Typography variant="h6" gutterBottom>
               {uiLabel("基本信息")}{' '}</Typography>
             <Divider sx={{ mb: 3 }} />
-            
+
             <Grid container spacing={3}>
               <Grid item xs={12}>
                 <TextField
@@ -429,7 +461,7 @@ const ExerciseForm: React.FC = () => {
                   helperText={formErrors.name}
                 />
               </Grid>
-              
+
               <Grid item xs={12}>
                 <TextField
                   required
@@ -444,7 +476,7 @@ const ExerciseForm: React.FC = () => {
                   helperText={formErrors.description}
                 />
               </Grid>
-              
+
               <Grid item xs={12} sm={6}>
                 <FormControl fullWidth required error={!!formErrors.body_part}>
                   <InputLabel id="body-part-label">{uiLabel("身体部位")}</InputLabel>
@@ -467,7 +499,7 @@ const ExerciseForm: React.FC = () => {
                   )}
                 </FormControl>
               </Grid>
-              
+
               <Grid item xs={12} sm={6}>
                 <FormControl fullWidth required error={!!formErrors.difficulty}>
                   <InputLabel id="difficulty-label">{uiLabel("难度级别")}</InputLabel>
@@ -490,7 +522,7 @@ const ExerciseForm: React.FC = () => {
                   )}
                 </FormControl>
               </Grid>
-              
+
               <Grid item xs={12} sm={4}>
                 <TextField
                   required
@@ -505,7 +537,7 @@ const ExerciseForm: React.FC = () => {
                   helperText={formErrors.duration_minutes}
                 />
               </Grid>
-              
+
               <Grid item xs={12} sm={4}>
                 <TextField
                   required
@@ -520,7 +552,7 @@ const ExerciseForm: React.FC = () => {
                   helperText={formErrors.repetitions}
                 />
               </Grid>
-              
+
               <Grid item xs={12} sm={4}>
                 <TextField
                   required
@@ -537,10 +569,176 @@ const ExerciseForm: React.FC = () => {
               </Grid>
             </Grid>
           </Paper>
-          
+
           <Grid container spacing={3}>
             <Grid item xs={12} md={6}>
-              <Paper sx={{ p: 3, mb: 3 }}>
+              <Paper id="exercise-steps" variant="outlined" sx={{ p: { xs: 2, sm: 3 }, mb: 3, scrollMarginTop: 90 }}>
+                <Typography variant="h6" gutterBottom>
+                  {uiLabel("执行步骤")}{' '}</Typography>
+                <Divider sx={{ mb: 2 }} />
+
+                <Box sx={{ mb: 2 }}>
+                  <TextField
+                    fullWidth
+                    label={uiLabel("添加执行步骤")}
+                    value={newInstruction}
+                    onChange={(e) => setNewInstruction(e.target.value)}
+                    multiline
+                    rows={2}
+                    sx={{ mb: 1 }}
+                  />
+                  <Button
+                    variant="outlined"
+                    startIcon={<AddIcon />}
+                    onClick={handleAddInstruction}
+                    disabled={!newInstruction.trim()}
+                    fullWidth
+                  >
+                    {uiLabel("添加步骤")}
+                  </Button>
+                </Box>
+
+                <List>
+                  {formData.instructions.map((instruction, index) => (
+                    <ListItem key={index} divider>
+                      <ListItemText
+                        primary={`${index + 1}. ${instruction}`}
+                      />
+                      <ListItemSecondaryAction>
+                        <IconButton
+                          edge="end"
+                          onClick={() => handleDeleteInstruction(index)}
+                          size="small"
+                        >
+                          <DeleteIcon />
+                        </IconButton>
+                      </ListItemSecondaryAction>
+                    </ListItem>
+                  ))}
+                  {formData.instructions.length === 0 && (
+                    <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
+                      {uiLabel("暂无执行步骤")}
+                    </Typography>
+                  )}
+                </List>
+              </Paper>
+            </Grid>
+
+            <Grid item xs={12} md={6}>
+              <Paper id="exercise-contraindications" variant="outlined" sx={{ p: { xs: 2, sm: 3 }, mb: 3, scrollMarginTop: 90 }}>
+                <Typography variant="h6" gutterBottom>
+                  {uiLabel("禁忌症")}{' '}</Typography>
+                <Divider sx={{ mb: 2 }} />
+
+                <Box sx={{ mb: 2 }}>
+                  <TextField
+                    fullWidth
+                    label={uiLabel("添加禁忌症")}
+                    value={newContraindication}
+                    onChange={(e) => setNewContraindication(e.target.value)}
+                    multiline
+                    rows={2}
+                    sx={{ mb: 1 }}
+                  />
+                  <Button
+                    variant="outlined"
+                    startIcon={<AddIcon />}
+                    onClick={handleAddContraindication}
+                    disabled={!newContraindication.trim()}
+                    fullWidth
+                  >
+                    {uiLabel("添加禁忌症")}{' '}</Button>
+                </Box>
+
+                <List>
+                  {formData.contraindications.map((contraindication, index) => (
+                    <ListItem key={index} divider>
+                      <ListItemText
+                        primary={contraindication}
+                      />
+                      <ListItemSecondaryAction>
+                        <IconButton
+                          edge="end"
+                          onClick={() => handleDeleteContraindication(index)}
+                          size="small"
+                        >
+                          <DeleteIcon />
+                        </IconButton>
+                      </ListItemSecondaryAction>
+                    </ListItem>
+                  ))}
+                  {formData.contraindications.length === 0 && (
+                    <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
+                      {uiLabel("暂无禁忌症")}
+                    </Typography>
+                  )}
+                </List>
+              </Paper>
+            </Grid>
+
+            <Grid item xs={12}>
+              <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 }, mb: 3 }}>
+                <Typography variant="h6" gutterBottom>
+                  {uiLabel("康复获益")}{' '}</Typography>
+                <Divider sx={{ mb: 2 }} />
+
+                <Box sx={{ mb: 2 }}>
+                  <TextField
+                    fullWidth
+                    label={uiLabel("添加康复获益")}
+                    value={newBenefit}
+                    onChange={(e) => setNewBenefit(e.target.value)}
+                    multiline
+                    rows={2}
+                    sx={{ mb: 1 }}
+                  />
+                  <Button
+                    variant="outlined"
+                    startIcon={<AddIcon />}
+                    onClick={handleAddBenefit}
+                    disabled={!newBenefit.trim()}
+                    fullWidth
+                  >
+                    {uiLabel("添加获益")}
+                  </Button>
+                </Box>
+
+                <List>
+                  {formData.benefits.map((benefit, index) => (
+                    <ListItem key={index} divider>
+                      <ListItemText
+                        primary={benefit}
+                      />
+                      <ListItemSecondaryAction>
+                        <IconButton
+                          edge="end"
+                          onClick={() => handleDeleteBenefit(index)}
+                          size="small"
+                        >
+                          <DeleteIcon />
+                        </IconButton>
+                      </ListItemSecondaryAction>
+                    </ListItem>
+                  ))}
+                  {formData.benefits.length === 0 && (
+                    <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
+                      {uiLabel("暂无康复获益")}
+                    </Typography>
+                  )}
+                </List>
+              </Paper>
+            </Grid>
+          </Grid>
+
+          <Accordion id="exercise-media" expanded={mediaOpen} onChange={(_, expanded) => setMediaOpen(expanded)}
+            disableGutters sx={{ mb: 3, scrollMarginTop: 90 }}>
+            <AccordionSummary expandIcon={<ExpandMoreIcon />} aria-controls="exercise-media-content" id="exercise-media-heading">
+              <Typography fontWeight={600}>{text('图片与视频（选填）', 'Images and video (optional)')}{(mediaErrors.image_url || mediaErrors.video_url) && <Typography component="span" color="error"> — {text('请检查链接', 'Check links')}</Typography>}</Typography>
+            </AccordionSummary>
+            <AccordionDetails>
+              <Grid container spacing={2}>
+            <Grid item xs={12} md={6}>
+              <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 }, mb: 3 }}>
                 <Typography variant="h6" gutterBottom>
                   {uiLabel("图片链接")}
                 </Typography>
@@ -592,7 +790,7 @@ const ExerciseForm: React.FC = () => {
             </Grid>
 
             <Grid item xs={12} md={6}>
-              <Paper sx={{ p: 3, mb: 3 }}>
+              <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 }, mb: 3 }}>
                 <Typography variant="h6" gutterBottom>
                   {uiLabel("视频链接")}
                 </Typography>
@@ -629,172 +827,15 @@ const ExerciseForm: React.FC = () => {
               </Paper>
             </Grid>
           </Grid>
-          
-          <Grid container spacing={3}>
-            <Grid item xs={12} md={4}>
-              <Paper sx={{ p: 3, mb: 3 }}>
-                <Typography variant="h6" gutterBottom>
-                  {uiLabel("执行步骤")}{' '}</Typography>
-                <Divider sx={{ mb: 2 }} />
-                
-                <Box sx={{ mb: 2 }}>
-                  <TextField
-                    fullWidth
-                    label={uiLabel("添加执行步骤")}
-                    value={newInstruction}
-                    onChange={(e) => setNewInstruction(e.target.value)}
-                    multiline
-                    rows={2}
-                    sx={{ mb: 1 }}
-                  />
-                  <Button
-                    variant="outlined"
-                    startIcon={<AddIcon />}
-                    onClick={handleAddInstruction}
-                    disabled={!newInstruction.trim()}
-                    fullWidth
-                  >
-                    {uiLabel("添加步骤")}
-                  </Button>
-                </Box>
-                
-                <List>
-                  {formData.instructions.map((instruction, index) => (
-                    <ListItem key={index} divider>
-                      <ListItemText
-                        primary={`${index + 1}. ${instruction}`}
-                      />
-                      <ListItemSecondaryAction>
-                        <IconButton 
-                          edge="end" 
-                          onClick={() => handleDeleteInstruction(index)}
-                          size="small"
-                        >
-                          <DeleteIcon />
-                        </IconButton>
-                      </ListItemSecondaryAction>
-                    </ListItem>
-                  ))}
-                  {formData.instructions.length === 0 && (
-                    <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
-                      {uiLabel("暂无执行步骤")}
-                    </Typography>
-                  )}
-                </List>
-              </Paper>
-            </Grid>
-            
-            <Grid item xs={12} md={4}>
-              <Paper sx={{ p: 3, mb: 3 }}>
-                <Typography variant="h6" gutterBottom>
-                  {uiLabel("禁忌症")}{' '}</Typography>
-                <Divider sx={{ mb: 2 }} />
-                
-                <Box sx={{ mb: 2 }}>
-                  <TextField
-                    fullWidth
-                    label={uiLabel("添加禁忌症")}
-                    value={newContraindication}
-                    onChange={(e) => setNewContraindication(e.target.value)}
-                    multiline
-                    rows={2}
-                    sx={{ mb: 1 }}
-                  />
-                  <Button
-                    variant="outlined"
-                    startIcon={<AddIcon />}
-                    onClick={handleAddContraindication}
-                    disabled={!newContraindication.trim()}
-                    fullWidth
-                  >
-                    {uiLabel("添加禁忌症")}{' '}</Button>
-                </Box>
-                
-                <List>
-                  {formData.contraindications.map((contraindication, index) => (
-                    <ListItem key={index} divider>
-                      <ListItemText
-                        primary={contraindication}
-                      />
-                      <ListItemSecondaryAction>
-                        <IconButton 
-                          edge="end" 
-                          onClick={() => handleDeleteContraindication(index)}
-                          size="small"
-                        >
-                          <DeleteIcon />
-                        </IconButton>
-                      </ListItemSecondaryAction>
-                    </ListItem>
-                  ))}
-                  {formData.contraindications.length === 0 && (
-                    <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
-                      {uiLabel("暂无禁忌症")}
-                    </Typography>
-                  )}
-                </List>
-              </Paper>
-            </Grid>
-            
-            <Grid item xs={12} md={4}>
-              <Paper sx={{ p: 3, mb: 3 }}>
-                <Typography variant="h6" gutterBottom>
-                  {uiLabel("康复获益")}{' '}</Typography>
-                <Divider sx={{ mb: 2 }} />
-                
-                <Box sx={{ mb: 2 }}>
-                  <TextField
-                    fullWidth
-                    label={uiLabel("添加康复获益")}
-                    value={newBenefit}
-                    onChange={(e) => setNewBenefit(e.target.value)}
-                    multiline
-                    rows={2}
-                    sx={{ mb: 1 }}
-                  />
-                  <Button
-                    variant="outlined"
-                    startIcon={<AddIcon />}
-                    onClick={handleAddBenefit}
-                    disabled={!newBenefit.trim()}
-                    fullWidth
-                  >
-                    {uiLabel("添加获益")}
-                  </Button>
-                </Box>
-                
-                <List>
-                  {formData.benefits.map((benefit, index) => (
-                    <ListItem key={index} divider>
-                      <ListItemText
-                        primary={benefit}
-                      />
-                      <ListItemSecondaryAction>
-                        <IconButton 
-                          edge="end" 
-                          onClick={() => handleDeleteBenefit(index)}
-                          size="small"
-                        >
-                          <DeleteIcon />
-                        </IconButton>
-                      </ListItemSecondaryAction>
-                    </ListItem>
-                  ))}
-                  {formData.benefits.length === 0 && (
-                    <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
-                      {uiLabel("暂无康复获益")}
-                    </Typography>
-                  )}
-                </List>
-              </Paper>
-            </Grid>
-          </Grid>
-          
-          <Box sx={{ mt: 3, display: 'flex', justifyContent: 'flex-end' }}>
+
+            </AccordionDetails>
+          </Accordion>
+
+          <Box sx={{ mt: 3, display: 'flex', justifyContent: 'flex-end', gap: 2, flexWrap: 'wrap',
+            '@container workspace (max-width: 28rem)': { flexDirection: 'column-reverse', alignItems: 'stretch', '& > .MuiButton-root': { width: '100%' } } }}>
             <Button
               variant="outlined"
               onClick={() => navigate('/app/exercises')}
-              sx={{ mr: 2 }}
             >
               {uiLabel("取消")}{' '}</Button>
             <Button
@@ -804,7 +845,7 @@ const ExerciseForm: React.FC = () => {
               startIcon={isSubmitting ? <CircularProgress size={24} /> : <SaveIcon />}
               disabled={isSubmitting}
             >
-              {isSubmitting ? uiLabel("保存中...") : '保存练习'}
+              {isSubmitting ? uiLabel("保存中...") : text('保存练习', 'Save exercise')}
             </Button>
           </Box>
         </Box>
@@ -813,4 +854,4 @@ const ExerciseForm: React.FC = () => {
   );
 };
 
-export default ExerciseForm; 
+export default ExerciseForm;

@@ -404,6 +404,10 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
     const item = map[interpretation] ?? { label: interpretation, color: 'default' as const };
     return <Chip size="small" label={item.label} color={item.color} />;
   };
+  const latestVitalTime = healthObservationsData.reduce((latest, point) => {
+    const time = healthDataTimestamp(point.timestamp);
+    return Number.isFinite(time) && (!latest || time > healthDataTimestamp(latest)) ? point.timestamp : latest;
+  }, '');
 
   return (
     <Box>
@@ -433,7 +437,7 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
           </Grid>
           {requestedPatient && <Grid item xs={12} sm={6} md={8} textAlign="right">
             <Button
-              variant="contained"
+              variant="text"
               color="primary"
               startIcon={<RefreshIcon />}
               onClick={() => { void loadPatientData(); plans.reload(); }}
@@ -442,19 +446,16 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
             >
               {text('刷新数据', 'Refresh data')}
             </Button>
-            {selectedPatient && role === 'health_manager' && (
-              <Button
-                component={Link}
-                to={`/app/health-manager/health-data-timeline/${selectedPatient}`}
-                variant="outlined"
-                startIcon={<TimelineIcon />}
-              >
-                {text('查看时间线', 'View timeline')}
-              </Button>
-          )}
           </Grid>}
         </Grid>
       </Paper>
+
+      {selectedPatient && role === 'health_manager' && <Box sx={{display:'flex', justifyContent:'flex-end', mb:0.5}}>
+        <Button component={Link} to={`/app/health-manager/health-data-timeline/${selectedPatient}`}
+          startIcon={<TimelineIcon />} sx={{minHeight:44}}>
+          {text('查看时间线', 'View timeline')}
+        </Button>
+      </Box>}
 
       {!requestedPatient ? (
         actor && <PatientDirectoryStart role={actor.role} actorId={actor.id} action={text('查看监测', 'View readings')} onChoose={changePatient} />
@@ -466,6 +467,9 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
         <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>
       ) : (
         <Box sx={{ width: '100%' }}>
+          {latestVitalTime && <Typography variant="body2" color="text.secondary" sx={{mb:1}}>
+            {text('已载入体征记录中最近时间：', 'Latest loaded vital-sign record: ')}{formatTime(latestVitalTime)}
+          </Typography>}
           <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
             <Tabs
               value={tabValue}
@@ -496,7 +500,7 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
             <Grid container spacing={3}>
               {vitals.length === 0 ? (
                 <Grid item xs={12}>
-                  <Alert severity="info">该患者暂无生命体征记录</Alert>
+                  <Alert severity="info">{text('暂无可展示的生命体征摘要。', 'No vital-sign summary to display.')}</Alert>
                 </Grid>
               ) : (
                 vitals.map((vital) => (
@@ -528,7 +532,7 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
               )}
 
               {/* 生命体征历史趋势（真实记录绘制） */}
-              <Grid item xs={12}>
+              {(vitals.length > 0 || heartRateTrend.length > 0 || temperatureTrend.length > 0) && <Grid item xs={12}>
                 <Paper sx={{ p: 2 }}>
                   <Typography variant="h6" gutterBottom>生命体征趋势</Typography>
                   {heartRateTrend.length === 0 && temperatureTrend.length === 0 ? (
@@ -558,7 +562,7 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                     </Grid>
                   )}
                 </Paper>
-              </Grid>
+              </Grid>}
             </Grid>
           </TabPanel>
 

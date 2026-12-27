@@ -22,11 +22,15 @@ import {
   Snackbar,
   Alert,
   Tooltip,
+  Accordion,
+  AccordionSummary,
+  AccordionDetails,
   SelectChangeEvent,
 } from '@mui/material';
 import { 
   ArrowBack as ArrowBackIcon, 
   Save as SaveIcon,
+  ExpandMore as ExpandMoreIcon,
   AutoFixHigh as AutoFixHighIcon
 } from '@mui/icons-material';
 
@@ -58,7 +62,7 @@ const AgentForm = () => {
 };
 
 const AgentEditor = ({ id }: { id?: string }) => {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
   const navigate = useNavigate();
   const { back, returnTo } = usePageBack();
   const dispatch = useDispatch<AppDispatch>();
@@ -80,6 +84,11 @@ const AgentEditor = ({ id }: { id?: string }) => {
   // 参数配置字符串（JSON格式）
   const [parametersJson, setParametersJson] = React.useState('{}');
   const [jsonError, setJsonError] = React.useState('');
+  const [advancedOpen, setAdvancedOpen] = React.useState(false);
+  const showParameterError = () => {
+    setAdvancedOpen(true);
+    requestAnimationFrame(() => document.getElementById('parameters')?.focus());
+  };
   
   // 添加状态用于控制AI生成参数的加载状态和错误消息
   const [generatingParameters, setGeneratingParameters] = React.useState(false);
@@ -192,16 +201,21 @@ const AgentEditor = ({ id }: { id?: string }) => {
     e.preventDefault();
     
     if (!formData.name.trim()) {
+      document.getElementById('name')?.focus();
+      setSnackbarSeverity('error');
       setSnackbarMessage('请输入助手名称');
       setSnackbarOpen(true);
       return;
     }
     if (!formData.system_prompt.trim()) {
+      document.getElementById('system_prompt')?.focus();
+      setSnackbarSeverity('error');
       setSnackbarMessage('请输入系统提示词');
       setSnackbarOpen(true);
       return;
     }
     if (jsonError) {
+      showParameterError();
       return; // 不提交表单如果JSON有错误
     }
     
@@ -211,6 +225,7 @@ const AgentEditor = ({ id }: { id?: string }) => {
       parameters = JSON.parse(parametersJson);
     } catch (err) {
       setJsonError('参数格式无效，请输入有效的JSON');
+      showParameterError();
       return;
     }
     
@@ -233,8 +248,8 @@ const AgentEditor = ({ id }: { id?: string }) => {
 
   // 渲染组件
   return (
-    <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
-      <Box display="flex" alignItems="center" mb={4}>
+    <Container maxWidth={false} sx={{ ml: 0, width: 'min(100%, 52rem)', mt: 4, mb: 4 }}>
+      <Box display="flex" alignItems="center" flexWrap="wrap" gap={1} mb={4}>
         <Button
           startIcon={<ArrowBackIcon />}
           onClick={() => back('/app/agents')}
@@ -252,7 +267,7 @@ const AgentEditor = ({ id }: { id?: string }) => {
           <CircularProgress />
         </Box>
       ) : (
-        <Paper sx={{ p: 4 }}>
+        <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}>
           {error && (
             <Typography color="error" sx={{ mb: 2 }}>
               {error}
@@ -356,7 +371,12 @@ const AgentEditor = ({ id }: { id?: string }) => {
               </Grid>
               
               <Grid item xs={12}>
-                <Box sx={{ display: 'flex', flexDirection:{xs:'column',sm:'row'}, gap:1, alignItems: 'flex-start' }}>
+                <Accordion expanded={advancedOpen} onChange={(_, expanded) => setAdvancedOpen(expanded)} disableGutters>
+                  <AccordionSummary expandIcon={<ExpandMoreIcon />} aria-controls="agent-advanced-content" id="agent-advanced-heading">
+                    <Typography>{text('高级参数', 'Advanced parameters')}{jsonError && <Typography component="span" color="error"> — {text('参数格式需要修正', 'Parameters need correction')}</Typography>}</Typography>
+                  </AccordionSummary>
+                  <AccordionDetails>
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, alignItems: 'flex-start' }}>
                   <TextField
                     fullWidth
                     id="parameters"
@@ -373,17 +393,18 @@ const AgentEditor = ({ id }: { id?: string }) => {
                   />
                   <Tooltip title={uiLabel("使用AI自动生成最佳参数配置")}>
                     <Button
-                      variant="contained"
-                      color="secondary"
+                      variant="outlined"
                       onClick={handleGenerateParameters}
                       disabled={loading || generatingParameters}
                       startIcon={generatingParameters ? <CircularProgress size={20} /> : <AutoFixHighIcon />}
                       sx={{ flexShrink:0, minWidth:'120px', minHeight:48 }}
                     >
-                      {generatingParameters ? '生成中...' : 'AI生成参数'}
+                      {generatingParameters ? text('生成中...', 'Generating...') : text('AI生成参数', 'Generate parameters with AI')}
                     </Button>
                   </Tooltip>
                 </Box>
+                  </AccordionDetails>
+                </Accordion>
               </Grid>
               
               <Grid item xs={12} sx={{ mt: 2 }}>
@@ -392,7 +413,7 @@ const AgentEditor = ({ id }: { id?: string }) => {
                     variant="contained"
                     color="primary"
                     type="submit"
-                    disabled={loading || saving || generatingParameters || !!jsonError}
+                    disabled={loading || saving || generatingParameters}
                     startIcon={<SaveIcon />}
                   >
                     {loading ? (

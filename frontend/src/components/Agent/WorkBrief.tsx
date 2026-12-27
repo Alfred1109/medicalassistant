@@ -79,7 +79,7 @@ function BriefDialog({ query, taskPath }: {query:string; taskPath?:string}) {
     setOpen(false); setId(''); setAnswer(''); setFailure('');
   };
   return <>
-    <Button onClick={() => setOpen(true)} startIcon={<AutoAwesomeOutlined />} sx={{minHeight:44}}>{title}</Button>
+    <Button variant="text" size="small" onClick={() => setOpen(true)} startIcon={<AutoAwesomeOutlined />} sx={{minHeight:44}}>{title}</Button>
     <Dialog open={open} onClose={close} fullWidth maxWidth="sm">
       <DialogTitle>{title}</DialogTitle>
       <DialogContent dividers>

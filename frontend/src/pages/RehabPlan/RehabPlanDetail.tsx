@@ -18,7 +18,6 @@ import {
   Divider,
   Alert,
   Grid,
-  IconButton,
   LinearProgress,
   Paper,
   Typography,
@@ -163,23 +162,10 @@ const RehabPlanDetail: React.FC = () => {
         >
           {uiLabel("返回康复方案列表")}{' '}</Button>
 
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', overflowWrap: 'anywhere' }}>
+        <Box sx={{ overflowWrap: 'anywhere' }}>
           <Typography variant="h4" component="h1" gutterBottom>
             {selectedPlan.name || selectedPlan.title || uiLabel('未命名方案')}
           </Typography>
-          <Box>
-            <IconButton
-              color="primary"
-              aria-label={uiLabel("编辑康复方案")}
-              onClick={() => navigate(`/app/rehab-plans/edit/${id}`, {state:{returnTo}})}
-              sx={{ mr: 1 }}
-            >
-              <EditIcon />
-            </IconButton>
-            <IconButton color="error" aria-label={uiLabel("删除康复方案")} onClick={handleDeleteClick}>
-              <DeleteIcon />
-            </IconButton>
-          </Box>
         </Box>
         {deleteError && <Alert severity="error" sx={{ mb: 2 }}>{deleteError}</Alert>}
 
@@ -191,6 +177,15 @@ const RehabPlanDetail: React.FC = () => {
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
           {uiLabel("创建时间:")}{' '}{formatDate(selectedPlan.created_at ?? selectedPlan.createdAt)}
         </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, mt: 1 }}>
+          <Typography variant="body2" color="text.secondary">{uiLabel('方案管理')}</Typography>
+          <Button startIcon={<EditIcon />} onClick={() => navigate(`/app/rehab-plans/edit/${id}`, {state:{returnTo}})}>
+            {uiLabel('编辑康复方案')}
+          </Button>
+          <Button color="error" startIcon={<DeleteIcon />} onClick={handleDeleteClick}>
+            {uiLabel('删除康复方案')}
+          </Button>
+        </Box>
       </Box>
 
       {actor?.role === 'admin'

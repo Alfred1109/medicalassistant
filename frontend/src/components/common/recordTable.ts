@@ -9,6 +9,7 @@ export const recordTable = (theme: Theme) => ({
     '& tbody tr': { display: 'block', p: 1.5, borderBottom: 1, borderColor: 'divider' },
     '& td[data-field]': {
       display: 'grid', gridTemplateColumns: 'minmax(0, 32%) minmax(0, 1fr)',
+      '@container workspace (max-width: 17rem)': { gridTemplateColumns:'minmax(0,1fr)', rowGap:0.25 },
       alignItems: 'center', gap: 1, maxWidth: 'none', overflowWrap: 'anywhere',
       px: 0, py: 0.6, border: 0, textAlign: 'left',
       '&:before': { content: 'attr(data-field)', color: 'text.secondary' },

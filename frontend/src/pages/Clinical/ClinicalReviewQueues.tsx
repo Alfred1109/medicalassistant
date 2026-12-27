@@ -102,14 +102,17 @@ export default function ClinicalReviewQueue({kind, basePath, queue, source, head
   const [receipt, setReceipt] = useState('');
   if (kind === 'training' && result && !result.rows.length && !result.total) return null;
   const caption = kind === 'training' ? text('待核验训练', 'Training awaiting review') : text('待处置监测预警', 'Active monitoring alerts');
+  const noAlerts = kind === 'alerts' && !failed && page === 0 && result?.rows.length === 0;
   return <Box component="section" aria-label={caption}>
     <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1} flexWrap="wrap">
-      <Typography variant="subtitle1" component={heading} fontWeight={600}>{caption}{result?.total != null ? ' · ' + result.total : ''}</Typography>
-      {kind === 'alerts' && <Button size="small" onClick={() => setHistory(true)}>{text('处置历史', 'Disposition history')}</Button>}
+      {noAlerts
+        ? <Typography variant="body2" color="text.secondary">{text('暂无待处置预警。', 'No active alerts.')}</Typography>
+        : <Typography variant="subtitle1" component={heading} fontWeight={600}>{caption}{result?.total != null ? ' · ' + result.total : ''}</Typography>}
+      {kind === 'alerts' && <Button variant="text" size="small" onClick={() => setHistory(true)}>{text('处置历史', 'Disposition history')}</Button>}
     </Stack>
     {receipt && <Alert severity="success" onClose={() => setReceipt('')}>{receipt}</Alert>}
-    {kind === 'alerts' && result?.rows.length === 0 &&
-      <Typography variant="body2" color="text.secondary">{text('暂无待处置预警。', 'No active alerts.')}</Typography>}
+    {kind === 'alerts' && page > 0 && !failed && result?.rows.length === 0 &&
+      <Typography variant="body2" color="text.secondary">{text('本页暂无预警。', 'No alerts on this page.')}</Typography>}
     {!result && !failed && <CircularProgress size={20} aria-label={caption} />}
     {failed && <Alert severity="warning" action={<Button size="small" onClick={reload}>{text('重试','Retry')}</Button>}>{text('列表读取失败。','Could not load this list.')}</Alert>}
     {result?.rows.map(row => <Stack key={row.id} direction="row" alignItems="center" justifyContent="space-between" gap={1}
@@ -124,8 +127,8 @@ export default function ClinicalReviewQueue({kind, basePath, queue, source, head
           {' · '}{text('患者编号','Patient ID')} {row.patientId}
         </Typography>}
         <Typography variant="caption" color="text.secondary">{row.planId && text('核对训练视频 · ', 'Review video · ')}{row.description}</Typography></Box>
-      {row.to ? <Button component={Link} state={source(row.patientId, row.planId)} to={row.to} size="small">{text('核验','Review')}</Button>
-        : <Button size="small" onClick={() => { setReceipt(''); setSelected(row.alert || null); }}>{text('查看预警','View alert')}</Button>}
+      {row.to ? <Button variant="contained" component={Link} state={source(row.patientId, row.planId)} to={row.to} size="small">{text('核验','Review')}</Button>
+        : <Button variant="contained" size="small" onClick={() => { setReceipt(''); setSelected(row.alert || null); }}>{text('查看预警','View alert')}</Button>}
     </Stack>)}
     {(page > 0 || result?.more) && <Stack direction="row" justifyContent="flex-end" spacing={1}>
       <Button size="small" disabled={!result || page === 0} onClick={() => setPage(page-1)}>{text('上一页','Previous')}</Button>

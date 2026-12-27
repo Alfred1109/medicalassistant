@@ -230,10 +230,34 @@ test('doctor chooses an approved reassessment, sees the cycle gate and completes
   await capture('after390');
   await page.setViewportSize({width:320,height:844});
   const tab = name => page.getByRole('tab',{name,exact:true});
-  for (const name of ['核对依据','编辑草稿','确认发布','训练反馈','患者随访','复评结案']) {
+  await page.getByText('当前环节 · 核对依据', {exact:true}).waitFor();
+  const visibleStep = async name => page.waitForFunction(label => {
+    const tab = [...document.querySelectorAll('[role=tab]')].find(el => el.textContent.trim() === label);
+    if (!tab) return false;
+    const frame = tab.closest('.MuiTabs-scroller').getBoundingClientRect();
+    const item = tab.getBoundingClientRect();
+    return item.left >= frame.left - 1 && item.right <= frame.right + 1;
+  }, name);
+  const stepNames = ['核对依据','编辑草稿','确认发布','训练反馈','患者随访','复评结案'];
+  for (const [index, name] of stepNames.entries()) {
+    if (index) await page.getByRole('button',{name:'显示下一环节'}).press('Enter');
+    await visibleStep(name);
     const box = await tab(name).boundingBox();
     assert.ok(box && box.x >= 0 && box.x + box.width <= 320, name);
   }
+  await page.getByRole('button',{name:'显示上一环节'}).click();
+  await visibleStep('患者随访');
+  await tab('核对依据').focus();
+  await page.keyboard.press('ArrowRight');
+  await visibleStep('编辑草稿');
+  assert.ok(await tab('编辑草稿').evaluate(el => el === document.activeElement));
+  await page.keyboard.press('Enter');
+  await page.waitForURL('**stage=edit');
+  assert.equal(await tab('编辑草稿').getAttribute('aria-selected'), 'true');
+  await page.getByText('当前环节 · 编辑草稿', {exact:true}).waitFor();
+  await tab('核对依据').click();
+  await page.waitForURL('**stage=basis');
+  assert.equal(await tab('核对依据').getAttribute('aria-selected'), 'true');
   await capture('basis320');
   await page.getByRole('link',{name:'查看患者 ICF 评估'}).click();
   const reportTab = await page.getByRole('tab',{name:'患者评估报告'}).boundingBox();

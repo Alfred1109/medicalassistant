@@ -46,7 +46,7 @@ export default function CareJourney({ patientId, planId, role, state }: Props) {
     [text('方案结案','Closure'), facts.completed ? text('已结案','Closed') : '—'],
   ];
   const nextStep = (): [number, string, string] => {
-    if (facts.completed) return [7, text('查看报告','View reports'), reports];
+    if (facts.completed) return [8, text('查看报告','View reports'), reports];
     if (!facts.chart) return [1, ...preparationAction('chart', to, text)];
     if (!checked && !facts.published) return [2, ...preparationAction('assess', to, text)];
     if (!facts.published) return [3, ...preparationAction(planId ? 'draft' : 'create', to, text)];
@@ -62,24 +62,46 @@ export default function CareJourney({ patientId, planId, role, state }: Props) {
   const intakeLabel = facts.intake === 'approved' ? text('入组资料已核对','Intake reviewed')
     : facts.intake === 'pending' ? text('入组资料待核对','Review intake')
     : facts.intake === 'returned' ? text('待患者补充资料','Intake returned') : text('入组资料未提交','No intake');
-  return <Paper component="section" variant="outlined" sx={{p:1.5, mb:1.5, overflowWrap:'anywhere'}}>
-    <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1} mb={1}>
-      <Typography component="h2" variant="subtitle1" fontWeight={700}>{text('康复全流程','Care journey')}</Typography>
-      <Button size="small" variant={reviewFirst ? 'contained' : 'text'} sx={{minHeight:44}} onClick={() => {
+  return <Paper component="section" variant="outlined" sx={{p:{xs:1.5, sm:2}, mb:1.5, overflowWrap:'anywhere'}}>
+    <Stack direction={{xs:'column', sm:'row'}} alignItems={{sm:'center'}} justifyContent="space-between" gap={1}>
+      <Box sx={{minWidth:0}}>
+        <Typography component="h2" variant="subtitle1" fontWeight={700}>{text('康复全流程','Care journey')}</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{mt:0.5}}>
+          {facts.completed ? text('已结案', 'Closed') :
+            text('下一步', 'Next step') + ' · ' + (reviewFirst ? intakeLabel : steps[index][0] + ' · ' + steps[index][1])}
+        </Typography>
+      </Box>
+      {reviewFirst ? <Button size="small" variant="contained" sx={{minHeight:44, alignSelf:{xs:'flex-start',sm:'center'}}} onClick={() => {
         const section = document.getElementById('patient-intake');
         section?.focus();
         section?.scrollIntoView({block:'center'});
-      }}>{reviewFirst ? preparationAction('intake', to, text)[0] : intakeLabel}</Button>
-      <Button variant={reviewFirst ? 'outlined' : 'contained'} component={Link} to={href} state={state} sx={{ml:'auto', minHeight:44}}>{label}</Button>
+      }}>{preparationAction('intake', to, text)[0]}</Button> :
+        <Button variant="contained" component={Link} to={href} state={state} sx={{minHeight:44, alignSelf:{xs:'flex-start',sm:'center'}}}>{label}</Button>}
     </Stack>
-    <Box component="dl" sx={{m:0, display:'grid', gap:.5, gridTemplateColumns:'repeat(3,minmax(0,1fr))',
-      '@container workspace (min-width: 55rem)':{gridTemplateColumns:'repeat(9,minmax(0,1fr))'}}}>
-      {steps.map(([step, status], i) => <Box key={step} aria-current={index === i ? 'step' : undefined}
-        sx={{p:.75, borderRadius:2, border:1, borderColor:index === i ? 'primary.main' : 'transparent',
-        bgcolor:index === i ? 'action.selected' : 'action.hover'}}>
-        <Typography variant="body2" component="dt" fontWeight={650}>{step}</Typography>
-        <Typography variant="caption" component="dd" color="text.secondary" sx={{m:0}}>{status}</Typography>
-      </Box>)}
+    <Stack direction="row" flexWrap="wrap" alignItems="center" gap={0.5} sx={{mt:0.5}}>
+      {!reviewFirst && <Button size="small" sx={{minHeight:44}} onClick={() => {
+        const section = document.getElementById('patient-intake');
+        section?.focus();
+        section?.scrollIntoView({block:'center'});
+      }}>{intakeLabel}</Button>}
+      {reviewFirst && <Button component={Link} to={href} state={state} size="small" sx={{minHeight:44}}>{label}</Button>}
+    </Stack>
+    <Box component="details" key={planId}>
+      <Box component="summary" sx={{cursor:'pointer', color:'primary.main'}}>
+        {text('查看全部流程环节', 'All care steps')}
+      </Box>
+      <Box component="dl" sx={{m:0, display:'grid', gap:0.5,
+        gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,7rem),1fr))'}}>
+        {steps.map(([step, status], i) => {
+          const current = index === i && !reviewFirst;
+          return <Box key={step} aria-current={current ? 'step' : undefined}
+            sx={{p:1, borderRadius:'var(--radius-control)', border:1, borderColor:current ? 'primary.main' : 'transparent',
+              bgcolor:current ? 'action.selected' : 'action.hover'}}>
+            <Typography variant="body2" component="dt" fontWeight={600}>{step}</Typography>
+            <Typography variant="caption" component="dd" color="text.secondary" sx={{m:0}}>{status}</Typography>
+          </Box>;
+        })}
+      </Box>
     </Box>
     {import.meta.env.DEV && import.meta.env.VITE_DEMO_JOURNEY === 'true' && <Box component="details">
       <Box component="summary" sx={{cursor:'pointer',py:1.5,color:'primary.main'}}>演练问卷 · 仅本地可见</Box>

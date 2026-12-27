@@ -6,7 +6,6 @@ import { useState, useEffect } from 'react';
 import {
   Box,
   Typography,
-  Divider,
   Paper,
   Button,
   Snackbar,
@@ -161,6 +160,7 @@ function TimelineForPatient({ patientId, actorId }: { patientId: string; actorId
   const [error, setError] = useState<string | null>(null);
   const [healthData, setHealthData] = useState<HealthData[]>([]);
   const [alerts, setAlerts] = useState<AlertData[]>([]);
+  const [alertsUnavailable, setAlertsUnavailable] = useState(false);
   const [showAlertsOnly, setShowAlertsOnly] = useState<boolean>(false);
   const [detailItem, setDetailItem] = useState<HealthData | null>(null);
   const [snackbar, setSnackbar] = useState({
@@ -194,9 +194,13 @@ function TimelineForPatient({ patientId, actorId }: { patientId: string; actorId
         const alertsResponse = await api.get('/health/alerts/alerts', {
           params: { patient_id: patientId }
         });
-        fetchedAlerts = Array.isArray(alertsResponse.data) ? alertsResponse.data : [];
+        if (!Array.isArray(alertsResponse.data)) throw new Error('Invalid alert response');
+        fetchedAlerts = alertsResponse.data;
+        setAlertsUnavailable(false);
       } catch (alertErr) {
         console.error('获取健康预警数据失败:', alertErr);
+        setAlertsUnavailable(true);
+        setShowAlertsOnly(false);
       }
 
       setAlerts(fetchedAlerts);
@@ -348,16 +352,9 @@ function TimelineForPatient({ patientId, actorId }: { patientId: string; actorId
         )}
       </Typography>
       {patientSelect}
-      <Stack component="nav" direction="row" flexWrap="wrap" gap={1} mb={2} aria-label={text('同一患者', 'Same patient')}>
-        <Button onClick={() => navigate('/app/health-manager/monitoring/' + encodeURIComponent(patientId))}>{text('查看监测','Monitoring')}</Button>
-        <Button onClick={() => navigate('/app/health-manager/thresholds/' + encodeURIComponent(patientId))}>{text('核对专属阈值','Review thresholds')}</Button>
-        <Button onClick={() => navigate('/app/health-manager/follow-ups?patientId=' + encodeURIComponent(patientId))}>{text('查看随访','Follow-ups')}</Button>
-      </Stack>
-      <Divider sx={{ mb: 3 }} />
-
       {/* 操作按钮 */}
-      <Box sx={{ mb: 3, display: 'flex', flexWrap: 'wrap', gap: 1, justifyContent: 'space-between' }}>
-        <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
+      <Box sx={{ mb: 2 }}>
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
           <Button
             variant="outlined"
             startIcon={<RefreshIcon />}
@@ -376,19 +373,14 @@ function TimelineForPatient({ patientId, actorId }: { patientId: string; actorId
             {showAlertsOnly ? text('显示全部数据', 'Show all data') : text('仅显示异常数据', 'Show alerts only')}
           </Button>
         </Stack>
-        <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
-          <Button
-            color="primary"
-            onClick={() => navigate(`/app/health-manager/health-records/${patientId}`)}
-          >
-            {text('查看健康档案', 'View health record')}
-          </Button>
-        </Stack>
       </Box>
 
       {error && (
         <Alert severity="error" sx={{ mb: 3 }}>{error}</Alert>
       )}
+      {alertsUnavailable && <Alert severity="warning" sx={{ mb: 2 }} action={<Button color="inherit" onClick={loadHealthData} disabled={loading}>{text('重试', 'Retry')}</Button>}>
+        {text('预警信息暂时无法读取，不能据此判断没有异常。健康记录仍可查看。', 'Alerts could not be loaded; this does not mean there are no alerts. Health records remain available.')}
+      </Alert>}
 
       {/* 预警提示 */}
       {alerts.length > 0 && !showAlertsOnly && (
@@ -410,12 +402,18 @@ function TimelineForPatient({ patientId, actorId }: { patientId: string; actorId
         data={timelineData}
         loading={loading}
         error={error || undefined}
-        title={showAlertsOnly ? text('健康数据异常时间线', 'Health Data Alerts Timeline') : text('健康数据时间线', 'Health Data Timeline')}
+        title={showAlertsOnly ? text('异常记录', 'Alerts') : text('健康记录', 'Health records')}
         maxHeight={600}
         onItemClick={handleTimelineItemClick}
         onExport={handleExport}
         onShare={handleShare}
       />
+      <Stack component="nav" direction="row" flexWrap="wrap" gap={1} mt={2} aria-label={text('同一患者', 'Same patient')}>
+        <Button onClick={() => navigate('/app/health-manager/monitoring/' + encodeURIComponent(patientId))}>{text('查看监测','Monitoring')}</Button>
+        <Button onClick={() => navigate('/app/health-manager/thresholds/' + encodeURIComponent(patientId))}>{text('核对专属阈值','Review thresholds')}</Button>
+        <Button onClick={() => navigate('/app/health-manager/follow-ups?patientId=' + encodeURIComponent(patientId))}>{text('查看随访','Follow-ups')}</Button>
+        <Button onClick={() => navigate(`/app/health-manager/health-records/${patientId}`)}>{text('查看健康档案', 'View health record')}</Button>
+      </Stack>
 
       {/* 时间线项目详情对话框（展示抓取到的真实字段） */}
       <Dialog open={!!detailItem} onClose={() => setDetailItem(null)} maxWidth="sm" fullWidth>

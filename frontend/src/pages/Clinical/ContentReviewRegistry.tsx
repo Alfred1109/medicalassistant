@@ -82,15 +82,16 @@ function Registry({ admin }: { admin: boolean }) {
     {Boolean(list.error) && <Alert severity="warning">{text('登记列表暂时不可用。', 'Could not load the register.')}</Alert>}
     {list.data?.items.length === 0 && <Typography color="text.secondary">{text('所选状态暂无登记。', 'No entries for this status.')}</Typography>}
     {list.data?.items.map(entry => <Paper variant="outlined" key={entry.id} sx={{ p: 1.5 }}>
-      <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="center">
-        <Stack spacing={0.5} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+      <Stack direction="row" gap={1} flexWrap="wrap" justifyContent="space-between" alignItems="center">
+        <Stack spacing={0.5} sx={{ flex: '1 1 14rem', minWidth: 0, overflowWrap: 'anywhere' }}>
           <Typography fontWeight={600}>{entry.metadata.title}</Typography>
           <Typography variant="body2" color="text.secondary">
             {text(KINDS[entry.metadata.kind][0], KINDS[entry.metadata.kind][1])} · {entry.metadata.version_reference}
             {entry.reviewer && ' · ' + entry.reviewer.name}
           </Typography>
         </Stack>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems="center">
+        <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap" justifyContent="space-between"
+          sx={{'@container workspace (max-width: 28rem)':{width:'100%'}}}>
           <Chip size="small" label={text(STATUS[entry.status][0], STATUS[entry.status][1])} />
           <Button onClick={() => setSelected(entry.id)}>{text('查看登记', 'Open entry')}</Button>
         </Stack>

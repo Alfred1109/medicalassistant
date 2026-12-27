@@ -245,8 +245,12 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
     || selected;
   const workspacePath = actor.role === 'health_manager' ? '/app/health-manager' : '/app/doctor';
   const patientDataReady = Boolean(selected && resourceStatus[tab]?.patientId === selected && !resourceStatus[tab]?.loading && !resourceStatus[tab]?.error);
-
   const isCareStaff = actor.role === 'doctor' || actor.role === 'health_manager';
+  // Avoid a moving click target while the overview is inserted above the tools.
+  // A failed overview must still leave the independent destinations available.
+  const showPatientTools = selected && isCareStaff && (tab !== 'portrait' ||
+    (resourceStatus.portrait?.patientId === selected && !resourceStatus.portrait.loading));
+
   const patientQuery = encodeURIComponent(selected);
   const available = currentPortrait?.plans.filter(p => !p.void) ?? [];
   const requested = searchParams.get('planId');
@@ -302,13 +306,42 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
     stage: portrait?.patient_tasks ? text('暂无优先随访事项', 'No priority follow-up') : text('查看随访记录', 'Check follow-up records'),
     next: '', label: text('全部随访', 'All follow-ups'), href: destinations.visits,
   };
-  const careTone = careStep?.kind === 'review' || careStep?.kind === 'attention' ? 'warning'
-    : 'primary';
+  const priorityVisit = careStep?.kind === 'review' || careStep?.kind === 'attention';
+  const careTone = priorityVisit ? 'warning' : 'primary';
   const careMetrics = portrait ? [
     [text('待审阅随访', 'Follow-ups awaiting review'), portrait.patient_tasks?.review_count ?? '—'],
     [text('逾期未完成', 'Overdue follow-ups'), portrait.overdue_followups],
     [text('随访时间待核对', 'Follow-ups missing a valid time'), portrait.missing_followup_time],
   ] as const : [];
+
+  const followUpSummary = patientDataReady && tab === 'portrait' && currentPortrait && <Paper component="section" aria-label={text('患者康复进度', 'Patient rehabilitation status')}
+        variant="outlined" sx={{ mb: 2, p: { xs: 1.5, sm: 2 }, borderLeft: '4px solid', borderLeftColor: `${careTone}.main` }}>
+        <Stack spacing={1.5} direction={{xs:'column',lg:'row'}} alignItems={{lg:'center'}} justifyContent="space-between">
+          <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1.5}>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="body2" color="text.secondary">
+                {isCareStaff ? text('患者随访 · 不按方案筛选', 'Patient follow-ups · not filtered by plan')
+                  : text('随访概况', 'Follow-up overview')}
+              </Typography>
+              <Typography component="h2" variant="h6" sx={{ mt: 0.25, overflowWrap: 'anywhere' }}>
+                {actor.role === 'patient' && !careStep && !portrait?.patient_tasks
+                  ? text('暂无优先随访信息', 'No priority follow-up information') : careStepDetails.stage}
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{careStepDetails.next}</Typography>
+            </Box>
+            {isCareStaff && <Button component={Link} variant="outlined" to={careStepDetails.href}
+              state={patientJourney} sx={{ minHeight: 44, alignSelf: { xs: 'stretch', sm: 'center' }, flexShrink: 0 }}>{careStepDetails.label}</Button>}
+          </Stack>
+          <Box component="dl" aria-label={text('随访概况', 'Follow-up overview')} sx={{ m: 0, display:'flex',flexWrap:'wrap',gap:1.5 }}>
+            {careMetrics.map(([label, value]) => (
+              <Box key={label} sx={{display:'flex',alignItems:'baseline',gap:0.5}}>
+                <Typography component="dt" variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{label}</Typography>
+                <Typography component="dd" variant="body1" fontWeight={700} sx={{ m: 0, fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>
+              </Box>
+            ))}
+          </Box>
+        </Stack>
+      </Paper>;
 
   return <Box>
     {isCareStaff && <PreparationReturn patientId={selected} />}
@@ -334,34 +367,8 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
         onChange={event => handlePatientChange(event.target.value)} />}
     </Stack>}
     </WorkspaceHeading>
-      {patientDataReady && tab === 'portrait' && currentPortrait && <Paper component="section" aria-label={text('患者康复进度', 'Patient rehabilitation status')}
-        variant="outlined" sx={{ mb: 2, p: { xs: 1.5, sm: 2 }, borderLeft: '4px solid', borderLeftColor: `${careTone}.main` }}>
-        <Stack spacing={1.5} direction={{xs:'column',lg:'row'}} alignItems={{lg:'center'}} justifyContent="space-between">
-          <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1.5}>
-            <Box sx={{ minWidth: 0 }}>
-              <Typography variant="body2" color="text.secondary">
-                {text('患者随访 · 不按方案筛选', 'Patient follow-ups · not filtered by plan')}
-              </Typography>
-              <Typography component="h2" variant="h6" sx={{ mt: 0.25, overflowWrap: 'anywhere' }}>{careStepDetails.stage}</Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{careStepDetails.next}</Typography>
-            </Box>
-            {isCareStaff && <Button component={Link} variant="outlined" to={careStepDetails.href}
-              state={patientJourney} sx={{ minHeight: 44, alignSelf: { xs: 'stretch', sm: 'center' }, flexShrink: 0 }}>{careStepDetails.label}</Button>}
-          </Stack>
-          <Box component="dl" aria-label={text('随访概况', 'Follow-up overview')} sx={{ m: 0, display:'flex',flexWrap:'wrap',gap:1.5 }}>
-            {careMetrics.map(([label, value]) => (
-              <Box key={label} sx={{display:'flex',alignItems:'baseline',gap:0.5}}>
-                <Typography component="dt" variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{label}</Typography>
-                <Typography component="dd" variant="body1" fontWeight={700} sx={{ m: 0, fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>
-              </Box>
-            ))}
-          </Box>
-        </Stack>
-      </Paper>}
-      {selected && isCareStaff && currentPortrait && patientDataReady && tab === "portrait" && (chosenPlan || !available.length) &&
-        <CareJourney key={actor.id + ":" + selected} patientId={selected} planId={chosenPlan?.id} role={actor.role} state={journey} />}
-    {selected && isCareStaff && <Box key={selected} sx={{ mb: 2 }}>
-      {currentPortrait && tab === 'portrait' && <Stack component="section" aria-label={text('方案进度', 'Plan progress')}
+      {priorityVisit && followUpSummary}
+      {selected && isCareStaff && currentPortrait && patientDataReady && tab === 'portrait' && <Stack component="section" aria-label={text('方案进度', 'Plan progress')}
         direction="row" flexWrap="wrap" alignItems="center" gap={1} mb={1.5}>
         <Box sx={{ flex: '1 1 10rem', minWidth: 0, overflowWrap: 'anywhere' }}>
           <Typography variant="body2" color="text.secondary">
@@ -380,6 +387,10 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
           </Button> :
           <Button sx={{ minHeight: 44 }} onClick={focusEpisode}>{text('选择方案','Choose plan')}</Button>}
       </Stack>}
+      {selected && isCareStaff && currentPortrait && patientDataReady && tab === "portrait" && (chosenPlan || !available.length) &&
+        <CareJourney key={actor.id + ":" + selected} patientId={selected} planId={chosenPlan?.id} role={actor.role} state={journey} />}
+      {!priorityVisit && followUpSummary}
+    {showPatientTools && <Box key={selected} sx={{ mb: 2 }}>
       <Box component="nav" aria-label={text('患者康复流程','Patient care steps')} sx={{
         display:'grid', gap:0.75, gridTemplateColumns:'repeat(2, minmax(0, 1fr))',
         '@container workspace (min-width: 26rem)': { gridTemplateColumns:'repeat(3, minmax(0, 1fr))' },

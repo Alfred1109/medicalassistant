@@ -27,7 +27,6 @@ import {
   LocalHospital as DoctorIcon,
   HealthAndSafety as HealthManagerIcon,
   PersonOutline as PatientIcon,
-  MonitorHeart as MonitorHeartIcon,
   Settings as SettingsIcon,
   Notifications as NotificationsIcon
 } from '@mui/icons-material';
@@ -35,6 +34,7 @@ import { getRoleHomePath, ResolvedNavItem } from '../../config/appRoutes';
 import { Button } from '@mui/material';
 import { NavLink } from 'react-router-dom';
 import { Back as ArrowBack } from '../common/LineIcons';
+import BrandMark from '../common/BrandMark';
 import { Translate, Apps, HomeOutlined, PeopleOutline, ChatBubbleOutline, MedicalInformationOutlined } from '@mui/icons-material';
 import { roleMenu } from './ProfileMenu';
 import { AppDispatch, RootState } from '../../store';
@@ -48,25 +48,75 @@ import { showSnackbar } from '../../store/slices/uiSlice';
 import NotificationPusher from '../common/NotificationPusher';
 import { useInterface } from '../../interface/InterfaceProvider';
 
-function BrandLockup({ component = 'div' }: { component?: React.ElementType }) {
+function BrandLockup() {
   const { text } = useInterface();
-  const theme = useTheme();
   return (
-    <Box component={component} sx={{ display: 'flex', alignItems: 'center', gap: 1.25, m: 0, minWidth: 0, color: 'text.primary', font: 'inherit' }}>
-      <Box sx={{
-        width: 32, height: 32, borderRadius: '10px', flex: '0 0 32px', display: 'grid', placeItems: 'center',
-        color: 'primary.main', bgcolor: alpha(theme.palette.primary.main, 0.12),
-      }}>
-        <MonitorHeartIcon aria-hidden sx={{ fontSize: 20 }} />
-      </Box>
-      <Typography noWrap sx={{ fontWeight: 700, fontSize:'0.9375rem', letterSpacing: '-0.2px', color: 'text.primary' }}>
-        RehabAssist · {text('康复平台', 'Rehab')}
+    <Box sx={{
+      display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0,
+      '& svg': { width: 32, height: 32, color: 'primary.main' },
+      '@container (max-width: 54rem)': { '& span': { display: 'none' } },
+      '@container (max-width: 46rem)': { '& .MuiTypography-root': { display: 'none' } },
+    }}>
+      <BrandMark />
+      <Typography noWrap sx={{ fontWeight: 700, fontSize:'1.125rem', letterSpacing: '-.025em' }}>
+        RehabAssist
+        <Box component="span" sx={{ fontSize:'0.875rem', letterSpacing:0, ml:1.5, pl:1.5, borderLeft:1, borderColor:'divider' }}>
+          {text('康复平台', 'Rehab')}
+        </Box>
       </Typography>
     </Box>
   );
 }
 
 const MENU_TRANSITION_DELAY = 100;
+
+// Routes mount lazily. Only yield the toolbar title to an equivalent, visible
+// page heading. A screen-reader-only h1 must never leave the page untitled.
+function useVisiblePageTitle(shell: React.RefObject<HTMLDivElement>, title: string, pageKey: string) {
+  const [visibleKey, setVisibleKey] = useState<string | null>(null);
+  React.useLayoutEffect(() => {
+    const main = shell.current?.querySelector('main');
+    const header = shell.current?.querySelector('header.MuiAppBar-root');
+    if (!title || !main || !header) return;
+    let heading: HTMLHeadingElement | null = null;
+    let intersection: IntersectionObserver | undefined;
+    const observe = () => {
+      intersection?.disconnect();
+      const top = header.getBoundingClientRect().bottom;
+      const bounds = heading?.getBoundingClientRect();
+      const matches = heading?.innerText.trim().replace(/\s*\d+\+?$/, '') === title;
+      if (!heading || !matches || !bounds || bounds.height <= 4) {
+        setVisibleKey(null);
+        return;
+      }
+      setVisibleKey(bounds.bottom > top && bounds.top < window.innerHeight ? pageKey : null);
+      intersection = new IntersectionObserver(([entry]) => {
+        setVisibleKey(entry.isIntersecting ? pageKey : null);
+      }, { rootMargin: `-${top}px 0px 0px` });
+      intersection.observe(heading);
+    };
+    const sizes = new ResizeObserver(observe);
+    sizes.observe(header);
+    const findHeading = () => {
+      const next = main.querySelector('h1');
+      if (next === heading) return;
+      if (heading) sizes.unobserve(heading);
+      heading = next;
+      if (heading) sizes.observe(heading);
+      observe();
+    };
+    findHeading();
+    const changes = new MutationObserver(findHeading);
+    changes.observe(main, { childList: true, subtree: true });
+    return () => {
+      changes.disconnect();
+      sizes.disconnect();
+      intersection?.disconnect();
+    };
+  }, [shell, title, pageKey]);
+  return !!title && visibleKey === pageKey;
+}
+
 const Layout: React.FC = () => {
   const dispatch = useDispatch<AppDispatch>();
   const navigate = useNavigate();
@@ -176,6 +226,14 @@ const Layout: React.FC = () => {
     : location.pathname === tabPath ? roleHome : tabPath;
   const fromHome = tools && (!history.previous || history.previous.path === roleHome);
   const backLabel = fromHome ? text('返回工作台', 'Back to workspace') : text('返回上一页', 'Go back');
+  const largeTitleVisible = useVisiblePageTitle(shell,
+    isMobile && workspaceRole && showBack && !profileHeader && mobileTitle ? mobileTitle : '', location.key);
+  const backIcon = <>
+    <ArrowBack />
+    {largeTitleVisible && <Box component="span" aria-hidden sx={{
+      position: 'absolute', left: '100%', whiteSpace: 'nowrap', fontSize: '1rem',
+    }}>{text('返回', 'Back')}</Box>}
+  </>;
   const goBack = () => history.back(fallback);
   const source = history.previous?.path;
   const sourceLabel = source === roleHome + '?view=tools' ? text('全部功能', 'All tools')
@@ -265,25 +323,24 @@ const Layout: React.FC = () => {
                 event.preventDefault();
                 goBack();
               }}>
-              <ArrowBack />
+              {backIcon}
             </IconButton>
           ) : isMobile ? (
-            <IconButton aria-label={backLabel} sx={{ ml: -1 }} onClick={goBack}><ArrowBack /></IconButton>
+            <IconButton aria-label={backLabel} color={largeTitleVisible ? 'primary' : 'default'}
+              sx={{ ml: -1 }} onClick={goBack}>{backIcon}</IconButton>
           ) : (
             <Button data-navigation variant="text" aria-label={backLabel} onClick={goBack}
               startIcon={<ArrowBack />} sx={{ minHeight: 44, flexShrink: 0, ml: -1 }}>
               {text('返回', 'Back')}
             </Button>
           ))}
-          {!isMobile && <Box sx={{
-            flexShrink: 0, '@container (max-width: 48rem)': { '& .MuiTypography-root': { display: 'none' } },
-          }}><BrandLockup /></Box>}
+          {!isMobile && <BrandLockup />}
           {!workspaceRole ? (
             <Box component="nav" aria-label={text('主导航', 'Main navigation')} sx={{
               display: 'flex', gap: 0.5, minWidth: 0, ml: { md: 2 },
               '& .MuiButton-root': { minWidth: 0, px: 1, minHeight: 44, gap: 0.5, color: 'text.secondary', overflowWrap:'anywhere' },
               '@container (max-width: 19rem)': { '& svg': { display: 'none' } },
-              '& .MuiButton-root.active': { color:'var(--rehab-nav-ink)', bgcolor:'var(--rehab-nav-bg)' },
+              '& .MuiButton-root.active': { color:'var(--rehab-nav-ink)', bgcolor:'var(--rehab-nav-bg)', fontWeight:600 },
             }}>
               <Button data-navigation="" variant="text" component={NavLink} end state={{rootTab:true}} to={roleHome}><HomeOutlined fontSize="small" />{text('首页','Home')}</Button>
               <Button data-navigation="" variant="text" component={NavLink} state={{rootTab:true}} to="/app/profile"><Apps fontSize="small" />{text('我的','Profile')}</Button>
@@ -292,7 +349,13 @@ const Layout: React.FC = () => {
             <>
               <Typography component={profileHeader ? 'h1' : 'span'} fontWeight={700}
                 id={profileHeader && profileView === 'account' ? 'profile-details' : undefined}
-                tabIndex={profileHeader ? -1 : undefined} sx={{ minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.4 }}>
+                aria-hidden={largeTitleVisible || undefined}
+                tabIndex={profileHeader ? -1 : undefined} sx={{
+                  minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.4,
+                  // Reserving the compact title's height avoids scroll jumps at high zoom.
+                  visibility: largeTitleVisible ? 'hidden' : 'visible',
+                  '@container (max-width: 16rem)': { fontSize: '0.875rem' },
+                }}>
                 {mobileTitle}
               </Typography>
             </>
@@ -417,8 +480,12 @@ const Layout: React.FC = () => {
         }}
       >
         {userRole === 'admin' && !isMobile && <AdminWorkspaceTabs key={user?.id} home={roleHome} active={activeNavigation} />}
-        {(!isMobile ? userRole !== 'admin' : !workspaceRole) && !patientNav && activeNavigation && !(currentTab && location.pathname === menuPathFor(currentTab.id)) && (
-          <Breadcrumbs aria-label={text('当前位置', 'Current location')} sx={{ mb: 2, minWidth: 0 }}
+        {(!isMobile ? userRole !== 'admin' : !workspaceRole && (!!sourceLabel || location.pathname !== activeNavigation?.path)) &&
+          !patientNav && activeNavigation && !(currentTab && location.pathname === menuPathFor(currentTab.id)) && (
+          <Breadcrumbs aria-label={text('当前位置', 'Current location')} sx={{
+            mb: 2, minWidth: 0,
+            ...(isMobile && { '& .MuiLink-root': { display: 'inline-flex', alignItems: 'center', minWidth: 44, minHeight: 44 } }),
+          }}
             separator="›">
             {sourceLabel ? (
               <MuiLink component="button" type="button" onClick={goBack} underline="hover" color="text.secondary" variant="body2">
@@ -436,8 +503,12 @@ const Layout: React.FC = () => {
               </MuiLink>}
           </Breadcrumbs>
         )}
-        {patientNav && <Box component="nav" aria-label={text('患者导航', 'Patient navigation')}
-          sx={{ display: { xs:'grid', sm:'flex' }, gridTemplateColumns:'1fr 1fr 1.25fr', gap: 0.5, mb: 2, flexWrap: 'wrap' }}>
+        {patientNav && <Box component="nav" aria-label={text('患者导航', 'Patient navigation')}>
+          <Box sx={{
+            display:'flex', gap:0.5, mb:2, p:0.5, flexWrap:'wrap', width:'fit-content', maxWidth:'100%',
+            borderRadius:'var(--radius-inset)', bgcolor:'action.hover',
+            '@container workspace (max-width: 34rem)': { width:'100%' },
+          }}>
           {[
             ['patients', text('患者列表', 'Patient list'), ''],
             ['communications', text('医患沟通', 'Messages'), patientId ? '/' + encodeURIComponent(patientId) : ''],
@@ -447,11 +518,16 @@ const Layout: React.FC = () => {
               onClick={event => { if (section === key) event.preventDefault(); }}
               startIcon={key === 'patients' ? <PeopleOutline /> : key === 'communications' ? <ChatBubbleOutline /> : <MedicalInformationOutlined />}
               aria-current={section === key ? 'page' : undefined}
-              variant={section === key ? 'contained' : 'text'}
-              sx={{ minHeight: 48, minWidth:0, px: { xs: 0.5, sm: 1 }, textAlign: 'center',
-                flexDirection:{xs:'column',sm:'row'}, justifyContent:{xs:'flex-start',sm:'center'},
-                '& .MuiButton-startIcon':{mx:{xs:0,sm:0.75}}, overflowWrap:'anywhere' }}>{title}</Button>
+              variant="text"
+              sx={{ minHeight:44, minWidth:0, px:1.25, color:'text.secondary', textWrap:'balance',
+                '&[aria-current]': { bgcolor:'background.paper', boxShadow:t=>t.customShadows.card,
+                  color:'primary.main', fontWeight:600 },
+                '@container workspace (max-width: 34rem)': { flex:'1 1 0', px:0.25, fontSize:'0.875rem',
+                  '& .MuiButton-startIcon':{display:'none'} },
+                '@container workspace (max-width: 16rem)': { flexBasis:'100%' },
+              }}>{title}</Button>
           ))}
+          </Box>
         </Box>}
         <WorkspaceHistory.Provider value={history}>
           <Outlet context={{ recentPaths, clearRecentPaths: () => setRecentPaths([]), onLogout: handleLogout, profileHeader }} />

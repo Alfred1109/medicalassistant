@@ -111,14 +111,14 @@ export default function RehabPlans() {
       <Button component={Link} to="/app/rehab-plans/new" state={listState} variant="contained" startIcon={<AddIcon />}>新建方案</Button>
     </Stack>
     <Paper sx={{ p: 2, mb: 2 }}><Grid container spacing={2}>
-      <Grid item xs={12} md={6}><TextField fullWidth label="搜索康复方案" placeholder="名称或描述" value={search}
+      <Grid item xs={12} md={6}><TextField fullWidth size="small" label="搜索康复方案" placeholder="名称或描述" value={search}
         onChange={event => setFilter('q', event.target.value)} inputProps={{ maxLength: 200 }} /></Grid>
-      <Grid item xs={12} sm={6} md={3}><FormControl fullWidth><InputLabel id="plan-status-label">状态</InputLabel>
+      <Grid item xs={12} sm={6} md={3}><FormControl fullWidth size="small"><InputLabel id="plan-status-label">状态</InputLabel>
         <Select labelId="plan-status-label" label="状态" value={status} onChange={event => setFilter('status', event.target.value)}>
           <MenuItem value="all">所有状态</MenuItem>{['active','completed','paused','cancelled','archived','draft'].map(value =>
             <MenuItem key={value} value={value}>{planStatusLabel(value)}</MenuItem>)}
         </Select></FormControl></Grid>
-      <Grid item xs={12} sm={6} md={3}><FormControl fullWidth><InputLabel id="plan-sort-label">排序方式</InputLabel>
+      <Grid item xs={12} sm={6} md={3}><FormControl fullWidth size="small"><InputLabel id="plan-sort-label">排序方式</InputLabel>
         <Select labelId="plan-sort-label" label="排序方式" value={sort} onChange={event => setFilter('sort', event.target.value)}>
           <MenuItem value="startDate">按开始日期</MenuItem><MenuItem value="name">按名称</MenuItem><MenuItem value="exercises">按练习数量</MenuItem>
         </Select></FormControl></Grid>
@@ -137,8 +137,11 @@ export default function RehabPlans() {
       {plans.length > 0 && <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1} mb={1}>
         <Checkbox checked={selected.length === plans.length && plans.length > 0} indeterminate={selected.length > 0 && selected.length < plans.length}
           onChange={event => setSelected(event.target.checked ? plans.map(idOf).filter(Boolean) : [])} inputProps={{ 'aria-label': '选择本页全部方案' }} />
-        <Typography>本页已选 {selected.length} 个</Typography>
-        <Button color="error" disabled={!selected.length} onClick={() => { setReceipt(null); setDeleteIds(selected); }}>批量删除</Button>
+        <Typography>选择本页 · 已选 {selected.length} 个</Typography>
+        {selected.length > 0 && <>
+          <Button color="error" onClick={() => { setReceipt(null); setDeleteIds(selected); }}>批量删除</Button>
+          <Button onClick={() => setSelected([])}>取消选择</Button>
+        </>}
       </Stack>}
       {plans.length === 0 ? <Paper sx={{ p: 3 }}><Typography>{search || status !== 'all' ? '没有找到匹配的康复方案。' : '暂无康复方案。'}</Typography></Paper> :
         <Grid container spacing={2}>{plans.map(plan => {

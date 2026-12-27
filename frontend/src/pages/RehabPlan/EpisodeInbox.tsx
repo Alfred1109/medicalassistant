@@ -1,4 +1,4 @@
-import { useCallback, useState, useRef, useLayoutEffect } from 'react';
+import { useCallback, useState, useRef, useLayoutEffect, type ReactNode } from 'react';
 import { Alert, Box, Button, Divider, Stack, Typography } from '@mui/material';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -29,11 +29,13 @@ export default function EpisodeInbox({
   actor,
   preview = false,
   initialAfter,
+  heading,
 }: {
   embedded?: boolean;
   actor: { id: string; role: string };
   preview?: boolean;
   initialAfter?: string;
+  heading?: ReactNode;
 }) {
   const navigate = useNavigate();
   const {
@@ -127,15 +129,21 @@ export default function EpisodeInbox({
         </Button>
       )}
       {open && (
-        <Stack spacing={1.5} sx={{ mt: 2, overflowWrap: 'anywhere' }}>
-          {preview && (
-            <Typography variant="body2" color="text.secondary">
-              {text(
-                '待核对 · 前两份',
-                'First two pending checklists',
-              )}
-            </Typography>
-          )}
+        <Stack spacing={1.5} sx={{ mt: embedded ? 0 : 2, overflowWrap: 'anywhere' }}>
+          <Stack direction="row" flexWrap="wrap" gap={1} alignItems="center" justifyContent="space-between">
+            {heading}
+            {preview && <Typography variant="body2" color="text.secondary">
+              {text('待核对 · 前两份', 'First two pending checklists')}
+            </Typography>}
+            <Button variant="text" data-refresh disabled={loading || saving} sx={{ ml: 'auto', minHeight: 44 }}
+              onClick={() => {
+                setFailure('');
+                setReviewed(undefined);
+                after ? setAfter(undefined) : reload();
+              }}>
+              {after ? text('返回首页', 'First page') : text('刷新待办', 'Refresh')}
+            </Button>
+          </Stack>
           {reviewed && data && (
             <Alert severity={reviewed.current ? 'success' : 'warning'} onClose={() => setReviewed(undefined)}>
               {reviewed.label}：
@@ -180,25 +188,13 @@ export default function EpisodeInbox({
                   {text('复核日期', 'Review due')} {item.due} · {text('检查于', 'Checked')}{' '}
                   {new Date(item.checked_at).toLocaleString(language)}
                 </Typography>
-                <Box component="ul" sx={{ my: 1, pl: 2.5, borderLeft: 3, borderColor: 'primary.main', py: 0.5 }}>
+                <Box component="ul" sx={{ my: 1, pl: 2.5, borderLeft: 3, borderColor: 'divider', py: 0.5 }}>
                   {item.tasks.map((task) => (
                     <Typography component="li" key={task} variant="body2">
                       {task}
                     </Typography>
                   ))}
                 </Box>
-                {stages.length > 0 && (
-                  <Stack direction="row" gap={1} flexWrap="wrap" mb={1}
-                    role="group" aria-label={text('待核对环节', 'Stages to review')}>
-                    {stages.map(stage => (
-                      <Button key={stage} component={Link} state={state}
-                        to={'/app/rehab-plans?' + params + '&stage=' + stage}
-                        variant="outlined" sx={{ minHeight: 44 }}>
-                        {text(stageReview[stage].label, stage)}
-                      </Button>
-                    ))}
-                  </Stack>
-                )}
                 {item.owner && (
                   <Typography variant="body2">
                     {text('领取人：', 'Claimed by: ')}
@@ -212,8 +208,16 @@ export default function EpisodeInbox({
                   useFlexGap
                   gap={1}
                   alignItems="center"
-                  sx={{ mt:1.5, pt:1.5, borderTop:1, borderColor:'divider', '& .MuiButton-root': { minHeight: 44 } }}
+                  sx={{ mt:1.5, pt:1.5, borderTop:1, borderColor:'divider', '& .MuiButton-root': { minHeight: 44, maxWidth: '100%' }, '& .MuiButton-outlined': { borderColor: 'divider', color: 'text.primary' } }}
                 >
+                  <Button
+                    component={Link}
+                    variant={embedded ? 'contained' : 'outlined'}
+                    state={state}
+                    to={'/app/rehab-plans?' + params}
+                  >
+                    {text('打开方案', 'Open plan')}
+                  </Button>
                   {embedded && (
                     <Episode
                       planId={item.plan_id}
@@ -236,47 +240,33 @@ export default function EpisodeInbox({
                     />
                   )}
                   {!preview && item.digest && (!item.owner || item.owner.mine) && (
-                    <Button variant="outlined" data-plan={item.plan_id} disabled={saving} onClick={() => take(item)}>
+                    <Button variant="text" data-plan={item.plan_id} disabled={saving} onClick={() => take(item)}>
                       {item.owner ? text('释放待办', 'Release') : text('领取 30 分钟', 'Claim for 30 minutes')}
                     </Button>
                   )}
-                  <Button
-                    component={Link}
-                    variant={embedded ? 'contained' : 'outlined'}
-                    state={state}
-                    to={'/app/rehab-plans?' + params}
-                  >
-                    {text('打开方案', 'Open plan')}
-                  </Button>
                 </Stack>
+                {stages.length > 0 && (
+                  <Stack direction="row" gap={1} flexWrap="wrap" mb={1}
+                    role="group" aria-label={text('待核对环节', 'Stages to review')}>
+                    {stages.map(stage => (
+                      <Button key={stage} component={Link} state={state}
+                        to={'/app/rehab-plans?' + params + '&stage=' + stage}
+                        variant="text" sx={{ minHeight: 44 }}>
+                        {text(stageReview[stage].label, stage)}
+                      </Button>
+                    ))}
+                  </Stack>
+                )}
               </Box>
             );
           })}
-          <Box>
-            <Button variant="text"
-              data-refresh
-              disabled={loading || saving}
-              onClick={() => {
-                setFailure('');
-                setReviewed(undefined);
-                after ? setAfter(undefined) : reload();
-              }}
-            >
-              {after ? text('返回首页', 'First page') : text('刷新待办', 'Refresh')}
-            </Button>
-            {!preview && data?.after && (
-              <Button
-                disabled={saving}
-                onClick={() => {
-                  setFailure('');
-                  setReviewed(undefined);
-                  setAfter(data.after!);
-                }}
-              >
-                {text('下一批', 'Next page')}
-              </Button>
-            )}
-          </Box>
+          {!preview && data?.after && <Box>
+            <Button disabled={saving} onClick={() => {
+              setFailure('');
+              setReviewed(undefined);
+              setAfter(data.after!);
+            }}>{text('下一批', 'Next page')}</Button>
+          </Box>}
         </Stack>
       )}
     </Box>

@@ -97,7 +97,7 @@ function FollowUpDetail({ actor, followUpId }: {
           {resume || taskReturn || patientListReturn ? text('通知中心', 'Notifications') : text('返回通知中心', 'Back to notifications')}
         </Button>
         <Button disabled={loading} onClick={() => setReload(value => value + 1)}>{text('重新加载', 'Reload')}</Button>
-        {workspaceUrl && <Button onClick={() => navigate(workspaceUrl, { state: planContext ? location.state : null })}>{text('前往随访工作台', 'Open follow-up workspace')}</Button>}
+        {workspaceUrl && <Button variant={record ? 'contained' : 'text'} onClick={() => navigate(workspaceUrl, { state: planContext ? location.state : null })}>{text('前往随访工作台', 'Open follow-up workspace')}</Button>}
       </Stack>
     </Stack>
   </Paper>;

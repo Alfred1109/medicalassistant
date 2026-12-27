@@ -187,15 +187,24 @@ for (const [role,home,scope,endpoint] of [
     if (p === '/api/'+endpoint+'/statistics') {
       attempts++;
       if (attempts===1) return {json:{patientCount:110}};
-      return {json:{patientCount:110,rehabPlans:{total:4,active:2,completed:1},
+      return {json:{patientCount:110,rehabPlans:{total:attempts===2 ? 2 : 4,active:2,completed:1},
         patientSelfReportsThisMonth:{total:11,completed:10,partial:0,not_done:1,
           periodStart:'2026-11-30T16:00:00Z',periodEnd:'2026-12-26T02:10:00Z'},followUps:{total:2,pending:1,completed:1}}};
     }
   });
   await page.goto(routeBase+home+'/statistics');
   await page.getByRole('button',{name:'重试'}).click();
-  await page.getByText(/110 位/).waitFor();
-  await page.getByText(scope,{exact:true}).waitFor();
+  // Bad subtotals must leave a retryable error, not a chart with a false denominator.
+  await page.getByRole('button',{name:'重试'}).waitFor();
   assert.equal(attempts,2);
+  await page.getByRole('button',{name:'重试'}).click();
+  await page.getByText(/110 位/).waitFor();
+  const card = page.getByText(scope,{exact:true}).locator('..');
+  assert.match(await card.innerText(),/其他状态\s+1\s+合计 4/);
+  const proportions = await card.locator('div[aria-hidden="true"] > div').evaluateAll(segments =>
+    segments.map(el => Math.round(100 * el.getBoundingClientRect().width / el.parentElement.getBoundingClientRect().width)));
+  assert.deepEqual(proportions,[50,25,25]);
+  assert.equal(await page.getByText('其他状态',{exact:true}).count(),1);
+  assert.equal(attempts,3);
   assert.deepEqual(requests.filter(p=>p.endsWith('/patients')),[]);
 });

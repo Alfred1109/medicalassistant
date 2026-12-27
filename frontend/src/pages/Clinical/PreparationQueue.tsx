@@ -43,7 +43,7 @@ export default function PreparationQueue({ actor, preview, taskPath }: {
       <Typography variant="subtitle1" component="h3" fontWeight={600}>
         {preview ? title : text('在管患者', 'Patients in care')}{data && ' · ' + data.total}
       </Typography>
-      {preview && <Button component={Link} to={path} size="small">{text('全部准备事项','All preparation tasks')}</Button>}
+      {preview && <Button variant="text" component={Link} to={path} size="small">{text('全部准备事项','All preparation tasks')}</Button>}
     </Stack>
     {loading && <Typography role="status">{text('核对患者进度中…', 'Checking patient progress…')}</Typography>}
     {!!error && <Alert severity="warning" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>
@@ -56,7 +56,7 @@ export default function PreparationQueue({ actor, preview, taskPath }: {
       return <Stack key={item.patient_id} direction="row" alignItems="center" justifyContent="space-between" gap={1}
         sx={{borderTop:1, borderColor:'divider', py:1, overflowWrap:'anywhere'}}>
         <Typography fontWeight={600} sx={{minWidth:0}}>{item.patient_name}</Typography>
-        <Button component={Link} to={href} state={{...state, ...origin(item.patient_id, state.planContext?.planId)}} variant="outlined"
+        <Button variant="contained" component={Link} to={href} state={{...state, ...origin(item.patient_id, state.planContext?.planId)}}
           aria-label={label + '：' + item.patient_name} sx={{minHeight:44, maxWidth:'64%', flexShrink:0}}>{label}</Button>
       </Stack>;
     })}

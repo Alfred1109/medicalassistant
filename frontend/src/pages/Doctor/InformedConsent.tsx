@@ -127,11 +127,21 @@ const InformedConsent: React.FC = () => {
     <Typography variant="h5" component="h1" gutterBottom>{text('知情同意书管理', 'Informed Consent')}</Typography>
     {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
     {notice && <Alert severity="success" sx={{ mb: 2 }}>{notice}</Alert>}
-    <Tabs value={view} onChange={(_, next) => setView(next)} variant="scrollable" scrollButtons="auto" sx={{mb:2}} aria-label={text('文档与知情同意','Documents and consent')}>
-      <Tab value="pending" label={text('待签署','Pending')} /><Tab value="responded" label={text('已回应','Responded')} />
-      <Tab value="all" label={text('全部记录','All records')} /><Tab value="send" label={text('发给患者','Send request')} />
-      <Tab value="templates" label={text('模板','Templates')} />
-    </Tabs>
+    <Box sx={{display:'flex', flexWrap:'wrap', gap:{xs:1, sm:3}, mb:2}}>
+      <Box sx={{minWidth:0, maxWidth:'100%'}}>
+        <Typography variant="caption" color="text.secondary">{text('浏览记录','Browse records')}</Typography>
+        <Tabs value={listVisible ? view : false} onChange={(_, next) => setView(next)} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile aria-label={text('知情同意记录','Consent records')}>
+          <Tab value="pending" label={text('待签署','Pending')} /><Tab value="responded" label={text('已回应','Responded')} />
+          <Tab value="all" label={text('全部记录','All records')} />
+        </Tabs>
+      </Box>
+      <Box sx={{minWidth:0, maxWidth:'100%'}}>
+        <Typography variant="caption" color="text.secondary">{text('发起与准备','Requests and preparation')}</Typography>
+        <Tabs value={!listVisible ? view : false} onChange={(_, next) => setView(next)} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile aria-label={text('发起与模板','Requests and templates')}>
+          <Tab value="send" label={text('发给患者','Send request')} /><Tab value="templates" label={text('模板','Templates')} />
+        </Tabs>
+      </Box>
+    </Box>
     <Stack spacing={2} sx={{ mb: 2 }}>
       {view === 'templates' && <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={1.5}>
         {templates.map(template => <Typography key={template.id}>{template.title}</Typography>)}

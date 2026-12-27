@@ -15,6 +15,7 @@ import { Link, useNavigate, useBlocker, useLocation, useSearchParams, type Block
 import { Drawer, Alert, Box, Button, Card, CardContent, Checkbox, Chip, CircularProgress, Container, Dialog,
   DialogActions, DialogContent, DialogTitle, Divider, FormControlLabel, MenuItem, Paper, Stack,
   Tab, Tabs, TablePagination, TextField, Typography } from '@mui/material';
+import TabScrollButton, { type TabScrollButtonProps } from '@mui/material/TabScrollButton';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
 import httpClient from '../../services/httpClient';
@@ -42,6 +43,12 @@ import { formIntegrationService, type PatientSelfTask } from '../../services/for
 import { patientQuestionnaireStatus, patientQuestionnaireTitle, validQuestionnaireTaskId } from '../../utils/patientSelfQuestionnaire';
 
 type Actor = { id: string; role: string };
+
+const StageScrollButton = React.forwardRef<HTMLButtonElement, TabScrollButtonProps>(function StageScrollButton(props, ref) {
+  const { text } = useInterface();
+  return <TabScrollButton {...props} ref={ref} role="button" tabIndex={props.disabled ? -1 : 0}
+    aria-label={props.direction === 'left' ? text('显示上一环节', 'Show previous step') : text('显示下一环节', 'Show next step')} />;
+});
 
 // Progress can be a detour from any stage. Only restore the stage of the same plan.
 function usePlanJourney(actor: Actor, patientId: string, planId: string | null, progress: boolean) {
@@ -873,6 +880,11 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
   };
   const navigate = useNavigate();
   const stage = progress ? 'progress' : planStage(params.get('stage'));
+  const stageLabel: Record<PlanStage, string> = {
+    basis: uiLabel('核对依据'), edit: uiLabel('编辑草稿'), publish: uiLabel('确认发布'),
+    progress: uiLabel('训练反馈'), followup: text('患者随访', 'Follow-up'),
+    completion: text('复评结案', 'Reassessment'),
+  };
   const setStage = (value: PlanStage) => {
     if (progress) {
       const to = planReturn(patientId, { patientId, planId, stage: value, page: journeyState.planContext?.page });
@@ -1196,7 +1208,39 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
         <Button data-navigation="" variant="text" sx={{flexShrink:0}} disabled={pending} onClick={onClose}>{uiLabel('返回方案列表')}</Button>
       </Stack>
       <Typography variant="h5" component="h2" sx={{ overflowWrap: 'anywhere', textWrap: 'balance' }}>{plan.name}</Typography>
-      <Stack direction={{xs:'column',sm:'row'}} alignItems={{xs:'flex-start',sm:'center'}} gap={0.5}>
+      {!progress && !snapshot?.published?.completion && <>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5, display: 'none', '@container workspace (max-width: 29rem)': { display: 'block' } }}>
+        {text('当前环节', 'Current step')} · <Box component="span" sx={{ color: 'text.primary', fontWeight: 700 }}>{stageLabel[stage]}</Box>
+      </Typography>
+      <Tabs value={stage} onChange={(_, next) => setStage(next)} aria-label={uiLabel('方案办理步骤')}
+        variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile ScrollButtonComponent={StageScrollButton}
+        sx={{
+          mt: 1, borderBottom: 1, borderColor: 'divider',
+          '& .MuiTabs-flexContainer': { display: 'grid', gridTemplateColumns: { xs: 'repeat(3,minmax(0,1fr))', md: 'repeat(6,minmax(0,1fr))' } },
+          '& .MuiTabs-indicator': { display: 'none' },
+          '& .MuiTab-root': { minWidth: 0, minHeight: 52, px: 0.5, py: 1, borderBottom: '3px solid transparent' },
+          '& .Mui-selected': { borderColor: 'primary.main', bgcolor: 'action.selected', fontWeight: 700 },
+          '& .Mui-focusVisible': { outline: '2px solid currentColor', outlineOffset: -3 },
+          '@container workspace (max-width: 29rem)': {
+            '& .MuiTabs-flexContainer': { display: 'flex' },
+            '& .MuiTabs-scroller': { scrollSnapType: 'x mandatory' },
+            '& .MuiTab-root': { flex: '0 0 100%', maxWidth: 'none', minWidth: 0, px: 1, whiteSpace: 'normal', overflowWrap: 'anywhere', scrollSnapAlign: 'start' },
+            '& .MuiTab-iconWrapper': { display: 'none' },
+            '& .MuiTabScrollButton-root': { minWidth: 44, minHeight: 44, borderRadius: 1, color: 'text.primary' },
+            '& .MuiTabScrollButton-root.Mui-disabled': { opacity: 0.3 },
+            '& .MuiTabScrollButton-root.Mui-focusVisible': { outline: '2px solid currentColor', outlineOffset: -3 },
+          },
+        }}>
+        <Tab icon={<FactCheck fontSize="small" />} iconPosition="start" disabled={pending} value="basis" label={uiLabel('核对依据')} />
+        <Tab icon={<EditNote fontSize="small" />} iconPosition="start" disabled={pending} value="edit" label={uiLabel('编辑草稿')} />
+        <Tab icon={<Publish fontSize="small" />} iconPosition="start" disabled={pending} value="publish" label={uiLabel('确认发布')} />
+        <Tab icon={<FitnessCenter fontSize="small" />} iconPosition="start" disabled={pending} value="progress" label={uiLabel('训练反馈')} />
+        <Tab icon={<Forum fontSize="small" />} iconPosition="start" disabled={pending} value="followup" label={text('患者随访','Follow-up')} />
+        <Tab icon={<TaskAlt fontSize="small" />} iconPosition="start" disabled={pending} value="completion" label={text('复评结案','Reassessment')} />
+      </Tabs></>}
+      {snapshot && !progress && <Stack direction="row" gap={1} flexWrap="wrap" sx={{mt:1.5}}><Chip label={snapshot.published_version_id ? '已发布 · 患者可见' : '未发布 · 患者不可见'} color={snapshot.published_version_id ? 'success' : 'default'} />
+          {snapshot.draft && <Chip label={`草稿第 ${snapshot.draft.version_no} 版`} />}{completionNote && <Chip label={text("结案未提交","Unsaved conclusion")} color="warning" />}{dirty && <Chip label={uiLabel("有未保存修改")} color="warning" />}</Stack>}
+      <Stack direction={{xs:'column',sm:'row'}} alignItems={{xs:'flex-start',sm:'center'}} gap={0.5} sx={{ mt: 1 }}>
         <Episode planId={plan._id} patientId={plan.patient_id} doctor={isDoctor} disabled={pending || unsaved || loading}
           identity={patientName + ' · ' + plan.name}
           stage={snapshot && !snapshot.published?.completion ? stage : undefined}
@@ -1207,24 +1251,6 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
           {!!snapshot.tracking.pending && ` · 上次跟踪有${snapshot.tracking.pending}项待核对`}
         </Typography>}
       </Stack>
-      {!progress && !snapshot?.published?.completion && <Tabs value={stage} onChange={(_, next) => setStage(next)} aria-label={uiLabel('方案办理步骤')}
-        sx={{
-          mt: 1, borderBottom: 1, borderColor: 'divider',
-          '& .MuiTabs-flexContainer': { display: 'grid', gridTemplateColumns: { xs: 'repeat(3,minmax(0,1fr))', md: 'repeat(6,minmax(0,1fr))' } },
-          '& .MuiTabs-indicator': { display: 'none' },
-          '& .MuiTab-root': { minWidth: 0, minHeight: 52, px: 0.5, py: 1, borderBottom: '3px solid transparent' },
-          '& .Mui-selected': { borderColor: 'primary.main', bgcolor: 'action.selected', fontWeight: 700 },
-          '& .Mui-focusVisible': { outline: '2px solid currentColor', outlineOffset: -3 },
-        }}>
-        <Tab icon={<FactCheck fontSize="small" />} iconPosition="start" disabled={pending} value="basis" label={uiLabel('核对依据')} />
-        <Tab icon={<EditNote fontSize="small" />} iconPosition="start" disabled={pending} value="edit" label={uiLabel('编辑草稿')} />
-        <Tab icon={<Publish fontSize="small" />} iconPosition="start" disabled={pending} value="publish" label={uiLabel('确认发布')} />
-        <Tab icon={<FitnessCenter fontSize="small" />} iconPosition="start" disabled={pending} value="progress" label={uiLabel('训练反馈')} />
-        <Tab icon={<Forum fontSize="small" />} iconPosition="start" disabled={pending} value="followup" label={text('患者随访','Follow-up')} />
-        <Tab icon={<TaskAlt fontSize="small" />} iconPosition="start" disabled={pending} value="completion" label={text('复评结案','Reassessment')} />
-      </Tabs>}
-      {snapshot && !progress && <Stack direction="row" gap={1} flexWrap="wrap" sx={{mt:1.5}}><Chip label={snapshot.published_version_id ? '已发布 · 患者可见' : '未发布 · 患者不可见'} color={snapshot.published_version_id ? 'success' : 'default'} />
-          {snapshot.draft && <Chip label={`草稿第 ${snapshot.draft.version_no} 版`} />}{completionNote && <Chip label={text("结案未提交","Unsaved conclusion")} color="warning" />}{dirty && <Chip label={uiLabel("有未保存修改")} color="warning" />}</Stack>}
       </Box>
       {loading && <CircularProgress size={24} aria-label={uiLabel("正在读取方案")} />}{error && <Alert severity="error">{error}</Alert>}
       {message && <Alert severity="success">{message}</Alert>}

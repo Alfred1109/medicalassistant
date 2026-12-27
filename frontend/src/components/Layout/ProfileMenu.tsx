@@ -146,9 +146,13 @@ function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
   const results = [...shortcuts.filter(item => matches(item.name)), ...common.filter(item => matches(item.name)), ...groups.flatMap(group =>
     [label(group.name),group.name].some(title => title.toLowerCase() === query) ? group.items : group.items.filter(item => matches(item.name)))];
   const tiles = (items: ResolvedNavItem[]) => (
-    <Box sx={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(min(100%,5.75rem),1fr))',
+    <Box sx={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(min(100%,6.15rem),1fr))',
       columnGap:0.25, rowGap:1,
-      '@media (min-width:600px)':{ gridTemplateColumns:'repeat(auto-fill,minmax(min(100%,6.15rem),1fr))' } }}>
+      // Use the same column anchors in every group. A four-item group gets one row or two pairs.
+      '@container directory (max-width: 25rem)': {gridTemplateColumns:role === 'patient' ? 'repeat(3,minmax(0,1fr))' : 'repeat(4,minmax(0,1fr))'},
+      '@container directory (max-width: 20rem)': {gridTemplateColumns:'repeat(2,minmax(0,1fr))'},
+      '@container directory (max-width: 11rem)': {gridTemplateColumns:'minmax(0,1fr)'},
+    }}>
       {items.map(item => (
         <ButtonBase key={item.path} component={Link} data-tool-tile="" {...link(item.path)} sx={{
           flexDirection:'column', gap:1, px:0.5, py:1, borderRadius:'var(--radius-control)', justifyContent:'flex-start',
@@ -168,10 +172,11 @@ function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
   );
 
   return <Paper component="nav" aria-label={query ? text('菜单搜索结果','Menu search results') : text('全部功能','All tools')}
-    sx={{ p:{ xs:2, md:3 }, my:role === 'admin' ? 2 : 0 }}>
+    sx={{ p:{ xs:2, md:3 }, my:role === 'admin' ? 2 : 0, containerType:'inline-size', containerName:'directory' }}>
     <Box sx={{ display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:1 }}>
       <Typography variant="h6" component={role === 'admin' ? 'h2' : 'h1'} sx={{display:'flex',alignItems:'flex-start',gap:1,
-        '& > svg':{ fontSize:'inherit', width:'0.85em', height:'1lh' }}}><AppsOutlined color="primary" />{text('全部功能','All tools')}</Typography>
+        '& > svg':{ fontSize:'inherit', width:'0.85em', height:'1lh' }}}><AppsOutlined color="primary" />
+        {role === 'admin' ? text('管理工作台 · 全部功能','Administration · All tools') : text('全部功能','All tools')}</Typography>
       <TextField type="search" size="small" placeholder={text(role === 'patient' ? '搜索功能，如打卡、补交' : role === 'admin' ? '搜索功能，如导入人员' : '搜索功能，如复评、训练核验','Search tools')}
         sx={{ width:{ xs:'100%', sm:300 } }} value={search} onChange={event => setSearch(event.target.value)}
         onKeyDown={event => { if (event.key === 'Escape') setSearch(''); }}
@@ -186,13 +191,14 @@ function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
       {results.length ? tiles(results) : <Typography role="status" sx={{display:"flex",alignItems:"center",gap:1,p:2}}><SearchOffOutlined color="action" />{text('没有匹配的功能','No matching tools')}</Typography>}
       <Button onClick={() => setSearch('')}>{text('清除搜索','Clear search')}</Button>
     </Box> : <>
-      <Box sx={{mt:2,borderRadius:'var(--radius-inset)',bgcolor:'action.hover',p:0.5}}>
-        <Box sx={{display:'flex',alignItems:'center',flexWrap:'wrap',justifyContent:'space-evenly'}}>
+      <Box sx={{mt:2,borderRadius:'var(--radius-inset)',bgcolor:role === 'patient' ? 'transparent' : 'action.hover',p:role === 'patient' ? 0 : 0.5}}>
+        {role === 'patient' && <Typography variant="subtitle2" color="text.secondary" sx={{mb:0.75}}>{text('快捷入口','Quick links')}</Typography>}
+        <Box sx={{display:'flex',alignItems:'center',flexWrap:'wrap',justifyContent:'space-evenly',gap:role === 'patient' ? 0.75 : 0}}>
           {flow.map(([title,path],i) => <Box component="span" key={path} sx={{ display:'inline-flex', alignItems:'center',
             flex:role === 'admin' ? '1 0 40%' : '1 0 auto' }}>
-            {i > 0 && role !== 'admin' && <Typography aria-hidden color="text.secondary">›</Typography>}
-            <Button data-navigation="" variant="text" component={Link} {...link(path)} aria-label={label(title) + text('快捷入口',' shortcut')}
-              sx={{minHeight:44,minWidth:44,px:{xs:0,sm:0.5},whiteSpace:'nowrap',flex:'1 0 auto'}}>{label(title)}
+            {i > 0 && role !== 'admin' && role !== 'patient' && <Typography aria-hidden color="text.secondary">›</Typography>}
+            <Button data-navigation="" variant={role === 'patient' ? 'outlined' : 'text'} component={Link} {...link(path)} aria-label={label(title) + text('快捷入口',' shortcut')}
+              sx={{minHeight:44,minWidth:44,px:{xs:role === 'patient' ? 1 : 0,sm:1},whiteSpace:'normal',flex:'1 0 auto'}}>{label(title)}
               {role === 'admin' && path === pending.path && !!pending.count && <Chip color="primary" size="small" sx={{ml:0.5}} label={pending.count} />}
             </Button>
           </Box>)}
@@ -209,7 +215,7 @@ function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
       </Box>
       <Box sx={{display:'grid',gridTemplateColumns:{xs:'minmax(0,1fr)',md:'repeat(2,minmax(0,1fr))'},columnGap:4}}>
       {[...groups, {name:text('常用入口','Shortcuts'), items:common}].map(group => (
-        <Box component="section" key={group.name} sx={{ mt:2, pt:2, borderTop:1, borderColor:'divider' }}>
+        <Box component="section" key={group.name} sx={{ mt:2, pt:2, borderTop:1, borderColor:'divider', minWidth:0, containerType:'inline-size', containerName:'directory' }}>
           <Typography variant="subtitle1" component={role === "admin" ? "h3" : "h2"} fontWeight={700} mb={1}>{label(group.name)}</Typography>
           {tiles(group.items)}
         </Box>

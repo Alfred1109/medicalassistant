@@ -89,10 +89,8 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
         <Typography variant="h4" component="h1">{text('ICF 评估工作台', 'ICF Assessment Workbench')}</Typography>
         <PreparationReturn patientId={patientId} />
         {medical && scopedPatient && <PatientJourneyBar actor={{ id: actorId, role }} patient={scopedPatient} current="assessment" />}
-        <Alert severity="info">{text(ICF_PENDING_CONFIRMATION_NOTE, 'Default categories, thresholds and decisions require clinical confirmation.')}</Alert>
-
         {
-          <Paper variant="outlined" sx={{ p: 2 }}>
+          <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 } }}>
             <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }}>
               <PatientSelect disabled={busy} label={text('选择患者', 'Select a patient')} size="small" sx={{ minWidth: { xs: 0, md: 240 } }}
                 role={role} actorId={actorId} value={scopedPatient ?? (patientId ? { id: patientId, name: patientId } : undefined)}
@@ -104,9 +102,10 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
         }
         {!patientId && !busy && <PatientDirectoryStart role={role} actorId={actorId}
           action={text('进入评估', 'Open assessment')} onChoose={patient => setPatient(patient.id)} />}
+        {patientId && <Alert severity="info">{text(ICF_PENDING_CONFIRMATION_NOTE, 'Default categories, thresholds and decisions require clinical confirmation.')}</Alert>}
         {error && <Alert severity="error">{error}</Alert>}
         {message && <Alert severity="success">{message}</Alert>}
-        <Paper variant="outlined">
+        {patientId && <Paper variant="outlined">
           <Tabs value={tab} onChange={(_, next) => exit.requestChange(() => { setTab(next); setError(''); setMessage(''); })} aria-label={text('ICF 工作区', 'ICF workspace')}
             sx={{ '& .MuiTab-root': { minWidth: 0, flex: { xs: '1 1 0', sm: '0 1 auto' },
               px: { xs: 0.5, sm: 2 }, overflowWrap: 'anywhere', textWrap: 'balance' } }}>
@@ -120,7 +119,7 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
             {tab === 1 && <MetricsTab {...tabProps} />}
             {tab === 2 && <ReportTab {...tabProps} />}
           </Box>
-        </Paper>
+        </Paper>}
       </Stack>
     </Container>
   );

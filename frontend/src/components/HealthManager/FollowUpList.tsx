@@ -276,13 +276,22 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
   };
   
   return (
-    <Paper elevation={2}>
+    <Paper variant="outlined">
       <Box sx={{ p: { xs: 2, sm: 3 }, minWidth: 0 }}>
         <Box display="flex" justifyContent="space-between" mb={2} sx={{ flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'flex-start', sm: 'center' }, gap: 1 }}>
           <Typography component="h2" variant="h6">{text('随访记录','Visits')}
             {!loading && !error && ' · ' + totalCount}
           </Typography>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+            <Button
+              startIcon={<AddIcon />}
+              variant="contained"
+              color="primary"
+              onClick={onAdd}
+              disabled={!onAdd}
+            >
+              {text('新建随访', 'New follow-up')}
+            </Button>
             <Button 
               startIcon={<RefreshIcon />} 
               onClick={onRefresh} 
@@ -295,18 +304,10 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
               onClick={() => setShowFilters(!showFilters)}
               sx={{ mr: 1 }}
               color={Object.values(filters).some(Boolean) ? 'primary' : 'inherit'}
-              variant={Object.values(filters).some(Boolean) ? 'contained' : 'outlined'}
+              aria-expanded={showFilters}
+              variant="text"
             >
               {text('筛选', 'Filter')}
-            </Button>
-            <Button 
-              startIcon={<AddIcon />} 
-              variant="contained" 
-              color="primary"
-              onClick={onAdd}
-              disabled={!onAdd}
-            >
-              {text('新建随访', 'New follow-up')}
             </Button>
           </Box>
         </Box>

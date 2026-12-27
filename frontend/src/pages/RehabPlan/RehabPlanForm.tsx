@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import { Alert, Button, Container, LinearProgress, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Container, LinearProgress, Paper, Stack, TextField, Typography } from '@mui/material';
 import { Save } from '@mui/icons-material';
 import type { RootState } from '../../store';
 import PatientSelect from '../../components/common/PatientSelect';
@@ -89,20 +89,30 @@ function BaseForm({ actorId, plan }: { actorId: string; plan: ClinicalPlan | nul
     } finally { if (alive.current) setBusy(false); }
   };
   const disabled = busy || uncertain;
-  return <Container maxWidth="md">
+  return <Container maxWidth={false} sx={{ ml: 0, width: 'min(100%, 52rem)' }}>
     <Stack spacing={2}>
       <Typography component="h1" variant="h4">{plan ? text('编辑方案资料','Edit plan details') : text('新建方案草稿','Create plan draft')}</Typography>
       {plan && (plan.active_draft_version_id || plan.published_version_id || plan.has_publication_history) &&
         <Alert severity="info">{label('仅修改基础资料，不改变医护草稿或已发布版本。')}</Alert>}
-      <Paper component="form" onSubmit={submit} noValidate sx={{ p: { xs: 2, sm: 3 } }}>
+      <Paper component="form" onSubmit={submit} noValidate variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}>
         <Stack spacing={2}>
-          {plan ? <PlanPatient actorId={actorId} patientId={plan.patient_id} /> :
-            <PatientSelect role="admin" actorId={actorId} value={patient} required fullWidth showReference
-              disabled={disabled} label={label('患者')} onChange={value => { setPatient(value ?? undefined); setDirty(true); }} />}
-          <ClinicalContentFields value={form} disabled={disabled} lockStart={!!plan} includePatientInstructions={false}
-            onChange={next => { setForm(next); setDirty(true); }} />
-          <TextField label={label('病症/康复需求')} value={condition} disabled={disabled}
-            onChange={e => { setCondition(e.target.value); setDirty(true); }} />
+          <Box component="section" aria-labelledby="plan-recipient-heading">
+            <Stack spacing={2}>
+              <Typography component="h2" variant="h6" id="plan-recipient-heading">{text('患者与康复需求', 'Patient and rehabilitation needs')}</Typography>
+              {plan ? <PlanPatient actorId={actorId} patientId={plan.patient_id} /> :
+                <PatientSelect role="admin" actorId={actorId} value={patient} required fullWidth showReference
+                  disabled={disabled} label={label('患者')} onChange={value => { setPatient(value ?? undefined); setDirty(true); }} />}
+              <TextField label={label('病症/康复需求')} value={condition} disabled={disabled}
+                onChange={e => { setCondition(e.target.value); setDirty(true); }} />
+            </Stack>
+          </Box>
+          <Box component="section" aria-labelledby="plan-content-heading">
+            <Stack spacing={2}>
+              <Typography component="h2" variant="h6" id="plan-content-heading">{text('方案目标与安排', 'Plan goals and schedule')}</Typography>
+              <ClinicalContentFields value={form} disabled={disabled} lockStart={!!plan} includePatientInstructions={false}
+                onChange={next => { setForm(next); setDirty(true); }} />
+            </Stack>
+          </Box>
           {error && <Alert severity={uncertain ? 'warning' : 'error'}>{error}</Alert>}
           <Stack direction="row" justifyContent="flex-end">
             {uncertain ? <Button onClick={() => returnTo(state?.returnTo?.split('?')[0] === list ? state.returnTo : list)}>{label('核对方案列表')}</Button>

@@ -1,7 +1,7 @@
 import ProfileMenu from '../../components/Layout/ProfileMenu';
 import WorkspaceLead from '../../components/common/WorkspaceLead';
 import WorkBrief from '../../components/Agent/WorkBrief';
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
 import {
   PhoneOutlined,
@@ -61,6 +61,22 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
     ['training', text('训练核验', 'Training')],
   ];
   const category = categories.find(([key]) => key === params.get('queue')) ?? categories[0];
+  const categoryNav = useRef<HTMLElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    const nav = categoryNav.current;
+    const current = nav?.querySelector<HTMLElement>('a[aria-current="page"]');
+    if (!nav || !current) return;
+    const reveal = () => {
+      const navRect = nav.getBoundingClientRect();
+      const itemRect = current.getBoundingClientRect();
+      if (itemRect.left < navRect.left) nav.scrollLeft -= navRect.left - itemRect.left;
+      else if (itemRect.right > navRect.right) nav.scrollLeft += itemRect.right - navRect.right;
+    };
+    const observer = new ResizeObserver(reveal);
+    observer.observe(current);
+    return () => observer.disconnect();
+  }, [category[0], tasks, expanded]);
   const show = (key: string) => (tasks ? category[0] === key : key !== 'episode');
   const taskPath = basePath + '/tasks';
   const identity = `${actor.id}:${actor.role}`;
@@ -102,6 +118,9 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
       <ClinicalReviewQueue kind="training" basePath={basePath} queue={training} source={taskSource(actor, !tasks, 'training', { page: training.page })} />
     </Box>
   );
+  // Keep alerts, errors and loading states in their usual position. Only
+  // move a confirmed empty preview below the work that needs attention.
+  const deferEmptyAlerts = !tasks && !alerts.loading && !alerts.error && alerts.data?.rows.length === 0;
   const alertPanel = show('alerts') && (
     <Box id="clinical-work-alerts">
       <ClinicalReviewQueue kind="alerts" basePath={basePath} queue={alerts} source={taskSource(actor, !tasks, 'alerts', { page: alerts.page })} />
@@ -140,40 +159,56 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
       {!tasks && (
         <Stack direction="row" alignItems="center" flexWrap="wrap" gap={0.5} sx={{ '& a': { minHeight: 44 } }}>
           <Button component={Link} to={isManager ? dayPath : taskPath}
-            variant={isManager && !overdue.loading && !overdue.error && overdue.total ? 'outlined' : 'contained'} endIcon={<ArrowForwardIcon />}>
+            variant={isManager && !overdue.loading && !overdue.error && !overdue.total ? 'outlined' : 'text'} endIcon={<ArrowForwardIcon />}>
             {isManager ? text('今日随访', 'Today’s visits') : text('全部任务', 'All tasks')}
           </Button>
-          {isManager && <Button component={Link} to={taskPath} startIcon={<AssignmentIcon />}>{text('全部任务', 'All tasks')}</Button>}
+          {isManager && <Button variant="text" component={Link} to={taskPath} startIcon={<AssignmentIcon />}>{text('全部任务', 'All tasks')}</Button>}
         </Stack>
       )}
 
       {tasks ? (
-        <Stack
-          component="nav"
-          aria-label={text('任务分类', 'Task categories')}
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: { xs: 'repeat(2,minmax(0,1fr))', sm: 'repeat(5,minmax(0,1fr))' },
-            gap: 0.5,
-          }}
-        >
-          {categories.map(([key, label]) => (
-            <Button
-              key={key}
-              component={Link}
-              to={taskPath + '?queue=' + key}
-              aria-current={category[0] === key ? 'page' : undefined}
-              sx={{
-                minHeight: 42,
-                fontWeight: 600,
-                color: 'text.secondary',
-                '&[aria-current]': { bgcolor:'primary.main', color:'primary.contrastText', borderColor:'primary.main' },
-              }}
-            >
-              {label}
-            </Button>
-          ))}
-        </Stack>
+        <Box sx={{ minWidth: 0 }}>
+          <Stack
+            ref={categoryNav}
+            component="nav"
+            id="task-categories"
+            direction="row"
+            aria-label={text('任务分类', 'Task categories')}
+            sx={{
+              minWidth: 0, maxWidth: '100%', overflowX: 'auto', gap: 0.5,
+              flexWrap: expanded ? 'wrap' : 'nowrap',
+              scrollbarWidth: 'thin', scrollSnapType: 'x mandatory',
+            }}
+          >
+            {categories.map(([key, label]) => (
+              <Button
+                key={key}
+                component={Link}
+                to={taskPath + '?queue=' + key}
+                aria-current={category[0] === key ? 'page' : undefined}
+                sx={{
+                  minHeight: 44, flex: '1 1 0', scrollSnapAlign: 'start',
+                  '@container workspace (max-width: 42rem)': {
+                    flex: '0 0 calc(50% - 2px)', fontSize: '0.875rem', px: 0.5,
+                  },
+                  '@container workspace (max-width: 16rem)': { flexBasis: '100%' },
+                  fontWeight: 600,
+                  color: 'text.secondary',
+                  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: '-2px' },
+                  '&[aria-current]': { bgcolor:'primary.main', color:'primary.contrastText', borderColor:'primary.main' },
+                }}
+              >
+                {label}
+              </Button>
+            ))}
+          </Stack>
+          <Button variant="text" aria-expanded={expanded} aria-controls="task-categories"
+            onClick={() => setExpanded(open => !open)}
+            sx={{ display:'none', '@container workspace (max-width: 42rem)': {display:'flex'},
+              minHeight:44, ml:'auto', px:0.5, fontSize:'0.875rem' }}>
+            {expanded ? text('收起分类', 'Show fewer') : text('查看全部分类', 'All categories')}
+          </Button>
+        </Box>
       ) : (
         <Stack component="nav" aria-label={isManager ? text('随访日程', 'Visit schedule') : text('临床核对', 'Clinical review')}
           direction="row" flexWrap="wrap" useFlexGap gap={1} sx={{
@@ -199,17 +234,17 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
           ]).map(({ label, to, Icon, count }) => (
             <Button key={to} variant="text" data-navigation component={Link} to={to}
               sx={count && to.endsWith('status=overdue') ? {'&&': { bgcolor:'primary.main', color:'primary.contrastText', '& svg':{color:'inherit'} }}
-                : count ? {bgcolor:'action.selected'} : undefined}>
-              <Icon color="primary" />
-              <Box component="span">
-                {label}
+                : undefined}>
+              <Box component="span" sx={{display:'inline-flex',alignItems:'center',gap:0.5}}>
+                <Icon color="primary" />
                 {count != null && count > 0 && (
                   <Typography component="span" variant="caption" sx={{
-                    display: 'inline-block', ml: 0.5, px: 0.75, minWidth: '1.5em', borderRadius: '1em',
+                    px: 0.75, minWidth: '1.5em', borderRadius: '1em',
                     fontWeight: 700, bgcolor: 'var(--rehab-accent-soft)', color: 'primary.main',
                   }}>{count}</Typography>
                 )}
               </Box>
+              <Box component="span">{label}</Box>
             </Button>
           ))}
         </Stack>
@@ -229,14 +264,19 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
           aria-labelledby="clinical-tasks-title"
           sx={{ ...card, p: { xs: 1.5, sm: 2.5 } }}
         >
-          <Stack direction="row" alignItems="center" flexWrap="wrap" justifyContent="space-between" gap={1}>
+          {show('episode') ? (
+            <EpisodeInbox embedded actor={actor} initialAfter={taskPosition(actor, false, 'episode', position).after}
+              heading={<Typography id="clinical-tasks-title" variant="h6" component="h2" fontWeight={700}>
+                {category[1]}
+              </Typography>} />
+          ) : <Stack direction="row" alignItems="center" flexWrap="wrap" justifyContent="space-between" gap={1}>
             <Typography id="clinical-tasks-title" variant="h6" component="h2" fontWeight={700}>
               {tasks ? category[1] : text('待处理工作', 'Work to do')}
             </Typography>
-            {tasks && show('followups') && <Button component={Link} to="/app/agents/builtin-followup" state={{ fromTasks: true }}>
+            {tasks && show('followups') && <Button variant="text" component={Link} to="/app/agents/builtin-followup" state={{ fromTasks: true }}>
               {text('随访准备助手', 'Follow-up assistant')}
             </Button>}
-            {tasks && show('training') && <Button component={Link} to="/app/agents/builtin-training" state={{ fromTasks: true }}>
+            {tasks && show('training') && <Button variant="text" component={Link} to="/app/agents/builtin-training" state={{ fromTasks: true }}>
               {text('训练反馈助手', 'Training assistant')}
             </Button>}
             {!tasks && !review.loading && !overdue.loading && !training.loading && <WorkBrief taskPath={taskPath}
@@ -244,13 +284,12 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
               facts={{ review:review.error ? null : review.total, overdue:overdue.error ? null : overdue.total,
                 training:training.data?.total ?? null }} />}
             {!tasks && (
-              <Button component={Link} to={taskPath + '?queue=followups'}>
+              <Button variant="text" size="small" component={Link} to={taskPath + '?queue=followups'}>
                 {text('处理随访', 'Review follow-ups')}
               </Button>
             )}
-          </Stack>
-          <Stack spacing={2} sx={{ mt: 2 }}>
-            {show('episode') && <EpisodeInbox embedded actor={actor} initialAfter={taskPosition(actor, false, 'episode', position).after} />}
+          </Stack>}
+          <Stack spacing={2} sx={{ mt: show('episode') ? 0 : 2 }}>
             {tasks && show('followups') && !visibleFollowups.length && (
               <Typography>{text('暂无待审阅或逾期随访。', 'No pending or overdue follow-ups.')}</Typography>
             )}
@@ -265,7 +304,7 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
                 )}
               </Typography>
             )}
-            {!isManager && alertPanel}
+            {!isManager && !deferEmptyAlerts && alertPanel}
             {!isManager && preparationPanel}
             {!isManager && trainingPanel}
             {show('followups') &&
@@ -276,7 +315,7 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
                       {caption}
                       {!resource.loading && !resource.error ? ` · ${resource.total}` : ''}
                     </Typography>
-                    <Button component={Link} to={`${followupsPath}?status=${id}`} size="small">
+                    <Button variant="text" component={Link} to={`${followupsPath}?status=${id}`} size="small">
                       {text('查看全部', 'View all')}
                     </Button>
                   </Stack>
@@ -311,9 +350,10 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
                         justifyContent="space-between"
                         alignItems="center"
                         gap={1}
-                        sx={{ py: 1, ...(isManager && {pl: 1.5, borderLeft: 3, borderLeftColor: 'primary.main'}), borderTop: '1px solid', borderColor: 'divider' }}
+                        flexWrap="wrap"
+                        sx={{ py: 1, borderTop: '1px solid', borderColor: 'divider' }}
                       >
-                        <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                        <Box sx={{ minWidth: 0, flex: '1 1 12rem', overflowWrap: 'anywhere' }}>
                           <TaskTitle patient={record.patient_name || record.patient_id}
                             title={getFollowUpTypeLabel(record.follow_up_type)} />
                           <Typography variant="caption" color="text.secondary">
@@ -324,7 +364,7 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
                             })}
                           </Typography>
                         </Box>
-                        <Button component={Link} state={followupSource(record.patient_id)} to={`${followupsPath}?${query}`} size="small" sx={{ flexShrink: 0 }}>
+                        <Button variant="contained" component={Link} state={followupSource(record.patient_id)} to={`${followupsPath}?${query}`} size="small" sx={{ flexShrink: 0 }}>
                           {action}
                         </Button>
                       </Stack>
@@ -332,13 +372,14 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
                   })}
                 </Box>
               ))}
-            {isManager && alertPanel}
+            {isManager && !deferEmptyAlerts && alertPanel}
             {isManager && trainingPanel}
             {isManager && preparationPanel}
+            {deferEmptyAlerts && alertPanel}
             {!tasks && <Box component="section" aria-label={categories[0][1]}>
-              <Stack direction="row" alignItems="center" justifyContent="space-between">
+              <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap">
                 <Typography variant="subtitle1" component="h3" fontWeight={600}>{categories[0][1]}</Typography>
-                <Button size="small" component={Link} to={taskPath + '?queue=episode'}>{text('全部疗程待办','All episode tasks')}</Button>
+                <Button variant="text" size="small" component={Link} to={taskPath + '?queue=episode'}>{text('全部疗程待办','All episode tasks')}</Button>
               </Stack>
               <EpisodeInbox embedded preview actor={actor} />
             </Box>}
@@ -388,7 +429,7 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
                   </Button>
                 )}
               </Stack>
-              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))' }}>
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,7rem),1fr))' }}>
                 {[
                   {
                     label: text('在管患者', 'Patients in care'),

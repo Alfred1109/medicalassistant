@@ -155,11 +155,11 @@ const NotificationWorkspace: React.FC<{ role?: string }> = ({ role }) => {
             onNotificationClick={openNotification}
           />
         </Box>
-        <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} justifyContent="flex-end" alignItems="center" sx={{ mt: 2 }}>
+        {(notifications.length > 0 || page > 0 || hasNext) && <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} justifyContent="flex-end" alignItems="center" sx={{ mt: 2 }}>
           <Button disabled={loading || deleting || page === 0} onClick={() => setPage(page - 1)}>{uiLabel("上一页")}</Button>
           <Typography variant="body2">第 {page + 1} 页</Typography>
           <Button disabled={loading || deleting || !hasNext} onClick={() => setPage(page + 1)}>{uiLabel("下一页")}</Button>
-        </Stack>
+        </Stack>}
     </Container>
   );
 };

@@ -1,0 +1,137 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const {existsSync} = require('node:fs');
+let chromium;
+try { ({chromium} = require(process.env.REHAB_PLAYWRIGHT_MODULE || 'playwright')); } catch {}
+const dist = process.env.REHAB_WEB_DIST || path.resolve(__dirname, '../dist');
+const origin = 'https://editor.test';
+const exerciseId = '1'.repeat(24);
+const agentId = '2'.repeat(24);
+const exercise = {_id:exerciseId, name:'原有练习', description:'原有描述', body_part:'shoulder', difficulty:'medium', duration_minutes:10, repetitions:10, sets:3, instructions:['原有步骤'], contraindications:['原有禁忌'], benefits:[], image_url:'', video_url:''};
+const agent = {_id:agentId, name:'原有助手', description:'原有描述', type:'conversation', model:'deepseek-v3-241226', system_prompt:'原有提示词', parameters:{temperature:0.5}};
+
+async function setup(t) {
+  const browser = await chromium.launch({executablePath:process.env.CHROME_BIN || '/usr/bin/google-chrome', args:['--no-sandbox']});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:390,height:844}});
+  page.setDefaultTimeout(8000);
+  const writes = [], errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.context().addCookies([{name:'__Host-rehab_csrf',value:'fixture',url:origin,secure:true}]);
+  await page.route('**/*', async route => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.origin !== origin) return route.abort();
+    const p = url.pathname.replace(/^\/medical/, '');
+    if (!p.startsWith('/api/')) return route.fulfill({path:path.join(dist,p.startsWith('/assets/') ? p : 'index.html')});
+    let json = [];
+    if (p.endsWith('/auth/session')) json = {authenticated:true,clinical_access:true,identity_state:'bound',user:{id:'fixture',role:'doctor',name:'测试医生',is_active:true}};
+    else if (p.endsWith('/auth/config')) json = {mode:'oidc',login_url:origin+'/medical/api/auth/oidc/start'};
+    else if (p.endsWith('/rehabilitation/exercises/'+exerciseId)) json = exercise;
+    else if (p.endsWith('/agents/'+agentId)) json = agent;
+    // The catalog reads use POST too, including on navigation after cancel.
+    if (req.method() === 'POST' && p === '/api/rehabilitation/exercises/list') return route.fulfill({json:[]});
+    if (req.method() !== 'GET') {
+      writes.push({path:p, method:req.method(), data:req.postDataJSON()});
+      if (p.includes('/rehabilitation/exercises')) json = {...exercise,...req.postDataJSON()};
+      else if (p.includes('/agents')) json = {...agent,...req.postDataJSON()};
+    }
+    return route.fulfill({json});
+  });
+  return {page,writes,errors};
+}
+const options = {skip:!chromium || !existsSync(path.join(dist,'index.html')), timeout:90000};
+const button = (page,name) => page.getByRole('button',{name,exact:true});
+
+test('exercise editor preserves optional media and recovers validation before save', options, async t => {
+  const {page,writes,errors} = await setup(t);
+  await page.goto(origin+'/medical/app/exercises/new');
+  await page.getByRole('heading',{name:'创建新练习'}).waitFor();
+  const media = page.getByRole('button',{name:'图片与视频（选填）'});
+  const image = page.getByRole('textbox',{name:'图片 URL'});
+  assert.equal(await media.getAttribute('aria-expanded'),'false');
+  assert.equal(await image.isVisible(),false);
+  await button(page,'保存练习').click();
+  await page.getByText('请输入练习名称').waitFor();
+  assert.equal(writes.length,0);
+  await page.getByRole('textbox',{name:'练习名称'}).fill('测试练习');
+  await page.getByRole('textbox',{name:'描述'}).fill('练习描述');
+  await page.getByRole('textbox',{name:'添加执行步骤'}).fill('缓慢抬起');
+  await button(page,'添加步骤').click();
+  await page.getByRole('textbox',{name:'添加禁忌症'}).fill('疼痛时停止');
+  await button(page,'添加禁忌症').click();
+  await media.click();
+  await image.fill('invalid-url');
+  await media.click();
+  await button(page,'保存练习').click();
+  await page.getByText('请输入以 http:// 或 https:// 开头的图片链接').waitFor();
+  assert.equal(await media.getAttribute('aria-expanded'),'true');
+  assert.equal(await image.inputValue(),'invalid-url');
+  assert.equal(writes.length,0);
+  await image.fill('https://example.test/image.png');
+  await media.click();
+  await media.click();
+  assert.equal(await image.inputValue(),'https://example.test/image.png');
+  await button(page,'保存练习').click();
+  await page.waitForURL('**/app/exercises');
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].method,'POST');
+  assert.equal(writes[0].path,'/api/rehabilitation/exercises');
+  assert.deepEqual(writes[0].data.instructions,['缓慢抬起']);
+  assert.deepEqual(writes[0].data.contraindications,['疼痛时停止']);
+  assert.equal(writes[0].data.image_url,'https://example.test/image.png');
+  await page.goto(origin+'/medical/app/exercises/edit/'+exerciseId);
+  await page.getByRole('heading',{name:'编辑练习'}).waitFor();
+  await page.getByRole('textbox',{name:'练习名称'}).waitFor();
+  await page.waitForFunction(() => document.querySelector('[name=name]')?.value === '原有练习');
+  await button(page,'取消').click();
+  await page.waitForURL('**/app/exercises');
+  assert.equal(writes.length,1);
+  assert.deepEqual(errors,[]);
+});
+
+test('assistant editor keeps advanced input and allows correction, save and cancellation', options, async t => {
+  const {page,writes,errors} = await setup(t);
+  await page.goto(origin+'/medical/app/agents/new');
+  await page.getByRole('heading',{name:'创建助手'}).waitFor();
+  const advanced = page.getByRole('button',{name:/高级参数/});
+  const json = page.getByRole('textbox',{name:'参数配置（JSON格式）'});
+  assert.equal(await advanced.getAttribute('aria-expanded'),'false');
+  assert.equal(await json.isVisible(),false);
+  await button(page,'创建助手').click();
+  await page.getByText('请输入助手名称').waitFor();
+  assert.equal(writes.length,0);
+  await page.getByRole('textbox',{name:'助手名称'}).fill('测试助手');
+  await page.getByRole('textbox',{name:'系统提示词'}).fill('');
+  await button(page,'创建助手').click();
+  await page.getByText('请输入系统提示词').waitFor();
+  await page.getByRole('textbox',{name:'系统提示词'}).fill('请提供康复教育');
+  await advanced.click();
+  await json.fill('{bad');
+  await advanced.click();
+  await button(page,'创建助手').click();
+  await page.getByText('参数格式无效，请输入有效的JSON').waitFor();
+  assert.equal(await advanced.getAttribute('aria-expanded'),'true');
+  assert.equal(await json.inputValue(),'{bad');
+  assert.equal(writes.length,0);
+  await json.fill('{"temperature":0.3}');
+  await advanced.click();
+  await advanced.click();
+  assert.equal(await json.inputValue(),'{"temperature":0.3}');
+  await page.getByText('AI生成参数',{exact:true}).waitFor({state:'visible'});
+  await button(page,'创建助手').click();
+  await page.waitForURL('**/app/agents');
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].method,'POST');
+  assert.equal(writes[0].data.system_prompt,'请提供康复教育');
+  assert.deepEqual(writes[0].data.parameters,{temperature:0.3});
+  await page.goto(origin+'/medical/app/agents/edit/'+agentId);
+  await page.getByRole('heading',{name:'编辑助手'}).waitFor();
+  await page.waitForFunction(() => document.querySelector('#name')?.value === '原有助手');
+  await advanced.click();
+  assert.match(await json.inputValue(),/0\.5/);
+  await page.getByRole('main').getByRole('button',{name:'返回',exact:true}).click();
+  await page.waitForURL('**/app/agents');
+  assert.equal(writes.length,1);
+  assert.deepEqual(errors,[]);
+});

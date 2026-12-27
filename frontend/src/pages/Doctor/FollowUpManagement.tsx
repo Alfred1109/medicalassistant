@@ -457,15 +457,21 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         role={currentUser.role} actorId={currentUser.id} label={text('患者范围（默认全部）', 'Patient scope (all by default)')}
         value={selectedPatientId === ALL_PATIENTS ? undefined : directoryPatient ?? { id: selectedPatientId, name: selectedPatientId }}
         onChange={handlePatientChange} />}
+      <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" gap={0.5} sx={{ mb: 1, '& button': { minHeight: 44 } }}>
+        <Typography variant="subtitle2">{text('随访安排', 'Visit schedule')}</Typography>
+        <Button aria-pressed={selectedDay === today} variant={selectedDay === today ? 'contained' : 'text'} onClick={() => { const day = formatAppDate(new Date(), 'yyyy-MM-dd'); applyFilters({ ...filters, start_date: day, end_date: day }); }}>{text('今日安排', 'Today')}</Button>
+      </Stack>
       <VisitDayPicker day={selectedDay}
         onDay={day => applyFilters({ ...filters, start_date:day, end_date:day })} />
-      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2, '& button':{minHeight:44} }}>
-        <Button variant={!hasFilters ? 'contained' : 'outlined'} onClick={() => applyFilters({})}>{text('全部随访', 'All follow-ups')}</Button>
-        <Button variant={filters.status === 'awaiting_fill' ? 'contained' : 'outlined'} onClick={() => applyFilters({ ...filters, status: 'awaiting_fill' })}>{text('待填写', 'Awaiting completion')}</Button>
-        <Button variant={filters.status === 'in_review' ? 'contained' : 'outlined'} onClick={() => applyFilters({ ...filters, status: 'in_review' })}>{text('待医护审阅', 'Awaiting clinical review')}</Button>
-        <Button variant={filters.status === 'overdue' ? 'contained' : 'outlined'} onClick={() => applyFilters({ ...filters, status: 'overdue' })}>{text('已逾期', 'Overdue')}</Button>
-        <Button variant={filters.status === 'lost' ? 'contained' : 'outlined'} onClick={() => applyFilters({ ...filters, status: 'lost' })}>{text('已失访', 'Lost to follow-up')}</Button>
-        <Button variant={selectedDay === today ? 'contained' : 'outlined'} onClick={() => { const day = formatAppDate(new Date(), 'yyyy-MM-dd'); applyFilters({ ...filters, start_date: day, end_date: day }); }}>{text('今日安排', 'Today')}</Button>
+      <Stack component="div" role="group" aria-label={text('随访状态筛选', 'Follow-up status filters')} direction="row" alignItems="center" flexWrap="wrap" useFlexGap gap={0.5} sx={{ mb: 2,
+        '& button':{minHeight:44, maxWidth:'100%', whiteSpace:'normal', overflowWrap:'normal', wordBreak:'normal'},
+        '& button[aria-pressed="true"]': { bgcolor: 'primary.main', color: 'primary.contrastText', fontWeight: 700 } }}>
+        <Typography variant="body2" color="text.secondary" sx={{whiteSpace:'nowrap', flexShrink:0}}>{text('状态', 'Status')}</Typography>
+        <Button aria-pressed={!hasFilters} onClick={() => applyFilters({})}>{text('全部随访', 'All follow-ups')}</Button>
+        <Button aria-pressed={filters.status === 'awaiting_fill'} onClick={() => applyFilters({ ...filters, status: 'awaiting_fill' })}>{text('待填写', 'Awaiting completion')}</Button>
+        <Button aria-pressed={filters.status === 'in_review'} onClick={() => applyFilters({ ...filters, status: 'in_review' })}>{text('待医护审阅', 'Awaiting clinical review')}</Button>
+        <Button aria-pressed={filters.status === 'overdue'} onClick={() => applyFilters({ ...filters, status: 'overdue' })}>{text('已逾期', 'Overdue')}</Button>
+        <Button aria-pressed={filters.status === 'lost'} onClick={() => applyFilters({ ...filters, status: 'lost' })}>{text('已失访', 'Lost to follow-up')}</Button>
       </Stack>
 
       {(filters.start_date || filters.end_date || filters.status) && <Stack direction="row" gap={1} flexWrap="wrap" mb={1}>

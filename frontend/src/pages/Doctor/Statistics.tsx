@@ -39,6 +39,12 @@ interface WorkStatistics {
   followUps?: { total: number; completed: number; pending: number };
 }
 
+// The scope total includes states for which the API doesn't supply a separate count.
+function otherStates(total: number | undefined, first: number | undefined, second: number | undefined, name: string) {
+  if (total == null || first == null || second == null || total <= first + second) return [];
+  return [{ name, count: total - first - second }];
+}
+
 const Statistics: React.FC = () => {
   const { text } = useInterface();
   // 医生与康复治疗师共用本页面，但统计端点按角色分域（各自后端都有角色守卫）
@@ -58,6 +64,9 @@ const Statistics: React.FC = () => {
       reports?.total, reports?.completed, reports?.partial, reports?.not_done,
       ...(isHealthManager ? [visits?.total, visits?.completed, visits?.pending] : [])];
     if (counts.some(value => value === undefined || !Number.isSafeInteger(value) || value < 0)
+      || plans.active + plans.completed > plans.total
+      || (isHealthManager && visits && visits.pending + visits.completed > visits.total)
+      || reports.completed + reports.partial + reports.not_done !== reports.total
       || !reports?.periodStart || !reports?.periodEnd
       || !Number.isFinite(Date.parse(reports.periodStart)) || !Number.isFinite(Date.parse(reports.periodEnd))) {
       throw new Error('统计信息不完整，请重新读取。');
@@ -65,6 +74,9 @@ const Statistics: React.FC = () => {
     return data;
   }, [actor?.id, statisticsPath, isHealthManager]);
   const { data: workStats, loading, error: failure, reload: loadStats } = useAsyncResource(read, Boolean(actor));
+  const plans = workStats?.rehabPlans;
+  const visits = workStats?.followUps;
+  const other = text('其他状态', 'Other statuses');
   const error = failure ? apiErrorMessage(failure, '获取患者统计数据失败') : null;
   return (
     <Box>
@@ -119,8 +131,9 @@ const Statistics: React.FC = () => {
                 <CircularProgress size={24} sx={{ my: 1.5 }} />
               ) : (
                 <CountBreakdown rows={[
-                  {name:text('进行中','Active'), count:workStats?.rehabPlans.active ?? null},
-                  {name:text('已完成','Completed'), count:workStats?.rehabPlans.completed ?? null},
+                  {name:text('进行中','Active'), count:plans?.active ?? null},
+                  {name:text('已完成','Completed'), count:plans?.completed ?? null},
+                  ...otherStates(plans?.total, plans?.active, plans?.completed, other),
                 ]} />
               )}
               <Divider sx={{ my: 1 }} />
@@ -166,8 +179,9 @@ const Statistics: React.FC = () => {
                   <CircularProgress size={24} sx={{ my: 1.5 }} />
                 ) : (
                   <CountBreakdown rows={[
-                    {name:text('已完成','Completed'), count:workStats?.followUps?.completed ?? null},
-                    {name:text('待完成','Pending'), count:workStats?.followUps?.pending ?? null},
+                    {name:text('已完成','Completed'), count:visits?.completed ?? null},
+                    {name:text('待完成','Pending'), count:visits?.pending ?? null},
+                    ...otherStates(visits?.total, visits?.completed, visits?.pending, other),
                   ]} />
                 )}
                 <Divider sx={{ my: 1 }} />

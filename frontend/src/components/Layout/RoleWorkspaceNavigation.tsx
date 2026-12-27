@@ -47,29 +47,32 @@ export function workspaceTabTitle(role: keyof typeof roleTabs, pathname: string)
 }
 
 export default function RoleWorkspaceNavigation({ role, mobile }: { role: keyof typeof roleTabs; mobile: boolean }) {
-  const { text } = useInterface();
+  const { text, preferences } = useInterface();
   const { pathname } = useLocation();
   return (
     <Box component="nav" data-role-dock={mobile || undefined} aria-label={text('角色导航', 'Role navigation')} sx={mobile ? {
       position: 'fixed', bottom: 0, insetInline: 0, zIndex: theme => theme.zIndex.appBar,
-      display: 'flex', flexWrap:'wrap', bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider',
-      pb: 'env(safe-area-inset-bottom)',
+      display: 'flex', containerType: 'inline-size', flexWrap: 'wrap', bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider',
+      pt:'4px', pb:'max(4px, env(safe-area-inset-bottom))', px:'4px',
     } : { display: 'flex', gap: 0.5, ml: 2, minWidth: 0 }}>
       {roleTabs[role].map(({ id, cn, en, icon: Icon }) => (
         <ButtonBase key={id} component={Link} state={{ rootTab: true }}
           to={menuPathFor(id)} aria-current={workspaceTabTitle(role, pathname)?.id === id ? 'page' : undefined}
           sx={{
             flexDirection: mobile ? 'column' : 'row', gap: mobile ? 0.25 : 0.75,
-            flex: mobile ? '1 1 0' : undefined, maxWidth:'100%', minHeight: mobile ? 58 : 44, minWidth: 0,
-            justifyContent: mobile ? 'flex-start' : undefined,
-            px: mobile ? 0 : 1.25, borderRadius: mobile ? 0 : 'var(--radius-control)',
+            flex: mobile ? '1 1 0' : undefined, maxWidth:'100%', minHeight: mobile ? 50 : 44, minWidth: 0,
+            px: mobile ? 0 : 1.25, borderRadius: 'var(--radius-panel)',
             color: 'text.secondary', fontSize: mobile ? 'var(--rehab-nav-size)' : '0.875rem', lineHeight: 1.3,
             textAlign: 'center', overflowWrap:'anywhere', textWrap:'balance', py: 0.5,
+            // At large text sizes keep whole English labels in two rows.
+            ...(mobile && preferences.language === 'en-US' && {
+              '@container (max-width: 19rem)': { flexBasis: '50%', flexDirection: 'row', gap: 0.75 },
+              '@container (max-width: 12rem)': { '& svg': { display: 'none' }, minHeight: 44 },
+            }),
             '@media (hover:hover)': { '&:hover': { bgcolor:'action.hover' } },
-            '&[aria-current="page"]': { color: 'primary.main', fontWeight: 600, bgcolor: mobile ? undefined : 'action.selected',
+            '&[aria-current="page"]': { color:'var(--rehab-nav-ink)', fontWeight:600, bgcolor:'var(--rehab-nav-bg)',
               '& svg path': { strokeWidth: 2 },
-              ...(mobile && { '& svg': { borderRadius:'12px', backgroundColor:'primary.light',
-                boxShadow:'0 0 0 2px var(--rehab-accent-soft)' } }) },
+              '@media (forced-colors:active)': { outline:'2px solid Highlight', outlineOffset:-3 } },
             '&:focus-visible': { outline: '2px solid', outlineOffset: -2 },
           }}>
           <Icon sx={{ fontSize: 24 }} />

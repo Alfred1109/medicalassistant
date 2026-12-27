@@ -19,11 +19,10 @@ import {
   ListItemText,
   Chip,
   Button,
-  IconButton,
   CircularProgress,
   Alert,
 } from '@mui/material';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import { WorkspaceHistory } from '../../components/Layout/useWorkspaceHistory';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { assignedPatientsApi } from '../../services/api';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -76,6 +75,7 @@ const emptyHealthRecord: PatientHealthRecord = {
 const HealthRecords: React.FC = () => {
   const { text } = useInterface();
   const location = useLocation();
+  const previous = React.useContext(WorkspaceHistory)?.previous?.path;
   const workspaceState = location.state as { returnTo?: string; patientDirectory?: PatientDirectoryContext } | null;
   const { patientId } = useParams<{ patientId: string }>();
   const navigate = useNavigate();
@@ -139,6 +139,7 @@ const HealthRecords: React.FC = () => {
       }} />;
   }
   query.set("entry", "chart");
+  const workspace = patientWorkspaceReturn(role ?? '', patientId, workspaceState?.returnTo);
 
   const handleTabChange = (_event: React.SyntheticEvent, newValue: number) => {
     setTabValue(newValue);
@@ -147,31 +148,23 @@ const HealthRecords: React.FC = () => {
   return (
     <Box sx={{ p: { xs: 0, sm: 2, lg: 3 }, overflowWrap: 'anywhere' }}>
       <Box display="flex" alignItems="center" justifyContent="space-between" gap={1} mb={3} flexWrap="wrap">
-        <Box display="flex" alignItems="center" gap={1}>
-          <IconButton onClick={() => navigate(patientsPath, { state: { patientDirectory: workspaceState?.patientDirectory } })} aria-label={text('返回患者列表', 'Back to patients')}>
-            <ArrowBackIcon />
-          </IconButton>
-          <Typography component="h1" variant="h5">{text('患者健康档案', 'Patient Health Record')}</Typography>
-        </Box>
-        {healthRecord && <Button variant="contained" component={Link} to={{search: query.toString()}}
-          state={location.state}>病历录入与查阅</Button>}
-        {resume && <Button component={Link} to={resume} state={planState}>{text('返回康复方案', 'Return to plan')}</Button>}
-        <Button component={Link} to={patientWorkspaceReturn(role ?? '', patientId, workspaceState?.returnTo)}
-          state={planState}>
-          {text('返回患者工作区', 'Return to patient workspace')}
-        </Button>
-        
-        {error && (
-          <Button 
-            variant="outlined" 
-            color="error" 
-            startIcon={<RefreshIcon />} 
-            sx={{ ml: 2 }}
-            onClick={handleRetry}
-          >
-            {text('重新加载', 'Reload')}
+        <Typography component="h1" variant="h5">{text('患者健康档案', 'Patient Health Record')}</Typography>
+        <Box display="flex" flexWrap="wrap" gap={1}>
+          {healthRecord && <Button variant="contained" component={Link} to={{search: query.toString()}}
+            state={location.state}>{text('病历录入与查阅', 'Open chart')}</Button>}
+          <Button variant="text" component={Link} to={patientsPath} state={{ patientDirectory: workspaceState?.patientDirectory }}>
+            {text('患者列表', 'Patient list')}
           </Button>
-        )}
+          {resume && <Button variant="text" component={Link} to={resume} state={planState}>
+            {text('返回康复方案', 'Return to plan')}
+          </Button>}
+          {previous !== workspace && <Button variant="text" component={Link} to={workspace} state={planState}>
+            {text('返回患者工作区', 'Return to patient workspace')}
+          </Button>}
+          {error && <Button variant="outlined" color="error" startIcon={<RefreshIcon />} onClick={handleRetry}>
+            {text('重新加载', 'Reload')}
+          </Button>}
+        </Box>
       </Box>
 
       {/* 显示错误信息 */}

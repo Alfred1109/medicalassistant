@@ -52,6 +52,9 @@ function PatientDevicesWorkspace({ actorId, role }: { actorId: string; role: str
       {selected && <Typography color="text.secondary">{text('当前患者：', 'Current patient: ')}{selected.name}</Typography>}
       <PatientSelect role={role} actorId={actorId} size="small" label={text('选择患者', 'Select a patient')}
         value={selected ?? undefined} onChange={changePatient} disabled={managing} sx={{ maxWidth: 400 }} />
+      {!patientId && <Typography variant="body2" color="text.secondary">
+        {text('请选择患者，查看或管理该患者的设备。', 'Select a patient to view or manage their devices.')}
+      </Typography>}
       {scoped.loading && <CircularProgress size={24} />}
       {!!scoped.error && <Alert severity="error" action={<Button onClick={scoped.reload}>{text('重试', 'Retry')}</Button>}>
         {patientDomainErrorCopy(scoped.error) ?? text('无法读取所选患者，请核对患者范围。', 'The selected patient could not be loaded.')}

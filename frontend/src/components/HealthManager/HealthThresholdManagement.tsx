@@ -109,7 +109,7 @@ interface HealthThresholdManagementProps {
 
 // 健康数据阈值管理组件
 const HealthThresholdManagement = ({ patientId, patientName }: HealthThresholdManagementProps) => {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
   const params = { patient_id: patientId };
   const [saveError, setSaveError] = React.useState(false);
   // 阈值列表
@@ -567,6 +567,9 @@ const HealthThresholdManagement = ({ patientId, patientName }: HealthThresholdMa
           {uiLabel("添加阈值")}
         </Button>
       </Box>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+        {patientId ? text('当前仅显示该患者的专属阈值。', 'Showing thresholds specific to this patient.') : text('当前显示通用阈值。', 'Showing general thresholds.')}
+      </Typography>
       
       {error && (
         <Alert severity="error" sx={{ mb: 3 }} action={<Button onClick={() => void loadThresholds()}>{uiLabel("重试")}</Button>}>
@@ -643,7 +646,7 @@ const HealthThresholdManagement = ({ patientId, patientName }: HealthThresholdMa
             )}
           </TableBody>
         </Table>
-        <TablePagination
+        {thresholds.length > 0 && <TablePagination
           sx={{ '& .MuiTablePagination-toolbar': { flexWrap:'wrap', px:1 }, '& .MuiTablePagination-actions': { ml:1 } }}
           rowsPerPageOptions={[5, 10, 25]}
           component="div"
@@ -652,9 +655,9 @@ const HealthThresholdManagement = ({ patientId, patientName }: HealthThresholdMa
           page={page}
           onPageChange={handleChangePage}
           onRowsPerPageChange={handleChangeRowsPerPage}
-          labelRowsPerPage="每页行数:"
-          labelDisplayedRows={({ from, to, count }) => `${from}-${to} 共 ${count}`}
-        />
+          labelRowsPerPage={text('每页行数:', 'Rows per page:')}
+          labelDisplayedRows={({ from, to, count }) => text(`${from}-${to} 共 ${count}`, `${from}-${to} of ${count}`)}
+        />}
       </TableContainer>
       
       {/* 阈值表单对话框 */}

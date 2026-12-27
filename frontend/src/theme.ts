@@ -78,7 +78,7 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
   const tokens = family[dark ? 'dark' : 'light'];
   const edge = 'inset 0 0 0 1px ' + alpha(tokens.ink, dark ? .11 : .055);
   const surfaceShadow = dark ? edge : [
-    edge, '0 2px 4px ' + alpha(tokens.ink, .025), '0 8px 24px ' + alpha(tokens.accent, .045),
+    edge, '0 1px 3px ' + alpha(tokens.ink, .025), '0 5px 16px ' + alpha(tokens.ink, .035),
   ].join(', ');
   const navSurface = tokens.nav;
   const primaryPalette = {
@@ -174,6 +174,7 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       MuiInputBase: { styleOverrides: { root: { fontSize:rem(sizes.body), lineHeight:1.5 } } },
       MuiFormHelperText: { styleOverrides: { root: { fontSize:rem(sizes.caption), lineHeight:1.5 } } },
       MuiTabs: {
+        defaultProps: { allowScrollButtonsMobile: workspace },
         styleOverrides: {
           root: ({ ownerState }) => ownerState.variant === 'fullWidth' ? {
             '& .MuiTabs-flexContainer': { flexWrap:'wrap' },
@@ -183,7 +184,10 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
           } : {},
         },
       },
-      MuiTab: { styleOverrides: { root: { fontSize:rem(sizes.status), fontWeight:weights.medium, lineHeight:1.45 } } },
+      MuiTab: { styleOverrides: { root: {
+        fontSize:rem(sizes.status), fontWeight:weights.medium, lineHeight:1.45, textTransform:'none',
+        '&.Mui-focusVisible': {outlineOffset:-3},
+      } } },
       MuiAlert: {
         styleOverrides: {
           root: { flexWrap:'wrap', alignItems:'flex-start', columnGap:'min(0.7em, 10px)', borderRadius:radii.control },
@@ -215,7 +219,7 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
           endIcon: { marginRight: 0, marginLeft: '0.45em' },
           root: {
             maxWidth: '100%', minWidth: 'min(4rem, 100%)', textAlign: 'center',
-            whiteSpace: 'normal', overflowWrap:'anywhere',
+            whiteSpace: 'normal', overflowWrap:'anywhere', textWrap:'balance',
             '&.Mui-disabled': { color: tokens.disabled, backgroundColor: tokens['disabled-bg'], borderColor: tokens.line },
             '&:focus-visible': { outline: '2px solid ' + tokens.accent, outlineOffset: 3 },
             textTransform: 'none',
@@ -242,11 +246,12 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
           },
           contained: {
             fontWeight: weights.medium, paddingInline: '1.125em',
+            ...(workspace && { borderRadius:radii.inset }),
             ':hover': { boxShadow: 'none' },
           },
           outlinedPrimary: {
-            backgroundColor: alpha(tokens.accent, dark ? .10 : .035),
-            borderColor: alpha(tokens.accent, dark ? .42 : .27),
+            backgroundColor: alpha(tokens.accent, dark ? .10 : .045),
+            borderColor: alpha(tokens.accent, dark ? .32 : .18),
             ':hover': { backgroundColor: tokens['accent-soft'] },
           },
         },
@@ -408,6 +413,10 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
             'main': { containerName: 'workspace', containerType: 'inline-size' },
             '@container workspace (max-width: 12rem)': {
               '.MuiAlert-root.MuiPaper-root': { paddingInline:12, columnGap:8 },
+              'button.MuiButton-root, a.MuiButton-root': { paddingInline:'0.5em' },
+              '.MuiCardActions-root, .MuiDialogActions-root': {
+                '& > .MuiButton-root': { flexBasis:'100%' },
+              },
             },
             '@container workspace (max-width: 18rem)': {
               '.MuiFormControl-root > .MuiInputLabel-root.MuiInputLabel-outlined': {
@@ -424,10 +433,20 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
               boxShadow: 'none',
             },
             'main .MuiPaper-root:not(.MuiPaper-rounded)': { borderRadius: 0 },
-            'main :is(button, a, input, textarea, [tabindex]):focus-visible': {
+            'main :is(button, a, input, textarea, [tabindex], summary):focus-visible': {
               scrollMarginBlockEnd: 'var(--bottom-bar, 0px)',
             },
-            'main h1.MuiTypography-root': { ...pageTitle, letterSpacing:'-.025em', overflowWrap:'anywhere', textWrap:'balance' },
+            'main summary': {
+              minHeight:44, paddingBlock:'0.55em', overflowWrap:'anywhere',
+              '&:focus-visible': {outline:'2px solid ' + tokens.accent, outlineOffset:2},
+            },
+            'main h1.MuiTypography-root': {
+              ...pageTitle, letterSpacing:'-.025em', overflowWrap:'anywhere', textWrap:'balance',
+              '@container workspace (max-width: 16rem)': {
+                // At high zoom give the full text size the space used by decorative icons.
+                '& > svg[aria-hidden="true"]': { display: 'none' },
+              },
+            },
             'main h2.MuiTypography-root': { ...responsive('section'), fontWeight:weights.medium, lineHeight:leading.heading },
             'main h3.MuiTypography-root': { fontSize:rem(sizes.object), fontWeight:weights.medium, lineHeight:1.5 },
             'main .MuiTypography-root': { overflowWrap:'anywhere' },
