@@ -1,6 +1,6 @@
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Box,
   Paper,
@@ -46,6 +46,7 @@ import ReactJson from '@microlink/react-json-view';
 
 import { AuditService } from '../../services/audit-service';
 import { AuditLog, AuditLogFilter } from '../../types/audit';
+import { recordTable } from '../common/recordTable';
 
 // 权限操作类型映射颜色
 const actionColors: Record<string, NonNullable<ChipProps['color']>> = {
@@ -72,10 +73,15 @@ const isDetailObject = (details: unknown): details is object =>
  * 专注于显示与权限相关的审计日志记录
  */
 const PermissionAuditLog: React.FC = () => {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
   // 状态管理
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [resultKey, setResultKey] = useState('');
+  const [errorKey, setErrorKey] = useState('');
+  const requestSequence = useRef(0);
+  const [detailError, setDetailError] = useState(false);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
@@ -100,10 +106,30 @@ const PermissionAuditLog: React.FC = () => {
     (endDate !== null && !isValid(endDate));
   const reversedRange = !invalidDate && startDate !== null && endDate !== null &&
     isAfter(startOfDay(startDate), endOfDay(endDate));
+  const queryKey = JSON.stringify([filter, page, rowsPerPage]);
+  const hasFilters = Boolean(filter.user_id || filter.action || filter.resource_id || filter.start_date || filter.end_date);
+  const showError = loadError && errorKey === queryKey;
+  const showLoading = loading || (resultKey !== queryKey && !showError);
+  const actionLabels: Record<string, string> = {
+    grant: text('授予权限', 'Grant permission'), revoke: text('撤销权限', 'Revoke permission'),
+    access: text('权限检查', 'Permission check'), assign: text('分配角色', 'Assign role'), remove: text('移除角色', 'Remove role'),
+  };
+  const appliedFilters = [
+    filter.user_id && `${text('操作者ID', 'Operator ID')}: ${filter.user_id}`,
+    filter.action && `${text('操作类型', 'Action')}: ${actionLabels[filter.action] || filter.action}`,
+    filter.resource_id && `${text('目标用户ID', 'Target user ID')}: ${filter.resource_id}`,
+    filter.start_date && `${text('开始日期', 'Start date')}: ${formatAppDate(parseISO(filter.start_date), 'yyyy-MM-dd')}`,
+    filter.end_date && `${text('结束日期', 'End date')}: ${formatAppDate(parseISO(filter.end_date), 'yyyy-MM-dd')}`,
+  ].filter((value): value is string => Boolean(value));
+  const emptyMessage = hasFilters
+    ? text('没有符合当前筛选条件的权限操作记录。', 'No permission audit records match the current filters.')
+    : text('暂无权限操作记录。', 'No permission audit records yet.');
 
   // 加载审计日志
   const loadLogs = useCallback(async () => {
+    const sequence = ++requestSequence.current;
     setLoading(true);
+    setLoadError(false);
     try {
       const result = await AuditService.getAuditLogs(
         filter,
@@ -112,28 +138,35 @@ const PermissionAuditLog: React.FC = () => {
         'created_at',
         -1
       );
-      setLogs(result.items);
-      setTotal(result.total);
+      if (requestSequence.current === sequence) {
+        setLogs(result.items);
+        setTotal(result.total);
+        setResultKey(queryKey);
+      }
     } catch (error) {
       console.error('加载权限审计日志失败:', error);
+      if (requestSequence.current === sequence) { setLoadError(true); setErrorKey(queryKey); }
     } finally {
-      setLoading(false);
+      if (requestSequence.current === sequence) setLoading(false);
     }
-  }, [filter, page, rowsPerPage]);
+  }, [filter, page, rowsPerPage, queryKey]);
   
   // 初始加载
   useEffect(() => {
     loadLogs();
+    return () => { requestSequence.current += 1; };
   }, [loadLogs]);
   
   // 查看日志详情
   const handleViewDetails = async (logId: string) => {
+    setDetailError(false);
     try {
       const log = await AuditService.getAuditLogById(logId);
       setSelectedLog(log);
       setDetailsDialogOpen(true);
     } catch (error) {
       console.error('获取日志详情失败:', error);
+      setDetailError(true);
     }
   };
   
@@ -179,6 +212,10 @@ const PermissionAuditLog: React.FC = () => {
     setStartDate(null);
     setEndDate(null);
   };
+  const clearAppliedFilters = () => {
+    setFilter({ resource_type: 'permission' });
+    setPage(0);
+  };
   
   // 获取用户名称的辅助函数（实际应用中可能需要从API获取）
   const getUserName = (userId: string) => {
@@ -199,8 +236,33 @@ const PermissionAuditLog: React.FC = () => {
   
   // 渲染表格
   const renderTable = () => (
-    <TableContainer component={Paper} sx={{ mt: 2 }}>
-      <Table size="small">
+    <Box sx={{ mt: 2 }}>
+      {showError && <Alert severity="error" action={<Button color="inherit" onClick={handleRefresh}>{text('重试', 'Retry')}</Button>}>
+        {text('权限审计记录暂时无法读取。', 'Permission audit records could not be loaded.')}
+      </Alert>}
+      {detailError && <Alert severity="error" sx={{ mb: 1 }}>{text('详情读取失败，请重新选择查看详情。', 'Could not load details. Select View details to retry.')}</Alert>}
+      <Box sx={{ display: { xs: 'block', md: 'none' } }}>
+        {!showError && (showLoading ? <Paper variant="outlined" sx={{ p: 2 }}>{uiLabel('加载中...')}</Paper> : logs.length === 0 ?
+          <Paper variant="outlined" sx={{ p: 2 }}>{emptyMessage}</Paper> : logs.map(log =>
+          <Paper key={log.id} variant="outlined" sx={{ p: 2, mb: 1.5, overflowWrap: 'anywhere' }}>
+            <Typography variant="body2" color="text.secondary">{formatAppDate(parseISO(log.created_at), 'yyyy-MM-dd HH:mm:ss')}</Typography>
+            <Typography variant="subtitle2" sx={{ mt: 1 }}>{uiLabel('操作者')}: {getUserName(log.user_id)}</Typography>
+            <Stack direction="row" alignItems="center" spacing={1} sx={{ mt: 1 }}>
+              <Typography variant="body2">{uiLabel('操作')}</Typography><Chip size="small" label={log.action} color={actionColors[log.action] || 'default'} />
+            </Stack>
+            <Box component="details" sx={{ mt: 1 }}>
+              <Typography component="summary" variant="body2" sx={{ cursor: 'pointer' }}>{text('权限与目标', 'Permission and target')}</Typography>
+              <Typography variant="body2" sx={{ mt: 1 }}>{uiLabel('权限')}: {formatPermissionName(detailText(log.details, 'permission'))}</Typography>
+              <Typography variant="body2">{uiLabel('目标用户')}: {getUserName(detailText(log.details, 'target_user_id'))}</Typography>
+              <Typography variant="body2">{uiLabel('角色')}: {detailText(log.details, 'role')}</Typography>
+            </Box>
+            <Button size="small" startIcon={<VisibilityIcon />} onClick={() => handleViewDetails(log.id)} sx={{ mt: 1 }}>
+              {text('查看详情', 'View details')}
+            </Button>
+          </Paper>))}
+      </Box>
+    {!showError && <TableContainer component={Paper} sx={{ display: { xs: 'none', md: 'block' } }}>
+      <Table size="small" sx={recordTable}>
         <TableHead>
           <TableRow>
             <TableCell>{uiLabel("时间")}</TableCell>
@@ -213,7 +275,7 @@ const PermissionAuditLog: React.FC = () => {
           </TableRow>
         </TableHead>
         <TableBody>
-          {loading ? (
+          {showLoading ? (
             <TableRow>
               <TableCell colSpan={7} align="center">
                 <CircularProgress size={24} />
@@ -225,7 +287,7 @@ const PermissionAuditLog: React.FC = () => {
             <TableRow>
               <TableCell colSpan={7} align="center">
                 <Typography variant="body2">
-                  {uiLabel("暂无权限操作记录")}
+                  {emptyMessage}
                 </Typography>
               </TableCell>
             </TableRow>
@@ -236,11 +298,12 @@ const PermissionAuditLog: React.FC = () => {
                   {formatAppDate(parseISO(log.created_at), 'yyyy-MM-dd HH:mm:ss')}
                 </TableCell>
                 <TableCell>{getUserName(log.user_id)}</TableCell>
-                <TableCell>
+                <TableCell sx={{ minWidth: 88, whiteSpace: 'nowrap' }}>
                   <Chip
                     size="small"
                     label={log.action}
                     color={actionColors[log.action] || 'default'}
+                    sx={{ '& .MuiChip-label': { whiteSpace: 'nowrap', overflowWrap: 'normal' } }}
                   />
                 </TableCell>
                 <TableCell>
@@ -260,7 +323,8 @@ const PermissionAuditLog: React.FC = () => {
           )}
         </TableBody>
       </Table>
-      <TablePagination
+    </TableContainer>}
+      {!showError && !showLoading && total > 0 && <TablePagination
         rowsPerPageOptions={[10, 25, 50, 100]}
         component="div"
         count={total}
@@ -268,10 +332,10 @@ const PermissionAuditLog: React.FC = () => {
         page={page}
         onPageChange={handleChangePage}
         onRowsPerPageChange={handleChangeRowsPerPage}
-        labelRowsPerPage="每页行数:"
+        labelRowsPerPage={text('每页行数:', 'Rows per page:')}
         labelDisplayedRows={({ from, to, count }) => `${from}-${to} / ${count !== -1 ? count : '?'}`}
-      />
-    </TableContainer>
+      />}
+    </Box>
   );
   
   // 渲染工具栏
@@ -388,7 +452,7 @@ const PermissionAuditLog: React.FC = () => {
         </Grid>
         {(invalidDate || reversedRange) && (
           <Alert severity="error" sx={{ mt: 2 }}>
-            {invalidDate ? '请输入有效日期' : '结束日期不能早于开始日期'}
+            {invalidDate ? text('请输入有效日期', 'Enter a valid date.') : text('结束日期不能早于开始日期', 'End date must be on or after the start date.')}
           </Alert>
         )}
       </DialogContent>
@@ -416,7 +480,7 @@ const PermissionAuditLog: React.FC = () => {
           <InfoIcon sx={{ mr: 1 }} />
           {uiLabel("审计日志详情")}{' '}</Box>
       </DialogTitle>
-      <DialogContent dividers>
+      <DialogContent dividers sx={{ '& .MuiTypography-root': { overflowWrap: 'anywhere' } }}>
         {selectedLog && (
           <Grid container spacing={2}>
             <Grid item xs={12} md={6}>
@@ -486,6 +550,13 @@ const PermissionAuditLog: React.FC = () => {
   return (
     <Box>
       {renderToolbar()}
+      {hasFilters && <Box component="section" aria-label={text('已应用筛选', 'Applied filters')} sx={{ borderBottom: 1, borderColor: 'divider', pb: 1.5 }}>
+        <Typography variant="subtitle2">{text('已应用筛选', 'Applied filters')}</Typography>
+        <Stack direction="row" flexWrap="wrap" useFlexGap gap={1} alignItems="center" sx={{ mt: 1 }}>
+          {appliedFilters.map(value => <Typography key={value} variant="body2" sx={{ px: 1, py: 0.5, bgcolor: 'action.hover', borderRadius: 1, overflowWrap: 'anywhere', maxWidth: '100%' }}>{value}</Typography>)}
+          <Button size="small" onClick={clearAppliedFilters}>{text('清除筛选', 'Clear filters')}</Button>
+        </Stack>
+      </Box>}
       {renderTable()}
       {renderFilterDialog()}
       {renderDetailsDialog()}

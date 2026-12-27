@@ -89,3 +89,39 @@ test('an expired source questionnaire links back to the task list and never laun
   await page.getByRole('button', { name: '返回任务列表新建' }).click();
   await page.waitForURL('**/app/doctor/form-fill');
 });
+
+test('confirmed form tasks retain the receipt and surface changes to the source response', {
+  skip: !chromium || !existsSync(path.join(dist, 'index.html')), timeout: 35000,
+}, async t => {
+  const browser = await chromium.launch({executablePath:process.env.CHROME_BIN || '/usr/bin/google-chrome',
+    args:['--no-sandbox']});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:320,height:780}});
+  page.setDefaultTimeout(8000);
+  const origin = 'https://confirmed-form.test';
+  const id = 'a'.repeat(24);
+  const task = {id, status:'confirmed', visitName:'随访核对', remoteRefs:{questionnaire_id:108},
+    confirmation:{response_id:321}};
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    const p = url.pathname.replace(/^\/medical/,'');
+    if (p === '/api/auth/config') return route.fulfill({ json: { mode:'oidc', login_url:origin+'/medical/api/auth/oidc/start' } });
+    if (p === '/api/auth/session') return route.fulfill({ json: { authenticated:true, clinical_access:true, identity_state:'bound',
+      user:{id:'doctor',role:'doctor',name:'演示医生',is_active:true} } });
+    if (p === '/api/integrations/forms/fill-tasks/'+id) return route.fulfill({json:task});
+    if (p.startsWith('/api/')) return route.fulfill({json:[]});
+    return route.fulfill({path:path.join(dist,p.startsWith('/assets/')?p:'index.html')});
+  });
+  await page.goto(origin+'/medical/app/doctor/form-fill/'+id);
+  await page.getByText('答卷已核实提交，等待医护审阅。').waitFor();
+  await page.getByText('问卷编号 108').waitFor();
+  await page.getByText('答卷标识 321').waitFor();
+  task.sourceAttention = {eventType:'response.returned',status:'pending_review'};
+  await page.reload();
+  await page.getByText(/来源已退回，原提交已保留/).waitFor();
+  await page.getByText('答卷标识 321').waitFor();
+  assert.equal(await page.getByText(/已核实|已核实提交/).count(),0);
+  assert.equal(await page.getByRole('button',{name:'打开或继续填写'}).count(),0);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+});

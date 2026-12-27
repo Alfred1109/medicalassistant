@@ -95,3 +95,89 @@ test('signed clinical quality report requires manual comparison before print and
   await page.getByRole('button', { name: '提醒责任医护' }).click();
   await page.getByText(/医护收件箱新增 2 条通知/).waitFor();
 });
+
+test('quality scope summary, list and export follow the applied patient rather than a draft', {
+  skip: !chromium || !existsSync(path.join(dist, 'index.html')), timeout: 45_000,
+}, async t => {
+  const browser = await chromium.launch({ headless: true,
+    executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const origin = 'https://quality-scope.test';
+  const patients = [{ id: 'patient-a', name: '患者甲' }, { id: 'patient-b', name: '患者乙' }];
+  const exports = [];
+  const summary = { selected_total: 1, scope_total: 1, missing_date_count: 0, invalid_date_count: 0,
+    unresolved_patient_count: 0, by_status: [] };
+  await page.route('**/*', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const relative = url.pathname.replace(/^\/medical(?=\/|$)/, '');
+    if (relative === '/api/auth/config') return route.fulfill({ json: { mode: 'oidc', login_url: origin + '/medical/api/auth/oidc/start' } });
+    if (relative === '/api/auth/session') return route.fulfill({ json: { authenticated: true, clinical_access: true,
+      identity_state: 'bound', user: { id: 'admin-a', role: 'admin', name: '测试管理员', is_active: true } } });
+    if (relative === '/api/admin/clinical-patients') {
+      const q = url.searchParams.get('q') || '';
+      if (q === 'forbidden') return route.fulfill({ json: [{ id: 'other', name: '不应显示的姓名' }] });
+      return route.fulfill({ json: patients.filter(patient => !q || patient.id.includes(q) || patient.name.includes(q)) });
+    }
+    if (relative.startsWith('/api/quality-monitoring/')) {
+      const patient = url.searchParams.get('patient_id');
+      if (patient === 'forbidden') return route.fulfill({ status: 403, json: { detail: '无权访问' } });
+      if (relative.endsWith('/report.csv')) {
+        exports.push(patient);
+        return route.fulfill({ body: 'scope\n' + (patient || 'all'), contentType: 'text/csv' });
+      }
+      if (relative.endsWith('/overview')) return route.fulfill({ json: {
+        generated_at: '2026-12-01T12:00:00Z', scope_kind: patient ? 'selected_patient' : 'all_source_records',
+        read_consistency: 'independent_live_reads', publication_validation: 'reference_and_required_structure',
+        window: {}, followups: { ...summary, in_review_count: 0 }, plans: { ...summary, publication_states: [] },
+      } });
+      if (relative.endsWith('/followups')) {
+        const ids = patient ? [patient] : patients.map(item => item.id);
+        const items = ids.map((id, index) => ({ source_type: 'followup', source_id: String(index + 1).repeat(24),
+          source_reference_state: 'valid', patient_id: id, status: 'scheduled', date: null,
+          date_quality: 'missing', patient_reference_state: 'valid', issue_eligible: false }));
+        return route.fulfill({ json: { items, total: items.length, skip: 0, limit: 20, date_field: 'scheduled_at' } });
+      }
+    }
+    if (relative.startsWith('/api/')) return route.fulfill({ json: [] });
+    if (relative.startsWith('/assets/')) return route.fulfill({ path: path.join(dist, relative) });
+    return route.fulfill({ path: path.join(dist, 'index.html') });
+  });
+
+  await page.goto(origin + '/medical/app/quality-control?tab=followup&patientId=patient-a');
+  const scope = page.locator('summary').filter({ hasText: '过程筛选' });
+  await scope.filter({ hasText: '患者甲' }).waitFor();
+  const table = page.getByRole('table', { name: '质控过程事实明细' });
+  await table.getByText('患者甲').waitFor();
+  await scope.click();
+  await page.getByLabel('指定患者（选填）').click();
+  await page.getByRole('option', { name: '患者乙' }).click();
+  assert.match(await scope.innerText(), /患者甲/);
+  assert.doesNotMatch(await scope.innerText(), /患者乙/);
+  await table.getByText('患者甲').waitFor();
+  assert.equal(await table.getByText('患者乙').count(), 0);
+  let download = page.waitForEvent('download');
+  await page.getByRole('button', { name: '导出 CSV' }).click();
+  await download;
+  assert.deepEqual(exports, ['patient-a']);
+  await page.getByRole('button', { name: '应用筛选' }).click();
+  await scope.filter({ hasText: '患者乙' }).waitFor();
+  await table.getByText('患者乙').waitFor();
+  download = page.waitForEvent('download');
+  await page.getByRole('button', { name: '导出 CSV' }).click();
+  await download;
+  assert.deepEqual(exports, ['patient-a', 'patient-b']);
+  await scope.click();
+  await page.getByRole('button', { name: '清除筛选' }).click();
+  await scope.filter({ hasText: '全部授权患者' }).waitFor();
+  await page.waitForURL(url => !url.searchParams.has('patientId'));
+  download = page.waitForEvent('download');
+  await page.getByRole('button', { name: '导出 CSV' }).click();
+  await download;
+  assert.deepEqual(exports, ['patient-a', 'patient-b', null]);
+  await page.goto(origin + '/medical/app/quality-control?tab=followup&patientId=forbidden');
+  await page.getByText('当前账号无权查看或处理这些记录。').waitFor();
+  assert.match(await scope.innerText(), /forbidden/);
+  assert.equal(await page.getByText('不应显示的姓名').count(), 0);
+});

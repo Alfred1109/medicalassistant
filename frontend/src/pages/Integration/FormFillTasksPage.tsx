@@ -43,18 +43,7 @@ import {
   FillTaskListPage,
 } from '../../services/formIntegrationService';
 
-const STATUS_LABELS: Record<string, string> = {
-  session_created: '会话已创建',
-  waiting_fill: '等待填写',
-  submitted: '已提交',
-  confirmed: '待审阅（已核实）',
-  cancelled: '已取消',
-  failed: '失败',
-};
-const STATUS_LABELS_EN: Record<string, string> = {
-  session_created: 'Session created', waiting_fill: 'Waiting for completion', submitted: 'Submitted',
-  confirmed: 'Awaiting review (verified)', cancelled: 'Cancelled', failed: 'Failed',
-};
+import { FORM_FILL_STATUSES as STATUS_OPTIONS, fillTaskStatus, sourceAttentionMessage } from './fillTaskStatus';
 
 const STATUS_COLORS: Record<string, 'default' | 'primary' | 'info' | 'warning' | 'success' | 'error'> = {
   session_created: 'default',
@@ -65,8 +54,6 @@ const STATUS_COLORS: Record<string, 'default' | 'primary' | 'info' | 'warning' |
   failed: 'error',
 };
 
-const STATUS_OPTIONS = Object.keys(STATUS_LABELS);
-
 const FormFillTasksPage: React.FC = () => {
   const actor = useSelector((state: RootState) => state.auth.user);
   return actor ? <TaskList key={actor.role + ':' + actor.id} /> : null;
@@ -76,7 +63,7 @@ function TaskList() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { text } = useInterface();
-  const statusLabel = (status: string) => text(STATUS_LABELS[status] ?? status, STATUS_LABELS_EN[status] ?? status);
+  const statusLabel = (status: string) => fillTaskStatus(status, text);
   const user = useSelector((state: RootState) => state.auth.user);
   const { ask, prompt } = useDecision();
   const [tasks, setTasks] = useState<FillTask[]>([]);
@@ -184,14 +171,7 @@ function TaskList() {
   const taskStatus = (task: FillTask) => {
     const attention = task.sourceAttention;
     if (!attention) return <Chip size="small" label={statusLabel(task.status)} color={STATUS_COLORS[task.status] ?? 'default'} />;
-    let message = text('来源答卷已变更，请重新核验。', 'The source response changed. Recheck it before proceeding.');
-    if (attention.eventType === 'response.restored') {
-      message = text('来源已恢复。已完成的随访请先退回复核，再核验恢复版本。', 'The source restored this response. Reopen a completed follow-up before verifying the restored revision.');
-    } else if (attention.eventType === 'response.returned') {
-      message = text('来源已退回，原提交已保留。请为同一随访重新分配填报。', 'The source returned this response. Previous evidence is retained. Assign a new fill task for the follow-up.');
-    } else if (attention.checkedAt) {
-      message = text('已核对来源，请在随访中退回并重新提交。', 'Source checked. Return the follow-up for resubmission.');
-    }
+    const message = sourceAttentionMessage(attention, text);
     return <Box>
       <Chip size="small" color="warning" label={text('答卷变更待处理', 'Response change pending')} />
       <Typography variant="caption" color="text.secondary" display="block">{message}</Typography>
@@ -204,7 +184,6 @@ function TaskList() {
   return (
     <Box sx={{ p: { xs: 1.5, sm: 3 }, minWidth: 0 }}>
     {prompt}
-      <AdminQuestionnaireFlow />
       <Box display="flex" justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} mb={2} gap={1} flexDirection={{ xs: 'column', sm: 'row' }}>
         <Typography component="h1" variant="h5">{text('问卷填报任务', 'Form filling tasks')}</Typography>
         <Box display="flex" gap={1} flexWrap="wrap">
@@ -212,6 +191,10 @@ function TaskList() {
           <Button variant="contained" onClick={() => setCreating(true)}>{text('新建任务', 'New task')}</Button>
         </Box>
       </Box>
+      {user?.role === 'admin' && <Box component="details" sx={{ mb: 2 }}>
+        <Typography component="summary" sx={{ cursor: 'pointer', color: 'primary.main', minHeight: 44, display: 'list-item', py: 1 }}>{text('切换问卷接入页面', 'Switch questionnaire integration page')}</Typography>
+        <AdminQuestionnaireFlow compact />
+      </Box>}
       {creating && <FillTaskCreateDialog open onClose={() => setCreating(false)} onCreated={id => {
         setCreating(false);
         navigate(`/app/${rolePrefix}/form-fill/${id}`, { state: { returnTo: returnTo() } });
@@ -257,6 +240,7 @@ function TaskList() {
               <Typography variant="body2" color="text.secondary">
                 {text(error ? '任务加载失败，请重试。' : '暂无填报任务', error ? 'Tasks failed to load. Please retry.' : 'No tasks yet')}
               </Typography>
+              {!error && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{query.status ? text('可更换状态筛选后查看其他任务。', 'Change the status filter to see other tasks.') : text('新建任务后可在此查看和核实填报进度。', 'Create a task to track and verify its progress here.')}</Typography>}
             </Paper>
           ) : (
             <Box display="flex" flexDirection="column" gap={1.5}>
@@ -309,6 +293,7 @@ function TaskList() {
                     <Typography variant="body2" color="text.secondary" py={2}>
                       {text(error ? '任务加载失败，请重试。' : '暂无填报任务', error ? 'Tasks failed to load. Please retry.' : 'No tasks yet')}
                     </Typography>
+                    {!error && <Typography variant="body2" color="text.secondary">{query.status ? text('可更换状态筛选后查看其他任务。', 'Change the status filter to see other tasks.') : text('新建任务后可在此查看和核实填报进度。', 'Create a task to track and verify its progress here.')}</Typography>}
                   </TableCell>
                 </TableRow>
               )}
@@ -370,7 +355,7 @@ function TaskList() {
         </>
       )}
 
-      <TablePagination
+      {(total > 0 || query.page > 0) && <TablePagination
         component="div"
         count={total}
         page={loading ? Math.min(query.page, Math.max(0, Math.ceil(total / query.pageSize) - 1)) : query.page}
@@ -384,7 +369,7 @@ function TaskList() {
         SelectProps={{ disabled: loading || busyTaskId !== null }}
         onPageChange={(_, page) => setListLocation({ ...query, page })}
         onRowsPerPageChange={(event) => setListLocation({ ...query, pageSize: Number(event.target.value), page: 0 })}
-      />
+      />}
 
     </Box>
   );

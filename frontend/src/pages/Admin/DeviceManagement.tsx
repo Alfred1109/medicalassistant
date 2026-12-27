@@ -145,6 +145,7 @@ const DeviceManagement: React.FC = () => {
       {tabValue === 1 && <DeviceRepairRecords devices={devices.map(d => ({ id: d.id, name: d.name }))} />}
 
       {tabValue === 0 && <>
+      {devices.length > 0 && <>
       <DirectoryGroups title={text('设备状态', 'Device status')} values={devices.map(device => device.status)}
         selected={status} onSelect={setStatus} label={deviceStatus} />
       <Box mb={3}>
@@ -164,8 +165,9 @@ const DeviceManagement: React.FC = () => {
           }}
         />
       </Box>
+      </>}
 
-      <TableContainer component={Paper}>
+      {devices.length === 0 ? <Paper sx={{ p: 3, textAlign: 'center' }}><Typography color="text.secondary">{uiLabel('暂无设备数据')}</Typography></Paper> : <TableContainer component={Paper}>
         <Table sx={recordTable}>
           <TableHead>
             <TableRow>
@@ -225,7 +227,7 @@ const DeviceManagement: React.FC = () => {
             )}
           </TableBody>
         </Table>
-      </TableContainer>
+      </TableContainer>}
 
       {/* T74：自动采集详情（时序列表/简图、质量标记、会话管理、协议假设） */}
       {panelDevice && (

@@ -1,6 +1,8 @@
 import { useInterface } from '../../interface/InterfaceProvider';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
+import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import { recordTable } from '../../components/common/recordTable';
 import httpClient from '../../services/httpClient';
 import AdminQuestionnaireFlow from '../../components/Admin/AdminQuestionnaireFlow';
 import { formatAppDate } from '../../utils/dateTime';
@@ -114,6 +116,7 @@ function AnswerChanges() {
   const [busy, setBusy] = useState(true);
   const [requestError, setRequestError] = useState<{ code: string; checkpointTime: string | null } | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
+  const [reconciliationOpen, setReconciliationOpen] = useState(() => window.location.hash === '#' + reconciliationSection);
   const lastCheckpointTime = useRef<string | null>(null);
   const pending = useRef<{ controller: AbortController; background: boolean } | null>(null);
 
@@ -170,6 +173,18 @@ function AnswerChanges() {
     };
   }, [run]);
 
+  useEffect(() => {
+    const openLinkedSection = () => {
+      if (window.location.hash === '#' + reconciliationSection) setReconciliationOpen(true);
+    };
+    const openLinkedClick = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest(`a[href="#${reconciliationSection}"]`)) setReconciliationOpen(true);
+    };
+    window.addEventListener('hashchange', openLinkedSection);
+    document.addEventListener('click', openLinkedClick);
+    return () => { window.removeEventListener('hashchange', openLinkedSection); document.removeEventListener('click', openLinkedClick); };
+  }, []);
+
   const automaticFailure = status?.automatic?.status === 'attention_required' || status?.automatic?.status === 'retrying'
     ? status.automatic.failure_code : null;
   const manualFailure = requestError?.checkpointTime === status?.updated_at ? requestError?.code : null;
@@ -201,34 +216,57 @@ function AnswerChanges() {
         </Button>}
       </Stack>
     </Stack>
-  </Paper><Box id={reconciliationSection}><AnswerReconciliation onApplied={() => void run()} /></Box></>;
+  </Paper><Accordion id={reconciliationSection} expanded={reconciliationOpen} onChange={(_, open) => setReconciliationOpen(open)} variant="outlined" sx={{ mb: 2 }}>
+    <AccordionSummary expandIcon={<ExpandMoreIcon />} aria-controls="reconciliation-content" id="reconciliation-heading">
+      <Typography fontWeight={600}>{text('历史答卷对账', 'Historical response reconciliation')}</Typography>
+    </AccordionSummary>
+    <AccordionDetails><AnswerReconciliation onApplied={() => void run()} /></AccordionDetails>
+  </Accordion></>;
 }
 
 export default function IntegrationRuns() {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
   const [runs, setRuns] = useState<Run[]>([]);
   const [summary, setSummary] = useState<Array<{ project_id: number; attempts: number; last_success: Run | null; last_failure: Run | null }>>([]);
   const [error, setError] = useState('');
+  const [loadingRuns, setLoadingRuns] = useState(true);
 
   const load = useCallback(async () => {
-    const [runsResult, summaryResult] = await Promise.all([
-      httpClient.get('/integrations/forms/catalog/runs'),
-      httpClient.get('/integrations/forms/catalog/runs/summary'),
-    ]);
-    setRuns(runsResult.data.runs || []);
-    setSummary(summaryResult.data.projects || []);
+    setLoadingRuns(true);
+    try {
+      const [runsResult, summaryResult] = await Promise.all([
+        httpClient.get('/integrations/forms/catalog/runs'),
+        httpClient.get('/integrations/forms/catalog/runs/summary'),
+      ]);
+      setRuns(runsResult.data.runs || []);
+      setSummary(summaryResult.data.projects || []);
+    } finally { setLoadingRuns(false); }
   }, []);
 
   useEffect(() => { load().catch(() => setError('同步记录没有加载出来。')); }, [load]);
 
   return <Box>
-    <AdminQuestionnaireFlow />
     <AnswerChanges />
-    <Typography variant="h5" gutterBottom>{uiLabel("同步记录")}</Typography>
+    <AdminQuestionnaireFlow compact />
+    <Typography component="h2" variant="h6" gutterBottom>{uiLabel("同步记录")}</Typography>
     {summary.map(item => <Typography key={item.project_id}>{uiLabel("项目")}{' '}{item.project_id}{uiLabel("：共")}{' '}{item.attempts} {uiLabel("次，最近成功")}{' '}{item.last_success ? '有' : '无'}{uiLabel("，最近失败")}{' '}{item.last_failure?.error_code || '无'}</Typography>)}
-    {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-    <TableContainer tabIndex={0} role="region" aria-label={uiLabel("同步记录")}>
-      <Table size="small">
+    {error && <Alert severity="error" sx={{ mb: 2 }} action={<Button color="inherit" onClick={() => { setError(''); void load().catch(() => setError('同步记录没有加载出来。')); }}>{text('重试', 'Retry')}</Button>}>{error}</Alert>}
+    <Box sx={{ display: { xs: 'block', md: 'none' } }}>
+      {!error && loadingRuns && <Typography role="status">{text('正在读取同步记录…', 'Loading sync records…')}</Typography>}
+      {!error && !loadingRuns && runs.length === 0 && <Paper variant="outlined" sx={{ p: 2 }}>{uiLabel('还没有导入记录。')}</Paper>}
+      {runs.map(run => <Paper key={run.id} variant="outlined" sx={{ p: 2, mb: 1, overflowWrap: 'anywhere' }}>
+        <Typography fontWeight={600}>{uiLabel('项目')} {run.project_id} · {run.status === 'succeeded' ? uiLabel('成功') : uiLabel('失败')}</Typography>
+        <Typography variant="body2">{uiLabel('新增')}: {run.created ?? '—'} · {uiLabel('已存在')}: {run.existing ?? '—'}</Typography>
+        <Typography variant="body2">{uiLabel('错误')}: {run.error_code || run.message || '—'}</Typography>
+        {run.status === 'failed' && <Button size="small" onClick={async () => {
+          setError('');
+          try { await httpClient.post(`/integrations/forms/catalog/runs/${run.id}/retry`); await load(); }
+          catch { setError('这次重试没有完成。来源目录可能仍不可用。'); }
+        }}>{uiLabel('重试')}</Button>}
+      </Paper>)}
+    </Box>
+    <TableContainer tabIndex={0} role="region" aria-label={uiLabel("同步记录")} sx={{ display: { xs: 'none', md: 'block' } }}>
+      <Table size="small" sx={recordTable}>
         <TableHead><TableRow>
           <TableCell>{uiLabel("项目")}</TableCell><TableCell>{uiLabel("状态")}</TableCell><TableCell>{uiLabel("新增")}</TableCell><TableCell>{uiLabel("已存在")}</TableCell><TableCell>{uiLabel("错误")}</TableCell><TableCell></TableCell>
         </TableRow></TableHead>
@@ -245,7 +283,7 @@ export default function IntegrationRuns() {
               catch { setError('这次重试没有完成。来源目录可能仍不可用。'); }
             }}>{uiLabel("重试")}</Button>}</TableCell>
           </TableRow>)}
-          {runs.length === 0 && <TableRow><TableCell colSpan={6}>{uiLabel("还没有导入记录。")}</TableCell></TableRow>}
+          {runs.length === 0 && <TableRow><TableCell colSpan={6}>{loadingRuns ? text('正在读取同步记录…', 'Loading sync records…') : error ? text('同步记录暂不可用。', 'Sync records unavailable.') : uiLabel("还没有导入记录。")}</TableCell></TableRow>}
         </TableBody>
       </Table>
     </TableContainer>

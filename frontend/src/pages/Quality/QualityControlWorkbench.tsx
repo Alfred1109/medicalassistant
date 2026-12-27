@@ -28,8 +28,11 @@ function QualityWorkspace({ actor }: {actor: {id: string; role: string}}) {
   const from = query.get('from') || '';
   const to = query.get('to') || '';
   const [patientId, setPatientId] = useState(appliedId);
-  const scoped = useScopedPatientOption(actor.role, actor.id, picked?.id === patientId ? '' : patientId);
-  const resolvedPatient = picked?.id === patientId ? picked : scoped.data;
+  // The applied scope comes from the URL, independently of an uncommitted selection.
+  const appliedScoped = useScopedPatientOption(actor.role, actor.id, appliedId);
+  const appliedPatient = appliedScoped.data?.id === appliedId ? appliedScoped.data : null;
+  const scoped = useScopedPatientOption(actor.role, actor.id, patientId !== appliedId && picked?.id !== patientId ? patientId : '');
+  const resolvedPatient = patientId === appliedId ? appliedPatient : picked?.id === patientId ? picked : scoped.data?.id === patientId ? scoped.data : null;
   const [startDate, setStartDate] = useState(from);
   const [endDate, setEndDate] = useState(to);
   const [filterError, setFilterError] = useState('');
@@ -64,26 +67,28 @@ function QualityWorkspace({ actor }: {actor: {id: string; role: string}}) {
   const clear = () => {
     setPicked(null); setPatientId(''); setStartDate(''); setEndDate(''); updateFilters('', '', '');
   };
-  const patientNames = new Map<string,string>(resolvedPatient ? [[resolvedPatient.id, resolvedPatient.name]] : []);
+  const patientNames = new Map<string,string>(appliedPatient ? [[appliedPatient.id, appliedPatient.name]] : []);
   const scopeKey = JSON.stringify(filters);
   return <Container maxWidth="xl"><Stack spacing={2}>
     <Typography variant="h4" component="h1">{text('过程质控工作台', 'Quality Workbench')}</Typography>
-    <Tabs value={tab} onChange={(_, value) => setTab(value)} aria-label={text('质控工作区', 'Quality workspace')} sx={{
-      '& .MuiTabs-flexContainer, & .MuiTabs-list': {display:'grid',gridTemplateColumns:{xs:'repeat(2,minmax(0,1fr))',md:'repeat(4,minmax(0,1fr))'}},
-      '& .MuiTab-root': {minWidth:0,maxWidth:'none',px:0.5,overflowWrap:'anywhere'},
+    <Tabs value={tab} onChange={(_, value) => setTab(value)} aria-label={text('质控工作区', 'Quality workspace')}
+      variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile sx={{
+      '& .MuiTabs-flexContainer, & .MuiTabs-list': {justifyContent:{md:'space-between'}},
+      '& .MuiTab-root': {minHeight:44,px:1.5,maxWidth:'100%',overflowWrap:'anywhere'},
+      '@container workspace (max-width: 18rem)': { '& .MuiTab-root':{flex:'0 0 100%',minWidth:0,px:0.5} },
       '& .Mui-selected': {bgcolor:'action.selected',boxShadow:'inset 0 -2px currentColor'},
       '& .MuiTabs-indicator': {display:'none'},
     }}>
       <Tab value="issues" label={text('人工问题处置', 'Issue handling')} /><Tab value="rehab_plan" label={text('康复方案过程', 'Rehabilitation plans')} /><Tab value="followup" label={text('随访过程', 'Follow-ups')} /><Tab value="indicators" label={text('正式质控', 'Clinical quality')} />
     </Tabs>
-    {tab !== 'indicators' && <Box component="details" key={tab + scopeKey} open={processTab || !!appliedId}
+    {tab !== 'indicators' && <Box component="details" key={tab + scopeKey}
       sx={{'& summary':{cursor:'pointer',minHeight:44,lineHeight:1.6,overflowWrap:'anywhere',color:'primary.main',py:1}}}>
-      <summary>{processTab ? text('过程筛选', 'Process filters') : text('患者范围', 'Patient scope')} · {appliedId || text('全部授权患者', 'All authorized patients')}</summary>
+      <summary>{processTab ? text('过程筛选', 'Process filters') : text('患者范围', 'Patient scope')} · {appliedId ? (appliedPatient?.name || appliedId) : text('全部授权患者', 'All authorized patients')}{processTab && (from || to) ? ` · ${from || '—'} ~ ${to || '—'}` : ''}</summary>
       <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={2}>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
         <PatientSelect role={actor.role} actorId={actor.id} size="small" sx={{minWidth:{xs:0,md:230}}}
           label={text('指定患者（选填）','Patient (optional)')}
-          value={patientId ? resolvedPatient ?? (scoped.loading ? undefined : {id:patientId,name:patientId}) : undefined}
+          value={patientId ? resolvedPatient ?? ((patientId === appliedId ? appliedScoped.loading : scoped.loading) ? undefined : {id:patientId,name:patientId}) : undefined}
           onChange={patient => { setPicked(patient); setPatientId(patient?.id || ''); }} />
         {processTab && <><TextField label={text('开始日期（选填）', 'Start date (optional)')} type="date" size="small" value={startDate} onChange={event => setStartDate(event.target.value)} InputLabelProps={{ shrink: true }} />
         <TextField label={text('结束日期（选填）', 'End date (optional)')} type="date" size="small" value={endDate} onChange={event => setEndDate(event.target.value)} InputLabelProps={{ shrink: true }} /></>}

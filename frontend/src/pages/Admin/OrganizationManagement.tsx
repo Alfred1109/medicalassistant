@@ -115,8 +115,8 @@ function Directory() {
       {rows?.map((row, i) => <Box key={row.id || i} sx={{ p: 2, display: 'grid', gap: 1, alignItems: 'center',
         gridTemplateColumns: { xs: '1fr', md: '2fr 2fr 1fr auto' }, '& + &': { borderTop: 1, borderColor: 'divider' } }}>
         <Box><Typography variant="subtitle1">{row.name || '—'}</Typography><Typography variant="body2" color="text.secondary">{row.id}</Typography></Box>
-        <Box>{types[row.type || ''] || row.type || '—'}<Typography variant="body2">{row.address || '—'}</Typography></Box>
-        <Box>{row.contact_person || '—'}<Typography variant="body2">{row.contact_phone || '—'}</Typography></Box>
+        <Box>{types[row.type || ''] || row.type || '—'}{row.address && <Typography variant="body2" color="text.secondary">{row.address}</Typography>}</Box>
+        <Box>{row.contact_person && <Typography variant="body2">{row.contact_person}</Typography>}{row.contact_phone && <Typography variant="body2" color="text.secondary">{row.contact_phone}</Typography>}</Box>
         <Box>
           <Chip size="small" color={row.status === 'active' ? 'success' : 'default'}
             label={row.status === 'active' ? '正常' : row.status === 'inactive' ? '已停用' : '状态未知'} />

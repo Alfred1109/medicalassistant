@@ -113,10 +113,6 @@ function AdminHomeForAccount() {
           }} />} />
         <Divider />
         <Stack spacing={0.5} sx={{ p: 1.25 }}>
-          <Typography variant="body2" color="text.secondary" sx={{ px: 1, py: 0.5 }}>
-            {text('此处仅核对接入申请、退回材料、同步异常和来源答卷；项目人员关联与负责人分配需另行核对。',
-              'This summary covers access requests, returned materials, sync exceptions and source reconciliation only. Check project links and care-team assignments separately.')}
-          </Typography>
           {empty && <Typography color="text.secondary" role="status" sx={{ px: 1, py: 0.5 }}>
             {text('已核对的四类事项目前没有待处理项。', 'No pending items in the four checked workstreams.')}
           </Typography>}
@@ -141,6 +137,10 @@ function AdminHomeForAccount() {
               </Alert>}
             </Box>
           ))}
+          <Typography variant="body2" color="text.secondary" sx={{ px: 1, py: 0.5 }}>
+            {text('此处仅核对接入申请、退回材料、同步异常和来源答卷；项目人员关联与负责人分配需另行核对。',
+              'This summary covers access requests, returned materials, sync exceptions and source reconciliation only. Check project links and care-team assignments separately.')}
+          </Typography>
           <CardActionArea component={Link} to={menuPathFor('admin.patient-links')} sx={{
             display: 'flex', justifyContent: 'space-between', gap: 1, p: 1.25, minHeight: 52,
             borderTop: 1, borderColor: 'divider', '&:hover': { bgcolor: 'action.hover' },

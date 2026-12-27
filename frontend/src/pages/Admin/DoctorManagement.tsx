@@ -164,8 +164,6 @@ const DoctorManagement: React.FC = () => {
         </Box>
       </Box>
 
-      {!error && !isLoading && <DirectoryGroups title={uiLabel("科室")} values={doctors.map(person => person.department)}
-        selected={filterDepartment} onSelect={setFilterDepartment} />}
       <Box sx={{ mb: 2, display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'minmax(0, 1fr) minmax(120px, 160px)' }, alignItems: 'center', gap: 1 }}>
         <TextField
           size="small" inputProps={{ 'aria-label': text('查找医生', 'Find doctor') }}
@@ -200,6 +198,8 @@ const DoctorManagement: React.FC = () => {
         </FormControl>
       </Box>
 
+      {!error && !isLoading && <DirectoryGroups title={uiLabel("科室")} values={doctors.map(person => person.department)}
+        selected={filterDepartment} onSelect={setFilterDepartment} />}
       <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}>
         <Tabs value={tabValue} onChange={(_, next) => setSelectedView(next)}>
           <Tab label={uiLabel("列表视图")} />

@@ -119,17 +119,24 @@ function BindingWorkspace() {
       <Alert severity={disable ? 'warning' : 'info'}>{uiLabel(disable
         ? '按患者 ID 停用其显式绑定。无法预查账号，停用后保留历史，不能恢复或直接重绑。'
         : '仅为已核实的无账号临床患者绑定。任一方已有绑定（含已停用）均不能替换。')}</Alert>
-      <TextField required disabled={busy} label={uiLabel('临床患者 ID')} value={patient}
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+      <TextField fullWidth required disabled={busy} label={uiLabel('临床患者 ID')} value={patient}
         error={!!patient && !validPatient} helperText={uiLabel('请使用临床患者编号，最多 64 字，不是受试者代码。')}
         onChange={e => editTarget(() => setPatient(e.target.value))} />
-      {!disable && <TextField required disabled={busy} label={uiLabel('登录账号 ID')} value={account}
+      {!disable && <TextField fullWidth required disabled={busy} label={uiLabel('登录账号 ID')} value={account}
         error={!!account && !validAccount} helperText={uiLabel('24 位十六进制账号编号，不是邮箱。')}
         onChange={e => editTarget(() => setAccount(e.target.value))} />}
+      </Stack>
+      <Box component="section" aria-label={uiLabel('审核凭证')}>
+        <Typography variant="subtitle1" sx={{ mb: 1 }}>{uiLabel('审核凭证')}</Typography>
+        <Stack spacing={2}>
       <TextField required disabled={busy} label={uiLabel('审核人')} value={reviewer} inputProps={{ maxLength: 200 }}
         onChange={e => { setReviewer(e.target.value); setResult(null); }} />
       <TextField required disabled={busy} label={uiLabel('凭证引用')} value={evidence} inputProps={{ maxLength: 1024 }}
         helperText={uiLabel('填写核实材料编号。更改患者或账号后需重填。')}
         onChange={e => { setEvidence(e.target.value); setResult(null); }} />
+        </Stack>
+      </Box>
       <Box><Button variant="contained" color={disable ? 'error' : 'primary'} disabled={!ready || busy}
         onClick={() => { setError(''); setReview(true); }}>{uiLabel(action)}</Button></Box>
     </Stack>

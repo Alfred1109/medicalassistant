@@ -1,6 +1,6 @@
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Box, 
   Table, 
@@ -42,6 +42,7 @@ import { endOfDay, isAfter, isValid, parseISO, startOfDay } from 'date-fns';
 
 import { AuditService } from '../../services/audit-service';
 import { AuditLog, AuditLogFilter, AuditAction, AuditResourceType } from '../../types/audit';
+import { recordTable } from '../common/recordTable';
 
 // 状态类型颜色映射
 const statusColors: Record<AuditLog['status'], NonNullable<ChipProps['color']>> = {
@@ -77,10 +78,25 @@ const AuditLogList: React.FC = () => {
   // 状态管理
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [resultKey, setResultKey] = useState('');
+  const [errorKey, setErrorKey] = useState('');
+  const requestSequence = useRef(0);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [filter, setFilter] = useState<AuditLogFilter>({});
+  const queryKey = JSON.stringify([filter, page, rowsPerPage]);
+  const showError = loadError && errorKey === queryKey;
+  const showLoading = loading || (resultKey !== queryKey && !showError);
+  const hasFilters = Object.values(filter).some(Boolean);
+  const emptyMessage = hasFilters
+    ? text('没有符合当前筛选条件的审计记录。', 'No audit records match the current filters.')
+    : text('暂无审计记录。', 'No audit records yet.');
+  const removeFilter = (key: keyof AuditLogFilter) => {
+    setFilter(current => ({ ...current, [key]: undefined }));
+    setPage(0);
+  };
   const [filterDialogOpen, setFilterDialogOpen] = useState(false);
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
@@ -98,25 +114,28 @@ const AuditLogList: React.FC = () => {
 
   // 加载审计日志
   const loadAuditLogs = async () => {
+    const sequence = ++requestSequence.current;
     setLoading(true);
+    setLoadError(false);
     try {
       const result = await AuditService.getAuditLogs(
         filter, 
         page,
         rowsPerPage
       );
-      setLogs(result.items);
-      setTotal(result.total);
+      if (sequence === requestSequence.current) { setLogs(result.items); setTotal(result.total); setResultKey(queryKey); }
     } catch (error) {
       console.error('加载审计日志失败:', error);
+      if (sequence === requestSequence.current) { setLoadError(true); setErrorKey(queryKey); }
     } finally {
-      setLoading(false);
+      if (sequence === requestSequence.current) setLoading(false);
     }
   };
   
   // 初始加载
   useEffect(() => {
     loadAuditLogs();
+    return () => { requestSequence.current += 1; };
   }, [page, rowsPerPage, filter]);
   
   // 查看日志详情
@@ -177,7 +196,7 @@ const AuditLogList: React.FC = () => {
   const renderLogsTable = () => (
     <>
     <Box sx={{ display: { xs: 'block', md: 'none' }, mt: 2 }}>
-      {logs.length === 0 ? <Paper variant="outlined" sx={{ p: 2, textAlign: 'center' }}>{loading ? uiLabel('加载中...') : uiLabel('暂无数据')}</Paper> : logs.map(log => (
+      {showLoading || logs.length === 0 ? <Paper variant="outlined" sx={{ p: 2, textAlign: 'center' }}>{showLoading ? uiLabel('加载中...') : emptyMessage}</Paper> : logs.map(log => (
         <Card key={log.id} variant="outlined" sx={{ mb: 1.5 }}>
           <CardContent sx={{ '&:last-child': { pb: 2 } }}>
             <Box display="flex" justifyContent="space-between" alignItems="flex-start" gap={1}>
@@ -198,7 +217,7 @@ const AuditLogList: React.FC = () => {
       ))}
     </Box>
     <TableContainer component={Paper} sx={{ mt: 2, display: { xs: 'none', md: 'block' } }}>
-      <Table size="small">
+      <Table size="small" sx={recordTable}>
         <TableHead>
           <TableRow>
             <TableCell>{uiLabel("时间")}</TableCell>
@@ -212,10 +231,10 @@ const AuditLogList: React.FC = () => {
           </TableRow>
         </TableHead>
         <TableBody>
-          {logs.length === 0 ? (
+          {showLoading || logs.length === 0 ? (
             <TableRow>
               <TableCell colSpan={8} align="center">
-                {loading ? uiLabel("加载中...") : uiLabel("暂无数据")}
+                {showLoading ? uiLabel("加载中...") : emptyMessage}
               </TableCell>
             </TableRow>
           ) : (
@@ -255,7 +274,7 @@ const AuditLogList: React.FC = () => {
           )}
         </TableBody>
       </Table>
-      <TablePagination
+      {!showLoading && total > 0 && <TablePagination
         rowsPerPageOptions={[5, 10, 25, 50]}
         component="div"
         count={total}
@@ -265,16 +284,16 @@ const AuditLogList: React.FC = () => {
         onRowsPerPageChange={handleChangeRowsPerPage}
         labelRowsPerPage={text('每页行数:', 'Rows per page:')}
         labelDisplayedRows={({ from, to, count }) => `${from}-${to} / ${count !== -1 ? count : '?'}`}
-      />
+      />}
     </TableContainer>
-    <TablePagination
+    {!showLoading && total > 0 && <TablePagination
       sx={{ display: { xs: 'flex', md: 'none' } }}
       rowsPerPageOptions={[5, 10, 25, 50]}
       component="div" count={total} rowsPerPage={rowsPerPage} page={page}
       onPageChange={handleChangePage} onRowsPerPageChange={handleChangeRowsPerPage}
       labelRowsPerPage={text('每页行数:', 'Rows per page:')}
       labelDisplayedRows={({ from, to, count }) => `${from}-${to} / ${count !== -1 ? count : '?'}`}
-    />
+    />}
     </>
   );
   
@@ -482,65 +501,59 @@ const AuditLogList: React.FC = () => {
     <div>
       <Card>
         <CardContent>
-          <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-            <Typography variant="h6" component="h2">
-              {uiLabel("审计日志")}{' '}</Typography>
+          <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} mb={2}>
+            <Typography variant="h6" component="h1">
+              {text('系统审计日志', 'System audit logs')}</Typography>
             <Box>
-              <Tooltip title={uiLabel("刷新")}>
-                <IconButton onClick={handleRefresh} disabled={loading}>
-                  {loading ? <CircularProgress size={24} /> : <RefreshIcon />}
-                </IconButton>
-              </Tooltip>
-              <Tooltip title={uiLabel("筛选")}>
-                <IconButton onClick={handleOpenFilterDialog}>
-                  <FilterIcon />
-                </IconButton>
-              </Tooltip>
+              <Button onClick={handleRefresh} disabled={loading} startIcon={loading ? <CircularProgress size={16} /> : <RefreshIcon />}>
+                {text('刷新', 'Refresh')}
+              </Button>
+              <Button onClick={handleOpenFilterDialog} startIcon={<FilterIcon />}>
+                {text('筛选', 'Filter')}
+              </Button>
             </Box>
           </Box>
           
           {/* 已应用的过滤器提示 */}
-          {Object.keys(filter).length > 0 && (
-            <Box display="flex" flexWrap="wrap" gap={1} mb={2}>
+          {hasFilters && (
+            <Box component="section" aria-label={text('已应用筛选', 'Applied filters')} display="flex" flexWrap="wrap" gap={1} mb={2}
+              sx={{ '& .MuiChip-root': { maxWidth: '100%', height: 'auto' }, '& .MuiChip-label': { display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere', py: 0.5 } }}>
               {filter.user_id && (
-                <Chip size="small" label={`${text('用户ID', 'User ID')}: ${filter.user_id}`} onDelete={() => setFilter({ ...filter, user_id: undefined })} />
+                <Chip size="small" label={`${text('用户ID', 'User ID')}: ${filter.user_id}`} onDelete={() => removeFilter('user_id')} />
               )}
               {filter.action && (
-                <Chip size="small" label={`${text('操作', 'Action')}: ${filter.action}`} onDelete={() => setFilter({ ...filter, action: undefined })} />
+                <Chip size="small" label={`${text('操作', 'Action')}: ${filter.action}`} onDelete={() => removeFilter('action')} />
               )}
               {filter.resource_type && (
-                <Chip size="small" label={`${text('资源类型', 'Resource type')}: ${filter.resource_type}`} onDelete={() => setFilter({ ...filter, resource_type: undefined })} />
+                <Chip size="small" label={`${text('资源类型', 'Resource type')}: ${filter.resource_type}`} onDelete={() => removeFilter('resource_type')} />
               )}
               {filter.resource_id && (
-                <Chip size="small" label={`${text('资源ID', 'Resource ID')}: ${filter.resource_id}`} onDelete={() => setFilter({ ...filter, resource_id: undefined })} />
+                <Chip size="small" label={`${text('资源ID', 'Resource ID')}: ${filter.resource_id}`} onDelete={() => removeFilter('resource_id')} />
               )}
               {filter.status && (
-                <Chip size="small" label={`${text('状态', 'Status')}: ${filter.status}`} onDelete={() => setFilter({ ...filter, status: undefined })} />
+                <Chip size="small" label={`${text('状态', 'Status')}: ${filter.status}`} onDelete={() => removeFilter('status')} />
               )}
               {filter.start_date && (
                 <Chip 
                   size="small" 
                   label={`${text('开始日期', 'Start date')}: ${formatAuditDate(parseISO(filter.start_date), true)}`}
-                  onDelete={() => setFilter({ ...filter, start_date: undefined })} 
+                  onDelete={() => removeFilter('start_date')}
                 />
               )}
               {filter.end_date && (
                 <Chip 
                   size="small" 
                   label={`${text('结束日期', 'End date')}: ${formatAuditDate(parseISO(filter.end_date), true)}`}
-                  onDelete={() => setFilter({ ...filter, end_date: undefined })} 
+                  onDelete={() => removeFilter('end_date')}
                 />
               )}
-              <Chip 
-                size="small" 
-                label={uiLabel("清除全部")}
-                onDelete={() => setFilter({})} 
-                color="error" 
-              />
+              <Button size="small" onClick={() => { setFilter({}); setPage(0); }}>{text('清除筛选', 'Clear filters')}</Button>
             </Box>
           )}
           
-          {renderLogsTable()}
+          {showError ? <Alert severity="error" action={<Button color="inherit" onClick={handleRefresh}>{text('重试', 'Retry')}</Button>}>
+            {text('审计记录暂时无法读取。', 'Audit records could not be loaded.')}
+          </Alert> : renderLogsTable()}
         </CardContent>
       </Card>
       

@@ -223,6 +223,7 @@ function ServicePackageWorkspace() {
       {servicePackageError(organizations.error, '无法读取已授权机构。')}
     </Alert>}
     {organizations.data?.length === 0 && <Alert severity="info">当前账号没有服务包管理机构。请联系平台主管核对机构管理员授权。</Alert>}
+    {!!organizations.data?.length && !organization && <Typography variant="body2" color="text.secondary">选择管理机构后，可查看已批准的服务包并为患者分配。</Typography>}
     {!!organizations.data?.length && <TextField select size="small" label="管理机构" value={orgId} onChange={event => setOrgId(event.target.value)}>
       {organizations.data.map(item => <MenuItem key={item.id} value={item.id}>{item.name}{item.active ? '' : '（已停用）'}</MenuItem>)}
     </TextField>}

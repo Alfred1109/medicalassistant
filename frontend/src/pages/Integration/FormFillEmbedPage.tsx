@@ -6,9 +6,10 @@ import { RootState } from '../../store';
 import { Alert, Box, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
 import { formIntegrationService, isTrustedFormPlatformFillStatusEvent, submitFillLaunch, EmbedUrlResult, FillTask } from '../../services/formIntegrationService';
 
+import { FORM_FILL_STATUSES, fillTaskStatus, sourceAttentionMessage } from './fillTaskStatus';
+
 type Phase = 'loading' | 'idle' | 'launching' | 'ready' | 'confirming' | 'confirmed' | 'error';
 
-const FORM_FILL_STATUSES = ['session_created', 'waiting_fill', 'submitted', 'confirmed', 'cancelled', 'failed'];
 const EXPIRED_SOURCE_STATUSES = ['expired', 'superseded'];
 
 function fillLaunchError(error: unknown): string {
@@ -47,7 +48,7 @@ export function resolveFormFillReturnTo(value: unknown, rolePrefix: string): str
 }
 
 const FormFillEmbedPage: React.FC = () => {
-  const { label: uiLabel } = useInterface();
+  const { label: uiLabel, text } = useInterface();
   const { taskId } = useParams<{ taskId: string }>();
   const navigate = useNavigate();
   const location = useLocation();
@@ -151,18 +152,36 @@ const FormFillEmbedPage: React.FC = () => {
     }
   };
 
-  if (phase === 'confirmed') return <Paper sx={{ p: 4, maxWidth: 720, mx: 'auto', mt: 4 }}>
-    <Alert severity="success">答卷已核实提交，等待医护审阅。</Alert>
-    {task?.confirmation && <Typography sx={{ mt: 2 }}>答卷标识 {task.confirmation.response_id}</Typography>}
+  const context = task && <Stack spacing={1}>
+    {task.visitName && <Typography sx={{ overflowWrap: 'anywhere' }}>{text('访视：', 'Visit: ')}{task.visitName}</Typography>}
+    {task.remoteRefs?.questionnaire_id != null && <Typography sx={{overflowWrap:'anywhere'}}>
+      {text('问卷编号', 'Questionnaire ID')} {task.remoteRefs.questionnaire_id}
+    </Typography>}
+    {task.sourceAttention
+      ? <Alert severity="warning">{sourceAttentionMessage(task.sourceAttention, text)}</Alert>
+      : <Typography>{text('任务状态：', 'Task status: ')}{fillTaskStatus(task.status, text)}</Typography>}
+  </Stack>;
+
+  if (phase === 'confirmed') return <Paper sx={{ p: { xs: 2, sm: 4 }, maxWidth: 720, mx: 'auto', mt: 4 }}>
+    <Typography component="h1" variant="h5" gutterBottom>{text('问卷填报任务', 'Form filling task')}</Typography>
+    {context}
+    {task?.confirmation && <Typography sx={{mt:1, overflowWrap:'anywhere'}}>
+      {text('答卷标识', 'Response ID')} {task.confirmation.response_id}
+    </Typography>}
+    {!task?.sourceAttention && <Alert sx={{mt:2}} severity="success">
+      {text('答卷已核实提交，等待医护审阅。', 'Submission verified. Awaiting clinical review.')}
+    </Alert>}
     <Button sx={{ mt: 3 }} onClick={() => navigate(returnTo)}>{uiLabel("返回任务列表")}</Button>
   </Paper>;
 
   return <Box sx={{ p: 2 }}>
     <Stack spacing={2}>
+      <Typography component="h1" variant="h5">{text('问卷填报任务', 'Form filling task')}</Typography>
+      {context}
       {message && <Alert severity="warning">{message}</Alert>}
       {(phase === 'loading' || phase === 'launching' || phase === 'confirming') && <CircularProgress size={24} />}
       {sourceExpired ? <Alert severity="info">{uiLabel('来源问卷会话已失效。请返回任务列表，为同一患者新建填报任务。')}</Alert>
-        : task && !available && <Alert severity="info">当前任务状态为 {task.status}，可以返回任务列表核查。</Alert>}
+        : task && !available && <Alert severity="info">{text('可以返回任务列表核查。', 'Return to the task list to review it.')}</Alert>}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} flexWrap="wrap">
         {available && <Button variant="contained" disabled={busy.current} onClick={launch}>打开或继续填写</Button>}
         {task && !sourceExpired && <Button disabled={busy.current} onClick={confirm}>核实提交状态</Button>}

@@ -68,6 +68,7 @@ function SourceWorkspace() {
       {!projects.loading && !projects.error && projects.items.length === 0 && <Typography variant="body2" sx={{ mt: 1 }}>{uiLabel("当前没有可访问的项目。请先在问卷平台配置明确的项目授权。")}</Typography>}
       {project && <Typography variant="caption" component="p" sx={{ mt: 1 }}>{runs.data?.length ? '上次导入' + (runs.data[0].status === 'succeeded' ? '成功' : '失败') + ' · ' + formatAppDate(runs.data[0].finished_at, 'minute') : runs.error ? '导入记录读取失败' : runs.loading ? '读取记录中' : '暂无导入记录'}</Typography>}
     </Paper>
+    <Box hidden={!project}>
     <Tabs aria-label="项目工作区" value={tab} onChange={(_, next: number) => exit.requestChange(() => {
       setGuard({ dirty: false, busy: false });
       setTab(next);
@@ -123,5 +124,6 @@ function SourceWorkspace() {
       </Box>)}
     </Paper> : <Typography>请先选择来源项目。</Typography>)}
     {tab === 2 && <FormBindingPanel {...panelGuard} key={projectId} project={project} />}
+    </Box>
   </Box>;
 }

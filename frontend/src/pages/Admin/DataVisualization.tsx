@@ -119,7 +119,11 @@ const DataVisualization: React.FC = () => {
         {text('概览暂不可用', 'Overview unavailable')}
       </Alert>}
       {/* 数据概览卡片 */}
-      {statsData && <Grid container spacing={2} mb={3} sx={metricGrid}>
+      {statsData && <Grid container spacing={2} mb={3} sx={{ ...metricGrid,
+        '@media (max-width: 599.95px)': { '@container workspace (min-width: 17rem)': {
+          '& > .MuiGrid-item': { flexBasis: '50%', maxWidth: '50%' },
+        } },
+      }}>
         <Grid item xs={12} sm={6} md={true}>
           <Card>
             <CardContent>
