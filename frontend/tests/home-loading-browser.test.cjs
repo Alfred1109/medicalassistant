@@ -33,7 +33,7 @@ test('anonymous entry stays small and a failed route download recovers on refres
     return route.fulfill({ path: asset });
   });
   await page.goto(base);
-  await page.locator('button:enabled').filter({ hasText: '前往登录' }).waitFor();
+  await page.locator('button:enabled').filter({ hasText: '使用 MedVault 账号登录' }).waitFor();
   assert.ok(bytes > 0 && bytes <= 900 * 1024, 'raw entry JS bytes: ' + bytes);
   assert.ok(compressed <= 256 * 1024, 'gzip entry JS bytes: ' + compressed);
   await page.goto(base + 'missing-page');
@@ -43,5 +43,5 @@ test('anonymous entry stays small and a failed route download recovers on refres
   await page.getByRole('heading', { name: '页面未找到' }).waitFor();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
-  await page.getByText('前往登录').waitFor();
+  await page.getByRole('button', { name: '使用 MedVault 账号登录' }).waitFor();
 });

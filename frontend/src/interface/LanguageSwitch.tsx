@@ -1,13 +1,13 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Alert, Button, Snackbar } from '@mui/material';
 import { useInterface } from './InterfaceProvider';
 
-export default function LanguageSwitch() {
+export default function LanguageSwitch({ startIcon }: { startIcon?: ReactNode }) {
   const { preferences, ready, saving, save, text } = useInterface();
   const [failed, setFailed] = useState(false);
   const target = preferences.language === 'en-US' ? 'zh-CN' : 'en-US';
   return <>
-    <Button sx={{ '@container (max-width: 19rem)': {
+    <Button startIcon={startIcon} variant={startIcon ? 'text' : 'outlined'} sx={{ '@container (max-width: 19rem)': {
       minWidth:44, minHeight:44, '& span[lang]':{display:'none'},
       '&::after':{content:target==='en-US'?'"EN"':'"中"'},
     } }} size="small" color="inherit" disabled={!ready || saving}

@@ -15,6 +15,15 @@ import {
 
 const LANGUAGE_STORAGE_KEY = 'rehabman.interface-language';
 const PATIENT_PALETTE_KEY = 'rehabman.patient-palette';
+const GUEST_THEME_KEY = 'rehabman.guest-theme';
+
+function storedGuestTheme(): InterfacePreferences['theme'] {
+  try {
+    const mode = window.localStorage.getItem(GUEST_THEME_KEY);
+    if (mode === 'light' || mode === 'dark') return mode;
+  } catch { /* Follow the device when storage is unavailable. */ }
+  return 'auto';
+}
 
 function storedPatientPalette(): PatientPalette {
   try {
@@ -36,13 +45,14 @@ export default function InterfaceRoot({ children }: { children: ReactNode }) {
   const account = useSelector((state: RootState) => state.auth.user?.id);
   const userRole = useSelector((state: RootState) => state.auth.user?.role);
   const workspace = Boolean(account);
-  // Guest choices are shared only with the same-origin OneID page, never imported into another account.
+  // OneID shares guest palette and language. Guest display mode stays local to this Web client.
   const [patientPalette, setPatientPaletteState] = useState<PatientPalette>(storedPatientPalette);
   const setPatientPalette = useCallback((palette: PatientPalette) => {
     setPatientPaletteState(palette);
     try { window.localStorage.setItem(PATIENT_PALETTE_KEY, palette); } catch { /* Storage is optional. */ }
   }, []);
   const [languageChoice, setLanguageChoice] = useState(browserLanguage);
+  const [guestTheme, setGuestTheme] = useState(storedGuestTheme);
   const [refresh, setRefresh] = useState(0);
   const reload = useCallback(() => setRefresh(n => n + 1), []);
   const [state, setState] = useState<{ identity: string; appearance?: Appearance; failed?: boolean }>({ identity: '' });
@@ -64,6 +74,7 @@ export default function InterfaceRoot({ children }: { children: ReactNode }) {
       setState({ identity });
       setPatientPaletteState(storedPatientPalette());
       setLanguageChoice(browserLanguage());
+      setGuestTheme(storedGuestTheme());
     }
     return () => request.abort();
   }, [account, identity]);
@@ -72,10 +83,10 @@ export default function InterfaceRoot({ children }: { children: ReactNode }) {
   const loadFailed = state.identity === identity && !!state.failed;
   const preferences = useMemo<InterfacePreferences>(() => {
     if (appearance) return { ...appearance.defaults, ...appearance.overrides };
-    if (!account) return { ...defaultInterfacePreferences, language: languageChoice, palette: patientPalette };
+    if (!account) return { ...defaultInterfacePreferences, language: languageChoice, palette: patientPalette, theme: guestTheme };
     // While loading or offline, fall back to local display choices without persisting them.
     return { ...defaultInterfacePreferences, language: languageChoice, palette: userRole === 'patient' ? patientPalette : 'professional' };
-  }, [account, appearance, userRole, languageChoice, patientPalette]);
+  }, [account, appearance, userRole, languageChoice, patientPalette, guestTheme]);
   const ready = !account || !!appearance;
   const saving = savingFor === identity;
   const persist = useCallback(async (scope: 'account' | 'platform', changes: Partial<PlatformPreferences>,
@@ -83,9 +94,15 @@ export default function InterfaceRoot({ children }: { children: ReactNode }) {
     const request = session.current;
     if (!ready || !request || request.signal.aborted || pending.current === request) throw new Error('Not ready');
     if (!account) {
-      if (scope !== 'account' || !changes.language) throw new Error('Not signed in');
-      setLanguageChoice(changes.language);
-      try { window.localStorage.setItem(LANGUAGE_STORAGE_KEY, changes.language); } catch { /* Optional. */ }
+      if (scope !== 'account' || (!changes.language && !changes.theme)) throw new Error('Not signed in');
+      if (changes.language) {
+        setLanguageChoice(changes.language);
+        try { window.localStorage.setItem(LANGUAGE_STORAGE_KEY, changes.language); } catch { /* Optional. */ }
+      }
+      if (changes.theme) {
+        setGuestTheme(changes.theme);
+        try { window.localStorage.setItem(GUEST_THEME_KEY, changes.theme); } catch { /* Optional. */ }
+      }
       return;
     }
     if (!appearance) throw new Error('No settings');
