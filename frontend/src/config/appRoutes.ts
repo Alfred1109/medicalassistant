@@ -232,7 +232,7 @@ export const APP_ROUTES: AppRouteNode[] = [
       { id: 'patient.devices', path: 'devices', menu: { name: '我的设备', icon: 'devices' } },
       { id: 'patient.communications', path: 'communications', menu: { name: '医患沟通', icon: 'chat' } },
       { id: 'patient.assistant', path: 'assistant', menu: { name: '康复助手', icon: 'chat', roles: PATIENT_ROLES } },
-      { id: 'patient.contact-doctor', path: 'contact-doctor', menu: { name: '转人工联系医生', icon: 'chat', roles: PATIENT_ROLES } },
+      { id: 'patient.contact-doctor', path: 'contact-doctor', menu: { name: '联系医护', icon: 'chat', roles: PATIENT_ROLES } },
       { id: 'patient.statistics', path: 'statistics', menu: { name: '数据统计', icon: 'queryStats' } },
       { id: 'patient.education', path: 'education', menu: { name: '健康教育', icon: 'menuBook' } },
       { id: 'patient.follow-ups', path: 'follow-ups', menu: { name: '我的随访', icon: 'eventNote' } },

@@ -491,6 +491,8 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
         textColor="primary"
         variant="scrollable"
         scrollButtons="auto"
+        allowScrollButtonsMobile
+        aria-label={text('通知分类', 'Notification categories')}
         sx={{ px: 2, borderBottom: 1, borderColor: 'divider' }}
       >
         <Tab

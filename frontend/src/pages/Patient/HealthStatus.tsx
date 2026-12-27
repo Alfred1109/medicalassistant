@@ -110,7 +110,9 @@ const HealthStatus: React.FC = () => {
   return (
     <Paper sx={{ p: { xs: 2, md: 3 } }}>
       <Stack spacing={3}>
-        <WorkspaceHeading icon={<MonitorHeartIcon color="primary" />} title={text('健康指标与预警', 'Health indicators and alerts')} mb={0} />
+        <WorkspaceHeading icon={<MonitorHeartIcon color="primary" />} title={<Box component="span" sx={{ wordBreak: 'keep-all' }}>
+          {text('健康指标', 'Health indicators')}<wbr />{text('与预警', ' and alerts')}
+        </Box>} mb={0} />
         {loading && <Box role="status"><CircularProgress size={24} aria-label={text('正在加载健康数据', 'Loading health data')} /></Box>}
         {error && <Alert severity="error">{error}</Alert>}
 
@@ -155,7 +157,7 @@ const HealthStatus: React.FC = () => {
         <Stack spacing={1}>
           <Typography variant="h6" component="h2">{text('健康预警（只读）', 'Health alerts (read only)')}</Typography>
           {!loading && !error && alerts.length === 0 && (
-            <Alert severity="success">{text('当前没有健康预警记录。', 'There are no health alerts.')}</Alert>
+            <Alert severity="info">{text('当前没有健康预警记录。', 'There are no health alerts.')}</Alert>
           )}
           {alerts.map(alert => (
             <Alert

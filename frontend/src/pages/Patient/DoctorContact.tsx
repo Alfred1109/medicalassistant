@@ -7,7 +7,7 @@ export default function DoctorContact() {
   return (
     <Container maxWidth="md">
       <Stack spacing={2}>
-        <Typography variant="h4" component="h1">{text('转人工联系医生', 'Contact a doctor')}</Typography>
+        <Typography variant="h4" component="h1">{text('联系医护', 'Contact your care team')}</Typography>
         <PatientDoctorHandoff />
       </Stack>
     </Container>

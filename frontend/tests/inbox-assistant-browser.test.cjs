@@ -94,6 +94,30 @@ test('patient inbox separates assistant and clinician drafts, history and receip
     await message.waitFor();
     assert.equal(await message.inputValue(), '医护专属草稿');
     assert.ok(writes.every(p => p.endsWith('/read') || p === '/api/patient-assistant/conversation/messages'));
+    if (width === 320) {
+      // A blank conversation can suggest a draft, but must not send or replace one.
+      await page.route('**/patient-assistant/conversation', r => r.fulfill({ json:{messages:[], next_before:null} }));
+      await page.setViewportSize({width, height:568});
+      await page.goto(origin+'/medical/app/patient/assistant');
+      await page.addStyleTag({content:'html{font-size:200%!important}'});
+      const suggestion = page.getByRole('button',{name:/训练前有哪些/});
+      const question = await suggestion.innerText();
+      await suggestion.press('Enter');
+      assert.equal(await draft.inputValue(),question);
+      await page.waitForFunction(() => {
+        const input = document.activeElement;
+        if (input?.tagName !== 'TEXTAREA' || input.getBoundingClientRect().height < 100) return false;
+        const r=input.getBoundingClientRect();
+        return r.top >= document.querySelector('header').getBoundingClientRect().bottom &&
+          r.bottom <= document.querySelector('[data-role-dock]').getBoundingClientRect().top &&
+          input.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 2));
+      });
+      await check('example-draft');
+      await draft.fill('我的问题');
+      assert.equal(await suggestion.count(),0);
+      assert.equal(await draft.inputValue(),'我的问题');
+      assert.equal(prompts.length,2);
+    }
     await page.close();
   }
 });

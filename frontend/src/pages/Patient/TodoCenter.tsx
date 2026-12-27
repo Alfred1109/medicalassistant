@@ -15,7 +15,7 @@ function PatientTodos() {
   const { text } = useInterface();
   const { data, loading, error, reload } = useAsyncResource(loadPatientTasks);
 
-  return <Paper sx={{ p: { xs: 2, md: 3 } }}>
+  return <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, maxWidth: '52rem' }}>
     <Stack spacing={2}>
       <Box>
         <Typography variant="h5" component="h1">{text('待办中心', 'To-do center')}</Typography>
@@ -26,10 +26,14 @@ function PatientTodos() {
       {data?.items.length === 0 && !data.care_stage && !data.outcome_plan_id && data.source_errors.length === 0 && <Alert severity="info">{text('目前没有待处理事项。', 'There are no pending items right now.')}</Alert>}
       {data?.items.map(item => {
         const Icon = item.type === 'questionnaire' ? AssignmentTurnedInOutlinedIcon : FactCheckOutlinedIcon;
-        return <Box key={item.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}>
-          <Stack direction="row" spacing={1.5} alignItems="flex-start">
+        return <Box key={item.id} sx={{ borderBottom: 1, borderColor: 'divider', py: 1.5, maxWidth: '48rem' }}>
+          <Stack direction="row" gap={1} flexWrap="wrap" alignItems="flex-start"
+            sx={{'@container workspace (max-width: 23rem)': {
+              '& > a': {flexBasis:'100%'},
+              '& > svg': {width:'min(1.5rem,24px)'},
+            }}}>
             <Icon color="primary" />
-            <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Box sx={{ flex: 1, minWidth: 0, overflowWrap:'anywhere' }}>
               <Typography fontWeight={600}>{item.title}</Typography>
               <Typography variant="body2" color="text.secondary">{item.description}</Typography>
               {item.created_at && <Typography variant="caption" color="text.secondary">

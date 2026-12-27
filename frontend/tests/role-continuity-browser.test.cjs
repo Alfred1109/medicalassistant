@@ -113,7 +113,7 @@ test('role journeys preserve only the intended patient, plan and follow-up scope
       contactFailure = false;
       await page.getByRole('dialog').getByRole('button',{name:'重试'}).click();
       await page.getByRole('dialog').getByText('示例医生').waitFor();
-      await page.getByRole('dialog').getByRole('button',{name:'打开会话'}).click();
+      await page.getByRole('dialog').getByRole('button',{name:'打开会话 · 示例医生',exact:true}).click();
       await page.waitForURL('**/patient/communications?conversation='+conversationId);
       await button('返回随访安排').click();
       await page.getByText(/随访说明：恢复训练随访 · 41$/).waitFor();

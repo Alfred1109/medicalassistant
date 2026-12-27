@@ -11,6 +11,7 @@ import {
   Typography,
   Paper,
   Grid,
+  Stack,
   List,
   ListItem,
   ListItemText,
@@ -751,7 +752,11 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
 
         <Grid item xs={12} md={8} sx={{ display: { xs: showingThread ? 'block' : 'none', md: 'block' }, minWidth: 0 }}>
           {isPatient && (assistantVisited || assistantOpen) && (
-            <Paper hidden={!assistantOpen} sx={{ height: { xs: 'calc(100dvh - 164px - env(safe-area-inset-bottom))', md: '70vh' }, minHeight: 420, overflow: 'auto' }}>
+            <Paper hidden={!assistantOpen} sx={{
+              height: { xs: 'calc(100dvh - 164px - env(safe-area-inset-bottom))', md: '70vh' },
+              minHeight: 420, overflow: 'auto',
+              '@container workspace (max-width: 22rem)': { height: 'auto', minHeight: 0 },
+            }}>
               <PatientAssistant onBack={() => selectConversationLink(null)} />
             </Paper>
           )}
@@ -1022,7 +1027,10 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
             <Button color="inherit" onClick={() => void openContacts(target)}>{text('重试', 'Retry')}</Button>
           }>{createError}</Alert>}
           {!contactsLoading && !createError && contacts.length === 0 && (
-            <Typography color="text.secondary">{target ? text('该患者暂无可用的授权联系账号。', 'No authorized account for this patient.') : text('当前没有已授权联系人。', 'No authorized contacts.')}</Typography>
+            <Stack spacing={1}>
+              <Typography color="text.secondary">{target ? text('该患者暂无可用的授权联系账号。', 'No authorized account for this patient.') : text('当前没有已授权联系人。', 'No authorized contacts.')}</Typography>
+              {target && <Typography variant="body2" color="text.secondary">{text('关闭后返回会话列表。', 'Close to return to your conversations.')}</Typography>}
+            </Stack>
           )}
           <List disablePadding>
             {contacts.map(contact => (
@@ -1034,6 +1042,10 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
           </List>
         </DialogContent>
         <DialogActions>
+          {target && !contactsLoading && !createError && contacts.length === 0 && !drafts.size &&
+            <Button component={Link} to={currentUser.role === 'health_manager' ? '/app/health-manager/patients' : '/app/doctor/patients'}>
+              {text('返回患者列表', 'Back to patients')}
+            </Button>}
           <Button disabled={creating} onClick={closeContacts}>{text('关闭', 'Close')}</Button>
         </DialogActions>
       </Dialog>

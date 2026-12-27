@@ -84,7 +84,7 @@ export const englishLabels: Readonly<Record<string, string>> = {
   '智能助手': 'Assistant',
   '智能问答': 'AI Assistant',
   '训练推荐': 'Exercise Recommendations',
-  '转人工联系医生': 'Contact a Doctor',
+  '联系医护': 'Contact your care team',
   '医生工作站': 'Doctor Workspace',
   '康复治疗师': 'Rehabilitation Therapist',
   '系统管理员': 'Administrator',

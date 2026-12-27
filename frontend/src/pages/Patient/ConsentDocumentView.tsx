@@ -72,17 +72,21 @@ function DocumentView({ id, role }: { id: string; role: 'doctor' | 'patient' }) 
     {!!document.error && <Alert severity="error" action={<Button onClick={document.reload}>{text('重试', 'Retry')}</Button>}>{text('无法读取该文档。', 'Unable to load this document.')}</Alert>}
     {error && <Alert severity="error">{error}</Alert>}
     {row && <>
-      <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.body}</Typography>
+      <Box component="section" aria-label={text('文档正文', 'Document text')}>
+        <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.body}</Typography>
+        <Button onClick={() => void downloadText()}>{text('下载文本', 'Download text')}</Button>
+      </Box>
       <Typography>{text('状态：', 'Status: ')}{row.status === 'signed' ? text('已签署', 'Signed') : row.status === 'declined' ? text('已拒绝', 'Declined') : row.status === 'pending' ? text('待签署', 'Pending signature') : row.status}{row.signed_name ? ` · ${row.signed_name}` : ''}</Typography>
-      {role === 'patient' && row.status === 'pending' && <>
+      {role === 'patient' && row.status === 'pending' && <Stack component="section" aria-label={text('签署决定', 'Signature decision')} spacing={2} alignItems="flex-start">
         <TextField size="small" label={text('签署姓名', 'Name for signature')} value={name} disabled={busy}
           onChange={event => setName(event.target.value)} sx={{ maxWidth: 360 }} />
-        <Stack direction="row" spacing={2}>
+        <Stack direction="row" spacing={2} useFlexGap sx={{ width: '100%', flexWrap: 'wrap',
+          '@container workspace (max-width: 28rem)': { flexDirection: 'column', alignItems: 'stretch' },
+        }}>
           <Button variant="outlined" disabled={busy || !name.trim()} onClick={() => void respond(true)}>{text('签署', 'Sign')}</Button>
           <Button variant="outlined" disabled={busy} onClick={() => void respond(false)}>{text('拒绝', 'Decline')}</Button>
         </Stack>
-      </>}
-      <Box><Button onClick={() => void downloadText()}>{text('下载文本', 'Download text')}</Button></Box>
+      </Stack>}
     </>}
   </Stack></Container>;
 }

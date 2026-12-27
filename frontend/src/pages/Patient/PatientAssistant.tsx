@@ -72,10 +72,43 @@ function Conversation({ version, initialQuestion, onBack }: { initialQuestion:st
     return () => { active.current?.abort(); active.current = null; };
   }, []);
   const history = useRef<HTMLDivElement>(null);
+  const empty = loaded && !busy && !error && !messages.length && !before;
   const latest = messages[messages.length - 1]?.id;
   useEffect(() => {
     if (history.current) history.current.scrollTop = history.current.scrollHeight;
   }, [latest]);
+
+  // The textarea grows after a suggestion is inserted. Keep its final size
+  // clear of the fixed navigation, including when the keyboard changes the viewport.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    let frame: number;
+    const reveal = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (document.activeElement !== input) return;
+        const viewport = window.visualViewport;
+        const bottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight);
+        const dock = document.querySelector('[data-role-dock]')?.getBoundingClientRect().top ?? bottom;
+        const header = document.querySelector('header.MuiAppBar-root')?.getBoundingClientRect().bottom ?? 0;
+        const rect = input.getBoundingClientRect();
+        if (rect.bottom > Math.min(bottom, dock) - 8 || rect.top < Math.max(header, viewport?.offsetTop ?? 0) + 8) {
+          input.scrollIntoView({ block: 'center' });
+        }
+      });
+    };
+    const observer = new ResizeObserver(reveal);
+    observer.observe(input);
+    input.addEventListener('focus', reveal);
+    window.visualViewport?.addEventListener('resize', reveal);
+    return () => {
+      observer.disconnect();
+      input.removeEventListener('focus', reveal);
+      window.visualViewport?.removeEventListener('resize', reveal);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
   return <Stack spacing={1.5} sx={{ p: { xs: 1.5, sm: 2 }, height: '100%' }}>
     <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
       <Button variant="text" data-navigation aria-label={text('返回会话列表', 'Back to conversations')}
@@ -85,10 +118,27 @@ function Conversation({ version, initialQuestion, onBack }: { initialQuestion:st
       <Typography component="h2" variant="subtitle1" sx={{ flexGrow: 1, display:{xs:standalone ? 'none' : 'block',md:'block'} }}>{text('康复助手', 'Rehabilitation assistant')}</Typography>
       <PatientDoctorHandoff compact />
     </Stack>
-    <Stack ref={history} spacing={1.5} sx={{ minHeight: 110, flex: '1 0 110px', overflowY: 'auto' }}>
+    <Stack ref={history} spacing={1.5} sx={{
+      minHeight: 110, flex: '1 0 110px', overflowY: 'auto',
+      '@container workspace (max-width: 22rem)': empty
+        ? { minHeight: 0, flex: '1 0 auto', overflowY: 'visible' }
+        : { maxHeight: 'max(16rem, 55dvh)' },
+    }}>
       {busy && <Typography role="status">{text('正在处理…', 'Working…')}</Typography>}
       {!loaded && !busy && <Button onClick={() => void request('read')}>{text('重新读取对话', 'Reload conversation')}</Button>}
       {before && <Button disabled={busy} onClick={() => void request('older')}>{text('查看更早对话', 'Load older messages')}</Button>}
+      {empty && <Stack spacing={1.5} sx={{maxWidth:'36rem', py:1}}>
+        <Typography component="h3" variant="subtitle1" fontWeight={700}>{text('有什么想了解的？', 'What would you like to know?')}</Typography>
+        <Typography color="text.secondary">{text('对话不会自动转发给医护。回答仅供参考，具体安排请向医护确认。', 'This chat isn’t automatically forwarded to your care team. Responses are for reference. Confirm your plan with your care team.')}</Typography>
+        {!attach && !input && <Stack direction="row" flexWrap="wrap" useFlexGap gap={1}>
+          {[text('训练前有哪些问题需要向医护确认？', 'What should I ask my care team before training?'),
+            text('如何整理下次随访想问的问题？', 'How can I prepare questions for my next follow-up?')].map(question =>
+            <Button key={question} variant="outlined" sx={{textAlign:'left'}} onClick={() => {
+              setInput(question);
+              inputRef.current?.focus();
+            }}>{question}</Button>)}
+        </Stack>}
+      </Stack>}
       {messages.map(m => <Paper elevation={0} key={m.id} sx={{
         ...messageBubble(m.role === 'user'), alignSelf: m.role === 'user' ? 'end' : 'start',
         maxWidth: { xs: '92%', sm: '80%' },
@@ -109,7 +159,6 @@ function Conversation({ version, initialQuestion, onBack }: { initialQuestion:st
     {attach && <Typography variant="body2">{text('仅引用方案日期、项目类别与日程，不含完整病历。', 'Only plan dates, categories and schedules are shared, not the full medical record.')}</Typography>}
     {error && <Alert severity="error">{error}</Alert>}
     {attach && <Button disabled={busy} onClick={() => setAttach(false)}>{text('已引用当前发布方案 · 移除', 'Published plan attached · Remove')}</Button>}
-    <Typography variant="body2" color="text.secondary">{text('模型服务会处理本次提问和相关对话。请勿输入姓名、证件号或联系方式。', 'The model processes your question and related conversation. Please omit names, ID numbers and contact details.')}</Typography>
     {attach && loaded && !busy && !input && <Stack spacing={1}>
       <Stack direction="row" flexWrap="wrap" useFlexGap gap={1}>
         {[text('帮我梳理已发布的安排，标出没有说明的时间。','Summarize the published schedule and flag unspecified times.'),
@@ -120,6 +169,7 @@ function Conversation({ version, initialQuestion, onBack }: { initialQuestion:st
           }}>{question}</Button>)}
       </Stack>
     </Stack>}
+    <Typography variant="body2" color="text.secondary">{text('模型服务会处理本次提问和相关对话。请勿输入姓名、证件号或联系方式。', 'The model processes your question and related conversation. Please omit names, ID numbers and contact details.')}</Typography>
     <Stack direction="row" gap={1} alignItems="flex-end" flexWrap="wrap">
       <VoiceInput compact value={input} disabled={!loaded || busy} limit={1200} onChange={setInput} />
       <TextField inputRef={inputRef} multiline minRows={1} sx={{flex:'1 1 7rem',minWidth:0}} maxRows={5} value={input} disabled={!loaded || busy}

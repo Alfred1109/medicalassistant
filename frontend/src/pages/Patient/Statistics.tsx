@@ -119,7 +119,7 @@ const PatientStatistics: React.FC<{ account: string }> = ({ account }) => {
           <Typography variant="h6">{text('已发布康复方案', 'Published rehabilitation plans')}</Typography>
           <Typography variant="h3" className="health-value" color="primary" sx={{ my: 1 }}>{loading ? '…' : error ? '—' : planPage?.total}</Typography>
           <Typography color="text.secondary">{text(`进行中 ${planPage?.status_counts.active ?? '—'}，已完成 ${planPage?.status_counts.completed ?? '—'}。`, `Active ${planPage?.status_counts.active ?? '—'}, completed ${planPage?.status_counts.completed ?? '—'}.`)}</Typography>
-          <Button component={Link} to="/app/rehab-plans" sx={{ mt: 1 }}>{text('查看方案和执行反馈', 'View plans and feedback')}</Button>
+          <Button component={Link} variant="text" to="/app/rehab-plans" sx={{ mt: 1 }}>{text('全部方案', 'All plans')}</Button>
         </CardContent></Card>
       </Grid>
       <Grid item xs={12} md={6}>

@@ -64,7 +64,8 @@ test('contact selection filters doctors and clearly labels health managers as a 
   const source = readFileSync(filename, 'utf8');
   assert.match(source, /contacts\.filter\(contact => contact\.role === 'doctor'\)/);
   assert.match(source, /contacts\.filter\(contact => contact\.role === 'health_manager'\)/);
-  assert.match(source, /康复治疗师备选联系人/);
+  assert.match(source, /康复治疗师（备选联系人）/);
+  assert.match(source, /已授权康复治疗师/);
   assert.match(source, /apiErrorMessage\(loadError/);
   assert.doesNotMatch(source, /response\?\.data\?\.detail/);
 });

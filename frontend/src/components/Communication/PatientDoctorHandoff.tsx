@@ -27,7 +27,7 @@ import { apiErrorMessage } from '../../services/patientErrors';
 export default function PatientDoctorHandoff({ compact = false, followUpReturn }: {
   compact?: boolean; followUpReturn?: { path: string; returnTo?: unknown };
 }) {
-  const { label: uiLabel } = useInterface();
+  const { text } = useInterface();
   const navigate = useNavigate();
   const [open, setOpen] = React.useState(false);
   const [contacts, setContacts] = React.useState<CareContactDto[]>([]);
@@ -43,7 +43,7 @@ export default function PatientDoctorHandoff({ compact = false, followUpReturn }
     try {
       setContacts(await chatApi.getCareContacts());
     } catch (loadError: any) {
-      setError(apiErrorMessage(loadError, '无法加载已授权联系人，请重试。'));
+      setError(apiErrorMessage(loadError, text('无法加载已授权联系人，请重试。', 'Could not load authorized contacts. Please try again.')));
     } finally {
       setLoadingContacts(false);
     }
@@ -54,12 +54,12 @@ export default function PatientDoctorHandoff({ compact = false, followUpReturn }
     setError(null);
     try {
       const conversation = await chatApi.createAuthorizedConversation(contact.id);
-      if (!conversation?.id) throw new Error('服务端没有返回会话标识，请重试。');
+      if (!conversation?.id) throw new Error(text('服务端没有返回会话标识，请重试。', 'The conversation could not be opened. Please try again.'));
       setOpen(false);
       navigate(`/app/patient/communications?conversation=${encodeURIComponent(conversation.id)}`,
         followUpReturn ? { state: { followUpReturn } } : undefined);
     } catch (openError: any) {
-      setError(apiErrorMessage(openError, '无法打开会话，请重试。'));
+      setError(apiErrorMessage(openError, text('无法打开会话，请重试。', 'Could not open the conversation. Please try again.')));
     } finally {
       setOpeningConversation(false);
     }
@@ -70,12 +70,13 @@ export default function PatientDoctorHandoff({ compact = false, followUpReturn }
   const renderContacts = (items: CareContactDto[], isBackup = false) => (
     <List disablePadding>
       {items.map(contact => (
-        <ListItem key={contact.id} disableGutters>
-          <ListItemAvatar><Avatar><DoctorIcon /></Avatar></ListItemAvatar>
-          <ListItemText primary={contact.name} secondary={isBackup ? '康复治疗师备选联系人' : '已授权医生'} />
+        <ListItem key={contact.id} disableGutters sx={{flexWrap:'wrap', columnGap:1}}>
+          <ListItemAvatar><Avatar>{isBackup ? <ManagerIcon /> : <DoctorIcon />}</Avatar></ListItemAvatar>
+          <ListItemText sx={{minWidth:0, overflowWrap:'anywhere'}} primary={contact.name} secondary={isBackup ? text('已授权康复治疗师', 'Authorized rehabilitation therapist') : text('已授权医生', 'Authorized doctor')} />
           <Button size="small" variant={isBackup ? 'outlined' : 'contained'} disabled={openingConversation}
+            aria-label={text('打开会话 · ', 'Open conversation with ') + contact.name}
             onClick={() => openConversation(contact)}>
-            {openingConversation ? '打开中…' : '打开会话'}
+            {openingConversation ? text('打开中…', 'Opening…') : text('打开会话', 'Open conversation')}
           </Button>
         </ListItem>
       ))}
@@ -85,22 +86,21 @@ export default function PatientDoctorHandoff({ compact = false, followUpReturn }
   return (
     <>
       {compact ? <Button variant="outlined" startIcon={<ManagerIcon />} onClick={loadContacts}>
-        {uiLabel("联系医护")}
+        {text('联系医护', 'Contact care team')}
       </Button> : <Paper variant="outlined" sx={{ p: 2 }}>
         <Box sx={{ display: 'flex', alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between', gap: 2, flexDirection: { xs: 'column', sm: 'row' } }}>
-          <Box>
-            <Typography variant="subtitle1">{uiLabel("需要医生帮助？")}</Typography>
-          </Box>
+          <Typography color="text.secondary">{text('选择已授权的医护后，再编辑消息。', 'Choose an authorized care team member, then write your message.')}</Typography>
           <Button variant="contained" color="primary" startIcon={<ManagerIcon />} onClick={loadContacts}>
-            {uiLabel("转人工 / 联系医生")}
+            {text('选择联系人', 'Choose a contact')}
           </Button>
         </Box>
       </Paper>}
 
       <Dialog open={open} onClose={() => !openingConversation && setOpen(false)} fullWidth maxWidth="sm">
-        <DialogTitle>{uiLabel("选择已授权的联系人")}</DialogTitle>
+        <DialogTitle>{text('选择已授权的联系人', 'Choose an authorized contact')}</DialogTitle>
         <DialogContent>
-          {error && <Alert severity="error" sx={{ mb: 2 }} action={<Button color="inherit" size="small" onClick={loadContacts}>{uiLabel("重试")}</Button>}>{error}</Alert>}
+          <Typography variant="body2" color="text.secondary" sx={{mb:1}}>{text('选择后将打开会话，消息需由你自行编辑和发送。', 'Choosing a contact opens a conversation. You can write and send your own message.')}</Typography>
+          {error && <Alert severity="error" sx={{ mb: 2 }} action={<Button color="inherit" size="small" onClick={loadContacts}>{text('重试', 'Retry')}</Button>}>{error}</Alert>}
           {loadingContacts ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}><CircularProgress size={26} /></Box>
           ) : (
@@ -109,18 +109,18 @@ export default function PatientDoctorHandoff({ compact = false, followUpReturn }
               {managers.length > 0 && <>
                 {doctors.length > 0 && <Divider sx={{ my: 1 }} />}
                 <Typography variant="subtitle2" color="text.secondary" sx={{ pt: doctors.length ? 0 : 1 }}>
-                  {uiLabel("康复治疗师（备选联系人）")}
+                  {text('康复治疗师（备选联系人）', 'Rehabilitation therapists (additional contacts)')}
                 </Typography>
                 {renderContacts(managers, true)}
               </>}
               {doctors.length === 0 && managers.length === 0 && !error && (
-                <Typography color="text.secondary" sx={{ py: 2 }}>{uiLabel("当前没有可联系的已授权医生或康复治疗师。")}</Typography>
+                <Typography color="text.secondary" sx={{ py: 2 }}>{text('当前没有可联系的已授权医生或康复治疗师。', 'There are no authorized doctors or rehabilitation therapists available to contact.')}</Typography>
               )}
             </>
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setOpen(false)} disabled={openingConversation}>{uiLabel("关闭")}</Button>
+          <Button onClick={() => setOpen(false)} disabled={openingConversation}>{text('关闭', 'Close')}</Button>
         </DialogActions>
       </Dialog>
     </>

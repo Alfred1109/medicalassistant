@@ -1,7 +1,7 @@
 import DemoForms from './DemoForms';
 import { QuizOutlined, ChevronRight, RefreshOutlined, ArrowBackOutlined } from '@mui/icons-material';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, CardContent, Chip, CircularProgress, Container, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Container, Stack, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { API_BASE_URL } from '../../config/api';
@@ -53,15 +53,16 @@ function QuestionnaireList() {
     return result;
   }, [page]);
   const { data, error, loading, reload } = useAsyncResource(load);
-  return <Stack spacing={2}>
+  return <Stack spacing={2} sx={{ maxWidth: '48rem' }}>
     {loading && <CircularProgress size={24} aria-label={text('正在读取问卷', 'Loading questionnaires')} />}
     {!!error && <Alert severity="error" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>
       {apiErrorMessage(error, text('无法读取本人问卷任务。', 'Could not load your questionnaire tasks.'))}
     </Alert>}
     {data && data.items.length === 0 && <Alert severity="info">{page ? text('当前页暂无问卷任务。', 'No questionnaire tasks on this page.') : text('医护尚未分配问卷任务。', 'Your care team has not assigned any questionnaire tasks.')}</Alert>}
-    {data?.items.map(task => <Card key={task.id} variant="outlined"><CardContent>
-      <TaskInfo task={task} />
-      <Button variant="outlined" endIcon={<ChevronRight />} component={Link} sx={{ mt: 1, minHeight:44 }} to={`${patientQuestionnairePath}/${task.id}?page=${page}`}>{text('查看任务', 'View task')}</Button>
+    {data?.items.map(task => <Card key={task.id} variant="outlined"><CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2,
+      '@container workspace (max-width: 30rem)': { flexDirection: 'column', alignItems: 'flex-start' } }}>
+      <Box sx={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}><TaskInfo task={task} /></Box>
+      <Button variant="outlined" endIcon={<ChevronRight />} component={Link} sx={{ minHeight:44, flexShrink:0 }} to={`${patientQuestionnairePath}/${task.id}?page=${page}`}>{text('查看任务', 'View task')}</Button>
     </CardContent></Card>)}
     {(page > 0 || (data && data.total > PAGE_SIZE)) && <Stack direction="row" spacing={2} alignItems="center">
       <Button onClick={() => setSearchParams(page > 1 ? { page: String(page - 1) } : {})} disabled={loading || page === 0}>{text('上一页', 'Previous')}</Button>
@@ -123,7 +124,7 @@ function QuestionnaireDetail({ taskId }: { taskId: string }) {
     }
   };
 
-  return <Stack spacing={2} alignItems="flex-start" sx={{ maxWidth: 720 }}>
+  return <Stack spacing={2} alignItems="flex-start" sx={{ maxWidth: 720, width: '100%' }}>
     <Button startIcon={<ArrowBackOutlined />} component={Link} to={page ? `${patientQuestionnairePath}?page=${page}` : patientQuestionnairePath}>{text('返回我的问卷', 'Back to my questionnaires')}</Button>
     {loading && <CircularProgress size={24} aria-label={text('正在读取问卷任务', 'Loading questionnaire task')} />}
     {!!error && <Alert severity="error" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>
@@ -132,7 +133,9 @@ function QuestionnaireDetail({ taskId }: { taskId: string }) {
     {data && <TaskInfo task={data} />}
     {launchError && <Alert severity="error">{launchError}</Alert>}
     {opened && canLaunch && <Alert severity="info">{text('已在新标签页打开问卷。提交后返回这里查看状态。', 'The questionnaire opened in a new tab. Return here after submitting to check its status.')}</Alert>}
-    <Stack direction="row" spacing={2}>
+    <Stack direction="row" spacing={2} useFlexGap sx={{ width: '100%', flexWrap: 'wrap',
+      '@container workspace (max-width: 28rem)': { flexDirection: 'column', alignItems: 'stretch', '& > .MuiButton-root': { width: '100%' } },
+    }}>
       {canLaunch && <Button variant="contained" disabled={launching} onClick={() => void launch()}>
         {launching ? text('正在打开', 'Opening...') : data.status === 'active' ? text('继续填写', 'Continue') : text('开始填写', 'Start')}
       </Button>}

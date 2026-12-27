@@ -16,7 +16,7 @@ export default function PatientAssistantRecommendations() {
       <Paper variant="outlined" sx={{ p: 2 }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ xs: 'stretch', sm: 'center' }} justifyContent="space-between">
           <Button component={Link} to="/app/patient/assistant">{text('向康复助手提问', 'Ask the rehabilitation assistant')}</Button>
-          <Button variant="contained" component={Link} to="/app/patient/contact-doctor">
+          <Button component={Link} to="/app/patient/contact-doctor">
             {text('转人工 / 联系医生', 'Contact a doctor')}
           </Button>
         </Stack>

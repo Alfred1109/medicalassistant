@@ -391,8 +391,9 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
       {mainTabValue === 0 && (
         <Grid container spacing={3}>
           <Grid item xs={12}>
-            <Paper sx={{ p: 3, mb: 3 }}>
-              <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
+            <Paper sx={{ p: { xs: 2, sm: 3 }, mb: 3 }}>
+              <Box display="flex" justifyContent="space-between" alignItems="center" mb={2} gap={1} flexWrap="wrap"
+                sx={{ '@container workspace (max-width: 28rem)': { flexDirection: 'column', alignItems: 'stretch' } }}>
                 <Typography variant="h6">{text('已绑定设备', 'Bound devices')}</Typography>
                 <Button
                   variant="contained"
@@ -426,13 +427,13 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                 <List>
                   {devices.map((device) => (
                     <React.Fragment key={device.id}>
-                      <ListItem>
+                      <ListItem sx={{ px: 0, flexWrap: 'wrap', gap: 1 }}>
                         <ListItemIcon>
                           {getDeviceIcon(device.device_type)}
                         </ListItemIcon>
-                        <ListItemText
+                        <ListItemText sx={{ minWidth: 0, overflowWrap: 'anywhere' }}
                           primary={
-                            <Box display="flex" alignItems="center" gap={1}>
+                            <Box display="flex" alignItems="center" gap={1} flexWrap="wrap">
                               {device.name}
                               <Chip
                                 size="small"

@@ -5,6 +5,9 @@ import { useSelector } from 'react-redux';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Box,
+  Accordion,
+  AccordionSummary,
+  AccordionDetails,
   Typography,
   Paper,
   Tabs,
@@ -202,14 +205,7 @@ function PatientHealth({ accountId }: { accountId: string }) {
 
   return (
     <Box>
-      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" gap={1}>
-        <Typography component="h1" variant="h5">{text('我的健康', 'My health')}</Typography>
-        <Stack direction="row" flexWrap="wrap" gap={0.5}>
-          <Button component={Link} to="/app/patient/daily-records">{text('日常记录', 'Daily log')}</Button>
-          <Button component={Link} to="/app/patient/health-status">{text('指标与预警', 'Indicators and alerts')}</Button>
-          <Button component={Link} to="/app/patient/devices">{text('设备与采集记录', 'Devices and readings')}</Button>
-        </Stack>
-      </Stack>
+      <Typography component="h1" variant="h5">{text('我的健康', 'My health')}</Typography>
       <Paper sx={{ width: '100%', mt: 2 }}>
         <Tabs value={section} onChange={(_, value: string) => updateSearch('section', value)}
           variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile aria-label={text('健康内容', 'Health sections')}>
@@ -219,25 +215,32 @@ function PatientHealth({ accountId }: { accountId: string }) {
           <Tab value="follow-ups" label={text('随访安排', 'Follow-up schedule')} />
         </Tabs>
         <Box sx={{ p: { xs: 1.5, sm: 3 } }}>
-            {section === 'timeline' && <Box sx={{ mb: 2 }}>
-              <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5} mb={1}>
-                <TextField select size="small" label={text('记录视图', 'Record view')} value={timelineView}
-                  onChange={event => updateSearch('view', event.target.value)} sx={{ minWidth: 185 }}>
-                  <MenuItem value="current">{text('当前记录', 'Current records')}</MenuItem>
-                  <MenuItem value="history">{text('只读历史快照', 'Read-only history snapshots')}</MenuItem>
-                </TextField>
-                <TextField select size="small" label={text('记录来源', 'Record source')} value={sourceFilter}
-                  onChange={event => updateSearch('source', event.target.value)} sx={{ minWidth: 185 }}>
-                  {Object.entries(sourceFilters).map(([value, source]) => <MenuItem key={value} value={value}>{text(source.zh, source.en)}</MenuItem>)}
-                </TextField>
-              </Stack>
-              <Typography variant="body2" color="text.secondary">{timelineView === 'history'
+            {section === 'timeline' && <Accordion disableGutters elevation={0} sx={{ mb: 1, bgcolor: 'action.hover', '&:before': { display: 'none' } }}>
+              <AccordionSummary expandIcon={<span aria-hidden="true">⌄</span>}>
+                <Box>
+                  <Typography>{text('筛选时间线', 'Filter timeline')}</Typography>
+                  <Typography variant="body2" color="text.secondary">{timelineView === 'history' ? text('只读历史快照', 'Read-only history snapshots') : text('当前记录', 'Current records')} · {text(sourceFilters[sourceFilter].zh, sourceFilters[sourceFilter].en)}</Typography>
+                </Box>
+              </AccordionSummary>
+              <AccordionDetails>
+                <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5} mb={1}>
+                  <TextField select size="small" label={text('记录视图', 'Record view')} value={timelineView}
+                    onChange={event => updateSearch('view', event.target.value)} sx={{ minWidth: 0, flex: 1 }}>
+                    <MenuItem value="current">{text('当前记录', 'Current records')}</MenuItem>
+                    <MenuItem value="history">{text('只读历史快照', 'Read-only history snapshots')}</MenuItem>
+                  </TextField>
+                  <TextField select size="small" label={text('记录来源', 'Record source')} value={sourceFilter}
+                    onChange={event => updateSearch('source', event.target.value)} sx={{ minWidth: 0, flex: 1 }}>
+                    {Object.entries(sourceFilters).map(([value, source]) => <MenuItem key={value} value={value}>{text(source.zh, source.en)}</MenuItem>)}
+                  </TextField>
+                </Stack>
+              </AccordionDetails>
+            </Accordion>}
+            {section === 'timeline' && <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+              {timelineView === 'history'
                 ? text('历史快照保留当时记录，可能与当前事实不同；包含已删除来源的原快照。', 'History snapshots preserve records as they were and may differ from current records. They include original snapshots from deleted sources.')
-                : text('按最近更新排序', 'By last update')}</Typography>
-              <Button disabled={loading || timelinePage === 0} onClick={() => updateSearch('page', String(timelinePage))}>{text('上一页', 'Previous')}</Button>
-              <Typography component="span" variant="body2">{text(`第 ${timelinePage + 1} 页`, `Page ${timelinePage + 1}`)}</Typography>
-              <Button disabled={loading || error || timeline.length < 50 || timelinePage >= 200} onClick={() => updateSearch('page', String(timelinePage + 2))}>{text('下一页', 'Next')}</Button>
-            </Box>}
+                : text('按最近更新排序', 'By last update')}
+            </Typography>}
             {loading ? (
               <PanelLoading />
             ) : error ? (
@@ -422,8 +425,18 @@ function PatientHealth({ accountId }: { accountId: string }) {
                 </List>
               )
             )}
+            {section === 'timeline' && (timelinePage > 0 || timeline.length >= 50) && <Box sx={{ mt: 1, display:'flex', gap:1, flexWrap:'wrap', alignItems:'center' }}>
+              <Button disabled={loading || timelinePage === 0} onClick={() => updateSearch('page', String(timelinePage))}>{text('上一页', 'Previous')}</Button>
+              <Typography component="span" variant="body2">{text(`第 ${timelinePage + 1} 页`, `Page ${timelinePage + 1}`)}</Typography>
+              <Button disabled={loading || error || timeline.length < 50 || timelinePage >= 200} onClick={() => updateSearch('page', String(timelinePage + 2))}>{text('下一页', 'Next')}</Button>
+            </Box>}
           </Box>
       </Paper>
+      <Stack direction="row" flexWrap="wrap" gap={0.5} mt={2}>
+        <Button component={Link} to="/app/patient/daily-records">{text('日常记录', 'Daily log')}</Button>
+        <Button component={Link} to="/app/patient/health-status">{text('指标与预警', 'Indicators and alerts')}</Button>
+        <Button component={Link} to="/app/patient/devices">{text('设备与采集记录', 'Devices and readings')}</Button>
+      </Stack>
     </Box>
   );
 }
