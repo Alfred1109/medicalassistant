@@ -27,7 +27,7 @@ React、TypeScript、Vite、Material UI、Redux Toolkit 与 Axios。浏览器负
 | [问卷任务](src/pages/Integration/FormFillTasksPage.tsx) | 管理员、医生、健康管理师各自工作台路径下的 `form-fill`。创建前核对患者、来源、用途与可选随访；校验回执后进入任务并保留返回筛选 |
 | [医护工作台](src/pages/Clinical/ClinicianHome.tsx) | `/app/doctor` 或 `/app/health-manager`。患者检索、预警、随访和训练核验；疗程预览按原队列顺序最多展示两份未核对清单，不推算患者总数或风险顺序。知识中心和 AI 助手在医生常用业务中，健康管理师优先显示医患沟通与随访 |
 | [医护发现](src/components/Layout/ProfileMenu.tsx) | 医生与治疗师均使用「工作台、患者、发现、我的」。角色首页路径追加 `/discover` 进入分组目录；从患者工作区进入时保留授权患者上下文。旧 `?view=tools` 入口兼容 |
-| [任务中心](src/pages/RehabPlan/EpisodeInbox.tsx) | 工作台路径追加 `/tasks`。可选 `?queue=episode`（默认）、`alerts`、`followups`、`training`，刷新与浏览器返回按 URL 恢复分类；只读当前分类的队列。按患者和方案打开协作助手、准备清单或进入方案；领取不等于完成 |
+| [任务中心](src/pages/RehabPlan/EpisodeInbox.tsx) | 工作台路径追加 `/tasks`。可选 `?queue=episode`（默认）、`preparation`、`alerts`、`followups`、`training`，窄屏可展开全部分类。刷新与浏览器返回按 URL 恢复分类，只读当前分类的队列。按患者和方案打开协作助手、准备清单或进入方案。领取不等于完成 |
 | [患者工作区](src/pages/Clinical/ClinicalWorkbench.tsx) | [医护全景](src/pages/Clinical/PatientPanorama.tsx)并列展示确认事实、就诊版本和同来源 ICF 观察。多方案先选择，再查看目标、执行与核验或主动分析。切换患者清除原方案；全局“康复”只携带患者编号 |
 | [健康档案](src/pages/Doctor/HealthRecords.tsx) | `/app/doctor/health-records/:patientId` 或 `/app/health-manager/health-records/:patientId`。档案 ID 不一定等于患者 ID |
 | [病历录入与查阅](src/pages/Doctor/ChartEntry.tsx) | 原路径加 `?entry=chart`。核对患者和来源，首录、新增就诊、按次回看修订。负责医生核对临床事实，可查更正记录。未保存跳转提示，冲突保留输入；从全景用 `revision` 定位只读历史，返回恢复同患者的方案选择 |
@@ -58,18 +58,22 @@ ICF 和随访按患者读取和写入，不以当前浏览的方案过滤或创�
 
 ## 工作台外观
 
+- 登录前入口与工作台共用[心形脉搏标记](src/components/common/BrandMark.tsx)。角色首页按待办组织，选定患者后显示患者、方案和下一步。需本人审阅或处理的随访优先于方案进度，患者随访范围独立于方案。已结案时可直接查看报告。
+- 移动端内页的同名标题随滚动在正文与顶栏之间切换。患者健康档案的顶栏返回上一步，“患者列表”直接进入目录。日期与状态可分别取消，周历在大字下按整天换行。见[浏览器回归](tests/workspace-title-browser.test.cjs)。
+- 医护统计用接口返回的方案总数计算构成。进行中与已完成之外的差额显示为“其他状态”，小计超出总数时提示重试。审计列表区分没有记录、筛选无结果及读取失败。
+- 收起筛选后保留已应用的范围。质控列表和导出都以已应用的患者为准。健康时间线选择历史快照时，仍可见快照与当前记录可能不同的提示。窄屏下，待办和问卷操作在内容下方，权限审计按事件逐条展示，宽屏保留对照表格。
 - 先用留白和分隔线表达同一组内的关系。独立面板用轻描边、浅色低阴影；深色靠明度与边缘区分，内层不叠加阴影。面板、内层、控件、弹窗分别取[共享圆角](../shared/design.mjs) 20、14、12、22px，不把像素数传给 MUI 的倍数圆角。
 - [功能图标](src/components/common/FeatureIcon.tsx)用 52px 底座、15px 圆角、26px 图形，导航图标 24px；小程序按设计基准换算为 rpx。入口始终显示名称，文字和图标构成同一个点击目标。优先复用[线性图标](src/components/common/LineIcons.tsx)，不以颜色代替业务语义。
 - 同一操作区突出下一步，普通操作用浅边框，返回与刷新可用文字按钮。键盘焦点须清晰，禁用和报错不能被悬停样式覆盖。列表数值对齐，状态标签不冒充可点击操作。
 
-- 桌面和 H5 的顶栏、导航与正文统一由[公共布局](src/components/Layout/Layout.tsx)控制，所有角色的首页、内页统一最大宽度 1280px。患者首页与日记在桌面按主次分栏，窄屏依次堆叠；问卷任务详情在版心内限宽 720px。背景通栏，内容居中，两侧至少留 16px（从 900px 起为 24px）。路由根容器不另设限宽或重复加边距；表单、弹窗可局部限宽，宽表按容器重排或内部滚动，不以整页裁切隐藏溢出。新增入口按[角色导航回归](tests/role-home-navigation-browser.test.cjs)核对跳转前后的边界。
+- 桌面和 H5 的顶栏、导航与正文统一由[公共布局](src/components/Layout/Layout.tsx)控制，所有角色的首页、内页统一最大宽度 1280px。患者首页与日记在桌面按主次分栏，窄屏依次堆叠；问卷任务详情在版心内限宽 720px。背景通栏，内容居中，两侧至少留 16px（从 900px 起为 24px）。路由根容器不另设限宽或重复加边距；方案与助手表单、患者待办限宽 52rem，练习表单 58rem，问卷任务列表 48rem。宽表按容器重排或内部滚动，保留全部字段。新增入口按[角色导航回归](tests/role-home-navigation-browser.test.cjs)核对跳转前后的边界。
 
 - 桌面和 H5 共用[工作台主题](src/theme.ts)，与[微信小程序](../docs/miniprogram.md)及独立 H5 跳转页共用[语义配色](../shared/design.mjs)。修改色彩请在仓库根执行 `node scripts/sync_shared.mjs`，再用 `node --test shared/tests/*.test.mjs` 检查生成文件与对比度。品牌色标识操作，风险与完成状态使用独立颜色、文字或图标。
 - 管理员从 `/app/admin/settings` 进入「界面设置 → 平台默认」。可按角色推荐（患者樱花粉、工作人员专业工作台），也可为所有角色指定樱花粉、梦幻糖果色或专业工作台。保存前核对影响范围；其他账号下次加载工作台时读取新默认值。
 - 从 `/app/settings` 的「界面设置」或 `/app/profile` 修改个人外观。管理员也能在平台入口切换至「我的外观」。配色、显示模式（浅色、深色、跟随系统）、阅读模式、语言、紧凑模式和动画分别继承。选择「全部跟随平台」后仍需保存个人外观，通知设置不受影响。
 - 阅读模式可跟随系统字号（浏览器默认字号），或选标准、舒适、大字。色板不改变字号；正文、读数、表格和患者指引分别使用[共享字级](../shared/design.mjs)。切换明暗或放大后，标题与主要操作优先，装饰可以让位。
 - [工作台页首](src/components/common/WorkspaceLead.tsx)与小程序使用同一组[本地矢量小景](../shared/landscapes.mjs)，内页仅用淡色背景。修改插图或字级也通过上述同步命令生成，不直接改各端产物。插图无业务含义，不替代状态文字或训练图示。
-- [外观面板](src/interface/AppearancePanel.tsx)共用[账号设置](src/interface/InterfaceRoot.tsx)。个人选择随账号同步，设备减弱动态优先。登录前 Web 与同源 OneID 页面使用设备上的访客配色与语言，不会自动写入账号。遇到版本冲突或保存结果不确定，重新读取后核对再改。
+- [外观面板](src/interface/AppearancePanel.tsx)共用[账号设置](src/interface/InterfaceRoot.tsx)。个人选择随账号同步，设备减弱动态优先。登录前 Web 与同源 OneID 页面共享设备上的访客配色与语言。Web 入口默认跟随系统深浅模式，也可以在该设备上单独选择。访客设置不会自动写入账号。遇到版本冲突或保存结果不确定，重新读取后核对再改。
 
 ## 安装与验证
 
@@ -95,4 +99,4 @@ After building the frontend, run this from `frontend/` with Playwright and Chrom
 REHAB_AUTH_REVIEW_DIR=../output/playwright/auth-review node --test tests/auth-navigation-browser.test.cjs
 ```
 
-Set `REHAB_PLAYWRIGHT_MODULE` if Playwright is installed outside this package. Check that the browser test ran without skips, then open the generated `index.html`. It shows three priority views and links to all 18 screenshots. Without `REHAB_AUTH_REVIEW_DIR`, the same browser checks run without saving screenshots.
+Set `REHAB_PLAYWRIGHT_MODULE` if Playwright is installed outside this package. Check that the browser test ran without skips, then open the generated `index.html`. It shows three priority views and links to 24 screenshots covering home, sign-in, registration and callback errors. Without `REHAB_AUTH_REVIEW_DIR`, the same browser checks run without saving screenshots.
