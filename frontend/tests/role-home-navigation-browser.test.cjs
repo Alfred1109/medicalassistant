@@ -203,7 +203,7 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         const communicationTitle = page.getByRole('main').getByRole('heading',{name:'医患沟通',exact:true});
         await communicationTitle.waitFor();
         assert.equal(await communicationTitle.evaluate(el => getComputedStyle(el).position), 'absolute');
-        assert.equal(await page.getByRole('navigation',{name:'患者导航'}).getByRole('link',{name:'患者操作台'}).count(),1);
+        assert.equal(await page.getByRole('navigation',{name:'患者导航'}).getByRole('link',{name:'患者工作区'}).count(),1);
         await page.goto(origin + '/medical/app/rehab-progress');
         const reportTitle = page.getByRole('main').getByRole('heading',{name:'康复报告',exact:true});
         await reportTitle.waitFor();
@@ -216,15 +216,35 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         assert.equal(await page.getByRole('region',{name:'常用业务'}).count(),0);
         assert.equal(await page.getByRole('main').getByRole('link',{name:'全部功能',exact:true}).count(),0);
         await nav.getByRole('link',{name:'发现',exact:true}).press('Enter');
-        const tools = page.getByRole('navigation',{name:'全部功能'});
+        const tools = page.getByRole('navigation',{name:'发现',exact:true});
         await tools.waitFor();
         assert.equal(await nav.locator('[aria-current=page]').textContent(),'发现');
         assert.equal(new URL(page.url()).pathname, '/medical/app/'+home+'/discover');
-        for (const path of [home+'/communications',home+'/follow-ups',home+'/form-fill',home+'/monitoring','rehab-plans','agents','quality-control'])
-          await tools.locator('a[href="/medical/app/'+path+'"]').first().waitFor();
-        assert.equal(!!await tools.locator('a[href="/medical/app/doctor/knowledge"]').count(),role==='doctor');
+        assert.equal(await tools.locator('a[aria-label$="快捷入口"]').count(),0);
+        assert.deepEqual(await tools.locator('section h2').allTextContents(),['专业资源','科研与质控']);
+        const finder = page.getByRole('searchbox',{name:'搜索菜单'});
+        for (const [term,target] of [['ICF',home+'/icf'],['病历',home+'/health-records?entry=chart'],
+          ['数据监测',home+'/monitoring'],['患者设备',home+'/devices'],['患者操作台',home+'/clinical'],
+          ['医患沟通',home+'/communications'],['方案','rehab-plans'],['训练推荐','exercise-recommendations'],
+          ['随访管理',home+'/follow-ups'],['问卷填报',home+'/form-fill'],['训练核验',home+'/tasks?queue=training']]) {
+          await finder.fill(term);
+          await page.locator('nav[aria-label="菜单搜索结果"] a[href="/medical/app/'+target+'"]').waitFor();
+        }
+        await page.getByRole('navigation',{name:'菜单搜索结果'}).getByRole('link',{name:'训练核验'}).press('Enter');
+        await page.getByRole('navigation',{name:'任务分类'}).getByRole('link',{name:'训练核验',current:'page'}).waitFor();
+        assert.equal(await nav.locator('[aria-current=page]').textContent(),'工作台');
+        await page.goBack();
+        await finder.waitFor();
+        assert.equal(await finder.inputValue(),'训练核验');
+        for (const term of ['定时报表','知情同意','知识中心','医学内容审核']) {
+          await finder.fill(term);
+          assert.equal(await page.getByRole('navigation',{name:'菜单搜索结果'}).getByRole('link').count(),role==='doctor'?1:0);
+        }
         await nav.getByRole('link',{name:'患者',exact:true}).click();
-        for (const [name, target] of [['医患沟通','communications'],['患者操作台','clinical']]) {
+        const lists = page.getByRole('navigation',{name:'跨患者管理'});
+        await lists.waitFor();
+        assert.deepEqual(await lists.getByRole('link').allTextContents(),role==='doctor'?['随访管理','问卷填报','文档与知情同意']:['随访管理','问卷填报']);
+        for (const [name, target] of [['医患沟通','communications'],['患者工作区','clinical']]) {
           const link = page.getByRole('main').getByRole('link',{name, exact:true});
           assert.equal(await link.getAttribute('href'), '/medical/app/'+home+'/'+target);
         }
@@ -252,7 +272,7 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         await dialog.getByText('目标患者').click();
         await page.waitForURL('**/*?conversation=' + 'a'.repeat(24));
         assert.deepEqual(sent,['account']);
-        const workspace = page.getByRole('navigation',{name:'患者导航'}).getByRole('link',{name:'患者操作台'});
+        const workspace = page.getByRole('navigation',{name:'患者导航'}).getByRole('link',{name:'患者工作区'});
         assert.equal(await workspace.getAttribute('href'), '/medical/app/'+home+'/clinical?patientId=entity');
         if (role === 'doctor') {
           await page.setViewportSize({width:1440,height:960});
@@ -536,10 +556,12 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     if (role === 'doctor' || role === 'health_manager') {
       const dock = page.getByRole('navigation',{name:'角色导航'});
       await dock.getByRole('link',{name:'发现'}).press('Enter');
-      const directory = page.getByRole('navigation',{name:'全部功能'});
-      const targetPath = '/medical/app/' + home + (role === 'doctor' ? '/monitoring' : '/communications');
-      const shortcut = directory.locator('section a[href="' + targetPath + '"]').last();
+      const directory = page.getByRole('navigation',{name:'发现',exact:true});
+      const targetPath = '/medical/app/exercises';
+      const shortcut = directory.getByRole('link',{name:'练习库'});
       await shortcut.press('Enter');
+      await page.waitForURL(origin + targetPath);
+      assert.equal(await dock.locator('[aria-current=page]').textContent(),'发现');
       await back.press('Enter');
       await page.waitForURL(origin + '/medical/app/' + home + '/discover');
       await shortcut.waitFor();
@@ -589,14 +611,22 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     await page.getByRole('link', {name:role === 'patient' ? '发现' : '我的',exact:true}).press('Enter');
     const staff = role === 'doctor' || role === 'health_manager';
     const openTools = async () => {
-      if (staff) await page.getByRole('main').getByRole('link',{name:'全部功能', exact:true}).press('Enter');
+      if (staff) await page.getByRole('navigation',{name:'角色导航'}).getByRole('link',{name:'发现'}).press('Enter');
     };
     if (staff) {
       await page.getByRole('button',{name:'个人资料'}).waitFor();
+      const work = page.getByRole('navigation',{name:'我的工作'});
+      assert.deepEqual(await work.getByRole('link').allTextContents(),role==='doctor'?['数据统计','定时报表']:['数据统计']);
+      assert.equal(await page.locator('main a[href$="/discover"]').count(),0);
+      await work.getByRole('link',{name:'数据统计'}).press('Enter');
+      await page.waitForURL('**/'+home+'/statistics');
+      assert.equal(await page.locator('nav[aria-label="角色导航"] [aria-current]').innerText(),'我的');
+      await back.press('Enter');
+      await work.waitFor();
       if (screenshots) await page.screenshot({path:path.join(screenshots,role+'-profile.png')});
     }
     await openTools();
-    const hub = page.getByRole('navigation', {name:role === 'patient'?'发现':'全部功能',exact:true});
+    const hub = page.getByRole('navigation', {name:role === 'admin'?'全部功能':'发现',exact:true});
     const collections = page.getByRole('navigation',{name:'个人健康与服务'});
     await hub.waitFor();
     if (role === 'patient') {
@@ -619,17 +649,19 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     })));
     assert.equal(new Set(links.map(item=>item.path)).size,links.length);
     assert.equal(links.some(item=>item.path.endsWith('/knowledge')), role === 'doctor');
-    if (staff) assert.ok(links.some(item=>item.path.endsWith('/devices')));
+    if (staff) assert.deepEqual(links.map(item=>item.title),role === 'doctor'
+      ? ['练习库','智能问答','知识中心','质量监管','联邦研究','医学内容审核登记']
+      : ['练习库','智能问答','质量监管','联邦研究']);
     if (screenshots) await page.screenshot({path:path.join(screenshots,role+'-tools.png')});
     assert.ok(links.every(item => item.icon && item.title));
     if (role === 'patient') {
       assert.deepEqual(links.map(item=>item.title),['健康档案','健康指标与预警','日常记录','数据统计','我的设备',
         '康复方案','康复报告','我的随访','健康教育','我的问卷','知情同意文档','机构服务包']);
       await page.getByRole('link',{name:'康复',exact:true}).waitFor();
-    } else assert.ok(links.some(item => item.path === '/medical/app/' + home));
+    } else if (!staff) assert.ok(links.some(item => item.path === '/medical/app/' + home));
     for (const [other, {home:root}] of Object.entries(roles)) {
       const prefix = '/medical/app/' + root.split('/')[0] + '/';
-      assert.equal(links.some(item => item.path.startsWith(prefix)), role === other, role + ' sees ' + prefix);
+      assert.equal(links.some(item => item.path.startsWith(prefix)), role === other && role !== 'health_manager', role + ' sees ' + prefix);
     }
     if (role === 'admin') {
       // The admin desk also opens a tab with the same href as this tile.
@@ -658,7 +690,8 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     await back.click();
     await result.waitFor();
     if (staff) {
-      await back.click();
+      assert.equal(await back.count(),0);
+      await page.getByRole('link',{name:'我的',exact:true}).click();
       await page.waitForURL(origin + '/medical/app/profile');
       await openTools();
       await hub.waitFor();
@@ -673,15 +706,15 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     await hub.waitFor();
     // A workspace icon is not a dock change, even if both link to the same tab.
     const icon = role === 'patient' ? 'patient/communications' : home;
-    if (role === 'patient') {
-      await search.fill('医患沟通');
+    if (tabs) {
+      await search.fill(staff ? '工作台' : '医患沟通');
       await page.locator('main a[href="/medical/app/'+icon+'"]').click();
     } else await hub.locator('section a[href="/medical/app/'+icon+'"]').click();
     await page.waitForURL(origin+'/medical/app/'+icon);
     await back.click();
-    if (role === 'patient') {
+    if (tabs) {
       await search.waitFor();
-      assert.equal(await search.inputValue(),'医患沟通');
+      assert.equal(await search.inputValue(),staff ? '工作台' : '医患沟通');
       await search.press('Escape');
     }
     await hub.waitFor();
@@ -698,7 +731,7 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     await page.getByRole('button', {name: tabs ? '返回上一页' : '我的', exact: true}).press('Enter');
     if (role === 'patient') await page.getByRole('link',{name:'发现',exact:true}).click();
     await openTools();
-    if (role === 'patient') {
+    if (tabs) {
       await search.fill('首页');
       await page.locator('main a[href="/medical/app/'+home+'"]').click();
     } else await hub.locator('section a[href="/medical/app/' + home + '"]').click();
@@ -718,7 +751,7 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     const profile = page.getByRole('main');
     await profile.getByRole('button', { name: '切换至英文' }).waitFor();
     await profile.getByRole('button', { name: '退出登录' }).waitFor();
-    if (role === 'patient') {
+    if (tabs) {
       await page.setViewportSize({width:320,height:730});
       await page.evaluate(()=>document.documentElement.style.fontSize='125%');
       const logout = profile.getByRole('button',{name:'退出登录'});
@@ -732,7 +765,7 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       await page.waitForFunction(()=>document.activeElement.textContent.includes('退出登录') &&
         document.activeElement.getBoundingClientRect().bottom <= document.querySelector('[data-role-dock]').getBoundingClientRect().top);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-      if (screenshots) await page.screenshot({path:path.join(screenshots,'my-zoom-320.png')});
+      if (screenshots) await page.screenshot({path:path.join(screenshots,role+'-my-zoom-320.png')});
       const bottom = await logout.boundingBox();
       assert.ok(bottom.y + bottom.height <= (await page.locator('[data-role-dock]').boundingBox()).y);
       await page.evaluate(()=>document.documentElement.style.fontSize='');

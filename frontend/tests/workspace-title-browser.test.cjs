@@ -64,7 +64,8 @@ test('health record returns to the same patient and provides explicit directory 
   assert.equal(await main.getByRole('link',{name:'返回患者工作区',exact:true}).count(),0, 'the previous page already is this workspace');
   await back.click();
   await page.waitForURL(url => url.pathname.endsWith('/doctor/clinical') && url.searchParams.get('patientId') === patientId);
-  await main.getByRole('button',{name:'更多患者工具',exact:true}).waitFor();
+  await main.getByRole('button',{name:'收起工具',exact:true,expanded:true}).waitFor();
+  await page.waitForFunction(()=>document.activeElement?.textContent==='健康档案');
   await main.getByText(person.name,{exact:true}).first().waitFor();
 
   // A direct entry has no workspace in its history and must offer that destination explicitly.
@@ -194,4 +195,175 @@ test('follow-up calendar keeps dates intact and supports keyboard filters at lar
     await page.waitForURL(url => !url.searchParams.has('status'));
     assert.equal(await status.getByRole('button',{name:'全部随访',exact:true}).getAttribute('aria-pressed'),'true');
   }
+});
+
+for (const role of ['doctor','health_manager']) {
+  test(role+' patient tools verify identity, keep the selected person, and return to the expanded tools', options, async t => {
+    const page = await openPage(t,role);
+    const base = '/medical/app/'+role.replace('_','-');
+    const dock = page.getByRole('navigation',{name:'角色导航'});
+    const main = page.getByRole('main');
+    const errors = [];
+    page.on('pageerror',e=>errors.push(e.message));
+    const snap = async name => {
+      await page.evaluate(async()=>{ await document.fonts.ready; await new Promise(requestAnimationFrame); });
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name);
+      if (process.env.REHAB_HOME_EVIDENCE) await page.screenshot({
+        path:path.join(process.env.REHAB_HOME_EVIDENCE,role+'-'+name+'.png'), animations:'disabled',
+      });
+    };
+    const submissions = [];
+    const reads = [];
+    const expired = {id:'c'.repeat(24),patientId,status:'waiting_fill',remoteStatus:'expired',remoteRefs:{questionnaire_id:2}};
+    let showTask = false;
+    let unavailable = false;
+    await page.route('**/api/**',async route=>{
+      const request=route.request(), url=new URL(request.url()), p=url.pathname;
+      if(request.method()!=='GET') submissions.push(p);
+      if(p.endsWith('/health-records/'+patientId) && unavailable) return route.fulfill({status:403,json:{}});
+      if (p.endsWith('/chart')) return route.fulfill({json:{patient_id:patientId,revision:0,record:null,timeline:[]}});
+      if (p.endsWith('/intake')) return route.fulfill({body:'null',contentType:'application/json'});
+      if(p.endsWith('/fill-tasks/'+expired.id)) return route.fulfill({json:expired});
+      if(p.endsWith('/fill-tasks') && showTask) return route.fulfill({json:{items:[expired],total:1,skip:0,limit:20}});
+      if(p.endsWith('/fill-tasks') || p.endsWith('/fill-candidates') || p.endsWith('/consent/documents')) {
+        reads.push([p.split('/').at(-1),url.searchParams.get('patient_id')]);
+        if(p.endsWith('/fill-tasks')) return route.fulfill({json:{items:[],total:0,skip:0,limit:20}});
+        if(p.endsWith('/fill-candidates')) return route.fulfill({json:{patients:[{patient_id:patientId,name:person.name,references:[]}],total:1}});
+        return route.fulfill({json:{documents:[
+          {id:'alpha',patient_id:patientId,patient_name:person.name,title:'训练知情同意书',status:'pending'},
+          {id:'beta',patient_id:'b'.repeat(24),patient_name:'不同患者',title:'其他患者文档',status:'pending'},
+        ]}});
+      }
+      if(p.endsWith('/consent/templates')) return route.fulfill({json:{templates:[{id:'one',title:'授权模板'}]}});
+      return route.fallback();
+    });
+    await page.goto(origin+base+'/patients');
+    const open = main.getByRole('button',{name:'打开患者工作区'});
+    await open.waitFor();
+    await snap('patient-list');
+    const query=main.getByRole('textbox',{name:'搜索患者'});
+    await query.fill('示例');
+    await main.getByRole('navigation',{name:'跨患者管理'}).getByRole('link',{name:'问卷填报'}).click();
+    await main.getByText('暂无填报任务',{exact:true}).first().waitFor();
+    assert.deepEqual(reads.splice(0),[['fill-tasks',null]]);
+    await page.goBack();
+    await open.waitFor();
+    assert.equal(await query.inputValue(),'示例');
+    await open.press('Enter');
+    const more=main.getByRole('button',{name:'更多患者工具'});
+    await more.press('Enter');
+    const tools=main.getByRole('navigation',{name:'患者相关工具'});
+    const tool=name=>tools.getByRole('link',{name,exact:true});
+    const back=page.locator('header').getByRole('button',{name:'返回上一页',exact:true});
+    const expanded=async name=>{
+      await tools.waitFor();
+      await page.waitForFunction(title=>document.activeElement?.textContent===title,name);
+      assert.equal(new URL(page.url()).searchParams.get('patientId'),patientId);
+    };
+    assert.equal(await tool('文档与知情同意').count(),role==='doctor'?1:0);
+    for(const [name,path] of [['健康数据时间线','health-data-timeline'],['健康数据阈值','thresholds']]) {
+      if(role==='health_manager') assert.equal(await tool(name).getAttribute('href'),base+'/'+path+'/'+patientId);
+      else assert.equal(await tool(name).count(),0);
+    }
+    await tools.getByText(/示例患者 · 编号尾号/).waitFor();
+    await tools.evaluate(node=>node.scrollIntoView({block:'center'}));
+    await snap('patient-tools');
+    await tool('训练推荐').press('Enter');
+    await page.waitForFunction(n=>document.querySelector('main input[role=combobox]')?.value===n,person.name);
+    assert.equal(await dock.locator('[aria-current]').innerText(),'患者');
+    await snap('recommendations');
+    await back.click();
+    await expanded('训练推荐');
+    unavailable=true;
+    await tool('问卷填报').press('Enter');
+    await main.getByText(/无法核实这位患者/).waitFor();
+    assert.deepEqual(reads,[]);
+    assert.equal(await main.getByRole('button',{name:'新建任务'}).count(),0);
+    await snap('unavailable');
+    unavailable=false;
+    await main.getByRole('button',{name:'重试'}).press('Enter');
+    await main.getByText('暂无填报任务',{exact:true}).first().waitFor();
+    assert.deepEqual(reads,[['fill-tasks',patientId]]);
+    await main.getByRole('button',{name:'新建任务'}).press('Enter');
+    const dialog=page.getByRole('dialog');
+    await dialog.getByText(person.name,{exact:true}).waitFor();
+    assert.equal(await dialog.getByRole('combobox').first().getAttribute('aria-disabled'),'true');
+    assert.deepEqual(reads.at(-1),['fill-candidates',patientId]);
+    await snap('form');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+    showTask=true;
+    await main.getByRole('button',{name:'刷新',exact:true}).click();
+    await main.getByRole('button',{name:'打开填报'}).click();
+    await main.getByRole('button',{name:'返回任务列表新建'}).click();
+    await main.getByRole('button',{name:'打开填报'}).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('patientId'),patientId);
+    await back.click();
+    await expanded('问卷填报');
+    if(role==='doctor') {
+      await tool('文档与知情同意').press('Enter');
+      await main.getByText('训练知情同意书').waitFor();
+      assert.equal(await main.getByText('其他患者文档').count(),0);
+      assert.deepEqual(reads.at(-1),['documents',patientId]);
+      await snap('documents');
+      await main.getByRole('tab',{name:'发给患者'}).press('Enter');
+      assert.equal(new URL(page.url()).searchParams.get('patientId'),patientId);
+      assert.equal(await main.getByRole('combobox',{name:'选择已授权患者'}).count(),0);
+      await main.getByText(/示例患者 · 编号尾号/).waitFor();
+      await snap('send');
+      await page.goBack();
+      await back.click();
+      await expanded('文档与知情同意');
+    }
+    await dock.getByRole('link',{name:'发现'}).click();
+    const search=main.getByRole('searchbox',{name:'搜索菜单'});
+    await search.waitFor();
+    await snap('discover');
+    await page.setViewportSize({width:320,height:800});
+    await page.evaluate(()=>document.documentElement.style.fontSize='125%');
+    await snap('zoom');
+    await search.fill('训练推荐');
+    assert.equal(await main.getByRole('link',{name:'训练推荐'}).getAttribute('href'),'/medical/app/exercise-recommendations');
+    await search.press('Escape');
+    await dock.getByRole('link',{name:'我的'}).click();
+    await main.getByRole('navigation',{name:'我的工作'}).waitFor();
+    await page.evaluate(()=>document.documentElement.style.fontSize='');
+    await page.setViewportSize({width:390,height:844});
+    await snap('my');
+    assert.deepEqual(submissions.filter(p=>p.includes('/consent/')||p.includes('/forms/')),[]);
+    assert.deepEqual(errors,[]);
+  });
+}
+
+test('doctor verifies the scoped consent receipt, and sending again requires a fresh template choice',options,async t=>{
+  const page=await openPage(t,'doctor');
+  const sent=[];
+  await page.route('**/api/consent/**',async route=>{
+    const r=route.request();
+    if (r.method()==='POST') {
+      sent.push(r.postDataJSON());
+      return route.fulfill({status:201,json:{id:'doc',patient_id:sent.length===1?'wrong-id':patientId,status:'pending'}});
+    }
+    if (r.url().includes('/templates')) return route.fulfill({json:{templates:[{id:'template',title:'合成模板'}]}});
+    return route.fulfill({json:{documents:[]}});
+  });
+  await page.goto(origin+'/medical/app/doctor/documents?view=send&patientId='+patientId);
+  const send=page.getByRole('button',{name:'发出知情同意'});
+  const choose=async()=>{
+    await send.waitFor();
+    assert.ok(await send.isDisabled());
+    await page.getByRole('combobox',{name:'选择模板'}).click();
+    await page.getByRole('option',{name:'合成模板'}).click();
+    await send.click();
+  };
+  await choose();
+  await page.getByText(/发出结果未确认/).waitFor();
+  assert.equal(await page.getByText('知情同意已发给患者。').count(),0);
+  await choose();
+  await page.getByText('知情同意已发给患者。').waitFor();
+  await page.getByRole('tab',{name:'发给患者'}).click();
+  await send.waitFor();
+  assert.ok(await send.isDisabled());
+  assert.equal(new URL(page.url()).searchParams.get('patientId'),patientId);
+  assert.deepEqual(sent,Array(2).fill({patient_id:patientId,template_id:'template'}));
 });

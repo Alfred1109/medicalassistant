@@ -1,46 +1,34 @@
-import { useLocation } from 'react-router-dom';
-import { getRoleHomePath, menuPathFor, type ResolvedNavItem } from '../../config/appRoutes';
+import { CLINICAL_QUEUES, getRoleHomePath, menuPathFor, type ResolvedNavItem } from '../../config/appRoutes';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { loadPendingApplications } from '../../services/dashboardService';
 import { loadPublishedPlans } from '../../services/rehabPublications';
-import { useClinicalReviewQueue } from '../../pages/Clinical/ClinicalReviewQueues';
-import { careDestinations, careRouteState, scopedPlanContext } from '../../utils/clinicalNavigation';
+import { formatAppDate } from '../../utils/dateTime';
 
-type Actor = { id:string; role:string };
+// These are search destinations, never a second copy of the patient workspace.
+function clinicalSearch(role:string): ResolvedNavItem[] {
+  const base = getRoleHomePath(role);
+  const visits = base + '/follow-ups';
+  const today = formatAppDate(new Date(), 'yyyy-MM-dd');
+  const statuses = role === 'health_manager'
+    ? [['待安排','pending_schedule'],['待填写','awaiting_fill'],['逾期跟进','overdue'],['失访联系','lost']]
+    : [['随访审阅','in_review'],['逾期跟进','overdue']];
+  return [
+    ...CLINICAL_QUEUES.map(([queue,name]) => ({name, path:base + '/tasks?queue=' + queue, icon:'assignment' as const})),
+    ...statuses.map(([name,status]) => ({name, path:visits + '?status=' + status, icon:'eventNote' as const})),
+    ...(role === 'health_manager' ? [{name:'今日随访',path:visits + '?start=' + today + '&end=' + today,icon:'eventNote' as const}] : []),
+    {name:'病历录入与查阅',path:base + '/health-records?entry=chart',icon:'description'},
+    {name:'入组资料',path:base + '/clinical?action=intake',icon:'folder'},
+    {name:'检验报告',path:base + '/clinical?tab=reports',icon:'description'},
+    {name:'个人资料',path:'/app/profile?view=account',icon:'patient'},
+    {name:'使用帮助',path:'/app/profile?view=help',icon:'menuBook'},
+    {name:'通知',path:'/app/notifications',icon:'eventNote'},
+  ];
+}
 
-export function useToolJourney(actor: Actor) {
-  const { role } = actor;
+export function useToolJourney(role:string) {
   const patient = role === 'patient';
-  const staff = role === 'doctor' || role === 'health_manager';
-  const home = getRoleHomePath(role);
-  const { state } = useLocation();
-  const selected = state?.toolsPatient;
-  const scoped = staff && selected?.actorId === actor.id && selected.role === role &&
-    typeof selected.id === 'string' && /^[\w-]{1,128}$/.test(selected.id) &&
-    typeof selected.name === 'string' && selected.name.trim() && selected.name.length <= 128;
-  const id = scoped ? selected.id : '';
-  const journey = scoped ? careRouteState(actor, id, state.patientDirectory, state.returnTo,
-    scopedPlanContext(actor, id, state.planContext)) : undefined;
-  const care = careDestinations(role, id, journey?.planContext);
   const plansPath = menuPathFor('rehab-plans');
-  const progress = menuPathFor('rehab-progress');
-  const assessment = menuPathFor('rehab-assessment');
-  const visits = patient ? menuPathFor('patient.follow-ups') : home + '/follow-ups';
-  const workspace = home + '/clinical';
-  const planId = journey?.planContext?.planId;
-  const targets: Record<string,string> = journey ? {
-    [workspace]: journey.returnTo, [visits]: care.visits, [plansPath]: care.plan, [progress]: care.progress,
-    [assessment]: assessment + '?patientId=' + id,
-    [home + '/communications']: home + '/communications/' + id,
-    [home + '/devices']: home + '/devices?patientId=' + id,
-    [home + '/health-data-timeline']: home + '/health-data-timeline/' + id,
-    [home + '/thresholds']: home + '/thresholds/' + id,
-    [home + '/monitoring']: home + '/monitoring/' + id + (planId ? '?planId=' + encodeURIComponent(planId) : ''),
-  } : {};
-  const link = (path:string) => ({ to:targets[path] ?? path, state:targets[path] ? journey : undefined });
-
   const plans = useAsyncResource(loadPublishedPlans, patient);
-  const training = useClinicalReviewQueue('training', 'active', staff && !scoped);
   const applications = useAsyncResource(loadPendingApplications, role === 'admin');
   const active = plans.data?.items.filter(plan => !plan.completion);
   const current = plans.data?.status_counts.active === 1 && active?.length === 1 ? active[0] : null;
@@ -53,12 +41,9 @@ export function useToolJourney(actor: Actor) {
     {name:'开始训练', path:exercises, icon:'directionsRun'},
     {name:'执行记录', path:action('history','execution-history'), icon:'history'},
     {name:'饮食记录', path:action('diet','diet-feedback','diet'), icon:'favorite'},
-  ] : [];
-  const pending = staff ? { name:'训练核验', path:home + '/tasks?queue=training', count:training.data?.total }
-    : { name:'接入申请', path:menuPathFor('admin.access-applications'), count:applications.data };
-  const failed = [training, applications].filter(resource => resource.error);
-  const flow = staff ? [['工作区',workspace],['评估',assessment],['方案',plansPath],['进度',progress],['随访',visits]]
-    : [['人员导入',menuPathFor('admin.patient-links')],['同步记录',menuPathFor('admin.integration-runs')],
-       ['接入申请',pending.path],['权限审计',menuPathFor('admin.permission-audit')]];
-  return { link, name:scoped ? selected.name : '', shortcuts, flow, pending, failed };
+  ] : role === 'admin' ? [] : clinicalSearch(role);
+  const pending = { path:menuPathFor('admin.access-applications'), count:applications.data };
+  const flow = [['人员导入',menuPathFor('admin.patient-links')],['同步记录',menuPathFor('admin.integration-runs')],
+    ['接入申请',pending.path],['权限审计',menuPathFor('admin.permission-audit')]];
+  return { shortcuts, flow, pending, applications };
 }

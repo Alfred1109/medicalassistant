@@ -125,3 +125,13 @@ test('confirmed form tasks retain the receipt and surface changes to the source 
   assert.equal(await page.getByRole('button',{name:'打开或继续填写'}).count(),0);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
 });
+
+test('return to a patient questionnaire keeps the single validated patient on clinical routes', () => {
+  for (const role of ['doctor','health-manager']) {
+    const base = '/app/'+role+'/form-fill';
+    const url = base+'?patientId=sample-1&status=submitted&page=2';
+    assert.equal(resolveFormFillReturnTo(url,role),url);
+    for (const bad of ['../a','a&patientId=b','','%2F']) assert.equal(resolveFormFillReturnTo(base+'?patientId='+bad,role),base);
+  }
+  assert.equal(resolveFormFillReturnTo('/app/admin/form-fill?patientId=a','admin'),'/app/admin/form-fill');
+});

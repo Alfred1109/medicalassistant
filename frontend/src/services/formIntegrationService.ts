@@ -210,6 +210,7 @@ export const submitFillLaunch = (launch: FillTaskLaunch, frame: HTMLIFrameElemen
 };
 
 export interface FillTaskListPage {
+  patientId?: string;
   status: string;
   page: number;
   pageSize: number;
@@ -310,6 +311,7 @@ export const formIntegrationService = {
       throw new RangeError('填报任务分页参数无效');
     }
     const fetch = (page: number) => this.listFillTasks({
+      ...(query.patientId ? { patientId: query.patientId } : {}),
       ...(query.status ? { status: query.status } : {}),
       skip: page * query.pageSize,
       limit: query.pageSize,
@@ -320,6 +322,9 @@ export const formIntegrationService = {
     while (page > Math.max(0, Math.ceil(result.total / query.pageSize) - 1)) {
       page = Math.max(0, Math.ceil(result.total / query.pageSize) - 1);
       result = await fetch(page);
+    }
+    if (query.patientId && result.items.some(task => task.patientId !== query.patientId)) {
+      throw new Error('任务与所选患者不符，请刷新重试。');
     }
     return { items: result.items, total: result.total, page };
   },

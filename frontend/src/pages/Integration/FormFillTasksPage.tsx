@@ -1,3 +1,4 @@
+import PatientListScope from '../../components/common/PatientListScope';
 import { useDecision } from '../../hooks/useDecision';
 /**
  * 集成填报任务列表页（医护侧，EMB02 雏形）。
@@ -9,7 +10,7 @@ import { useDecision } from '../../hooks/useDecision';
  * - 从已核实的患者来源和问卷用途创建任务。
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AdminQuestionnaireFlow from '../../components/Admin/AdminQuestionnaireFlow';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -54,12 +55,14 @@ const STATUS_COLORS: Record<string, 'default' | 'primary' | 'info' | 'warning' |
   failed: 'error',
 };
 
-const FormFillTasksPage: React.FC = () => {
-  const actor = useSelector((state: RootState) => state.auth.user);
-  return actor ? <TaskList key={actor.role + ':' + actor.id} /> : null;
-};
+function FormFillTasksPage() {
+  const { text } = useInterface();
+  return <PatientListScope clearLabel={text('查看全部任务','All tasks')}>
+    {patient => <TaskList patientId={patient?.id} />}
+  </PatientListScope>;
+}
 
-function TaskList() {
+function TaskList({ patientId }: { patientId?:string }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { text } = useInterface();
@@ -72,10 +75,11 @@ function TaskList() {
   const requestedPageSize = Number(searchParams.get('pageSize'));
   const pageSize = [10, 20, 50, 100].includes(requestedPageSize) ? requestedPageSize : 20;
   const query = useMemo<FillTaskListPage>(() => ({
+    patientId,
     status: STATUS_OPTIONS.includes(searchParams.get('status') || '') ? searchParams.get('status') || '' : '',
     page: Number.isSafeInteger(requestedPage) && requestedPage >= 0 && Number.isSafeInteger(requestedPage * pageSize) ? requestedPage : 0,
     pageSize,
-  }), [pageSize, requestedPage, searchParams]);
+  }), [pageSize, requestedPage, searchParams, patientId]);
   const queryRef = useRef(query);
   const requestId = useRef(0);
   const [loading, setLoading] = useState(true);
@@ -88,6 +92,7 @@ function TaskList() {
   const setListLocation = useCallback((next: FillTaskListPage, replace = false) => {
     queryRef.current = next;
     const params = new URLSearchParams();
+    if (next.patientId) params.set('patientId',next.patientId);
     if (next.status) params.set('status', next.status);
     if (next.page > 0) params.set('page', String(next.page));
     if (next.pageSize !== 20) params.set('pageSize', String(next.pageSize));
@@ -95,6 +100,7 @@ function TaskList() {
   }, [setSearchParams]);
   const returnTo = () => {
     const params = new URLSearchParams();
+    if (query.patientId) params.set('patientId',query.patientId);
     if (query.status) params.set('status', query.status);
     if (query.page > 0) params.set('page', String(query.page));
     if (query.pageSize !== 20) params.set('pageSize', String(query.pageSize));
@@ -195,7 +201,7 @@ function TaskList() {
         <Typography component="summary" sx={{ cursor: 'pointer', color: 'primary.main', minHeight: 44, display: 'list-item', py: 1 }}>{text('切换问卷接入页面', 'Switch questionnaire integration page')}</Typography>
         <AdminQuestionnaireFlow compact />
       </Box>}
-      {creating && <FillTaskCreateDialog open onClose={() => setCreating(false)} onCreated={id => {
+      {creating && <FillTaskCreateDialog open scopedPatientId={patientId} onClose={() => setCreating(false)} onCreated={id => {
         setCreating(false);
         navigate(`/app/${rolePrefix}/form-fill/${id}`, { state: { returnTo: returnTo() } });
       }} />}

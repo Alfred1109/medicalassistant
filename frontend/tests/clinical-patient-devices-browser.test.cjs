@@ -842,7 +842,7 @@ test('医护患者设备管理页真实浏览器验收（Chromium + 实际前端
       await waitForText(browser, '步数 · 110');
       await clickElement(browser, 'button[aria-label="关闭详情"]');
       await clickElement(browser, 'a', { exact: '返回患者工作区' });
-      await clickElement(browser, 'a', { exact: '返回患者目录' });
+      await clickElement(browser, 'nav[aria-label="患者导航"] a', { exact: '患者列表' });
       await waitForExpr(browser, `document.querySelector('input[placeholder="姓名、患者编号或诊断"]').value === "患者二"`, '返回目录保留关键词');
     } finally { state.limitPatientDirectory = false; }
   });
@@ -883,12 +883,12 @@ test('医护患者设备管理页真实浏览器验收（Chromium + 实际前端
       await clickElement(browser, 'nav a', { exact: '工作台' });
       await waitForExpr(browser, `location.pathname.endsWith('/app/doctor')`, '工作台');
       await clickElement(browser, 'nav a', { exact: '我的' });
-      await clickElement(browser, 'main a', { exact: '全部功能' });
+      await clickElement(browser, 'nav[aria-label="角色导航"] a', { exact: '发现' });
       await clickElement(browser, 'input[aria-label="搜索菜单"]');
       await browser.session.send('Input.insertText', { text: '患者操作台' });
       await clickElement(browser, 'main nav a', { exact: '患者工作区' });
       await waitForExpr(browser, `location.pathname.endsWith('/app/doctor/clinical')`, '患者工作区');
-      await waitForExpr(browser, `!document.querySelector('input[aria-label="搜索菜单"]')`, '跳转后离开我的页面');
+      await waitForExpr(browser, `!document.querySelector('input[aria-label="搜索菜单"]')`, '跳转后离开发现页面');
       assert.equal(await evaluate(browser, 'document.documentElement.scrollWidth - document.documentElement.clientWidth'), 0);
 
       await seedSession('admin');

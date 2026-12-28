@@ -1,16 +1,15 @@
 import { Link } from 'react-router-dom';
 import { Box, ButtonBase, Paper, Typography } from '@mui/material';
 import { ChevronRight } from '@mui/icons-material';
-import { PATIENT_PROFILE_SECTIONS, resolveNavEntry } from '../../config/appRoutes';
+import { type NavGroup, resolveNavEntry } from '../../config/appRoutes';
 import { iconFor, toolTone } from '../../components/Layout/ProfileMenu';
 import { useInterface } from '../../interface/InterfaceProvider';
 
-const collections = PATIENT_PROFILE_SECTIONS.map(resolveNavEntry);
-
-export default function PatientCollections() {
+export default function ProfileCollections({ sections, staff }: { sections:NavGroup[]; staff:boolean }) {
+  const collections = sections.map(resolveNavEntry);
   const { label, text } = useInterface();
-  return <Box component="nav" aria-label={text('个人健康与服务','Personal health and services')}
-    sx={{ display:'grid', gridTemplateColumns:{xs:'1fr',md:'repeat(3,minmax(0,1fr))'}, gap:2, mt:2, alignItems:'start' }}>
+  return <Box component="nav" aria-label={staff ? text('我的工作','My work') : text('个人健康与服务','Personal health and services')}
+    sx={{ display:'grid', gridTemplateColumns:staff ? 'minmax(0,1fr)' : {xs:'1fr',md:'repeat(3,minmax(0,1fr))'}, gap:2, mt:2, alignItems:'start' }}>
     {collections.map(group => <Box component="section" key={group.path}>
       <Typography component="h2" variant="subtitle1" fontWeight={700} sx={{ mb:0.75, px:1 }}>{label(group.name)}</Typography>
       <Paper sx={{ px:2 }}>

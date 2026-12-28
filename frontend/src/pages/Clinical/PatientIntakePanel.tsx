@@ -55,7 +55,7 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
   useEffect(() => {
     if (searchParams.get('action') !== 'intake') { handledIntake.current = false; return; }
     if (handledIntake.current || loading || step) return;
-    if (role === 'doctor') {
+    if (role === 'doctor' || role === 'health_manager') {
       handledIntake.current = true;
       const next = new URLSearchParams(searchParams);
       next.delete('action');

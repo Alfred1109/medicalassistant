@@ -13,9 +13,9 @@ const PURPOSE: Record<string, string> = {
 };
 const PAGE_SIZE = 50;
 
-type Props = { open: boolean; onClose: () => void; onCreated: (id: string) => void };
+type Props = { scopedPatientId?: string; open: boolean; onClose: () => void; onCreated: (id: string) => void };
 
-export default function FillTaskCreateDialog({ open, onClose, onCreated }: Props) {
+export default function FillTaskCreateDialog({ open, onClose, onCreated, scopedPatientId }: Props) {
   const { label: uiLabel } = useInterface();
   const [reload, setReload] = useState(0);
   const [retryVisits, setRetryVisits] = useState(0);
@@ -37,13 +37,18 @@ export default function FillTaskCreateDialog({ open, onClose, onCreated }: Props
     if (!open) return;
     let current = true;
     setLoading(true); setError(''); setPatientId(''); setReferenceIndex(''); setFormId('');
-    formIntegrationService.listFillCandidates(skip, PAGE_SIZE).then(result => {
-      if (current) setPage(result);
+    formIntegrationService.listFillCandidates(skip, PAGE_SIZE, undefined, scopedPatientId).then(result => {
+      if (!current) return;
+      if (scopedPatientId) {
+        if (result.patients.some(item => item.patient_id !== scopedPatientId)) throw new Error('患者不匹配');
+        if (result.patients.length) setPatientId(scopedPatientId);
+      }
+      setPage(result);
     }).catch(() => {
       if (current) { setPage(null); setError('无法加载可填报的患者和问卷，请重试。'); }
     }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [open, skip, reload]);
+  }, [open, skip, reload, scopedPatientId]);
 
   useEffect(() => {
     setFollowupId(''); setFollowups(null); setFollowupError('');
@@ -68,7 +73,7 @@ export default function FillTaskCreateDialog({ open, onClose, onCreated }: Props
   const followup = followups?.items.find(item => item.id === followupId);
   const close = () => { if (!saving) { setSkip(0); onClose(); } };
 
-  const exit = useFormExit(!!patientId, saving, close);
+  const exit = useFormExit(scopedPatientId ? !!referenceIndex : !!patientId, saving, close);
   const create = async () => {
     if (!patient || !reference || !form || loading || saving || (followupId && !followup)) return;
     setSaving(true); setError('');
@@ -99,7 +104,7 @@ export default function FillTaskCreateDialog({ open, onClose, onCreated }: Props
         {loading ? <Box display="flex" justifyContent="center"><CircularProgress size={28} /></Box> : (
           <>
             {page && page.total === 0 && <Alert severity="info">暂无可填报的患者和问卷，请联系管理员核实关联与授权。</Alert>}
-            <TextField select fullWidth margin="normal" label={uiLabel("患者")} value={patientId} disabled={saving || !page?.patients.length}
+            <TextField select fullWidth margin="normal" label={uiLabel("患者")} value={patientId} disabled={saving || !!scopedPatientId || !page?.patients.length}
               onChange={event => { setFollowupId(''); setFollowups(null); setPatientId(event.target.value); setReferenceIndex(''); setFormId(''); setFollowupSkip(0); }}>
               {(page?.patients ?? []).map(item => <MenuItem key={item.patient_id} value={item.patient_id}>{item.name || item.patient_id}</MenuItem>)}
             </TextField>

@@ -1,3 +1,4 @@
+import PatientListScope from '../../components/common/PatientListScope';
 import React from 'react';
 import PatientSelect from '../../components/common/PatientSelect';
 import { useSelector } from 'react-redux';
@@ -36,7 +37,14 @@ function errorMessage(error: any, fallback: string): string {
   return messages[detail?.code] || fallback;
 }
 
-const InformedConsent: React.FC = () => {
+function InformedConsent() {
+  const { text } = useInterface();
+  return <PatientListScope clearLabel={text('查看我发起的文档','My requests')}>
+    {patient => <ConsentWorkspace patient={patient} />}
+  </PatientListScope>;
+}
+
+function ConsentWorkspace({ patient }: { patient?: PatientOption }) {
   const { text } = useInterface();
   const [documents, setDocuments] = React.useState<ConsentDocument[]>([]);
   const [templates, setTemplates] = React.useState<ConsentTemplate[]>([]);
@@ -49,13 +57,14 @@ const InformedConsent: React.FC = () => {
   const [query, setQuery] = useSearchParams();
   const requested = query.get('view') || '';
   const view = ['send','templates','pending','responded','all'].includes(requested) ? requested : (location.pathname.endsWith('/informed-consent') ? 'send' : 'pending');
-  const setView = (next: string) => setQuery({ view: next });
+  const setView = (next: string) => setQuery(patient ? { patientId:patient.id, view:next } : { view:next });
   const listVisible = ['pending', 'responded', 'all'].includes(view);
   const [search, setSearch] = React.useState('');
   const [templateTitle, setTemplateTitle] = React.useState('');
   const [templateBody, setTemplateBody] = React.useState('');
   const [selectedTemplate, setSelectedTemplate] = React.useState('');
-  const [selectedPatient, setSelectedPatient] = React.useState<PatientOption | null>(null);
+  const [choice, setSelectedPatient] = React.useState<PatientOption | null>(null);
+  const selectedPatient = patient ?? choice;
   const [selectedDocument, setSelectedDocument] = React.useState<ConsentDocument | null>(null);
   const [documentLoading, setDocumentLoading] = React.useState(false);
 
@@ -64,18 +73,21 @@ const InformedConsent: React.FC = () => {
     setError('');
     try {
       const [documentResponse, templateResponse] = await Promise.all([
-        api.get('/doctors/informed-consents'), api.get('/consent/templates'),
+        patient ? api.get('/consent/documents', {params:{patient_id:patient.id}}) : api.get('/doctors/informed-consents'),
+        api.get('/consent/templates'),
       ]);
-      if (!Array.isArray(documentResponse.data) || !Array.isArray(templateResponse.data?.templates)) throw new Error('知情同意接口返回的数据格式异常，请刷新重试。');
-      setDocuments(documentResponse.data);
+      const rows = patient ? documentResponse.data?.documents : documentResponse.data;
+      if (!Array.isArray(rows) || !Array.isArray(templateResponse.data?.templates)) throw new Error('知情同意接口返回的数据格式异常，请刷新重试。');
+      setDocuments(rows);
       setTemplates(templateResponse.data.templates);
     } catch (failure) {
       setError(errorMessage(failure, '加载知情同意、模板或授权患者失败。'));
     } finally { setLoading(false); }
-  }, []);
+  }, [patient]);
   React.useEffect(() => { void load(); }, [load]);
 
   const filtered = documents.filter((document) => {
+    if (patient && document.patient_id !== patient.id) return false;
     if ((view === 'pending' && document.status !== 'pending') || (view === 'responded' && document.status === 'pending')) return false;
     const keyword = search.trim().toLocaleLowerCase();
     return !keyword || [document.patient_name, document.patient_id, document.title, statusLabels[document.status]]
@@ -93,14 +105,31 @@ const InformedConsent: React.FC = () => {
     finally { setSaving(false); }
   };
 
+  const mounted = React.useRef(true);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const issueDocument = async () => {
+    if (!selectedPatient || !selectedTemplate || saving) return;
     setSaving(true); setError(''); setNotice('');
     try {
-      const { data } = await api.post('/consent/documents', { template_id: selectedTemplate, patient_id: selectedPatient?.id });
-      if (!data?.id) throw new Error('发出结果未确认，请刷新检查列表。');
-      setSelectedPatient(null); await load(); setView('pending'); setNotice('知情同意已发给患者。');
-    } catch (failure) { setError(errorMessage(failure, '发出知情同意失败，请检查患者和模板后重试。')); }
-    finally { setSaving(false); }
+      const { data } = await api.post('/consent/documents', { template_id: selectedTemplate, patient_id: selectedPatient.id });
+      if (!mounted.current) return;
+      if (!data?.id || data.patient_id !== selectedPatient.id || data.status !== 'pending') throw new Error('invalid receipt');
+      setSelectedPatient(null);
+      setSearch('');
+      await load();
+      if (mounted.current) {
+        setView('pending');
+        setNotice(text('知情同意已发给患者。','Consent request sent.'));
+      }
+    } catch (failure) {
+      setError(errorMessage(failure, text('发出结果未确认，请先核对待签署列表。','Check pending requests before sending again.')));
+    } finally {
+      setSelectedTemplate('');
+      setSaving(false);
+    }
   };
 
   const openDocument = async (document: ConsentDocument) => {
@@ -108,6 +137,7 @@ const InformedConsent: React.FC = () => {
     try {
       const { data } = await api.get(`/consent/documents/${encodeURIComponent(document.id)}`);
       if (data?.id !== document.id || typeof data.body !== 'string') throw new Error('invalid document');
+      if (patient && data.patient_id !== patient.id) throw new Error('患者不匹配');
       setSelectedDocument({ ...document, ...data });
     } catch (failure) { setError(errorMessage(failure, '无法读取这份知情同意。')); }
     finally { setDocumentLoading(false); }
@@ -156,10 +186,10 @@ const InformedConsent: React.FC = () => {
       {view === 'send' && <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={1.5}>
         <Typography variant="h6">{text('发给患者', 'Send to a patient')}</Typography>
         {loading ? <CircularProgress size={22} /> : <>
-          <TextField select label={text('选择模板', 'Select a template')} value={selectedTemplate} onChange={(event) => setSelectedTemplate(event.target.value)}>
+          <TextField select disabled={saving} label={text('选择模板', 'Select a template')} value={selectedTemplate} onChange={(event) => setSelectedTemplate(event.target.value)}>
             {templates.map((template) => <MenuItem key={template.id} value={template.id}>{template.title}</MenuItem>)}
           </TextField>
-          {actor && <PatientSelect role={actor.role} actorId={actor.id} value={selectedPatient || undefined}
+          {actor && !patient && <PatientSelect disabled={saving} role={actor.role} actorId={actor.id} value={selectedPatient || undefined}
             label={text('选择已授权患者', 'Select an authorized patient')} onChange={setSelectedPatient} />}
           <Box><Button variant="contained" disabled={saving || !selectedTemplate || !selectedPatient}
             onClick={() => void issueDocument()}>{text('发出知情同意', 'Send consent request')}</Button></Box>
@@ -168,7 +198,7 @@ const InformedConsent: React.FC = () => {
       </Stack></Paper>}
     </Stack>
     {listVisible && <><Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
-      <TextField placeholder={text('搜索患者、同意书或状态', 'Search patients, consent forms, or status')} size="small" value={search} onChange={(event) => setSearch(event.target.value)}
+      <TextField placeholder={patient ? text('搜索同意书或状态','Search forms or status') : text('搜索患者、同意书或状态', 'Search patients, consent forms, or status')} size="small" value={search} onChange={(event) => setSearch(event.target.value)}
         InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment> }} />
       <Button variant="outlined" disabled={loading} onClick={() => void load()}>{text('刷新', 'Refresh')}</Button>
     </Stack>

@@ -25,8 +25,10 @@ React、TypeScript、Vite、Material UI、Redux Toolkit 与 Axios。浏览器负
 | [组织机构管理](src/pages/Admin/OrganizationManagement.tsx) | `/app/admin/organizations`。搜索、添加和启停机构，不能以机构启停替代成员授权 |
 | [医学内容审核](src/pages/Clinical/ContentReviewRegistry.tsx) | `/app/content-review`。管理员可从工作台直达 `?status=returned`；医生默认待审。状态和页码可刷新恢复，历史与当前意见分开，审核通过不等于发布 |
 | [问卷任务](src/pages/Integration/FormFillTasksPage.tsx) | 管理员、医生、健康管理师各自工作台路径下的 `form-fill`。创建前核对患者、来源、用途与可选随访；校验回执后进入任务并保留返回筛选 |
-| [医护工作台](src/pages/Clinical/ClinicianHome.tsx) | `/app/doctor` 或 `/app/health-manager`。患者检索、预警、随访和训练核验；疗程预览按原队列顺序最多展示两份未核对清单，不推算患者总数或风险顺序。知识中心和 AI 助手在医生常用业务中，健康管理师优先显示医患沟通与随访 |
-| [医护发现](src/components/Layout/ProfileMenu.tsx) | 医生与治疗师均使用「工作台、患者、发现、我的」。角色首页路径追加 `/discover` 进入分组目录；从患者工作区进入时保留授权患者上下文。旧 `?view=tools` 入口兼容 |
+| [医护工作台](src/pages/Clinical/ClinicianHome.tsx) | `/app/doctor` 或 `/app/health-manager`。医生优先处理预警、训练核验和随访审阅，康复治疗师优先跟进今日随访和各类随访状态。疗程预览按原队列顺序最多展示两份未核对清单，不推算患者总数或风险顺序 |
+| [医护患者](src/pages/Doctor/PatientManagement.tsx) | 角色首页路径追加 `/patients`。列表可管理跨患者随访、问卷和医生文档。进入一位患者的工作区后，展开“更多患者工具”可核对姓名和编号尾号。问卷及医生文档按该患者打开，身份核实失败时可重试。治疗师可查看该患者的健康数据时间线和阈值 |
+| [医护发现](src/components/Layout/ProfileMenu.tsx) | 角色首页路径追加 `/discover`。展示练习库、智能问答、质量监管和联邦研究，医生另有知识中心和医学内容审核登记。可跨菜单搜索角色有权使用的功能。全局搜索不带入上次访问的患者。兼容旧 `?view=tools` 入口 |
+| [医护我的](src/pages/Profile/ProfileCollections.tsx) | “我的工作”提供数据统计，医生还可管理定时报表。个人资料、设置和帮助保留在“我的” |
 | [任务中心](src/pages/RehabPlan/EpisodeInbox.tsx) | 工作台路径追加 `/tasks`。可选 `?queue=episode`（默认）、`preparation`、`alerts`、`followups`、`training`，窄屏可展开全部分类。刷新与浏览器返回按 URL 恢复分类，只读当前分类的队列。按患者和方案打开协作助手、准备清单或进入方案。领取不等于完成 |
 | [患者工作区](src/pages/Clinical/ClinicalWorkbench.tsx) | [医护全景](src/pages/Clinical/PatientPanorama.tsx)并列展示确认事实、就诊版本和同来源 ICF 观察。多方案先选择，再查看目标、执行与核验或主动分析。切换患者清除原方案；全局“康复”只携带患者编号 |
 | [健康档案](src/pages/Doctor/HealthRecords.tsx) | `/app/doctor/health-records/:patientId` 或 `/app/health-manager/health-records/:patientId`。档案 ID 不一定等于患者 ID |
@@ -37,7 +39,7 @@ React、TypeScript、Vite、Material UI、Redux Toolkit 与 Axios。浏览器负
 | [患者首页](src/pages/Patient/PatientMainDashboard.tsx) | `/app/patient/main-dashboard` 的待办、已发布方案和未来 7 天随访独立读取。待办数量只统计问卷、同意书和训练补交；最近随访可直达详情并返回原入口。首页最多列出两份在用方案，可去全部方案查看其余记录。没有在用方案时可回看最近发布的已完成版本。与[待办中心](src/pages/Patient/TodoCenter.tsx)共用来源提示和重试 |
 | [患者联系](src/pages/Communication/CommunicationPage.tsx) | 从训练动作可问康复助手或选择已授权医护。医护会话中可主动带入动作名，消息由患者编辑并发送。返回方案时定位原动作 |
 | [患者发现](src/pages/Patient/Discover.tsx) | 搜索练习和功能，按身体部位与难度筛选示范。搜索和筛选分别清除，返回时恢复条件。搜索旧名称“康复历程”可到健康档案。训练打卡按已发布方案执行 |
-| [患者我的](src/pages/Profile/PatientCollections.tsx) | “我的健康”收纳档案、指标、日常记录、统计和设备。“我的康复”收纳方案、报告、随访和已分配的健康教育。“我的服务”收纳问卷、知情同意文档和机构服务包 |
+| [患者我的](src/pages/Profile/ProfileCollections.tsx) | “我的健康”收纳档案、指标、日常记录、统计和设备。“我的康复”收纳方案、报告、随访和已分配的健康教育。“我的服务”收纳问卷、知情同意文档和机构服务包 |
 | [个人健康档案](src/pages/Patient/HealthRecords.tsx) | 入组资料、检查报告和语音资料共用本人档案。上传成功的报告独立保存，入组时可解除关联。患者旧链接 `/app/rehab-assessment` 打开已审核的检查报告。康复评估记录可从康复报告进入时间线查阅 |
 | [我的随访](src/pages/Patient/MyFollowUps.tsx) | `/app/patient/follow-ups` 的 `status=pending` 或 `status=completed` 与零基页码 `page` 可刷新恢复。按状态先筛选后分页，从[随访详情](src/pages/FollowUpDetailPage.tsx)返回定位原记录；从方案查看末次复评时，医护可返回同患者的方案 |
 

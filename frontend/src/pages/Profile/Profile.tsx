@@ -1,10 +1,10 @@
-import PatientCollections from './PatientCollections';
+import ProfileCollections from './ProfileCollections';
 import HelpPage from './HelpPage';
 import { usePageBack } from '../../components/Layout/useWorkspaceHistory';
 import LanguageSwitch from '../../interface/LanguageSwitch';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
-import { getRoleHomePath } from '../../config/appRoutes';
-import { HelpOutline, AppsOutlined, ChevronRight, ManageAccountsOutlined, TuneOutlined, ArrowBackOutlined } from '@mui/icons-material';
+import { CLINICAL_SECTIONS, PATIENT_PROFILE_SECTIONS } from '../../config/appRoutes';
+import { HelpOutline, ChevronRight, ManageAccountsOutlined, TuneOutlined, ArrowBackOutlined } from '@mui/icons-material';
 import ProfileMenu from "../../components/Layout/ProfileMenu";
 import AppearancePanel, { useAppearanceGuard } from '../../interface/AppearancePanel';
 import AccountCenter from './AccountCenter';
@@ -121,7 +121,8 @@ const Profile = () => {
   }
 
   if (params.get('view') === 'help') return <HelpPage onBack={profileHeader ? undefined : () => returnTo('/app/profile')} />;
-  const staff = user.role === 'doctor' || user.role === 'health_manager';
+  const { role } = user;
+  const staff = role === 'doctor' || role === 'health_manager';
   const personal = staff || user.role === 'patient';
   if (!details) return (
     <Container maxWidth={false} disableGutters sx={{ mb: 4 }}>
@@ -133,11 +134,10 @@ const Profile = () => {
         </Box>
         <Button startIcon={<ManageAccountsOutlined />} sx={{ px:1, minHeight:44, ml:'auto' }} onClick={() => setParams({ view: 'account' })}>{uiLabel("个人资料")}</Button>
       </Paper>
-      {user.role === 'patient' && <PatientCollections />}
+      {personal && <ProfileCollections sections={staff ? CLINICAL_SECTIONS[role].profile : PATIENT_PROFILE_SECTIONS} staff={staff} />}
       {personal ? <Paper sx={{ mt:2, p:1 }}>
         {[
           { name:text('个人设置','Personal settings'), path:'/app/settings', icon:<TuneOutlined /> },
-          ...(staff ? [{ name:text('全部功能','All tools'), path:getRoleHomePath(user.role) + '/discover', icon:<AppsOutlined /> }] : []),
           { name:text('使用帮助','Help'), path:'/app/profile?view=help', icon:<HelpOutline /> },
         ].map(({name,path,icon}) => <Button variant="text" data-navigation key={path} fullWidth component={Link} to={path}
           sx={{ justifyContent:'flex-start', gap:1.5, p:1.5,borderRadius:0,'& + &':{borderTop:1,borderColor:'divider'}, color:'text.primary', textAlign:'left',

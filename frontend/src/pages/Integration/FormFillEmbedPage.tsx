@@ -1,6 +1,7 @@
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { usePageBack } from '../../components/Layout/useWorkspaceHistory';
+import { useParams, useLocation } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { RootState } from '../../store';
 import { Alert, Box, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
@@ -24,6 +25,9 @@ export function resolveFormFillReturnTo(value: unknown, rolePrefix: string): str
     const target = new URL(value, 'https://form-fill.local');
     if (target.origin !== 'https://form-fill.local' || target.pathname !== listPath || target.hash) return listPath;
     const allowed = new Set(['status', 'page', 'pageSize']);
+    if (rolePrefix !== 'admin') allowed.add('patientId');
+    const patient = target.searchParams.get('patientId');
+    if (patient !== null && !/^[\w-]{1,128}$/.test(patient)) return listPath;
     for (const key of target.searchParams.keys()) {
       if (!allowed.has(key) || target.searchParams.getAll(key).length !== 1) return listPath;
     }
@@ -37,6 +41,7 @@ export function resolveFormFillReturnTo(value: unknown, rolePrefix: string): str
     if (page && (!/^\d+$/.test(page) || !Number.isSafeInteger(pageNumber)
         || !Number.isSafeInteger(pageNumber * pageSizeNumber))) return listPath;
     const params = new URLSearchParams();
+    if (patient) params.set('patientId', patient);
     if (status) params.set('status', status);
     if (pageNumber > 0) params.set('page', String(pageNumber));
     if (pageSize && pageSize !== '20') params.set('pageSize', pageSize);
@@ -50,11 +55,12 @@ export function resolveFormFillReturnTo(value: unknown, rolePrefix: string): str
 const FormFillEmbedPage: React.FC = () => {
   const { label: uiLabel, text } = useInterface();
   const { taskId } = useParams<{ taskId: string }>();
-  const navigate = useNavigate();
+  const { returnTo: returnToList } = usePageBack();
   const location = useLocation();
   const role = useSelector((state: RootState) => state.auth.user?.role);
   const rolePrefix = role === 'admin' ? 'admin' : role === 'health_manager' ? 'health-manager' : 'doctor';
   const returnTo = resolveFormFillReturnTo((location.state as { returnTo?: unknown } | null)?.returnTo, rolePrefix);
+  const scopedPatient = new URLSearchParams(returnTo.split('?')[1]).get('patientId');
   const actorId = useSelector((state: RootState) => state.auth.user?.id);
   const authMode = useSelector((state: RootState) => state.auth.mode);
   const authToken = useSelector((state: RootState) => state.auth.token);
@@ -84,6 +90,7 @@ const FormFillEmbedPage: React.FC = () => {
     }
     formIntegrationService.getFillTask(taskId).then(loaded => {
       if (sequence.current !== generation) return;
+      if (scopedPatient && (loaded.patientId !== scopedPatient || loaded.id !== taskId)) throw new Error('患者或任务不匹配');
       setTask(loaded);
       setPhase(loaded.status === 'confirmed' ? 'confirmed' : 'idle');
     }).catch(() => {
@@ -92,7 +99,7 @@ const FormFillEmbedPage: React.FC = () => {
       setPhase('error');
     });
     return () => { sequence.current += 1; };
-  }, [taskId, actorId, authMode, authToken]);
+  }, [taskId, actorId, authMode, authToken, scopedPatient]);
 
   const confirm = async () => {
     if (!taskId || busy.current) return;
@@ -103,6 +110,7 @@ const FormFillEmbedPage: React.FC = () => {
     try {
       const result = await formIntegrationService.confirmFillTask(taskId);
       if (generation !== sequence.current) return;
+      if (scopedPatient && (result.patientId !== scopedPatient || result.id !== taskId)) throw new Error('患者或任务不匹配');
       setTask(result);
       setPhase(result.status === 'confirmed' ? 'confirmed' : opened ? 'ready' : 'idle');
       if (result.status !== 'confirmed') setMessage('尚未核实到已提交答卷，可以继续填写后再确认');
@@ -171,7 +179,7 @@ const FormFillEmbedPage: React.FC = () => {
     {!task?.sourceAttention && <Alert sx={{mt:2}} severity="success">
       {text('答卷已核实提交，等待医护审阅。', 'Submission verified. Awaiting clinical review.')}
     </Alert>}
-    <Button sx={{ mt: 3 }} onClick={() => navigate(returnTo)}>{uiLabel("返回任务列表")}</Button>
+    <Button sx={{ mt: 3 }} onClick={() => returnToList(returnTo)}>{uiLabel("返回任务列表")}</Button>
   </Paper>;
 
   return <Box sx={{ p: 2 }}>
@@ -185,7 +193,7 @@ const FormFillEmbedPage: React.FC = () => {
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} flexWrap="wrap">
         {available && <Button variant="contained" disabled={busy.current} onClick={launch}>打开或继续填写</Button>}
         {task && !sourceExpired && <Button disabled={busy.current} onClick={confirm}>核实提交状态</Button>}
-        <Button onClick={() => navigate(returnTo)}>{uiLabel(sourceExpired ? '返回任务列表新建' : '返回任务列表')}</Button>
+        <Button onClick={() => returnToList(returnTo)}>{uiLabel(sourceExpired ? '返回任务列表新建' : '返回任务列表')}</Button>
       </Stack>
     </Stack>
     {!sourceExpired && (available || opened) && <Box sx={{ mt: 2, display: opened ? 'block' : 'none', height: '72vh', border: '1px solid', borderColor: 'divider' }}>

@@ -304,28 +304,38 @@ function group(id: string, name: string, roles: string[], items: (string | NavEn
 }
 
 const planEntry: NavEntry = { routeId: 'rehab-plans', name: '康复方案' };
-function clinicalGroups(base: 'doctor' | 'health-manager', roles: string[]): NavGroup[] {
+function clinicalGroups(base: 'doctor' | 'health-manager', roles: string[]) {
   const therapist = base === 'health-manager';
   const section = (key: string, name: string, ...items: (string | NavEntry)[]) =>
     group(base + '-' + key, name, roles, items, key === 'patients' ? base : undefined);
-  const patients = section('patients', therapist ? '患者管理' : '患者接诊',
-    base + '.patients', base + '.clinical', base + '.form-fill', ...(!therapist ? ['doctor.documents'] : []));
-  const plans = section('plans', therapist ? '训练指导' : '评估与方案', ...(!therapist ? ['rehab-assessment'] : []), planEntry, 'exercise-recommendations', 'exercises');
-  const monitoring = section('monitoring', therapist ? '执行监测' : '数据与设备',
-    { routeId: base + '.monitoring', name: '数据监测', icon: 'monitorHeart' }, base + '.devices',
-    ...(therapist ? ['health-manager.health-data-timeline', 'health-manager.thresholds'] : []));
-  const messages = section('messages', '沟通与协作', base + '.communications', 'agents', ...(!therapist ? ['doctor.knowledge'] : []));
-  const quality = section('quality', '科研与质控', base + '.statistics', 'quality-control', 'research-tasks',
-    ...(!therapist ? ['report-schedules', 'content-review'] : []));
-  return therapist ? [
-    section('tasks', '今日工作', base + '.tasks', base + '.follow-ups'), patients, plans, monitoring,
-    section('outcomes', '疗效追踪', 'rehab-assessment', 'rehab-progress'), messages, quality,
-  ] : [
-    patients, plans,
-    section('tasks', '执行与随访', base + '.tasks', 'rehab-progress', base + '.follow-ups'),
-    monitoring, messages, quality,
+  const workspace = [section('tasks', '今日工作', base + '.tasks')];
+  const patients = [
+    section('patients', '患者管理', base + '.patients', base + '.clinical',
+      {routeId: base + '.health-records', name:'健康档案', icon:'folder'},
+      {routeId: base + '.icf', name:'ICF 评估', icon:'assessment'}),
+    section('plans', '评估与方案', 'rehab-assessment', planEntry, 'exercise-recommendations', 'rehab-progress'),
+    section('monitoring', '数据与设备', {routeId: base + '.monitoring', name:'数据监测', icon:'monitorHeart'},
+      base + '.devices', ...(therapist ? ['health-manager.health-data-timeline', 'health-manager.thresholds'] : [])),
+    section('messages', '沟通与协作', base + '.communications', base + '.follow-ups', base + '.form-fill',
+      ...(!therapist ? ['doctor.documents'] : [])),
   ];
+  const discover = [
+    section('resources', '专业资源', 'exercises', 'agents', ...(!therapist ? ['doctor.knowledge'] : [])),
+    section('quality', '科研与质控', 'quality-control', 'research-tasks', ...(!therapist ? ['content-review'] : [])),
+  ];
+  const profile = [section('work', '我的工作', base + '.statistics', ...(!therapist ? ['report-schedules'] : []))];
+  return { workspace, patients, discover, profile };
 }
+
+export const CLINICAL_SECTIONS = {
+  doctor: clinicalGroups('doctor', DOCTOR_ROLES),
+  health_manager: clinicalGroups('health-manager', HEALTH_MANAGER_ROLES),
+};
+
+export const CLINICAL_QUEUES = [
+  ['episode', '疗程跟踪'], ['preparation', '入组与方案准备'], ['alerts', '监测预警'],
+  ['followups', '随访处理'], ['training', '训练核验'],
+] as const;
 
 // Profile owns personal collections. Other patient groups are search targets,
 // not another visible directory on the discovery page.
@@ -350,8 +360,7 @@ export const NAV_SECTIONS: NavGroup[] = [
     'patient.communications', 'patient.assistant', { routeId: 'exercise-recommendations', name: '训练咨询' },
     'patient.contact-doctor',
   ]),
-  ...clinicalGroups('doctor', DOCTOR_ROLES),
-  ...clinicalGroups('health-manager', HEALTH_MANAGER_ROLES),
+  ...Object.values(CLINICAL_SECTIONS).flatMap(tabs => Object.values(tabs).flat()),
   group('admin-people', '机构与人员', ADMIN_ROLES, [
     'admin.organizations', 'admin.patients', 'admin.doctors', 'admin.health-managers',
   ], 'admin'),

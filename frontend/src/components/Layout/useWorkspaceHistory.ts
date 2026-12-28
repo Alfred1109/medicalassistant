@@ -5,6 +5,8 @@ type Visit = {
   key: string;
   path: string;
   toolSearch?: string;
+  expandedToolsFor?: string;
+  patientList?: { keyword:string; page:number; patientId?:string };
   bodyPart?: string;
   difficulty?: string;
   // Keep the exercise context off URLs and out of persistent browser history.

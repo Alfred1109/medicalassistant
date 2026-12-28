@@ -1,11 +1,12 @@
 import { patientFileSection, patientFile } from '../Patient/patientFile';
 import ReportUpload from './ReportUpload';
+import { WorkspaceHistory } from '../../components/Layout/useWorkspaceHistory';
 import PreparationReturn from '../../components/common/PreparationReturn';
 import CareJourney from "./CareJourney";
 import {
   MedicalInformationOutlined, FactCheckOutlined, AssessmentOutlined, FitnessCenterOutlined,
   TrendingUpOutlined, EventNoteOutlined, TipsAndUpdatesOutlined, FolderOutlined, MonitorHeartOutlined,
-  DevicesOutlined, ChatBubbleOutline, ExpandMore, ExpandLess, AutoAwesomeOutlined,
+  DevicesOutlined, QuizOutlined, DriveFileRenameOutline, TimelineOutlined, TuneOutlined, ExpandMore, ExpandLess, AutoAwesomeOutlined,
 } from '@mui/icons-material';
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
@@ -93,12 +94,15 @@ export default function ClinicalWorkbench() {
 function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['user']> }) {
   const { text } = useInterface();
   const location = useLocation();
-  const [toolsPatient, setToolsPatient] = useState('');
+  const visit = React.useContext(WorkspaceHistory)?.current;
+  const [toolsPatient, setToolsPatient] = useState(visit?.expandedToolsFor ?? '');
+  React.useLayoutEffect(() => {
+    if (visit) visit.expandedToolsFor = toolsPatient;
+  }, [visit, toolsPatient]);
   const [showId, setShowId] = useState(false);
   const [chosen, setChosen] = useState<PatientOption | null>(null);
   const routeState = location.state as { patientDirectory?: PatientDirectoryContext; workspacePatient?: PatientOption } | null;
   const previousDirectory = routeState?.patientDirectory;
-  const returnDirectory = previousDirectory?.actorId === actor.id && previousDirectory.role === actor.role ? previousDirectory : null;
   const [searchParams, setSearchParams] = useSearchParams();
   const requestGeneration = useRef<Record<string, number>>({});
   const [self, setSelf] = useState<{ accountId: string; patientId: string }>();
@@ -150,6 +154,8 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
   }, [actor?.id, actor?.role, contextRevision]);
 
   const choosePatient = (patient: PatientOption | null) => {
+    if (patient?.id === patientId) return;
+    setToolsPatient('');
     setChosen(patient);
     handlePatientChange(patient?.id ?? '');
   };
@@ -243,6 +249,8 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
   }, [patientId]);
 
   const selected = patientId;
+  const returnDirectory = previousDirectory?.actorId === actor.id && previousDirectory.role === actor.role
+    && previousDirectory.patientId === selected ? previousDirectory : null;
   const currentPortrait = resourceStatus.portrait?.patientId === selected && !resourceStatus.portrait.loading
     && !resourceStatus.portrait.error && portrait?.patient.id === selected ? portrait : null;
   const selectedPatientName = currentPortrait?.patient.name || (chosen?.id === selected ? chosen?.name : '')
@@ -287,7 +295,14 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
     { label:text('健康档案', 'Health record'), to:`${workspacePath}/health-records/${patientQuery}`, Icon:FolderOutlined },
     { label:text('数据监测', 'Monitoring'), to:`${workspacePath}/monitoring/${patientQuery}${chosenPlan ? `?planId=${encodeURIComponent(chosenPlan.id)}` : ""}`, Icon:MonitorHeartOutlined },
     { label:text('患者设备', 'Patient devices'), to:`${workspacePath}/devices?patientId=${patientQuery}`, Icon:DevicesOutlined },
-    { label:text('医患沟通', 'Care messages'), to:`${workspacePath}/communications/${patientQuery}`, Icon:ChatBubbleOutline },
+    ...(actor.role === 'health_manager' ? [
+      { label:text('健康数据时间线', 'Health timeline'), to:workspacePath + '/health-data-timeline/' + patientQuery, Icon:TimelineOutlined },
+      { label:text('健康数据阈值', 'Health thresholds'), to:workspacePath + '/thresholds/' + patientQuery, Icon:TuneOutlined },
+    ] : []),
+    { label:text('问卷填报', 'Questionnaire tasks'), to:workspacePath + '/form-fill?patientId=' + patientQuery, Icon:QuizOutlined },
+    ...(actor.role === 'doctor' ? [
+      { label:text('文档与知情同意', 'Documents and consent'), to:workspacePath + '/documents?patientId=' + patientQuery, Icon:DriveFileRenameOutline },
+    ] : []),
   ];
   const patientJourney = { ...journey, planContext: undefined };
   const careStep = portrait?.patient_tasks?.next;
@@ -351,22 +366,15 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
 
   return <Box>
     {isCareStaff && <PreparationReturn patientId={selected} />}
-    {returnDirectory && <Button component={Link} to={`${workspacePath}/patients`}
-      state={{ patientDirectory: returnDirectory }} size="small" sx={{ mb: 1 }}>
-      {text('返回患者目录', 'Back to patient directory')}
-    </Button>}
     <WorkspaceHeading title={isCareStaff ? text('患者工作区', 'Patient workspace')
       : personal ? text(section.zh, section.en) : text('患者记录', 'Clinical records')}>
     {(isCareStaff || actor.role === 'admin') && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{flex:{xs:'1 1 100%', sm:'1 1 340px'},minWidth:0}}>
       <PatientSelect size="small" label={text('选择患者', 'Select a patient')} role={actor.role} actorId={actor.id}
         value={selected ? { id: selected, name: selectedPatientName } : undefined}
         sx={{ width: { xs: '100%', sm: 340 }, ml: { sm: 'auto' } }} onChange={choosePatient} />
-      {isCareStaff && patientDataReady && currentPortrait && <Button variant="outlined" component={Link}
-        to={workspacePath + '/discover'} state={{ ...journey, toolsPatient: {
-          actorId: actor.id, role: actor.role, id: selected, name: selectedPatientName,
-        } }}>
-        {text('患者相关功能', 'Patient tools')}
-      </Button>}
+      {isCareStaff && currentPortrait && <Typography variant="body2" color="text.secondary" sx={{alignSelf:{sm:'center'}}}>
+        {text('编号尾号 ', 'ID ending in ')}{selected.slice(-6)}
+      </Typography>}
       {actor.role === 'admin' && !selected && !showId &&
         <Button onClick={() => setShowId(true)}>{text('按完整编号打开', 'Open by full ID')}</Button>}
       {actor.role === 'admin' && (selected || showId) && <TextField size="small" label={text('患者编号', 'Patient ID')} value={patientId}
@@ -402,14 +410,12 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
         '@container workspace (min-width: 26rem)': { gridTemplateColumns:'repeat(3, minmax(0, 1fr))' },
         '@container workspace (min-width: 52rem)': { gridTemplateColumns:'repeat(6, minmax(0, 1fr))' },
       }}>
-        {actions.map(({label, to, Icon}, index) => <Button key={to} component={Link} to={to} state={journey}
+        {actions.map(({label, to, Icon}) => <Button key={to} component={Link} to={to} state={journey}
           size="small" sx={{ minHeight:72, px:0.5, minWidth:0, lineHeight:1.4, bgcolor:'background.paper',
             flexDirection:'column', position:'relative', '&:hover':{borderColor:'primary.main',bgcolor:'action.hover'},
             '&:focus-visible':{outline:'2px solid',outlineColor:'primary.main'}, '&:active':{bgcolor:'action.selected'},
             border:1, borderColor:'divider', color:'text.primary', gap:0.75 }}>
-          <Box component="span" aria-hidden="true" sx={{position:'absolute',top:5,left:8,fontWeight:600,color:'text.secondary',fontVariantNumeric:'tabular-nums'}}>
-            {index + 1}
-          </Box><Icon color="primary" />{label}
+          <Icon color="primary" />{label}
         </Button>)}
       </Box>
       <Stack direction="row" flexWrap="wrap" alignItems="center" justifyContent="space-between" mt={0.5}>
@@ -422,8 +428,11 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
       <Box id="patient-tools" component="nav" aria-label={text('患者相关工具','Patient tools')}
         sx={{ display: toolsPatient === selected ? 'grid' : 'none', gap: 1,
           gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 8rem), 1fr))' }}>
+        {currentPortrait && <Typography variant="body2" fontWeight={600} sx={{gridColumn:'1 / -1',overflowWrap:'anywhere'}}>
+          {selectedPatientName} · {text('编号尾号 ', 'ID ending in ')}{selected.slice(-6)}
+        </Typography>}
         {secondaryActions.map(({label, to, Icon}) => <Button startIcon={<Icon />} key={to} component={Link} to={to} state={journey}
-          variant="outlined" size="small" sx={{ minHeight: 44 }}>{label}</Button>)}
+          variant="outlined" size="small" sx={{ minHeight: 44, minWidth:0, textAlign:'center',overflowWrap:'anywhere' }}>{label}</Button>)}
       </Box>
     </Box>}
     {contextError && <Alert severity="warning" sx={{ mb: 2 }}

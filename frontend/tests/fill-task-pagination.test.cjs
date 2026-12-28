@@ -71,3 +71,11 @@ test('HTTP failures propagate and invalid pages never issue a request', async ()
   assert.equal(calls.length, 0);
   await assert.rejects(service.listFillTaskPage({ status: '', page: 0, pageSize: 20 }), error => error === failure);
 });
+
+test('scoped list keeps the patient through page correction and rejects mismatched tasks', async () => {
+  const {service, calls} = fixture(({ skip }) => ({items: skip ? [] : [{patientId:'p1'}],total:1}));
+  const query = {patientId:'p1',status:'waiting_fill',page:2,pageSize:20};
+  assert.equal((await service.listFillTaskPage(query)).page,0);
+  assert.deepEqual(calls.map(c=>c.params.patient_id),['p1','p1']);
+  await assert.rejects(service.listFillTaskPage({...query,patientId:'p2'}), /任务与所选患者不符/);
+});

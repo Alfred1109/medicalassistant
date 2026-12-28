@@ -100,14 +100,15 @@ const HealthRecords: React.FC = () => {
 
   if (!patientId) {
     if (!actorId || (role !== 'doctor' && role !== 'health_manager')) return null;
+    const chart = new URLSearchParams(location.search).get('entry') === 'chart';
     const openRecord = (patient: { id: string } | null) => {
       if (patient) navigate(location.pathname.replace(/\/$/, '') + '/' + encodeURIComponent(patient.id) + location.search);
     };
     return <Box>
-      <Typography variant="h5" component="h1" gutterBottom>{text('健康档案', 'Health record')}</Typography>
+      <Typography variant="h5" component="h1" gutterBottom>{chart ? text('病历录入与查阅', 'Visit notes') : text('健康档案', 'Health record')}</Typography>
       <PatientSelect role={role} actorId={actorId} label={text('选择患者', 'Select a patient')}
         sx={{ maxWidth: 420 }} fullWidth onChange={openRecord} />
-      <PatientDirectoryStart role={role} actorId={actorId} action={text('查看健康档案', 'View health record')}
+      <PatientDirectoryStart role={role} actorId={actorId} action={chart ? text('打开病历', 'Open visit notes') : text('查看健康档案', 'View health record')}
         onChoose={openRecord} />
     </Box>;
   }

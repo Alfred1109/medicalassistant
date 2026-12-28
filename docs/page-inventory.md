@@ -1,6 +1,6 @@
 # 页面入口清单
 
-Web 登录区 110 个路由节点（分区 4、菜单 66、默认 5、非菜单 35），旧前缀 6 个，小程序 29 页。
+Web 登录区 110 个路由节点（分区 4、菜单 70、默认 5、非菜单 31），旧前缀 6 个，小程序 29 页。
 
 由 [盘点脚本](../scripts/page-inventory.mjs) 生成。分类依据菜单声明，不含公共首页、登录和站外兜底。分区不是独立业务页；非菜单含详情、快捷入口与兜底。守卫列只表示路由层，不能推断接口授权、菜单可见性或已完成人工验收。
 
@@ -40,11 +40,11 @@ Web 登录区 110 个路由节点（分区 4、菜单 66、默认 5、非菜单 
 | doctor.knowledge | /app/doctor/knowledge | 菜单 | ClinicalKnowledgeCenter | doctor |
 | doctor.tasks | /app/doctor/tasks | 菜单 | ClinicianHome | doctor |
 | doctor.patients | /app/doctor/patients | 菜单 | PatientManagement | doctor |
-| doctor.health-records | /app/doctor/health-records/:patientId? | 非菜单 | HealthRecords | doctor |
+| doctor.health-records | /app/doctor/health-records/:patientId? | 菜单 | HealthRecords | doctor |
 | doctor.follow-ups | /app/doctor/follow-ups | 菜单 | FollowUpManagement | doctor |
 | doctor.form-fill | /app/doctor/form-fill | 菜单 | FormFillTasksPage | doctor |
 | doctor.clinical | /app/doctor/clinical | 菜单 | ClinicalWorkbench | doctor |
-| doctor.icf | /app/doctor/icf | 非菜单 | IcfWorkbenchPage | doctor |
+| doctor.icf | /app/doctor/icf | 菜单 | IcfWorkbenchPage | doctor |
 | doctor.devices | /app/doctor/devices | 菜单 | PatientDevices | doctor |
 | doctor.monitoring | /app/doctor/monitoring/:patientId? | 菜单 | DataMonitoring | doctor |
 | doctor.communications | /app/doctor/communications/:patientId? | 菜单 | Communication | doctor |
@@ -59,13 +59,13 @@ Web 登录区 110 个路由节点（分区 4、菜单 66、默认 5、非菜单 
 | health-manager.index | /app/health-manager | 默认 | ClinicianHome | health_manager |
 | health-manager.tasks | /app/health-manager/tasks | 菜单 | ClinicianHome | health_manager |
 | health-manager.patients | /app/health-manager/patients | 菜单 | PatientManagement | health_manager |
-| health-manager.health-records | /app/health-manager/health-records/:patientId? | 非菜单 | HealthRecords | health_manager |
+| health-manager.health-records | /app/health-manager/health-records/:patientId? | 菜单 | HealthRecords | health_manager |
 | health-manager.health-data-timeline | /app/health-manager/health-data-timeline/:patientId? | 菜单 | HealthDataTimelinePage | health_manager |
 | health-manager.thresholds | /app/health-manager/thresholds/:patientId? | 菜单 | HealthThresholdPage | health_manager |
 | health-manager.follow-ups | /app/health-manager/follow-ups | 菜单 | FollowUpManagement | health_manager |
 | health-manager.form-fill | /app/health-manager/form-fill | 菜单 | FormFillTasksPage | health_manager |
 | health-manager.clinical | /app/health-manager/clinical | 菜单 | ClinicalWorkbench | health_manager |
-| health-manager.icf | /app/health-manager/icf | 非菜单 | IcfWorkbenchPage | health_manager |
+| health-manager.icf | /app/health-manager/icf | 菜单 | IcfWorkbenchPage | health_manager |
 | health-manager.devices | /app/health-manager/devices | 菜单 | PatientDevices | health_manager |
 | health-manager.monitoring | /app/health-manager/monitoring/:patientId? | 菜单 | DataMonitoring | health_manager |
 | health-manager.communications | /app/health-manager/communications/:patientId? | 菜单 | Communication | health_manager |

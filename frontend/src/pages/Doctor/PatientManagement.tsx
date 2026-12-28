@@ -1,10 +1,11 @@
 import { visuallyHidden } from '@mui/utils';
-import { useEffect, useState } from 'react';
+import { WorkspaceHistory } from '../../components/Layout/useWorkspaceHistory';
+import { useContext, useEffect, useLayoutEffect, useState } from 'react';
 import {
   Alert, Box, Button, Chip, CircularProgress, InputAdornment, Paper, Stack,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
-import { PersonSearchOutlined, PeopleOutline } from '@mui/icons-material';
+import { PersonSearchOutlined, PeopleOutline, QuizOutlined, DriveFileRenameOutline, EventNoteOutlined } from '@mui/icons-material';
 import SearchIcon from '@mui/icons-material/Search';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -17,21 +18,26 @@ import { useInterface } from '../../interface/InterfaceProvider';
 
 import type { PatientDirectoryContext } from '../../utils/clinicalNavigation';
 
-let lastDirectory: { locationKey: string; context: PatientDirectoryContext } | undefined;
-
 function PatientDirectory({ role, actorId }: { role: string; actorId: string }) {
   const { text } = useInterface();
   const basePath = role === 'health_manager' ? '/app/health-manager' : '/app/doctor';
   const location = useLocation();
   const navigate = useNavigate();
-  const saved = (location.state as { patientDirectory?: PatientDirectoryContext } | null)?.patientDirectory
-    ?? (lastDirectory?.locationKey === location.key ? lastDirectory.context : undefined);
-  const restore = saved?.actorId === actorId && saved.role === role ? saved : undefined;
+  const visit = useContext(WorkspaceHistory)?.current;
+  const saved = (location.state as { patientDirectory?: PatientDirectoryContext } | null)?.patientDirectory;
+  const [restore] = useState(() => visit?.patientList ?? (saved?.actorId === actorId && saved.role === role ? saved : undefined));
   const [searchTerm, setSearchTerm] = useState(restore?.keyword ?? '');
   const [keyword, setKeyword] = useState(restore?.keyword ?? '');
   const [page, setPage] = useState(restore?.page ?? 0);
   const searchChanged = searchTerm.trim() !== keyword;
   const { data, loading, error, reload } = usePatientDirectory(role, actorId, keyword, page, PATIENT_LIST_PAGE_SIZE, !searchChanged);
+
+  useLayoutEffect(() => {
+    if (visit) visit.patientList = {
+      keyword: searchTerm.trim(), page: searchChanged ? 0 : page,
+      patientId: !searchChanged && restore?.keyword === keyword && restore.page === page ? restore.patientId : undefined,
+    };
+  }, [visit, keyword, page, restore, searchChanged, searchTerm]);
 
   useEffect(() => {
     if (!searchChanged) return;
@@ -53,7 +59,7 @@ function PatientDirectory({ role, actorId }: { role: string; actorId: string }) 
   const patients = data?.patients ?? [];
   const openPatient = (patientId: string, patientName: string) => {
     const context = { actorId, role, keyword, page, patientId, patientName };
-    lastDirectory = { locationKey: location.key, context };
+    if (visit) visit.patientList = { keyword, page, patientId };
     navigate(`${basePath}/clinical?patientId=${encodeURIComponent(patientId)}`, { state: { patientDirectory: context } });
   };
 
@@ -72,6 +78,17 @@ function PatientDirectory({ role, actorId }: { role: string; actorId: string }) 
         inputProps={{ maxLength: 100 }}
         InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment> }}
         sx={{ width: { xs: '100%', sm: 340 } }} />
+      <Box component="nav" aria-label={text('跨患者管理', 'Across patients')} sx={{ display:'flex', flexWrap:'wrap', gap:0.5,
+        alignItems:'stretch', minWidth:0, ml:{md:'auto'}, '& a':{minHeight:44, px:1, textAlign:'center'},
+        '@container workspace (max-width: 34rem)':{width:'100%', '& a':{flex:'1 1 0',px:0.5, fontSize:'0.875rem'},
+          '& .MuiButton-startIcon':{display:'none'}, '& a:last-child':{flexGrow:role === 'doctor' ? 1.5 : 1}},
+        '@container workspace (max-width: 16rem)':{'& a':{flexBasis:'100%'}} }}>
+        <Button variant="text" data-navigation component={Link} to={basePath + '/follow-ups'} startIcon={<EventNoteOutlined />}>{text('随访管理','Follow-ups')}</Button>
+        <Button variant="text" data-navigation component={Link} to={basePath + '/form-fill'} startIcon={<QuizOutlined />}>{text('问卷填报','Questionnaire tasks')}</Button>
+        {role === 'doctor' && <Button variant="text" data-navigation component={Link} to={basePath + '/documents'} startIcon={<DriveFileRenameOutline />}>
+          {text('文档与知情同意','Documents and consent')}
+        </Button>}
+      </Box>
     </Box>
 
     {(loading || searchChanged) && <Box role="status" sx={{ p: 3, display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -89,7 +106,7 @@ function PatientDirectory({ role, actorId }: { role: string; actorId: string }) 
         : text('当前账号还没有关联患者。', 'Your account has no assigned patients.')}
       </Typography>
       {keyword ? <Button variant="outlined" sx={{mt:2}} onClick={() => {setSearchTerm(''); setKeyword(''); setPage(0);}}>
-        {text('清除搜索','Clear search')}</Button> : <Button component={Link} to={basePath} sx={{mt:2}}>{text('返回工作台','Back to workspace')}</Button>}
+        {text('清除搜索','Clear search')}</Button> : <Button variant="text" data-navigation component={Link} to={basePath} sx={{mt:2}}>{text('返回工作台','Back to workspace')}</Button>}
     </Paper>}
     {patients.length > 0 && <>
       <TableContainer component={Paper} variant="outlined" sx={{ display: { xs: 'none', md: 'block' } }}>

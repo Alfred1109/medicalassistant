@@ -1,7 +1,7 @@
 import Discover from '../../pages/Patient/Discover';
 import { FeatureIcon } from '../common/FeatureIcon';
 import React, { useState } from 'react';
-import { Link, useLocation, useOutletContext } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import { Box, Button, ButtonBase, Chip, InputAdornment, Paper, TextField, Typography } from '@mui/material';
 import {
   SupportAgentOutlined, SearchOffOutlined,
@@ -35,7 +35,7 @@ import {
   Assistant as SmartToyOutlined, Rehab as FitnessCenterIcon, Calendar as EventNoteIcon,
   Book as MenuBookIcon, Tasks as FactCheckOutlined, Bell as NotificationsOutlined,
 } from '../common/LineIcons';
-import { menuPathFor, MenuIconKey, NAV_BASE, NAV_SECTIONS, ResolvedNavItem, getRoleHomePath, resolveNavEntry } from '../../config/appRoutes';
+import { CLINICAL_SECTIONS, menuPathFor, MenuIconKey, NAV_BASE, NAV_SECTIONS, ResolvedNavItem, getRoleHomePath, resolveNavEntry } from '../../config/appRoutes';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
@@ -86,6 +86,7 @@ const distinctIcons: Record<string, React.ReactElement> = {
   [menuPathFor('patient.documents')]: <DriveFileRenameOutline />,
   [menuPathFor('doctor.documents')]: <DriveFileRenameOutline />,
   [menuPathFor('patient.clinical')]: <MedicalInformationOutlined />,
+  [menuPathFor('report-schedules')]: <EventNoteIcon />,
   [menuPathFor('research-tasks')]: <ScienceOutlined />,
 };
 
@@ -123,8 +124,8 @@ export default function ProfileMenu({ role }: { role: string }) {
 
 function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
   const { role } = actor;
-  const { pathname, search:params } = useLocation();
-  const { link, name, shortcuts, flow, pending, failed } = useToolJourney(actor);
+  const staff = role === 'doctor' || role === 'health_manager';
+  const { shortcuts, flow, pending, applications } = useToolJourney(role);
   const { label, text } = useInterface();
   const { common, groups, navigationLinks } = React.useMemo(() => roleMenu(role), [role]);
   const { recentPaths = [] } = useOutletContext<{ recentPaths?: string[] } | null>() ?? {};
@@ -136,10 +137,12 @@ function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
   const query = search.trim().toLowerCase();
   const recent = recentPaths.flatMap(path => navigationLinks.filter(item => item.path === path && !common.includes(item)));
   const aliases: Record<string, string> = {
-    '健康档案':'我的健康 档案 康复历程 时间线', '入组资料':'病历 入组 填写资料', '健康教育':'宣教材料 健康课堂 课程', '我的设备':'设备绑定', '患者工作区':'患者操作台', '康复计划':'康复方案', '康复方案':'康复计划', '智能问答':'AI 助手',
-    '康复助手':'智能助手', '待办中心':'全部待办 补交 补充材料', '医患沟通':'消息 联系医护', '任务中心':'全部任务 训练核验 训练审核 待核验',
+    '健康档案':staff ? '档案' : '我的健康 档案 康复历程 时间线', '入组资料':staff ? '入组 填写资料' : '病历 入组 填写资料', '健康教育':'宣教材料 健康课堂 课程', '我的设备':'设备绑定', '患者工作区':'患者操作台', '康复计划':'康复方案', '康复方案':'康复计划', '智能问答':'AI 助手',
+    '康复助手':'智能助手', '待办中心':'全部待办 补交 补充材料', '医患沟通':'消息 联系医护', '任务中心':'全部任务 待办', '训练核验':'训练审核 待核验 核验训练', '首页':staff ? '工作台' : '',
+    'ICF 评估':'ICF评估 功能评估', '患者列表':'患者目录', '检验报告':'检查报告 化验单', '逾期跟进':'逾期随访',
+    '数据统计':staff ? '我的工作 工作统计' : '', '定时报表':'我的报表', '病历录入与查阅':'病例 就诊记录',
     '开始训练':'打卡 运动 记录训练 提交训练 拍视频', '执行记录':'训练记录 历史记录', '饮食记录':'食物 营养 记录饮食',
-    '康复评估':'复评 初评 评估报告', '康复报告':'进展报告 训练结果 进度 疗效',
+    '康复评估':'复评 初评 评估报告', '康复报告':'进展报告 训练结果 训练进度 疗效',
     '患者与问卷来源':'导入人员 人员导入 导入患者 关联账号 授权 分配角色 来源项目 工作人员',
     '权限审计':'权限变更', '康复计划管理':'康复方案', '随访管理':'回访',
   };
@@ -147,16 +150,21 @@ function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
   const results = [...shortcuts.filter(item => matches(item.name)), ...common.filter(item => matches(item.name)), ...groups.flatMap(group =>
     [label(group.name),group.name].some(title => title.toLowerCase() === query) ? group.items : group.items.filter(item => matches(item.name)))];
   if (role === 'patient') return <Discover search={search} change={setSearch} results={results} />;
+  const sections = staff ? CLINICAL_SECTIONS[role].discover.map(group => {
+    const resolved = resolveNavEntry(group);
+    return {name:resolved.name, items:resolved.children!};
+  }) : [...groups, {name:text('常用入口','Shortcuts'), items:common}];
   const tiles = (items: ResolvedNavItem[]) => (
     <Box sx={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(min(100%,6.15rem),1fr))',
       columnGap:0.25, rowGap:1,
-      // Use the same column anchors in every group. A four-item group gets one row or two pairs.
-      '@container directory (max-width: 25rem)': {gridTemplateColumns:'repeat(4,minmax(0,1fr))'},
-      '@container directory (max-width: 20rem)': {gridTemplateColumns:'repeat(2,minmax(0,1fr))'},
+      // Resource groups share column anchors. Large text can reflow to fewer columns.
+      '@container directory (max-width: 25rem)': {gridTemplateColumns:staff ? (items.length === 2 ? 'repeat(2,minmax(0,1fr))' : 'repeat(3,minmax(0,1fr))') : 'repeat(4,minmax(0,1fr))'},
+      '@container directory (max-width: 20rem)': {gridTemplateColumns:staff && items.length === 3 ? 'repeat(3,minmax(0,1fr))' : 'repeat(2,minmax(0,1fr))'},
+      ...(staff && {'@container directory (max-width: 15rem)':{gridTemplateColumns:'repeat(2,minmax(0,1fr))'}}),
       '@container directory (max-width: 11rem)': {gridTemplateColumns:'minmax(0,1fr)'},
     }}>
       {items.map(item => (
-        <ButtonBase key={item.path} component={Link} data-tool-tile="" {...link(item.path)} sx={{
+        <ButtonBase key={item.path} component={Link} data-tool-tile="" to={item.path} sx={{
           flexDirection:'column', gap:1, px:0.5, py:1, borderRadius:'var(--radius-control)', justifyContent:'flex-start',
           fontSize:'0.875rem', lineHeight:1.4, overflowWrap:'anywhere', textAlign:'center', textWrap:'balance',
           '&:hover':{ bgcolor:'action.hover' }, '&:active':{ bgcolor:'action.selected' },
@@ -173,58 +181,49 @@ function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
     </Box>
   );
 
-  return <Paper component="nav" aria-label={query ? text('菜单搜索结果','Menu search results') : text('全部功能','All tools')}
-    sx={{ p:{ xs:2, md:3 }, my:role === 'admin' ? 2 : 0, containerType:'inline-size', containerName:'directory' }}>
+  return <Paper component="nav" aria-label={query ? text('菜单搜索结果','Menu search results') : staff ? text('发现','Discover') : text('全部功能','All tools')}
+    sx={{ p:{ xs:2, md:3 }, my:staff ? 0 : 2, containerType:'inline-size', containerName:'directory' }}>
     <Box sx={{ display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:1 }}>
       <Typography variant="h6" component={role === 'admin' ? 'h2' : 'h1'} sx={{display:'flex',alignItems:'flex-start',gap:1,
+        ...(staff && {display:{xs:'none', md:'flex'}}),
         '& > svg':{ fontSize:'inherit', width:'0.85em', height:'1lh' }}}><AppsOutlined color="primary" />
-        {role === 'admin' ? text('管理工作台 · 全部功能','Administration · All tools') : text('全部功能','All tools')}</Typography>
-      <TextField type="search" size="small" placeholder={text(role === 'admin' ? '搜索功能，如导入人员' : '搜索功能，如复评、训练核验','Search tools')}
-        sx={{ width:{ xs:'100%', sm:300 } }} value={search} onChange={event => setSearch(event.target.value)}
+        {role === 'admin' ? text('管理工作台 · 全部功能','Administration · All tools') : text('发现','Discover')}</Typography>
+      <TextField type="search" size="small" placeholder={text(role === 'admin' ? '搜索功能，如导入人员' : '搜索全部功能','Search tools')}
+        sx={{ width:{ xs:'100%', sm:staff ? '100%' : 300, md:staff ? 400 : 300 } }} value={search} onChange={event => setSearch(event.target.value)}
         onKeyDown={event => { if (event.key === 'Escape') setSearch(''); }}
         inputProps={{ 'aria-label':text('搜索菜单','Search menu') }}
         InputProps={{ startAdornment:<InputAdornment position="start"><SearchIcon /></InputAdornment> }} />
     </Box>
-    {name && <Box sx={{ display:'flex', alignItems:'center', gap:1, mt:1, overflowWrap:'anywhere' }}>
-      <PatientIcon color="primary" />{text('当前患者：','Patient: ')}{name}
-      <Button component={Link} replace to={pathname+params} state={null} sx={{ml:'auto',minHeight:44}}>{text('清除','Clear')}</Button>
-    </Box>}
     {query ? <Box sx={{ mt:2 }}>
       {results.length ? tiles(results) : <Typography role="status" sx={{display:"flex",alignItems:"center",gap:1,p:2}}><SearchOffOutlined color="action" />{text('没有匹配的功能','No matching tools')}</Typography>}
-      <Button onClick={() => setSearch('')}>{text('清除搜索','Clear search')}</Button>
+      <Button sx={{minHeight:44}} onClick={() => setSearch('')}>{text('清除搜索','Clear search')}</Button>
     </Box> : <>
+      {!staff && <>
       <Box sx={{mt:2,borderRadius:'var(--radius-inset)',bgcolor:'action.hover',p:0.5}}>
         <Box sx={{display:'flex',alignItems:'center',flexWrap:'wrap',justifyContent:'space-evenly',gap:0}}>
-          {flow.map(([title,path],i) => <Box component="span" key={path} sx={{ display:'inline-flex', alignItems:'center',
-            flex:role === 'admin' ? '1 0 40%' : '1 0 auto' }}>
-            {i > 0 && role !== 'admin' && <Typography aria-hidden color="text.secondary">›</Typography>}
-            <Button data-navigation="" variant={'text'} component={Link} {...link(path)} aria-label={label(title) + text('快捷入口',' shortcut')}
-              sx={{minHeight:44,minWidth:44,px:{xs:role === 'patient' ? 1 : 0,sm:1},whiteSpace:'normal',flex:'1 0 auto'}}>{label(title)}
-              {role === 'admin' && path === pending.path && !!pending.count && <Chip color="primary" size="small" sx={{ml:0.5}} label={pending.count} />}
+          {flow.map(([title,path]) => <Box component="span" key={path} sx={{ display:'inline-flex', alignItems:'center',
+            flex:'1 0 40%' }}>
+            <Button data-navigation="" variant={'text'} component={Link} to={path} aria-label={label(title) + text('快捷入口',' shortcut')}
+              sx={{minHeight:44,minWidth:44,px:{xs:0,sm:1},whiteSpace:'normal',flex:'1 0 auto'}}>{label(title)}
+              {path === pending.path && !!pending.count && <Chip color="primary" size="small" sx={{ml:0.5}} label={pending.count} />}
             </Button>
           </Box>)}
         </Box>
       </Box>
-      <Box sx={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:1, mt:1.5, '& > a':{flex:{xs:'1 1 42%',sm:'0 1 auto'}}, '& > .MuiButton-contained':{flexBasis:{xs:'100%',sm:'auto'}}, '&:empty':{display:'none'}}}>
-        {role !== 'admin' && !!pending.count && <Button variant="contained" component={Link} to={pending.path} sx={{minHeight:44}}>
-          {label(pending.name)} <Chip size="small" sx={{ml:0.75, bgcolor:'background.paper', color:'primary.main'}} label={pending.count} />
-        </Button>}
-        {shortcuts.slice(1).map(item => <Button key={item.path} component={Link} to={item.path}
-          startIcon={iconFor(item)} sx={{minHeight:44}}>{label(item.name)}</Button>)}
-        {!!failed.length && <Button onClick={()=>failed.forEach(resource=>resource.reload())} sx={{minHeight:44}}>
-          {text('部分数据未加载 · 重试','Some data unavailable · Retry')}</Button>}
-      </Box>
+      {!!applications.error && <Button onClick={applications.reload} sx={{minHeight:44}}>
+        {text('部分数据未加载 · 重试','Some data unavailable · Retry')}</Button>}
+      </>}
       <Box sx={{display:'grid',gridTemplateColumns:{xs:'minmax(0,1fr)',md:'repeat(2,minmax(0,1fr))'},columnGap:4}}>
-      {[...groups, {name:text('常用入口','Shortcuts'), items:common}].map(group => (
+      {sections.map(group => (
         <Box component="section" key={group.name} sx={{ mt:2, pt:2, borderTop:1, borderColor:'divider', minWidth:0, containerType:'inline-size', containerName:'directory' }}>
           <Typography variant="subtitle1" component={role === "admin" ? "h3" : "h2"} fontWeight={700} mb={1}>{label(group.name)}</Typography>
           {tiles(group.items)}
         </Box>
       ))}
       </Box>
-      {recent.length > 0 && <Box sx={{ display:'flex', alignItems:'center', gap:1, flexWrap:'wrap', mt:1.5 }}>
+      {!staff && recent.length > 0 && <Box sx={{ display:'flex', alignItems:'center', gap:1, flexWrap:'wrap', mt:1.5 }}>
         <Typography variant="body2" color="text.secondary">{text('最近访问','Recent')}</Typography>
-        {recent.map(item => <Chip key={item.path} component={Link} {...link(item.path)} clickable
+        {recent.map(item => <Chip key={item.path} component={Link} to={item.path} clickable
           icon={iconFor(item)} label={label(item.name)} />)}
       </Box>}
     </>}

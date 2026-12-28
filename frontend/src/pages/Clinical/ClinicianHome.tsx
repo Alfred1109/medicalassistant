@@ -1,4 +1,5 @@
 import ProfileMenu from '../../components/Layout/ProfileMenu';
+import { CLINICAL_QUEUES } from '../../config/appRoutes';
 import WorkspaceLead from '../../components/common/WorkspaceLead';
 import WorkBrief from '../../components/Agent/WorkBrief';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -46,20 +47,14 @@ export default function ClinicianHome({ tasks = false }: { tasks?: boolean }) {
 }
 
 function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullable<RootState['auth']['user']> }) {
-  const { text } = useInterface();
+  const { text, label } = useInterface();
   const navigate = useNavigate();
   const isManager = actor.role === 'health_manager';
   const basePath = isManager ? '/app/health-manager' : '/app/doctor';
   const [params] = useSearchParams();
   const position = useLocation().state?.taskPosition;
   const followupSource = taskSource(actor, !tasks, 'followups');
-  const categories = [
-    ['episode', text('疗程跟踪', 'Episodes')],
-    ['preparation', text('入组与方案准备', 'Intake and planning')],
-    ['alerts', text('监测预警', 'Alerts')],
-    ['followups', text('随访处理', 'Follow-ups')],
-    ['training', text('训练核验', 'Training')],
-  ];
+  const categories = CLINICAL_QUEUES.map(([id, name]) => [id, label(name)]);
   const category = categories.find(([key]) => key === params.get('queue')) ?? categories[0];
   const categoryNav = useRef<HTMLElement>(null);
   const [expanded, setExpanded] = useState(false);
@@ -405,9 +400,6 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
                   <Typography id="clinical-patient-work" variant="subtitle1" component="h2" fontWeight={700}>
                     {text('患者工作', 'Patient work')}
                   </Typography>
-                  <Button variant="text" data-navigation component={Link} to={basePath + '/patients'} size="small" endIcon={<ArrowForwardIcon />}>
-                    {text('打开患者目录', 'Open patient directory')}
-                  </Button>
                 </Stack>
                 <PatientSelect
                   key={identity}

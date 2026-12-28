@@ -147,7 +147,7 @@ const Layout: React.FC = () => {
     if (dock) observer.observe(dock);
     return () => observer.disconnect();
   }, [isMobile, workspaceRole]);
-  const currentTab = workspaceRole && workspaceTabTitle(workspaceRole, location.pathname, location.state?.returnTo);
+  const currentTab = workspaceRole && workspaceTabTitle(workspaceRole, location.pathname, location.state?.returnTo, location.search);
 
   useEffect(() => { setAnchorEl(null); }, [isMobile, location.key]);
 
@@ -168,6 +168,9 @@ const Layout: React.FC = () => {
   const patientNav = (userRole === 'doctor' || userRole === 'health_manager') &&
     location.pathname.startsWith(roleHome + '/') && ['patients', 'communications', 'clinical'].includes(section);
   const patientId = section === 'clinical' ? new URLSearchParams(location.search).get('patientId') : null;
+  const directory = location.state?.patientDirectory;
+  const listState = patientId && directory?.actorId === user?.id && directory?.role === userRole && directory?.patientId === patientId
+    ? { patientDirectory: directory } : undefined;
   const contactPath = section === 'communications' && location.state?.actorId === user?.id
     ? location.state?.contactPatient : null;
 
@@ -180,7 +183,9 @@ const Layout: React.FC = () => {
   const params = new URLSearchParams(location.search);
   const fileSection = patientFileSection(params.get('tab'));
   const activeNavigation = userRole === 'patient' && activeItem?.path === menuPathFor('patient.clinical')
-    ? { ...activeItem, name: text(fileSection.zh,fileSection.en) } : activeItem;
+    ? { ...activeItem, name: text(fileSection.zh,fileSection.en) }
+    : activeItem && section === 'health-records' && params.get('entry') === 'chart'
+      ? { ...activeItem, name: '病历录入与查阅' } : activeItem;
   const view = params.get('view');
   const profile = location.pathname === '/app/profile';
   const profileView = profile && view;
@@ -194,7 +199,7 @@ const Layout: React.FC = () => {
   const launcher = location.pathname === roleHome || location.pathname === discover ||
     (userRole === 'patient' && ['patient.health-records','patient.todos','patient.health-status','patient.service-packages']
       .some(id => location.pathname === menuPathFor(id))) ||
-    (profile && !profileView) || (patientNav && section === 'clinical');
+    (profile && !profileView) || (patientNav && (section === 'clinical' || section === 'patients'));
   const history = useWorkspaceHistory(userRole + ':' + user?.id, launcher);
   const profileHeader = Boolean(isMobile && currentTab && (profileView === 'account' || profileView === 'help'));
   const thread = (location.pathname === menuPathFor('patient.communications') ||
@@ -208,7 +213,7 @@ const Layout: React.FC = () => {
   const reviewingTraining = clinicalRole && location.pathname === menuPathFor('rehab-progress') && !!params.get('feedbackId');
   const mobileTitle = profileView === 'account' ? text('个人资料', 'Profile')
     : profileView === 'help' ? text('使用帮助', 'Help')
-    : tools ? text('全部功能', 'All tools')
+    : tools ? text('发现', 'Discover')
     : location.pathname === '/app/settings' ? text('设置', 'Settings')
     : location.pathname === '/app/notifications' ? text('通知中心', 'Notifications')
     : reviewingTraining ? text('训练核验', 'Training review')
@@ -226,7 +231,7 @@ const Layout: React.FC = () => {
   const parentPath = activeNavigation?.path;
   const parentDestination = parentPath && typeof returnTo === 'string' && returnTo.startsWith(parentPath + '?')
     ? returnTo : parentPath;
-  const fallback = profileView ? '/app/profile'
+  const fallback = tools ? roleHome : profileView ? '/app/profile'
     : thread ? location.pathname
     : userRole === 'patient' && location.pathname === menuPathFor('patient.clinical')
       ? menuPathFor(fileSection.tab === 'scope' ? 'patient.service-packages'
@@ -245,10 +250,11 @@ const Layout: React.FC = () => {
   </>;
   const goBack = () => history.back(fallback);
   const source = history.previous?.path;
-  const sourceLabel = source === roleHome + '?view=tools' ? text('全部功能', 'All tools')
+  const sourceLabel = source === roleHome + '?view=tools' ? text('发现', 'Discover')
     : source === discover ? text('发现', 'Discover')
     : source === '/app/profile' ? text('我的', 'Profile')
-    : source?.split('?')[0] === roleHome + '/clinical' ? text('患者操作台', 'Patient workspace')
+    : source === roleHome + '/patients' ? text('患者列表', 'Patient list')
+    : source?.split('?')[0] === roleHome + '/clinical' ? text('患者工作区', 'Patient workspace')
     : null;
 
   useEffect(() => {
@@ -501,8 +507,8 @@ const Layout: React.FC = () => {
                 {sourceLabel}
               </MuiLink>
             ) : (
-              <MuiLink component={Link} to={roleHome} state={{rootTab:true}} underline="hover" color="text.secondary" variant="body2">
-                {userRole === 'patient' ? text('康复', 'Rehab') : text('工作台', 'Workspace')}
+              <MuiLink component={Link} to={tabPath} state={{rootTab:true}} underline="hover" color="text.secondary" variant="body2">
+                {currentTab ? text(currentTab.cn, currentTab.en) : text('工作台', 'Workspace')}
               </MuiLink>
             )}
             {location.pathname === activeNavigation.path
@@ -521,9 +527,10 @@ const Layout: React.FC = () => {
           {[
             ['patients', text('患者列表', 'Patient list'), ''],
             ['communications', text('医患沟通', 'Messages'), patientId ? '/' + encodeURIComponent(patientId) : ''],
-            ['clinical', text('患者操作台', 'Patient workspace'), contactPath ? '?patientId=' + encodeURIComponent(contactPath) : ''],
+            ['clinical', text('患者工作区', 'Patient workspace'), contactPath ? '?patientId=' + encodeURIComponent(contactPath) : ''],
           ].map(([key, title, suffix]) => (
             <Button data-navigation="" key={key} component={Link} to={section === key ? location : roleHome + '/' + key + suffix}
+              state={key === 'patients' ? listState : undefined}
               onClick={event => { if (section === key) event.preventDefault(); }}
               startIcon={key === 'patients' ? <PeopleOutline /> : key === 'communications' ? <ChatBubbleOutline /> : <MedicalInformationOutlined />}
               aria-current={section === key ? 'page' : undefined}
