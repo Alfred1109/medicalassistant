@@ -307,19 +307,12 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
         </Stack>
       )}
 
-      <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(0,1.9fr) minmax(265px,1fr)' },
-          gap: 2,
-          alignItems: 'start',
-        }}
-      >
+      <Stack useFlexGap spacing={{ xs: 1.5, md: 2 }}>
         <Paper
           component="section"
           elevation={0}
           aria-labelledby="clinical-tasks-title"
-          sx={{ ...card, p: { xs: 1.5, sm: 2.5 } }}
+          sx={{ ...card, p: { xs: 1.5, sm: 2.5 }, order: { xs: 1, md: 2 } }}
         >
           {show('episode') ? (
             <EpisodeInbox embedded actor={actor} initialAfter={taskPosition(actor, false, 'episode', position).after}
@@ -441,96 +434,131 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
             {deferEmptyAlerts && alertPanel}
           </Stack>
         </Paper>
-        <Stack spacing={2} minWidth={0}>
-          {!tasks && (
-            <Paper
-              component="section"
-              variant="outlined"
-              aria-labelledby="clinical-patient-work"
-              sx={{
-                ...card,
-                p: { xs: 1.5, sm: 2 },
-                display: 'grid',
-                alignItems: 'center',
-                gap: 1.5,
-                gridTemplateColumns: 'minmax(0,1fr)',
-              }}
+        {!tasks && (
+          <Paper
+            component="section"
+            variant="outlined"
+            aria-labelledby="clinical-patient-work"
+            sx={{
+              ...card,
+              order: { xs: 2, md: 1 },
+              px: { xs: 1.5, sm: 2 },
+              py: { xs: 1, sm: 0.75 },
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              columnGap: { xs: 1, sm: 2 },
+              rowGap: 1,
+            }}
+          >
+            <Typography
+              id="clinical-patient-work"
+              variant="subtitle2"
+              component="h2"
+              fontWeight={700}
+              sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
             >
-              <Stack spacing={1.5}>
-                <Stack direction="row" alignItems="center" justifyContent="space-between">
-                  <Typography id="clinical-patient-work" variant="subtitle1" component="h2" fontWeight={700}>
-                    {text('患者工作', 'Patient work')}
+              {text('患者工作', 'Patient work')}
+            </Typography>
+            <Stack
+              direction="row"
+              alignItems="center"
+              flexWrap="wrap"
+              useFlexGap
+              columnGap={0.5}
+              rowGap={0.25}
+              sx={{ minWidth: 0 }}
+            >
+              {[
+                {
+                  label: text('在管患者', 'Patients in care'),
+                  value: patientCount.data,
+                  to: `${basePath}/patients`,
+                  loading: patientCount.loading,
+                },
+                {
+                  label: text('团队随访待审', 'Team reviews'),
+                  value: review.error ? null : review.total,
+                  to: `${followupsPath}?status=in_review`,
+                  loading: review.loading,
+                },
+                {
+                  label: text('逾期随访', 'Overdue follow-ups'),
+                  value: overdue.error ? null : overdue.total,
+                  to: `${followupsPath}?status=overdue`,
+                  loading: overdue.loading,
+                },
+              ].map((stat) => (
+                <Stack
+                  key={stat.label}
+                  component={Link}
+                  data-tool-tile=""
+                  to={stat.to}
+                  direction="row"
+                  alignItems="center"
+                  spacing={0.5}
+                  sx={{
+                    minHeight: { xs: 36, sm: 40 },
+                    px: { xs: 0.75, sm: 1.25 },
+                    borderRadius: 'var(--radius-control)',
+                    textDecoration: 'none',
+                    color: 'text.primary',
+                    whiteSpace: 'nowrap',
+                    position: 'relative',
+                    '&:first-of-type': { pl: { xs: 0, sm: 1 } },
+                    '&:hover': { bgcolor: 'action.hover' },
+                    '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
+                    '&:not(:first-of-type)::before': {
+                      content: '""',
+                      display: { xs: 'none', sm: 'block' },
+                      width: '1px',
+                      height: '1em',
+                      bgcolor: 'divider',
+                      position: 'absolute',
+                      left: 0,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                    },
+                  }}
+                >
+                  <Typography component="span" variant="body2" color="text.secondary">
+                    {stat.label}
+                  </Typography>
+                  <Typography
+                    component="span"
+                    variant="body2"
+                    fontWeight={700}
+                    sx={{ fontVariantNumeric: 'tabular-nums' }}
+                  >
+                    {stat.loading ? '…' : (stat.value ?? '—')}
                   </Typography>
                 </Stack>
-                <PatientSelect
-                  key={identity}
-                  role={actor.role}
-                  actorId={actor.id}
-                  size="small"
-                  fullWidth
-                  label={text('搜索患者', 'Search patients')}
-                  onChange={(patient) => {
-                    if (patient)
-                      navigate(`${basePath}/clinical?patientId=${encodeURIComponent(patient.id)}`, {
-                        state: { workspacePatient: patient },
-                      });
-                  }}
-                />
-                {Boolean(patientCount.error) && (
-                  <Button size="small" onClick={patientCount.reload}>
-                    {text('患者数量读取失败，重试', 'Patient count unavailable. Retry')}
-                  </Button>
-                )}
-              </Stack>
-              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,7rem),1fr))' }}>
-                {[
-                  {
-                    label: text('在管患者', 'Patients in care'),
-                    value: patientCount.data,
-                    to: `${basePath}/patients`,
-                    loading: patientCount.loading,
-                  },
-                  {
-                    label: text('团队随访待审', 'Team reviews'),
-                    value: review.error ? null : review.total,
-                    to: `${followupsPath}?status=in_review`,
-                    loading: review.loading,
-                  },
-                  {
-                    label: text('逾期随访', 'Overdue follow-ups'),
-                    value: overdue.error ? null : overdue.total,
-                    to: `${followupsPath}?status=overdue`,
-                    loading: overdue.loading,
-                  },
-                ].map((stat) => (
-                  <Stack
-                    key={stat.label}
-                    component={Link}
-                    data-tool-tile=""
-                    to={stat.to}
-                    sx={{
-                      py: 1,
-                      px: 0.5,
-                      textDecoration: 'none',
-                      color: 'text.primary',
-                      alignItems: 'center',
-                      '&:not(:first-of-type)': { borderLeft: 1, borderColor: 'divider' },
-                      '&:hover': { bgcolor: 'action.hover' },
-                    }}
-                  >
-                    <Typography variant="body2" color="text.secondary" textAlign="center">
-                      {stat.label}
-                    </Typography>
-                    <Typography fontSize="var(--rehab-metric)" fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                      {stat.loading ? '…' : (stat.value ?? '—')}
-                    </Typography>
-                  </Stack>
-                ))}
-              </Box>
-            </Paper>
-          )}
-        </Stack>
-      </Box>
+              ))}
+              {Boolean(patientCount.error) && (
+                <Button size="small" onClick={patientCount.reload} sx={{ whiteSpace: 'nowrap' }}>
+                  {text('患者数量读取失败，重试', 'Patient count unavailable. Retry')}
+                </Button>
+              )}
+            </Stack>
+            <Box sx={{ width: { xs: '100%', md: 240 }, ml: { md: 'auto' }, flexShrink: 0 }}>
+              <PatientSelect
+                key={identity}
+                role={actor.role}
+                actorId={actor.id}
+                size="small"
+                fullWidth
+                label={text('搜索患者', 'Search patients')}
+                onChange={(patient) => {
+                  if (patient)
+                    navigate(`${basePath}/clinical?patientId=${encodeURIComponent(patient.id)}`, {
+                      state: { workspacePatient: patient },
+                    });
+                }}
+              />
+            </Box>
+          </Paper>
+        )}
+      </Stack>
     </Stack>
   );
 }
