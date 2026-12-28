@@ -573,3 +573,17 @@ A：逐步向导，首次建方案较顺，但发布后复查、跨阶段补录�
 - 以 `33c026b` 为改前版本，用 Chrome 和同一组合成病例对比随访页。[桌面改前](../output/patient-tabs/before/followup1440.png) · [桌面改后](../output/patient-tabs/final/followup1440.png) · [320px 改前](../output/patient-tabs/before/followup320.png) · [320px 改后](../output/patient-tabs/final/followup320.png) · [方案长页](../output/patient-tabs/final/draft-scroll960.png)
 - 独立评审发现返回总览会丢失所选方案，以及工具遮挡键盘焦点。修复后复验慢网下的双方案恢复、工具末项移出、回车打开评估和继续填写。随访仍以患者为范围，方案核验失败可重试。换患者后不沿用原方案。[浏览器回归](../frontend/tests/patient-panorama-browser.test.cjs)覆盖七个主标签、随访错配、长页和键盘切换。
 - 本地 Web 318 项通过，无跳过。最后调整方案编辑侧栏可用高度并清理知情同意页的多余分号后，构建、ESLint 与相关 10 项复测通过。截图位于本机忽略目录，未做真机、屏幕阅读器或线上验收。
+
+## 2026-12-28｜医生工作台任务图标（本地，G2）
+
+- [医生首页](../frontend/src/pages/Clinical/ClinicianHome.tsx)改动跨页入口。原先仅有预警、训练、审阅三个快捷操作，现可从两行四列图标直达任务中心五个分类、随访审阅、逾期跟进及全部任务。窄屏用“入组准备”简称，进入后显示“入组与方案准备”。当工作区可用宽度不超过 16rem 时改为两列，以容纳放大文字。
+- 使用同一组合成任务对比本地 Chrome 的[桌面改前](../output/home-task-icons/before/doctor1440.png)、[桌面改后](../output/home-task-icons/after/doctor1440.png)、[手机改前](../output/home-task-icons/before/doctor390.png)、[手机改后](../output/home-task-icons/after/doctor390.png)及 [320px](../output/home-task-icons/after/doctor320.png)。治疗师在这三个宽度的截图与改前一致。截图保存在本机忽略目录。
+- 独立评审逐项打开八个入口并返回，已核对分类、筛选和焦点恢复。[浏览器测试](../frontend/tests/clinical-home-counts-browser.test.cjs)覆盖四列排列、读取失败与重试。训练核验、随访审阅、逾期跟进沿用各自的总数，未知或零不显示角标。修正 200% 字号时大数角标折行，复核[大字](../output/home-task-icons/after/large.png)和[深色](../output/home-task-icons/after/dark.png)显示。未发布或做真机验收。
+
+## 2026-12-28｜医护工作台待处理工作（本地，G2）
+
+- 医生和康复治疗师在首页按类别找到患者，辨别可审阅和仅可查看的随访，完成操作后能回到来源。本次跨入组、训练、预警、随访和疗程预览调整呈现，保留角色顺序与授权判断。以刚完成四列任务图标的本地工作区为改前基线。
+- [分组标题](../frontend/src/pages/Clinical/TaskGroupHeader.tsx)沿用入口图标，标题、已知总数与分类操作放在同一栏。姓名和读数优先，说明、负责人和时间在其后。逾期标题使用已有暖色和文字，预警级别来自原始记录。分类读取失败保留重试，不显示虚假的零。无预警时保留处置历史，合并重复的空提示。
+- Chrome 使用同一组合成任务对比 [390px 改前](../output/home-pending/before/doctor390.png)、[390px 改后](../output/home-pending/after/doctor390.png)、[1440px 改前](../output/home-pending/before/doctor1440.png)、[1440px 改后](../output/home-pending/after/doctor1440.png)、[治疗师 320px 改前](../output/home-pending/before/health_manager320.png)和[改后](../output/home-pending/after/health_manager320.png)。另核对[深色](../output/home-pending/after/doctordark320.png)、[大字](../output/home-pending/after/doctorlarge320.png)、英文与[失败重试](../output/home-pending/after/doctorerror390.png)。截图保存在本机忽略目录。
+- 独立评审通过。两种角色在合成任务中均可用键盘打开本人负责的审阅并返回，其他人的任务进入查看。预警处置历史可用 Esc 关闭并恢复焦点。[回归测试](../frontend/tests/clinical-home-counts-browser.test.cjs)核对分组顺序、行内操作、计数、重试与空提示。分开排版姓名和训练项目时曾漏掉分隔点，已恢复并保留字重差异。[医生完整预览](../output/home-pending/after/doctor390-tasks.png) · [治疗师完整预览](../output/home-pending/after/health_manager390-tasks.png)
+- Vite 构建、TypeScript 和 ESLint 通过。最终 Web 回归分批通过 318 项，无跳过。并行运行时四角色导航曾在患者场景触发整组 45 秒超时，单独串行复验四角色导航用时 28.4 秒，未调整超时或断言。未使用真实患者数据，未做真机、屏幕阅读器或线上验收。

@@ -25,7 +25,7 @@ React、TypeScript、Vite、Material UI、Redux Toolkit 与 Axios。浏览器负
 | [组织机构管理](src/pages/Admin/OrganizationManagement.tsx) | `/app/admin/organizations`。搜索、添加和启停机构，不能以机构启停替代成员授权 |
 | [医学内容审核](src/pages/Clinical/ContentReviewRegistry.tsx) | `/app/content-review`。管理员可从工作台直达 `?status=returned`；医生默认待审。状态和页码可刷新恢复，历史与当前意见分开，审核通过不等于发布 |
 | [问卷任务](src/pages/Integration/FormFillTasksPage.tsx) | 管理员、医生、健康管理师各自工作台路径下的 `form-fill`。创建前核对患者、来源、用途与可选随访；校验回执后进入任务并保留返回筛选 |
-| [医护工作台](src/pages/Clinical/ClinicianHome.tsx) | `/app/doctor` 或 `/app/health-manager`。医生优先处理预警、训练核验和随访审阅，康复治疗师优先跟进今日随访和各类随访状态。疗程预览按原队列顺序最多展示两份未核对清单，不推算患者总数或风险顺序 |
+| [医护工作台](src/pages/Clinical/ClinicianHome.tsx) | `/app/doctor` 或 `/app/health-manager`。医生首页每行四个图标，可直达任务中心的五个分类、随访审阅、逾期跟进和全部任务。训练核验、随访审阅和逾期跟进各自显示已确认的待办数。康复治疗师优先跟进今日随访和各类随访状态。疗程预览按原队列顺序最多展示两份未核对清单，不推算患者总数或风险顺序 |
 | [医护患者](src/pages/Doctor/PatientManagement.tsx) | 角色首页路径追加 `/patients`。列表可管理跨患者随访、问卷和医生文档。进入患者工作区后在页首核对姓名和编号尾号。[更多](src/components/common/PatientNavigation.tsx)按病历与档案、评估与干预、数据与设备分组。医生可打开该患者的文档与知情同意，治疗师可查看健康数据时间线和阈值 |
 | [医护发现](src/components/Layout/ProfileMenu.tsx) | 角色首页路径追加 `/discover`。展示练习库、智能问答、质量监管和联邦研究，医生另有知识中心和医学内容审核登记。可跨菜单搜索角色有权使用的功能。全局搜索不带入上次访问的患者。兼容旧 `?view=tools` 入口 |
 | [医护我的](src/pages/Profile/ProfileCollections.tsx) | “我的工作”提供数据统计，医生还可管理定时报表。个人资料、设置和帮助保留在“我的” |

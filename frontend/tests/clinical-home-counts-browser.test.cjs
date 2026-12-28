@@ -20,6 +20,8 @@ test('clinician home displays authorized counts and leaves failures explicit', {
     await page.context().addCookies([{name:'__Host-rehab_csrf', value:'test-csrf', url:origin, secure:true}]);
     let created;
     let failCounts = false;
+    let trainingCount = 6;
+    let noReviews = false;
     let failPreparation = true;
     await page.route('**/*', async route => {
       const url = new URL(route.request().url()).pathname.replace(/^\/medical/, '');
@@ -35,9 +37,16 @@ test('clinician home displays authorized counts and leaves failures explicit', {
       }
       if (url.endsWith('/followup-workbench')) {
         const limit = Number(new URL(route.request().url()).searchParams.get('limit'));
-        json = { items: [], total: limit === 3 ? 4 : 0, skip: 0, limit };
+        const status = new URL(route.request().url()).searchParams.get('status');
+        const total = !noReviews && limit === 3 ? 4 : 0;
+        const items = total ? [{id: 'visit-' + status, patient_id:'demo', patient_name:'示例姓名',
+          status, provider_id:'test-' + role, follow_up_type:'phone', scheduled_date:'2026-12-23T07:30:00Z'}] : [];
+        json = { items, total, skip: 0, limit };
       }
-      if (url.endsWith('/training-review-queue')) json = { items: [], total: 6 };
+      if (url.endsWith('/training-review-queue')) {
+        if (failCounts) return route.fulfill({ status: 503, json: { detail: 'unavailable' } });
+        json = { items: [], total: trainingCount };
+      }
       if (url.endsWith('/health-records/case-3')) json = { name: '准备患者3' };
       if (url.endsWith('/rehabilitation/plans') && route.request().method() === 'POST') {
         created = { ...route.request().postDataJSON(), _id: 'new-draft', content_revision: 1 };
@@ -77,6 +86,54 @@ test('clinician home displays authorized counts and leaves failures explicit', {
     const countCard = work.getByRole('link', { name: /^在管患者/ });
     await countCard.getByText('7', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    const reviewed = tasks.getByRole('region', { name:'待医护审阅' });
+    const overdue = tasks.getByRole('region', { name:'逾期随访' });
+    const reviewAction = reviewed.getByRole('link', { name:'审阅', exact:true });
+    assert.equal(new URL(await reviewAction.getAttribute('href'), origin).searchParams.get('action'), 'review');
+    assert.equal(new URL(await overdue.getByRole('link', { name:'查看', exact:true }).getAttribute('href'), origin).searchParams.get('action'), 'details');
+    const expected = role === 'doctor' ? [preparation, reviewed, overdue] : [overdue, reviewed, preparation];
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({width, height:844});
+      const headers = await Promise.all(expected.map(section => section.locator('header').boundingBox()));
+      assert.ok(headers[0].y < headers[1].y && headers[1].y < headers[2].y);
+      assert.ok(headers.every(header => header.x === headers[0].x && header.height === headers[0].height && header.height >= 44));
+      const patient = await reviewed.getByText('示例姓名').boundingBox();
+      const action = await reviewAction.boundingBox();
+      assert.ok(patient.x + patient.width <= action.x && patient.y < action.y + action.height && action.height >= 44);
+      assert.ok(await tasks.evaluate(panel => panel.scrollWidth <= panel.clientWidth));
+    }
+    await page.setViewportSize({width:390, height:844});
+    const grid = page.getByRole('navigation', { name: '临床核对' });
+    if (role === 'doctor') {
+      const paths = ['tasks?queue=episode', 'tasks?queue=preparation', 'tasks?queue=alerts', 'tasks?queue=training',
+        'tasks?queue=followups', 'follow-ups?status=in_review', 'follow-ups?status=overdue', 'tasks'];
+      const links = grid.getByRole('link');
+      assert.deepEqual(await links.evaluateAll(items => items.map(link => link.getAttribute('href'))),
+        paths.map(path => '/medical/app/doctor/' + path));
+      for (const width of [1440, 320, 390]) {
+        await page.setViewportSize({width, height:844});
+        const layout = await links.evaluateAll(items => items.map(link => {
+          const icon = link.querySelector('svg').getBoundingClientRect();
+          return { x: icon.x, y: icon.y, fits: link.scrollWidth <= link.clientWidth && link.clientWidth >= 44 && link.clientHeight >= 44 };
+        }));
+        assert.ok(layout.every((item,i) => item.fits && item.y === layout[i < 4 ? 0 : 4].y && item.x === layout[i%4].x));
+        assert.ok(layout[4].y > layout[0].y && new Set(layout.map(item => item.x)).size === 4);
+        await grid.getByRole('link', {name:width === 1440 ? '入组与方案准备' : '入组准备', exact:true}).waitFor();
+      }
+      await grid.getByRole('link', { name: '随访审阅 · 4' }).waitFor();
+      await grid.getByRole('link', { name: '逾期跟进 · 4' }).waitFor();
+      const tile = grid.getByRole('link', { name: '入组准备', exact:true });
+      await links.first().focus();
+      await page.keyboard.press('Tab');
+      assert.ok(await tile.evaluate(el => el.matches(':focus-visible')));
+      await page.keyboard.press('Enter');
+      await page.getByRole('navigation', { name: '任务分类' }).getByRole('link', { name: '入组与方案准备', current:'page' }).waitFor();
+      await page.goBack();
+      await grid.locator('a:focus[href$="queue=preparation"]').waitFor();
+    } else {
+      assert.equal(await grid.count(), 0);
+      assert.equal(await page.getByRole('navigation', { name: '随访日程' }).getByRole('link').count(), 4);
+    }
     failCounts = true;
     await page.reload();
     const retry = work.getByRole('button', { name: '患者数量读取失败，重试' });
@@ -84,6 +141,20 @@ test('clinician home displays authorized counts and leaves failures explicit', {
     await countCard.getByText('—', { exact: true }).waitFor();
     assert.equal(await work.getByText('7', { exact: true }).count(), 0);
     failCounts = false;
+    if (role === 'doctor') {
+      const retryTraining = tasks.getByRole('region', { name: '待核验训练' }).getByRole('button', { name: '重试' });
+      await retryTraining.waitFor();
+      await grid.getByRole('link', { name: '训练核验', exact:true }).waitFor();
+      trainingCount = 126;
+      await retryTraining.click();
+      const training = grid.getByRole('link', { name: '训练核验 · 126' });
+      const badge = training.getByText('99+', { exact:true });
+      await badge.waitFor();
+      await page.evaluate(() => document.documentElement.style.fontSize = '200%');
+      assert.ok(await badge.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth));
+      assert.ok((await badge.boundingBox()).y + (await badge.boundingBox()).height <= (await training.locator('svg').boundingBox()).y + 2);
+      await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
+    }
     await retry.click();
     await countCard.getByText('7', { exact: true }).waitFor();
     await retry.waitFor({ state: 'hidden' });
@@ -123,6 +194,18 @@ test('clinician home displays authorized counts and leaves failures explicit', {
     await page.getByRole('button', { name: '不限日期查看逾期随访' }).click();
     await page.waitForURL('**/follow-ups?status=overdue');
     assert.equal(new URL(page.url()).search, '?status=overdue');
+    noReviews = true;
+    trainingCount = 0;
+    await page.goto(origin + '/medical/app/' + base);
+    await tasks.getByText('暂无预警、待审阅或逾期随访及待核验训练。').waitFor();
+    assert.equal(await tasks.getByText('暂无待处置预警。').count(), 0);
+    const history = tasks.getByRole('button', {name:'处置历史'});
+    const first = preparation.getByRole('link', {name:'开始初评：准备患者0'});
+    assert.ok((await first.boundingBox()).y < (await history.boundingBox()).y);
+    await history.press('Enter');
+    await page.getByRole('dialog', {name:'预警处置历史'}).waitFor();
+    await page.keyboard.press('Escape');
+    await tasks.locator('button:focus').filter({hasText:'处置历史'}).waitFor();
     await page.close();
   }
 });

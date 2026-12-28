@@ -6,6 +6,7 @@ import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { rehabReports, type PreparationItem } from '../../services/rehabReports';
 import { careDestinations, careRouteState, preparationAction } from '../../utils/clinicalNavigation';
 import { taskSource } from '../../utils/clinicalTasks';
+import TaskGroupHeader, { TaskGroupLink } from './TaskGroupHeader';
 
 type Actor = { role: string; id: string };
 
@@ -39,24 +40,27 @@ export default function PreparationQueue({ actor, preview, taskPath }: {
   const origin = taskSource(actor, preview, 'preparation', { page });
   const title = text('入组与方案准备', 'Intake and planning');
   return <Box component="section" aria-label={title}>
-    <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
+    {preview ? (
+      <TaskGroupHeader kind="preparation" title={title} count={data?.total}>
+        <TaskGroupLink to={path} name={text('全部准备事项','All preparation tasks')} />
+      </TaskGroupHeader>
+    ) : (
       <Typography variant="subtitle1" component="h3" fontWeight={600}>
-        {preview ? title : text('在管患者', 'Patients in care')}{data && ' · ' + data.total}
+        {text('在管患者', 'Patients in care')}{data && ' · ' + data.total}
       </Typography>
-      {preview && <Button variant="text" component={Link} to={path} size="small">{text('全部准备事项','All preparation tasks')}</Button>}
-    </Stack>
+    )}
     {loading && <Typography role="status">{text('核对患者进度中…', 'Checking patient progress…')}</Typography>}
     {!!error && <Alert severity="warning" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>
       {text('准备事项读取失败', 'Could not load preparation tasks')}
     </Alert>}
-    {data?.items.map(item => {
+    {data?.items.map((item, index) => {
       const state = careRouteState(actor, item.patient_id, null, undefined, item.step === 'draft'
         ? { planId: item.plan_id, stage: 'basis' } : undefined);
       const [label, href] = preparationAction(item.step, careDestinations(actor.role, item.patient_id, state.planContext), text);
       return <Stack key={item.patient_id} direction="row" alignItems="center" justifyContent="space-between" gap={1}
-        sx={{borderTop:1, borderColor:'divider', py:1, overflowWrap:'anywhere'}}>
+        sx={{borderTop:preview && index === 0 ? 0 : 1, borderColor:'divider', py:1, overflowWrap:'anywhere'}}>
         <Typography fontWeight={600} sx={{minWidth:0}}>{item.patient_name}</Typography>
-        <Button variant="contained" component={Link} to={href} state={{...state, ...origin(item.patient_id, state.planContext?.planId)}}
+        <Button variant={preview ? 'outlined' : 'contained'} size={preview ? 'small' : 'medium'} component={Link} to={href} state={{...state, ...origin(item.patient_id, state.planContext?.planId)}}
           aria-label={label + '：' + item.patient_name} sx={{minHeight:44, maxWidth:'64%', flexShrink:0}}>{label}</Button>
       </Stack>;
     })}
