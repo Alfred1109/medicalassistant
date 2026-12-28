@@ -183,7 +183,7 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
   await page.waitForURL('**/doctor/health-records/patient-a');
   await page.goto(origin+'/medical/app/doctor/clinical?patientId=patient-a');
   for (const [name,route] of [['康复评估报告','rehab-assessment'],['训练推荐','exercise-recommendations']]) {
-    if (route === 'exercise-recommendations') await page.getByRole('button',{name:'更多患者工具'}).click();
+    if (!await page.getByRole('navigation',{name:'患者相关工具'}).isVisible()) await page.getByRole('button',{name:'更多患者工具'}).click();
     await page.getByRole('main').getByRole('link',{name,exact:true}).click();
     await page.waitForURL('**/app/'+route+'?patientId=patient-a');
     const next = page.getByRole('navigation',{name:'患者康复流程'});

@@ -151,6 +151,29 @@ class ClinicalWorkspaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result["patient_tasks"], {"review_count": 1, "next": {
                 "kind": kind, "id": str(visit["_id"])}})
 
+    async def test_staff_overview_uses_actual_creation_dates_and_no_demographic_defaults(self):
+        db = Database()
+        patient, doctor = ObjectId(), ObjectId()
+        db.users.docs.extend([{"_id": patient, "role": "patient", "age": 58, "gender": "female",
+                               "name": "甲", "practitioners": [str(doctor)]},
+                              {"_id": doctor, "role": "doctor"}])
+        created = datetime(2026, 11, 5, tzinfo=timezone.utc)
+        db.followup_records.docs.append({"_id": ObjectId(), "patient_id": str(patient),
+                                          "scheduled_date": datetime(2027, 1, 1), "created_at": created})
+        db.rehab_plans.docs.append({"_id": ObjectId(), "patient_id": str(patient), "created_at": "unknown"})
+        actor = SimpleNamespace(id=doctor, role="doctor")
+        result = await portrait(db, actor, str(patient))
+        self.assertEqual(result["patient"]["age"], 58)
+        self.assertEqual(result["patient"]["gender"], "female")
+        self.assertEqual(result["timeline"][0]["created_at"], created)
+        self.assertNotIn("created_at", result["timeline"][1])
+        db.users.docs[0].update(age=0, gender=None)
+        result = await portrait(db, actor, str(patient))
+        self.assertNotIn("age", result["patient"])
+        self.assertNotIn("gender", result["patient"])
+        own = await portrait(db, SimpleNamespace(id=patient, role="patient"), str(patient))
+        self.assertNotIn("created_at", own["timeline"][0])
+
     async def test_portrait_keeps_missing_time_and_void_plans_visible(self):
         db = Database()
         patient_id = ObjectId()
@@ -305,6 +328,16 @@ class ClinicalWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["parse_status"], "not_parsed")
         self.assertEqual(report["extracted_values"], [])
         reviewed = await review_report(db, doctor, report["id"], accepted=True, note="人工核对原件，未自动提取指标。", expected_version=0)
+
+        async def report_state():
+            result = await portrait(db, doctor, str(patient_id))
+            return next(item["state"] for item in result["timeline"] if item["kind"] == "report")
+
+        self.assertEqual(await report_state(), "reviewed")
+        row = db.clinical_reports.docs[0]
+        row["report_date"] = "2026-11-11"
+        self.assertEqual(await report_state(), "needs_review")
+        row["report_date"] = "2026-11-10"
         finding = await add_finding(db, doctor, report["id"], "收缩压", "120", "mmHg", expected_version=1)
         self.assertEqual(reviewed["review_status"], "reviewed")
         self.assertEqual(finding["parse_status"], "not_parsed")

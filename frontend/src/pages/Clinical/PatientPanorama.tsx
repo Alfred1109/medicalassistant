@@ -7,6 +7,7 @@ import api from '../../services/httpClient';
 import { formatAppDate } from '../../utils/dateTime';
 import { careDestinations, type CareRouteState } from '../../utils/clinicalNavigation';
 import type { Chart } from '../Doctor/ChartEntry';
+import CareJourney from './CareJourney';
 import PatientIntakePanel from './PatientIntakePanel';
 import Episode, { readEpisode } from '../RehabPlan/Episode';
 import { ReviewSteps } from '../RehabPlan/PlanOverview';
@@ -14,11 +15,16 @@ import { ReportPeriods } from '../RehabPlan/ReportPeriods';
 
 export function planStageLabel(plan: Plan, text: (zh: string, en: string) => string) {
   switch (plan.care_stage) {
-    case 'completed': return text('已结束', 'Ended');
-    case 'active': return text('已发布 · 执行中', 'Published · in progress');
-    case 'draft': return text('未发布', 'Unpublished');
-    case 'unknown': return text('状态待核实', 'Check status');
-    default: return plan.published ? text('已发布', 'Published') : text('未发布', 'Unpublished');
+    case 'completed':
+      return text('已结束', 'Ended');
+    case 'active':
+      return text('已发布 · 执行中', 'Published · in progress');
+    case 'draft':
+      return text('未发布', 'Unpublished');
+    case 'unknown':
+      return text('状态待核实', 'Check status');
+    default:
+      return plan.published ? text('已发布', 'Published') : text('未发布', 'Unpublished');
   }
 }
 
@@ -77,15 +83,25 @@ function FunctionHistory({ patientId, href, state }: { patientId: string; href: 
     ),
   );
   const [all, setAll] = useState(false);
-  const comparisons = result.data?.map(row => {
-    const [latest, previous] = row.points;
-    const conflict = latest?.value === null || previous?.value === null;
-    const comparable = !conflict && previous && latest && Date.parse(latest.at) > Date.parse(previous.at);
-    const changed = comparable && latest.value !== previous.value;
-    return { row, priority: conflict ? 0 : changed ? 1 : 2,
-      label: conflict ? text('需核对', 'Check records') : !comparable ? text('暂无可比记录', 'No comparison')
-        : changed ? text('限定值变化', 'Qualifier changed') : text('限定值相同', 'Same qualifier') };
-  }).sort((a, b) => a.priority - b.priority);
+  const comparisons = result.data
+    ?.map((row) => {
+      const [latest, previous] = row.points;
+      const conflict = latest?.value === null || previous?.value === null;
+      const comparable = !conflict && previous && latest && Date.parse(latest.at) > Date.parse(previous.at);
+      const changed = comparable && latest.value !== previous.value;
+      return {
+        row,
+        priority: conflict ? 0 : changed ? 1 : 2,
+        label: conflict
+          ? text('需核对', 'Check records')
+          : !comparable
+            ? text('暂无可比记录', 'No comparison')
+            : changed
+              ? text('限定值变化', 'Qualifier changed')
+              : text('限定值相同', 'Same qualifier'),
+      };
+    })
+    .sort((a, b) => a.priority - b.priority);
   const sources: Record<string, string> = {
     manual: text('手工', 'Manual'),
     followup: text('随访', 'Follow-up'),
@@ -93,7 +109,7 @@ function FunctionHistory({ patientId, href, state }: { patientId: string; href: 
   };
   return (
     <Paper component="section" variant="outlined" sx={section}>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap">
+      <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} mb={1}>
         <Typography component="h2" variant="h6">
           {text('功能变化', 'Function over time')}
         </Typography>
@@ -105,13 +121,15 @@ function FunctionHistory({ patientId, href, state }: { patientId: string; href: 
       {result.data?.length === 0 && (
         <Typography mt={1}>{text('暂无已审核的数值记录。', 'No reviewed numeric records.')}</Typography>
       )}
-      {comparisons?.slice(0, all ? undefined : 3).map(({row, label, priority}) => (
+      {comparisons?.slice(0, all ? undefined : 3).map(({ row, label, priority }) => (
         <Box key={row.code + ':' + row.source} sx={{ mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
           <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap">
-          <Typography fontWeight={600}>
-            {row.name} {row.code !== row.name && row.code} · {sources[row.source] || row.source}
-          </Typography>
-          <Typography variant="body2" color={priority === 0 ? 'warning.dark' : 'text.secondary'}>{label}</Typography>
+            <Typography fontWeight={600}>
+              {row.name} {row.code !== row.name && row.code} · {sources[row.source] || row.source}
+            </Typography>
+            <Typography variant="body2" color={priority === 0 ? 'warning.dark' : 'text.secondary'}>
+              {label}
+            </Typography>
           </Stack>
           <Box
             sx={{
@@ -151,7 +169,9 @@ function PlanContext({
   doctor,
   state,
   patientName,
+  priorityVisit,
 }: {
+  priorityVisit: boolean;
   patientId: string;
   plan: Plan;
   doctor: boolean;
@@ -163,7 +183,7 @@ function PlanContext({
     useCallback((signal: AbortSignal) => readEpisode(plan.id, patientId, 0, signal), [plan.id, patientId]),
   );
   const data = episode.data;
-  const to = careDestinations(doctor ? 'doctor' : 'health_manager', patientId, state.planContext);
+  const role = doctor ? 'doctor' : 'health_manager';
   const goal = data?.assignment?.goal;
   const closure = data?.course?.closure;
   return (
@@ -193,13 +213,31 @@ function PlanContext({
               {data.facts && (
                 <Typography variant="body2">
                   {text('训练自报', 'Reports')} {data.facts.reports} · {text('已核验', 'Verified')}{' '}
-                  {data.facts.verified} · <Box component="span" sx={{whiteSpace:'nowrap'}}>{text('到期待验收周期', 'Cycles due')} {data.facts.expired_cycles}</Box>
+                  {data.facts.verified} ·{' '}
+                  <Box component="span" sx={{ whiteSpace: 'nowrap' }}>
+                    {text('到期待验收周期', 'Cycles due')} {data.facts.expired_cycles}
+                  </Box>
                 </Typography>
               )}
-              {data.overview && <>
-                <ReportPeriods periods={data.overview.periods} />
-                {!data.closed && !closure && <ReviewSteps steps={data.overview.steps} patientId={patientId} planId={plan.id} state={state} />}
-              </>}
+            </>
+          ) : (
+            <Typography>{text('此方案尚未关联疗程。', 'No episode linked to this plan.')}</Typography>
+          )}
+        </>
+      )}
+      <CareJourney patientId={patientId} role={role} planId={plan.id} state={state} priorityVisit={priorityVisit} />
+      {data && (
+        <>
+          {goal && (
+            <>
+              {data.overview && (
+                <>
+                  <ReportPeriods periods={data.overview.periods} />
+                  {!data.closed && !closure && (
+                    <ReviewSteps steps={data.overview.steps} patientId={patientId} planId={plan.id} state={state} />
+                  )}
+                </>
+              )}
               {closure ? (
                 <Alert severity="info">
                   {text('疗程已结案', 'Episode concluded')} · {date(closure.at)}
@@ -208,32 +246,27 @@ function PlanContext({
                 </Alert>
               ) : (
                 data.closed && (
-                  <Typography>{data.course?.ready
-                    ? text('各方案已结束，医生可在下方疗程中核对复评与结案依据。', 'Plans ended. The doctor can check reassessment and closure evidence below.')
-                    : text('方案已结束，疗程尚未结案。', 'Plan ended. Episode not concluded.')}</Typography>
+                  <Typography>
+                    {data.course?.ready
+                      ? text(
+                          '各方案已结束，医生可在下方疗程中核对复评与结案依据。',
+                          'Plans ended. The doctor can check reassessment and closure evidence below.',
+                        )
+                      : text('方案已结束，疗程尚未结案。', 'Plan ended. Episode not concluded.')}
+                  </Typography>
                 )
               )}
             </>
-          ) : (
-            <Typography>{text('此方案尚未关联疗程。', 'No episode linked to this plan.')}</Typography>
           )}
-          <Stack direction="row" gap={1} flexWrap="wrap">
-            <Button component={Link} to={to.plan} state={state} variant="contained">
-              {text('打开方案', 'Open plan')}
-            </Button>
-            <Button component={Link} to={to.progress} state={state}>
-              {text('执行与核验', 'Execution')}
-            </Button>
-          </Stack>
           <Divider />
-          <Typography component="h3" variant="subtitle1" fontWeight={700}>
-            {text('全程协作助手', 'Care assistant')}
-          </Typography>
           <Typography variant="body2" color="text.secondary">
-            {!data.overview && data.facts?.pending_review && text('本方案有训练反馈待核验。', 'Training feedback needs review. ')}
-            {text('可按当前方案分析病历、评估、执行与随访依据。建议需人工核对，不会自动发布。',
-              'Analyze the chart, assessment, training and follow-up evidence for this plan. Review suggestions before use; nothing is published automatically.')}
-
+            {!data.overview &&
+              data.facts?.pending_review &&
+              text('本方案有训练反馈待核验。', 'Training feedback needs review. ')}
+            {text(
+              '可按当前方案分析病历、评估、执行与随访依据。建议需人工核对，不会自动发布。',
+              'Analyze the chart, assessment, training and follow-up evidence for this plan. Review suggestions before use; nothing is published automatically.',
+            )}
           </Typography>
         </>
       )}
@@ -256,6 +289,9 @@ export default function PatientPanorama({
   doctor,
   state,
   plans,
+  priorityVisit,
+  timeline,
+  labels,
   selected,
   onSelect,
 }: {
@@ -265,6 +301,9 @@ export default function PatientPanorama({
   doctor: boolean;
   state: RouteState;
   plans: Plan[];
+  priorityVisit: boolean;
+  timeline: { kind: string; id: string; state: string; created_at?: string }[];
+  labels: Record<string, string>;
   selected: string;
   onSelect: (id: string) => void;
 }) {
@@ -286,25 +325,64 @@ export default function PatientPanorama({
   const [expanded, setExpanded] = useState(false);
   const facts = chart.data?.confirmed_facts;
   const visits = chart.data?.timeline;
+  const role = doctor ? 'doctor' : 'health_manager';
+  const to = careDestinations(role, patientId, state.planContext);
+  // Visit dates are local calendar days. Other entries describe when records were added.
+  const events = [
+    ...(visits ?? []).map((visit) => ({
+      key: 'visit-' + visit.encounter,
+      day: formatAppDate(visit.date, 'day', { parse: 'iso' }),
+      body: (
+        <>
+          <Typography variant="body2">
+            {text('就诊', 'Visit')} · {visit.author}
+          </Typography>
+          <Typography>{visit.complaint}</Typography>
+          {visit.revisions.map((n) => (
+            <Button
+              component={Link}
+              state={state}
+              size="small"
+              key={n}
+              to={to.chart + '&revision=' + n}
+              sx={{ mr: 0.5, mt: 0.5 }}
+            >
+              {text('病历', 'Chart')} v{n}
+            </Button>
+          ))}
+        </>
+      ),
+    })),
+    ...timeline.map((item) => ({
+      key: item.kind + '-' + item.id,
+      day: formatAppDate(item.created_at, 'day', { assumeUtc: true }),
+      body: (
+        <Typography>
+          {labels[item.kind] || item.kind}
+          {text('录入', ' added')} · {labels[item.state] || item.state}
+        </Typography>
+      ),
+    })),
+  ].sort((a, b) => b.day.localeCompare(a.day));
   const plan = plans.find((p) => p.id === selected);
-  const chartPath = base + '/health-records/' + id + '?entry=chart';
+  const chartPath = to.chart;
   const empty = text('未列出', 'Not listed');
   return (
     <Box
       sx={{
         display: 'grid',
         gap: 2,
-        gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(0,1.5fr) minmax(0,1fr)' },
+        gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(0,1.15fr) minmax(0,1fr)' },
         alignItems: 'start',
       }}
     >
       <Paper component="section" variant="outlined" sx={section}>
-        <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap">
+        <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} mb={1}>
           <Typography component="h2" variant="h6">
-            {text('临床事实', 'Clinical facts')}
+            {text('病历摘要', 'Clinical summary')}
           </Typography>
           <Button component={Link} to={chartPath} state={state}>
-            {text('核对病历', 'Check chart')}
+            {doctor ? text('核对病历', 'Check chart') : text('查看病历', 'View chart')}
           </Button>
         </Stack>
         <ReadState resource={chart} label={text('病历', 'Chart')} />
@@ -323,7 +401,10 @@ export default function PatientPanorama({
                   )}
                 </Alert>
               )}
-              <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'auto minmax(0,1fr)', gap: 1.25 }}>
+              <Box
+                component="dl"
+                sx={{ display: 'grid', gridTemplateColumns: 'auto minmax(0,1fr)', gap: 0.75, m: 0, '& dd': { m: 0 } }}
+              >
                 {(
                   [
                     [text('诊断', 'Diagnoses'), facts.diagnoses],
@@ -343,7 +424,7 @@ export default function PatientPanorama({
               </Box>
             </Stack>
           ) : (
-            <Typography>
+            <Typography color="warning.dark">
               {text(
                 '尚无医生确认的事实，不能据此排除过敏或禁忌。',
                 'Not confirmed. Allergies and restrictions cannot be ruled out.',
@@ -352,12 +433,19 @@ export default function PatientPanorama({
           ))}
       </Paper>
       <Stack spacing={2} sx={{ minWidth: 0, gridColumn: { md: 2 }, gridRow: { md: '1 / span 2' } }}>
-        <Paper id="episode-assistance" tabIndex={-1} component="aside" variant="outlined" aria-label={text('当前疗程', 'Episode')} sx={section}>
-          <Stack spacing={2}>
+        <Paper
+          id="episode-assistance"
+          tabIndex={-1}
+          component="aside"
+          variant="outlined"
+          aria-label={text('当前疗程', 'Episode')}
+          sx={section}
+        >
+          <Stack spacing={1.5}>
             <Typography component="h2" variant="h6">
-              {text('方案与疗程', 'Plan and episode')}
+              {text('康复目标与方案', 'Goals and plan')}
             </Typography>
-            {plans.length > 0 ? (
+            {plans.length > 1 || (plans.length === 1 && !plan) ? (
               <TextField
                 select
                 fullWidth
@@ -375,27 +463,29 @@ export default function PatientPanorama({
                 value={plan?.id || ''}
                 onChange={(e) => onSelect(e.target.value)}
                 helperText={
-                  !plan
-                    ? text('选择方案后查看目标和协作建议。', 'Select a plan to see goals and assistance.')
-                    : undefined
+                  !plan && text('选择后查看该方案的目标和训练情况。', 'Choose a plan to see goals and activity.')
                 }
               >
                 {plans.map((p) => (
                   <MenuItem key={p.id} value={p.id} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
-                    {p.name || text('未命名方案', 'Untitled plan')} ·{' '}
-                    {planStageLabel(p, text)}{' '}
-                    · {p.id.slice(-6)}
+                    {p.name || text('未命名方案', 'Untitled plan')} · {planStageLabel(p, text)} · {p.id.slice(-6)}
                   </MenuItem>
                 ))}
               </TextField>
+            ) : plan ? (
+              <Typography fontWeight={600}>
+                {plan.name || text('未命名方案', 'Untitled plan')} · {planStageLabel(plan, text)}
+              </Typography>
             ) : (
-              <Button component={Link} to={'/app/rehab-plans?patientId=' + id} state={state}>
-                {text('暂无可用方案，打开方案工作台', 'No plan. Open plan workspace')}
-              </Button>
+              <>
+                <Typography color="text.secondary">{text('暂无可用方案', 'No available plan')}</Typography>
+                <CareJourney patientId={patientId} role={role} state={state} priorityVisit={priorityVisit} />
+              </>
             )}
             {plan && (
               <PlanContext
                 key={plan.id}
+                priorityVisit={priorityVisit}
                 plan={plan}
                 patientId={patientId}
                 patientName={patientName}
@@ -405,36 +495,40 @@ export default function PatientPanorama({
             )}
           </Stack>
         </Paper>
-        <PatientIntakePanel patientId={patientId} role={doctor ? 'doctor' : 'health_manager'} />
+        <PatientIntakePanel patientId={patientId} role={role} />
       </Stack>
       <Stack spacing={2} sx={{ minWidth: 0 }}>
         <FunctionHistory patientId={patientId} href={base + '/icf?patientId=' + id} state={state} />
-        {visits && (
-          <Paper component="section" variant="outlined" sx={section}>
-            <Typography component="h2" variant="h6">
-              {text('就诊时间轴', 'Encounters')} · {visits.length}
-            </Typography>
-            {!visits.length && <Typography>{text('暂无就诊记录。', 'No encounters.')}</Typography>}
-            {visits.slice(0, expanded ? undefined : 3).map((v) => (
-              <Box key={v.encounter} sx={{ mt: 1.5, pl: 1.5, borderLeft: 2, borderColor: 'divider' }}>
-                <Typography variant="body2" color="text.secondary">
-                  {v.date} · {v.author}
-                </Typography>
-                <Typography>{v.complaint}</Typography>
-                {v.revisions.map((n) => (
-                  <Button key={n} size="small" component={Link} to={chartPath + '&revision=' + n} state={state}>
-                    {text('病历', 'Chart')} v{n}
-                  </Button>
-                ))}
-              </Box>
-            ))}
-            {visits.length > 3 && (
-              <Button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-                {expanded ? text('收起', 'Show less') : text('全部就诊', 'All encounters')}
-              </Button>
-            )}
-          </Paper>
-        )}
+        <Paper component="section" variant="outlined" sx={section}>
+          <Typography component="h2" variant="h6">
+            {text('诊疗记录', 'Care history')}
+          </Typography>
+          {visits && !visits.length && <Typography>{text('暂无就诊记录。', 'No encounters.')}</Typography>}
+          {events.slice(0, expanded ? undefined : 3).map((event) => (
+            <Box
+              key={event.key}
+              sx={{
+                mt: 1.5,
+                pt: 1.5,
+                borderTop: 1,
+                borderColor: 'divider',
+                display: 'grid',
+                gridTemplateColumns: { xs: '1fr', sm: '7rem minmax(0,1fr)' },
+                gap: 0.5,
+              }}
+            >
+              <Typography variant="body2" color="text.secondary">
+                {event.day || text('时间未记录', 'Date not recorded')}
+              </Typography>
+              <Box>{event.body}</Box>
+            </Box>
+          ))}
+          {events.length > 3 && (
+            <Button aria-expanded={expanded} sx={{ mt: 1 }} onClick={() => setExpanded(!expanded)}>
+              {expanded ? text('收起', 'Show less') : text('全部记录', 'All records')} · {events.length}
+            </Button>
+          )}
+        </Paper>
       </Stack>
     </Box>
   );

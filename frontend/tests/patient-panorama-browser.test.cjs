@@ -20,7 +20,7 @@ test(
   'patient panorama keeps clinical evidence and decisions in the selected plan',
   {
     skip: !chromium || !existsSync(path.join(dist, 'index.html')),
-    timeout: 40000,
+    timeout: 60000,
   },
   async (t) => {
     const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome' });
@@ -31,6 +31,7 @@ test(
     const errors = [],
       requests = [];
     let therapist = false;
+    let singlePlan = false;
     let showProgress = false;
     let aiFailed = true;
     let readinessFailed = true;
@@ -56,6 +57,10 @@ test(
       if (!p.startsWith('/api/')) return route.fulfill({ path: path.join(dist, 'index.html') });
       requests.push(p);
       let json = [];
+      if (singlePlan && p.endsWith('/settings/me')) json = {
+        ui:{theme:'dark',reading:'large'},ui_revision:1,
+        platform:{revision:1,role_palette:'professional',ui:{palette:'role',theme:'light',language:'zh-CN',compactMode:false,enableAnimations:false}},
+      };
       if (p.endsWith('/auth/config')) json = { mode: 'oidc', login_url: origin + '/medical/api/auth/oidc/start' };
       if (p.endsWith('/auth/session'))
         json = {
@@ -64,7 +69,7 @@ test(
           clinical_access: true,
           user: therapist ? {id:'therapist-a',role:'health_manager',name:'示例康复治疗师',is_active:true} : { id: 'doctor-a', role: 'doctor', name: '示例医生', is_active: true },
         };
-      if (p.endsWith('/doctors/patients'))
+      if (p.endsWith('/doctors/patients') || p.endsWith('/health-managers/patients'))
         json = [
           { id: patient, name },
           { id: other, name: '王先生（合成病例）' },
@@ -149,16 +154,21 @@ test(
           return route.fulfill({ json: { patient_id: other, revision: 0, timeline: [], confirmed_facts: null } });
         if (p.endsWith('/qualifier-history')) return route.fulfill({ json: { patient_id: other, series: [] } });
       }
+      if (p.endsWith('/journey')) json = {
+        linked:true, chart:p.includes(patient), icf:p.includes(patient), intake:null,
+        published:url.searchParams.get('plan_id')===first, pending_review:url.searchParams.get('plan_id')===first,
+      };
+      if (p.endsWith('/clinical/patients/'+patient+'/reports')) json={reports:[]};
       if (p.endsWith('/intake')) return route.fulfill({ contentType: 'application/json', body: 'null' });
       if (p.endsWith('/portrait'))
         json = {
-          patient: { id: patient, name, source_project_id: 8 },
+          patient: { id: patient, name, age: 58, gender: 'female', source_project_id: 8 },
           recorded_at: stamp,
           patient_tasks: { review_count: 1, next: { kind: 'review', id: 'f'.repeat(24) } },
           followups: [
             {
               id: 'f'.repeat(24),
-              status: 'in_review',
+              status: 'in_review', responsible: true,
               scheduled_time: 'present',
               actual_time: 'present',
               display_state: 'recorded',
@@ -168,10 +178,20 @@ test(
             { id: first, care_stage: 'active', name: '步行耐力训练', published: true, status: 'active' },
             { id: second, care_stage: 'draft', name: '日常生活活动与上肢功能训练', status: 'draft', published: false },
           ],
-          timeline: [],
+          timeline: [
+            {kind:'voice', id:'v', state:'manual', created_at:'2026-12-06T09:00:00Z'},
+            {kind:'report', id:'r', state:'needs_review', created_at:'2026-12-07T09:00:00Z'},
+            {kind:'education', id:'e', state:'assigned'},
+          ],
           missing_followup_time: 0,
           overdue_followups: 0,
         };
+      if (singlePlan && p.endsWith('/portrait')) {
+        json.plans=json.plans.slice(0,1);
+        json.followups[0].responsible=false;
+        json.patient_tasks.next.kind='review_details';
+
+      }
       if (failScope && p.endsWith('/health-records/' + patient))
         return route.fulfill({ status: 503, json: { detail: 'unavailable' } });
       if (p.endsWith('/health-records/' + patient))
@@ -341,16 +361,21 @@ test(
     await page.getByText('示例过敏原').waitFor();
     await page.getByText('病历已更新，原确认仍有效，请医生复核。').waitFor();
     const patientTask = page.getByRole('region', { name: '患者康复进度' });
-    const stage = page.getByRole('region', { name: '方案进度' });
+    const stage = page.getByRole('complementary', { name: '当前疗程' });
+    assert.match(await patientTask.innerText(), /我负责 1/);
+    assert.equal(await stage.getByRole('combobox').count(), 1);
+    assert.equal(await page.getByRole('button',{name:'选择方案',exact:true}).count(),0);
+    assert.match(await page.getByRole('main').textContent(), /女 · 58 岁/);
+    const careNav = page.getByRole('navigation',{name:'患者康复流程'});
     const taskHref = await patientTask.getByRole('link').getAttribute('href');
     await choose(/步行耐力/);
     assert.match(await stage.innerText(), /执行中/);
-    assert.ok((await stage.getByRole('link').getAttribute('href')).includes('planId=' + first));
+    assert.ok((await careNav.getByRole('link',{name:'训练进度'}).getAttribute('href')).includes('planId=' + first));
     await page.getByText('完成步行耐力复评').waitFor();
     invalidPlan = true;
     await choose(/日常生活活动/);
     assert.match(await stage.innerText(), /未发布/);
-    assert.ok((await stage.getByRole('link').getAttribute('href')).includes('planId=' + second));
+    assert.ok((await careNav.getByRole('link',{name:'康复方案'}).getAttribute('href')).includes('planId=' + second));
     assert.equal(await patientTask.getByRole('link').getAttribute('href'), taskHref);
     assert.doesNotMatch(await patientTask.innerText(), /当前方案|上肢功能/);
     assert.match(await patientTask.innerText(), /患者随访/);
@@ -367,22 +392,34 @@ test(
     assert.equal(await checks.getByRole('link', {name:'训练执行'}).getAttribute('href'),
       '/medical/app/rehab-plans?patientId=' + patient + '&planId=' + second + '&stage=progress');
     assert.ok(
-      (await page.getByText('打开方案', { exact: true }).getAttribute('href')).endsWith(
+      (await careNav.getByRole('link',{name:'康复方案',exact:true}).getAttribute('href')).endsWith(
         'patientId=' + patient + '&planId=' + second,
       ),
     );
     for (const w of [1440, 390, 320]) await capture('selected', w);
+    const switchPatient = page.getByRole('button',{name:'切换患者'});
+    const title = page.getByRole('main').getByRole('heading',{level:1,name});
+    assert.ok(await title.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await switchPatient.press('Enter');
     const selectedName = page.getByRole('combobox',{name:'选择患者'});
+    await page.waitForFunction(n => document.querySelector('[role=dialog] input[role=combobox]')?.value === n, name);
     assert.equal(await selectedName.inputValue(),name);
     assert.ok(await selectedName.evaluate(el => el.scrollWidth <= el.clientWidth), 'patient name fits at 320px');
+    await selectedName.fill('');
+    assert.ok(await selectedName.isVisible());
+    assert.equal(new URL(page.url()).searchParams.get('planId'),second);
+    await page.getByRole('dialog').getByRole('button',{name:'取消'}).click();
+    await page.getByRole('dialog').waitFor({state:'hidden'});
+    assert.ok(await switchPatient.evaluate(el=>el===document.activeElement));
     await page.setViewportSize({width:375,height:667});
     await page.evaluate(()=>window.scrollTo(0,0));
     const task = await page.getByText('打开随访审阅',{exact:true}).boundingBox();
     const dock = await page.locator('[data-role-dock]').boundingBox();
     assert.ok(task.y >= 0 && task.y + task.height < dock.y);
     await page.setViewportSize({width:320,height:844});
-    await page.getByRole('button',{name:'疗程与 AI 协作'}).press('Enter');
-    assert.equal(await page.evaluate(()=>document.activeElement.id),'episode-assistance');
+    const assistant = stage.getByRole('button',{name:'打开协作助手与疗程'});
+    await assistant.focus();
+    assert.ok(await assistant.evaluate(el=>el===document.activeElement));
     await checks.getByText('有训练反馈待核验').waitFor();
     await page.getByText('打开协作助手与疗程').press('Enter');
     assert.equal(requests.filter((p) => p.endsWith('/agent')).length, 0);
@@ -426,6 +463,11 @@ test(
     assert.ok((await receipt.getAttribute('href')).includes('followUp='+'d'.repeat(24)));
     await page.keyboard.press('Escape');
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    const history = page.getByRole('heading',{name:'诊疗记录'}).locator('..');
+    assert.match(await history.innerText(), /2026-12-08[\s\S]*2026-12-07[\s\S]*2026-12-06/);
+    assert.match(await history.innerText(), /报告录入 · 需重新审核/);
+    await page.getByText('全部记录 · 5').press('Enter');
+    await page.getByText('时间未记录').waitFor();
     await page.getByText('病历 v1', { exact: true }).click();
     await page.getByText('历史病历 · 只读').waitFor();
     await page.getByText('下一版').click();
@@ -440,6 +482,7 @@ test(
     failChart = false;
     await page.getByRole('button', { name: '重试', exact: true }).click();
     await page.getByText('示例过敏原').waitFor();
+    await switchPatient.click();
     const picker = page.getByRole('combobox', { name: '选择患者' });
     await picker.click();
     await page.getByRole('option', { name: /王先生/ }).click();
@@ -449,7 +492,13 @@ test(
     assert.equal(new URL(page.url()).searchParams.get('planId'), null);
     for (const old of ['示例过敏原', '独立完成日常穿衣动作', '步行 d450 · 手工', '打开协作助手与疗程'])
       assert.equal(await page.getByText(old).count(), 0);
+    await page.getByRole('dialog').waitFor({state:'detached'});
+    assert.equal(await page.locator('main h1').count(),1);
+    assert.equal(await page.locator('main h1').innerText(),'王先生（合成病例）');
+    assert.equal(await page.getByText(name,{exact:true}).count(),0);
     await capture('empty', 390);
+    assert.equal(await patientTask.count(),0);
+    await page.getByRole('link',{name:'录入病历',exact:true}).waitFor();
 
     // Launch via the actual multi-plan selector, not a synthetic history entry.
     const journey = page.getByRole('navigation', { name:'患者康复流程' });
@@ -614,12 +663,12 @@ test(
     await step('返回该患者工作区').click();
     await page.getByText('独立完成日常穿衣动作').waitFor();
     assert.equal(new URL(page.url()).searchParams.get('planId'),second);
-    await page.getByRole('link',{name:'打开方案', exact:true}).click();
+    await step('康复方案').click();
     await page.getByRole('tab',{name:'患者随访'}).click();
     await page.getByRole('link',{name:'安排或审阅随访'}).click();
     await step('返回康复方案').waitFor();
     await step('返回该患者工作区').click();
-    await page.getByRole('link',{name:'打开方案', exact:true}).click();
+    await step('康复方案').click();
     await page.waitForURL('**/rehab-plans?patientId=' + patient + '&planId=' + second + '&stage=followup');
     await page.getByRole('link',{name:'返回患者工作区'}).click();
     await page.getByText('独立完成日常穿衣动作').waitFor();
@@ -726,6 +775,26 @@ test(
       assert.equal(await page.getByText(/不匹配的随访|其他患者的随访/).count(),0);
     }
     therapist = true;
+    await page.goto(origin+'/medical/app/health-manager/clinical?patientId='+patient);
+    await page.getByText('示例过敏原').waitFor();
+    for (const w of [1440,390]) await capture('therapistOverview',w);
+    await choose(/步行耐力/);
+    await page.getByText('完成步行耐力复评').waitFor();
+    for (const w of [1440,390,320]) await capture('therapistSelected',w);
+    await page.getByRole('link',{name:'核验训练反馈'}).waitFor();
+    await page.getByRole('button',{name:'更多患者工具'}).press('Enter');
+    await tools.getByRole('link',{name:'健康数据阈值'}).waitFor();
+    assert.equal(await tools.getByRole('link',{name:'文档与知情同意'}).count(),0);
+    await tools.getByRole('link',{name:'健康数据时间线'}).press('Escape');
+    assert.equal(await tools.count(),0);
+    await page.getByRole('button',{name:'更多患者工具'}).press('Enter');
+    await careNav.getByRole('link',{name:'报告',exact:true}).press('Enter');
+    await page.getByRole('heading',{name:'康复阶段与效果报告'}).waitFor();
+    assert.equal(await tools.count(),0);
+    await page.getByRole('heading',{name:'检查报告',exact:true}).waitFor();
+    await page.getByRole('link',{name:'康复评估报告',exact:true}).waitFor();
+    await careNav.getByRole('link',{name:'总览',exact:true}).click();
+    await page.getByText('完成步行耐力复评').waitFor();
     showProgress = true;
     await page.goto(origin+'/medical/app/rehab-progress?patientId='+patient+'&planId='+second);
     await page.getByText('训练记录审核状态（含历史，不代表当前待办）',{exact:true}).waitFor();
@@ -741,6 +810,15 @@ test(
     await act('生成阶段报告').click();
     await page.getByRole('dialog',{name:'生成阶段报告'}).waitFor();
     await page.keyboard.press('Escape');
+    singlePlan=true;
+    await page.goto(origin+'/medical/app/health-manager/clinical?patientId='+patient);
+    await page.waitForSelector('html[data-theme=dark][data-reading=large]');
+    await page.getByText('完成步行耐力复评').waitFor();
+    assert.equal(await stage.getByRole('combobox').count(),0);
+    assert.match(await patientTask.innerText(), /我负责 0/);
+    assert.equal(await patientTask.getByRole('link',{name:'打开随访审阅'}).count(),0);
+    await patientTask.getByRole('link',{name:'查看随访记录'}).waitFor();
+    for(const w of [320,390,1440]) await capture('singleDark',w);
     assert.deepEqual(errors, []);
   },
 );

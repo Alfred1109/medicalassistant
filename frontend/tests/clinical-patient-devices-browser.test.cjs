@@ -595,15 +595,16 @@ async function withDeviceFixture(browserBinary, run) {
       await waitForText(browser, '患者一');
       await clickElement(browser, 'button[aria-label="打开患者工作区"]');
       await waitForExpr(browser, `window.location.pathname.endsWith('/app/${prefix}/clinical') && new URLSearchParams(window.location.search).get('patientId') === 'p1'`, '患者工作区');
+      await clickElement(browser, 'button', {exact:'切换患者'});
       await openSelect(browser, 'input[role="combobox"]');
       await waitForExpr(browser, `document.querySelectorAll('li[role="option"]').length === 2`, '加载授权患者');
-      assert.deepEqual(await readSelectOptions(browser), ['患者一', '患者二'],
+      assert.deepEqual(await readSelectOptions(browser), ['患者一 · 档案尾号 p1', '患者二 · 档案尾号 p2'],
         '患者选择器应只包含 API 返回的已授权患者');
-      await clickElement(browser, 'li[role="option"]', { exact: '患者一' });
-      await waitForText(browser, '病历录入与查阅');
+      await clickElement(browser, 'li[role="option"]', { exact: '患者一 · 档案尾号 p1' });
+      await waitForText(browser, '病历');
       await waitForExpr(browser, `document.querySelector('main a[href*="/rehab-plans?patientId=p1"]') !== null`,
         '操作台康复入口保留当前患者');
-      await clickElement(browser, 'button', {exact:'更多患者工具'});
+      await clickElement(browser, 'button[aria-label="更多患者工具"]');
       await clickElement(browser, 'a', { exact: '患者设备' });
       await waitForText(browser, '患者设备管理');
       await waitForExpr(browser,
@@ -818,9 +819,9 @@ test('医护患者设备管理页真实浏览器验收（Chromium + 实际前端
       await waitForText(browser, '患者二');
       assert.ok(state.calls.some(call => call.path === '/api/health-managers/patients' && call.query.q === '患者二' && call.query.skip === '0'));
       await clickElement(browser, 'button[aria-label="打开患者工作区"]');
-      await waitForExpr(browser, `[...document.querySelectorAll('input[role=combobox]')].some(input=>input.value==='患者二')`, '已选中患者二');
-      await clickElement(browser, 'button', {exact:'更多患者工具'});
-      await waitForText(browser, '病历录入与查阅');
+      await waitForExpr(browser, `document.querySelector('main h1')?.textContent==='患者二'`, '已选中患者二');
+      await clickElement(browser, 'button[aria-label="更多患者工具"]');
+      await waitForText(browser, '病历');
       await clickElement(browser, 'a', { exact: '患者设备' });
       await waitForText(browser, '合成手环');
       await clickElement(browser, 'button', { exact: '设备数据' });

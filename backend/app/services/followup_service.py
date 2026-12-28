@@ -458,6 +458,8 @@ class FollowupService:
         followups = [followup_display_state(row, effective_now) for row in rows]
         if actor and actor.role in ("doctor", "health_manager"):
             for doc, item in zip(rows, followups):
+                if isinstance(doc.get("created_at"), datetime):
+                    item["created_at"] = doc["created_at"]
                 if item["status"] == "in_review":
                     item["responsible"] = _review_responsible(doc, actor.id, actor.role)
         return {

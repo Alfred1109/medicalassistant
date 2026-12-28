@@ -152,7 +152,7 @@ test('patient links a report and revises intake after a doctor returns it', {
   await doctor.waitForURL(new RegExp('reportId=' + reportId + '$'));
   await doctor.getByText(/^检查报告.pdf，日期/).waitFor();
   assert.equal(await doctor.getByText(/^另一份报告.pdf，日期/).count(), 0);
-  await doctor.getByRole('tab', { name: '画像' }).click();
+  await doctor.getByRole('link', { name: '总览', exact: true }).click();
   await panel(doctor).getByRole('textbox', { name: '核对说明' }).fill('请补充目标内容');
   await panel(doctor).getByRole('button', { name: '退回补充' }).click();
   await panel(doctor).getByText(/^退回补充 · /).waitFor();

@@ -26,11 +26,11 @@ React、TypeScript、Vite、Material UI、Redux Toolkit 与 Axios。浏览器负
 | [医学内容审核](src/pages/Clinical/ContentReviewRegistry.tsx) | `/app/content-review`。管理员可从工作台直达 `?status=returned`；医生默认待审。状态和页码可刷新恢复，历史与当前意见分开，审核通过不等于发布 |
 | [问卷任务](src/pages/Integration/FormFillTasksPage.tsx) | 管理员、医生、健康管理师各自工作台路径下的 `form-fill`。创建前核对患者、来源、用途与可选随访；校验回执后进入任务并保留返回筛选 |
 | [医护工作台](src/pages/Clinical/ClinicianHome.tsx) | `/app/doctor` 或 `/app/health-manager`。医生优先处理预警、训练核验和随访审阅，康复治疗师优先跟进今日随访和各类随访状态。疗程预览按原队列顺序最多展示两份未核对清单，不推算患者总数或风险顺序 |
-| [医护患者](src/pages/Doctor/PatientManagement.tsx) | 角色首页路径追加 `/patients`。列表可管理跨患者随访、问卷和医生文档。进入一位患者的工作区后，展开“更多患者工具”可核对姓名和编号尾号。问卷及医生文档按该患者打开，身份核实失败时可重试。治疗师可查看该患者的健康数据时间线和阈值 |
+| [医护患者](src/pages/Doctor/PatientManagement.tsx) | 角色首页路径追加 `/patients`。列表可管理跨患者随访、问卷和医生文档。进入患者工作区后在页首核对姓名和编号尾号。[更多](src/pages/Clinical/PatientNavigation.tsx)按病历与档案、评估与干预、数据与设备分组。医生可打开该患者的文档与知情同意，治疗师可查看健康数据时间线和阈值 |
 | [医护发现](src/components/Layout/ProfileMenu.tsx) | 角色首页路径追加 `/discover`。展示练习库、智能问答、质量监管和联邦研究，医生另有知识中心和医学内容审核登记。可跨菜单搜索角色有权使用的功能。全局搜索不带入上次访问的患者。兼容旧 `?view=tools` 入口 |
 | [医护我的](src/pages/Profile/ProfileCollections.tsx) | “我的工作”提供数据统计，医生还可管理定时报表。个人资料、设置和帮助保留在“我的” |
 | [任务中心](src/pages/RehabPlan/EpisodeInbox.tsx) | 工作台路径追加 `/tasks`。可选 `?queue=episode`（默认）、`preparation`、`alerts`、`followups`、`training`，窄屏可展开全部分类。刷新与浏览器返回按 URL 恢复分类，只读当前分类的队列。按患者和方案打开协作助手、准备清单或进入方案。领取不等于完成 |
-| [患者工作区](src/pages/Clinical/ClinicalWorkbench.tsx) | [医护全景](src/pages/Clinical/PatientPanorama.tsx)并列展示确认事实、就诊版本和同来源 ICF 观察。多方案先选择，再查看目标、执行与核验或主动分析。切换患者清除原方案；全局“康复”只携带患者编号 |
+| [患者工作区](src/pages/Clinical/ClinicalWorkbench.tsx) | [总览](src/pages/Clinical/PatientPanorama.tsx)显示患者随访待办、病历摘要、康复目标与方案和同来源 ICF 变化。多方案在目标旁选择，切换方案保留患者随访，切换患者清除原方案。诊疗记录按就诊日或录入日从近到远展示，日期未知的排在末尾。全局“康复”只携带患者编号 |
 | [健康档案](src/pages/Doctor/HealthRecords.tsx) | `/app/doctor/health-records/:patientId` 或 `/app/health-manager/health-records/:patientId`。档案 ID 不一定等于患者 ID |
 | [病历录入与查阅](src/pages/Doctor/ChartEntry.tsx) | 原路径加 `?entry=chart`。核对患者和来源，首录、新增就诊、按次回看修订。负责医生核对临床事实，可查更正记录。未保存跳转提示，冲突保留输入；从全景用 `revision` 定位只读历史，返回恢复同患者的方案选择 |
 | [方案工作台](src/pages/RehabPlan/ClinicianPlanWorkbench.tsx) | `/app/rehab-plans` 未选人时可展开[跨患者待办](src/pages/RehabPlan/EpisodeInbox.tsx)；`patientId` 与 `planId` 定位同一授权范围内的方案。可选 `stage`：basis 核对依据、edit 编辑草稿、publish 确认发布、progress 训练反馈、followup 患者随访、completion 复评结案。环节只表示当前页面，不代表已办状态 |

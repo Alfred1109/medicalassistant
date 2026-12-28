@@ -92,11 +92,17 @@ function syntheticServer(bundle) {
         patient: { id, name: '迟到患者不得显示' }, recorded_at: 'now', followups: [], plans: [], timeline: [],
         missing_followup_time: 0, overdue_followups: 0,
       }); resolve(); }; });
-      const followups = ['patient-a','handoff'].includes(id) ? [{ id: reviewFollowupId, status: 'in_review', scheduled_time: 'present',
+      const followups = ['patient-a','handoff','mixed'].includes(id) ? [{ id: reviewFollowupId, status: 'in_review', scheduled_time: 'present',
         actual_time: 'present', void: false, display_state: 'recorded' }] : [];
+      if (id === 'mixed') {
+        followups[0].responsible = true;
+        followups.push({ ...followups[0], id: 'd'.repeat(24), responsible: false });
+        for (const key of ['e','f']) followups.push({id:key.repeat(24),status:'scheduled',void:false,
+          scheduled_time:'present',actual_time:'missing',display_state:'overdue',responsible:true});
+      }
       return json(res, 200, { patient: { id, name: `合成患者 ${id}` }, recorded_at: 'now', followups, plans: [], timeline: [],
-        patient_tasks: { review_count: followups.length, next: followups.length ? {kind:id === 'handoff' ? 'review_details' : 'review',id:reviewFollowupId} : null },
-        missing_followup_time: 0, overdue_followups: 0 });
+        patient_tasks: { review_count: followups.filter(f=>f.status==='in_review').length, next: followups.length ? {kind:id === 'handoff' ? 'review_details' : 'review',id:reviewFollowupId} : null },
+        missing_followup_time: 0, overdue_followups: followups.filter(f=>f.display_state==='overdue').length });
     }
     if (/^\/medical\/api\/clinical\/patients\/[^/]+\/voice$/.test(url.pathname)) {
       calls.push({ resource: 'voice' }); return json(res, 503, { detail: 'synthetic voice failure' });
@@ -198,6 +204,12 @@ test('admin clinical workbench loads tabs independently and ignores stale patien
     await handedOff.goto(`${origin}/medical/app/doctor/clinical?role=doctor&patientId=handoff`);
     const details = handedOff.getByRole('region',{name:'患者康复进度'}).getByRole('link');
     assert.equal(await details.getAttribute('href'), `/medical/app/doctor/follow-ups?patientId=handoff&followUp=${reviewFollowupId}&action=details`);
+    await handedOff.setViewportSize({width:320,height:844});
+    await handedOff.goto(`${origin}/medical/app/doctor/clinical?role=doctor&patientId=mixed`);
+    const mixed = handedOff.getByRole('region',{name:'患者康复进度'});
+    assert.match(await mixed.innerText(), /待审阅 2\s+我负责 1\s+逾期未完成 2/);
+    assert.equal(await mixed.getByRole('link').getAttribute('href'), `/medical/app/doctor/follow-ups?patientId=mixed&followUp=${reviewFollowupId}&action=review`);
+    assert.ok(await mixed.evaluate(el=>el.scrollWidth<=el.clientWidth));
     await handedOff.close();
     const review = doctorPage.getByRole('link', { name: '打开随访审阅' });
     await review.waitFor();
@@ -210,15 +222,15 @@ test('admin clinical workbench loads tabs independently and ignores stale patien
         '/medical/app/'+route+'?patientId=patient-a');
     }
     const steps = doctorPage.getByRole('navigation',{name:'患者康复流程'});
-    assert.equal(await steps.getByText('病历录入与查阅').getAttribute('href'),'/medical/app/doctor/health-records/patient-a?entry=chart');
-    assert.equal(await steps.getByText('康复方案').getAttribute('href'),'/medical/app/rehab-plans?patientId=patient-a');
+    assert.equal(await steps.getByRole('link',{name:'病历',exact:true}).getAttribute('href'),'/medical/app/doctor/health-records/patient-a?entry=chart');
+    assert.equal(await steps.getByRole('link',{name:'康复方案',exact:true}).getAttribute('href'),'/medical/app/rehab-plans?patientId=patient-a');
     if (process.env.REHAB_HOME_EVIDENCE) {
       for (const width of [1440, 390]) {
         await doctorPage.setViewportSize({width, height: width === 390 ? 844 : 960});
         await doctorPage.screenshot({path:path.join(process.env.REHAB_HOME_EVIDENCE,'patient-context-'+width+'.png'),animations:'disabled'});
       }
     }
-    await doctorPage.getByRole('tab', { name: '宣教' }).click();
+    await doctorPage.getByRole('link', { name: '宣教' }).click();
     const finder = doctorPage.getByRole('region', { name: '宣教资料库' });
     const search = finder.getByRole('textbox', { name: '搜索宣教资料' });
     await finder.getByText('已分配 · 学习中 · 1/2 节', { exact: true }).waitFor();

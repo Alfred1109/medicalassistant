@@ -108,6 +108,25 @@ async def portrait(db, actor, patient_id):
     now = _now()
     followup = await FollowupService(db).current_followup_snapshot(pid, now=now, actor=actor)
     followups = followup["followups"]
+    staff = actor.role in ("doctor", "health_manager")
+    public = _patient_public(patient, pid)
+    if staff:
+        if type(patient.get("age")) is int and patient["age"] > 0:
+            public["age"] = patient["age"]
+        if patient.get("gender") in ("male", "female", "男", "女"):
+            public["gender"] = patient["gender"]
+
+    # A record creation date is neither the appointment date nor the last status change.
+    timeline = []
+
+    def add_record(kind, row, state):
+        entry = {"kind": kind, "id": str(row.get("_id", row.get("id"))), "state": state}
+        if staff and isinstance(row.get("created_at"), datetime):
+            entry["created_at"] = row["created_at"]
+        timeline.append(entry)
+
+    for row in followups:
+        add_record("followup", row, row["display_state"])
     plans = []
     async for row in db.rehab_plans.find({"patient_id": pid}):
         status = row.get("status") or "unknown"
@@ -119,16 +138,17 @@ async def portrait(db, actor, patient_id):
             plan["name"] = row.get("name") or ""
         plan["care_stage"] = plan_stage(plan)
         plans.append(plan)
-    timeline = [{"kind": "followup", "id": row["id"], "state": row["display_state"]} for row in followups]
-    timeline.extend({"kind": "plan", "id": row["id"], "state": "void" if row["void"] else "published" if row["published"] else "draft"}
-                    for row in plans)
+        add_record("plan", row, "void" if void else "published" if plan["published"] else "draft")
     async for row in db.education_assignments.find({"patient_id": pid}):
-        timeline.append({"kind": "education", "id": str(row["_id"]), "state": row.get("status") or "assigned"})
+        add_record("education", row, row.get("status") or "assigned")
     async for row in db.clinical_reports.find({"patient_id": pid}):
-        timeline.append({"kind": "report", "id": str(row["_id"]), "state": row.get("review_status") or "pending"})
-    async for row in db.voice_notes.find({"patient_id": pid}, {"transcription_status": 1}):
-        timeline.append({"kind": "voice", "id": str(row["_id"]), "state": _transcription_status(row)})
-    return {"recorded_at": now, "patient": _patient_public(patient, pid),
+        state = row.get("review_status") or "pending"
+        if staff and state == "reviewed" and _reviewed_findings(row) is None:
+            state = "needs_review"
+        add_record("report", row, state)
+    async for row in db.voice_notes.find({"patient_id": pid}, {"transcription_status": 1, "created_at": 1}):
+        add_record("voice", row, _transcription_status(row))
+    return {"recorded_at": now, "patient": public,
             **followup, "patient_tasks": patient_tasks(followups), "plans": plans, "timeline": timeline}
 
 
