@@ -82,6 +82,7 @@ function AssessmentWorkspace({ role, accountId }: { role: string; accountId: str
   };
 
   return <Container maxWidth="lg">
+    <PatientCareLinks role={role} accountId={accountId} patientId={requested} name={chosen?.id === requested ? chosen.name : scoped.data?.name} />
     <Paper sx={{ p: { xs: 2, md: 3 }, mb: 3 }}>
       <WorkspaceHeading icon={<AssessmentIcon color="primary" />} title={uiLabel("康复评估报告")} />
       <Box sx={{ maxWidth: 420 }}>
@@ -90,7 +91,6 @@ function AssessmentWorkspace({ role, accountId }: { role: string; accountId: str
           onChange={changePatient} />
       </Box>
     </Paper>
-    <PatientCareLinks role={role} accountId={accountId} patientId={requested} />
     {!requested && <PatientDirectoryStart role={role} actorId={accountId} action={text('查看评估', 'Assessments')} onChoose={changePatient} />}
     {requested && <AssessmentRecords key={requested} patientId={requested} canDraft={role === "doctor" || role === "health_manager"} patient={chosen?.id === requested ? chosen.name : scoped.data?.name || requested} />}
   </Container>;

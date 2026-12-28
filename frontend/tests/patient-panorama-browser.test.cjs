@@ -504,6 +504,19 @@ test(
     const journey = page.getByRole('navigation', { name:'患者康复流程' });
     const step = title => journey.getByRole('link', { name:title, exact:true });
     const act = title => page.getByRole('button', { name:title, exact:true });
+    const assertPatientTabs = async current => {
+      await step(current).waitFor();
+      assert.equal(await journey.locator('[aria-current="page"]').count(), 1);
+      assert.equal(await step(current).getAttribute('aria-current'), 'page');
+      for (const name of ['总览', '病历', 'ICF 评估', '康复方案', '训练进度', '患者随访', '报告']) {
+        const link = step(name);
+        const href = new URL(await link.getAttribute('href'), origin);
+        assert.equal(name === '病历' ? href.pathname.split('/').pop() : href.searchParams.get('patientId'), patient);
+        const box = await link.boundingBox();
+        assert.ok(box && box.x >= 0 && box.x + box.width <= page.viewportSize().width && box.height >= 44, name);
+      }
+    };
+
     await open();
     await choose(/日常生活活动/);
     await page.getByText('独立完成日常穿衣动作').waitFor();
@@ -511,6 +524,7 @@ test(
     await journey.getByText('参考方案：' + planTitle).waitFor();
     await page.reload();
     await step('返回康复方案').waitFor();
+    await assertPatientTabs('ICF 评估');
     for (const width of [1280,390,320]) await capture('assessment',width);
     const score = page.getByLabel('d450 步行');
     await score.fill('2');
@@ -526,6 +540,7 @@ test(
     await step('返回康复方案').click();
     await act('放弃填写').click();
     await page.waitForURL('**/rehab-plans?patientId=' + patient + '&planId=' + second + '&stage=basis');
+    await assertPatientTabs('康复方案');
     invalidEpisode = true;
     await act('按已审阅依据生成草稿').press('Enter');
     await page.getByText(/合成随访/).waitFor();
@@ -713,6 +728,7 @@ test(
     await page.reload();
     await page.getByText(/无法核对当前患者/).waitFor();
     assert.ok(await act('新建随访').isDisabled());
+    await assertPatientTabs('患者随访');
     failScope = false;
     await act('重试').click();
     await journey.getByText(/林女士/).waitFor();
@@ -728,9 +744,46 @@ test(
     await page.getByText(/随访与当前患者或记录不符/).waitFor();
     await page.getByRole('dialog').getByRole('button',{ name:'关闭',exact:true }).click();
     await step('返回该患者工作区').waitFor();
+    await assertPatientTabs('患者随访');
     assert.equal(await journey.getByText(/参考方案/).count(), 0);
     assert.ok(!(await step('训练进度').getAttribute('href')).includes('planId'));
-    await step('返回该患者工作区').click();
+    // The review is patient-wide. Only returning to the record restores the selected plan.
+    const overview = '/medical/app/doctor/clinical?patientId=' + patient + '&planId=' + second;
+    assert.equal(await step('总览').getAttribute('href'), overview);
+    assert.equal(await step('报告').getAttribute('href'), overview + '&tab=reports');
+    await step('患者随访').press('ArrowRight');
+    assert.ok(await step('报告').evaluate(node => node === document.activeElement));
+    await page.keyboard.press('Enter');
+    await page.getByRole('heading', { name: '检查报告', exact: true }).waitFor();
+    await assertPatientTabs('报告');
+    await step('报告').press('Home');
+    assert.ok(await step('总览').evaluate(node => node === document.activeElement));
+    await page.keyboard.press('Enter');
+    await page.getByText('独立完成日常穿衣动作').waitFor();
+    await assertPatientTabs('总览');
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await act('更多患者工具').press('Enter');
+    const device = page.getByRole('navigation',{name:'患者相关工具'}).getByRole('link',{name:'患者设备'});
+    await device.press('Tab');
+    await page.waitForFunction(() => {
+      const node = document.activeElement;
+      const rect = node.getBoundingClientRect();
+      return node.textContent === '打开随访审阅' &&
+        node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    }, null, {timeout: 3000});
+    await device.press('Escape');
+    await step('病历').click();
+    await page.getByText('修订病历', {exact:true}).waitFor();
+    await assertPatientTabs('病历');
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    assert.ok(await step('总览').evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    }), 'long chart keeps the overview target visible above the form');
+    await step('训练进度').click();
+    await page.getByRole('tab',{name:'执行反馈'}).waitFor();
+    await assertPatientTabs('训练进度');
+    await step('总览').click();
     await page.getByText('独立完成日常穿衣动作').waitFor();
     assert.equal(new URL(page.url()).searchParams.get('planId'), second);
     await checks.getByRole('link', {name:'训练执行'}).press('Enter');

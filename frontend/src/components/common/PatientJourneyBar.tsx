@@ -5,7 +5,8 @@ import { useAsyncResource } from '../../hooks/useAsyncResource';
 import type { PatientOption } from '../../hooks/usePatientOptions';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { rehabClinicalWorkbench } from '../../services/rehabClinicalWorkbench';
-import { careDestinations, careRouteState, patientWorkspaceReturn, planReturn, scopedPlanContext } from '../../utils/clinicalNavigation';
+import { PatientNavigation } from './PatientNavigation';
+import { careRouteState, patientWorkspaceReturn, planReturn, scopedPlanContext } from '../../utils/clinicalNavigation';
 
 type Props = {
   actor: { id: string; role: string };
@@ -27,39 +28,28 @@ export default function PatientJourneyBar({ actor, patient, current }: Props) {
     if (data?._id !== planId || data.patient_id !== patientId || !data.name?.trim()) throw Error('invalid plan scope');
     return data;
   }, [patientId, planId]);
-  const plan = useAsyncResource(read, !!planId);
+  const plan = useAsyncResource(read, !!planId && !!patient.name);
   const journey = careRouteState(actor, patientId, state?.patientDirectory, state?.returnTo, plan.data ? hint : undefined);
-  const to = careDestinations(actor.role, patientId, journey.planContext);
   const resume = planReturn(patientId, journey.planContext);
   // A return location restores the selected plan only in the workspace, never as visit evidence.
-  const back = hint ? journey.returnTo : patientWorkspaceReturn(actor.role, patientId, state?.returnTo);
-  return <Box component="nav" aria-label={text('患者康复流程', 'Patient care steps')}
-    sx={{ py: 1, mb: 2, borderBottom: 1, borderColor: 'divider', overflowWrap: 'anywhere' }}>
-    <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={0.5}>
-      <Box sx={{ minWidth: 0 }}>
-        <Typography variant="subtitle1" fontWeight={700}>{text('当前患者：', 'Current patient: ')}{patient.name}</Typography>
+  const back = hint && (plan.data || plan.error) ? journey.returnTo
+    : patientWorkspaceReturn(actor.role, patientId, state?.returnTo);
+  return <PatientNavigation patient={patient} role={actor.role} state={{ ...journey, returnTo: back }} tab={current}>
+    <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 1.5, overflowWrap: 'anywhere' }}>
+      <Box sx={{ minWidth: 0, flex: '1 1 14rem' }}>
+        {patient.name && <Typography fontWeight={600}>{text('当前患者：', 'Current patient: ')}{patient.name}</Typography>}
         {plan.loading && <Typography variant="body2" role="status">{text('正在核对方案…', 'Checking plan…')}</Typography>}
         {plan.data && <Typography variant="body2" color="text.secondary">
           {text('参考方案：', 'Reference plan: ')}{plan.data.name}
         </Typography>}
       </Box>
-      <Button component={Link} to={back} state={journey} sx={{ alignSelf: { xs: 'flex-start', sm: 'center' }, minHeight: 44 }}>
+      {resume && <Button component={Link} to={resume} state={journey}>{text('返回康复方案', 'Return to plan')}</Button>}
+      <Button component={Link} to={back} state={journey}>
         {current === 'assessment' ? text('返回患者工作区', 'Return to patient workspace') : text('返回该患者工作区', 'Return to patient workspace')}
       </Button>
     </Stack>
-      <Stack direction="row" alignItems="center" flexWrap="wrap" useFlexGap gap={0.5} sx={{ '& a': { minHeight: 44 } }}>
-        <Typography variant="body2" color="text.secondary">{text('关联工作', 'Related care')}</Typography>
-        {current === 'visits' && <Button component={Link} to={to.assessment} state={journey}>{text('ICF 评估', 'ICF assessment')}</Button>}
-        {!plan.loading && <>
-          <Button component={Link} to={resume || to.plan} state={journey}>
-            {resume ? text('返回康复方案', 'Return to plan') : text('康复方案', 'Rehabilitation plans')}
-          </Button>
-          <Button component={Link} to={to.progress} state={journey}>{text('训练进度', 'Training progress')}</Button>
-        </>}
-        {current === 'assessment' && <Button component={Link} to={to.visits} state={journey}>{text('患者随访', 'Patient visits')}</Button>}
-      </Stack>
     {!!plan.error && <Alert severity="warning" action={<Button onClick={plan.reload}>{text('重试', 'Retry')}</Button>}>
       {text('原方案未核实，已切回患者范围。可从方案列表重新选择。', 'Plan not verified. Select a plan from this patient’s list.')}
     </Alert>}
-  </Box>;
+  </PatientNavigation>;
 }

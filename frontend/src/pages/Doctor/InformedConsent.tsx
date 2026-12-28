@@ -272,5 +272,5 @@ function ConsentWorkspace({ patient }: { patient?: PatientOption }) {
       <DialogActions><Button onClick={() => setSelectedDocument(null)}>{text('关闭', 'Close')}</Button></DialogActions>
     </Dialog>
   </Box>;
-};
+}
 export default InformedConsent;

@@ -1,3 +1,4 @@
+import PatientCareLinks from '../../components/common/PatientCareLinks';
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
@@ -41,6 +42,7 @@ function PatientDevicesWorkspace({ actorId, role }: { actorId: string; role: str
   };
 
   return <Box>
+    <PatientCareLinks role={role} accountId={actorId} patientId={patientId} name={selected?.name} />
     <WorkspaceHeading title={text('患者设备管理', 'Patient devices')}>
       {selected && <Button component={Link} size="small"
         to={patientWorkspaceReturn(role, selected.id, workspaceState?.returnTo)}

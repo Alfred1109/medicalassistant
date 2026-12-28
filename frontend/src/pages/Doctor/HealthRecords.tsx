@@ -1,3 +1,4 @@
+import PatientCareLinks from '../../components/common/PatientCareLinks';
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import PatientSelect from '../../components/common/PatientSelect';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
@@ -122,12 +123,14 @@ const HealthRecords: React.FC = () => {
   // 使用实际的健康记录或使用空记录（而不是模拟数据）
   const record = healthRecord || emptyHealthRecord;
   const query = new URLSearchParams(location.search);
+  const navigation = actorId && role && <PatientCareLinks role={role} accountId={actorId} patientId={patientId}
+    name={healthRecord?.name} tab={query.get('entry') === 'chart' ? 'chart' : 'tools'} />;
   if (healthRecord && query.get("entry") === "chart") {
     const version = query.get('revision');
     if (version !== null && (!/^[1-9]\d{0,9}$/.test(version) || Number(version)>2147483647)) {
-      return <Alert severity="error">病历版本无效。<Button onClick={() => navigate({search:'?entry=chart'}, {state:location.state,replace:true})}>查看当前病历</Button></Alert>;
+      return <>{navigation}<Alert severity="error">病历版本无效。<Button onClick={() => navigate({search:'?entry=chart'}, {state:location.state,replace:true})}>查看当前病历</Button></Alert></>;
     }
-    return <ChartEntry key={JSON.stringify([actorId, role, patientId, version])} patientId={patientId}
+    return <>{navigation}<ChartEntry key={JSON.stringify([actorId, role, patientId, version])} patientId={patientId}
       version={version ? Number(version) : undefined}
       switchTo={v=>{
         if(v) query.set('revision',String(v)); else query.delete('revision');
@@ -138,7 +141,7 @@ const HealthRecords: React.FC = () => {
         { state: planState }) : undefined}
       name={record.name} doctor={role === "doctor"} back={() => {
         query.delete("entry"); query.delete("revision"); navigate({search: query.toString()}, {state: location.state, replace: true});
-      }} />;
+      }} /></>;
   }
   query.set("entry", "chart");
   const workspace = patientWorkspaceReturn(role ?? '', patientId, workspaceState?.returnTo);
@@ -148,6 +151,8 @@ const HealthRecords: React.FC = () => {
   };
 
   return (
+    <>
+      {navigation}
     <Box sx={{ p: { xs: 0, sm: 2, lg: 3 }, overflowWrap: 'anywhere' }}>
       <Box display="flex" alignItems="center" justifyContent="space-between" gap={1} mb={3} flexWrap="wrap">
         <WorkspaceHeading mb={0} title={text('患者健康档案', 'Patient Health Record')} />
@@ -428,6 +433,7 @@ const HealthRecords: React.FC = () => {
         </Grid>
       )}
     </Box>
+    </>
   );
 };
 

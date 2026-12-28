@@ -1,8 +1,7 @@
 import { patientFileSection, patientFile } from '../Patient/patientFile';
 import ReportUpload from './ReportUpload';
-import { WorkspaceHistory } from '../../components/Layout/useWorkspaceHistory';
 import PreparationReturn from '../../components/common/PreparationReturn';
-import { PatientHeading, PatientNavigation } from './PatientNavigation';
+import { PatientHeading, PatientNavigation } from '../../components/common/PatientNavigation';
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 import PatientSelect from '../../components/common/PatientSelect';
@@ -84,11 +83,6 @@ export default function ClinicalWorkbench() {
 function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['user']> }) {
   const { text } = useInterface();
   const location = useLocation();
-  const visit = React.useContext(WorkspaceHistory)?.current;
-  const [toolsPatient, setToolsPatient] = useState(visit?.expandedToolsFor ?? '');
-  React.useLayoutEffect(() => {
-    if (visit) visit.expandedToolsFor = toolsPatient;
-  }, [visit, toolsPatient]);
   const [showId, setShowId] = useState(false);
   const [chosen, setChosen] = useState<PatientOption | null>(null);
   const routeState = location.state as { patientDirectory?: PatientDirectoryContext; workspacePatient?: PatientOption } | null;
@@ -145,7 +139,6 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
 
   const choosePatient = (patient: PatientOption | null) => {
     if (patient?.id === patientId) return;
-    setToolsPatient('');
     setChosen(patient);
     handlePatientChange(patient?.id ?? '');
   };
@@ -251,10 +244,6 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
   const workspacePath = actor.role === 'health_manager' ? '/app/health-manager' : '/app/doctor';
   const patientDataReady = Boolean(selected && resourceStatus[tab]?.patientId === selected && !resourceStatus[tab]?.loading && !resourceStatus[tab]?.error);
   const isCareStaff = actor.role === 'doctor' || actor.role === 'health_manager';
-  // A failed overview must still leave the independent destinations available.
-  const showPatientTools = selected && isCareStaff && (tab !== 'portrait' ||
-    (resourceStatus.portrait?.patientId === selected && !resourceStatus.portrait.loading));
-
   const patientQuery = encodeURIComponent(selected);
   const available = currentPortrait?.plans.filter(p => !p.void) ?? [];
   const requested = searchParams.get('planId');
@@ -349,8 +338,8 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
         onChange={event => handlePatientChange(event.target.value)} />}
     </Stack>}
     </WorkspaceHeading>}
-    {showPatientTools && <PatientNavigation key={'navigation:' + selected} role={actor.role} patient={patient} tab={tab}
-      state={journey} expanded={toolsPatient === selected} onExpand={open => setToolsPatient(open ? selected : '')} />}
+    {selected && isCareStaff && <PatientNavigation key={'navigation:' + selected} role={actor.role} patient={patient} tab={tab}
+      state={journey} />}
     {!personal && followUpSummary}
     {isCareStaff && tab === 'portrait' && currentPortrait && (needsAttention || currentPortrait.overdue_followups > 0
       || currentPortrait.missing_followup_time > 0 || !!currentPortrait.patient_tasks?.review_count) &&

@@ -1,3 +1,4 @@
+import { PatientNavigation } from '../../components/common/PatientNavigation';
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { readTrainingCycles } from '../../services/trainingCycles';
 import { FactCheck, EditNote, Publish, FitnessCenter, Forum, TaskAlt, History, FolderShared, Assignment, Add, Refresh } from '@mui/icons-material';
@@ -64,6 +65,15 @@ function usePlanJourney(actor: Actor, patientId: string, planId: string | null, 
     feedbackId: params.get('feedbackId') || undefined,
   } : undefined);
 }
+const editorSidebar = {
+  p: 2, minWidth: 0, overflowY: 'auto',
+  position: { md: 'sticky' },
+  '--editor-top': 'calc(var(--top-bar, 64px) + var(--patient-tabs-height, 0px) + 16px)',
+  top: { md: 'var(--editor-top)' },
+  maxHeight: { md: 'calc(100dvh - var(--editor-top) - 16px)' },
+  '@media (max-height: 30rem)': { position: 'static', maxHeight: 'none' },
+};
+
 const LIMIT = 20;
 const dateText = (value: string) => {
   return formatAppDate(value, 'localeZh24', { empty: '时间未识别', invalid: '时间未识别', assumeUtc: true });
@@ -1415,10 +1425,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
           <Typography variant="h6">{uiLabel("干预内容")}</Typography>
           {questionnaireTasksError && <Alert severity="warning">{questionnaireTasksError}</Alert>}
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(145px, 1fr) minmax(185px, 1.25fr) minmax(0, 2.4fr)' }, gap: 2, alignItems: 'start' }}>
-            <Paper component="section" aria-label={uiLabel('干预类型')} variant="outlined" sx={{
-              p: 2, minWidth: 0, position: { md: 'sticky' }, top: { md: 80 },
-              maxHeight: { md: 'calc(100vh - 100px)' }, overflowY: 'auto',
-            }}>
+            <Paper component="section" aria-label={uiLabel('干预类型')} variant="outlined" sx={editorSidebar}>
               <Typography variant="subtitle1" fontWeight="medium" gutterBottom>{uiLabel('添加干预')}</Typography>
               <Stack spacing={0.5}>
                 {Object.entries(interventionLabels).map(([type, label]) => <Button key={type} fullWidth sx={{ justifyContent: 'flex-start' }}
@@ -1427,10 +1434,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
                 </Button>)}
               </Stack>
             </Paper>
-            <Paper component="section" aria-label={uiLabel('方案干预顺序')} variant="outlined" sx={{
-              p: 2, minWidth: 0, position: { md: 'sticky' }, top: { md: 80 },
-              maxHeight: { md: 'calc(100vh - 100px)' }, overflowY: 'auto',
-            }}>
+            <Paper component="section" aria-label={uiLabel('方案干预顺序')} variant="outlined" sx={editorSidebar}>
               <Typography variant="subtitle1" fontWeight="medium" gutterBottom>{uiLabel('方案内容')} · {items.length}</Typography>
               <Stack spacing={1}>
                 {items.map((item, index) => <Box key={item.item_id || `new-${index}`} sx={{ border: 1, borderColor: selectedItem === index ? 'primary.main' : 'divider', borderRadius: 'var(--radius-control)', p: 0.75 }}>
@@ -1698,12 +1702,16 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
       else setCreateError(workbenchError(failure, '方案创建失败，请检查输入。'));
     } finally { if (alive.current) setPending(false); }
   };
-  if (initialPlanId && selected?._id === initialPlanId) {
-    return <PlanEditor actor={actor} key={selected._id} plan={selected} patientName={patient.name} progress={progress} isDoctor={actor.role === 'doctor'}
-      onClose={() => selectPlan(null)} onChanged={() => setReload(value => value + 1)} />;
+  const verifiedPlan = initialPlanId && selected?._id === initialPlanId ? selected : null;
+  const journey = usePlanJourney(actor, patient.id, verifiedPlan?._id ?? null, progress);
+  const tabs = <PatientNavigation role={actor.role} patient={patient} state={journey} tab={progress ? 'progress' : 'plan'} />;
+  if (verifiedPlan) {
+    return <>{tabs}<PlanEditor actor={actor} key={verifiedPlan._id} plan={verifiedPlan} patientName={patient.name} progress={progress} isDoctor={actor.role === 'doctor'}
+      onClose={() => selectPlan(null)} onChanged={() => setReload(value => value + 1)} /></>;
   }
-  if (initialPlanId && !deepLinkError) return <CircularProgress aria-label={uiLabel('正在读取方案')} />;
+  if (initialPlanId && !deepLinkError) return <>{tabs}<CircularProgress aria-label={uiLabel('正在读取方案')} /></>;
   return <Stack spacing={2}>
+    {tabs}
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
       <Typography variant="h6">{uiLabel('康复方案')} · {patient.name}</Typography>
       <Stack direction="row" spacing={1}><Button startIcon={<Refresh />} onClick={() => setReload(value => value + 1)} disabled={loading}>{uiLabel("刷新列表")}</Button>
@@ -1799,6 +1807,8 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
         {uiLabel("返回患者工作区")}
       </Button>}
     </WorkspaceHeading>
+    {patientId && !patient && <PatientNavigation role={actor.role} patient={{ id: patientId, name: '' }}
+      state={careRouteState(actor, patientId, location.state?.patientDirectory, location.state?.returnTo)} tab={progress ? 'progress' : 'plan'} />}
     {!progress && !patientId && <EpisodeInbox key={actor.id} actor={actor} />}
     {scoped.loading && <CircularProgress size={24} aria-label={uiLabel("正在加载患者")} />}
     {!!scoped.error && <Alert severity="error" action={<Stack direction="row">

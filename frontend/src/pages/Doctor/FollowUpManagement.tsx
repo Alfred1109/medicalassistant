@@ -435,7 +435,8 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
       {!!scoped.error && <Alert severity="warning" action={<Button onClick={scoped.reload}>{text('重试', 'Retry')}</Button>}>
         {text('无法核对当前患者，请重试或重新选择患者。','Unable to verify this patient. Retry or select another patient.')}
       </Alert>}
-      {currentUser && directoryPatient && <PatientJourneyBar actor={currentUser} patient={directoryPatient} current="visits" />}
+      {currentUser && selectedPatientId !== ALL_PATIENTS && <PatientJourneyBar actor={currentUser}
+        patient={directoryPatient ?? {id: selectedPatientId, name: ''}} current="visits" />}
       {statusCounts && Object.keys(statusCounts).length > 0 && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           {text('当前范围统计：', 'Current scope: ')}

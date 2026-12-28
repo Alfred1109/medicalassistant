@@ -1,3 +1,4 @@
+import PatientCareLinks from '../../components/common/PatientCareLinks';
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 import { healthDataQualityFlags, healthDataType } from '../../utils/healthDataFacts';
@@ -338,6 +339,7 @@ function TimelineForPatient({ patientId, actorId }: { patientId: string; actorId
 
   return (
     <Box>
+      <PatientCareLinks role="health_manager" accountId={actorId} patientId={patientId} name={scoped.data?.name} />
       <Typography component="h1" variant="h5" gutterBottom>
         {text('健康数据时间线', 'Health Data Timeline')}
         {alerts.length > 0 && (

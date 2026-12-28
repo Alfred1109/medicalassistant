@@ -434,6 +434,7 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
             },
             'main .MuiPaper-root:not(.MuiPaper-rounded)': { borderRadius: 0 },
             'main :is(button, a, input, textarea, [tabindex], summary):focus-visible': {
+              scrollMarginBlockStart: 'var(--patient-tabs-height, 0px)',
               scrollMarginBlockEnd: 'var(--bottom-bar, 0px)',
             },
             'main summary': {

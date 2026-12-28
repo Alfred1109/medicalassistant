@@ -101,6 +101,7 @@ function PatientRecommendations({ role, accountId, patientId, patient, onChange 
 
   return (
     <Container maxWidth="lg">
+      <PatientCareLinks role={role} accountId={accountId} patientId={patientId} name={patient?.name} />
       <Paper sx={{ p: { xs: 2, md: 3 }, mb: 3 }}>
         <WorkspaceHeading icon={<RecommendIcon color="primary" />} title={uiLabel("训练推荐")} />
         <Typography variant="body1" color="text.secondary" paragraph>
@@ -278,9 +279,7 @@ function PatientRecommendations({ role, accountId, patientId, patient, onChange 
         {draftNotice.message}{draftNotice.uncertain && <> <Button component={Link} to={`/app/rehab-plans?${new URLSearchParams({ patientId })}`}>核对方案列表</Button></>}
       </Alert>}
       {hasPatient && !goal.trim() && (role === 'doctor' || role === 'health_manager') && <Alert severity="info" sx={{ mt: 2 }}>填写康复目标后，才能把一条建议存成未发布草稿。</Alert>}
-      {role === 'admin'
-        ? <Button component={Link} to="/app/rehab-plans" sx={{ mt: 2 }}>{uiLabel('康复计划')}</Button>
-        : <PatientCareLinks role={role} accountId={accountId} patientId={patientId} />}
+      {role === 'admin' && <Button component={Link} to="/app/rehab-plans" sx={{ mt: 2 }}>{uiLabel('康复计划')}</Button>}
     </Container>
   );
 }

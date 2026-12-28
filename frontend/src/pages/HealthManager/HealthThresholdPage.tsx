@@ -1,3 +1,4 @@
+import PatientCareLinks from '../../components/common/PatientCareLinks';
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import Box from '@mui/material/Box';
 import Divider from '@mui/material/Divider';
@@ -24,6 +25,7 @@ const HealthThresholdPage = () => {
 
   return (
     <Box>
+      {actor && patientId && <PatientCareLinks role={actor.role} accountId={actor.id} patientId={patientId} name={scoped.data?.name} />}
       <Link component={RouterLink} underline="hover"
         to={'/app/health-manager/monitoring' + (patientId ? '/' + encodeURIComponent(patientId) : '')}
         sx={{ display: 'inline-flex', alignItems: 'center', mb: 2, gap: 1 }}>

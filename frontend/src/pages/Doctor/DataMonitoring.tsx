@@ -1,3 +1,4 @@
+import PatientCareLinks from '../../components/common/PatientCareLinks';
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import ClinicalReviewQueue, { useClinicalReviewQueue } from '../Clinical/ClinicalReviewQueues';
 import { taskPosition, taskReturn, taskSource } from '../../utils/clinicalTasks';
@@ -412,6 +413,8 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
 
   return (
     <Box>
+      {actor && <PatientCareLinks role={actor.role} accountId={actor.id} patientId={requestedPatient}
+        name={selectedPatient === requestedPatient ? patientName : undefined} />}
       <WorkspaceHeading title={text('患者数据监测', 'Patient Data Monitoring')} />
       {!requestedPatient && actor && <Paper variant="outlined" sx={{p:{xs:1.5,sm:2.5}, mb:2}}>
         <ClinicalReviewQueue heading="h2" key={monitoringQueue.page} kind="alerts" basePath={recordsBase} queue={monitoringQueue}

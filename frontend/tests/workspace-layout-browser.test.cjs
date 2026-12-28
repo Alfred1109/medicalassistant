@@ -187,7 +187,7 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
     await page.getByRole('main').getByRole('link',{name,exact:true}).click();
     await page.waitForURL('**/app/'+route+'?patientId=patient-a');
     const next = page.getByRole('navigation',{name:'患者康复流程'});
-    assert.equal(await next.getByText('查看训练反馈与周期验收').getAttribute('href'),'/medical/app/rehab-progress?patientId=patient-a');
+    assert.equal(await next.getByRole('link',{name:'训练进度',exact:true}).getAttribute('href'),'/medical/app/rehab-progress?patientId=patient-a');
     if (route === 'exercise-recommendations') {
       assert.deepEqual(recommendations, []);
       await page.getByRole('textbox',{name:/康复目标/}).fill('阶段目标');
@@ -198,12 +198,13 @@ test('admin actions fit a narrow viewport and clinician editor preserves the sel
       await page.getByRole('option',{name:/另一位患者/}).click();
       await page.waitForURL('**/exercise-recommendations?patientId=patient-b');
       assert.equal(await page.getByRole('textbox',{name:/康复目标/}).inputValue(),'');
-      assert.equal(await next.getByText('康复方案').getAttribute('href'),'/medical/app/rehab-plans?patientId=patient-b');
+      assert.equal(await next.getByRole('link',{name:'康复方案',exact:true}).getAttribute('href'),'/medical/app/rehab-plans?patientId=patient-b');
       assert.deepEqual(recommendations, ['patient-a']);
       await page.goBack();
       await page.waitForURL('**/exercise-recommendations?patientId=patient-a');
     }
-    await next.getByText('返回患者工作区').click();
+    assert.equal(await next.getByRole('button',{name:'更多患者工具'}).getAttribute('aria-current'),'page');
+    await next.getByRole('link',{name:'总览',exact:true}).click();
     await page.waitForURL('**/doctor/clinical?patientId=patient-a');
   }
   await page.setViewportSize({width:1440,height:900});

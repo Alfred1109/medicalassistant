@@ -1,3 +1,4 @@
+import PatientCareLinks from './PatientCareLinks';
 import type { ReactNode } from 'react';
 import { Alert, Box, Button, Typography } from '@mui/material';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
@@ -19,6 +20,7 @@ export default function PatientListScope({ children, clearLabel }: { clearLabel:
   if (!actor) return null;
   if (!scoped) return <Box key={actor.role + ':' + actor.id}>{children()}</Box>;
   return <Box key={actor.role + ':' + actor.id + ':' + id}>
+    {valid && <PatientCareLinks role={actor.role} accountId={actor.id} patientId={id} name={patient.data?.name} />}
     <Box sx={{display:'flex', alignItems:'center', gap:1, flexWrap:'wrap', mb:1}}>
       {patient.data && <Typography sx={{overflowWrap:'anywhere'}} fontWeight={600}>
         {patient.data.name} · {text('编号尾号 ', 'ID ending in ')}{id.slice(-6)}

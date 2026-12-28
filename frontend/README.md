@@ -26,7 +26,7 @@ React、TypeScript、Vite、Material UI、Redux Toolkit 与 Axios。浏览器负
 | [医学内容审核](src/pages/Clinical/ContentReviewRegistry.tsx) | `/app/content-review`。管理员可从工作台直达 `?status=returned`；医生默认待审。状态和页码可刷新恢复，历史与当前意见分开，审核通过不等于发布 |
 | [问卷任务](src/pages/Integration/FormFillTasksPage.tsx) | 管理员、医生、健康管理师各自工作台路径下的 `form-fill`。创建前核对患者、来源、用途与可选随访；校验回执后进入任务并保留返回筛选 |
 | [医护工作台](src/pages/Clinical/ClinicianHome.tsx) | `/app/doctor` 或 `/app/health-manager`。医生优先处理预警、训练核验和随访审阅，康复治疗师优先跟进今日随访和各类随访状态。疗程预览按原队列顺序最多展示两份未核对清单，不推算患者总数或风险顺序 |
-| [医护患者](src/pages/Doctor/PatientManagement.tsx) | 角色首页路径追加 `/patients`。列表可管理跨患者随访、问卷和医生文档。进入患者工作区后在页首核对姓名和编号尾号。[更多](src/pages/Clinical/PatientNavigation.tsx)按病历与档案、评估与干预、数据与设备分组。医生可打开该患者的文档与知情同意，治疗师可查看健康数据时间线和阈值 |
+| [医护患者](src/pages/Doctor/PatientManagement.tsx) | 角色首页路径追加 `/patients`。列表可管理跨患者随访、问卷和医生文档。进入患者工作区后在页首核对姓名和编号尾号。[更多](src/components/common/PatientNavigation.tsx)按病历与档案、评估与干预、数据与设备分组。医生可打开该患者的文档与知情同意，治疗师可查看健康数据时间线和阈值 |
 | [医护发现](src/components/Layout/ProfileMenu.tsx) | 角色首页路径追加 `/discover`。展示练习库、智能问答、质量监管和联邦研究，医生另有知识中心和医学内容审核登记。可跨菜单搜索角色有权使用的功能。全局搜索不带入上次访问的患者。兼容旧 `?view=tools` 入口 |
 | [医护我的](src/pages/Profile/ProfileCollections.tsx) | “我的工作”提供数据统计，医生还可管理定时报表。个人资料、设置和帮助保留在“我的” |
 | [任务中心](src/pages/RehabPlan/EpisodeInbox.tsx) | 工作台路径追加 `/tasks`。可选 `?queue=episode`（默认）、`preparation`、`alerts`、`followups`、`training`，窄屏可展开全部分类。刷新与浏览器返回按 URL 恢复分类，只读当前分类的队列。按患者和方案打开协作助手、准备清单或进入方案。领取不等于完成 |
@@ -57,6 +57,8 @@ React、TypeScript、Vite、Material UI、Redux Toolkit 与 Axios。浏览器负
 [HTTP 客户端](src/services/httpClient.ts)按认证模式处理请求：OIDC 使用同源 Cookie 和写入 CSRF 头，legacy 使用本地令牌。患者切换时取消过期读取，禁止沿用上一人的内容。病历正文不写浏览器持久草稿。断网后以同一基版、相同内容和请求号重试；冲突不能自动重放覆盖。
 
 [医护导航](src/utils/clinicalNavigation.ts)统一患者全景、病历、ICF、康复方案、训练进度与随访的去向。全景中有多个方案时显式选择；同一账号、角色和患者可回到原方案的办理阶段，返回全景保留有效页签及报告定位。改选患者或方案不沿用旧方案的办理位置。
+
+选定患者后，[患者工作区标签栏](src/components/common/PatientNavigation.tsx)提供总览、病历、ICF 评估、康复方案、训练进度、患者随访和报告。点击“总览”可从任一标签回到该患者的摘要。窄屏分两行，长页滚动时保留标签栏，展开“更多”后工具随正文滚动。键盘左右方向键移动焦点，Home 和 End 跳到首尾，Enter 打开，Esc 收起工具。
 
 ICF 和随访按患者读取和写入，不以当前浏览的方案过滤或创建关联。[流程栏](src/components/common/PatientJourneyBar.tsx)只在核对方案归属后提供对应的返回和进度入口。引用信息只在本次路由历史中传递；复制 ICF 或随访地址到新窗口时不带参考方案。无法核实时可以重试或继续按患者查看。离开未提交的评估、方案或新建随访有提示，草稿内容不写入浏览器持久存储。医生在同一发布版本内回查训练周期时保留结案输入，但须重新勾选确认。
 
