@@ -43,6 +43,7 @@ import { useDraftExitRequest } from './DraftExitGuard';
 import { useWorkspaceHistory, WorkspaceHistory } from './useWorkspaceHistory';
 import AdminWorkspaceTabs from './AdminWorkspaceTabs';
 import { menuPathFor } from '../../config/appRoutes';
+import { patientFileSection } from '../../pages/Patient/patientFile';
 import RoleWorkspaceNavigation, { hasWorkspaceTabs, workspaceTabTitle } from './RoleWorkspaceNavigation';
 import { showSnackbar } from '../../store/slices/uiSlice';
 import NotificationPusher from '../common/NotificationPusher';
@@ -146,7 +147,7 @@ const Layout: React.FC = () => {
     if (dock) observer.observe(dock);
     return () => observer.disconnect();
   }, [isMobile, workspaceRole]);
-  const currentTab = workspaceRole && workspaceTabTitle(workspaceRole, location.pathname);
+  const currentTab = workspaceRole && workspaceTabTitle(workspaceRole, location.pathname, location.state?.returnTo);
 
   useEffect(() => { setAnchorEl(null); }, [isMobile, location.key]);
 
@@ -170,13 +171,16 @@ const Layout: React.FC = () => {
   const contactPath = section === 'communications' && location.state?.actorId === user?.id
     ? location.state?.contactPatient : null;
 
-  const activeNavigation = navigationLinks.reduce<ResolvedNavItem | undefined>((best, item) => {
+  const activeItem = navigationLinks.reduce<ResolvedNavItem | undefined>((best, item) => {
     if (item.path === roleHome) return best;
     const matches = location.pathname === item.path || location.pathname.startsWith(item.path + '/');
     return matches && (!best || item.path.length > best.path.length) ? item : best;
   }, undefined);
   const tabPath = currentTab ? menuPathFor(currentTab.id) : roleHome;
   const params = new URLSearchParams(location.search);
+  const fileSection = patientFileSection(params.get('tab'));
+  const activeNavigation = userRole === 'patient' && activeItem?.path === menuPathFor('patient.clinical')
+    ? { ...activeItem, name: text(fileSection.zh,fileSection.en) } : activeItem;
   const view = params.get('view');
   const profile = location.pathname === '/app/profile';
   const profileView = profile && view;
@@ -188,6 +192,8 @@ const Layout: React.FC = () => {
   const gutter = (units: number) => `max(${theme.spacing(units)}, calc(50% - ${contentWidth / 2}px))`;
   const workspaceFrame = { width: '100%', minWidth: 0, px: { xs: gutter(2), md: gutter(3) } };
   const launcher = location.pathname === roleHome || location.pathname === discover ||
+    (userRole === 'patient' && ['patient.health-records','patient.todos','patient.health-status','patient.service-packages']
+      .some(id => location.pathname === menuPathFor(id))) ||
     (profile && !profileView) || (patientNav && section === 'clinical');
   const history = useWorkspaceHistory(userRole + ':' + user?.id, launcher);
   const profileHeader = Boolean(isMobile && currentTab && (profileView === 'account' || profileView === 'help'));
@@ -222,6 +228,9 @@ const Layout: React.FC = () => {
     ? returnTo : parentPath;
   const fallback = profileView ? '/app/profile'
     : thread ? location.pathname
+    : userRole === 'patient' && location.pathname === menuPathFor('patient.clinical')
+      ? menuPathFor(fileSection.tab === 'scope' ? 'patient.service-packages'
+        : fileSection.tab === 'indicators' ? 'patient.health-status' : 'patient.health-records')
     : parentDestination && parentPath !== location.pathname ? parentDestination
     : location.pathname === tabPath ? roleHome : tabPath;
   const fromHome = tools && (!history.previous || history.previous.path === roleHome);

@@ -23,6 +23,9 @@ test('patient links a report and revises intake after a doctor returns it', {
   let failIntake = true;
   const history = [];
   const uploads = [];
+  let attempts = 0;
+  let failRefresh = true;
+  const added = {id:'c'.repeat(24),patient_id:patientId,filename:'新增.pdf',report_date:'2026-12-03',review_status:'pending'};
   const open = async (role, action = '') => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(8000);
@@ -47,7 +50,19 @@ test('patient links a report and revises intake after a doctor returns it', {
       if (relative.endsWith('/portrait')) return route.fulfill({ json: {
         patient: { id: patientId, name: '演示患者' }, plans: [], followups: [], timeline: [], recorded_at: time,
       } });
+      if (relative.endsWith('/reports') && request.method() === 'POST') {
+        assert.equal(role,'patient');
+        assert.match(request.headers()['content-type'],/^multipart\/form-data; boundary=/);
+        assert.match(request.postDataBuffer().toString(),/2026-12-03/);
+        return ++attempts === 1 ? route.fulfill({status:422,json:{}}) : route.fulfill({json:added});
+      }
+      if (relative.endsWith('/reports') && attempts === 2 && failRefresh) return route.fulfill({status:503,json:{}});
       if (relative.endsWith('/reports')) return route.fulfill({ json: { reports: [
+        ...(attempts >= 2 ? [added] : []),
+        {id:'d'.repeat(24), filename:'已确认.pdf', report_date:'2026-12-01', review_status:'reviewed',review_current:true,
+          parse_status:'model_suggested',findings:[{label:'确认项',value:'123',source:'待人工审核'}]},
+        {id:'e'.repeat(24), filename:'过期.pdf', report_date:'2026-11-30', review_status:'reviewed',review_current:false,
+          findings:[{label:'过期值',value:'123'}]},
         { id: reportId, filename: '检查报告.pdf', report_date: '2026-12-01', review_status: 'pending' },
         { id: otherReportId, filename: '另一份报告.pdf', report_date: '2026-12-02', review_status: 'pending' },
       ] } });
@@ -96,12 +111,35 @@ test('patient links a report and revises intake after a doctor returns it', {
   await patient.getByRole('dialog').getByRole('button', {name:'取消'}).click();
   await patient.getByRole('button', {name:'继续填写'}).click();
   await patient.getByRole('checkbox', { name: /^检查报告.pdf/ }).check();
+  await patient.getByText('上传新的检查报告').click();
+  const upload = async () => {
+    const chooser = patient.waitForEvent('filechooser');
+    await patient.getByRole('button',{name:'上传报告'}).click();
+    await (await chooser).setFiles({name:added.filename,mimeType:'application/pdf',buffer:Buffer.from('fixture')});
+  };
+  await patient.locator('input[type=date]').fill(added.report_date);
+  await upload();
+  await patient.getByRole('dialog').getByRole('alert').waitFor();
+  assert.ok(await patient.getByRole('checkbox',{name:/^检查报告.pdf/}).isChecked());
+  await upload();
+  const linked = patient.getByRole('checkbox',{name:/^新增.pdf/});
+  await patient.getByText(/报告暂时无法读取/).waitFor();
+  assert.ok(await linked.isChecked());
+  await linked.uncheck();
+  assert.ok(await patient.getByRole('checkbox',{name:/^检查报告.pdf/}).isChecked());
+  failRefresh = false;
+  await patient.getByRole('dialog').getByRole('button',{name:'重试'}).click();
+  await patient.getByRole('checkbox',{name:/^另一份报告/}).waitFor();
+  assert.equal(await linked.isChecked(),false);
+  await linked.check();
+  assert.ok(await linked.isChecked());
+  if (process.env.REHAB_HOME_EVIDENCE) await patient.screenshot({path:path.join(process.env.REHAB_HOME_EVIDENCE,'upload.png')});
   await patient.getByRole('button', { name: '下一步' }).click();
   await patient.getByRole('textbox', { name: '当前问题' }).fill('希望记录训练感受');
   await patient.getByRole('textbox', { name: '康复目标' }).fill('按阶段记录训练');
   await patient.getByRole('button', { name: '提交医生核对' }).click();
   await panel(patient).getByText(/^待医生核对 · /).waitFor();
-  assert.deepEqual(uploads[0].report_ids, [reportId]);
+  assert.deepEqual(uploads[0].report_ids, [reportId, added.id]);
   await patient.goto(origin + '/medical/app/patient/clinical?action=intake');
   await panel(patient).getByText(/^待医生核对 · /).waitFor();
   assert.equal(await patient.getByRole('dialog').count(), 0);
@@ -135,4 +173,11 @@ test('patient links a report and revises intake after a doctor returns it', {
   await panel(patient).getByText('医生意见 · 请补充目标内容').waitFor();
   assert.equal(uploads.length, 2);
   assert.equal(uploads[1].goal, '补充后的目标');
+  await patient.goto(origin + '/medical/app/rehab-assessment');
+  await patient.getByText('确认项 123').waitFor();
+  assert.doesNotMatch(await patient.locator('main').innerText(),/过期|待审核|待人工审核|检查报告.pdf/);
+  await patient.getByRole('link',{name:'全部检查报告'}).click();
+  await patient.getByText(/过期.pdf/).waitFor();
+  assert.doesNotMatch(await patient.locator('main').innerText(),/过期值/);
+  if (process.env.REHAB_HOME_EVIDENCE) await patient.screenshot({path:path.join(process.env.REHAB_HOME_EVIDENCE,'reports.png')});
 });

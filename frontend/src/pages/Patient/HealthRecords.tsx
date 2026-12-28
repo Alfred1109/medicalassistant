@@ -1,3 +1,4 @@
+import { fileSections, patientFile } from './patientFile';
 import React, { useState } from 'react';
 import { formatAppDate } from '../../utils/dateTime';
 import { timelineMeasurement } from '../../utils/healthTimeline';
@@ -205,7 +206,12 @@ function PatientHealth({ accountId }: { accountId: string }) {
 
   return (
     <Box>
-      <Typography component="h1" variant="h5">{text('我的健康', 'My health')}</Typography>
+      <Typography component="h1" variant="h5">{text('健康档案', 'Health records')}</Typography>
+      <Stack component="nav" aria-label={text('个人资料与报告','My files and reports')} direction="row" flexWrap="wrap" useFlexGap gap={1} mt={1.5}>
+        {fileSections.filter(item => ['intake','reports','voice'].includes(item.tab)).map(item => <Button key={item.tab} component={Link} variant="outlined"
+          to={patientFile(item.tab)} sx={{ minHeight:44 }}>{text(item.zh,item.en)}</Button>)}
+      </Stack>
+      {section === 'records' && <Button component={Link} to={patientFile('portrait')}>{text('查看病例记录','View case records')}</Button>}
       <Paper sx={{ width: '100%', mt: 2 }}>
         <Tabs value={section} onChange={(_, value: string) => updateSearch('section', value)}
           variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile aria-label={text('健康内容', 'Health sections')}>

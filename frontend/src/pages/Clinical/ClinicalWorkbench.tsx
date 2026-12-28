@@ -1,3 +1,5 @@
+import { patientFileSection, patientFile } from '../Patient/patientFile';
+import ReportUpload from './ReportUpload';
 import PreparationReturn from '../../components/common/PreparationReturn';
 import CareJourney from "./CareJourney";
 import {
@@ -11,7 +13,7 @@ import PatientSelect from '../../components/common/PatientSelect';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Chip, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import PatientPanorama, {planStageLabel, type Plan} from './PatientPanorama';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Navigate, Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import httpClient from '../../services/httpClient';
 import { patientDomainErrorCopy } from '../../services/patientErrors';
@@ -83,6 +85,8 @@ async function sendFile(url: string, body: FormData) {
 
 export default function ClinicalWorkbench() {
   const actor = useSelector((state: RootState) => state.auth.user);
+  const [params] = useSearchParams();
+  if (actor?.role === 'patient' && params.get('tab') === 'education') return <Navigate to="/app/patient/education" replace />;
   return actor ? <ClinicalWorkspace key={`${actor.role}:${actor.id}`} actor={actor} /> : null;
 }
 
@@ -106,13 +110,15 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
   const [contextRevision, setContextRevision] = useState(0);
   const [error, setError] = useState('');
   const queryTab = searchParams.get('tab') || '';
-  const tab = CLINICAL_RECORD_TABS.includes(queryTab) ? queryTab : 'portrait';
+  const personal = actor.role === 'patient';
+  const section = patientFileSection(searchParams.get('action') === 'intake' ? 'intake' : queryTab);
+  const tab = personal ? section.tab : CLINICAL_RECORD_TABS.includes(queryTab) ? queryTab : 'portrait';
+  const reviewedOnly = personal && searchParams.get('reviewed') === '1';
+  const confirmed = (row: ReportRow) => row.review_status === 'reviewed' && row.review_current === true;
   const reportId = tab === 'reports' ? searchParams.get('reportId') : null;
   const [portrait, setPortrait] = useState<Portrait | null>(null);
   const [materials, setMaterials] = useState<Material[]>([]);
-  const [feedback, setFeedback] = useState('');
   const [reports, setReports] = useState<ReportRow[]>([]);
-  const [reportDate, setReportDate] = useState('');
   const [reviewNote, setReviewNote] = useState<Record<string, string>>({});
   const [voice, setVoice] = useState<VoiceRow[]>([]);
   const [transcriptDraft, setTranscriptDraft] = useState<Record<string, string>>({});
@@ -135,6 +141,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
     if (actor?.role !== 'patient') return;
     let cancelled = false;
     httpClient.get('/health-records/patient-context').then(({ data }) => {
+      if (!data?.patient_id) throw Error('Patient context missing');
       if (!cancelled) setSelf({ accountId: String(actor.id), patientId: String(data.patient_id || '') });
     }).catch(error => {
       if (!cancelled) setContextError(patientDomainErrorCopy(error) ?? '无法解析当前患者档案，请刷新后重试。');
@@ -183,7 +190,8 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
       } else if (resource === 'reports') {
         const { data } = await httpClient.get(`/clinical/patients/${id}/reports`);
         if (!isCurrent()) return;
-        setReports(data.reports || []);
+        if (!Array.isArray(data?.reports)) throw Error('Invalid reports');
+        setReports(data.reports);
       } else if (resource === 'voice') {
         const { data } = await httpClient.get(`/clinical/patients/${id}/voice`);
         if (!isCurrent()) return;
@@ -218,14 +226,12 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
 
   useEffect(() => {
     const generation = requestGeneration.current;
-    if (patientId) void load(patientId, tab);
+    if (patientId && tab !== 'intake') void load(patientId, tab);
     return () => { generation[tab] = (generation[tab] || 0) + 1; };
   }, [patientId, tab, load]);
 
   useEffect(() => {
     setError('');
-    setFeedback('');
-    setReportDate('');
     setReviewNote({});
     setTranscriptDraft({});
     setConsent(false);
@@ -350,7 +356,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
       {text('返回患者目录', 'Back to patient directory')}
     </Button>}
     <WorkspaceHeading title={isCareStaff ? text('患者工作区', 'Patient workspace')
-      : actor.role === 'patient' ? text('康复历程', 'Rehabilitation journey') : text('患者记录', 'Clinical records')}>
+      : personal ? text(section.zh, section.en) : text('患者记录', 'Clinical records')}>
     {(isCareStaff || actor.role === 'admin') && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{flex:{xs:'1 1 100%', sm:'1 1 340px'},minWidth:0}}>
       <PatientSelect size="small" label={text('选择患者', 'Select a patient')} role={actor.role} actorId={actor.id}
         value={selected ? { id: selected, name: selectedPatientName } : undefined}
@@ -367,7 +373,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
         onChange={event => handlePatientChange(event.target.value)} />}
     </Stack>}
     </WorkspaceHeading>
-      {priorityVisit && followUpSummary}
+      {!personal && priorityVisit && followUpSummary}
       {selected && isCareStaff && currentPortrait && patientDataReady && tab === 'portrait' && <Stack component="section" aria-label={text('方案进度', 'Plan progress')}
         direction="row" flexWrap="wrap" alignItems="center" gap={1} mb={1.5}>
         <Box sx={{ flex: '1 1 10rem', minWidth: 0, overflowWrap: 'anywhere' }}>
@@ -389,7 +395,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
       </Stack>}
       {selected && isCareStaff && currentPortrait && patientDataReady && tab === "portrait" && (chosenPlan || !available.length) &&
         <CareJourney key={actor.id + ":" + selected} patientId={selected} planId={chosenPlan?.id} role={actor.role} state={journey} />}
-      {!priorityVisit && followUpSummary}
+      {!personal && !priorityVisit && followUpSummary}
     {showPatientTools && <Box key={selected} sx={{ mb: 2 }}>
       <Box component="nav" aria-label={text('患者康复流程','Patient care steps')} sx={{
         display:'grid', gap:0.75, gridTemplateColumns:'repeat(2, minmax(0, 1fr))',
@@ -429,7 +435,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
       action={<Button size="small" onClick={() => void load(selected, tab)}>重试</Button>}>
       {resourceStatus[tab].error}
     </Alert>}
-    {selected && !patientDataReady && !error && !resourceStatus[tab]?.error && <Typography role="status" color="text.secondary" sx={{ mb: 2 }}>
+    {selected && tab !== 'intake' && !patientDataReady && !error && !resourceStatus[tab]?.error && <Typography role="status" color="text.secondary" sx={{ mb: 2 }}>
       {text('正在加载所选患者资料…', 'Loading the selected patient records…')}
     </Typography>}
     {!selected && actor.role === 'patient' && !contextError && <Typography role="status" color="text.secondary" sx={{ mb: 2 }}>
@@ -437,7 +443,8 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
     </Typography>}
     {!selected && clinical && <PatientDirectoryStart role={actor.role} actorId={actor.id}
       action={isCareStaff ? text('打开工作区', 'Open workspace') : text('查看记录', 'View record')} onChoose={choosePatient} />}
-    {selected && <Tabs aria-label={text('患者资料', 'Patient information')} value={tab} onChange={handleTabChange}
+    {selected && tab === 'intake' && <PatientIntakePanel key={selected} patientId={selected} role={actor.role} />}
+    {selected && !personal && <Tabs aria-label={text('患者资料', 'Patient information')} value={tab} onChange={handleTabChange}
       variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile sx={{ mb: 2, p:.5, borderRadius:'16px',
         bgcolor:'background.paper', '& .MuiTabs-indicator':{display:'none'},
         '& .Mui-selected':{bgcolor:'action.selected',borderRadius:'12px',fontWeight:700} }}>
@@ -453,7 +460,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
           next.set('planId',id);
           setSearchParams(next, { replace: true, state: { patientDirectory: returnDirectory } });
         }}/>}
-      {!isCareStaff && <PatientIntakePanel key={selected} patientId={selected} role={actor.role} />}
+      {actor.role === 'admin' && <PatientIntakePanel key={selected} patientId={selected} role={actor.role} />}
       <Paper component="section" variant="outlined" aria-label={text('病例记录', 'Patient case records')} sx={{ p: 2 }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1}>
           <Box sx={{ minWidth: 0 }}>
@@ -530,41 +537,21 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
           }}>保存指导</Button>
         </>}
       </Box>)}
-      {actor.role === 'patient' && materials.filter(item => item.assignment_id && item.status !== 'read').map(item => <Box key={item.assignment_id}>
-        <TextField size="small" fullWidth label="阅读反馈" value={feedback} onChange={event => setFeedback(event.target.value)} />
-        <Button sx={{ mt: 1 }} onClick={async () => {
-          try {
-            await httpClient.post(`/clinical/education/assignments/${item.assignment_id}/read`, { feedback });
-            setFeedback('');
-            await load(selected, tab);
-          } catch {
-            setError('标记已读失败，请重试。');
-          }
-        }}>标记已读</Button>
-      </Box>)}
     </Stack>}
     {selected && tab === 'reports' && isCareStaff && <Box sx={{ mb: 2 }}>
       <RehabReports key={selected + ":" + chosenPlan?.id} context={{ patientId: selected, role: actor.role, planId: requested ? chosenPlan?.id : undefined }} />
     </Box>}
     {patientDataReady && tab === 'reports' && <Stack spacing={2}>
-      <TextField size="small" type="date" label="报告日期" value={reportDate} InputLabelProps={{ shrink: true }} onChange={event => setReportDate(event.target.value)} />
-      <Button variant="outlined" component="label">上传报告
-        <input hidden type="file" accept="application/pdf,image/jpeg,image/png" onChange={async event => {
-          const input = event.target;
-          const file = input.files?.[0];
-          if (!file || !selected) return;
-          const form = new FormData();
-          form.set('file', file); form.set('report_date', reportDate); form.set('stated_patient_id', selected);
-          try {
-            await sendFile(`/clinical/patients/${selected}/reports`, form);
-            await load(selected, tab);
-          } catch {
-            setError('上传报告失败，请核对文件格式或稍后重试。');
-          } finally {
-            input.value = '';
-          }
-        }} />
-      </Button>
+      {!reportId && !reviewedOnly && <ReportUpload key={selected} patientId={selected} onUploaded={() => void load(selected, tab)} />}
+      {personal && !reportId && <Stack direction="row" flexWrap="wrap" gap={1}>
+        <Button component={Link} to={patientFile('reports') + (reviewedOnly ? '' : '&reviewed=1')} sx={{minHeight:44}}>
+          {reviewedOnly ? text('全部检查报告','All test reports') : text('仅看已审核','Reviewed only')}
+        </Button>
+        <Button onClick={() => void load(selected, tab)} sx={{minHeight:44}}>{text('刷新列表','Refresh list')}</Button>
+      </Stack>}
+      {!reportId && !reports.some(row=>!reviewedOnly || confirmed(row)) && <Typography color="text.secondary">
+        {reviewedOnly ? text('目前没有已通过审核的报告。','No reviewed reports yet.') : text('暂无检查报告','No test reports yet')}
+      </Typography>}
       {reportId && <Stack direction="row" spacing={1} alignItems="center">
         {!reports.some(report => report.id === reportId) && <Typography color="text.secondary">
           {text('该关联报告暂不可读。', 'The linked report is unavailable.')}
@@ -572,13 +559,28 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
         <Button size="small" onClick={() => {
           const next = new URLSearchParams(searchParams);
           next.delete('reportId');
+          next.delete('reviewed');
           setSearchParams(next, { replace: true, state: location.state });
-        }}>{text('查看该患者全部报告', 'View all patient reports')}</Button>
+        }}>{personal ? text('全部检查报告','All test reports') : text('查看该患者全部报告', 'View all patient reports')}</Button>
       </Stack>}
-      {reports.filter(row => !reportId || row.id === reportId).map(row => <Box key={row.id}>
-        <Typography>{row.filename}，日期 {row.report_date}，识别状态：{row.parse_status === 'model_suggested' ? '已摘录，待审核' : '未自动识别'}，审核：{row.review_status === 'pending' ? '待人工审核' : row.review_status === 'reviewed' ? row.review_current ? '已审核当前内容' : '历史审核，需重新核实当前内容' : '已退回'}</Typography>
-        {(row.extracted_values || []).map(item => <Typography key={`${row.id}-x-${item.label}-${item.value}`}>{item.label} {item.value} {item.unit}（{item.source}）</Typography>)}
-        {(row.findings || []).map(item => <Typography key={`${row.id}-${item.label}`}>{item.label} {item.value} {item.unit}（{item.source}）</Typography>)}
+      {reports.filter(row => reportId ? row.id === reportId : !reviewedOnly || confirmed(row)).map(row => <Paper key={row.id} sx={{ p:2, overflowWrap:'anywhere' }}>
+        {personal ? <>
+          <Typography fontWeight={600}>{row.filename} · {row.report_date}</Typography>
+          <Typography color="text.secondary">{confirmed(row) ? text('医护已审核','Reviewed by your care team')
+            : row.review_status === 'rejected' ? text('已退回','Returned')
+            : row.review_status === 'reviewed' ? text('报告已变更，需重新审核','Changed since review')
+            : text('等待医护审核','Awaiting review')}</Typography>
+          {confirmed(row) && (row.findings || []).map(item => <Typography key={item.label}>
+            {item.label} {item.value} {item.unit}
+          </Typography>)}
+          {confirmed(row) && (row.extracted_values || []).map(item => <Typography key={item.label + item.value}>
+            {text('原件摘录','Extract')} · {item.label} {item.value} {item.unit}
+          </Typography>)}
+        </> : <>
+          <Typography>{row.filename}，日期 {row.report_date}，识别状态：{row.parse_status === 'model_suggested' ? '已摘录，待审核' : '未自动识别'}，审核：{row.review_status === 'pending' ? '待人工审核' : row.review_status === 'reviewed' ? row.review_current ? '已审核当前内容' : '历史审核，需重新核实当前内容' : '已退回'}</Typography>
+          {(row.extracted_values || []).map(item => <Typography key={`${row.id}-x-${item.label}-${item.value}`}>{item.label} {item.value} {item.unit}（{item.source}）</Typography>)}
+          {(row.findings || []).map(item => <Typography key={`${row.id}-${item.label}`}>{item.label} {item.value} {item.unit}（{item.source}）</Typography>)}
+        </>}
         {row.review_note && <Typography color="text.secondary">{row.review_note}</Typography>}
         {clinical && row.review_history?.map((event, index) => <Typography key={`${row.id}-review-${index}`} variant="caption" display="block">
           {event.content_revision ? `内容版本 ${event.content_revision}` : '历史未版本化审核'}：{event.accepted ? '通过' : '退回'}，{event.note || '未记录说明'}
@@ -602,7 +604,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
           <Button size="small" onClick={async () => { try { await httpClient.post(`/clinical/reports/${row.id}/review`, { accepted: true, note: reviewNote[row.id] || '', expected_version: row.mutation_version }); await load(selected, tab); } catch { setError('报告可能已变化，请重新加载并核实后再审核。'); } }}>通过审核</Button>
           <Button size="small" color="warning" onClick={async () => { try { await httpClient.post(`/clinical/reports/${row.id}/review`, { accepted: false, note: reviewNote[row.id] || '', expected_version: row.mutation_version }); await load(selected, tab); } catch { setError('报告可能已变化，请重新加载并核实后再审核。'); } }}>退回</Button>
         </>}
-      </Box>)}
+      </Paper>)}
     </Stack>}
     {patientDataReady && tab === 'voice' && <Stack spacing={2}>
       <Alert severity="info">录音将保存原声，需本人同意。</Alert>

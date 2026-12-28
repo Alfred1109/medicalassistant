@@ -225,9 +225,9 @@ export const APP_ROUTES: AppRouteNode[] = [
       { id: 'patient.todos', path: 'todos', menu: { name: '待办中心', icon: 'assignment' } },
       { id: 'patient.questionnaires', path: 'questionnaires', menu: { name: '我的问卷', icon: 'assignment' } },
       { id: 'patient.questionnaires.detail', path: 'questionnaires/:taskId', hidden: true },
-      { id: 'patient.health-records', path: 'health-records', menu: { name: '我的健康', icon: 'folder' } },
+      { id: 'patient.health-records', path: 'health-records', menu: { name: '健康档案', icon: 'folder' } },
       { id: 'patient.service-packages', path: 'service-packages', menu: { name: '机构服务包', icon: 'assignment' } },
-      { id: 'patient.clinical', path: 'clinical', menu: { name: '康复历程', icon: 'folder' } },
+      { id: 'patient.clinical', path: 'clinical', menu: { name: '入组资料', icon: 'folder' } },
       { id: 'patient.daily-records', path: 'daily-records', menu: { name: '日常记录', icon: 'eventNote' } },
       { id: 'patient.devices', path: 'devices', menu: { name: '我的设备', icon: 'devices' } },
       { id: 'patient.communications', path: 'communications', menu: { name: '医患沟通', icon: 'chat' } },
@@ -327,17 +327,25 @@ function clinicalGroups(base: 'doctor' | 'health-manager', roles: string[]): Nav
   ];
 }
 
-export const NAV_SECTIONS: NavGroup[] = [
+// Profile owns personal collections. Other patient groups are search targets,
+// not another visible directory on the discovery page.
+export const PATIENT_PROFILE_SECTIONS = [
+  group('patient-records', '我的健康', PATIENT_ROLES, [
+    'patient.health-records', 'patient.health-status', 'patient.daily-records', 'patient.statistics', 'patient.devices',
+  ]),
   group('patient-rehab', '我的康复', PATIENT_ROLES, [
-    planEntry, 'rehab-assessment', 'rehab-progress', 'patient.follow-ups', 'exercises', 'patient.education',
-  ], 'patient'),
-  group('patient-tasks', '我的任务', PATIENT_ROLES, [
-    'patient.todos', 'patient.questionnaires', 'patient.documents', 'notifications',
+    planEntry, 'rehab-progress', 'patient.follow-ups', 'patient.education',
   ]),
-  group('patient-records', '健康管理', PATIENT_ROLES, [
-    'patient.daily-records', 'patient.health-records', 'patient.health-status', 'patient.devices',
-    'patient.statistics', 'patient.clinical', 'patient.service-packages',
+  group('patient-services', '我的服务', PATIENT_ROLES, [
+    'patient.questionnaires', 'patient.documents', 'patient.service-packages',
   ]),
+];
+
+export const NAV_SECTIONS: NavGroup[] = [
+  ...PATIENT_PROFILE_SECTIONS,
+  group('patient-tasks', '我的任务', PATIENT_ROLES, ['patient.todos', 'notifications'], 'patient'),
+  group('patient-library', '发现', PATIENT_ROLES, ['exercises']),
+  group('patient-file', '健康档案', PATIENT_ROLES, ['patient.clinical']),
   group('patient-messages', '咨询与帮助', PATIENT_ROLES, [
     'patient.communications', 'patient.assistant', { routeId: 'exercise-recommendations', name: '训练咨询' },
     'patient.contact-doctor',

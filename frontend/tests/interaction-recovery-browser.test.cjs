@@ -47,6 +47,9 @@ test('scoped settings, recoverable forms and notification pagination', {
       if (submissions.length === 1) return route.abort('failed');
       savedDaily = json = {...submissions[0], id:'string:demo'};
     }
+    if (p.includes('/patients/daily-records/') && request.method() === 'PUT') {
+      savedDaily = json = {...request.postDataJSON(),id:savedDaily.id};
+    }
     if (p.endsWith('/notifications/')) {
       const skip = Number(url.searchParams.get('skip'));
       json = rows.slice(skip,skip+Number(url.searchParams.get('limit')));
@@ -136,6 +139,13 @@ test('scoped settings, recoverable forms and notification pagination', {
   await page.getByRole('dialog').getByText('编辑记录').waitFor();
   assert.equal(await page.getByLabel('是否完成训练').inputValue(),'false');
   await button('取消').click();
+  await open('patient/main-dashboard');
+  await page.getByRole('link',{name:'日常记录',exact:true}).click();
+  await page.getByRole('dialog').getByText('编辑记录').waitFor();
+  await page.locator('textarea:visible').first().fill('今日已更新');
+  await button('保存记录').click();
+  await page.waitForURL('**/app/patient/main-dashboard');
+  assert.equal(savedDaily.note,'今日已更新');
 
   await open('notifications');
   const menu = async name => {

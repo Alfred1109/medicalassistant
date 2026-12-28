@@ -1,7 +1,7 @@
 import { Box, ButtonBase } from '@mui/material';
 import { Contact, Discover, Tasks, Rehab, Patients, Profile } from '../common/LineIcons';
 import { Link, useLocation } from 'react-router-dom';
-import { menuPathFor } from '../../config/appRoutes';
+import { menuPathFor, PATIENT_PROFILE_SECTIONS } from '../../config/appRoutes';
 import { useInterface } from '../../interface/InterfaceProvider';
 
 const profile = { id: 'profile', cn: '我的', en: 'Profile', icon: Profile };
@@ -29,7 +29,11 @@ export function hasWorkspaceTabs(role: string): role is keyof typeof roleTabs {
   return Object.prototype.hasOwnProperty.call(roleTabs, role);
 }
 
-export function workspaceTabTitle(role: keyof typeof roleTabs, pathname: string) {
+const personalPaths = [
+  ...PATIENT_PROFILE_SECTIONS.flatMap(group => group.children!.map(entry => menuPathFor(entry.routeId!))),
+  menuPathFor('patient.clinical'), menuPathFor('rehab-assessment'), menuPathFor('notifications'), '/app/follow-ups',
+];
+export function workspaceTabTitle(role: keyof typeof roleTabs, pathname: string, returnTo?: unknown) {
   const tabs = roleTabs[role];
   const exact = tabs.find(({ id }) => {
     const path = menuPathFor(id);
@@ -38,8 +42,12 @@ export function workspaceTabTitle(role: keyof typeof roleTabs, pathname: string)
   if (exact) return exact;
   if (pathname === '/app/settings') return profile;
   if (role === 'patient') {
-    if (['patient.assistant', 'patient.contact-doctor'].some(id => pathname === menuPathFor(id))) return tabs[1];
-    if (['patient.todos', 'patient.questionnaires', 'patient.documents', 'patient.follow-ups', 'notifications', 'rehab-plans'].some(id => pathname === menuPathFor(id) || pathname.startsWith(menuPathFor(id) + '/'))) return tabs[0];
+    if (['patient.assistant', 'patient.contact-doctor', 'exercise-recommendations'].some(id => pathname === menuPathFor(id))) return tabs[1];
+    if (returnTo === menuPathFor('patient.todos') || returnTo === menuPathFor('patient.main-dashboard')) return tabs[0];
+    if (pathname.startsWith('/app/rehab-plans/') && typeof returnTo === 'string' &&
+        /^\/app\/(rehab-plans|rehab-progress|patient\/statistics)(\?|$)/.test(returnTo)) return profile;
+    if (pathname === menuPathFor('patient.todos') || pathname.startsWith('/app/rehab-plans/')) return tabs[0];
+    if (personalPaths.some(path => pathname === path || pathname.startsWith(path + '/'))) return profile;
     return tabs[2];
   }
   const base = menuPathFor(tabs[0].id);
@@ -48,7 +56,7 @@ export function workspaceTabTitle(role: keyof typeof roleTabs, pathname: string)
 
 export default function RoleWorkspaceNavigation({ role, mobile }: { role: keyof typeof roleTabs; mobile: boolean }) {
   const { text, preferences } = useInterface();
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   return (
     <Box component="nav" data-role-dock={mobile || undefined} aria-label={text('角色导航', 'Role navigation')} sx={mobile ? {
       position: 'fixed', bottom: 0, insetInline: 0, zIndex: theme => theme.zIndex.appBar,
@@ -57,7 +65,7 @@ export default function RoleWorkspaceNavigation({ role, mobile }: { role: keyof 
     } : { display: 'flex', gap: 0.5, ml: 2, minWidth: 0 }}>
       {roleTabs[role].map(({ id, cn, en, icon: Icon }) => (
         <ButtonBase key={id} component={Link} state={{ rootTab: true }}
-          to={menuPathFor(id)} aria-current={workspaceTabTitle(role, pathname)?.id === id ? 'page' : undefined}
+          to={menuPathFor(id)} aria-current={workspaceTabTitle(role, pathname, state?.returnTo)?.id === id ? 'page' : undefined}
           sx={{
             flexDirection: mobile ? 'column' : 'row', gap: mobile ? 0.25 : 0.75,
             flex: mobile ? '1 1 0' : undefined, maxWidth:'100%', minHeight: mobile ? 50 : 44, minWidth: 0,

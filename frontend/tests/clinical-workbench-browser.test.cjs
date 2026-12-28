@@ -33,10 +33,11 @@ async function applicationBundle() {
       import { Provider } from 'react-redux';
       import { createBrowserRouter, RouterProvider } from 'react-router-dom';
       import ClinicalWorkbench from './pages/Clinical/ClinicalWorkbench';
+      import Education from './pages/Patient/Education';
       const role = new URLSearchParams(location.search).get('role') || 'admin';
       const store = configureStore({ reducer: { auth: (state = { user: { id: 'operator', role } }) => state } });
       localStorage.setItem('token', 'synthetic-clinical-token');
-      const router = createBrowserRouter([{ path: '/app/:workspace/clinical', element: <ClinicalWorkbench /> }],
+      const router = createBrowserRouter([{ path: '/app/:workspace/clinical', element: <ClinicalWorkbench /> }, {path:'/app/patient/education', element:<Education/>}],
         { basename: '/medical' });
       createRoot(document.getElementById('root')).render(<Provider store={store}><RouterProvider router={router} /></Provider>);
     ` },
@@ -178,12 +179,14 @@ test('admin clinical workbench loads tabs independently and ignores stale patien
 
     const selfPage = await browser.newPage();
     selfPage.setDefaultTimeout(8000);
-    await selfPage.goto(`${origin}/medical/app/patient/clinical?role=patient&patientId=untrusted-query-id`);
+    await selfPage.goto(`${origin}/medical/app/patient/clinical?role=patient&tab=portrait&patientId=untrusted-query-id`);
     await selfPage.getByText(/合成患者 canonical-patient/).waitFor();
     assert.ok(app.calls.some(call => call.resource === 'patient-context'));
     assert.ok(app.calls.some(call => call.resource === 'portrait' && call.id === 'canonical-patient'));
     assert.ok(!app.calls.some(call => call.resource === 'portrait' && call.id === 'untrusted-query-id'));
-    await selfPage.getByRole('tab', { name: '宣教' }).click();
+    assert.equal(await selfPage.getByRole('tab').count(),0);
+    await selfPage.goto(origin+'/medical/app/patient/clinical?role=patient&tab=education');
+    await selfPage.getByRole('heading',{name:'我的宣教课程'}).waitFor();
     await selfPage.waitForFunction(() => !document.body.innerText.includes('正在加载所选患者资料'));
     assert.equal(await selfPage.getByRole('textbox', { name: '搜索宣教资料' }).count(), 0);
     await selfPage.close();

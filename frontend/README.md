@@ -35,6 +35,10 @@ React、TypeScript、Vite、Material UI、Redux Toolkit 与 Axios。浏览器负
 | [疗程与随访](src/pages/RehabPlan/Episode.tsx) | 医生维护目标和依据，负责医护可准备和核对清单。跨患者待办可领取和释放。全程协作显示六阶段依据及排序来源；采纳仅留痕。方案结束后医生另行签认疗程结局 |
 | [环节协作](src/pages/RehabPlan/CoordinationReview.tsx) | 方案工作台主动分析后，优先列出当前环节的核对项，其他项保持服务端顺序。依据和动作来自规则，明确标注是否由模型辅助排序；意见针对整次核对，依据冲突后停用旧结果 |
 | [患者首页](src/pages/Patient/PatientMainDashboard.tsx) | `/app/patient/main-dashboard` 的待办、已发布方案和未来 7 天随访独立读取。待办数量只统计问卷、同意书和训练补交；最近随访可直达详情并返回原入口。首页最多列出两份在用方案，可去全部方案查看其余记录。没有在用方案时可回看最近发布的已完成版本。与[待办中心](src/pages/Patient/TodoCenter.tsx)共用来源提示和重试 |
+| [患者联系](src/pages/Communication/CommunicationPage.tsx) | 从训练动作可问康复助手或选择已授权医护。医护会话中可主动带入动作名，消息由患者编辑并发送。返回方案时定位原动作 |
+| [患者发现](src/pages/Patient/Discover.tsx) | 搜索练习和功能，按身体部位与难度筛选示范。搜索和筛选分别清除，返回时恢复条件。搜索旧名称“康复历程”可到健康档案。训练打卡按已发布方案执行 |
+| [患者我的](src/pages/Profile/PatientCollections.tsx) | “我的健康”收纳档案、指标、日常记录、统计和设备。“我的康复”收纳方案、报告、随访和已分配的健康教育。“我的服务”收纳问卷、知情同意文档和机构服务包 |
+| [个人健康档案](src/pages/Patient/HealthRecords.tsx) | 入组资料、检查报告和语音资料共用本人档案。上传成功的报告独立保存，入组时可解除关联。患者旧链接 `/app/rehab-assessment` 打开已审核的检查报告。康复评估记录可从康复报告进入时间线查阅 |
 | [我的随访](src/pages/Patient/MyFollowUps.tsx) | `/app/patient/follow-ups` 的 `status=pending` 或 `status=completed` 与零基页码 `page` 可刷新恢复。按状态先筛选后分页，从[随访详情](src/pages/FollowUpDetailPage.tsx)返回定位原记录；从方案查看末次复评时，医护可返回同患者的方案 |
 
 ## 临床任务的返回与确认

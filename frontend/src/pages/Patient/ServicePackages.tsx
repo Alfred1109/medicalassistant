@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+import { patientFile } from './patientFile';
 import { Alert, Button, Chip, Paper, Stack, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -17,6 +19,7 @@ function MyServicePackages() {
       <Typography component="h1" variant="h5">我的机构服务包</Typography>
       <Button size="small" disabled={packages.loading} onClick={packages.reload}>刷新</Button>
     </Stack>
+    <Button component={Link} to={patientFile('scope')} variant="outlined" sx={{alignSelf:'flex-start',minHeight:44}}>查看项目与授权</Button>
     {packages.loading && <Typography role="status">正在读取机构分配的服务包…</Typography>}
     {!!packages.error && <Alert severity="error" action={<Button onClick={packages.reload}>重试</Button>}>
       {servicePackageError(packages.error, '无法读取服务包。')}

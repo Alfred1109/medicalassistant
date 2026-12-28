@@ -1,7 +1,9 @@
+import { Link } from 'react-router-dom';
+import { patientFile } from './patientFile';
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import React from 'react';
 import {
-  Alert,
+  Alert, Button,
   Box,
   Chip,
   CircularProgress,
@@ -118,6 +120,7 @@ const HealthStatus: React.FC = () => {
 
         <Stack spacing={1}>
           <Typography variant="h6" component="h2">{text('指标达标对照', 'Indicator range check')}</Typography>
+          <Button component={Link} sx={{alignSelf:'flex-start',minHeight:44}} to={patientFile('indicators')}>{text('查看对照详情与下载','Comparison details and download')}</Button>
           {indicatorMeta.message && <Typography variant="body2" color="text.secondary">
             {indicatorMeta.configured ? indicatorMeta.message : text('未配置指标，不计算达标率或 ICF 评分', 'No indicators configured. No target rate or ICF score.')}
           </Typography>}

@@ -1,3 +1,4 @@
+import PatientCollections from './PatientCollections';
 import HelpPage from './HelpPage';
 import { usePageBack } from '../../components/Layout/useWorkspaceHistory';
 import LanguageSwitch from '../../interface/LanguageSwitch';
@@ -132,14 +133,11 @@ const Profile = () => {
         </Box>
         <Button startIcon={<ManageAccountsOutlined />} sx={{ px:1, minHeight:44, ml:'auto' }} onClick={() => setParams({ view: 'account' })}>{uiLabel("个人资料")}</Button>
       </Paper>
-      <Paper sx={{ display: { xs: 'flex', md: 'none' }, mt: 2, px: 2, py: 1, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' }}>
-        <LanguageSwitch />
-        {onLogout && <Button variant="text" color="error" onClick={onLogout} sx={{ minHeight: 44 }}>{text('退出登录', 'Sign out')}</Button>}
-      </Paper>
+      {user.role === 'patient' && <PatientCollections />}
       {personal ? <Paper sx={{ mt:2, p:1 }}>
         {[
           { name:text('个人设置','Personal settings'), path:'/app/settings', icon:<TuneOutlined /> },
-          { name:text('全部功能','All tools'), path:staff ? getRoleHomePath(user.role) + '/discover' : '/app/patient/discover', icon:<AppsOutlined /> },
+          ...(staff ? [{ name:text('全部功能','All tools'), path:getRoleHomePath(user.role) + '/discover', icon:<AppsOutlined /> }] : []),
           { name:text('使用帮助','Help'), path:'/app/profile?view=help', icon:<HelpOutline /> },
         ].map(({name,path,icon}) => <Button variant="text" data-navigation key={path} fullWidth component={Link} to={path}
           sx={{ justifyContent:'flex-start', gap:1.5, p:1.5,borderRadius:0,'& + &':{borderTop:1,borderColor:'divider'}, color:'text.primary', textAlign:'left',
@@ -148,6 +146,10 @@ const Profile = () => {
           <Box sx={{flex:1}}>{name}</Box><ChevronRight color="action" />
         </Button>)}
       </Paper> : <><Button startIcon={<HelpOutline />} component={Link} to="/app/profile?view=help">{text('使用帮助','Help')}</Button><ProfileMenu role={user.role} /></>}
+      <Paper sx={{ display: { xs: 'flex', md: 'none' }, mt: 2, px: 2, py: 1, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+        <LanguageSwitch />
+        {onLogout && <Button variant="text" color="error" onClick={onLogout} sx={{ minHeight: 44 }}>{text('退出登录', 'Sign out')}</Button>}
+      </Paper>
     </Container>
   );
 

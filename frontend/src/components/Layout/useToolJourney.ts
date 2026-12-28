@@ -3,7 +3,6 @@ import { getRoleHomePath, menuPathFor, type ResolvedNavItem } from '../../config
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { loadPendingApplications } from '../../services/dashboardService';
 import { loadPublishedPlans } from '../../services/rehabPublications';
-import { loadPatientTasks } from '../../pages/Patient/TaskAvailability';
 import { useClinicalReviewQueue } from '../../pages/Clinical/ClinicalReviewQueues';
 import { careDestinations, careRouteState, scopedPlanContext } from '../../utils/clinicalNavigation';
 
@@ -40,7 +39,6 @@ export function useToolJourney(actor: Actor) {
   } : {};
   const link = (path:string) => ({ to:targets[path] ?? path, state:targets[path] ? journey : undefined });
 
-  const tasks = useAsyncResource(loadPatientTasks, patient);
   const plans = useAsyncResource(loadPublishedPlans, patient);
   const training = useClinicalReviewQueue('training', 'active', staff && !scoped);
   const applications = useAsyncResource(loadPendingApplications, role === 'admin');
@@ -56,14 +54,10 @@ export function useToolJourney(actor: Actor) {
     {name:'执行记录', path:action('history','execution-history'), icon:'history'},
     {name:'饮食记录', path:action('diet','diet-feedback','diet'), icon:'favorite'},
   ] : [];
-  const pending = patient ? { name:'待办中心', path:menuPathFor('patient.todos'),
-    count:tasks.data?.source_errors.length ? undefined : tasks.data?.items.length }
-    : staff ? { name:'训练核验', path:home + '/tasks?queue=training', count:training.data?.total }
+  const pending = staff ? { name:'训练核验', path:home + '/tasks?queue=training', count:training.data?.total }
     : { name:'接入申请', path:menuPathFor('admin.access-applications'), count:applications.data };
-  const failed = [tasks, plans, training, applications].filter(resource => resource.error);
-  if (tasks.data?.source_errors.length) failed.push(tasks);
-  const flow = patient ? [['评估',assessment],['方案',plansPath],['训练',exercises],['报告',progress],['随访',visits]]
-    : staff ? [['工作区',workspace],['评估',assessment],['方案',plansPath],['进度',progress],['随访',visits]]
+  const failed = [training, applications].filter(resource => resource.error);
+  const flow = staff ? [['工作区',workspace],['评估',assessment],['方案',plansPath],['进度',progress],['随访',visits]]
     : [['人员导入',menuPathFor('admin.patient-links')],['同步记录',menuPathFor('admin.integration-runs')],
        ['接入申请',pending.path],['权限审计',menuPathFor('admin.permission-audit')]];
   return { link, name:scoped ? selected.name : '', shortcuts, flow, pending, failed };

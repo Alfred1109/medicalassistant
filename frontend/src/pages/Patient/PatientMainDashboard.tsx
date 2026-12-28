@@ -125,6 +125,16 @@ function PatientHome() {
                   aria-label={visiblePlans.length > 1 ? text('查看训练：','Training: ') + plan.content.name : undefined}>
                   {text('开始训练', 'Start training')}
                 </Button>}
+              {!plan.completion && plan.items?.some(item => item.intervention_type === 'diet') &&
+                <Button component={Link} state={homeReturn} to={'/app/rehab-plans/' + encodeURIComponent(plan.id) + '#diet-feedback'}>
+                  {text('饮食记录','Food log')}
+                </Button>}
+              {!plan.completion && <Button component={Link} state={homeReturn} to={'/app/rehab-plans/' + encodeURIComponent(plan.id) + '#execution-history'}>
+                {text('执行记录','Activity log')}
+              </Button>}
+              {!plan.completion && <Button component={Link} state={homeReturn} to={'/app/rehab-progress?expanded=' + encodeURIComponent(plan.id)}>
+                {text('康复报告','Rehabilitation reports')}
+              </Button>}
               {plan.completion && <Button component={Link} to={'/app/rehab-progress?expanded=' + encodeURIComponent(plan.id)}
                 state={{ ...homeReturn, outcomeId: tasks?.outcome_plan_id === plan.id ? tasks.outcome_report_id : undefined }}
                 variant={highlightPlan ? 'contained' : 'outlined'} sx={{ minHeight: 46 }}>
@@ -181,7 +191,7 @@ function PatientHome() {
               { id: 'patient.education' as const, mark: <MenuBookOutlined />, title: text('健康教育', 'Education'), desc: text('医护分配的课程', 'Assigned lessons'), tone: 'butter' as const },
               { id: 'patient.assistant' as const, mark: <SmartToyOutlined />, title: text('康复助手', 'Assistant'), desc: text('提问与康复咨询', 'Ask rehab questions'), tone: 'lavender' as const },
             ].map(item => (
-              <Paper elevation={0} key={item.id} component={Link} to={menuPathFor(item.id)} state={homeReturn}
+              <Paper elevation={0} key={item.id} component={Link} to={menuPathFor(item.id) + (item.id === 'patient.daily-records' ? '?action=today' : '')} state={homeReturn}
                 sx={{ px: 1, py: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', overflowWrap: 'anywhere', '@container workspace (max-width: 19rem)': { flexDirection: 'row', textAlign: 'left' }, gap: 1, textDecoration: 'none', '&:focus-visible': {outline:'2px solid',outlineColor:'primary.main'}, '&:active':{bgcolor:'action.selected'}, color: 'text.primary', '@media (prefers-reduced-motion: no-preference)': { transition: 'transform 0.15s', '&:hover': { transform: 'translateY(-2px)' } } }}>
                 <FeatureIcon tone={item.tone}>{item.mark}</FeatureIcon>
                 <Box sx={{ minWidth: 0 }}>

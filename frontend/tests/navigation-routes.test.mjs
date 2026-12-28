@@ -3,7 +3,7 @@
 import { careDestinations, careRouteState, planReturn, planStage, scopedPlanContext } from '../src/utils/clinicalNavigation.ts';
 import { taskPosition, taskReturn, taskSource } from '../src/utils/clinicalTasks.ts';
 import assert from 'node:assert/strict';
-import { APP_ROUTE_PATHS, NAV_BASE, NAV_SECTIONS, flattenRoutes, navigationGaps, resolveNavEntry } from '../src/config/appRoutes.ts';
+import { PATIENT_PROFILE_SECTIONS, APP_ROUTE_PATHS, NAV_BASE, NAV_SECTIONS, flattenRoutes, navigationGaps, resolveNavEntry } from '../src/config/appRoutes.ts';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -76,10 +76,10 @@ if (adminRoute?.allowedRoles?.join(',') !== 'admin'
     || adminGroups.some(group => group.children?.some(entry => entry.routeId && !flattenRoutes().some(route => route.id === entry.routeId)))) {
   throw new Error('管理员导航必须关联可访问的实际路由，并保留问卷来源、填报、同步记录流程');
 }
-if (!patientClinicalRoute?.menu
-    || !patientRecordsGroup?.children?.some(entry => entry.routeId === 'patient.clinical')) {
-  throw new Error('患者康复记录必须保留独立、可见的菜单入口');
-}
+assert.equal(patientClinicalRoute.menu.name,'入组资料');
+assert.ok(patientRecordsGroup.children.some(entry=>entry.routeId==='patient.health-records'));
+assert.equal(PATIENT_PROFILE_SECTIONS.flatMap(group=>group.children).some(entry=>entry.routeId==='patient.clinical'),false);
+assert.equal(paths.filter(path=>path==='/app/patient/clinical').length,1,'保留患者资料的搜索和旧链接入口');
 if (!agentRoute?.allowedRoles?.includes('doctor') || !agentRoute.allowedRoles.includes('health_manager')
     || agentRoute.allowedRoles.includes('patient')) {
   throw new Error('患者转人工入口不能放开医护智能助手配置权限');

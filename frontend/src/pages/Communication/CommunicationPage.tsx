@@ -160,6 +160,9 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
   const activeConversation = conversations.find(conversation => conversation.id === activeId) ||
     (activeDetails?.id === activeId ? activeDetails : null);
   const canSend = activeConversation?.can_send === true;
+  const question = isPatient ? history?.previous?.exerciseReturn?.question : undefined;
+  const messageInput = React.useRef<HTMLInputElement>(null);
+  const [questionUsed, setQuestionUsed] = React.useState(false);
   const conversationPending = pendingMessages.filter(pending => pending.conversationId === activeId);
 
   const updateDraft = React.useCallback((conversationId: string, update: (draft: ConversationDraft) => ConversationDraft) => {
@@ -943,6 +946,15 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                   </Box>
                 )}
 
+                {question && !questionUsed && canSend && activeId === question.conversationId && !newMessage &&
+                  <Button sx={{alignSelf:'flex-start',textAlign:'start',minHeight:44,overflowWrap:'anywhere',mx:1}}
+                    onClick={() => {
+                      const suggestion = text('我想咨询“' + question.name + '”这个动作：', 'I have a question about ' + question.name + ': ');
+                      updateDraft(activeId, draft => draft.text ? draft : {...draft,text:suggestion.slice(0,2000)});
+                      setQuestionUsed(true);
+                      messageInput.current?.focus();
+                    }}>{text('提问时带上动作名称 · ','Include exercise name · ')}{question.name}</Button>}
+
                 {/* 隐藏的文件选择入口（图片/文件） */}
                 <input
                   ref={imageInputRef}
@@ -992,6 +1004,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
                     placeholder={text('输入消息...', 'Type a message…')}
                     disabled={!canSend}
                     variant="outlined"
+                    inputRef={messageInput}
                     value={newMessage}
                     onChange={event => {
                       const value = event.target.value;

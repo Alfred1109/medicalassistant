@@ -5,6 +5,10 @@ type Visit = {
   key: string;
   path: string;
   toolSearch?: string;
+  bodyPart?: string;
+  difficulty?: string;
+  // Keep the exercise context off URLs and out of persistent browser history.
+  exerciseReturn?: { anchor: string; question?: { conversationId: string; name: string } };
   shortcut?: { href: string; top: number; index: number; tile: boolean };
 };
 

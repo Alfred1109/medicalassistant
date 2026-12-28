@@ -46,18 +46,20 @@ export const deleteRehabPlan = createAsyncThunk<string, string, ThunkApiConfig>(
   }
 );
 
+export async function readExerciseLibrary(signal: AbortSignal) {
+  const { data } = await httpClient.post<Exercise[]>('/rehabilitation/exercises/list', {
+    category: null, difficulty: null, body_parts: [], skip: 0, limit: 100,
+  }, { signal });
+  if (!Array.isArray(data) || data.some(item => !item || typeof item.name !== 'string' ||
+    typeof (item._id || item.id) !== 'string' || !(item._id || item.id))) throw new Error('Invalid exercise list');
+  return data;
+}
+
 export const fetchExercises = createAsyncThunk<Exercise[], void, ThunkApiConfig>(
   'rehab/fetchExercises',
-  async (_, { rejectWithValue }) => {
+  async (_, { rejectWithValue, signal }) => {
     try {
-      const response = await httpClient.post(`/rehabilitation/exercises/list`, {
-        category: null,
-        difficulty: null,
-        body_parts: [],
-        skip: 0,
-        limit: 100
-      });
-      return response.data;
+      return await readExerciseLibrary(signal);
     } catch (error: any) {
       return rejectWithValue(error.response?.data?.detail || 'Failed to fetch exercises');
     }

@@ -1,3 +1,4 @@
+import ReportUpload from './ReportUpload';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Alert, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel,
@@ -34,7 +35,9 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
   const [draft, setDraft] = useState<Proposal>(EMPTY);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [submitting, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const saving = submitting || uploading;
   const [receipt, setReceipt] = useState('');
   const baseline = useRef('');
   const handledIntake = useRef(false);
@@ -64,6 +67,7 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
     if (role !== 'patient' || loadError) return;
     handledIntake.current = true;
     const next = new URLSearchParams(searchParams);
+    next.delete('tab');
     next.delete('action');
     setSearchParams(next, { replace: true, state: location.state });
     if (!record || record.status === 'returned') openIntake();
@@ -75,6 +79,12 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
     const { data } = await httpClient.get<{ reports: Report[] }>(path + '/reports', { signal });
     return data.reports;
   }, [path]), role === 'patient' && step > 0 || Boolean(record?.proposal.report_ids.length));
+  // A successful upload remains removable even if re-reading the list fails.
+  const [uploaded, setUploaded] = useState<Report[]>([]);
+  const choices = new Map([...uploaded, ...(reports.data ?? [])].map(report => [report.id, report]));
+  draft.report_ids.forEach((id, index) => {
+    if (!choices.has(id)) choices.set(id, {id, filename:text('已关联报告','Linked report') + ' ' + (index + 1), report_date:''});
+  });
   const reportLink = (id: string) => {
     const query = new URLSearchParams(location.search);
     query.set('tab', 'reports');
@@ -174,11 +184,23 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
           <TextField label={text('治疗通路（可选）', 'Access (optional)')} value={draft.access}
             onChange={change('access')} inputProps={{ maxLength: 500 }} />
           <Typography variant="body2">{text('关联本人已上传的检查报告（可选，最多 6 份）', 'Link up to six uploaded reports (optional)')}</Typography>
+          <details>
+            <summary style={{cursor:'pointer',paddingBlock:10}}>{text('上传新的检查报告','Upload a new test report')}</summary>
+            <Typography variant="body2" color="text.secondary" sx={{mb:2}}>{text('上传后会自动勾选。即使取消入组，报告也会保存在健康档案中。','Reports are selected automatically and stay in your records even if you cancel intake.')}</Typography>
+            <ReportUpload patientId={patientId} onBusy={setUploading} disabled={draft.report_ids.length >= 6}
+              onUploaded={report => {
+                const { id } = report;
+                setUploaded([...Array.from(choices.values()).filter(item => item.id !== id && draft.report_ids.includes(item.id)), report]);
+                setDraft(current => current.report_ids.includes(id) ? current : {...current,report_ids:[...current.report_ids,id]});
+                reports.reload();
+              }} />
+          </details>
           {reports.loading && <Typography variant="body2">{text('正在读取报告…', 'Loading reports…')}</Typography>}
-          {Boolean(reports.error) && <Typography variant="body2">{text('报告暂时无法读取，可以先填写资料。', 'Reports are unavailable. Intake can still be completed.')}</Typography>}
-          {reports.data?.map(report => <FormControlLabel key={report.id} label={report.filename + ' · ' + report.report_date}
+          {Boolean(reports.error) && <Alert severity="warning" action={<Button onClick={reports.reload}>{text('重试','Retry')}</Button>}>{text('报告暂时无法读取，可以先填写资料。', 'Reports are unavailable. Intake can still be completed.')}</Alert>}
+          {Array.from(choices.values()).map(report => <FormControlLabel key={report.id}
+            sx={{overflowWrap:'anywhere'}} label={[report.filename, report.report_date].filter(Boolean).join(' · ')}
             control={<Checkbox checked={draft.report_ids.includes(report.id)}
-              disabled={draft.report_ids.length >= 6 && !draft.report_ids.includes(report.id)}
+              disabled={saving || (draft.report_ids.length >= 6 && !draft.report_ids.includes(report.id))}
               onChange={(_, checked) => setDraft(current => ({ ...current, report_ids: checked
                 ? [...current.report_ids, report.id] : current.report_ids.filter(id => id !== report.id) }))} />} />)}
         </> : <>
@@ -191,7 +213,7 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
       </Stack></DialogContent>
       <DialogActions>
         <Button disabled={saving} onClick={exit.requestClose}>{text('取消', 'Cancel')}</Button>
-        {step === 1 ? <Button variant="contained" disabled={!draft.kidney_type} onClick={() => setStep(2)}>{text('下一步', 'Next')}</Button>
+        {step === 1 ? <Button variant="contained" disabled={saving || !draft.kidney_type} onClick={() => setStep(2)}>{text('下一步', 'Next')}</Button>
           : <>
             <Button disabled={saving} onClick={() => setStep(1)}>{text('上一步', 'Back')}</Button>
             <Button variant="contained" disabled={saving || !draft.concerns.trim() || !draft.goal.trim()}

@@ -12,7 +12,8 @@ import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 import { apiService } from '../../services/api';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import { WorkspaceHistory } from '../../components/Layout/useWorkspaceHistory';
 
 interface DailyRecord {
   id: string;
@@ -57,6 +58,10 @@ const parseRecord = (value: unknown): DailyRecord => {
 const DailyRecords: React.FC = () => {
   const { text } = useInterface();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const history = React.useContext(WorkspaceHistory);
+  const source = React.useRef<string>();
+  const savedTask = React.useRef(false);
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [records, setRecords] = useState<DailyRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -88,12 +93,18 @@ const DailyRecords: React.FC = () => {
   const failure = React.useRef<HTMLDivElement>(null);
   const dirty = isAdding && baseline.current !== JSON.stringify(form);
   const exit = useFormExit(dirty, isAdding && busy,
-    () => { setIsAdding(false); setError(null); });
+    () => { source.current = undefined; setIsAdding(false); setError(null); });
   useDraftExitGuard(dirty || (isAdding && busy), exit.requestChange);
   useEffect(() => {
     if (isAdding && error) failure.current?.focus();
   }, [isAdding, error]);
 
+  useEffect(() => {
+    if (savedTask.current && !busy && !isAdding && history && source.current === history.previous?.path && source.current) {
+      savedTask.current = false;
+      history.back(source.current);
+    }
+  }, [history, busy, isAdding]);
   const openForm = (record?: DailyRecord) => {
     setEditingId(record?.id ?? null);
     const draft = record ? { date: recordDate(record.date), painLevel: record.pain_level?.toString() ?? '',
@@ -117,9 +128,11 @@ const DailyRecords: React.FC = () => {
     });
     const next = new URLSearchParams(searchParams);
     next.delete('action');
-    setSearchParams(next, { replace: true });
+    const caller = location.state?.returnTo;
+    source.current = caller === '/app/patient/main-dashboard' || caller === '/app/patient/todos' ? caller : undefined;
+    setSearchParams(next, { replace: true, state: location.state });
     openForm(existing);
-  }, [searchParams, setSearchParams, loading, loaded, isAdding, records]);
+  }, [searchParams, setSearchParams, location.state, loading, loaded, isAdding, records]);
   const pain = Number(form.painLevel);
   const formValid = validDate(form.date) && form.painLevel.trim() !== '' && Number.isInteger(pain) && pain >= 0 && pain <= 10
     && !!form.mood.trim() && !!form.sleep.trim() && form.exerciseCompleted !== null && !!form.note.trim();
@@ -140,6 +153,7 @@ const DailyRecords: React.FC = () => {
       if (editingId && saved.id !== editingId) throw new Error('响应ID不匹配');
       setRecords(previous => [...previous.filter(record => record.id !== saved.id), saved]
         .sort((left, right) => right.date.localeCompare(left.date)));
+      savedTask.current = Boolean(source.current);
       setIsAdding(false);
       setEditingId(null);
       setForm(freshForm());

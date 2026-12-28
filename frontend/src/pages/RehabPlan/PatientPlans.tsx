@@ -4,10 +4,11 @@ import ProgressOverview, { trainingReview } from './ProgressOverview';
 import WorkspaceLead from '../../components/common/WorkspaceLead';
 import { Chip, LinearProgress } from '@mui/material';
 import { FitnessCenter, Restaurant, Medication, Psychology, Assignment, MonitorHeart, School, Healing, AutoAwesome, ArrowBack, Refresh, History, ExpandMore, ChevronRight } from '@mui/icons-material';
-import { usePageBack } from '../../components/Layout/useWorkspaceHistory';
+import PatientDoctorHandoff from '../../components/Communication/PatientDoctorHandoff';
+import { WorkspaceHistory, usePageBack } from '../../components/Layout/useWorkspaceHistory';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Card, CardContent, CircularProgress, Container, Divider, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
 import { Link as RouterLink, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -320,12 +321,16 @@ function SupplementForm({ planId, feedbackId, onSaved }: { planId: string; feedb
 function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: PublishedRehabPlan; history: PatientRehabFeedback[]; onFeedbackSaved: () => void; onUnavailable: () => void }) {
   const { label: uiLabel } = useInterface();
   const { hash, key, state } = useLocation();
+  const visit = useContext(WorkspaceHistory)?.current;
+  const [returnAnchor] = useState(visit?.exerciseReturn?.anchor);
   const actorId = useSelector((s: RootState) => s.auth.user?.id);
   const assistantUrl = '/app/patient/assistant?version=' + plan.version_id;
   const firstExercise = plan.items.find(item => item.intervention_type === 'exercise');
-  const target = hash === '#diet-feedback' ? plan.items.find(item => item.intervention_type === 'diet')
+  const resumed = returnAnchor && plan.items.find(item => item.intervention_type === 'exercise'
+    && exerciseAnchorId(plan, item.item_id) === returnAnchor);
+  const target = resumed || (hash === '#diet-feedback' ? plan.items.find(item => item.intervention_type === 'diet')
     : hash === '#patient-feedback' ? firstExercise : plan.items.find(item =>
-    item.intervention_type === 'exercise' && hash === '#' + exerciseAnchorId(plan, item.item_id));
+    item.intervention_type === 'exercise' && hash === '#' + exerciseAnchorId(plan, item.item_id)));
   const [open, setOpen] = useState(target?.item_id);
   const groups = (Object.keys(categories) as RehabInterventionType[])
     .map(type => ({ type, items: plan.items.filter(item => item.intervention_type === type) }))
@@ -456,8 +461,15 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
                 if (!expanded) node?.querySelectorAll('video').forEach(video => video.pause());
               }}>
               {(expanded || visited.includes(item.item_id)) && <>
-              {isExercise && <Button component={RouterLink} to={assistantUrl} startIcon={<AutoAwesome />}
-                state={{actorId, version:plan.version_id, actionName:item.name}}>{uiLabel('对此动作有疑问？')}</Button>}
+              {isExercise && <Stack direction="row" flexWrap="wrap" gap={1} mb={1} sx={{'& > a, & > button':{minHeight:44}}}>
+                <Button component={RouterLink} to={assistantUrl} startIcon={<AutoAwesome />}
+                  onClick={() => { if (visit) visit.exerciseReturn = {anchor:exerciseAnchorId(plan,item.item_id)}; }}
+                  state={{actorId, version:plan.version_id, actionName:item.name}}>{uiLabel('问康复助手')}</Button>
+                <PatientDoctorHandoff compact onConversation={conversationId => {
+                  if (visit) visit.exerciseReturn = {anchor:exerciseAnchorId(plan,item.item_id),
+                    question:{conversationId,name:item.name}};
+                }} />
+              </Stack>}
               {item.intervention_type === 'questionnaire' ? <QuestionnairePlanItem item={item} /> : <>
               {item.description && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.description}</Typography>}
               {isExercise ? <Box sx={{ mt: 1 }}><PatientTrainingGuide key={versionedItem} arrangement={arrangement}
@@ -688,6 +700,9 @@ function PatientPlanListForActor({ progress, accountId }: { progress: boolean; a
   return <Container maxWidth="md"><Stack spacing={2}>
     <WorkspaceLead role="patient" compact scene={progress ? 'review' : showTrainingKit ? 'plan' : 'patient'}>
       <Typography component="h1" variant="h4">{progress ? uiLabel("我的康复进展") : uiLabel(intervention === 'diet' ? '饮食记录' : intervention ? '开始训练' : '我的康复方案')}</Typography>
+      {progress && <Button component={RouterLink} to="/app/patient/health-records?source=assessments" endIcon={<ChevronRight />}>
+        {uiLabel('康复评估')}
+      </Button>}
       {intervention && <Button component={RouterLink} to="/app/rehab-plans" endIcon={<ChevronRight />}>{uiLabel('全部方案')}</Button>}
       {!progress && items.length > 0 && <Button sx={{mt:1}} component={RouterLink} to="/app/patient/todos" startIcon={<Assignment />} endIcon={<ChevronRight />}>{uiLabel('查看待办')}</Button>}
     </WorkspaceLead>
@@ -761,6 +776,7 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
       (/^\/app\/rehab-plans\?(?:page=[1-9]\d*&)?action=(?:diet|training|history)(?:&page=[1-9]\d*)?$/.test(state.returnTo) ||
       /^\/app\/(?:patient\/(?:main-dashboard|todos|statistics)|rehab-plans|rehab-progress)(?:\?(?:page=[1-9]\d*(?:&expanded=[a-f\d]{24})?|expanded=[a-f\d]{24}(?:&page=[1-9]\d*)?))?$/i.test(state.returnTo))
     ? state.returnTo : '/app/rehab-plans';
+  const visit = useContext(WorkspaceHistory)?.current;
   const journal = location.hash === '#execution-history';
   const [category, setCategory] = useState('');
   const [day, setDay] = useState('');
@@ -905,7 +921,7 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
   }, [plan, historyReload, historyPage, accountId, uiLabel, journal, day, category]);
   useEffect(() => {
     if (journal) document.querySelectorAll<HTMLVideoElement>('[id^="panel-"] video').forEach(video => video.pause());
-    const anchor = location.hash.slice(1);
+    const anchor = visit?.exerciseReturn?.anchor || location.hash.slice(1);
     if (!plan || !anchor || lastFocused.current === location.key) return;
     const exerciseAnchor = plan.items.some(item =>
       item.intervention_type === 'exercise' && exerciseAnchorId(plan, item.item_id) === anchor);
@@ -917,7 +933,7 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
       target.focus({ preventScroll: true });
       target.scrollIntoView({ block: 'start' });
     }
-  }, [plan, history, outstandingFeedback, location.hash, location.key]);
+  }, [plan, history, outstandingFeedback, location.hash, location.key, visit]);
 
   return <Container maxWidth="md"><Stack spacing={2}>
     {journal ? <Box><Button startIcon={<ArrowBack />} onClick={() => {

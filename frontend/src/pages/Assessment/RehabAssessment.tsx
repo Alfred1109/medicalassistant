@@ -5,7 +5,7 @@ import PatientDirectoryStart from '../../components/common/PatientDirectoryStart
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState, useCallback } from 'react';
 import { useSelector } from 'react-redux';
-import { useSearchParams } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import {
   Box,
   Typography,
@@ -29,7 +29,7 @@ import {
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import { formatAppDate } from '../../utils/dateTime';
 import api from '../../services/httpClient';
-import { patientClinical } from '../../services/patientClinical';
+import { patientFile } from '../Patient/patientFile';
 import { apiErrorMessage } from '../../services/patientErrors';
 import PatientSelect from '../../components/common/PatientSelect';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -69,47 +69,6 @@ const renderMetricDict = (dict?: Record<string, number> | null): string[] => {
 };
 
 const PAGE_SIZE = 20;
-
-interface ReviewedReport {
-  id: string;
-  filename: string;
-  report_date: string;
-  review_current: boolean;
-  findings: Array<{ label: string; value: string; unit: string }>;
-}
-
-function PatientReports() {
-  const { label: uiLabel } = useInterface();
-  const load = useCallback(async (signal: AbortSignal) => {
-    const patientId = await patientClinical.selfId(signal);
-    const { data } = await api.get<{ reports: ReviewedReport[] }>(
-      `/clinical/patients/${encodeURIComponent(patientId)}/reports`, { signal },
-    );
-    if (!Array.isArray(data?.reports)) throw new Error('报告接口返回的数据格式无效');
-    return data.reports.filter(report => report.review_current === true);
-  }, []);
-  const { data, error, loading, reload } = useAsyncResource(load);
-  return <Container maxWidth="lg"><Stack spacing={2}>
-    <Typography variant="h5" component="h1">{uiLabel("康复评估报告")}</Typography>
-    {loading && <CircularProgress size={24} aria-label={uiLabel("正在读取报告")} />}
-    {!!error && <Alert severity="error" action={<Button onClick={reload}>{uiLabel("重试")}</Button>}>
-      {apiErrorMessage(error, '无法读取报告')}
-    </Alert>}
-    {data?.length === 0 && <Alert severity="info">{uiLabel("目前没有已通过审核的报告。")}</Alert>}
-    {data?.map(report => <Paper key={report.id} variant="outlined" sx={{ p: 2.5, borderRadius: '20px', overflowWrap: 'anywhere' }}><Stack spacing={1}>
-      <Typography variant="h6">{report.filename}</Typography>
-      <Typography color="text.secondary">{uiLabel("报告日期：")}{formatAppDate(report.report_date, 'day')}</Typography>
-      {report.findings?.map((finding, index) => <Stack key={`${finding.label}:${index}`}
-        direction="row" alignItems="baseline" justifyContent="space-between" flexWrap="wrap"
-        sx={{ borderTop: 1, borderColor: 'divider', pt: 1.5, gap: 1 }}>
-        <Typography>{finding.label}</Typography>
-        <Typography color="primary" sx={{ fontWeight: 700, fontSize: '1.35rem', fontVariantNumeric: 'tabular-nums' }}>
-          {finding.value}<Typography component="span" variant="body2" color="text.secondary">{finding.unit ? ` ${finding.unit}` : ''}</Typography>
-        </Typography>
-      </Stack>)}
-    </Stack></Paper>)}
-  </Stack></Container>;
-}
 
 function AssessmentWorkspace({ role, accountId }: { role: string; accountId: string }) {
   const { label: uiLabel, text } = useInterface();
@@ -293,6 +252,6 @@ function AssessmentRecords({ patientId, patient, canDraft }: { patientId: string
 
 export default function RehabAssessment() {
   const actor = useSelector((state: RootState) => state.auth.user);
-  if (actor?.role === 'patient') return <PatientReports key={actor.id} />;
+  if (actor?.role === 'patient') return <Navigate replace to={patientFile('reports') + '&reviewed=1'} />;
   return actor ? <AssessmentWorkspace key={`${actor.role}:${actor.id}`} role={actor.role} accountId={actor.id} /> : null;
 }

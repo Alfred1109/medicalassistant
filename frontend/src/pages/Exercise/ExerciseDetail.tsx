@@ -1,7 +1,8 @@
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { usePageBack } from '../../components/Layout/useWorkspaceHistory';
+import { useParams, useNavigate, Link, useLocation } from 'react-router-dom';
 import {
   Box,
   Button,
@@ -37,30 +38,22 @@ import {
 import { RootState, AppDispatch } from '../../store';
 import { fetchExerciseById, deleteExercise } from '../../store/slices/rehabSlice';
 
-// 身体部位映射
-const bodyPartMap: Record<string, string> = {
-  'shoulder': '肩部',
-  'knee': '膝盖',
-  'back': '背部',
-  'neck': '颈部',
-  'ankle': '踝部',
-  'wrist': '手腕',
-  'hip': '髋部',
-  'elbow': '肘部',
-};
+import { bodyParts, difficultyLevels } from './filters';
+import { API_BASE_URL } from '../../config/api';
 
-// 难度级别映射
-const difficultyMap: Record<string, string> = {
-  'easy': '简单',
-  'medium': '中等',
-  'hard': '困难',
-};
+const bodyPartMap = Object.fromEntries(bodyParts.map(part => [part.value,part.label]));
+const difficultyMap = Object.fromEntries(difficultyLevels.map(level => [level.value,level.label]));
+const mediaUrl = (value: string) => value.startsWith('/api/rehabilitation/exercises/media/')
+  ? API_BASE_URL + value.slice('/api'.length) : value;
 
 const ExerciseDetail: React.FC = () => {
   const { label: uiLabel } = useInterface();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const dispatch = useDispatch<AppDispatch>();
+  const { returnTo } = usePageBack();
+  const { state } = useLocation();
+  const backToLibrary = () => returnTo(state?.returnTo === '/app/patient/discover' ? state.returnTo : '/app/exercises');
   
   const { selectedExercise, loading, error } = useSelector((state: RootState) => state.rehab);
   const { user } = useSelector((state: RootState) => state.auth);
@@ -141,7 +134,7 @@ const ExerciseDetail: React.FC = () => {
         </Alert>
         <Button 
           startIcon={<ArrowBackIcon />}
-          onClick={() => navigate('/app/exercises')}
+          onClick={backToLibrary}
         >
           {uiLabel("返回练习列表")}{' '}</Button>
       </Container>
@@ -156,7 +149,7 @@ const ExerciseDetail: React.FC = () => {
         </Alert>
         <Button 
           startIcon={<ArrowBackIcon />}
-          onClick={() => navigate('/app/exercises')}
+          onClick={backToLibrary}
         >
           {uiLabel("返回练习列表")}{' '}</Button>
       </Container>
@@ -168,7 +161,7 @@ const ExerciseDetail: React.FC = () => {
       <Box sx={{ mb: 3 }}>
         <Button
           startIcon={<ArrowBackIcon />}
-          onClick={() => navigate('/app/exercises')}
+          onClick={backToLibrary}
           sx={{ mb: 2 }}
         >
           {uiLabel("返回练习列表")}{' '}</Button>
@@ -209,7 +202,7 @@ const ExerciseDetail: React.FC = () => {
               <CardMedia
                 component="img"
                 sx={{ width: '100%', height: 'auto', maxHeight: 300, objectFit: 'contain' }}
-                image={selectedExercise.image_url}
+                image={mediaUrl(selectedExercise.image_url)}
                 alt={selectedExercise.name}
               />
             )}
@@ -239,7 +232,7 @@ const ExerciseDetail: React.FC = () => {
                   {uiLabel("身体部位")}
                 </Typography>
                 <Chip 
-                  label={bodyPartMap[selectedExercise.body_part ?? ''] || selectedExercise.body_part}
+                  label={uiLabel(bodyPartMap[selectedExercise.body_part ?? ''] || selectedExercise.body_part || '未填写')}
                   variant="outlined"
                   size="small"
                   icon={<FitnessCenterIcon />}
@@ -251,7 +244,7 @@ const ExerciseDetail: React.FC = () => {
                   {uiLabel("难度级别")}
                 </Typography>
                 <Chip 
-                  label={difficultyMap[(selectedExercise.difficulty ?? '').toLowerCase()] || selectedExercise.difficulty}
+                  label={uiLabel(difficultyMap[(selectedExercise.difficulty ?? '').toLowerCase()] || selectedExercise.difficulty || '未填写')}
                   color={getDifficultyColor(selectedExercise.difficulty ?? '') as any}
                   size="small"
                   sx={{ mt: 0.5 }}
@@ -374,7 +367,7 @@ const ExerciseDetail: React.FC = () => {
         <DialogTitle>
           <Box display="flex" justifyContent="space-between" alignItems="center">
             <Typography variant="h6">{selectedExercise.name} {uiLabel("- 演示视频")}</Typography>
-            <IconButton onClick={handleCloseVideoDialog} size="small">
+            <IconButton aria-label={uiLabel("关闭")} onClick={handleCloseVideoDialog} size="small">
               <CloseIcon />
             </IconButton>
           </Box>
@@ -385,7 +378,7 @@ const ExerciseDetail: React.FC = () => {
             selectedExercise.video_url.startsWith('/api/rehabilitation/exercises/media/')
               ? (
                 <video
-                  src={selectedExercise.video_url}
+                  src={mediaUrl(selectedExercise.video_url)}
                   controls
                   style={{ width: '100%', maxHeight: '70vh', borderRadius: 4, backgroundColor: '#000' }}
                 />
