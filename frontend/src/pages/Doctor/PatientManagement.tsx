@@ -71,7 +71,7 @@ function PatientDirectory({ role, actorId }: { role: string; actorId: string }) 
         setPage(0);
         setKeyword(searchTerm.trim());
       } else reload();
-    }} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+    }} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, pt: 1.5 }}>
       <TextField label={text('搜索患者', 'Search patients')} placeholder={text('姓名、患者编号或诊断', 'Name, patient ID or diagnosis')}
         variant="outlined" size="small" value={searchTerm}
         onChange={event => setSearchTerm(event.target.value)}
@@ -135,7 +135,7 @@ function PatientDirectory({ role, actorId }: { role: string; actorId: string }) 
         </Table>
       </TableContainer>
       <Stack sx={{ display: { xs: 'flex', md: 'none' } }} spacing={1}>
-        {patients.map(patient => <Paper key={patient.id} data-directory-patient={patient.id} variant="outlined" sx={{ p: 1.5 }}>
+        {patients.map(patient => <Paper key={patient.id} data-directory-patient={patient.id} variant="outlined" sx={{ p: { xs: 1.5, sm: 2 } }}>
           <Stack direction="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" gap={1}>
             <Typography component="h2" variant="subtitle1" fontWeight={700} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{patient.name}</Typography>
             <Chip label={statusLabel(patient.status)} size="small" />

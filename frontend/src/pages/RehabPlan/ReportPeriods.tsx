@@ -8,7 +8,7 @@ export function ReportPeriods({ periods }: { periods: Periods }) {
   const { text } = useInterface();
   if (periods?.length !== 2 || !periods.every(p => Number.isSafeInteger(p?.count) && p.count >= 0)) return null;
   const delta = periods[1].count - periods[0].count;
-  return <Box sx={{ bgcolor: 'action.hover', borderRadius: 1, p: 1.5 }}>
+  return <Box sx={{ bgcolor: 'action.hover', borderRadius: 'var(--radius-inset)', p: 1.5 }}>
     <Typography variant="subtitle2">
       {text('自报对照 · 每 14 天', 'Reports · 14-day periods')}
       {' · '}{delta ? text((delta > 0 ? '增加 ' : '减少 ') + Math.abs(delta) + ' 条', (delta > 0 ? '+' : '') + delta) : text('持平', 'No change')}

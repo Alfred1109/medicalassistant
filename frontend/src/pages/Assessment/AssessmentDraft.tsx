@@ -60,7 +60,7 @@ export default function AssessmentDraft({id, patientId, patient, phase, back, cl
           <Typography variant="body2" color="text.secondary">{baseline}</Typography>
         </Box>
         {r.source==='rules' && <Alert severity="info">未采用 AI 编排，以下按原始记录整理。</Alert>}
-        <Box sx={{p:2,borderRadius:'18px',bgcolor:'var(--rehab-accent-soft)'}}>
+        <Box sx={{p:2,borderRadius:'var(--radius-inset)',bgcolor:'var(--rehab-accent-soft)'}}>
           {heading('评估摘要')}
           <Typography variant="body2" sx={{mb:1}}>本次记录 {count} 项，其中 {paired} 项有同名对照。{r.source==='model' && 'AI 编排重点，数值取自原始记录。'}</Typography>
           {r.synthesis && <Typography fontWeight={600} mb={1}>{r.synthesis}</Typography>}

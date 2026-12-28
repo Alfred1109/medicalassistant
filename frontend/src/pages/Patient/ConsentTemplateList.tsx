@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import React, { useEffect, useState } from 'react';
 import { Alert, Box, Typography } from '@mui/material';
 import httpClient from '../../services/httpClient';
@@ -17,7 +18,7 @@ const ConsentTemplateList: React.FC = () => {
     return () => { active = false; };
   }, [text]);
   return <Box>
-    <Typography component="h1" variant="h5" gutterBottom>{text('知情同意模板', 'Consent templates')}</Typography>
+    <WorkspaceHeading title={text('知情同意模板', 'Consent templates')} />
     {error && <Alert severity="error">{error}</Alert>}
     {loading && <Typography role="status">{text('正在读取模板…', 'Loading templates…')}</Typography>}
     {rows.length === 0 && !error && !loading && <Box><Typography color="text.secondary">{text('还没有模板。', 'There are no templates yet.')}</Typography>

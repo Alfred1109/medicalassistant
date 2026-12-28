@@ -1,3 +1,4 @@
+import WorkspaceHeading from "../../components/common/WorkspaceHeading";
 import { formDialogSx, useFormExit } from "../../hooks/useFormExit";
 import { useAdminId } from "../../components/Admin/useAdminScope";
 import { useInterface } from '../../interface/InterfaceProvider';
@@ -110,7 +111,7 @@ function BindingWorkspace() {
     }
   };
   return <Box sx={{ overflowWrap: 'anywhere' }}>
-    <Typography variant="h5" component="h1" gutterBottom>{uiLabel('账号绑定管理')}</Typography>
+    <WorkspaceHeading title={uiLabel('账号绑定管理')} />
     <Tabs value={Number(disable)} onChange={(_, next) => exit.requestChange(() => { reset(); setDisable(!!next); })}>
       <Tab label={uiLabel('创建绑定')} /><Tab label={uiLabel('停用绑定')} />
     </Tabs>

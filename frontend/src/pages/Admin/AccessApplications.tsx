@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { formDialogSx, useFormExit } from '../../hooks/useFormExit';
 import { useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -86,7 +87,7 @@ function Review({ row, close, completed, refresh }: { row: Application; close: (
     <DialogTitle id="application-review-title">{text('接入申请详情', 'Access application details')}</DialogTitle>
     <DialogContent dividers>
       <Stack spacing={2.5}>
-        <Stack spacing={1} sx={{ bgcolor: 'action.hover', borderRadius: 2, p: 2, overflowWrap: 'anywhere' }}>
+        <Stack spacing={1} sx={{ bgcolor: 'action.hover', borderRadius: 'var(--radius-inset)', p: 2, overflowWrap: 'anywhere' }}>
           <Stack direction="row" gap={1} flexWrap="wrap" alignItems="center">
             <Typography variant="subtitle1" fontWeight={700}>{text(...(roles[row.requested_role] || [row.requested_role, row.requested_role]))}</Typography>
             <Chip size="small" label={text(...states[row.status])} />
@@ -182,10 +183,9 @@ function ApplicationQueue() {
   const [notice, setNotice] = useState('');
   const dateFormat = new Intl.DateTimeFormat(preferences.language, { dateStyle: 'medium', timeStyle: 'short' });
   return <Stack spacing={2}>
-    <Stack direction="row" justifyContent="space-between" flexWrap="wrap" gap={1} alignItems="center">
-      <Typography variant="h5" component="h1">{text('接入申请', 'Access applications')}</Typography>
+    <WorkspaceHeading mb={0} title={text('接入申请', 'Access applications')}>
       <Button startIcon={<Refresh />} disabled={rows.loading} onClick={rows.reload}>{text('刷新列表', 'Refresh list')}</Button>
-    </Stack>
+    </WorkspaceHeading>
     {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
     <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
       <Tabs value={status} variant="fullWidth" aria-label={text('申请状态', 'Application status')}

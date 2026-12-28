@@ -33,7 +33,7 @@ import { taskPosition, taskSource } from '../../utils/clinicalTasks';
 import EpisodeInbox from '../RehabPlan/EpisodeInbox';
 import PreparationQueue from './PreparationQueue';
 
-const card = { border:0, boxShadow: 'none', borderRadius: '18px', bgcolor: 'background.paper' };
+const card = { border: 1, borderColor: 'divider', boxShadow: 'none', borderRadius: 'var(--radius-panel)', bgcolor: 'background.paper' };
 const REVIEW = { status: 'in_review' };
 const OVERDUE = { status: 'overdue' };
 
@@ -207,7 +207,7 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
       ) : (
         <Stack component="nav" aria-label={isManager ? text('随访日程', 'Visit schedule') : text('临床核对', 'Clinical review')}
           direction="row" flexWrap="wrap" useFlexGap gap={1} sx={{
-            display: 'flex', bgcolor: 'background.paper', borderRadius: '16px', p: 0.5,
+            display: 'flex', bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 'var(--radius-panel)', p: 0.5,
             '& a': {
               flex: { xs: isManager ? '1 1 max(7rem, 45%)' : '1 1 5.5rem', sm: '1 1 0' },
               minHeight: 44, minWidth: 0, px: 0.5, py: 1, textAlign: 'center', overflowWrap: 'anywhere',

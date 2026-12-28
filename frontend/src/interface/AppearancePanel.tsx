@@ -123,7 +123,7 @@ export default function AppearancePanel({ admin = false, platformEntry = false, 
           const selected = key === (values.palette ?? 'inherit');
           return <FormControlLabel key={key} value={key} disabled={saving || attempted} control={<Radio size="small" />}
             sx={{ m: 0, py: 1, pr: 1, border: 1, borderColor: selected ? 'primary.main' : 'divider',
-              borderRadius: '12px', bgcolor: selected ? 'action.selected' : undefined }}
+              borderRadius: 'var(--radius-control)', bgcolor: selected ? 'action.selected' : undefined }}
             label={<Box component="span">
               <Stack component="span" direction="row" spacing={0.5} sx={{ mb: 0.5 }} aria-hidden>
                 {samples(sample).map(color => <Box key={color} component="span" sx={{

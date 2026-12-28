@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { alpha } from '@mui/material/styles';
 import { Close } from '@mui/icons-material';
 import { Box, Button, IconButton } from '@mui/material';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -49,20 +48,20 @@ export default function AdminWorkspaceTabs({ home, active }: { home: string; act
   if (!pages.length && !activePath) return null;
 
   return <Box component="nav" aria-label={text('管理工作页', 'Open administration pages')} sx={{
-    display: 'flex', alignItems: 'stretch', gap: '2px', overflowX: 'auto', mb: 2, px: 0.5, pt: 0.5,
-    bgcolor: theme => alpha(theme.palette.primary.main, 0.07),
-    borderBottom: '1px solid', borderColor: 'divider',
+    display: 'flex', alignItems: 'center', gap: 0.5, overflowX: 'auto', mb: 2, p: 0.5,
+    width: '100%', borderRadius: 'var(--radius-inset)',
+    bgcolor: 'action.hover',
   }}>
     {[{ path: home, name: '首页', destination: home }, ...pages].map(page => {
       const selected = page.path === (activePath ?? pathname);
       const name = label(page.name);
       return <Box key={page.path} sx={{
-        display: 'flex', flexShrink: 0, alignItems: 'center', borderRadius: '4px 4px 0 0',
-        borderTop: '2px solid', borderColor: selected ? 'primary.main' : 'transparent',
+        display: 'flex', flexShrink: 0, alignItems: 'center', borderRadius: 'var(--radius-control)',
         bgcolor: selected ? 'background.paper' : 'transparent',
+        boxShadow: t => selected ? t.customShadows.card : 'none',
       }}>
         <Button component={Link} to={page.destination} size="small" aria-current={selected ? 'page' : undefined}
-          color={selected ? 'primary' : 'inherit'} sx={{ whiteSpace: 'nowrap', px: 1.25, minWidth: 0 }}>
+          variant="text" color={selected ? 'primary' : 'inherit'} sx={{ whiteSpace: 'nowrap', px: 1.25, minWidth: 0, fontWeight: selected ? 600 : 500 }}>
           {name}
         </Button>
         {page.path !== home && <IconButton size="small" onClick={() => close(page.path)}

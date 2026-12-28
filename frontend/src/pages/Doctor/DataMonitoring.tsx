@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import ClinicalReviewQueue, { useClinicalReviewQueue } from '../Clinical/ClinicalReviewQueues';
 import { taskPosition, taskReturn, taskSource } from '../../utils/clinicalTasks';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
@@ -411,9 +412,7 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
 
   return (
     <Box>
-      <Typography variant="h5" component="h1" gutterBottom>
-        {text('患者数据监测', 'Patient Data Monitoring')}
-      </Typography>
+      <WorkspaceHeading title={text('患者数据监测', 'Patient Data Monitoring')} />
       {!requestedPatient && actor && <Paper variant="outlined" sx={{p:{xs:1.5,sm:2.5}, mb:2}}>
         <ClinicalReviewQueue heading="h2" key={monitoringQueue.page} kind="alerts" basePath={recordsBase} queue={monitoringQueue}
           source={taskSource(actor, false, 'monitoring', {page:monitoringQueue.page})} />

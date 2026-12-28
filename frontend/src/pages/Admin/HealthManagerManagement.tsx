@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useAdminDirectory } from '../../components/Admin/useAdminDirectory';
 import DirectoryGroups from '../../components/Admin/DirectoryGroups';
 import AccountStatusButton from "../../components/Admin/AccountStatusButton";
@@ -105,15 +106,10 @@ const HealthManagerManagement: React.FC = () => {
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} mb={3}>
-        <Typography variant="h5" component="h1">
-          {uiLabel("康复治疗师管理")}
-        </Typography>
-        <Box textAlign="right">
-          <Button variant="contained" color="primary" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
-            {uiLabel("添加康复治疗师")}{' '}</Button>
-        </Box>
-      </Box>
+      <WorkspaceHeading title={uiLabel("康复治疗师管理")}>
+        <Button variant="contained" color="primary" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
+          {uiLabel("添加康复治疗师")}{' '}</Button>
+      </WorkspaceHeading>
 
       {(error || isLoading) && (
         <Box mb={2} display="flex" alignItems="center" gap={1.5} flexWrap="wrap">

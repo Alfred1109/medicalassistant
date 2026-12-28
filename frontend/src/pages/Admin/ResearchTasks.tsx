@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import React from 'react';
 import { Alert, Box, Button, Checkbox, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useSearchParams } from 'react-router-dom';
@@ -116,7 +117,7 @@ function AuthorizedResearchTasks({ onForbidden }: { onForbidden: (failure: unkno
   const current = task?.id === id ? task : null;
   const latest = current?.receipts[current.receipts.length - 1];
   return <Stack spacing={2}>
-    <Typography variant="h5" component="h1">联邦研究任务</Typography>
+    <WorkspaceHeading mb={0} title="联邦研究任务" />
     <Stack direction="row" spacing={1}>
       <Button component="label" variant="contained" disabled={busy || !actor}>导入已签名任务
         <input hidden type="file" accept=".json,application/json" onChange={event => {

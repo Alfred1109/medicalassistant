@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../components/common/WorkspaceHeading';
 import { useEffect, useState } from 'react';
 import { Alert, Box, Button, Chip, CircularProgress, Paper, Stack, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
@@ -81,7 +82,7 @@ function FollowUpDetail({ actor, followUpId }: {
     : workspace;
   return <Paper sx={{ p: { xs: 2, md: 3 } }}>
     <Stack spacing={3}>
-      <Typography variant="h5" component="h1">{text('随访安排', 'Follow-up appointment')}</Typography>
+      <WorkspaceHeading mb={0} title={text('随访安排', 'Follow-up appointment')} />
       {loading && <Box role="status"><CircularProgress size={24} aria-label={text('正在加载随访', 'Loading follow-up')} /></Box>}
       {error && <Alert severity="error">{error}</Alert>}
       {record && <FollowUpReadOnlySummary record={record} />}

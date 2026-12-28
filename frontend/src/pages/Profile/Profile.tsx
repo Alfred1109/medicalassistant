@@ -142,7 +142,7 @@ const Profile = () => {
         ].map(({name,path,icon}) => <Button variant="text" data-navigation key={path} fullWidth component={Link} to={path}
           sx={{ justifyContent:'flex-start', gap:1.5, p:1.5,borderRadius:0,'& + &':{borderTop:1,borderColor:'divider'}, color:'text.primary', textAlign:'left',
             '&:focus-visible':{outline:'2px solid',outlineColor:'primary.main'}, '&:active':{bgcolor:'action.selected'} }}>
-          <Box sx={{ display:'grid', placeItems:'center', width:42, height:42, borderRadius:2, color:'primary.main', bgcolor:'action.selected' }}>{icon}</Box>
+          <Box sx={{ display:'grid', placeItems:'center', width:42, height:42, borderRadius:'var(--radius-control)', color:'primary.main', bgcolor:'action.selected' }}>{icon}</Box>
           <Box sx={{flex:1}}>{name}</Box><ChevronRight color="action" />
         </Button>)}
       </Paper> : <><Button startIcon={<HelpOutline />} component={Link} to="/app/profile?view=help">{text('使用帮助','Help')}</Button><ProfileMenu role={user.role} /></>}

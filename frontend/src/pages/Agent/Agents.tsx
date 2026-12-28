@@ -57,7 +57,7 @@ const Agents = () => {
           {agents.map((agent: any, index: number) => (
             <Grid item xs={12} sm={6} lg={4} key={agent._id || `agent-${index}`}>
               <Paper sx={{ p: { xs: 2, sm: 3 }, gap: 1, height: '100%', display: 'flex', flexDirection: 'column', overflowWrap: 'anywhere' }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, alignSelf:'flex-start', borderRadius:'12px', px:1, py:.75, bgcolor:agent.builtin ? 'var(--rehab-mist-soft)' : 'action.selected', color:agent.builtin ? 'var(--rehab-mist)' : 'primary.main' }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, alignSelf:'flex-start', borderRadius:'var(--radius-control)', px:1, py:.75, bgcolor:agent.builtin ? 'var(--rehab-mist-soft)' : 'action.selected', color:agent.builtin ? 'var(--rehab-mist)' : 'primary.main' }}>
                   {agent.builtin ? <AutoAwesomeOutlined /> : <TuneOutlined />}
                   <Typography variant="caption" fontWeight={600}>{agent.builtin ? text('内置助手','Built-in') : text('自建助手','Custom')}</Typography>
                 </Box>

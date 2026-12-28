@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { fileSections, patientFile } from './patientFile';
 import React, { useState } from 'react';
 import { formatAppDate } from '../../utils/dateTime';
@@ -206,7 +207,7 @@ function PatientHealth({ accountId }: { accountId: string }) {
 
   return (
     <Box>
-      <Typography component="h1" variant="h5">{text('健康档案', 'Health records')}</Typography>
+      <WorkspaceHeading mb={0} title={text('健康档案', 'Health records')} />
       <Stack component="nav" aria-label={text('个人资料与报告','My files and reports')} direction="row" flexWrap="wrap" useFlexGap gap={1} mt={1.5}>
         {fileSections.filter(item => ['intake','reports','voice'].includes(item.tab)).map(item => <Button key={item.tab} component={Link} variant="outlined"
           to={patientFile(item.tab)} sx={{ minHeight:44 }}>{text(item.zh,item.en)}</Button>)}

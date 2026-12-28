@@ -209,13 +209,13 @@ const DeviceDataDisplay: React.FC<DeviceDataDisplayProps> = ({
             <Typography variant="caption" color="text.secondary" sx={{ width: 140, flexShrink: 0 }}>
               {formatAppDate(item.timestamp, 'locale', { invalid: 'Invalid Date' })}
             </Typography>
-            <Box sx={{ flex: 1, bgcolor: 'action.hover', borderRadius: 1, height: 16, mr: 1 }}>
+            <Box sx={{ flex: 1, bgcolor: 'action.hover', borderRadius: 'var(--radius-control)', height: 16, mr: 1 }}>
               <Box
                 sx={{
                   width: `${30 + ((num - min) / span) * 70}%`,
                   bgcolor: 'primary.main',
                   height: '100%',
-                  borderRadius: 1,
+                  borderRadius: 'var(--radius-control)',
                 }}
               />
             </Box>

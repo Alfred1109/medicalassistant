@@ -100,7 +100,7 @@ export default function ClinicalConversation({ id, task }: { id: string; task?: 
         }
       }}>{text('新对话','New chat')}</Button>}
     </Stack>
-    <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6, bgcolor: "action.hover", px: 1.5, py: 1, borderRadius: "12px" }}>{text(
+    <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6, bgcolor: "action.hover", px: 1.5, py: 1, borderRadius: "var(--radius-control)" }}>{text(
       '输入及最近 4 轮对话可能由外部模型处理。请勿输入可识别患者的信息。问答会保存，离开后不接续，换患者请开新对话。',
       'An external model may process your input and up to four prior turns. Exchanges are recorded; leaving ends this session. Omit identifiers and start fresh for each patient.')}</Typography>
     {!turns.length && task && <Typography variant="body2">{task}</Typography>}
@@ -136,7 +136,7 @@ export default function ClinicalConversation({ id, task }: { id: string; task?: 
       }}>{text('保留问题，开启新对话', 'Keep question and start a new chat')}</Button>
     </Alert>}
     {failure && <Alert severity="warning">{failure}</Alert>}
-    <Stack component="form" onSubmit={send} direction="row" alignItems="center" spacing={1} sx={{ p: 1, border: 1, borderColor: "divider", borderRadius: "18px", "&:focus-within": { borderColor: "primary.main" }, "& fieldset": { border: 0 } }}>
+    <Stack component="form" onSubmit={send} direction="row" alignItems="center" spacing={1} sx={{ p: 1, border: 1, borderColor: "divider", borderRadius: "var(--radius-inset)", "&:focus-within": { borderColor: "primary.main" }, "& fieldset": { border: 0 } }}>
       <TextField fullWidth size="small" multiline minRows={2} maxRows={5} inputRef={input} inputProps={{ maxLength: 6000 }}
         label={expired ? text('已保留的问题','Saved question') : turns.length ? text('继续追问','Follow up') : text('输入问题或脱敏记录','Question or de-identified notes')}
         value={query} disabled={busy} onChange={e => setQuery(e.target.value)} />

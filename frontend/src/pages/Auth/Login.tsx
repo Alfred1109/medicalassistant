@@ -198,7 +198,7 @@ const Login: React.FC = () => {
       </Box>
 
       {error && (
-        <Alert severity="error" sx={{ mb: 3, borderRadius: '12px' }}>
+        <Alert severity="error" sx={{ mb: 3, borderRadius: 'var(--radius-control)' }}>
           {error}
         </Alert>
       )}
@@ -232,7 +232,7 @@ const Login: React.FC = () => {
               mb: 3,
               backgroundColor: 'primary.light',
               borderColor: 'divider',
-              borderRadius: '14px',
+              borderRadius: 'var(--radius-inset)',
             }}
           >
             <Box display="flex" flexDirection="column" gap={1}>

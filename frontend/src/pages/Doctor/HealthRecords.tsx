@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import PatientSelect from '../../components/common/PatientSelect';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 import ChartEntry from "./ChartEntry";
@@ -105,7 +106,7 @@ const HealthRecords: React.FC = () => {
       if (patient) navigate(location.pathname.replace(/\/$/, '') + '/' + encodeURIComponent(patient.id) + location.search);
     };
     return <Box>
-      <Typography variant="h5" component="h1" gutterBottom>{chart ? text('病历录入与查阅', 'Visit notes') : text('健康档案', 'Health record')}</Typography>
+      <WorkspaceHeading title={chart ? text('病历录入与查阅', 'Visit notes') : text('健康档案', 'Health record')} />
       <PatientSelect role={role} actorId={actorId} label={text('选择患者', 'Select a patient')}
         sx={{ maxWidth: 420 }} fullWidth onChange={openRecord} />
       <PatientDirectoryStart role={role} actorId={actorId} action={chart ? text('打开病历', 'Open visit notes') : text('查看健康档案', 'View health record')}
@@ -149,7 +150,7 @@ const HealthRecords: React.FC = () => {
   return (
     <Box sx={{ p: { xs: 0, sm: 2, lg: 3 }, overflowWrap: 'anywhere' }}>
       <Box display="flex" alignItems="center" justifyContent="space-between" gap={1} mb={3} flexWrap="wrap">
-        <Typography component="h1" variant="h5">{text('患者健康档案', 'Patient Health Record')}</Typography>
+        <WorkspaceHeading mb={0} title={text('患者健康档案', 'Patient Health Record')} />
         <Box display="flex" flexWrap="wrap" gap={1}>
           {healthRecord && <Button variant="contained" component={Link} to={{search: query.toString()}}
             state={location.state}>{text('病历录入与查阅', 'Open chart')}</Button>}

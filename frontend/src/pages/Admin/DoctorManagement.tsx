@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useAdminDirectory } from '../../components/Admin/useAdminDirectory';
 import { recordTable } from '../../components/common/recordTable';
 import DirectoryGroups from '../../components/Admin/DirectoryGroups';
@@ -155,14 +156,10 @@ const DoctorManagement: React.FC = () => {
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} mb={3}>
-        <Typography variant="h5" component="h1">
-          {uiLabel("医生管理")}{' '}</Typography>
-        <Box textAlign="right">
-          <Button variant="contained" color="primary" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
-            {uiLabel("添加医生")}{' '}</Button>
-        </Box>
-      </Box>
+      <WorkspaceHeading title={uiLabel("医生管理")}>
+        <Button variant="contained" color="primary" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
+          {uiLabel("添加医生")}{' '}</Button>
+      </WorkspaceHeading>
 
       <Box sx={{ mb: 2, display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'minmax(0, 1fr) minmax(120px, 160px)' }, alignItems: 'center', gap: 1 }}>
         <TextField

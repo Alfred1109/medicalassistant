@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useContext, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Alert, Box, Button, ButtonBase, InputAdornment, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
@@ -67,7 +68,7 @@ export default function Discover({ search, change, results }: {
       })}</Paper> : <Typography role="status" color="text.secondary">{text('没有匹配的功能','No matching tools')}</Typography>}
     </Box>}
     <Box component="section">
-      <Typography component="h1" variant="h5" fontWeight={700}>{text('康复练习库','Exercise library')}</Typography>
+      <WorkspaceHeading mb={0.5} title={text('康复练习库','Exercise library')} />
       <Typography variant="body2" color="text.secondary" sx={{mt:0.5}}>{text('这里可以查看动作示范。今天的训练请按康复方案执行。','Browse demonstrations here. Follow your plan for today’s training.')}</Typography>
       <Stack direction={{xs:'column',sm:'row'}} gap={1.5} sx={{mt:2.5,mb:2,'@media(min-width:360px)':{flexDirection:'row'}}}>
         <TextField select fullWidth size="small" label={text('身体部位','Body part')} value={part}

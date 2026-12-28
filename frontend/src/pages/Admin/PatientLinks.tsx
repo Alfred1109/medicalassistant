@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { formatAppDate } from '../../utils/dateTime';
@@ -55,10 +56,9 @@ function SourceWorkspace() {
 
   return <Box>
     {exit.prompt}
-    <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', rowGap: 0.75, mb: 0.75 }}>
-      <Typography variant="h5" component="h1">{uiLabel("患者与问卷来源")}</Typography>
+    <WorkspaceHeading mb={1} title={uiLabel("患者与问卷来源")}>
       <AdminQuestionnaireFlow compact />
-    </Box>
+    </WorkspaceHeading>
     <Paper variant="outlined" sx={{ px: 1.5, py: 1, mb: 0.5 }}>
       <TextField size="small" select fullWidth label={uiLabel("来源项目")} value={projectId || ''} onChange={event => { changeSelection(event.target.value, id => { setSubjectPage(0); setProjectId(id); setCenterId(0); setSubjectId(0); }); }} disabled={projects.loading}>
         <MenuItem value="" disabled>{uiLabel("请选择项目")}</MenuItem>

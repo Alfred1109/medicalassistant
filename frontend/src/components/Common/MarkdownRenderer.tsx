@@ -58,7 +58,7 @@ const MarkdownContainer = styled(Box)(({ theme }) => ({
     backgroundColor: theme.palette.grey[900],
     color: theme.palette.common.white,
     padding: theme.spacing(2),
-    borderRadius: theme.shape.borderRadius,
+    borderRadius: 'var(--radius-control)',
     overflow: 'auto',
     marginBottom: theme.spacing(1),
     '& code': {
@@ -91,7 +91,7 @@ const MarkdownContainer = styled(Box)(({ theme }) => ({
   '& img': {
     maxWidth: '100%',
     height: 'auto',
-    borderRadius: theme.shape.borderRadius,
+    borderRadius: 'var(--radius-control)',
   },
   '& hr': {
     border: 'none',

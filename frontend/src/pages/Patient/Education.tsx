@@ -106,7 +106,7 @@ const Education: React.FC = () => {
         {materials.map(item => {
           const open = openId === item.assignment_id;
           return (
-            <Box key={item.assignment_id} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}>
+            <Box key={item.assignment_id} sx={{ border: 1, borderColor: 'divider', borderRadius: 'var(--radius-inset)', p: 2 }}>
               <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap' }}>
                 <Chip size="small" color={item.status === 'read' ? 'success' : 'warning'}
                       label={educationStatusLabel(item.status, text)} />

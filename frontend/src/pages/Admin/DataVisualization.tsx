@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { metricGrid } from '../../components/Analytics/HealthSummary';
 import React, { useState, useCallback } from 'react';
 import {
@@ -111,9 +112,7 @@ const DataVisualization: React.FC = () => {
 
   return (
     <Box>
-      <Typography variant="h5" component="h1" gutterBottom>
-          {text('数据可视化', 'Analytics')}
-        </Typography>
+      <WorkspaceHeading title={text('数据可视化', 'Analytics')} />
       {overview.loading && <Typography role="status">{text('正在读取概览…', 'Loading overview…')}</Typography>}
       {!!overview.error && <Alert severity="error" sx={{ mb: 3 }} action={<Button onClick={overview.reload}>{text('重试概览', 'Retry overview')}</Button>}>
         {text('概览暂不可用', 'Overview unavailable')}
@@ -403,7 +402,7 @@ const DataVisualization: React.FC = () => {
       )}
       {clinicalLoading && <Typography role="status">{text('正在读取临床记录…', 'Loading clinical records…')}</Typography>}
       {clinical && <Grid container spacing={2} mb={4} sx={{
-        '& > .MuiGrid-item > .MuiPaper-root': { p: { xs: 2, sm: 2.5 }, borderRadius: '20px' },
+        '& > .MuiGrid-item > .MuiPaper-root': { p: { xs: 2, sm: 2.5 }, borderRadius: 'var(--radius-panel)' },
       }}>
         <Grid item xs={12} md={6}>
           <Paper sx={{ p: 3 }}>

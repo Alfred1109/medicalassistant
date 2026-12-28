@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useCallback, useState } from 'react';
 import { Alert, Box, Button, Chip, CircularProgress, Divider, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { Link } from 'react-router-dom';
@@ -40,10 +41,8 @@ function KnowledgeForDoctor() {
   const hasResults = materials.length + courses.length > 0;
 
   return <Stack spacing={2.5}>
-    <Box component="header">
-      <Typography variant="h4" component="h1" fontWeight={700}>{text('知识中心', 'Knowledge center')}</Typography>
-    </Box>
-    <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
+    <WorkspaceHeading mb={0} title={text('知识中心', 'Knowledge center')} />
+    <Paper variant="outlined" sx={{ borderRadius: 'var(--radius-panel)', overflow: 'hidden' }}>
       <Tabs value={tab} onChange={(_, value) => setTab(value)} aria-label={text('知识中心分类', 'Knowledge categories')}>
         <Tab value="education" label={text('患者宣教', 'Patient education')} />
         <Tab value="resources" label={text('常用资料', 'Resources')} />

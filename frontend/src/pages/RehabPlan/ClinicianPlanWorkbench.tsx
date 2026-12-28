@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { readTrainingCycles } from '../../services/trainingCycles';
 import { FactCheck, EditNote, Publish, FitnessCenter, Forum, TaskAlt, History, FolderShared, Assignment, Add, Refresh } from '@mui/icons-material';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
@@ -313,7 +314,7 @@ function InterventionEditor({ item, index, disabled, isDoctor, change, remove, l
           else delete medicationFields.daily_dose_times;
           change({ ...item, medication_fields: Object.keys(medicationFields).length ? medicationFields : null });
         }} />}
-      {item.intervention_type === 'exercise' && <Stack spacing={1.25} sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}>
+      {item.intervention_type === 'exercise' && <Stack spacing={1.25} sx={{ p: 1.5, borderRadius: 'var(--radius-inset)', bgcolor: 'action.hover' }}>
         <Typography variant="subtitle2" color="primary">ACSM FITT-VP 运动处方要素</Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
           <TextField select label="运动类型 Type（选填）" value={String(item.schedule?.exercise_modality || '')} disabled={disabled}
@@ -1226,7 +1227,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
             '& .MuiTabs-scroller': { scrollSnapType: 'x mandatory' },
             '& .MuiTab-root': { flex: '0 0 100%', maxWidth: 'none', minWidth: 0, px: 1, whiteSpace: 'normal', overflowWrap: 'anywhere', scrollSnapAlign: 'start' },
             '& .MuiTab-iconWrapper': { display: 'none' },
-            '& .MuiTabScrollButton-root': { minWidth: 44, minHeight: 44, borderRadius: 1, color: 'text.primary' },
+            '& .MuiTabScrollButton-root': { minWidth: 44, minHeight: 44, borderRadius: 'var(--radius-control)', color: 'text.primary' },
             '& .MuiTabScrollButton-root.Mui-disabled': { opacity: 0.3 },
             '& .MuiTabScrollButton-root.Mui-focusVisible': { outline: '2px solid currentColor', outlineOffset: -3 },
           },
@@ -1382,7 +1383,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
           {!snapshot.draft && !!snapshot.published_version_id && <Box><Button variant="contained" onClick={() => setStage('edit')}>{uiLabel('继续编辑草稿')}</Button></Box>}
           </>}
           {stage === 'edit' && <>
-          <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 2, bgcolor: dirty ? 'warning.light' : 'background.default', borderColor: dirty ? 'warning.light' : 'divider' }}>
+          <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 'var(--radius-inset)', bgcolor: dirty ? 'warning.light' : 'background.default', borderColor: dirty ? 'warning.light' : 'divider' }}>
             <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} justifyContent="space-between" gap={1.5} flexWrap="wrap">
               <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
                 <Chip size="small" color={dirty ? 'warning' : 'success'} label={dirty ? uiLabel('有未保存修改') : uiLabel('草稿已保存')} />
@@ -1432,7 +1433,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
             }}>
               <Typography variant="subtitle1" fontWeight="medium" gutterBottom>{uiLabel('方案内容')} · {items.length}</Typography>
               <Stack spacing={1}>
-                {items.map((item, index) => <Box key={item.item_id || `new-${index}`} sx={{ border: 1, borderColor: selectedItem === index ? 'primary.main' : 'divider', borderRadius: 1, p: 0.75 }}>
+                {items.map((item, index) => <Box key={item.item_id || `new-${index}`} sx={{ border: 1, borderColor: selectedItem === index ? 'primary.main' : 'divider', borderRadius: 'var(--radius-control)', p: 0.75 }}>
                   <Button fullWidth disabled={pending || needsReload} aria-pressed={selectedItem === index} onClick={() => setSelectedItem(index)} sx={{ textAlign: 'left', justifyContent: 'space-between', gap: 1, overflowWrap: 'anywhere' }}>
                     <Box component="span" sx={{ minWidth: 0 }}>{index + 1}. {item.name || uiLabel(`未命名${interventionLabels[item.intervention_type]}`)}</Box>
                     <Chip size="small" label={uiLabel(interventionLabels[item.intervention_type])} sx={{ flexShrink: 0 }} />
@@ -1472,7 +1473,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
           </Stack>
           </>}
           {stage === 'publish' && <>
-          <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 2 }}>
+          <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 'var(--radius-panel)' }}>
             <Stack spacing={1.75}>
               <Typography variant="h6">{uiLabel("确认发布给患者（医护签署）")}</Typography>
               <Typography fontWeight={600}>{form.name} · {items.length} {uiLabel('项干预')}</Typography>
@@ -1524,7 +1525,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
               onCompleted={() => { setCompletionDraft({ publication: '', note: '' }); setReload(value => value + 1); onChanged(); }} />
           </Box>}
         {stage === 'publish' && snapshot.published_version_id && <>
-          <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 2, borderColor: 'error.light', bgcolor: 'background.paper' }}>
+          <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 'var(--radius-panel)', borderColor: 'error.light', bgcolor: 'background.paper' }}>
             <Stack spacing={1.5}>
               <Typography variant="h6" color="error.main">{uiLabel("停止患者查看")}</Typography>
               <Typography variant="body2" color="text.secondary">{uiLabel("撤回、取消或归档后，患者立即不能查看该方案，历史记录仍保留。")}</Typography>
@@ -1788,8 +1789,7 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
     setSearchParams(next, { replace: !!prevPatientId, state: id === prevPatientId ? location.state : null });
   };
   return <Container maxWidth="lg" sx={{ py:progress ? {xs:1,sm:3} : 3 }}><Stack spacing={progress ? 1.5 : 2.5}>
-    <Stack direction={progress ? 'row' : { xs: 'column', sm: 'row' }} flexWrap="wrap" justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1}>
-      <Typography variant="h4" component="h1">{progress ? uiLabel(searchParams.get('feedbackId') ? "训练核验" : "康复报告") : uiLabel("康复方案工作台")}</Typography>
+    <WorkspaceHeading mb={0} title={progress ? uiLabel(searchParams.get('feedbackId') ? "训练核验" : "康复报告") : uiLabel("康复方案工作台")}>
       {back && <Button component={Link} to={back.to} state={back.state}>
         {back.home ? uiLabel('返回工作台') : location.state?.taskOrigin?.queue === 'preparation'
           ? text('返回准备事项','Back to preparation') : uiLabel('返回任务中心')}
@@ -1798,7 +1798,7 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
         to={workspace.returnTo} state={workspace}>
         {uiLabel("返回患者工作区")}
       </Button>}
-    </Stack>
+    </WorkspaceHeading>
     {!progress && !patientId && <EpisodeInbox key={actor.id} actor={actor} />}
     {scoped.loading && <CircularProgress size={24} aria-label={uiLabel("正在加载患者")} />}
     {!!scoped.error && <Alert severity="error" action={<Stack direction="row">

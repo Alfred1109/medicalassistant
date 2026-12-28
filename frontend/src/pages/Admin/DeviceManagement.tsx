@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useAdminDirectory } from '../../components/Admin/useAdminDirectory';
 import { recordTable } from '../../components/common/recordTable';
 import DirectoryGroups from '../../components/Admin/DirectoryGroups';
@@ -130,11 +131,7 @@ const DeviceManagement: React.FC = () => {
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="baseline" flexWrap="wrap" gap={1} mb={3}>
-        <Typography variant="h5" component="h1">
-          {uiLabel("设备管理")}
-        </Typography>
-      </Box>
+      <WorkspaceHeading title={uiLabel("设备管理")} />
 
       {/* T77：设备列表 / 维修记录两个视图（维修记录为后端只读端点消费） */}
       <Tabs value={tabValue} onChange={(_, next: number) => setTabValue(next)} sx={{ mb: 2 }}>

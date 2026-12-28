@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { readTrainingCycles } from '../../services/trainingCycles';
 import VoiceInput from '../../components/common/VoiceInput';
 import ProgressOverview, { trainingReview } from './ProgressOverview';
@@ -344,7 +345,7 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
     if (open) setVisited(ids => ids.includes(open) ? ids : [...ids, open]);
   }, [open]);
   return <Stack spacing={2}>
-    <Typography component="h1" variant="h5">{plan.content.name || uiLabel("康复方案")}</Typography>
+    <WorkspaceHeading mb={0} title={plan.content.name || uiLabel("康复方案")} />
     {plan.completion && <Alert severity="success">
       {uiLabel('本阶段康复已完成')} · {dateText(plan.completion.completed_at)}
       <Typography sx={{ whiteSpace: 'pre-wrap' }}>{plan.completion.note}</Typography>
@@ -980,9 +981,9 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
     {plan && <PatientCycles key={plan.id} planId={plan.id} />}
     </Stack>
     {journal && plan && <Paper id="execution-history" tabIndex={-1} variant="outlined" sx={{ scrollMarginTop:96, p: { xs: 2, sm: 3 } }}><Stack spacing={2}>
-      <Typography component="h1" variant="h5">{uiLabel("执行记录")}</Typography>
+      <WorkspaceHeading mb={0} title={uiLabel("执行记录")} />
       <Typography color="text.secondary">{plan.content.name}</Typography>
-      {week && <Box sx={{bgcolor:'action.hover', p:2, borderRadius:2}}>
+      {week && <Box sx={{bgcolor:'action.hover', p:2, borderRadius:'var(--radius-inset)'}}>
         <Typography fontWeight={700}>本周记录 {week.records} 条 · 完成 {week.completed} 条</Typography>
         <Typography variant="body2">训练 {week.training_days} 天（含部分完成）</Typography>
       </Box>}

@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
@@ -40,14 +41,13 @@ function PatientDevicesWorkspace({ actorId, role }: { actorId: string; role: str
   };
 
   return <Box>
-    <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={1} sx={{ mb: 2 }}>
-      <Typography variant="h5" component="h1">{text('患者设备管理', 'Patient devices')}</Typography>
+    <WorkspaceHeading title={text('患者设备管理', 'Patient devices')}>
       {selected && <Button component={Link} size="small"
         to={patientWorkspaceReturn(role, selected.id, workspaceState?.returnTo)}
         state={{ patientDirectory: workspaceState?.patientDirectory }}>
         {text('返回患者工作区', 'Return to patient workspace')}
       </Button>}
-    </Stack>
+    </WorkspaceHeading>
     <Stack spacing={2} sx={{ mb: 3 }}>
       {selected && <Typography color="text.secondary">{text('当前患者：', 'Current patient: ')}{selected.name}</Typography>}
       <PatientSelect role={role} actorId={actorId} size="small" label={text('选择患者', 'Select a patient')}

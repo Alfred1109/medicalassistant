@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../common/WorkspaceHeading';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useState, useEffect, useRef } from 'react';
@@ -476,7 +477,7 @@ const AuditLogList: React.FC = () => {
                   sx={{ 
                     backgroundColor: 'action.hover',
                     p: 2,
-                    borderRadius: 1,
+                    borderRadius: 'var(--radius-control)',
                     overflowX: 'auto'
                   }}
                 >
@@ -501,9 +502,7 @@ const AuditLogList: React.FC = () => {
     <div>
       <Card>
         <CardContent>
-          <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} mb={2}>
-            <Typography variant="h6" component="h1">
-              {text('系统审计日志', 'System audit logs')}</Typography>
+          <WorkspaceHeading title={text('系统审计日志', 'System audit logs')}>
             <Box>
               <Button onClick={handleRefresh} disabled={loading} startIcon={loading ? <CircularProgress size={16} /> : <RefreshIcon />}>
                 {text('刷新', 'Refresh')}
@@ -512,7 +511,7 @@ const AuditLogList: React.FC = () => {
                 {text('筛选', 'Filter')}
               </Button>
             </Box>
-          </Box>
+          </WorkspaceHeading>
           
           {/* 已应用的过滤器提示 */}
           {hasFilters && (

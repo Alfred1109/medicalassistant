@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import PreparationReturn from '../../components/common/PreparationReturn';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 // ICF 工作台（T71）：ICF 结构化评估、指标自动预警、正式报告查看/审核/导出。
@@ -86,7 +87,7 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
     <Container maxWidth="xl">
       {exit.prompt}
       <Stack spacing={2}>
-        <Typography variant="h4" component="h1">{text('ICF 评估工作台', 'ICF Assessment Workbench')}</Typography>
+        <WorkspaceHeading mb={0} title={text('ICF 评估工作台', 'ICF Assessment Workbench')} />
         <PreparationReturn patientId={patientId} />
         {medical && scopedPatient && <PatientJourneyBar actor={{ id: actorId, role }} patient={scopedPatient} current="assessment" />}
         {

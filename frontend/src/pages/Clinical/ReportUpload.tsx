@@ -39,7 +39,7 @@ export default function ReportUpload({ patientId, onUploaded, disabled, onBusy }
       onBusy?.(false);
     }
   };
-  return <Stack spacing={1.25}>
+  return <Stack spacing={1.25} sx={{ pt: 1 }}>
     <Stack direction={{xs:'column',sm:'row'}} gap={1.5} alignItems={{sm:'center'}}>
       <TextField size="small" type="date" required label={text('报告日期','Report date')} value={date}
         disabled={disabled || busy} InputLabelProps={{shrink:true}} onChange={event=>setDate(event.target.value)} />

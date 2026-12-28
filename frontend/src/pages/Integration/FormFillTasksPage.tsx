@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import PatientListScope from '../../components/common/PatientListScope';
 import { useDecision } from '../../hooks/useDecision';
 /**
@@ -190,13 +191,12 @@ function TaskList({ patientId }: { patientId?:string }) {
   return (
     <Box sx={{ p: { xs: 1.5, sm: 3 }, minWidth: 0 }}>
     {prompt}
-      <Box display="flex" justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} mb={2} gap={1} flexDirection={{ xs: 'column', sm: 'row' }}>
-        <Typography component="h1" variant="h5">{text('问卷填报任务', 'Form filling tasks')}</Typography>
+      <WorkspaceHeading title={text('问卷填报任务', 'Form filling tasks')}>
         <Box display="flex" gap={1} flexWrap="wrap">
           <Button variant="outlined" onClick={() => void load(queryRef.current)} disabled={loading || busyTaskId !== null}>{text('刷新', 'Refresh')}</Button>
           <Button variant="contained" onClick={() => setCreating(true)}>{text('新建任务', 'New task')}</Button>
         </Box>
-      </Box>
+      </WorkspaceHeading>
       {user?.role === 'admin' && <Box component="details" sx={{ mb: 2 }}>
         <Typography component="summary" sx={{ cursor: 'pointer', color: 'primary.main', minHeight: 44, display: 'list-item', py: 1 }}>{text('切换问卷接入页面', 'Switch questionnaire integration page')}</Typography>
         <AdminQuestionnaireFlow compact />

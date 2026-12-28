@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { Alert, Box, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
 import AssignmentTurnedInOutlinedIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
 import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
@@ -17,9 +18,7 @@ function PatientTodos() {
 
   return <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, maxWidth: '52rem' }}>
     <Stack spacing={2}>
-      <Box>
-        <Typography variant="h5" component="h1">{text('待办中心', 'To-do center')}</Typography>
-      </Box>
+      <WorkspaceHeading mb={0} title={text('待办中心', 'To-do center')} />
       {loading && <Box role="status"><CircularProgress size={24} aria-label={text('正在加载待办事项', 'Loading to-do items')} /></Box>}
       {!!error && <Alert severity="error" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>{text('待办事项加载失败，请稍后重试。', 'Could not load to-do items. Please try again.')}</Alert>}
       {data && !loading && <TaskAvailability codes={data.source_errors} retry={reload} />}

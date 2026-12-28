@@ -142,7 +142,7 @@ export default function FillTaskCreateDialog({ open, onClose, onCreated, scopedP
             </>}
           </>
         )}
-        {patient && reference && form && <Box role="status" sx={{ mt: 1, p: 1.5, bgcolor: 'action.hover', borderRadius: 1, overflowWrap: 'anywhere' }}>
+        {patient && reference && form && <Box role="status" sx={{ mt: 1, p: 1.5, bgcolor: 'action.hover', borderRadius: 'var(--radius-control)', overflowWrap: 'anywhere' }}>
           <Typography variant="subtitle2">{patient.name || patient.patient_id} · {form.title} · {PURPOSE[form.purpose] ?? form.purpose} · {uiLabel("版本")} {form.version}</Typography>
           <Typography variant="body2" color="text.secondary">{uiLabel("项目")} {reference.project_id} · {uiLabel("中心")} {reference.center_id} · {uiLabel("受试者")} {reference.subject_id}</Typography>
           <Typography variant="body2">{followup ? [followup.description, followup.scheduled_date].filter(Boolean).join(' · ') : uiLabel("不关联随访")}</Typography>

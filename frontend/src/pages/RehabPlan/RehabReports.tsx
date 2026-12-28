@@ -69,7 +69,7 @@ function ReportContent({ row }: { row: RehabReport }) {
       <Typography variant="body2" color="text.secondary">前后变化不能单独证明训练效果。</Typography>
       {!facts.comparisons?.length && <Alert severity="warning">暂无可比记录，请补充复评或调整日期。</Alert>}
       {facts.comparisons?.map((item, i) => <Box key={i} sx={{
-        p: 2, borderRadius: '18px', bgcolor: 'action.hover', fontVariantNumeric: 'tabular-nums',
+        p: 2, borderRadius: 'var(--radius-inset)', bgcolor: 'action.hover', fontVariantNumeric: 'tabular-nums',
       }}>
         <Typography fontWeight={650}>{item.title} · {item.label}</Typography>
         <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap" sx={{ my: 1.25 }}>
@@ -84,7 +84,7 @@ function ReportContent({ row }: { row: RehabReport }) {
               <Typography color="primary" sx={{ fontWeight: 750, fontSize: '1.85rem', lineHeight: 1.1 }}>{item.value}</Typography>
             </Box>
           </Box>
-          <Typography variant="body2" sx={{ ml: 'auto', py: .5, px: 1.25, borderRadius: '16px',
+          <Typography variant="body2" sx={{ ml: 'auto', py: .5, px: 1.25, borderRadius: 'var(--radius-control)',
             bgcolor: 'background.paper', fontWeight: 650 }}>{item.value === item.prior ? '两次同值' : '变化 ' + item.change}</Typography>
         </Stack>
         <Typography variant="caption" color="text.secondary">
@@ -109,7 +109,7 @@ function ReportBackground({row}: {row:RehabReport}) {
   return <Stack spacing={2}>
     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(4, minmax(0, 1fr))' }, gap: 1.25 }}>
       {metrics.map(item => (
-        <Paper key={item.label} variant="outlined" sx={{ p: 1.5, borderRadius: 2, bgcolor: item.bg, borderColor: 'transparent' }}>
+        <Paper key={item.label} variant="outlined" sx={{ p: 1.5, borderRadius: 'var(--radius-inset)', bgcolor: item.bg, borderColor: 'transparent' }}>
           <Typography variant="caption" sx={{ color: item.fg, fontWeight: 700, display: 'block' }}>{item.label}</Typography>
           <Typography variant="h6" fontWeight={700} sx={{ color: item.fg, mt: 0.5, fontVariantNumeric: 'tabular-nums' }}>
             {item.value} <Typography component="span" variant="caption" sx={{ color: item.fg, fontWeight: 600 }}>{item.unit}</Typography>

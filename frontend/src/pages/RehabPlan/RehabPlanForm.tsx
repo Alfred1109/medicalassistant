@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -91,7 +92,7 @@ function BaseForm({ actorId, plan }: { actorId: string; plan: ClinicalPlan | nul
   const disabled = busy || uncertain;
   return <Container maxWidth={false} sx={{ ml: 0, width: 'min(100%, 52rem)' }}>
     <Stack spacing={2}>
-      <Typography component="h1" variant="h4">{plan ? text('编辑方案资料','Edit plan details') : text('新建方案草稿','Create plan draft')}</Typography>
+      <WorkspaceHeading mb={0} title={plan ? text('编辑方案资料','Edit plan details') : text('新建方案草稿','Create plan draft')} />
       {plan && (plan.active_draft_version_id || plan.published_version_id || plan.has_publication_history) &&
         <Alert severity="info">{label('仅修改基础资料，不改变医护草稿或已发布版本。')}</Alert>}
       <Paper component="form" onSubmit={submit} noValidate variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}>

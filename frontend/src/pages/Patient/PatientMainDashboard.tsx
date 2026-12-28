@@ -70,7 +70,7 @@ function PatientHome() {
 
   const waiting = plans && !plans.total ? tasks?.care_stage : undefined;
   const highlightPlan = !taskAction && !todoLoading && !todoError && !todoSourceErrors.length && (visiblePlans.length > 0 || !!waiting);
-  const panelStyle = { px: { xs: 2, sm: 2.5 }, py: 1.5, borderRadius:'var(--radius-panel)' };
+  const panelStyle = { px: { xs: 2, sm: 2.5 }, py: 1.5, border: 1, borderColor: 'divider', borderRadius: 'var(--radius-panel)' };
   const focusStyle = {
     py: 2, boxShadow:'0 4px 18px color-mix(in srgb, var(--rehab-blossom, transparent) 10%, transparent)',
   };
@@ -121,7 +121,7 @@ function PatientHome() {
             <Stack direction="row" flexWrap="wrap" gap={0.5} mt={2} sx={{ justifyContent:{ xs:'center', sm:'flex-start' }, '& a': { minHeight:44 } }}>
               {hasTraining(plan) &&
                 <Button component={Link} to={'/app/rehab-plans/' + encodeURIComponent(plan.id) + '#patient-feedback'}
-                  sx={{width:{xs:'100%',sm:'auto'}, minHeight:48, borderRadius:'24px'}} state={homeReturn} variant={highlightPlan ? 'contained' : 'outlined'}
+                  sx={{width:{xs:'100%',sm:'auto'}, minHeight:48, borderRadius:'var(--radius-control)'}} state={homeReturn} variant={highlightPlan ? 'contained' : 'outlined'}
                   aria-label={visiblePlans.length > 1 ? text('查看训练：','Training: ') + plan.content.name : undefined}>
                   {text('开始训练', 'Start training')}
                 </Button>}
@@ -184,15 +184,15 @@ function PatientHome() {
           <Paper elevation={0} sx={panelStyle}>
             <UpcomingFollowUp returnTo={homeReturn.returnTo} />
           </Paper>
-          <Typography component="h2" variant="h6" sx={{ mb: 1.5, mt: 1 }}>{text('常用功能', 'Quick actions')}</Typography>
-          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 0, bgcolor:'background.paper', borderRadius:'var(--radius-panel)', '@container workspace (max-width: 19rem)': { gridTemplateColumns: '1fr' } }}>
+          <Typography component="h2" variant="h6" sx={{ mb: 1.5, mt: 2 }}>{text('常用功能', 'Quick actions')}</Typography>
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 0, bgcolor:'background.paper', border:1, borderColor:'divider', borderRadius:'var(--radius-panel)', overflow:'hidden', '@container workspace (max-width: 19rem)': { gridTemplateColumns: '1fr' } }}>
             {[
               { id: 'patient.daily-records' as const, mark: <EditCalendarOutlined />, title: text('日常记录', 'Daily log'), desc: text('疼痛、心情与睡眠', 'Pain, mood & sleep'), tone: 'sage' as const },
               { id: 'patient.education' as const, mark: <MenuBookOutlined />, title: text('健康教育', 'Education'), desc: text('医护分配的课程', 'Assigned lessons'), tone: 'butter' as const },
               { id: 'patient.assistant' as const, mark: <SmartToyOutlined />, title: text('康复助手', 'Assistant'), desc: text('提问与康复咨询', 'Ask rehab questions'), tone: 'lavender' as const },
             ].map(item => (
               <Paper elevation={0} key={item.id} component={Link} to={menuPathFor(item.id) + (item.id === 'patient.daily-records' ? '?action=today' : '')} state={homeReturn}
-                sx={{ px: 1, py: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', overflowWrap: 'anywhere', '@container workspace (max-width: 19rem)': { flexDirection: 'row', textAlign: 'left' }, gap: 1, textDecoration: 'none', '&:focus-visible': {outline:'2px solid',outlineColor:'primary.main'}, '&:active':{bgcolor:'action.selected'}, color: 'text.primary', '@media (prefers-reduced-motion: no-preference)': { transition: 'transform 0.15s', '&:hover': { transform: 'translateY(-2px)' } } }}>
+                sx={{ px: 1, py: 2, borderRadius: 0, boxShadow: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', overflowWrap: 'anywhere', '@container workspace (max-width: 19rem)': { flexDirection: 'row', textAlign: 'left' }, gap: 1, textDecoration: 'none', '&:focus-visible': {outline:'2px solid',outlineColor:'primary.main',outlineOffset:-2}, '&:active':{bgcolor:'action.selected'}, color: 'text.primary', '@media (prefers-reduced-motion: no-preference)': { transition: 'transform 0.15s', '&:hover': { transform: 'translateY(-2px)' } } }}>
                 <FeatureIcon tone={item.tone}>{item.mark}</FeatureIcon>
                 <Box sx={{ minWidth: 0 }}>
                   <Typography variant="body2" fontWeight={500}>{item.title}</Typography>

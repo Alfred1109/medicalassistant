@@ -120,7 +120,7 @@ function AdminHomeForAccount() {
             <Box key={to} sx={{ '&:empty': { display: 'none' } }}>
               {Boolean(value) && <CardActionArea component={Link} to={to} sx={{
                 display: 'flex', justifyContent: 'space-between', gap: 1, p: 1.25, minHeight: 52,
-                borderLeft: 3, borderColor: 'warning.main', bgcolor: 'action.hover',
+                borderLeft: 3, borderColor: 'warning.main', borderRadius: 'var(--radius-control)', bgcolor: 'action.hover',
                 '&:hover': { bgcolor: 'action.hover' },
               }}>
                 <Typography variant="body2" fontWeight={600}>{taskLabel}</Typography>
@@ -160,14 +160,14 @@ function AdminHomeForAccount() {
           {text('康复业务入口', 'Rehabilitation workflows')}
         </Typography>
         <Box sx={{ display: 'grid', gap: { xs: 0.75, md: 1.25 }, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' } }}>
-          {clinicalShortcuts.map(({ title, to, Icon }) => <Card variant="outlined" key={to} sx={{ borderRadius: 1.5, boxShadow: 'none' }}>
+          {clinicalShortcuts.map(({ title, to, Icon }) => <Card variant="outlined" key={to} sx={{ borderRadius: 'var(--radius-panel)', boxShadow: 'none' }}>
             <CardActionArea component={Link} to={to} sx={{
               display: 'grid', gridTemplateColumns: { xs: 'auto minmax(0,1fr) auto', sm:'minmax(0,1fr)', md:'auto minmax(0,1fr) auto' },
               gap: 1, alignItems: 'center', justifyItems: { xs: 'start', sm:'center', md: 'start' },
               alignContent: 'center', height: '100%', minHeight: {xs:52, md:76}, p: { xs: 1, md: 1.5 },
               textAlign: { xs: 'left', sm:'center', md: 'left' },
             }}>
-              <Box sx={{ display: 'grid', placeItems: 'center', width: { xs: 30, md: 38 }, height: { xs: 30, md: 38 }, borderRadius: 1,
+              <Box sx={{ display: 'grid', placeItems: 'center', width: { xs: 30, md: 38 }, height: { xs: 30, md: 38 }, borderRadius: 'var(--radius-control)',
                 color: 'primary.main', bgcolor: theme => alpha(theme.palette.primary.main, 0.09) }}>
                 <Icon fontSize="small" aria-hidden />
               </Box>

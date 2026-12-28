@@ -175,7 +175,7 @@ function Conversation({ version, initialQuestion, onBack }: { initialQuestion:st
       <TextField inputRef={inputRef} multiline minRows={1} sx={{flex:'1 1 7rem',minWidth:0}} maxRows={5} value={input} disabled={!loaded || busy}
         inputProps={{maxLength:1200}} label={text('向康复助手提问','Ask the rehabilitation assistant')}
         onChange={e => setInput(e.target.value)} />
-      <Button variant="contained" sx={{ minHeight: 56, borderRadius: '28px', ml: 'auto' }} disabled={!loaded || busy || !input.trim()} onClick={() => void request('send')}>
+      <Button variant="contained" sx={{ minHeight: 56, borderRadius: 'var(--radius-control)', ml: 'auto' }} disabled={!loaded || busy || !input.trim()} onClick={() => void request('send')}>
         {text('发送','Send')}</Button>
     </Stack>
   </Stack>;

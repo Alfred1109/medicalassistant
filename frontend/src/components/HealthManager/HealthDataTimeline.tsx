@@ -455,7 +455,7 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
             p: 2,
             border: '1px solid',
             borderColor: 'divider',
-            borderRadius: 1,
+            borderRadius: 'var(--radius-control)',
             '&:hover': {
               bgcolor: 'action.hover',
               cursor: onItemClick ? 'pointer' : 'default'
@@ -547,7 +547,7 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
   };
   
   return (
-    <Paper elevation={1}>
+    <Paper variant="outlined">
       <Box sx={{ p: { xs: 2, sm: 3 } }}>
         <Box display="flex" justifyContent="space-between" alignItems="center" mb={1}>
           <Typography variant="h6" component="h2">

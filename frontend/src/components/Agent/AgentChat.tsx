@@ -155,7 +155,7 @@ const AgentChat: React.FC<AgentChatProps> = ({ agentId, patientId, contextData, 
                   component: 'div',
                   sx: {
                     p: 2,
-                    borderRadius: 2,
+                    borderRadius: 'var(--radius-inset)',
                     bgcolor: message.sender === 'user' ? 'primary.light' : 'background.default',
                     color: 'text.primary',
                     maxWidth: '80%',

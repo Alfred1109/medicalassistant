@@ -22,7 +22,7 @@ export default function ProgressOverview({ total, action, overview }: {
   if (!total) return <Typography role="status" color="text.secondary">等待首次执行反馈</Typography>;
   if (!overview) return <Stack spacing={1}><Typography color="text.secondary">反馈统计暂不可用</Typography>{action}</Stack>;
   return <Box component="section" aria-label="执行反馈概览" sx={{
-    display:'grid', gridTemplateColumns:{xs:'minmax(0,1fr)',md:'1fr 1fr'}, gap:2.5, borderRadius:'20px', fontVariantNumeric:'tabular-nums',
+    display:'grid', gridTemplateColumns:{xs:'minmax(0,1fr)',md:'1fr 1fr'}, gap:2.5, borderRadius:'var(--radius-panel)', fontVariantNumeric:'tabular-nums',
     bgcolor:theme => alpha(theme.palette.primary.main,0.065), p:{xs:1.75,sm:2.5}, overflowWrap:'anywhere',
   }}>
     <Stack spacing={1}>
@@ -47,7 +47,7 @@ export default function ProgressOverview({ total, action, overview }: {
       {days.length ? <Box sx={{display:'grid',gridTemplateColumns:'repeat(7,minmax(0,1fr))',gap:0.5}}>
         {days.map(({date,count}) => <Stack key={date} alignItems="center" justifyContent="space-between" sx={{
             bgcolor: theme => count ? alpha(theme.palette.primary.main, .08 + .13 * count / Math.max(...days.map(day => day.count))) : 'background.paper',
-            borderRadius: '14px', py: 1, gap: .7,
+            borderRadius: 'var(--radius-inset)', py: 1, gap: .7,
           }} aria-label={date + '，' + count + '条反馈'}>
           <Typography variant="body2" fontWeight={700}>{count}</Typography>
           <Box sx={{width:7,height:7,borderRadius:'50%',bgcolor:count ? 'primary.main' : 'divider'}} />

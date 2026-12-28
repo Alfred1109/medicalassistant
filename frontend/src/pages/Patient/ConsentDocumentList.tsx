@@ -1,7 +1,8 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { DriveFileRenameOutline, ChevronRight } from '@mui/icons-material';
 import InformedConsent from '../Doctor/InformedConsent';
 import { useCallback } from 'react';
-import { Alert, Box, Button, Chip, Paper, ButtonBase, CircularProgress, Container, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, Paper, ButtonBase, CircularProgress, Container, Stack } from '@mui/material';
 import { useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -19,7 +20,7 @@ function DocumentList() {
   }, []);
   const { data, loading, error, reload } = useAsyncResource(load);
   return <Container maxWidth="md" sx={{ py: 3 }}><Stack spacing={2}>
-    <Typography variant="h5" component="h1" sx={{display:"flex",alignItems:"center",gap:1}}><DriveFileRenameOutline color="primary" />{text('知情同意文档', 'Informed consent documents')}</Typography>
+    <WorkspaceHeading mb={0} icon={<DriveFileRenameOutline color="primary" />} title={text('知情同意文档', 'Informed consent documents')} />
     {loading && <CircularProgress size={24} aria-label={text('正在加载文档', 'Loading documents')} />}
     {!!error && <Alert severity="error" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>{text('无法读取知情同意文档。', 'Unable to load consent documents.')}</Alert>}
     {data?.length === 0 && <Alert severity="info">{text('暂无知情同意文档。', 'No consent documents yet.')}</Alert>}

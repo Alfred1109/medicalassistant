@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { formDialogSx, useFormExit } from '../../hooks/useFormExit';
 import { useSearchParams } from 'react-router-dom';
 import { contentRegisterPath as PATH, contentStatuses as STATUS, listReferences, type ReferenceStatus } from '../../services/contentRegister';
@@ -64,10 +65,9 @@ function Registry({ admin }: { admin: boolean }) {
   const list = useAsyncResource(useCallback((signal: AbortSignal) =>
     listReferences<Entry>(status, page * PAGE_SIZE, PAGE_SIZE, signal), [page, status]));
   return <Stack spacing={2}>
-    <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
-      <Typography variant="h5" component="h1">{text('医学内容审核登记', 'Clinical content review register')}</Typography>
+    <WorkspaceHeading mb={0} title={text('医学内容审核登记', 'Clinical content review register')}>
       {admin && <Button variant="contained" onClick={() => setSelected('new')}>{text('新建登记', 'New entry')}</Button>}
-    </Stack>
+    </WorkspaceHeading>
     <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
       <TextField size="small" select label={text('状态', 'Status')} value={status} sx={{ minWidth: 180 }}
         onChange={event => { changeList(event.target.value as ReferenceStatus | ''); }}>

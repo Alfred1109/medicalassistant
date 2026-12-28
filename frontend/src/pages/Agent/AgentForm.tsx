@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useFormExit } from '../../hooks/useFormExit';
 import { useDraftExitGuard } from '../../components/Layout/DraftExitGuard';
 import { useInterface } from '../../interface/InterfaceProvider';
@@ -256,9 +257,7 @@ const AgentEditor = ({ id }: { id?: string }) => {
           sx={{ mr: 2 }}
         >
           {uiLabel("返回")}{' '}</Button>
-        <Typography variant="h4" component="h1">
-          {isEditMode ? '编辑助手' : '创建助手'}
-        </Typography>
+        <WorkspaceHeading mb={0} title={isEditMode ? '编辑助手' : '创建助手'} />
       </Box>
       
       {exit.prompt}

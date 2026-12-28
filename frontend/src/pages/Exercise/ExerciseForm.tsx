@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -420,9 +421,7 @@ const ExerciseForm: React.FC = () => {
         >
           {uiLabel("返回练习列表")}{' '}</Button>
 
-        <Typography variant="h4" component="h1" gutterBottom>
-          {isEditMode ? '编辑练习' : '创建新练习'}
-        </Typography>
+        <WorkspaceHeading mb={1} title={isEditMode ? '编辑练习' : '创建新练习'} />
       </Box>
 
       {submitError && (

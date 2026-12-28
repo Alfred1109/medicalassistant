@@ -1,5 +1,6 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import React, { useState } from 'react';
-import { Alert, Box, Button, Container, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Container, Paper, Stack, Tab, Tabs, TextField } from '@mui/material';
 import { useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
@@ -70,7 +71,7 @@ function QualityWorkspace({ actor }: {actor: {id: string; role: string}}) {
   const patientNames = new Map<string,string>(appliedPatient ? [[appliedPatient.id, appliedPatient.name]] : []);
   const scopeKey = JSON.stringify(filters);
   return <Container maxWidth="xl"><Stack spacing={2}>
-    <Typography variant="h4" component="h1">{text('过程质控工作台', 'Quality Workbench')}</Typography>
+    <WorkspaceHeading mb={0} title={text('过程质控工作台', 'Quality Workbench')} />
     <Tabs value={tab} onChange={(_, value) => setTab(value)} aria-label={text('质控工作区', 'Quality workspace')}
       variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile sx={{
       '& .MuiTabs-flexContainer, & .MuiTabs-list': {justifyContent:{md:'space-between'}},

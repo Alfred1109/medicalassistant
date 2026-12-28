@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { formatAppDate } from '../../utils/dateTime';
 import { Link } from 'react-router-dom';
 import React from 'react';
@@ -80,9 +81,7 @@ const Statistics: React.FC = () => {
   const error = failure ? apiErrorMessage(failure, '获取患者统计数据失败') : null;
   return (
     <Box>
-      <Typography variant="h5" component="h1" gutterBottom>
-        {text('康复统计分析', 'Rehabilitation Statistics')}
-      </Typography>
+      <WorkspaceHeading title={text('康复统计分析', 'Rehabilitation Statistics')} />
 
       {error && (
         <Alert
@@ -194,7 +193,7 @@ const Statistics: React.FC = () => {
         )}
 
         <Grid item xs={12}>
-          <Paper sx={{ p: { xs: 2, sm: 3 }, borderRadius: '20px' }}>
+          <Paper sx={{ p: { xs: 2, sm: 3 }, borderRadius: 'var(--radius-panel)' }}>
             <Typography variant="h6" gutterBottom>
               {text('本月自报完成情况', 'Self-reported activity this month')}
             </Typography>

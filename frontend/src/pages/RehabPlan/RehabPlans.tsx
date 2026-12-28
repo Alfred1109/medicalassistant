@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import React from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
@@ -106,10 +107,9 @@ export default function RehabPlans() {
   }
 
   return <Container maxWidth="lg" sx={{ mt: 3, mb: 4 }}>
-    <Stack direction="row" flexWrap="wrap" alignItems="center" justifyContent="space-between" gap={1} mb={2}>
-      <Typography component="h1" variant="h4">康复方案管理</Typography>
+    <WorkspaceHeading title="康复方案管理">
       <Button component={Link} to="/app/rehab-plans/new" state={listState} variant="contained" startIcon={<AddIcon />}>新建方案</Button>
-    </Stack>
+    </WorkspaceHeading>
     <Paper sx={{ p: 2, mb: 2 }}><Grid container spacing={2}>
       <Grid item xs={12} md={6}><TextField fullWidth size="small" label="搜索康复方案" placeholder="名称或描述" value={search}
         onChange={event => setFilter('q', event.target.value)} inputProps={{ maxLength: 200 }} /></Grid>

@@ -3,7 +3,7 @@ import { Box, Stack, Typography } from '@mui/material';
 // Adapt to the active role, including high contrast and dark themes.
 export const metricGrid = {
   fontVariantNumeric: 'tabular-nums',
-  '& .MuiCard-root': { height: '100%', borderRadius: '20px' },
+  '& .MuiCard-root': { height: '100%', borderRadius: 'var(--radius-panel)' },
   '& .MuiCardContent-root': { p: { xs: 2, sm: 2.5 } },
   '& .MuiCardContent-root .health-value': {
     fontSize: '2rem', lineHeight: 1.15, fontWeight: 750, letterSpacing: '-0.035em',

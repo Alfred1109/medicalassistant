@@ -77,7 +77,7 @@ export function WeeklyHealthSummary({ summary, onTimeline }: {
     )}</Alert>}
     <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' }, gap: 1, m: 0 }}>
       {summary.groups.map(({ category, count, days, latest }) => <Box key={category.en}
-        sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1.5 }}>
+        sx={{ border: 1, borderColor: 'divider', borderRadius: 'var(--radius-control)', p: 1.5 }}>
         <Typography component="dt" variant="subtitle2">{text(category.zh, category.en)}</Typography>
         <Typography component="dd" variant="body2" sx={{ m: 0, mt: 0.5 }}>
           {count ? text(`${count} 条记录，涉及 ${days} 天`, `${count} ${count === 1 ? 'entry' : 'entries'} across ${days} ${days === 1 ? 'day' : 'days'}`)

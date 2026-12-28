@@ -180,7 +180,7 @@ const TagManagement: React.FC = () => {
                     bgcolor: 'background.paper',
                     border: 1,
                     borderColor: 'divider',
-                    borderRadius: 1,
+                    borderRadius: 'var(--radius-control)',
                     p: 1,
                     '&:hover': {
                       boxShadow: 1,

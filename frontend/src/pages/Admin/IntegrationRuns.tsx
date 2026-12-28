@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
@@ -192,7 +193,7 @@ function AnswerChanges() {
 
   return <><Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>
     <Stack spacing={1}>
-      <Typography component="h1" variant="h6">{text('答卷变更同步', 'Response change sync')}</Typography>
+      <WorkspaceHeading mb={0} title={text('答卷变更同步', 'Response change sync')} />
       {status && <Typography variant="body2" color="text.secondary">
         {status.initialized
           ? text('已建立来源检查点', 'Source checkpoint configured')

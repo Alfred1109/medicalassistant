@@ -2,6 +2,7 @@ import DirectoryGroups from '../../components/Admin/DirectoryGroups';
 import { formDialogSx, useFormExit } from "../../hooks/useFormExit";
 import { useAsyncResource } from "../../hooks/useAsyncResource";
 import { useAdminId } from "../../components/Admin/useAdminScope";
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { useState, useCallback } from 'react';
 import {
@@ -98,10 +99,9 @@ function Directory() {
     onChange={e => { setFailure(''); setDraft({ ...draft, [key]: e.target.value }); }} />;
 
   return <Box sx={{ overflowWrap: 'anywhere' }}>
-    <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 2 }}>
-      <Typography variant="h5" component="h1">{uiLabel('组织机构管理')}</Typography>
+    <WorkspaceHeading title={uiLabel('组织机构管理')}>
       <Button variant="contained" startIcon={<AddIcon />} onClick={() => { setNotice(''); setCreating(true); }}>{uiLabel('添加机构')}</Button>
-    </Box>
+    </WorkspaceHeading>
     {notice && <Alert severity="success">{notice}</Alert>}
     {data && <DirectoryGroups title={text('机构类型', 'Organization type')} values={data.map(row => row.type)}
       label={value => uiLabel(types[value] || value)} selected={kind} onSelect={setKind} />}

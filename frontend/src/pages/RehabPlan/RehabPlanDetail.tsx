@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React from 'react';
@@ -162,11 +163,7 @@ const RehabPlanDetail: React.FC = () => {
         >
           {uiLabel("返回康复方案列表")}{' '}</Button>
 
-        <Box sx={{ overflowWrap: 'anywhere' }}>
-          <Typography variant="h4" component="h1" gutterBottom>
-            {selectedPlan.name || selectedPlan.title || uiLabel('未命名方案')}
-          </Typography>
-        </Box>
+        <WorkspaceHeading mb={1} title={selectedPlan.name || selectedPlan.title || uiLabel('未命名方案')} />
         {deleteError && <Alert severity="error" sx={{ mb: 2 }}>{deleteError}</Alert>}
 
         <Chip
@@ -197,7 +194,7 @@ const RehabPlanDetail: React.FC = () => {
       <Box sx={{ pt: 2 }}>
         <Grid container spacing={3}>
           <Grid item xs={12} md={4}>
-            <Card sx={{ mb: 3, borderRadius: 2 }}>
+            <Card sx={{ mb: 3, borderRadius: 'var(--radius-panel)' }}>
               <CardContent sx={{ overflowWrap: 'anywhere' }}>
                 <Typography variant="h6" component="h2" gutterBottom>
                   {uiLabel("方案基础资料")}{' '}</Typography>
@@ -230,7 +227,7 @@ const RehabPlanDetail: React.FC = () => {
           </Grid>
 
           <Grid item xs={12} md={8}>
-            <Paper sx={{ p: 2, borderRadius: 2 }}>
+            <Paper sx={{ p: 2, borderRadius: 'var(--radius-panel)' }}>
               <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
                 <FitnessCenterIcon color="primary" sx={{ mr: 1 }} />
                 <Typography variant="h6" component="h2">
@@ -247,7 +244,7 @@ const RehabPlanDetail: React.FC = () => {
                       key={exercise.id || exercise._id}
                       sx={{
                         mb: 2,
-                        borderRadius: 1,
+                        borderRadius: 'var(--radius-control)',
                         border: '1px solid',
                         borderColor: 'divider',
                         bgcolor: 'background.paper',

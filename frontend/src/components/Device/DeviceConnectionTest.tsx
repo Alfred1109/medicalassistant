@@ -317,7 +317,7 @@ const DeviceConnectionTest: React.FC<DeviceConnectionTestProps> = ({
                   backgroundColor: test.status === 'running'
                     ? 'rgba(25, 118, 210, 0.08)'
                     : 'transparent',
-                  borderRadius: 1,
+                  borderRadius: 'var(--radius-control)',
                   transition: 'background-color 0.3s'
                 }}
               >

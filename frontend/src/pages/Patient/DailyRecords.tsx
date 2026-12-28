@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import VoiceInput from '../../components/common/VoiceInput';
 import { formatAppDate } from '../../utils/dateTime';
 import { useInterface } from '../../interface/InterfaceProvider';
@@ -203,7 +204,7 @@ const DailyRecords: React.FC = () => {
 
   return <AppPickerProvider>
     <Box>
-      <Typography variant="h5" component="h1" gutterBottom>{text('日常康复记录', 'Daily rehabilitation records')}</Typography>
+      <WorkspaceHeading title={text('日常康复记录', 'Daily rehabilitation records')} />
       {error && !isAdding && <Alert severity="error" sx={{ mb: 3 }}>{error}</Alert>}
       <Box sx={{ display: "grid", gap: 2, alignItems: "start", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(0, 2fr) minmax(18rem, 1fr)" } }}>
         <Paper sx={{ p: { xs: 2, sm: 3 } }}>

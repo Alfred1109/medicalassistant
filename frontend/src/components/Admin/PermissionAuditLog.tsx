@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../common/WorkspaceHeading';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -345,10 +346,7 @@ const PermissionAuditLog: React.FC = () => {
         <CardContent>
           <Grid container spacing={2} alignItems="center">
             <Grid item xs={12} md={6}>
-              <Typography variant="h6" component="h1">
-                <VerifiedUserIcon sx={{ mr: 1, verticalAlign: 'middle' }} />
-                {uiLabel("权限操作审计日志")}
-              </Typography>
+              <WorkspaceHeading mb={0} icon={<VerifiedUserIcon color="primary" />} title={uiLabel("权限操作审计日志")} />
             </Grid>
             <Grid item xs={12} md={6}>
               <Stack direction="row" spacing={1} justifyContent={{ xs: 'flex-start', md: 'flex-end' }}>
@@ -553,7 +551,7 @@ const PermissionAuditLog: React.FC = () => {
       {hasFilters && <Box component="section" aria-label={text('已应用筛选', 'Applied filters')} sx={{ borderBottom: 1, borderColor: 'divider', pb: 1.5 }}>
         <Typography variant="subtitle2">{text('已应用筛选', 'Applied filters')}</Typography>
         <Stack direction="row" flexWrap="wrap" useFlexGap gap={1} alignItems="center" sx={{ mt: 1 }}>
-          {appliedFilters.map(value => <Typography key={value} variant="body2" sx={{ px: 1, py: 0.5, bgcolor: 'action.hover', borderRadius: 1, overflowWrap: 'anywhere', maxWidth: '100%' }}>{value}</Typography>)}
+          {appliedFilters.map(value => <Typography key={value} variant="body2" sx={{ px: 1, py: 0.5, bgcolor: 'action.hover', borderRadius: 'var(--radius-control)', overflowWrap: 'anywhere', maxWidth: '100%' }}>{value}</Typography>)}
           <Button size="small" onClick={clearAppliedFilters}>{text('清除筛选', 'Clear filters')}</Button>
         </Stack>
       </Box>}

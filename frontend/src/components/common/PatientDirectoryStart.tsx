@@ -46,7 +46,7 @@ function Directory({ role, actorId, action, onChoose }: Props) {
       {page ? text('本页已无记录，请返回上一页。', 'No records on this page. Go back one page.') :
         text('当前账号暂无可访问的患者。', 'There are no accessible patients for this account.')}
     </Typography>}
-    <Box sx={{ bgcolor: 'background.paper', borderRadius: 2 }}>
+    <Box sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 'var(--radius-panel)', overflow: 'hidden' }}>
       {data?.patients.map(patient => {
         const suffix = patient.id.slice(-6);
         const full = expanded || patient.id.length <= 6 || data.patients.some(other =>

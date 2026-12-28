@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../common/WorkspaceHeading';
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState, useMemo } from 'react';
 import {
@@ -319,12 +320,11 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
   return (
     <Paper sx={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}>
       <Box sx={{ p: 2, display: 'flex', flexWrap: 'wrap', gap: 1, justifyContent: 'space-between', alignItems: 'center', borderBottom: 1, borderColor: 'divider' }}>
-        <Box display="flex" alignItems="center">
-          <Typography component="h1" variant="h5">{uiLabel("通知中心")}</Typography>
-          <Typography variant="body2" color="text.secondary" ml={1}>
+        <WorkspaceHeading mb={0} title={uiLabel("通知中心")}>
+          <Typography variant="body2" color="text.secondary">
             {text('本页未读', 'Unread on page')} · {unreadCount}
           </Typography>
-        </Box>
+        </WorkspaceHeading>
         <Box>
           <Tooltip title={uiLabel("过滤")}>
             <IconButton onClick={handleFilterMenuOpen} size="small">

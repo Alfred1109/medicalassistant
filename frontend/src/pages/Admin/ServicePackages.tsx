@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
@@ -211,13 +212,12 @@ function ServicePackageWorkspace() {
     setQuery(next, { replace: true });
   };
   return <Stack spacing={2}>
-    <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap">
-      <Typography component="h1" variant="h5">机构服务包管理</Typography>
+    <WorkspaceHeading mb={0} title="机构服务包管理">
       {requestedPatient && requestedPatient.length <= 128 &&
         <Button component={Link} to={'/app/admin/clinical?' + new URLSearchParams({patientId:requestedPatient})}>
           返回患者记录
         </Button>}
-    </Stack>
+    </WorkspaceHeading>
     {organizations.loading && <Typography role="status">正在读取已授权机构…</Typography>}
     {!!organizations.error && <Alert severity="error" action={<Button onClick={organizations.reload}>重试</Button>}>
       {servicePackageError(organizations.error, '无法读取已授权机构。')}

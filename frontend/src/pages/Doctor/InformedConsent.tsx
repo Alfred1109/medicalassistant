@@ -1,13 +1,14 @@
 import PatientListScope from '../../components/common/PatientListScope';
 import React from 'react';
 import PatientSelect from '../../components/common/PatientSelect';
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
   IconButton, InputAdornment, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableContainer,
-  Tab, Tabs, TableHead, TableRow, TextField, Typography,
+  Tab, Tabs, TableHead, TableRow, TextField, Typography, useMediaQuery, useTheme,
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import VisibilityIcon from '@mui/icons-material/Visibility';
@@ -46,6 +47,8 @@ function InformedConsent() {
 
 function ConsentWorkspace({ patient }: { patient?: PatientOption }) {
   const { text } = useInterface();
+  const theme = useTheme();
+  const isCompact = useMediaQuery(theme.breakpoints.down('md'));
   const [documents, setDocuments] = React.useState<ConsentDocument[]>([]);
   const [templates, setTemplates] = React.useState<ConsentTemplate[]>([]);
   const actor = useSelector((state: RootState) => state.auth.user);
@@ -154,26 +157,26 @@ function ConsentWorkspace({ patient }: { patient?: PatientOption }) {
   };
 
   return <Box>
-    <Typography variant="h5" component="h1" gutterBottom>{text('知情同意书管理', 'Informed Consent')}</Typography>
+    <WorkspaceHeading title={text('知情同意书管理', 'Informed Consent')} />
     {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
     {notice && <Alert severity="success" sx={{ mb: 2 }}>{notice}</Alert>}
-    <Box sx={{display:'flex', flexWrap:'wrap', gap:{xs:1, sm:3}, mb:2}}>
+    <Box sx={{display:'flex', flexWrap:'wrap', columnGap:{xs:2, sm:4}, rowGap:1.5, mb:2, borderBottom:1, borderColor:'divider'}}>
       <Box sx={{minWidth:0, maxWidth:'100%'}}>
-        <Typography variant="caption" color="text.secondary">{text('浏览记录','Browse records')}</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.25 }}>{text('浏览记录','Browse records')}</Typography>
         <Tabs value={listVisible ? view : false} onChange={(_, next) => setView(next)} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile aria-label={text('知情同意记录','Consent records')}>
           <Tab value="pending" label={text('待签署','Pending')} /><Tab value="responded" label={text('已回应','Responded')} />
           <Tab value="all" label={text('全部记录','All records')} />
         </Tabs>
       </Box>
       <Box sx={{minWidth:0, maxWidth:'100%'}}>
-        <Typography variant="caption" color="text.secondary">{text('发起与准备','Requests and preparation')}</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.25 }}>{text('发起与准备','Requests and preparation')}</Typography>
         <Tabs value={!listVisible ? view : false} onChange={(_, next) => setView(next)} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile aria-label={text('发起与模板','Requests and templates')}>
           <Tab value="send" label={text('发给患者','Send request')} /><Tab value="templates" label={text('模板','Templates')} />
         </Tabs>
       </Box>
     </Box>
     <Stack spacing={2} sx={{ mb: 2 }}>
-      {view === 'templates' && <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={1.5}>
+      {view === 'templates' && <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2.5 } }}><Stack spacing={1.5}>
         {templates.map(template => <Typography key={template.id}>{template.title}</Typography>)}
         <Typography variant="h6">{text('新建模板', 'Create a template')}</Typography>
         <TextField label={text('模板标题', 'Template title')} value={templateTitle} disabled={saving} inputProps={{ maxLength: 120 }}
@@ -183,7 +186,7 @@ function ConsentWorkspace({ patient }: { patient?: PatientOption }) {
         <Box><Button startIcon={<AddIcon />} variant="outlined" disabled={saving || !templateTitle.trim() || !templateBody.trim()}
           onClick={() => void createTemplate()}>{text('保存模板', 'Save template')}</Button></Box>
       </Stack></Paper>}
-      {view === 'send' && <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={1.5}>
+      {view === 'send' && <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2.5 } }}><Stack spacing={1.5}>
         <Typography variant="h6">{text('发给患者', 'Send to a patient')}</Typography>
         {loading ? <CircularProgress size={22} /> : <>
           <TextField select disabled={saving} label={text('选择模板', 'Select a template')} value={selectedTemplate} onChange={(event) => setSelectedTemplate(event.target.value)}>
@@ -202,7 +205,37 @@ function ConsentWorkspace({ patient }: { patient?: PatientOption }) {
         InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment> }} />
       <Button variant="outlined" disabled={loading} onClick={() => void load()}>{text('刷新', 'Refresh')}</Button>
     </Stack>
-    <TableContainer component={Paper} variant="outlined" sx={{'@media(max-width:599px)': {'& th:nth-of-type(2), & td:nth-of-type(2), & th:nth-of-type(4), & td:nth-of-type(4), & th:nth-of-type(6), & td:nth-of-type(6)': {display:'none'}, '& td, & th': {px:0.75}}}}><Table>
+    {isCompact ? <Stack spacing={1.25}>
+      {loading ? <Paper variant="outlined" sx={{ p: 2, textAlign: 'center' }}><CircularProgress size={22} /></Paper>
+        : filtered.length === 0 ? <Paper variant="outlined" sx={{ p: 2, textAlign: 'center' }}>
+          <Typography variant="body2" color="text.secondary">
+            {search ? text('没有匹配的知情同意。', 'No consent forms match your search.') : text('暂无知情同意记录。', 'No consent records yet.')}
+          </Typography>
+        </Paper>
+        : filtered.map((document) => <Paper key={document.id} variant="outlined" sx={{ p: 1.5 }}>
+          <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1}>
+            <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+              <Typography variant="subtitle2" fontWeight={700}>{document.title}</Typography>
+              <Typography variant="body2" color="text.secondary">
+                {document.patient_name || '患者'}{document.signed_name ? ` · ${document.signed_name}` : ''}
+              </Typography>
+            </Box>
+            <Chip size="small" sx={{ flexShrink: 0 }} label={statusLabels[document.status] || '状态未知'}
+              color={document.status === 'signed' ? 'success' : document.status === 'declined' ? 'error' : 'warning'} />
+          </Stack>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+            {document.signed_at ? new Date(document.signed_at).toLocaleString() : '—'}
+          </Typography>
+          <Stack direction="row" flexWrap="wrap" gap={1} mt={1}>
+            <Button size="small" startIcon={<VisibilityIcon />} disabled={documentLoading} onClick={() => void openDocument(document)}>
+              {text('查看同意书', 'View consent form')}
+            </Button>
+            <Button size="small" startIcon={<DownloadIcon />} onClick={() => void downloadDocument(document)}>
+              {text('下载同意书', 'Download consent form')}
+            </Button>
+          </Stack>
+        </Paper>)}
+    </Stack> : <TableContainer component={Paper} variant="outlined"><Table>
       <TableHead><TableRow>
         <TableCell>{text('患者', 'Patient')}</TableCell><TableCell>{text('患者编号', 'Patient ID')}</TableCell><TableCell>{text('同意书', 'Consent form')}</TableCell>
         <TableCell>{text('签署/回应时间', 'Signed / response time')}</TableCell><TableCell>{text('状态', 'Status')}</TableCell><TableCell>{text('签署姓名', 'Signer')}</TableCell><TableCell align="right">{text('操作', 'Actions')}</TableCell>
@@ -224,7 +257,7 @@ function ConsentWorkspace({ patient }: { patient?: PatientOption }) {
             </TableCell>
           </TableRow>)}
       </TableBody>
-    </Table></TableContainer></>}
+    </Table></TableContainer>}</>}
     <Dialog open={!!selectedDocument} onClose={() => setSelectedDocument(null)} maxWidth="md" fullWidth>
       <DialogTitle>{selectedDocument?.title || '知情同意'}</DialogTitle>
       <DialogContent dividers>

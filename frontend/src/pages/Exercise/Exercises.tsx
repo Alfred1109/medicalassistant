@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
@@ -104,10 +105,7 @@ const Exercises: React.FC = () => {
   
   return (
     <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 3 }}>
-        <Typography variant="h4" component="h1" gutterBottom>
-          {uiLabel("康复练习库")}
-        </Typography>
+      <WorkspaceHeading mb={2} title={uiLabel("康复练习库")}>
         {/* 只有医生和管理员可以创建新练习 */}
         {user?.role === 'doctor' || user?.role === 'admin' ? (
           <Button
@@ -120,7 +118,7 @@ const Exercises: React.FC = () => {
             {uiLabel("新建练习")}
           </Button>
         ) : null}
-      </Box>
+      </WorkspaceHeading>
       
       {/* 过滤器和搜索栏 */}
       <Paper sx={{ p: 2, mb: 3 }}>

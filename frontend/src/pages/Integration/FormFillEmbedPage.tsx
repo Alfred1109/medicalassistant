@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { usePageBack } from '../../components/Layout/useWorkspaceHistory';
@@ -171,7 +172,7 @@ const FormFillEmbedPage: React.FC = () => {
   </Stack>;
 
   if (phase === 'confirmed') return <Paper sx={{ p: { xs: 2, sm: 4 }, maxWidth: 720, mx: 'auto', mt: 4 }}>
-    <Typography component="h1" variant="h5" gutterBottom>{text('问卷填报任务', 'Form filling task')}</Typography>
+    <WorkspaceHeading title={text('问卷填报任务', 'Form filling task')} />
     {context}
     {task?.confirmation && <Typography sx={{mt:1, overflowWrap:'anywhere'}}>
       {text('答卷标识', 'Response ID')} {task.confirmation.response_id}
@@ -184,7 +185,7 @@ const FormFillEmbedPage: React.FC = () => {
 
   return <Box sx={{ p: 2 }}>
     <Stack spacing={2}>
-      <Typography component="h1" variant="h5">{text('问卷填报任务', 'Form filling task')}</Typography>
+      <WorkspaceHeading mb={0} title={text('问卷填报任务', 'Form filling task')} />
       {context}
       {message && <Alert severity="warning">{message}</Alert>}
       {(phase === 'loading' || phase === 'launching' || phase === 'confirming') && <CircularProgress size={24} />}

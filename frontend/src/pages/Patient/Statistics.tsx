@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import React from 'react';
 import { Alert, Box, Button, Card, CardContent, Grid, Paper, Stack, Typography } from '@mui/material';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
@@ -112,7 +113,7 @@ const PatientStatistics: React.FC<{ account: string }> = ({ account }) => {
   ];
 
   return <Box>
-    <Typography variant="h5" component="h1" gutterBottom>{text('我的康复数据', 'My rehabilitation data')}</Typography>
+    <WorkspaceHeading title={text('我的康复数据', 'My rehabilitation data')} />
     <Grid container spacing={2} sx={metricGrid}>
       <Grid item xs={12} md={6}>
         <Card><CardContent>
@@ -136,14 +137,14 @@ const PatientStatistics: React.FC<{ account: string }> = ({ account }) => {
         </CardContent></Card>
       </Grid>
       {feedback.data && reportTotal !== 1 && <Grid item xs={12}>
-        <Paper sx={{ p: { xs: 2, sm: 3 }, borderRadius: '20px' }}>
+        <Paper sx={{ p: { xs: 2, sm: 3 }, borderRadius: 'var(--radius-panel)' }}>
           <Typography variant="h6" gutterBottom>{text('本页自报次数', 'Self-reports on this page')}</Typography>
           {reportTotal > 1 && <Typography variant="body2" color="text.secondary">{breakdown}</Typography>}
           <CountBreakdown rows={chartRows} />
         </Paper>
       </Grid>}
       <Grid item xs={12}>
-        <Paper sx={{ p: { xs: 2, sm: 3 }, borderRadius: '20px' }}>
+        <Paper sx={{ p: { xs: 2, sm: 3 }, borderRadius: 'var(--radius-panel)' }}>
           <Stack spacing={2}>
             <Typography variant="h6">{text('最近发布的方案', 'Recently published plans')}</Typography>
             {loading ? <Typography color="text.secondary">{text('加载中…', 'Loading…')}</Typography>

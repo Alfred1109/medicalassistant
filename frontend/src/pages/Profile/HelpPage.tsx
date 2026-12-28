@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useState } from 'react';
 import { Box, Button, Container, Paper, TextField, Typography } from '@mui/material';
 import { ArrowBackOutlined } from '@mui/icons-material';
@@ -16,7 +17,7 @@ export default function HelpPage({ onBack }: { onBack?: () => void }) {
   return <Container maxWidth="sm" disableGutters sx={{ pb: 4 }}>
     {onBack && <>
       <Button startIcon={<ArrowBackOutlined />} onClick={onBack}>{label('我的')}</Button>
-      <Typography component="h1" variant="h5" sx={{ my: 2 }}>{text('使用帮助', 'Help')}</Typography>
+      <WorkspaceHeading title={text('使用帮助', 'Help')} />
     </>}
     <TextField fullWidth type="search" label={text('搜索帮助', 'Search help')} value={query}
       onChange={event => setQuery(event.target.value)} sx={{ mb: 2 }} />

@@ -130,7 +130,7 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
     }
   };
 
-  return <Paper ref={panel} id="patient-intake" tabIndex={-1} component="section" aria-label={text('肾病入组资料', 'Kidney care intake')} variant="outlined" sx={{ p: 2 }}>
+  return <Paper ref={panel} id="patient-intake" tabIndex={-1} component="section" aria-label={text('肾病入组资料', 'Kidney care intake')} variant="outlined" sx={{ p: { xs: 1.5, sm: 2.5 } }}>
     <Stack spacing={1}>
       <Typography component="h2" variant="h6">{text('肾病入组资料', 'Kidney care intake')}</Typography>
       {loading && <Typography role="status">{text('正在读取入组资料…', 'Loading intake…')}</Typography>}

@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 import { healthDataQualityFlags, healthDataType } from '../../utils/healthDataFacts';
 import { convertHealthDataToTimelineItems, dataTypeLabelMap, getDisplayValue, type HealthDataTimelineItem } from '../../utils/healthDataTimeline';
@@ -327,9 +328,7 @@ function TimelineForPatient({ patientId, actorId }: { patientId: string; actorId
   if (!patientId) {
     return (
       <Box>
-        <Typography component="h1" variant="h5" gutterBottom>
-          {text('健康数据时间线', 'Health Data Timeline')}
-        </Typography>
+        <WorkspaceHeading title={text('健康数据时间线', 'Health Data Timeline')} />
         {patientSelect}
         <PatientDirectoryStart role="health_manager" actorId={actorId} action={text('查看时间线', 'View timeline')}
           onChoose={patient => openPatient(patient.id)} />

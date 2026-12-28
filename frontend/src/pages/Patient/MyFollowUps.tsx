@@ -96,7 +96,7 @@ function FollowUpHistory({ accountId }: { accountId: string }) {
           const statusEnglish: Record<string, string> = { '待安排': 'Pending scheduling', '已计划': 'Scheduled', '待填写': 'Awaiting completion', '待医护审阅': 'Awaiting care-team review', '已完成': 'Completed', '已取消': 'Cancelled', '已错过': 'Missed', '已逾期': 'Overdue', '已失访': 'Lost to follow-up', '已重新安排': 'Rescheduled' };
           const typeEnglish: Record<string, string> = { '电话随访': 'Phone', '线上随访': 'Online', '门诊随访': 'In person', '家庭访视': 'Home visit', '远程监测': 'Remote monitoring', '小组随访': 'Group', '其他': 'Other' };
           return (
-            <Box key={record.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}>
+            <Box key={record.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 'var(--radius-inset)', p: 2 }}>
               <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap' }}>
                 <Chip size="small" color={status.color} label={text(status.label, statusEnglish[status.label] || status.label)} />
                 <Typography sx={{ flexGrow: 1 }}>{text(getFollowUpTypeLabel(record.follow_up_type), typeEnglish[getFollowUpTypeLabel(record.follow_up_type)] || getFollowUpTypeLabel(record.follow_up_type))}</Typography>
@@ -106,7 +106,7 @@ function FollowUpHistory({ accountId }: { accountId: string }) {
                   </Button>
                 )}
               </Stack>
-              <Box sx={{ mt: 1.25, px: 1.5, py: 1, borderRadius: 1.5, bgcolor: 'var(--rehab-butter-soft)', color: 'var(--rehab-butter)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+              <Box sx={{ mt: 1.25, px: 1.5, py: 1, borderRadius: 'var(--radius-control)', bgcolor: 'var(--rehab-butter-soft)', color: 'var(--rehab-butter)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
                 <Typography variant="body2" fontWeight={700}>{text('计划时间', 'Scheduled')}</Typography>
                 <Typography variant="body2" fontWeight={700}>
                   {formatAppDate(record.scheduled_date, 'minute', { empty: text('待定', 'Not scheduled'), invalid: text('待定', 'Not scheduled'), assumeUtc: true })}

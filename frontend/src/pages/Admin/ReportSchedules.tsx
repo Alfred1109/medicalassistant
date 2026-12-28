@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { useCallback, useState } from 'react';
 import { Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Container, Dialog, DialogActions,
@@ -174,14 +175,12 @@ function ReportScheduleWorkspace({ actorId }: { actorId: string }) {
   };
 
   return <Container maxWidth="lg"><Stack spacing={2.5}>
-    <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
-      <Box><Typography variant="h5" component="h1">{uiLabel("定时报表")}</Typography>
-        </Box>
+    <WorkspaceHeading mb={0} title={uiLabel("定时报表")}>
       <Stack direction="row" spacing={1}>
         <Button onClick={() => { schedules.reload(); runs.reload(); }}>{uiLabel("刷新")}</Button>
         <Button variant="contained" onClick={() => edit()} disabled={!catalog.length}>{uiLabel("新建计划")}</Button>
       </Stack>
-    </Stack>
+    </WorkspaceHeading>
     {actionError && <Alert severity="error">{actionError}</Alert>}
     <Typography variant="h6" component="h2">{uiLabel("报表计划")}</Typography>
     {schedules.loading && <CircularProgress size={24} aria-label={uiLabel("正在读取计划")} />}

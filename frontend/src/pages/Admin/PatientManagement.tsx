@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { Link } from 'react-router-dom';
 import AccountStatusButton from "../../components/Admin/AccountStatusButton";
 import React, { useState, useEffect } from 'react';
@@ -112,16 +113,11 @@ const PatientManagement: React.FC = () => {
 
   return (
     <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} mb={1}>
-        <Typography variant="h5" component="h1">
-          {text('患者管理', 'Patient management')}
-        </Typography>
-        <Box textAlign="right">
-          <Button variant="contained" color="primary" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
-            {text('添加患者', 'Add patient')}
-          </Button>
-        </Box>
-      </Box>
+      <WorkspaceHeading mb={1} title={text('患者管理', 'Patient management')}>
+        <Button variant="contained" color="primary" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
+          {text('添加患者', 'Add patient')}
+        </Button>
+      </WorkspaceHeading>
 
       <Stack direction="row" flexWrap="wrap" alignItems="center" justifyContent="space-between" mb={2}>
         <Button component={Link} to="/app/admin/clinical">{text('打开患者档案目录', 'Open patient records')}</Button>

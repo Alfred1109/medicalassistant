@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
@@ -166,11 +167,7 @@ const ExerciseDetail: React.FC = () => {
         >
           {uiLabel("返回练习列表")}{' '}</Button>
         
-        <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
-          <Typography variant="h4" component="h1" gutterBottom>
-            {selectedExercise.name}
-          </Typography>
-          
+        <WorkspaceHeading mb={1} title={selectedExercise.name}>
           {(user?.role === 'doctor' || user?.role === 'admin') && (
             <Box>
               <Button
@@ -191,7 +188,7 @@ const ExerciseDetail: React.FC = () => {
                 {uiLabel("删除")}{' '}</Button>
             </Box>
           )}
-        </Box>
+        </WorkspaceHeading>
         {deleteError && <Alert severity="error" sx={{ mt: 2 }}>{deleteError}</Alert>}
       </Box>
       

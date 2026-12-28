@@ -1,5 +1,5 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import Box from '@mui/material/Box';
-import Typography from '@mui/material/Typography';
 import Divider from '@mui/material/Divider';
 import Paper from '@mui/material/Paper';
 import Link from '@mui/material/Link';
@@ -33,9 +33,7 @@ const HealthThresholdPage = () => {
       </Link>
 
       <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 3 } }}>
-        <Typography component="h1" variant="h5" gutterBottom>
-          {patientId ? text('患者专属阈值', 'Patient-specific thresholds') : text('通用阈值', 'General thresholds')}
-        </Typography>
+        <WorkspaceHeading title={patientId ? text('患者专属阈值', 'Patient-specific thresholds') : text('通用阈值', 'General thresholds')} />
         {actor && <PatientSelect key={actor.id} role={actor.role} actorId={actor.id} size="small"
           label={text('选择患者', 'Select patient')}
           value={patientId ? (scoped.data ?? (scoped.loading ? undefined : { id: patientId, name: patientId })) : undefined}

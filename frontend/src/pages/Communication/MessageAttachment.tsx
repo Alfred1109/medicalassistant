@@ -61,7 +61,7 @@ export default function MessageAttachment({ attachment }: { attachment: Partial<
   return (
     <Box>
       {preview && <Box component="img" src={preview} alt={name || text('图片附件', 'Image attachment')}
-        sx={{ display: 'block', maxWidth: 220, maxHeight: 160, borderRadius: 1 }} />}
+        sx={{ display: 'block', maxWidth: 220, maxHeight: 160, borderRadius: 'var(--radius-control)' }} />}
       <Button size="small" color="inherit" startIcon={<AttachFileIcon />} disabled={downloading}
         onClick={() => void download()}>
         {name || text('附件', 'Attachment')}{size ? ` (${formatAttachmentSize(size)})` : ''}

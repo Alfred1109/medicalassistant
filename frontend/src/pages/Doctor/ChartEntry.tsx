@@ -1,3 +1,4 @@
+import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import PreparationReturn from '../../components/common/PreparationReturn';
 import { useDecision } from '../../hooks/useDecision';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -42,14 +43,13 @@ export default function ChartEntry({ patientId, name, doctor, back, version, swi
   }, [url, patientId, version]);
   const { data, error, loading, reload } = useAsyncResource(load);
   return <Stack spacing={2} sx={{ py: 2, overflowWrap: 'anywhere' }}>
-    <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
-      <Typography variant="h5" component="h1">患者病历档案</Typography>
+    <WorkspaceHeading mb={0} title="患者病历档案">
       <Box sx={{display:'flex', flexWrap:'wrap'}}>
         {returnPlan && <Button onClick={returnPlan}>返回康复方案</Button>}
         <PreparationReturn patientId={patientId} />
         {returnWorkspace && <Button onClick={returnWorkspace}>返回患者工作区</Button>}
         <Button onClick={back}>返回健康档案</Button></Box>
-    </Stack>
+    </WorkspaceHeading>
     <Typography><strong>{name || '姓名未记录'}</strong>&emsp;患者编号 {patientId}</Typography>
     {saved > 0 && <Alert severity="success">已保存第 {saved} 版，可在此回查。未修改处方或患者自报。</Alert>}
     {loading && <Typography role="status">正在读取病历…</Typography>}

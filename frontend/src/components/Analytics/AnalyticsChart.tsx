@@ -107,7 +107,7 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
           alignItems: 'center', 
           justifyContent: 'center',
           border: '1px dashed grey',
-          borderRadius: 1,
+          borderRadius: 'var(--radius-control)',
           p: 2
         }}
       >
@@ -274,7 +274,7 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
               alignItems: 'center', 
               justifyContent: 'center',
               border: '1px dashed grey',
-              borderRadius: 1,
+              borderRadius: 'var(--radius-control)',
               p: 2
             }}
           >
@@ -296,7 +296,7 @@ const AnalyticsChart: React.FC<AnalyticsChartProps> = ({
           {title}
         </Typography>
       )}
-      {compact ? <Box sx={{ px: 2, py: 1.5, bgcolor: 'action.hover', borderRadius: '16px', overflowWrap: 'anywhere' }}>
+      {compact ? <Box sx={{ px: 2, py: 1.5, bgcolor: 'action.hover', borderRadius: 'var(--radius-inset)', overflowWrap: 'anywhere' }}>
         {displayed ? <>
           <Typography variant="body2" color="text.secondary">{displayed[axis]}</Typography>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
