@@ -604,8 +604,8 @@ async function withDeviceFixture(browserBinary, run) {
       await waitForText(browser, '病历');
       await waitForExpr(browser, `document.querySelector('main a[href*="/rehab-plans?patientId=p1"]') !== null`,
         '操作台康复入口保留当前患者');
-      await clickElement(browser, 'button[aria-label="更多患者工具"]');
-      await clickElement(browser, 'a', { exact: '患者设备' });
+      await clickElement(browser, 'a[aria-label="监测"]');
+      await clickElement(browser, 'a', { exact: '设备' });
       await waitForText(browser, '患者设备管理');
       await waitForExpr(browser,
         `window.location.pathname.endsWith('/app/${prefix}/devices') && new URLSearchParams(window.location.search).get('patientId') === 'p1'`,
@@ -820,9 +820,8 @@ test('医护患者设备管理页真实浏览器验收（Chromium + 实际前端
       assert.ok(state.calls.some(call => call.path === '/api/health-managers/patients' && call.query.q === '患者二' && call.query.skip === '0'));
       await clickElement(browser, 'button[aria-label="打开患者工作区"]');
       await waitForExpr(browser, `document.querySelector('main h1')?.textContent==='患者二'`, '已选中患者二');
-      await clickElement(browser, 'button[aria-label="更多患者工具"]');
-      await waitForText(browser, '病历');
-      await clickElement(browser, 'a', { exact: '患者设备' });
+      await clickElement(browser, 'a[aria-label="监测"]');
+      await clickElement(browser, 'a', { exact: '设备' });
       await waitForText(browser, '合成手环');
       await clickElement(browser, 'button', { exact: '设备数据' });
       await clickElement(browser, 'button', { exact: '查看波形' });

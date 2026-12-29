@@ -38,7 +38,7 @@ export default function CareJourney({ priorityVisit, patientId, planId, role, st
     );
   if (loading || !facts) return <Typography role="status">{text('正在核对康复记录…', 'Checking records…')}</Typography>;
   const to = careDestinations(role, patientId, state.planContext);
-  const params = new URLSearchParams({ patientId, tab: 'reports' });
+  const params = new URLSearchParams({ patientId, tab: 'outcomes' });
   if (planId) params.set('planId', planId);
   const reports = '?' + params;
   const completion = planId && planReturn(patientId, { patientId, planId, stage: 'completion' });

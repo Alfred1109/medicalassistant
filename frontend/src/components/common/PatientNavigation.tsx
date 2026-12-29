@@ -1,8 +1,7 @@
-import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Box, Button, Dialog, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
-import { ExpandLess, ExpandMore, SwapHoriz } from '@mui/icons-material';
+import { Security, SwapHoriz } from '@mui/icons-material';
 import { Link, useLocation, useNavigationType } from 'react-router-dom';
-import { WorkspaceHistory } from '../Layout/useWorkspaceHistory';
 import PatientSelect from './PatientSelect';
 import type { PatientOption } from '../../hooks/usePatientOptions';
 import { useInterface } from '../../interface/InterfaceProvider';
@@ -20,6 +19,7 @@ export function PatientHeading({
   onChange: (patient: PatientOption | null) => void;
 }) {
   const { text } = useInterface();
+  const location = useLocation();
   const [switching, setSwitching] = useState(false);
   const [cleared, setCleared] = useState(false);
   const gender =
@@ -28,20 +28,25 @@ export function PatientHeading({
       : patient.gender === 'female'
         ? text('女', 'Female')
         : patient.gender;
+  const demographics = [gender, patient.age ? text(patient.age + ' 岁', 'Age ' + patient.age) : '']
+    .filter(Boolean)
+    .join(' · ');
   const details = [
-    gender,
-    patient.age ? text(patient.age + ' 岁', 'Age ' + patient.age) : '',
+    demographics,
     text('编号尾号 ', 'ID ending in ') + patient.id.slice(-6),
   ].filter(Boolean);
+  const base = actor.role === 'health_manager' ? '/app/health-manager' : '/app/doctor';
+  const scopeParams = new URLSearchParams({ patientId: patient.id, tab: 'scope' });
+  const inScope = location.pathname === base + '/clinical' && new URLSearchParams(location.search).get('tab') === 'scope';
   return (
-    <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1} mb={1.5}>
+    <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1} mb={1} flexWrap="wrap">
       <Stack
         direction="row"
         flexWrap="wrap"
         alignItems="baseline"
-        columnGap={2}
+        columnGap={1.5}
         rowGap={0.25}
-        sx={{ minWidth: 0, overflowWrap: 'anywhere' }}
+        sx={{ minWidth: 0, overflowWrap: 'anywhere', flex: '1 1 12rem' }}
       >
         <Typography
           component="h1"
@@ -50,26 +55,51 @@ export function PatientHeading({
         >
           {patient.name || text('患者工作区', 'Patient workspace')}
         </Typography>
-        <Typography variant="body2" color="text.secondary">
+        <Stack direction="row" flexWrap="wrap" useFlexGap columnGap={1} rowGap={0.25} alignItems="center">
           {details.map((piece, i) => (
-            <Box key={i} component="span" sx={{ display: 'inline-block', maxWidth: '100%', mr: 0.5 }}>
-              {i ? ' · ' : ''}
+            <Typography
+              key={i}
+              component="span"
+              variant="body2"
+              color="text.secondary"
+              sx={{
+                display: 'inline-block',
+                maxWidth: '100%',
+                ...(i > 0 && {
+                  '@container workspace (min-width: 24rem)': { pl: 1, borderLeft: 1, borderColor: 'divider' },
+                }),
+              }}
+            >
               {piece}
-            </Box>
+            </Typography>
           ))}
-        </Typography>
+        </Stack>
       </Stack>
-      <Button
-        size="small"
-        startIcon={<SwapHoriz />}
-        sx={{ flexShrink: 0, minHeight: 44 }}
-        onClick={() => {
-          setCleared(false);
-          setSwitching(true);
-        }}
-      >
-        {text('切换患者', 'Switch patient')}
-      </Button>
+      <Stack direction="row" spacing={0.75} alignItems="center" sx={{ flexShrink: 0 }}>
+        <Button
+          component={Link}
+          to={base + '/clinical?' + scopeParams.toString()}
+          state={location.state}
+          size="small"
+          variant={inScope ? 'contained' : 'text'}
+          startIcon={<Security fontSize="small" />}
+          aria-current={inScope ? 'page' : undefined}
+          sx={{ minHeight: 40, color: inScope ? undefined : 'text.secondary' }}
+        >
+          {text('项目范围', 'Project scope')}
+        </Button>
+        <Button
+          size="small"
+          startIcon={<SwapHoriz />}
+          sx={{ flexShrink: 0, minHeight: 40 }}
+          onClick={() => {
+            setCleared(false);
+            setSwitching(true);
+          }}
+        >
+          {text('切换患者', 'Switch patient')}
+        </Button>
+      </Stack>
       <Dialog
         open={switching}
         fullWidth
@@ -106,6 +136,17 @@ export function PatientHeading({
   );
 }
 
+type DomainKey = 'portrait' | 'records' | 'assessment' | 'plan' | 'visits' | 'monitoring';
+
+type SubItem = {
+  key: string;
+  label: string;
+  to: string;
+  active: boolean;
+  replace?: boolean;
+  state?: unknown;
+};
+
 export function PatientNavigation({
   role,
   patient,
@@ -122,15 +163,7 @@ export function PatientNavigation({
   const { text } = useInterface();
   const location = useLocation();
   const action = useNavigationType();
-  const visit = useContext(WorkspaceHistory)?.current;
-  const [openFor, setOpenFor] = useState(visit?.expandedToolsFor);
-  const expanded = openFor === patient.id;
-  const onExpand = (open: boolean) => {
-    const value = open ? patient.id : undefined;
-    setOpenFor(value);
-    if (visit) visit.expandedToolsFor = value;
-  };
-  const toggle = useRef<HTMLButtonElement>(null);
+  const container = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const therapist = role === 'health_manager';
   const base = therapist ? '/app/health-manager' : '/app/doctor';
@@ -139,11 +172,10 @@ export function PatientNavigation({
   const to = careDestinations(role, patient.id, state.planContext);
   const workspace = base + '/clinical';
   const local = location.pathname === workspace;
+  const searchParams = new URLSearchParams(location.search);
 
-  // Keep real links for deep links, Back and the router's unsaved-form guards.
-  // Only workspace parameters belong on a record tab, never visit filters or a chart revision.
-  const section = (key: string) => {
-    // A visit may carry only a return destination, without a plan association.
+  // Build links targeting sections inside /clinical while preserving workspace params.
+  const clinicalHref = (key: string) => {
     const params = new URLSearchParams(
       local ? location.search : patientWorkspaceReturn(role, patient.id, state.returnTo).split('?')[1],
     );
@@ -152,36 +184,234 @@ export function PatientNavigation({
     params.delete('action');
     if (key === 'portrait') params.delete('tab');
     else params.set('tab', key);
-    return {
-      to: workspace + '?' + params,
-      replace: local,
-      state: local ? location.state : state,
-      onClick: (event: React.MouseEvent) => {
-        if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        if (local) {
-          onExpand(false);
-          if (key !== 'portrait' && key !== 'reports') toggle.current?.focus();
-        }
-      },
-      'aria-current': tab === key ? ('page' as const) : undefined,
-    };
+    return workspace + '?' + params;
   };
 
-  const previousTab = useRef<string>();
+  const healthRecordPath = base + '/health-records/' + id;
+  const documentsPath = base + '/documents' + query;
+  const assessmentReportsPath = '/app/rehab-assessment' + query;
+  const formFillPath = base + '/form-fill' + query;
+  const exerciseRecsPath = '/app/exercise-recommendations' + query;
+  const monitoringPath =
+    base +
+    '/monitoring/' +
+    id +
+    (state.planContext ? '?planId=' + encodeURIComponent(state.planContext.planId) : '');
+  const devicesPath = base + '/devices' + query;
+  const timelinePath = base + '/health-data-timeline/' + id;
+  const thresholdsPath = base + '/thresholds/' + id;
+
+  // Resolve the active independent clinical domain from either the workbench tab or route path.
+  const activeDomain: DomainKey | 'scope' = (() => {
+    if (local) {
+      if (tab === 'scope') return 'scope';
+      if (tab === 'reports' || tab === 'voice' || tab === 'intake') return 'records';
+      if (tab === 'outcomes' || tab === 'indicators') return 'assessment';
+      if (tab === 'education') return 'plan';
+      return 'portrait';
+    }
+    if (tab === 'chart' || location.pathname === healthRecordPath || location.pathname === base + '/documents') {
+      return 'records';
+    }
+    if (
+      tab === 'assessment' ||
+      location.pathname === base + '/icf' ||
+      location.pathname === '/app/rehab-assessment' ||
+      location.pathname === base + '/form-fill'
+    ) {
+      return 'assessment';
+    }
+    if (
+      tab === 'plan' ||
+      tab === 'progress' ||
+      location.pathname.startsWith('/app/rehab-plans') ||
+      location.pathname.startsWith('/app/rehab-progress') ||
+      location.pathname === '/app/exercise-recommendations'
+    ) {
+      return 'plan';
+    }
+    if (tab === 'visits' || location.pathname === base + '/follow-ups' || location.pathname.startsWith('/app/follow-ups/')) {
+      return 'visits';
+    }
+    if (
+      location.pathname === base + '/monitoring/' + id ||
+      location.pathname === base + '/devices' ||
+      location.pathname === base + '/health-data-timeline/' + id ||
+      location.pathname === base + '/thresholds/' + id
+    ) {
+      return 'monitoring';
+    }
+    return 'portrait';
+  })();
+
+  const isChartEntry = location.pathname === healthRecordPath && searchParams.get('entry') === 'chart';
+  const isHealthArchive = location.pathname === healthRecordPath && !isChartEntry;
+
+  const subItems: Record<DomainKey, SubItem[]> = {
+    portrait: [],
+    records: [
+      { key: 'chart', label: text('接诊病历', 'Chart'), to: to.chart, active: isChartEntry, state },
+      { key: 'archive', label: text('健康档案', 'Health record'), to: healthRecordPath, active: isHealthArchive, state },
+      {
+        key: 'reports',
+        label: text('检查报告', 'Test reports'),
+        to: clinicalHref('reports'),
+        active: local && tab === 'reports',
+        replace: local,
+        state: local ? location.state : state,
+      },
+      {
+        key: 'voice',
+        label: text('语音转写', 'Voice notes'),
+        to: clinicalHref('voice'),
+        active: local && tab === 'voice',
+        replace: local,
+        state: local ? location.state : state,
+      },
+      ...(!therapist
+        ? [
+            {
+              key: 'documents',
+              label: text('知情同意与文档', 'Documents and consent'),
+              to: documentsPath,
+              active: location.pathname === base + '/documents',
+              state,
+            },
+          ]
+        : []),
+    ],
+    assessment: [
+      {
+        key: 'icf',
+        label: text('ICF 评估', 'ICF assessment'),
+        to: to.assessment,
+        active: location.pathname === base + '/icf',
+        state,
+      },
+      {
+        key: 'rehab-assessment',
+        label: text('评估报告', 'Assessment reports'),
+        to: assessmentReportsPath,
+        active: location.pathname === '/app/rehab-assessment',
+        state,
+      },
+      {
+        key: 'outcomes',
+        label: text('阶段与效果报告', 'Outcome reports'),
+        to: clinicalHref('outcomes'),
+        active: local && tab === 'outcomes',
+        replace: local,
+        state: local ? location.state : state,
+      },
+      {
+        key: 'form-fill',
+        label: text('问卷填报', 'Questionnaires'),
+        to: formFillPath,
+        active: location.pathname === base + '/form-fill',
+        state,
+      },
+      {
+        key: 'indicators',
+        label: text('指标对照', 'Indicators'),
+        to: clinicalHref('indicators'),
+        active: local && tab === 'indicators',
+        replace: local,
+        state: local ? location.state : state,
+      },
+    ],
+    plan: [
+      {
+        key: 'plans',
+        label: text('康复方案', 'Plans'),
+        to: to.plan,
+        active: tab === 'plan' || location.pathname.startsWith('/app/rehab-plans'),
+        state,
+      },
+      {
+        key: 'progress',
+        label: text('训练进度', 'Training progress'),
+        to: to.progress,
+        active: tab === 'progress' || location.pathname.startsWith('/app/rehab-progress'),
+        state,
+      },
+      {
+        key: 'recommendations',
+        label: text('训练推荐', 'Recommendations'),
+        to: exerciseRecsPath,
+        active: location.pathname === '/app/exercise-recommendations',
+        state,
+      },
+      {
+        key: 'education',
+        label: text('患者宣教', 'Education'),
+        to: clinicalHref('education'),
+        active: local && tab === 'education',
+        replace: local,
+        state: local ? location.state : state,
+      },
+    ],
+    visits: [],
+    monitoring: [
+      {
+        key: 'vitals',
+        label: text('体征与趋势', 'Vitals and trends'),
+        to: monitoringPath,
+        active: location.pathname === base + '/monitoring/' + id,
+        state,
+      },
+      {
+        key: 'devices',
+        label: text('设备', 'Devices'),
+        to: devicesPath,
+        active: location.pathname === base + '/devices',
+        state,
+      },
+      ...(therapist
+        ? [
+            {
+              key: 'timeline',
+              label: text('时间线', 'Timeline'),
+              to: timelinePath,
+              active: location.pathname === timelinePath,
+              state,
+            },
+            {
+              key: 'thresholds',
+              label: text('阈值', 'Thresholds'),
+              to: thresholdsPath,
+              active: location.pathname === thresholdsPath,
+              state,
+            },
+          ]
+        : []),
+    ],
+  };
+
+  const domains: { key: DomainKey; label: string; short: string; to: string; replace?: boolean; state: unknown }[] = [
+    { key: 'portrait', label: text('总览', 'Overview'), short: text('总览', 'Overview'), to: clinicalHref('portrait'), replace: local, state: local ? location.state : state },
+    { key: 'records', label: text('病历档案', 'Records'), short: text('病历', 'Records'), to: to.chart, state },
+    { key: 'assessment', label: text('评估', 'Assessment'), short: text('评估', 'Assess'), to: to.assessment, state },
+    { key: 'plan', label: text('方案与执行', 'Plan'), short: text('方案', 'Plan'), to: to.plan, state },
+    { key: 'visits', label: text('随访', 'Follow-ups'), short: text('随访', 'Visits'), to: to.visits, state },
+    { key: 'monitoring', label: text('监测', 'Monitoring'), short: text('监测', 'Monitor'), to: monitoringPath, state },
+  ];
+
+  const activeSubItems = activeDomain !== 'scope' ? subItems[activeDomain] : [];
+
+  const previousKey = useRef<string>();
   useLayoutEffect(() => {
-    const current = patient.id + ':' + tab;
-    const changed = previousTab.current !== current;
-    previousTab.current = current;
+    const current = patient.id + ':' + activeDomain + ':' + tab;
+    const changed = previousKey.current !== current;
+    previousKey.current = current;
     if (!changed || action === 'POP') return;
-    // A switch from a long page must not open the next section halfway down.
     window.scrollTo(0, 0);
     if (document.activeElement === document.body) {
       strip.current?.querySelector<HTMLElement>('[aria-current]')?.focus({ preventScroll: true });
     }
-  }, [action, tab, patient.id]);
+  }, [action, activeDomain, tab, patient.id]);
 
   useLayoutEffect(() => {
-    const bar = strip.current;
+    const bar = container.current;
     const main = bar?.closest('main');
     if (!bar || !main) return;
     const measure = () => main.style.setProperty('--patient-tabs-height', bar.offsetHeight + 'px');
@@ -192,117 +422,56 @@ export function PatientNavigation({
       observer.disconnect();
       main.style.removeProperty('--patient-tabs-height');
     };
-  }, []);
-  // Expanded tools belong in the document flow so Tab can reach content below them.
-  useLayoutEffect(() => {
-    if (expanded && document.activeElement === toggle.current) {
-      strip.current?.scrollIntoView({ block: 'nearest' });
-    }
-  }, [expanded]);
+  }, [activeSubItems.length]);
 
-  const otherSections: Record<string, string> = {
-    education: text('宣教', 'Education'),
-    voice: text('语音', 'Voice'),
-    scope: text('项目范围', 'Project scope'),
-    indicators: text('指标', 'Indicators'),
+  const handleRovingKeys = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (
+      !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return;
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a, button'));
+    const index = items.indexOf(document.activeElement as HTMLElement);
+    if (index < 0) return;
+    event.preventDefault();
+    const next =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? items.length - 1
+          : (index + (event.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length;
+    items[next].focus();
   };
-  const links = [
-    [text('病历', 'Chart'), text('病历', 'Chart'), 'chart', to.chart],
-    [text('ICF 评估', 'ICF'), text('评估', 'ICF'), 'assessment', to.assessment],
-    [text('康复方案', 'Plans'), text('方案', 'Plans'), 'plan', to.plan],
-    [text('训练进度', 'Training'), text('训练', 'Training'), 'progress', to.progress],
-    [text('患者随访', 'Follow-ups'), text('随访', 'Visits'), 'visits', to.visits],
-  ];
-  const tools = [
-    {
-      title: text('病历与档案', 'Records'),
-      items: [
-        [text('健康档案', 'Health record'), base + '/health-records/' + id],
-        [otherSections.voice, 'voice'],
-        [otherSections.scope, 'scope'],
-        ...(!therapist ? [[text('文档与知情同意', 'Documents and consent'), base + '/documents' + query]] : []),
-      ],
-    },
-    {
-      title: text('评估与干预', 'Care'),
-      items: [
-        ...(tab === 'reports' ? [] : [[text('康复评估报告', 'Assessment reports'), '/app/rehab-assessment' + query]]),
-        [text('问卷填报', 'Questionnaire tasks'), base + '/form-fill' + query],
-        [text('训练推荐', 'Exercise recommendations'), '/app/exercise-recommendations' + query],
-        [otherSections.education, 'education'],
-      ],
-    },
-    {
-      title: text('数据与设备', 'Monitoring and devices'),
-      items: [
-        [
-          text('数据监测', 'Monitoring'),
-          base +
-            '/monitoring/' +
-            id +
-            (state.planContext ? '?planId=' + encodeURIComponent(state.planContext.planId) : ''),
-        ],
-        [otherSections.indicators, 'indicators'],
-        [text('患者设备', 'Patient devices'), base + '/devices' + query],
-        ...(therapist
-          ? [
-              [text('健康数据时间线', 'Health timeline'), base + '/health-data-timeline/' + id],
-              [text('健康数据阈值', 'Health thresholds'), base + '/thresholds/' + id],
-            ]
-          : []),
-      ],
-    },
-  ];
+
   return (
     <Box component="nav" aria-label={text('患者康复流程', 'Patient care steps')} sx={{ display: 'contents' }}>
       <Box
+        ref={container}
         sx={{
-          position: expanded ? 'static' : 'sticky',
+          position: 'sticky',
           top: 'var(--top-bar, 0px)',
           zIndex: (theme) => theme.zIndex.appBar - 1,
-          mb: 1.5,
+          mb: 1.25,
           '@media print, (max-height: 30rem)': { position: 'static' },
           bgcolor: 'background.paper',
           border: 1,
           borderColor: 'divider',
           borderRadius: 'var(--radius-panel)',
+          boxShadow: '0 2px 10px color-mix(in srgb, var(--rehab-ink) 4%, transparent)',
           overflow: 'hidden',
-        }}
-        onKeyDown={(event) => {
-          if (expanded && event.key === 'Escape') {
-            onExpand(false);
-            toggle.current?.focus();
-          }
         }}
       >
         <Box
           ref={strip}
-          onKeyDown={(event) => {
-            if (
-              !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) ||
-              event.altKey ||
-              event.ctrlKey ||
-              event.metaKey ||
-              event.shiftKey
-            )
-              return;
-            const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a, button'));
-            const index = items.indexOf(document.activeElement as HTMLElement);
-            if (index < 0) return;
-            event.preventDefault();
-            const next =
-              event.key === 'Home'
-                ? 0
-                : event.key === 'End'
-                  ? items.length - 1
-                  : (index + (event.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length;
-            items[next].focus();
-          }}
+          onKeyDown={handleRovingKeys}
           sx={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(4,minmax(0,1fr))',
-            '@container workspace (min-width: 46rem)': { gridTemplateColumns: 'repeat(8, minmax(0,1fr))' },
-            '& > a, & > button': {
+            gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+            '@container workspace (min-width: 38rem)': { gridTemplateColumns: 'repeat(6, minmax(0, 1fr))' },
+            '& > a': {
               typography: 'button',
               textDecoration: 'none',
               textAlign: 'center',
@@ -311,17 +480,15 @@ export function PatientNavigation({
               justifyContent: 'center',
               border: 0,
               minWidth: 0,
-              borderRadius: 0,
               minHeight: 44,
               color: 'text.primary',
               bgcolor: 'transparent',
-              px: 0.5,
+              px: 0.75,
               lineHeight: 1.4,
               overflowWrap: 'anywhere',
               '&:hover': { bgcolor: 'action.hover' },
               '&:focus-visible': { outline: '2px solid', outlineOffset: -3, outlineColor: 'primary.main' },
             },
-            '& .MuiButton-root[aria-expanded=true]': { bgcolor: 'action.hover' },
             '& > [aria-current]': {
               bgcolor: 'action.selected',
               color: 'primary.main',
@@ -331,119 +498,94 @@ export function PatientNavigation({
             },
           }}
         >
-          <Box component={Link} {...section('portrait')}>
-            {text('总览', 'Overview')}
-          </Box>
-          {links.map(([label, short, key, target]) => (
-            <Box
-              key={key}
-              component={Link}
-              aria-label={label}
-              aria-current={tab === key ? 'page' : undefined}
-              state={tab === key ? location.state : state}
-              to={tab === key ? location : target}
-              onClick={(event) => {
-                if (
-                  tab === key &&
-                  !event.button &&
-                  !event.metaKey &&
-                  !event.ctrlKey &&
-                  !event.shiftKey &&
-                  !event.altKey
-                ) {
-                  event.preventDefault();
-                  onExpand(false);
-                  window.scrollTo(0, 0);
-                }
-              }}
-            >
-              <Box component="span" sx={{ '@container workspace (max-width: 19rem)': { display: 'none' } }}>
-                {label}
-              </Box>
+          {domains.map((domain) => {
+            const isCurrent = activeDomain === domain.key;
+            return (
               <Box
-                component="span"
-                sx={{ display: 'none', '@container workspace (max-width: 19rem)': { display: 'inline' } }}
+                key={domain.key}
+                component={Link}
+                to={domain.to}
+                replace={domain.replace}
+                state={domain.state}
+                aria-label={domain.label}
+                aria-current={isCurrent ? 'page' : undefined}
+                onClick={(event) => {
+                  if (
+                    isCurrent &&
+                    activeSubItems.length === 0 &&
+                    !event.button &&
+                    !event.metaKey &&
+                    !event.ctrlKey &&
+                    !event.shiftKey &&
+                    !event.altKey
+                  ) {
+                    event.preventDefault();
+                    window.scrollTo(0, 0);
+                  }
+                }}
               >
-                {short}
+                <Box component="span" sx={{ '@container workspace (max-width: 24rem)': { display: 'none' } }}>
+                  {domain.label}
+                </Box>
+                <Box
+                  component="span"
+                  sx={{ display: 'none', '@container workspace (max-width: 24rem)': { display: 'inline' } }}
+                >
+                  {domain.short}
+                </Box>
               </Box>
-            </Box>
-          ))}
-          <Box component={Link} {...section('reports')}>
-            {text('报告', 'Reports')}
-          </Box>
-          <Button
-            ref={toggle}
-            aria-expanded={expanded}
-            aria-controls="patient-tools"
-            aria-label={
-              (otherSections[tab] ? otherSections[tab] + ' · ' : '') +
-              (expanded ? text('收起工具', 'Hide tools') : text('更多患者工具', 'More patient tools'))
-            }
-            aria-current={otherSections[tab] || tab === 'tools' ? 'page' : undefined}
-            onClick={() => onExpand(!expanded)}
+            );
+          })}
+        </Box>
+        {activeSubItems.length > 0 && (
+          <Stack
+            component="nav"
+            aria-label={text('当前模块子项', 'Section views')}
+            direction="row"
+            alignItems="center"
+            flexWrap="wrap"
+            useFlexGap
+            gap={0.5}
+            onKeyDown={handleRovingKeys}
+            sx={{
+              px: 1.25,
+              py: 0.75,
+              borderTop: 1,
+              borderColor: 'divider',
+              bgcolor: 'color-mix(in srgb, var(--rehab-canvas) 60%, var(--rehab-surface))',
+            }}
           >
-            {otherSections[tab] || text('更多', 'More')}
-            <Box
-              component="span"
-              sx={{ display: 'inline-flex', '@container workspace (max-width: 16rem)': { display: 'none' } }}
-            >
-              {expanded ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}
-            </Box>
-          </Button>
-        </Box>
-        <Box
-          id="patient-tools"
-          component="nav"
-          aria-label={text('患者相关工具', 'Patient tools')}
-          hidden={!expanded}
-          sx={{ borderTop: 1, borderColor: 'divider', p: 1.5, overflowWrap: 'anywhere' }}
-        >
-          {expanded && (
-            <>
-              <Typography variant="body2" fontWeight={600}>
-                {patient.name && patient.name + ' · '}
-                {text('编号尾号 ', 'ID ending in ')}
-                {patient.id.slice(-6)}
-              </Typography>
-              {tools.map((group) => (
-                <Stack key={group.title} direction={{ xs: 'column', sm: 'row' }} mt={1} gap={0.5}>
-                  <Typography
-                    variant="body2"
-                    color="text.secondary"
-                    sx={{ flexShrink: 0, minWidth: '7em', pt: { sm: 1.5 } }}
-                  >
-                    {group.title}
-                  </Typography>
-                  <Stack direction="row" gap={0.75} flexWrap="wrap">
-                    {group.items.map(([label, target]) => (
-                      <Box
-                        component={Link}
-                        key={target}
-                        {...(otherSections[target] ? section(target) : { to: target, state })}
-                        sx={{
-                          minHeight: 44,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          px: 1.25,
-                          typography: 'body2',
-                          color: 'primary.main',
-                          border: 1,
-                          borderColor: 'divider',
-                          borderRadius: 'var(--radius-control)',
-                          textDecoration: 'none',
-                          '&:hover': { bgcolor: 'action.hover' },
-                          '&:focus-visible': { outline: '2px solid' },
-                        }}
-                      >
-                        {label}
-                      </Box>
-                    ))}
-                  </Stack>
-                </Stack>
-              ))}
-            </>
-          )}
-        </Box>
+            {activeSubItems.map((item) => (
+              <Box
+                key={item.key}
+                component={Link}
+                to={item.to}
+                replace={item.replace}
+                state={item.state}
+                aria-current={item.active ? 'page' : undefined}
+                sx={{
+                  minHeight: 36,
+                  '@media (pointer: coarse)': { minHeight: 42 },
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  px: 1.25,
+                  borderRadius: 'var(--radius-control)',
+                  typography: 'body2',
+                  textDecoration: 'none',
+                  fontWeight: item.active ? 600 : 400,
+                  color: item.active ? 'primary.main' : 'text.secondary',
+                  bgcolor: item.active ? 'background.paper' : 'transparent',
+                  border: 1,
+                  borderColor: item.active ? 'color-mix(in srgb, var(--rehab-accent) 30%, var(--rehab-line))' : 'transparent',
+                  '&:hover': { bgcolor: item.active ? 'background.paper' : 'action.hover', color: item.active ? 'primary.main' : 'text.primary' },
+                  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
+                }}
+              >
+                {item.label}
+              </Box>
+            ))}
+          </Stack>
+        )}
       </Box>
       {children}
     </Box>

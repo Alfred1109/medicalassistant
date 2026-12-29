@@ -1,4 +1,4 @@
-export const CLINICAL_RECORD_TABS = ['portrait', 'education', 'reports', 'voice', 'indicators', 'scope'];
+export const CLINICAL_RECORD_TABS = ['portrait', 'education', 'reports', 'outcomes', 'voice', 'indicators', 'scope'];
 
 export type PatientDirectoryContext = { actorId: string; role: string; keyword: string; page: number; patientId: string; patientName: string };
 

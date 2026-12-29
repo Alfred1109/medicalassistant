@@ -414,7 +414,7 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         }
         await page.getByRole('button', {name:'查看全部分类'}).press('Enter');
         const allCategories = page.getByRole('navigation',{name:'任务分类'});
-        assert.equal(await allCategories.getByRole('link').count(),5);
+        assert.equal(await allCategories.getByRole('link').count(),7);
         assert.ok(await allCategories.evaluate(el => el.scrollWidth <= el.clientWidth));
         assert.equal(await allCategories.locator('[aria-current="page"]').textContent(), '疗程跟踪');
         await page.getByRole('button', {name:'收起分类'}).press('Enter');

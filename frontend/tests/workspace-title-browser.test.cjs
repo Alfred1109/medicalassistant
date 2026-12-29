@@ -51,9 +51,10 @@ test('health record returns to the same patient and provides explicit directory 
   await page.goto(origin+'/medical/app/doctor/patients');
   await main.getByRole('button',{name:'打开患者工作区',exact:true}).click();
   await page.waitForURL(url => url.pathname.endsWith('/doctor/clinical') && url.searchParams.get('patientId') === patientId);
-  await main.getByRole('button',{name:'更多患者工具',exact:true}).click();
-  await main.getByRole('link',{name:'健康档案',exact:true}).click();
-  await page.waitForURL('**/doctor/health-records/'+patientId);
+  await main.getByRole('navigation',{name:'患者康复流程'}).getByRole('link',{name:'病历档案',exact:true}).click();
+  await page.waitForURL(url => url.pathname.endsWith('/doctor/health-records/'+patientId) && url.searchParams.get('entry') === 'chart');
+  await main.getByRole('navigation',{name:'当前模块子项'}).getByRole('link',{name:'健康档案',exact:true}).click();
+  await page.waitForURL(url => url.pathname.endsWith('/doctor/health-records/'+patientId) && !url.searchParams.has('entry'));
   await main.getByText('病历录入与查阅',{exact:true}).waitFor();
   await main.getByText(person.name,{exact:true}).first().waitFor();
   const header = page.locator('header').first();
@@ -61,11 +62,8 @@ test('health record returns to the same patient and provides explicit directory 
   assert.equal(await back.count(),1, 'the header has a single previous-page control');
   assert.equal(await main.getByRole('button',{name:'返回患者列表',exact:true}).count(),0, 'no second unlabeled-direction arrow in the content');
   assert.equal(await main.getByRole('link',{name:/患者列表/}).count(),1, 'the directory destination remains explicit');
-  assert.equal(await main.getByRole('link',{name:'返回患者工作区',exact:true}).count(),0, 'the previous page already is this workspace');
   await back.click();
-  await page.waitForURL(url => url.pathname.endsWith('/doctor/clinical') && url.searchParams.get('patientId') === patientId);
-  await main.getByRole('button',{name:'收起工具',exact:true,expanded:true}).waitFor();
-  await page.waitForFunction(()=>document.activeElement?.textContent==='健康档案');
+  await page.waitForURL(url => url.pathname.endsWith('/doctor/health-records/'+patientId) && url.searchParams.get('entry') === 'chart');
   await main.getByText(person.name,{exact:true}).first().waitFor();
 
   // A direct entry has no workspace in its history and must offer that destination explicitly.
@@ -250,32 +248,33 @@ for (const role of ['doctor','health_manager']) {
     await open.waitFor();
     assert.equal(await query.inputValue(),'示例');
     await open.press('Enter');
-    const more=main.getByRole('button',{name:'更多患者工具'});
-    await more.press('Enter');
-    const tools=main.getByRole('navigation',{name:'患者相关工具'});
-    const tool=name=>tools.getByRole('link',{name,exact:true});
-    const back=page.locator('header').getByRole('button',{name:'返回上一页',exact:true});
-    const expanded=async name=>{
-      await tools.waitFor();
-      await page.waitForFunction(title=>document.activeElement?.textContent===title,name);
-      assert.equal(new URL(page.url()).searchParams.get('patientId'),patientId);
-    };
-    assert.equal(await tool('文档与知情同意').count(),role==='doctor'?1:0);
-    for(const [name,path] of [['健康数据时间线','health-data-timeline'],['健康数据阈值','thresholds']]) {
-      if(role==='health_manager') assert.equal(await tool(name).getAttribute('href'),base+'/'+path+'/'+patientId);
-      else assert.equal(await tool(name).count(),0);
+    const care = main.getByRole('navigation',{name:'患者康复流程'});
+    const subNav = main.getByRole('navigation',{name:'当前模块子项'});
+    const back = page.locator('header').getByRole('button',{name:'返回上一页',exact:true});
+    await care.getByRole('link',{name:'病历档案',exact:true}).click();
+    await page.waitForURL(url => url.pathname.endsWith('/health-records/'+patientId));
+    await subNav.waitFor();
+    assert.equal(await subNav.getByRole('link',{name:'知情同意与文档',exact:true}).count(), role==='doctor'?1:0);
+    await care.getByRole('link',{name:'监测',exact:true}).click();
+    await page.waitForURL(url => url.pathname.endsWith('/monitoring/'+patientId));
+    await subNav.waitFor();
+    for(const [name,path] of [['时间线','health-data-timeline'],['阈值','thresholds']]) {
+      if(role==='health_manager') assert.equal(await subNav.getByRole('link',{name,exact:true}).getAttribute('href'),base+'/'+path+'/'+patientId);
+      else assert.equal(await subNav.getByRole('link',{name,exact:true}).count(),0);
     }
-    await tools.getByText(/示例患者 · 编号尾号/).waitFor();
-    await tools.evaluate(node=>node.scrollIntoView({block:'center'}));
     await snap('patient-tools');
-    await tool('训练推荐').press('Enter');
+    await care.getByRole('link',{name:'方案与执行',exact:true}).click();
+    await page.waitForURL(url => url.pathname.endsWith('/rehab-plans') && url.searchParams.get('patientId') === patientId);
+    await subNav.getByRole('link',{name:'训练推荐',exact:true}).press('Enter');
     await page.waitForFunction(n=>document.querySelector('main input[role=combobox]')?.value===n,person.name);
     assert.equal(await dock.locator('[aria-current]').innerText(),'患者');
     await snap('recommendations');
     await back.click();
-    await expanded('训练推荐');
+    await page.waitForURL(url => url.pathname.endsWith('/rehab-plans') && url.searchParams.get('patientId') === patientId);
     unavailable=true;
-    await tool('问卷填报').press('Enter');
+    await care.getByRole('link',{name:'评估',exact:true}).click();
+    await page.waitForURL(url => url.pathname.endsWith('/icf') && url.searchParams.get('patientId') === patientId);
+    await subNav.getByRole('link',{name:'问卷填报',exact:true}).press('Enter');
     await main.getByText(/无法核实这位患者/).waitFor();
     assert.deepEqual(reads,[]);
     assert.equal(await main.getByRole('button',{name:'新建任务'}).count(),0);
@@ -299,9 +298,11 @@ for (const role of ['doctor','health_manager']) {
     await main.getByRole('button',{name:'打开填报'}).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('patientId'),patientId);
     await back.click();
-    await expanded('问卷填报');
+    await page.waitForURL(url => url.pathname.endsWith('/icf') && url.searchParams.get('patientId') === patientId);
     if(role==='doctor') {
-      await tool('文档与知情同意').press('Enter');
+      await care.getByRole('link',{name:'病历档案',exact:true}).click();
+      await page.waitForURL(url => url.pathname.endsWith('/health-records/'+patientId));
+      await subNav.getByRole('link',{name:'知情同意与文档',exact:true}).press('Enter');
       await main.getByText('训练知情同意书').waitFor();
       assert.equal(await main.getByText('其他患者文档').count(),0);
       assert.deepEqual(reads.at(-1),['documents',patientId]);
@@ -313,7 +314,7 @@ for (const role of ['doctor','health_manager']) {
       await snap('send');
       await page.goBack();
       await back.click();
-      await expanded('文档与知情同意');
+      await page.waitForURL(url => url.pathname.endsWith('/health-records/'+patientId));
     }
     await dock.getByRole('link',{name:'发现'}).click();
     const search=main.getByRole('searchbox',{name:'搜索菜单'});

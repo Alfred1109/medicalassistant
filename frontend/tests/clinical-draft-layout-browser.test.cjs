@@ -70,7 +70,7 @@ test('the three-column editor saves selected fields and intervention order throu
   const videoInput = config.getByLabel('上传本项视频', { exact: true });
   const saveDraft = page.getByRole('button', { name: '保存医护草稿', exact: true });
   const boxes = await Promise.all([types.boundingBox(), order.boundingBox(), config.boundingBox()]);
-  assert.ok(boxes[0].x < boxes[1].x && boxes[1].x < boxes[2].x);
+  assert.ok(boxes[0].y + boxes[0].height <= boxes[1].y + 1 && boxes[1].x < boxes[2].x);
 
   await config.getByLabel('具体内容').fill('上传前修改的训练说明');
   await videoInput.setInputFiles({ name: 'exercise.mp4', mimeType: 'video/mp4', buffer: Buffer.from('synthetic') });

@@ -216,21 +216,21 @@ test('admin clinical workbench loads tabs independently and ignores stale patien
     assert.equal(await review.getAttribute('href'), `/medical/app/doctor/follow-ups?patientId=patient-a&followUp=${reviewFollowupId}&action=review`);
     assert.ok(await doctorPage.getByRole('region', { name: '患者康复进度' }).evaluate(
       element => element.scrollWidth <= element.clientWidth), 'the case status fits the mobile layout');
-    await doctorPage.getByRole('button',{name:'更多患者工具'}).click();
-    for (const [name,route] of [['康复评估报告','rehab-assessment'],['训练推荐','exercise-recommendations']]) {
-      assert.equal(await doctorPage.getByRole('link',{name,exact:true}).getAttribute('href'),
-        '/medical/app/'+route+'?patientId=patient-a');
-    }
     const steps = doctorPage.getByRole('navigation',{name:'患者康复流程'});
-    assert.equal(await steps.getByRole('link',{name:'病历',exact:true}).getAttribute('href'),'/medical/app/doctor/health-records/patient-a?entry=chart');
-    assert.equal(await steps.getByRole('link',{name:'康复方案',exact:true}).getAttribute('href'),'/medical/app/rehab-plans?patientId=patient-a');
+    assert.equal(await steps.getByRole('link',{name:'病历档案',exact:true}).getAttribute('href'),'/medical/app/doctor/health-records/patient-a?entry=chart');
+    assert.equal(await steps.getByRole('link',{name:'方案与执行',exact:true}).getAttribute('href'),'/medical/app/rehab-plans?patientId=patient-a');
     if (process.env.REHAB_HOME_EVIDENCE) {
       for (const width of [1440, 390]) {
         await doctorPage.setViewportSize({width, height: width === 390 ? 844 : 960});
         await doctorPage.screenshot({path:path.join(process.env.REHAB_HOME_EVIDENCE,'patient-context-'+width+'.png'),animations:'disabled'});
       }
     }
-    await doctorPage.getByRole('link', { name: '宣教' }).click();
+    await doctorPage.goto(origin + '/medical/app/doctor/clinical?role=doctor&patientId=patient-a&tab=reports');
+    assert.equal(await doctorPage.getByRole('navigation', { name: '患者康复流程' }).getByRole('link', { name: '病历档案', exact: true }).getAttribute('aria-current'), 'page');
+    assert.equal(await doctorPage.getByRole('navigation', { name: '当前模块子项' }).getByRole('link', { name: '检查报告', exact: true }).getAttribute('aria-current'), 'page');
+    await doctorPage.goto(origin + '/medical/app/doctor/clinical?role=doctor&patientId=patient-a&tab=education');
+    assert.equal(await doctorPage.getByRole('navigation', { name: '患者康复流程' }).getByRole('link', { name: '方案与执行', exact: true }).getAttribute('aria-current'), 'page');
+    assert.equal(await doctorPage.getByRole('navigation', { name: '当前模块子项' }).getByRole('link', { name: '训练推荐', exact: true }).getAttribute('href'), '/medical/app/exercise-recommendations?patientId=patient-a');
     const finder = doctorPage.getByRole('region', { name: '宣教资料库' });
     const search = finder.getByRole('textbox', { name: '搜索宣教资料' });
     await finder.getByText('已分配 · 学习中 · 1/2 节', { exact: true }).waitFor();

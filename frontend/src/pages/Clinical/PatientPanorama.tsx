@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, Box, Button, Divider, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, Chip, Divider, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { ChevronRight } from '@mui/icons-material';
 import { Link } from 'react-router-dom';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { useInterface } from '../../interface/InterfaceProvider';
@@ -41,8 +42,18 @@ type RouteState = CareRouteState;
 type Point = { at: string; value: number | null };
 type Series = { code: string; name: string; source: string; points: Point[] };
 type Summary = Pick<Chart, 'patient_id' | 'revision' | 'confirmed_facts' | 'timeline'>;
-const section = { p: { xs: 1.5, sm: 2.5 }, minWidth: 0, overflowWrap: 'anywhere' };
+const section = { p: { xs: 1.5, sm: 2.25 }, minWidth: 0, overflowWrap: 'anywhere', borderRadius: 'var(--radius-panel)' };
 const date = (s: string) => formatAppDate(s, 'minute', { assumeUtc: true, invalid: '—' });
+
+function planStageColor(plan: Plan): 'success' | 'info' | 'warning' | 'default' {
+  switch (plan.care_stage) {
+    case 'active': return 'success';
+    case 'completed': return 'info';
+    case 'unknown': return 'warning';
+    case 'draft': return 'default';
+    default: return plan.published ? 'success' : 'default';
+  }
+}
 
 function ReadState({
   resource,
@@ -122,31 +133,37 @@ function FunctionHistory({ patientId, href, state }: { patientId: string; href: 
         <Typography mt={1}>{text('暂无已审核的数值记录。', 'No reviewed numeric records.')}</Typography>
       )}
       {comparisons?.slice(0, all ? undefined : 3).map(({ row, label, priority }) => (
-        <Box key={row.code + ':' + row.source} sx={{ mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
-          <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap">
+        <Box key={row.code + ':' + row.source} sx={{ mt: 1.25, pt: 1.25, borderTop: 1, borderColor: 'divider' }}>
+          <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={0.75}>
             <Typography fontWeight={600}>
               {row.name} {row.code !== row.name && row.code} · {sources[row.source] || row.source}
             </Typography>
-            <Typography variant="body2" color={priority === 0 ? 'warning.dark' : 'text.secondary'}>
-              {label}
-            </Typography>
+            <Chip
+              size="small"
+              label={label}
+              color={priority === 0 ? 'warning' : priority === 1 ? 'info' : 'default'}
+              sx={{ fontWeight: 500 }}
+            />
           </Stack>
           <Box
             sx={{
               display: 'grid',
               gridTemplateColumns: 'repeat(2,minmax(0,1fr))',
-              gap: 1,
+              gap: 1.5,
               mt: 0.75,
+              p: 1,
+              borderRadius: 'var(--radius-control)',
+              bgcolor: 'action.hover',
               fontVariantNumeric: 'tabular-nums',
             }}
           >
             {[row.points[1], row.points[0]].map((point, i) => (
-              <Box key={i}>
-                <Typography variant="body2" color="text.secondary">
+              <Box key={i} sx={i === 1 ? { pl: 1.5, borderLeft: 1, borderColor: 'divider' } : undefined}>
+                <Typography variant="caption" color="text.secondary" display="block">
                   {i ? text('最近', 'Latest') : text('前次', 'Previous')} ·{' '}
                   {point ? date(point.at) : text('无记录', 'No record')}
                 </Typography>
-                <Typography fontWeight={600}>
+                <Typography variant="body2" fontWeight={600} sx={{ mt: 0.25 }}>
                   {!point ? '—' : (point.value ?? text('同一时间记录不一致', 'Conflicting entries'))}
                 </Typography>
               </Box>
@@ -367,6 +384,43 @@ export default function PatientPanorama({
   const plan = plans.find((p) => p.id === selected);
   const chartPath = to.chart;
   const empty = text('未列出', 'Not listed');
+  const careHistoryPanel = (
+    <Paper component="section" variant="outlined" sx={section}>
+      <Typography component="h2" variant="h6" mb={0.5}>
+        {text('诊疗记录', 'Care history')}
+      </Typography>
+      {visits && !visits.length && <Typography variant="body2" color="text.secondary">{text('暂无就诊记录。', 'No encounters.')}</Typography>}
+      {events.slice(0, expanded ? undefined : 3).map((event) => (
+        <Box
+          key={event.key}
+          sx={{
+            mt: 1.25,
+            pt: 1.25,
+            borderTop: 1,
+            borderColor: 'divider',
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', sm: '6.75rem minmax(0,1fr)' },
+            gap: 0.75,
+            alignItems: 'start',
+          }}
+        >
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            sx={{ fontVariantNumeric: 'tabular-nums', pt: { sm: 0.25 } }}
+          >
+            {event.day || text('时间未记录', 'Date not recorded')}
+          </Typography>
+          <Box sx={{ minWidth: 0 }}>{event.body}</Box>
+        </Box>
+      ))}
+      {events.length > 3 && (
+        <Button size="small" aria-expanded={expanded} sx={{ mt: 1 }} onClick={() => setExpanded(!expanded)}>
+          {expanded ? text('收起', 'Show less') : text('全部记录', 'All records')} · {events.length}
+        </Button>
+      )}
+    </Paper>
+  );
   return (
     <Box
       sx={{
@@ -376,63 +430,75 @@ export default function PatientPanorama({
         alignItems: 'start',
       }}
     >
-      <Paper component="section" variant="outlined" sx={section}>
-        <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} mb={1}>
-          <Typography component="h2" variant="h6">
-            {text('病历摘要', 'Clinical summary')}
-          </Typography>
-          <Button component={Link} to={chartPath} state={state}>
-            {doctor ? text('核对病历', 'Check chart') : text('查看病历', 'View chart')}
-          </Button>
-        </Stack>
-        <ReadState resource={chart} label={text('病历', 'Chart')} />
-        {chart.data &&
-          (facts ? (
-            <Stack spacing={1}>
-              <Typography variant="body2" color="text.secondary">
-                {facts.author_name} · {text('医生确认', 'Doctor confirmed')} v{facts.version} ·{' '}
-                {text('依据病历', 'Chart')} v{facts.revision}
-              </Typography>
-              {facts.revision !== chart.data.revision && (
-                <Alert severity="warning">
-                  {text(
-                    '病历已更新，原确认仍有效，请医生复核。',
-                    'Chart updated. Prior facts still apply pending review.',
-                  )}
-                </Alert>
-              )}
-              <Box
-                component="dl"
-                sx={{ display: 'grid', gridTemplateColumns: 'auto minmax(0,1fr)', gap: 0.75, m: 0, '& dd': { m: 0 } }}
-              >
-                {(
-                  [
-                    [text('诊断', 'Diagnoses'), facts.diagnoses],
-                    [text('过敏原', 'Allergens'), facts.allergens],
-                    [text('禁用关键词', 'Restrictions'), facts.prohibited],
-                  ] as const
-                ).map(([label, values]) => (
-                  <React.Fragment key={String(label)}>
-                    <Typography component="dt" color="text.secondary">
-                      {label}
-                    </Typography>
-                    <Typography component="dd" fontWeight={600}>
-                      {values.join('、') || empty}
-                    </Typography>
-                  </React.Fragment>
-                ))}
-              </Box>
-            </Stack>
-          ) : (
-            <Typography color="warning.dark">
-              {text(
-                '尚无医生确认的事实，不能据此排除过敏或禁忌。',
-                'Not confirmed. Allergies and restrictions cannot be ruled out.',
-              )}
+      <Stack spacing={2} sx={{ minWidth: 0 }}>
+        <Paper component="section" variant="outlined" sx={section}>
+          <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} mb={1}>
+            <Typography component="h2" variant="h6">
+              {text('病历摘要', 'Clinical summary')}
             </Typography>
-          ))}
-      </Paper>
-      <Stack spacing={2} sx={{ minWidth: 0, gridColumn: { md: 2 }, gridRow: { md: '1 / span 2' } }}>
+            <Button component={Link} size="small" to={chartPath} state={state}>
+              {doctor ? text('核对病历', 'Check chart') : text('查看病历', 'View chart')}
+            </Button>
+          </Stack>
+          <ReadState resource={chart} label={text('病历', 'Chart')} />
+          {chart.data &&
+            (facts ? (
+              <Stack spacing={1.25}>
+                <Typography variant="body2" color="text.secondary">
+                  {facts.author_name} · {text('医生确认', 'Doctor confirmed')} v{facts.version} ·{' '}
+                  {text('依据病历', 'Chart')} v{facts.revision}
+                </Typography>
+                {facts.revision !== chart.data.revision && (
+                  <Alert severity="warning">
+                    {text(
+                      '病历已更新，原确认仍有效，请医生复核。',
+                      'Chart updated. Prior facts still apply pending review.',
+                    )}
+                  </Alert>
+                )}
+                <Box
+                  component="dl"
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: 'minmax(4.5rem, auto) minmax(0,1fr)',
+                    m: 0,
+                    borderTop: 1,
+                    borderColor: 'divider',
+                    '& dt, & dd': { m: 0, py: 0.9, borderBottom: 1, borderColor: 'divider' },
+                    '& dt': { pr: 1.5 },
+                  }}
+                >
+                  {(
+                    [
+                      [text('诊断', 'Diagnoses'), facts.diagnoses],
+                      [text('过敏原', 'Allergens'), facts.allergens],
+                      [text('禁用关键词', 'Restrictions'), facts.prohibited],
+                    ] as const
+                  ).map(([label, values]) => (
+                    <React.Fragment key={String(label)}>
+                      <Typography component="dt" variant="body2" color="text.secondary">
+                        {label}
+                      </Typography>
+                      <Typography component="dd" variant="body2" fontWeight={600}>
+                        {values.join('、') || empty}
+                      </Typography>
+                    </React.Fragment>
+                  ))}
+                </Box>
+              </Stack>
+            ) : (
+              <Typography color="warning.dark">
+                {text(
+                  '尚无医生确认的事实，不能据此排除过敏或禁忌。',
+                  'Not confirmed. Allergies and restrictions cannot be ruled out.',
+                )}
+              </Typography>
+            ))}
+        </Paper>
+        <FunctionHistory patientId={patientId} href={base + '/icf?patientId=' + id} state={state} />
+        {plan && careHistoryPanel}
+      </Stack>
+      <Stack spacing={2} sx={{ minWidth: 0 }}>
         <Paper
           id="episode-assistance"
           tabIndex={-1}
@@ -446,39 +512,88 @@ export default function PatientPanorama({
               {text('康复目标与方案', 'Goals and plan')}
             </Typography>
             {plans.length > 1 || (plans.length === 1 && !plan) ? (
-              <TextField
-                select
-                fullWidth
-                size="small"
-                SelectProps={{
-                  sx: {
-                    '&& .MuiSelect-select.MuiSelect-outlined': {
-                      whiteSpace: 'normal',
-                      overflowWrap: 'anywhere',
-                      height: 'auto',
+              <>
+                <TextField
+                  select
+                  fullWidth
+                  size="small"
+                  SelectProps={{
+                    sx: {
+                      '&& .MuiSelect-select.MuiSelect-outlined': {
+                        whiteSpace: 'normal',
+                        overflowWrap: 'anywhere',
+                        height: 'auto',
+                      },
                     },
-                  },
-                }}
-                label={text('选择康复方案', 'Select plan')}
-                value={plan?.id || ''}
-                onChange={(e) => onSelect(e.target.value)}
-                helperText={
-                  !plan && text('选择后查看该方案的目标和训练情况。', 'Choose a plan to see goals and activity.')
-                }
-              >
-                {plans.map((p) => (
-                  <MenuItem key={p.id} value={p.id} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
-                    {p.name || text('未命名方案', 'Untitled plan')} · {planStageLabel(p, text)} · {p.id.slice(-6)}
-                  </MenuItem>
-                ))}
-              </TextField>
+                  }}
+                  label={text('选择康复方案', 'Select plan')}
+                  value={plan?.id || ''}
+                  onChange={(e) => onSelect(e.target.value)}
+                  helperText={
+                    !plan && text('选择后查看该方案的目标和训练情况。', 'Choose a plan to see goals and activity.')
+                  }
+                >
+                  {plans.map((p) => (
+                    <MenuItem key={p.id} value={p.id} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+                      {p.name || text('未命名方案', 'Untitled plan')} · {planStageLabel(p, text)} · {p.id.slice(-6)}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                {!plan && (
+                  <Stack
+                    spacing={0}
+                    sx={{
+                      border: 1,
+                      borderColor: 'divider',
+                      borderRadius: 'var(--radius-control)',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {plans.map((p, index) => (
+                      <ButtonBase
+                        key={p.id}
+                        onClick={() => onSelect(p.id)}
+                        sx={{
+                          width: '100%',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          textAlign: 'left',
+                          gap: 1,
+                          px: 1.5,
+                          py: 1.25,
+                          borderTop: index > 0 ? 1 : 0,
+                          borderColor: 'divider',
+                          '&:hover': { bgcolor: 'action.hover' },
+                          '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
+                        }}
+                      >
+                        <Box sx={{ minWidth: 0, flex: 1 }}>
+                          <Typography variant="body2" fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>
+                            {p.name || text('未命名方案', 'Untitled plan')}
+                          </Typography>
+                          <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" sx={{ mt: 0.5 }}>
+                            <Chip size="small" color={planStageColor(p)} label={planStageLabel(p, text)} />
+                            <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                              #{p.id.slice(-6)}
+                            </Typography>
+                          </Stack>
+                        </Box>
+                        <ChevronRight color="action" fontSize="small" />
+                      </ButtonBase>
+                    ))}
+                  </Stack>
+                )}
+              </>
             ) : plan ? (
-              <Typography fontWeight={600}>
-                {plan.name || text('未命名方案', 'Untitled plan')} · {planStageLabel(plan, text)}
-              </Typography>
+              <Stack direction="row" alignItems="center" flexWrap="wrap" gap={0.75}>
+                <Typography fontWeight={600}>
+                  {plan.name || text('未命名方案', 'Untitled plan')}
+                </Typography>
+                <Chip size="small" color={planStageColor(plan)} label={planStageLabel(plan, text)} />
+              </Stack>
             ) : (
               <>
-                <Typography color="text.secondary">{text('暂无可用方案', 'No available plan')}</Typography>
+                <Typography variant="body2" color="text.secondary">{text('暂无可用方案', 'No available plan')}</Typography>
                 <CareJourney patientId={patientId} role={role} state={state} priorityVisit={priorityVisit} />
               </>
             )}
@@ -495,40 +610,8 @@ export default function PatientPanorama({
             )}
           </Stack>
         </Paper>
+        {!plan && careHistoryPanel}
         <PatientIntakePanel patientId={patientId} role={role} />
-      </Stack>
-      <Stack spacing={2} sx={{ minWidth: 0 }}>
-        <FunctionHistory patientId={patientId} href={base + '/icf?patientId=' + id} state={state} />
-        <Paper component="section" variant="outlined" sx={section}>
-          <Typography component="h2" variant="h6">
-            {text('诊疗记录', 'Care history')}
-          </Typography>
-          {visits && !visits.length && <Typography>{text('暂无就诊记录。', 'No encounters.')}</Typography>}
-          {events.slice(0, expanded ? undefined : 3).map((event) => (
-            <Box
-              key={event.key}
-              sx={{
-                mt: 1.5,
-                pt: 1.5,
-                borderTop: 1,
-                borderColor: 'divider',
-                display: 'grid',
-                gridTemplateColumns: { xs: '1fr', sm: '7rem minmax(0,1fr)' },
-                gap: 0.5,
-              }}
-            >
-              <Typography variant="body2" color="text.secondary">
-                {event.day || text('时间未记录', 'Date not recorded')}
-              </Typography>
-              <Box>{event.body}</Box>
-            </Box>
-          ))}
-          {events.length > 3 && (
-            <Button aria-expanded={expanded} sx={{ mt: 1 }} onClick={() => setExpanded(!expanded)}>
-              {expanded ? text('收起', 'Show less') : text('全部记录', 'All records')} · {events.length}
-            </Button>
-          )}
-        </Paper>
       </Stack>
     </Box>
   );

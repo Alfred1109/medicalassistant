@@ -370,12 +370,12 @@ test(
     const taskHref = await patientTask.getByRole('link').getAttribute('href');
     await choose(/步行耐力/);
     assert.match(await stage.innerText(), /执行中/);
-    assert.ok((await careNav.getByRole('link',{name:'训练进度'}).getAttribute('href')).includes('planId=' + first));
+    assert.ok((await careNav.getByRole('link',{name:'方案与执行'}).getAttribute('href')).includes('planId=' + first));
     await page.getByText('完成步行耐力复评').waitFor();
     invalidPlan = true;
     await choose(/日常生活活动/);
     assert.match(await stage.innerText(), /未发布/);
-    assert.ok((await careNav.getByRole('link',{name:'康复方案'}).getAttribute('href')).includes('planId=' + second));
+    assert.ok((await careNav.getByRole('link',{name:'方案与执行'}).getAttribute('href')).includes('planId=' + second));
     assert.equal(await patientTask.getByRole('link').getAttribute('href'), taskHref);
     assert.doesNotMatch(await patientTask.innerText(), /当前方案|上肢功能/);
     assert.match(await patientTask.innerText(), /患者随访/);
@@ -392,7 +392,7 @@ test(
     assert.equal(await checks.getByRole('link', {name:'训练执行'}).getAttribute('href'),
       '/medical/app/rehab-plans?patientId=' + patient + '&planId=' + second + '&stage=progress');
     assert.ok(
-      (await careNav.getByRole('link',{name:'康复方案',exact:true}).getAttribute('href')).endsWith(
+      (await careNav.getByRole('link',{name:'方案与执行',exact:true}).getAttribute('href')).endsWith(
         'patientId=' + patient + '&planId=' + second,
       ),
     );
@@ -506,12 +506,12 @@ test(
     const act = title => page.getByRole('button', { name:title, exact:true });
     const assertPatientTabs = async current => {
       await step(current).waitFor();
-      assert.equal(await journey.locator('[aria-current="page"]').count(), 1);
+      assert.equal(await journey.locator(':scope > div > div > a[aria-current="page"]').count(), 1);
       assert.equal(await step(current).getAttribute('aria-current'), 'page');
-      for (const name of ['总览', '病历', 'ICF 评估', '康复方案', '训练进度', '患者随访', '报告']) {
+      for (const name of ['总览', '病历档案', '评估', '方案与执行', '随访', '监测']) {
         const link = step(name);
         const href = new URL(await link.getAttribute('href'), origin);
-        assert.equal(name === '病历' ? href.pathname.split('/').pop() : href.searchParams.get('patientId'), patient);
+        assert.equal(name === '病历档案' || name === '监测' ? href.pathname.split('/').pop() : href.searchParams.get('patientId'), patient);
         const box = await link.boundingBox();
         assert.ok(box && box.x >= 0 && box.x + box.width <= page.viewportSize().width && box.height >= 44, name);
       }
@@ -520,11 +520,11 @@ test(
     await open();
     await choose(/日常生活活动/);
     await page.getByText('独立完成日常穿衣动作').waitFor();
-    await step('ICF 评估').press('Enter');
+    await step('评估').press('Enter');
     await journey.getByText('参考方案：' + planTitle).waitFor();
     await page.reload();
     await step('返回康复方案').waitFor();
-    await assertPatientTabs('ICF 评估');
+    await assertPatientTabs('评估');
     for (const width of [1280,390,320]) await capture('assessment',width);
     const score = page.getByLabel('d450 步行');
     await score.fill('2');
@@ -534,7 +534,7 @@ test(
     assert.equal(await score.inputValue(),'2');
     await page.getByRole('tab',{name:'患者评估报告'}).click();
     await act('继续填写').click();
-    await step('训练进度').click();
+    await step('方案与执行').click();
     await act('继续填写').click();
     assert.equal(await score.inputValue(),'2');
     await step('返回康复方案').click();
@@ -587,7 +587,8 @@ test(
     await act('收起生成设置').click();
     await page.getByRole('link',{name:'查看患者 ICF 评估'}).click();
     await act('放弃修改').click();
-    await step('训练进度').click();
+    await step('方案与执行').click();
+    await page.getByRole('navigation', { name: '当前模块子项' }).getByRole('link', { name: '训练进度', exact: true }).click();
     await page.waitForURL('**/rehab-progress?patientId=' + patient + '&planId=' + second);
     await page.getByRole('link',{name:'查看患者随访',exact:true}).waitFor();
     for (const width of [1280,390,320]) await capture('execution',width);
@@ -678,32 +679,32 @@ test(
     await step('返回该患者工作区').click();
     await page.getByText('独立完成日常穿衣动作').waitFor();
     assert.equal(new URL(page.url()).searchParams.get('planId'),second);
-    await step('康复方案').click();
+    await step('方案与执行').click();
     await page.getByRole('tab',{name:'患者随访'}).click();
     await page.getByRole('link',{name:'安排或审阅随访'}).click();
     await step('返回康复方案').waitFor();
     await step('返回该患者工作区').click();
-    await step('康复方案').click();
+    await step('方案与执行').click();
     await page.waitForURL('**/rehab-plans?patientId=' + patient + '&planId=' + second + '&stage=followup');
     await page.getByRole('link',{name:'返回患者工作区'}).click();
     await page.getByText('独立完成日常穿衣动作').waitFor();
-    assert.match(await step('康复方案').getAttribute('href'), /&stage=followup$/);
+    assert.match(await step('方案与执行').getAttribute('href'), /&stage=followup$/);
     await choose(/步行耐力/);
     await page.getByText('完成步行耐力复评').waitFor();
-    assert.ok((await step('康复方案').getAttribute('href')).endsWith('&planId='+first));
+    assert.ok((await step('方案与执行').getAttribute('href')).endsWith('&planId='+first));
     await choose(/日常生活活动/);
     await page.getByText('独立完成日常穿衣动作').waitFor();
-    assert.ok((await step('康复方案').getAttribute('href')).endsWith('&planId='+second));
+    assert.ok((await step('方案与执行').getAttribute('href')).endsWith('&planId='+second));
     invalidPlan = true;
-    await step('患者随访').click();
+    await step('随访').click();
     await journey.getByText(/原方案未核实/).waitFor();
     assert.equal(await page.getByText('不属于本人的方案').count(),0);
     assert.equal(await step('返回康复方案').count(),0);
-    assert.ok(!(await step('训练进度').getAttribute('href')).includes('planId'));
+    assert.ok(!(await step('方案与执行').getAttribute('href')).includes('planId'));
     invalidPlan = false;
     await journey.getByText('重试').click();
     await step('返回康复方案').waitFor();
-    await step('ICF 评估').click();
+    await step('评估').click();
     const copiedAssessment = page.url();
     assert.equal(new URL(copiedAssessment).search, '?patientId=' + patient);
     await score.fill('1');
@@ -717,8 +718,8 @@ test(
     await journey.getByText(/王先生/).waitFor();
     assert.equal(await score.inputValue(),'');
     assert.equal(await step('返回康复方案').count(),0);
-    assert.ok((await step('康复方案').getAttribute('href')).endsWith('?patientId='+other));
-    await step('患者随访').click();
+    assert.ok((await step('方案与执行').getAttribute('href')).endsWith('?patientId='+other));
+    await step('随访').click();
     await journey.getByText(/王先生/).waitFor();
     await page.getByRole('combobox',{name:/患者范围/}).click();
     await page.getByRole('option',{name:/林女士/}).click();
@@ -728,7 +729,7 @@ test(
     await page.reload();
     await page.getByText(/无法核对当前患者/).waitFor();
     assert.ok(await act('新建随访').isDisabled());
-    await assertPatientTabs('患者随访');
+    await assertPatientTabs('随访');
     failScope = false;
     await act('重试').click();
     await journey.getByText(/林女士/).waitFor();
@@ -736,7 +737,7 @@ test(
     await page.goto(copiedAssessment);
     await journey.getByText(/林女士/).waitFor();
     assert.equal(await step('返回康复方案').count(), 0);
-    assert.ok((await step('训练进度').getAttribute('href')).endsWith('?patientId=' + patient));
+    assert.ok((await step('方案与执行').getAttribute('href')).endsWith('?patientId=' + patient));
     wrongVisit = true;
     await page.goto(origin + '/medical/app/doctor/clinical?patientId=' + patient + '&planId=' + second);
     await page.getByText('独立完成日常穿衣动作').waitFor();
@@ -744,45 +745,37 @@ test(
     await page.getByText(/随访与当前患者或记录不符/).waitFor();
     await page.getByRole('dialog').getByRole('button',{ name:'关闭',exact:true }).click();
     await step('返回该患者工作区').waitFor();
-    await assertPatientTabs('患者随访');
+    await assertPatientTabs('随访');
     assert.equal(await journey.getByText(/参考方案/).count(), 0);
-    assert.ok(!(await step('训练进度').getAttribute('href')).includes('planId'));
+    assert.ok(!(await step('方案与执行').getAttribute('href')).includes('planId'));
     // The review is patient-wide. Only returning to the record restores the selected plan.
     const overview = '/medical/app/doctor/clinical?patientId=' + patient + '&planId=' + second;
     assert.equal(await step('总览').getAttribute('href'), overview);
-    assert.equal(await step('报告').getAttribute('href'), overview + '&tab=reports');
-    await step('患者随访').press('ArrowRight');
-    assert.ok(await step('报告').evaluate(node => node === document.activeElement));
-    await page.keyboard.press('Enter');
-    await page.getByRole('heading', { name: '检查报告', exact: true }).waitFor();
-    await assertPatientTabs('报告');
-    await step('报告').press('Home');
+    await step('随访').press('ArrowRight');
+    assert.ok(await step('监测').evaluate(node => node === document.activeElement));
+    await step('监测').press('Home');
     assert.ok(await step('总览').evaluate(node => node === document.activeElement));
     await page.keyboard.press('Enter');
     await page.getByText('独立完成日常穿衣动作').waitFor();
     await assertPatientTabs('总览');
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await act('更多患者工具').press('Enter');
-    const device = page.getByRole('navigation',{name:'患者相关工具'}).getByRole('link',{name:'患者设备'});
-    await device.press('Tab');
-    await page.waitForFunction(() => {
-      const node = document.activeElement;
-      const rect = node.getBoundingClientRect();
-      return node.textContent === '打开随访审阅' &&
-        node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
-    }, null, {timeout: 3000});
-    await device.press('Escape');
-    await step('病历').click();
+    await page.goto(origin + overview + '&tab=reports');
+    await page.getByRole('heading', { name: '检查报告', exact: true }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: '康复阶段与效果报告' }).count(), 0);
+    await assertPatientTabs('病历档案');
+    const subNav = page.getByRole('navigation', { name: '当前模块子项' });
+    assert.equal(await subNav.getByRole('link', { name: '检查报告', exact: true }).getAttribute('aria-current'), 'page');
+    await step('病历档案').click();
     await page.getByText('修订病历', {exact:true}).waitFor();
-    await assertPatientTabs('病历');
+    await assertPatientTabs('病历档案');
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     assert.ok(await step('总览').evaluate(node => {
       const rect = node.getBoundingClientRect();
       return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
     }), 'long chart keeps the overview target visible above the form');
-    await step('训练进度').click();
+    await step('方案与执行').click();
+    await page.getByRole('link', { name: '训练进度', exact: true }).click();
     await page.getByRole('tab',{name:'执行反馈'}).waitFor();
-    await assertPatientTabs('训练进度');
+    await assertPatientTabs('方案与执行');
     await step('总览').click();
     await page.getByText('独立完成日常穿衣动作').waitFor();
     assert.equal(new URL(page.url()).searchParams.get('planId'), second);
@@ -792,29 +785,30 @@ test(
     await page.goBack();
     await checks.getByRole('link', {name:'发布依据'}).waitFor();
     assert.equal(await page.getByRole('link',{name:'患者相关功能'}).count(),0);
-    await page.getByRole('button',{name:'更多患者工具'}).press('Enter');
-    const tools = page.getByRole('navigation',{name:'患者相关工具',exact:true});
-    await tools.waitFor();
+    await step('方案与执行').click();
+    await page.getByRole('navigation', { name: '当前模块子项' }).waitFor();
     for (const width of [1440,390,320]) await capture('scoped-tools',width);
-    const progressLink = step('训练进度');
+    const planSub = page.getByRole('navigation', { name: '当前模块子项' });
+    const progressLink = planSub.getByRole('link', { name: '训练进度', exact: true });
     assert.equal(await progressLink.getAttribute('href'), '/medical/app/rehab-progress?patientId='+patient+'&planId='+second);
-    assert.equal(await tools.getByRole('link',{name:'训练推荐'}).getAttribute('href'),'/medical/app/exercise-recommendations?patientId='+patient);
+    assert.equal(await planSub.getByRole('link',{name:'训练推荐'}).getAttribute('href'),'/medical/app/exercise-recommendations?patientId='+patient);
     await progressLink.click();
     await page.waitForURL('**/rehab-progress?patientId='+patient+'&planId='+second);
     const back = page.locator('header.MuiAppBar-root').getByRole('button',{name:'返回上一页'});
     await back.press('Enter');
-    await tools.waitFor();
-    await checks.getByRole('link',{name:'发布依据'}).waitFor();
+    await page.waitForURL('**/rehab-plans?patientId='+patient+'&planId='+second+'*');
+    await page.getByRole('tab', { name: '核对依据' }).waitFor();
     assert.equal(await progressLink.getAttribute('href'), '/medical/app/rehab-progress?patientId='+patient+'&planId='+second);
     assert.equal(new URL(page.url()).searchParams.get('patientId'),patient);
     assert.equal(new URL(page.url()).searchParams.get('planId'),second);
+    await step('总览').click();
+    await checks.getByRole('link', {name:'发布依据'}).waitFor();
     await page.getByRole('navigation',{name:'角色导航'}).getByRole('link',{name:'发现'}).click();
     const search = page.getByRole('searchbox',{name:'搜索菜单'});
     await search.fill('进度');
     assert.equal(await page.getByRole('navigation',{name:'菜单搜索结果'}).getByRole('link',{name:'康复报告'}).getAttribute('href'),'/medical/app/rehab-progress');
     await page.goBack();
     await checks.getByRole('link', {name:'发布依据'}).waitFor();
-    assert.equal(await progressLink.getAttribute('href'), '/medical/app/rehab-progress?patientId='+patient+'&planId='+second);
     ended = true;
     await page.reload();
     await page.getByText(/各方案已结束，医生可在下方疗程中核对/).waitFor();
@@ -835,17 +829,20 @@ test(
     await page.getByText('完成步行耐力复评').waitFor();
     for (const w of [1440,390,320]) await capture('therapistSelected',w);
     await page.getByRole('link',{name:'核验训练反馈'}).waitFor();
-    await page.getByRole('button',{name:'更多患者工具'}).press('Enter');
-    await tools.getByRole('link',{name:'健康数据阈值'}).waitFor();
-    assert.equal(await tools.getByRole('link',{name:'文档与知情同意'}).count(),0);
-    await tools.getByRole('link',{name:'健康数据时间线'}).press('Escape');
-    assert.equal(await tools.count(),0);
-    await page.getByRole('button',{name:'更多患者工具'}).press('Enter');
-    await careNav.getByRole('link',{name:'报告',exact:true}).press('Enter');
+    await page.getByRole('navigation', { name: '患者康复流程' }).getByRole('link', { name: '监测', exact: true }).click();
+    const monitorSub = page.getByRole('navigation', { name: '当前模块子项' });
+    await monitorSub.getByRole('link', { name: '阈值', exact: true }).waitFor();
+    await monitorSub.getByRole('link', { name: '时间线', exact: true }).waitFor();
+    await page.getByRole('navigation', { name: '患者康复流程' }).getByRole('link', { name: '病历档案', exact: true }).click();
+    assert.equal(await page.getByRole('navigation', { name: '当前模块子项' }).getByRole('link', { name: '知情同意与文档' }).count(), 0);
+    await page.goto(origin+'/medical/app/health-manager/clinical?patientId='+patient+'&planId='+first+'&tab=outcomes');
     await page.getByRole('heading',{name:'康复阶段与效果报告'}).waitFor();
-    assert.equal(await tools.count(),0);
-    await page.getByRole('heading',{name:'检查报告',exact:true}).waitFor();
+    assert.equal(await page.getByRole('heading',{name:'检查报告',exact:true}).count(),0);
     await page.getByRole('link',{name:'康复评估报告',exact:true}).waitFor();
+    await page.goto(origin+'/medical/app/health-manager/clinical?patientId='+patient+'&planId='+first+'&tab=reports');
+    await page.getByRole('heading',{name:'检查报告',exact:true}).waitFor();
+    assert.equal(await page.getByRole('heading',{name:'康复阶段与效果报告'}).count(),0);
+    await page.getByRole('link',{name:'查看阶段与效果报告',exact:true}).waitFor();
     await careNav.getByRole('link',{name:'总览',exact:true}).click();
     await page.getByText('完成步行耐力复评').waitFor();
     showProgress = true;

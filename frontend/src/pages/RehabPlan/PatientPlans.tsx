@@ -610,7 +610,7 @@ function PatientProgressSummary({ plan, accountId }: { plan: PublishedRehabPlan;
         <FeedbackReview record={firstReturn} />
         {supplement(firstReturn)}
       </Stack>} />}
-    <Box sx={{ display:'grid', gridTemplateColumns:{xs:'minmax(0,1fr)',md:'minmax(0,1.3fr) minmax(0,1fr)'},gap:2 }}>
+    <Box sx={{ display:'grid', alignItems:'start', gridTemplateColumns:{xs:'minmax(0,1fr)',md:'minmax(0,1.3fr) minmax(0,1fr)'},gap:2 }}>
     <Stack spacing={1}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap">
         <Typography variant="h6">{uiLabel("最近反馈")}</Typography>

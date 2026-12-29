@@ -165,7 +165,7 @@ test('doctor chooses an approved reassessment, sees the cycle gate and completes
   await visitsLink.click();
   const journey = page.getByRole('navigation', { name: '患者康复流程' });
   await journey.getByText('参考方案：' + plan.name).waitFor();
-  assert.match(await journey.getByRole('link', {name:'ICF 评估'}).getAttribute('href'), /health-manager\/icf\?patientId=patient-a$/);
+  assert.match(await journey.getByRole('link', {name:'评估',exact:true}).getAttribute('href'), /health-manager\/icf\?patientId=patient-a$/);
   await journey.getByRole('link', { name: '返回康复方案' }).press('Enter');
   await page.waitForURL('**/rehab-plans?patientId=patient-a&planId=plan-a&stage=completion');
   await visitsLink.waitFor();

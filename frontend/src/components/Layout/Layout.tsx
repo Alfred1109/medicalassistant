@@ -520,7 +520,7 @@ const Layout: React.FC = () => {
         )}
         {patientNav && <Box component="nav" aria-label={text('患者导航', 'Patient navigation')}>
           <Box sx={{
-            display:'flex', gap:0.5, mb:2, p:0.5, flexWrap:'wrap', width:'fit-content', maxWidth:'100%',
+            display:'flex', gap:0.5, mb:1.25, p:0.5, flexWrap:'wrap', width:'fit-content', maxWidth:'100%',
             borderRadius:'var(--radius-inset)', bgcolor:'action.hover',
             '@container workspace (max-width: 34rem)': { width:'100%' },
           }}>

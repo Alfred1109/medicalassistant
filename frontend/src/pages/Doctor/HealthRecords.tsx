@@ -189,43 +189,47 @@ const HealthRecords: React.FC = () => {
           </Typography>
         </Box>
       ) : error ? null : (
-        <Grid container spacing={3}>
-          <Grid item xs={12} md={4}>
-            <Card>
-              <CardContent>
-                <Typography variant="h5" gutterBottom>
-                  {record.name || '未知患者'}
-                </Typography>
-                <Typography color="textSecondary" gutterBottom>
-                  基本信息
-                </Typography>
-                <Divider sx={{ my: 1 }} />
-                <Grid container spacing={1}>
-                  <Grid item xs={6}>
-                    <Typography variant="subtitle2">年龄</Typography>
-                    <Typography variant="body2">{record.age || '未知'} {record.age ? '岁' : ''}</Typography>
+        <Grid container spacing={2.5}>
+          <Grid item xs={12}>
+            <Card variant="outlined">
+              <CardContent sx={{ p: { xs: 2, sm: 2.5 }, '&:last-child': { pb: { xs: 2, sm: 2.5 } } }}>
+                <Box display="flex" alignItems="baseline" flexWrap="wrap" gap={1.5} mb={1.25}>
+                  <Typography variant="h5" component="h2">
+                    {record.name || '未知患者'}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    基本信息
+                  </Typography>
+                </Box>
+                <Divider sx={{ mb: 1.5 }} />
+                <Grid container spacing={2}>
+                  <Grid item xs={6} sm={4} md={2}>
+                    <Typography variant="caption" color="text.secondary" display="block">年龄</Typography>
+                    <Typography variant="body2" fontWeight={600}>{record.age || '未知'} {record.age ? '岁' : ''}</Typography>
                   </Grid>
-                  <Grid item xs={6}>
-                    <Typography variant="subtitle2">性别</Typography>
-                    <Typography variant="body2">{record.gender || '未知'}</Typography>
+                  <Grid item xs={6} sm={4} md={2}>
+                    <Typography variant="caption" color="text.secondary" display="block">性别</Typography>
+                    <Typography variant="body2" fontWeight={600}>{record.gender || '未知'}</Typography>
                   </Grid>
-                  <Grid item xs={6}>
-                    <Typography variant="subtitle2">身高</Typography>
-                    <Typography variant="body2">{record.height ? `${record.height} cm` : '未知'}</Typography>
+                  <Grid item xs={6} sm={4} md={2}>
+                    <Typography variant="caption" color="text.secondary" display="block">身高</Typography>
+                    <Typography variant="body2" fontWeight={600}>{record.height ? `${record.height} cm` : '未知'}</Typography>
                   </Grid>
-                  <Grid item xs={6}>
-                    <Typography variant="subtitle2">体重</Typography>
-                    <Typography variant="body2">{record.weight ? `${record.weight} kg` : '未知'}</Typography>
+                  <Grid item xs={6} sm={4} md={2}>
+                    <Typography variant="caption" color="text.secondary" display="block">体重</Typography>
+                    <Typography variant="body2" fontWeight={600}>{record.weight ? `${record.weight} kg` : '未知'}</Typography>
                   </Grid>
-                  <Grid item xs={6}>
-                    <Typography variant="subtitle2">血型</Typography>
-                    <Typography variant="body2">{record.bloodType || '未知'}</Typography>
+                  <Grid item xs={6} sm={4} md={2}>
+                    <Typography variant="caption" color="text.secondary" display="block">血型</Typography>
+                    <Typography variant="body2" fontWeight={600}>{record.bloodType || '未知'}</Typography>
+                  </Grid>
+                  <Grid item xs={6} sm={4} md={2}>
+                    <Typography variant="caption" color="text.secondary" display="block">紧急联系人</Typography>
+                    <Typography variant="body2" fontWeight={600}>{record.emergencyContact || '无紧急联系人'}</Typography>
                   </Grid>
                   <Grid item xs={12}>
-                    <Typography variant="subtitle2" gutterBottom>
-                      过敏史
-                    </Typography>
-                    <Box>
+                    <Box display="flex" alignItems="center" flexWrap="wrap" gap={0.75}>
+                      <Typography variant="caption" color="text.secondary">过敏史：</Typography>
                       {record.allergies && record.allergies.length > 0 ? (
                         record.allergies.map((allergy, index) => (
                           <Chip
@@ -233,7 +237,6 @@ const HealthRecords: React.FC = () => {
                             label={allergy}
                             size="small"
                             color="error"
-                            sx={{ mr: 0.5, mb: 0.5 }}
                           />
                         ))
                       ) : (
@@ -241,16 +244,12 @@ const HealthRecords: React.FC = () => {
                       )}
                     </Box>
                   </Grid>
-                  <Grid item xs={12}>
-                    <Typography variant="subtitle2">紧急联系人</Typography>
-                    <Typography variant="body2">{record.emergencyContact || '无紧急联系人'}</Typography>
-                  </Grid>
                 </Grid>
               </CardContent>
             </Card>
           </Grid>
 
-          <Grid item xs={12} md={8}>
+          <Grid item xs={12}>
             <Paper sx={{ width: '100%' }}>
               <Tabs
                 value={tabValue}
@@ -390,7 +389,23 @@ const HealthRecords: React.FC = () => {
               </TabPanel>
 
               <TabPanel value={tabValue} index={3}>
-                <Typography variant="h6" gutterBottom>生命体征</Typography>
+                <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} mb={1}>
+                  <Typography variant="h6">生命体征</Typography>
+                  {(role === 'doctor' || role === 'health_manager') && (
+                    <Button
+                      component={Link}
+                      size="small"
+                      variant="text"
+                      to={`${role === 'health_manager' ? '/app/health-manager' : '/app/doctor'}/monitoring/${encodeURIComponent(patientId)}`}
+                      state={location.state}
+                    >
+                      {text('前往监测查看趋势', 'View trends in Monitoring')}
+                    </Button>
+                  )}
+                </Box>
+                <Typography variant="caption" color="text.secondary" display="block" mb={1}>
+                  {text('这里展示档案中的历史体征快照与质量标记；连续曲线请前往「监测」。', 'Archive snapshots and quality flags. Open Monitoring for continuous trends.')}
+                </Typography>
                 {record.vitalSigns && record.vitalSigns.length > 0 ? (
                   <List>
                     {record.vitalSigns.map((vitalSign, index) => (

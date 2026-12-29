@@ -237,31 +237,56 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
               scrollbarWidth: 'thin', scrollSnapType: 'x mandatory',
             }}
           >
-            {categories.map(([key, label]) => (
-              <Button
-                key={key}
-                component={Link}
-                to={taskPath + '?queue=' + key}
-                aria-current={category[0] === key ? 'page' : undefined}
-                sx={{
-                  minHeight: 44, flex: '1 1 0', scrollSnapAlign: 'start',
-                  '@container workspace (max-width: 42rem)': {
-                    flex: '0 0 calc(50% - 2px)', fontSize: '0.875rem', px: 0.5,
-                  },
-                  '@container workspace (max-width: 16rem)': { flexBasis: '100%' },
-                  fontWeight: 600,
-                  color: 'text.secondary',
-                  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: '-2px' },
-                  '&[aria-current]': { bgcolor:'primary.main', color:'primary.contrastText', borderColor:'primary.main' },
-                }}
-              >
-                {label}
-              </Button>
-            ))}
+            {[
+              ...categories.map(([key, title]) => ({
+                key,
+                title,
+                to: taskPath + '?queue=' + key,
+                active: category[0] === key,
+              })),
+              {
+                key: 'in_review' as const,
+                title: text('随访审阅', 'Reviews'),
+                to: followupsPath + '?status=' + REVIEW.status,
+                active: false,
+              },
+              {
+                key: 'overdue' as const,
+                title: text('逾期跟进', 'Overdue'),
+                to: followupsPath + '?status=' + OVERDUE.status,
+                active: false,
+              },
+            ].map(({ key, title, to, active }) => {
+              const iconMeta = taskIcons[key as keyof typeof taskIcons];
+              const Icon = iconMeta?.Icon;
+              const tone = iconMeta?.tone;
+              return (
+                <Button
+                  key={key}
+                  component={Link}
+                  to={to}
+                  startIcon={Icon ? <Icon sx={{ color: active ? 'inherit' : tone ? `var(--rehab-${tone})` : undefined }} /> : undefined}
+                  aria-current={active ? 'page' : undefined}
+                  sx={{
+                    minHeight: 44, flex: '1 1 0', scrollSnapAlign: 'start', whiteSpace: 'nowrap', px: 1,
+                    '@container workspace (max-width: 48rem)': {
+                      flex: '0 0 calc(50% - 2px)', fontSize: '0.875rem', px: 0.5, whiteSpace: 'normal',
+                    },
+                    '@container workspace (max-width: 16rem)': { flexBasis: '100%' },
+                    fontWeight: 600,
+                    color: 'text.secondary',
+                    '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: '-2px' },
+                    '&[aria-current]': { bgcolor:'primary.main', color:'primary.contrastText', borderColor:'primary.main' },
+                  }}
+                >
+                  {title}
+                </Button>
+              );
+            })}
           </Stack>
           <Button variant="text" aria-expanded={expanded} aria-controls="task-categories"
             onClick={() => setExpanded(open => !open)}
-            sx={{ display:'none', '@container workspace (max-width: 42rem)': {display:'flex'},
+            sx={{ display:'none', '@container workspace (max-width: 48rem)': {display:'flex'},
               minHeight:44, ml:'auto', px:0.5, fontSize:'0.875rem' }}>
             {expanded ? text('收起分类', 'Show fewer') : text('查看全部分类', 'All categories')}
           </Button>
@@ -352,19 +377,9 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
             {show('followups') &&
               visibleFollowups.map(({ id, caption, resource }) => (
                 <Box key={id} component="section" aria-label={caption}>
-                  {!tasks ? (
-                    <TaskGroupHeader kind={id} title={caption} count={!resource.loading && !resource.error ? resource.total : null}>
-                      <TaskGroupLink to={followupsPath + '?status=' + id} name={text('查看全部', 'View all')} />
-                    </TaskGroupHeader>
-                  ) : <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
-                    <Typography variant="subtitle1" component="h3" fontWeight={600}>
-                      {caption}
-                      {!resource.loading && !resource.error ? ` · ${resource.total}` : ''}
-                    </Typography>
-                    <Button variant="text" component={Link} to={`${followupsPath}?status=${id}`} size="small">
-                      {text('查看全部', 'View all')}
-                    </Button>
-                  </Stack>}
+                  <TaskGroupHeader kind={id} title={caption} count={!resource.loading && !resource.error ? resource.total : null}>
+                    <TaskGroupLink to={followupsPath + '?status=' + id} name={text('查看全部', 'View all')} />
+                  </TaskGroupHeader>
                   {resource.loading && (
                     <CircularProgress size={20} aria-label={text('正在读取随访', 'Loading follow-ups')} />
                   )}

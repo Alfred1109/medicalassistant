@@ -541,26 +541,30 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                     <Alert severity="info">暂无可用于绘制趋势的体征历史记录</Alert>
                   ) : (
                     <Grid container spacing={2}>
-                      <Grid item xs={12} md={6}>
-                        <AnalyticsChart
-                          type="line"
-                          data={heartRateTrend}
-                          height={250}
-                          xKey="date"
-                          yKeys={['value']}
-                          title="心率趋势 (bpm)"
-                        />
-                      </Grid>
-                      <Grid item xs={12} md={6}>
-                        <AnalyticsChart
-                          type="line"
-                          data={temperatureTrend}
-                          height={250}
-                          xKey="date"
-                          yKeys={['value']}
-                          title="体温趋势 (°C)"
-                        />
-                      </Grid>
+                      {heartRateTrend.length > 0 && (
+                        <Grid item xs={12} md={temperatureTrend.length > 0 ? 6 : 12}>
+                          <AnalyticsChart
+                            type="line"
+                            data={heartRateTrend}
+                            height={250}
+                            xKey="date"
+                            yKeys={['value']}
+                            title="心率趋势 (bpm)"
+                          />
+                        </Grid>
+                      )}
+                      {temperatureTrend.length > 0 && (
+                        <Grid item xs={12} md={heartRateTrend.length > 0 ? 6 : 12}>
+                          <AnalyticsChart
+                            type="line"
+                            data={temperatureTrend}
+                            height={250}
+                            xKey="date"
+                            yKeys={['value']}
+                            title="体温趋势 (°C)"
+                          />
+                        </Grid>
+                      )}
                     </Grid>
                   )}
                 </Paper>
@@ -576,7 +580,7 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                 <Paper sx={{ p: 3, mb: 3 }}>
                   <Typography variant="h6" gutterBottom>血压监测</Typography>
                   <Grid container spacing={3}>
-                    <Grid item xs={12} md={4}>
+                    <Grid item xs={12} md={bpTrend.length > 0 ? 4 : 12}>
                       <Card variant="outlined">
                         <CardContent>
                           <Typography variant="subtitle1" gutterBottom>最近完整血压记录</Typography>
@@ -604,17 +608,19 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
                         </CardContent>
                       </Card>
                     </Grid>
-                    <Grid item xs={12} md={8}>
-                      <AnalyticsChart
-                        type="line"
-                        data={bpTrend}
-                        height={250}
-                        xKey="date"
-                        yKeys={['systolic', 'diastolic']}
-                        colors={{ systolic: 'var(--rehab-chart-third)', diastolic: 'var(--rehab-chart)' }}
-                        title="血压趋势 (mmHg)"
-                      />
-                    </Grid>
+                    {bpTrend.length > 0 && (
+                      <Grid item xs={12} md={8}>
+                        <AnalyticsChart
+                          type="line"
+                          data={bpTrend}
+                          height={250}
+                          xKey="date"
+                          yKeys={['systolic', 'diastolic']}
+                          colors={{ systolic: 'var(--rehab-chart-third)', diastolic: 'var(--rehab-chart)' }}
+                          title="血压趋势 (mmHg)"
+                        />
+                      </Grid>
+                    )}
                   </Grid>
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>血压分量按各自测量时间展示，不将独立读数配对为一次完整血压。</Typography>
                   <TableContainer>

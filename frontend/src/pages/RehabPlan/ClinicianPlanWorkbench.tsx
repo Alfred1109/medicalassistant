@@ -1278,24 +1278,30 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
       {planActions}
       {snapshot && <>
         {!progress && !snapshot.published?.completion && <>
-        {stage === 'basis' && <Box sx={{display:'grid', gap:1.5, gridTemplateColumns:{xs:'1fr',sm:'repeat(2,minmax(0,1fr))'}, '& > h3':{gridColumn:'1/-1'}}}>
+        {stage === 'basis' && <Stack spacing={1.5}>
           <Typography variant="h6" component="h3">{text('患者评估与随访依据','Assessments and visits')}</Typography>
-          <Button variant="outlined" startIcon={<FolderShared />} component={Link} to={destinations.chart} state={journeyState}>
-            {text('核对患者病历','Review patient chart')}
-          </Button>
-          <Button variant="outlined" startIcon={<Assignment />} component={Link} to={destinations.assessment} state={journeyState}>
-            {text('查看患者 ICF 评估','View patient ICF assessments')}
-          </Button>
-          <Button variant="outlined" startIcon={<Forum />} component={Link} to={destinations.visits} state={journeyState}>
-            {text('核对随访依据','Review follow-up evidence')}
-          </Button>
-          {editing && (snapshot.draft || !snapshot.published_version_id) && <Button disabled={pending} startIcon={<EditNote />} variant="contained" onClick={() => setStage('edit')}>
-            {snapshot.draft ? text('继续编辑草稿','Continue editing') : text('开始编辑草稿','Start editing')}
-          </Button>}
-          {snapshot.published_version_id && <Button disabled={pending} variant={snapshot.draft ? "outlined" : "contained"} startIcon={<FitnessCenter />} onClick={() => setStage('progress')}>
-            {text('查看执行与核验','Review training')}
-          </Button>}
-        </Box>}
+          <Box sx={{ display: 'grid', gap: 1.25, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' } }}>
+            <Button variant="outlined" startIcon={<FolderShared />} component={Link} to={destinations.chart} state={journeyState}>
+              {text('核对患者病历','Review patient chart')}
+            </Button>
+            <Button variant="outlined" startIcon={<Assignment />} component={Link} to={destinations.assessment} state={journeyState}>
+              {text('查看患者 ICF 评估','View patient ICF assessments')}
+            </Button>
+            <Button variant="outlined" startIcon={<Forum />} component={Link} to={destinations.visits} state={journeyState}>
+              {text('核对随访依据','Review follow-up evidence')}
+            </Button>
+          </Box>
+          {((editing && (snapshot.draft || !snapshot.published_version_id)) || snapshot.published_version_id) && (
+            <Stack direction="row" flexWrap="wrap" gap={1.25}>
+              {editing && (snapshot.draft || !snapshot.published_version_id) && <Button disabled={pending} startIcon={<EditNote />} variant="contained" onClick={() => setStage('edit')}>
+                {snapshot.draft ? text('继续编辑草稿','Continue editing') : text('开始编辑草稿','Start editing')}
+              </Button>}
+              {snapshot.published_version_id && <Button disabled={pending} variant={snapshot.draft ? "outlined" : "contained"} startIcon={<FitnessCenter />} onClick={() => setStage('progress')}>
+                {text('查看执行与核验','Review training')}
+              </Button>}
+            </Stack>
+          )}
+        </Stack>}
         {stage === 'followup' && <Stack alignItems="flex-start" spacing={1}>
           <Typography component="h3" variant="h6">{text('随访与复评准备','Prepare for follow-up')}</Typography>
           <Button variant="contained" component={Link} to={destinations.visits} state={journeyState}>
@@ -1424,49 +1430,51 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
           <ClinicalContentFields value={form} disabled={pending || needsReload} onChange={next => { setForm(next); changed(); }} />
           <Typography variant="h6">{uiLabel("干预内容")}</Typography>
           {questionnaireTasksError && <Alert severity="warning">{questionnaireTasksError}</Alert>}
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(145px, 1fr) minmax(185px, 1.25fr) minmax(0, 2.4fr)' }, gap: 2, alignItems: 'start' }}>
-            <Paper component="section" aria-label={uiLabel('干预类型')} variant="outlined" sx={editorSidebar}>
-              <Typography variant="subtitle1" fontWeight="medium" gutterBottom>{uiLabel('添加干预')}</Typography>
-              <Stack spacing={0.5}>
-                {Object.entries(interventionLabels).map(([type, label]) => <Button key={type} fullWidth sx={{ justifyContent: 'flex-start' }}
+          <Stack spacing={1.5}>
+            <Paper component="section" aria-label={uiLabel('干预类型')} variant="outlined" sx={{ p: 1.5, borderRadius: 'var(--radius-panel)' }}>
+              <Stack direction="row" flexWrap="wrap" alignItems="center" useFlexGap gap={0.75}>
+                <Typography variant="subtitle2" fontWeight={600} sx={{ mr: 0.5 }}>{uiLabel('添加干预')}</Typography>
+                {Object.entries(interventionLabels).map(([type, label]) => <Button key={type} size="small"
                   disabled={pending || needsReload || items.length >= 200} onClick={() => addItem(type as DraftItem['intervention_type'])}>
                   {type === 'questionnaire' ? uiLabel('添加问卷练习') : `${uiLabel('添加')}${uiLabel(label)}${uiLabel('干预')}`}
                 </Button>)}
               </Stack>
             </Paper>
-            <Paper component="section" aria-label={uiLabel('方案干预顺序')} variant="outlined" sx={editorSidebar}>
-              <Typography variant="subtitle1" fontWeight="medium" gutterBottom>{uiLabel('方案内容')} · {items.length}</Typography>
-              <Stack spacing={1}>
-                {items.map((item, index) => <Box key={item.item_id || `new-${index}`} sx={{ border: 1, borderColor: selectedItem === index ? 'primary.main' : 'divider', borderRadius: 'var(--radius-control)', p: 0.75 }}>
-                  <Button fullWidth disabled={pending || needsReload} aria-pressed={selectedItem === index} onClick={() => setSelectedItem(index)} sx={{ textAlign: 'left', justifyContent: 'space-between', gap: 1, overflowWrap: 'anywhere' }}>
-                    <Box component="span" sx={{ minWidth: 0 }}>{index + 1}. {item.name || uiLabel(`未命名${interventionLabels[item.intervention_type]}`)}</Box>
-                    <Chip size="small" label={uiLabel(interventionLabels[item.intervention_type])} sx={{ flexShrink: 0 }} />
-                  </Button>
-                  <Stack direction="row" spacing={0.5} flexWrap="wrap">
-                    <Button size="small" disabled={pending || needsReload || index === 0} onClick={() => moveItem(index, -1)} aria-label={`${uiLabel('上移')}${item.name || interventionLabels[item.intervention_type]}`}>{uiLabel('上移')}</Button>
-                    <Button size="small" disabled={pending || needsReload || index === items.length - 1} onClick={() => moveItem(index, 1)} aria-label={`${uiLabel('下移')}${item.name || interventionLabels[item.intervention_type]}`}>{uiLabel('下移')}</Button>
-                    <Button size="small" disabled={pending || needsReload || items.length >= 200} onClick={() => duplicateItem(index)} aria-label={`${uiLabel('复制')}${item.name || interventionLabels[item.intervention_type]}`}>{uiLabel('复制')}</Button>
-                  </Stack>
-                </Box>)}
-              </Stack>
-            </Paper>
-            <Box component="section" aria-label={uiLabel('干预配置')} sx={{ minWidth: 0 }}>
-              {items[selectedItem] ? <InterventionEditor key={items[selectedItem].item_id || `new-${selectedItem}`}
-                item={items[selectedItem]} index={selectedItem} library={library} isDoctor={isDoctor}
-                questionnaireTasks={questionnaireTasks} questionnaireTasksLoading={questionnaireTasksLoading} onCreateQuestionnaire={targetIndex => {
-                  setQuestionnaireTargetIndex(targetIndex); setQuestionnaireDialogOpen(true);
-                }} disabled={pending || needsReload}
-                onVideoUploading={uploading => { if (alive.current) setPending(uploading); }}
-                change={next => { setItems(value => value.map((entry, position) => position === selectedItem ? next : entry)); changed(); }}
-                remove={() => {
-                  setItems(value => value.filter((_, position) => position !== selectedItem));
-                  setSelectedItem(Math.max(0, Math.min(selectedItem, items.length - 2))); changed();
-                }} /> : <Paper variant="outlined" sx={{ p: 2 }}>
-                  <Typography variant="subtitle1">{uiLabel('干预配置')}</Typography>
-                  <Typography variant="body2" color="text.secondary">{uiLabel('请选择干预项目')}</Typography>
-                </Paper>}
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(220px, 260px) minmax(0, 1fr)' }, gap: 2, alignItems: 'start' }}>
+              <Paper component="section" aria-label={uiLabel('方案干预顺序')} variant="outlined" sx={editorSidebar}>
+                <Typography variant="subtitle1" fontWeight="medium" gutterBottom>{uiLabel('方案内容')} · {items.length}</Typography>
+                <Stack spacing={1}>
+                  {items.map((item, index) => <Box key={item.item_id || `new-${index}`} sx={{ border: 1, borderColor: selectedItem === index ? 'primary.main' : 'divider', borderRadius: 'var(--radius-control)', p: 0.75 }}>
+                    <Button fullWidth disabled={pending || needsReload} aria-pressed={selectedItem === index} onClick={() => setSelectedItem(index)} sx={{ textAlign: 'left', justifyContent: 'space-between', gap: 1, overflowWrap: 'anywhere' }}>
+                      <Box component="span" sx={{ minWidth: 0 }}>{index + 1}. {item.name || uiLabel(`未命名${interventionLabels[item.intervention_type]}`)}</Box>
+                      <Chip size="small" label={uiLabel(interventionLabels[item.intervention_type])} sx={{ flexShrink: 0 }} />
+                    </Button>
+                    <Stack direction="row" spacing={0.5} flexWrap="wrap">
+                      <Button size="small" disabled={pending || needsReload || index === 0} onClick={() => moveItem(index, -1)} aria-label={`${uiLabel('上移')}${item.name || interventionLabels[item.intervention_type]}`}>{uiLabel('上移')}</Button>
+                      <Button size="small" disabled={pending || needsReload || index === items.length - 1} onClick={() => moveItem(index, 1)} aria-label={`${uiLabel('下移')}${item.name || interventionLabels[item.intervention_type]}`}>{uiLabel('下移')}</Button>
+                      <Button size="small" disabled={pending || needsReload || items.length >= 200} onClick={() => duplicateItem(index)} aria-label={`${uiLabel('复制')}${item.name || interventionLabels[item.intervention_type]}`}>{uiLabel('复制')}</Button>
+                    </Stack>
+                  </Box>)}
+                </Stack>
+              </Paper>
+              <Box component="section" aria-label={uiLabel('干预配置')} sx={{ minWidth: 0 }}>
+                {items[selectedItem] ? <InterventionEditor key={items[selectedItem].item_id || `new-${selectedItem}`}
+                  item={items[selectedItem]} index={selectedItem} library={library} isDoctor={isDoctor}
+                  questionnaireTasks={questionnaireTasks} questionnaireTasksLoading={questionnaireTasksLoading} onCreateQuestionnaire={targetIndex => {
+                    setQuestionnaireTargetIndex(targetIndex); setQuestionnaireDialogOpen(true);
+                  }} disabled={pending || needsReload}
+                  onVideoUploading={uploading => { if (alive.current) setPending(uploading); }}
+                  change={next => { setItems(value => value.map((entry, position) => position === selectedItem ? next : entry)); changed(); }}
+                  remove={() => {
+                    setItems(value => value.filter((_, position) => position !== selectedItem));
+                    setSelectedItem(Math.max(0, Math.min(selectedItem, items.length - 2))); changed();
+                  }} /> : <Paper variant="outlined" sx={{ p: 2 }}>
+                    <Typography variant="subtitle1">{uiLabel('干预配置')}</Typography>
+                    <Typography variant="body2" color="text.secondary">{uiLabel('请选择干预项目')}</Typography>
+                  </Paper>}
+              </Box>
             </Box>
-          </Box>
+          </Stack>
           <Stack direction="row" spacing={1.5} flexWrap="wrap">
             <Button variant="contained" disabled={pending || needsReload} onClick={save}>{uiLabel("保存医护草稿")}</Button>
             {!dirty && snapshot.draft && items.length > 0 && (
