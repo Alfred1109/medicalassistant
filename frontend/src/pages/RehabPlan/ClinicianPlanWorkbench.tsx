@@ -14,7 +14,7 @@ import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useBlocker, useLocation, useSearchParams, type BlockerFunction } from 'react-router-dom';
-import { Drawer, Alert, Box, Button, Card, CardContent, Checkbox, Chip, CircularProgress, Container, Dialog,
+import { Drawer, Alert, Box, Button, Card, CardContent, Checkbox, Chip, CircularProgress, Dialog,
   DialogActions, DialogContent, DialogTitle, Divider, FormControlLabel, MenuItem, Paper, Stack,
   Tab, Tabs, TablePagination, TextField, Typography } from '@mui/material';
 import TabScrollButton, { type TabScrollButtonProps } from '@mui/material/TabScrollButton';
@@ -1619,8 +1619,8 @@ function PlanStatus({ plan }: { plan: ClinicalPlan }) {
   </>;
 }
 
-function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreating }: {
-  actor: Actor; patient: PatientOption; progress: boolean; initialPlanId?: string; startCreating?: boolean;
+function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreating, heading }: {
+  actor: Actor; patient: PatientOption; progress: boolean; initialPlanId?: string; startCreating?: boolean; heading?: React.ReactNode;
 }) {
   const { label: uiLabel } = useInterface();
   const [plans, setPlans] = useState<ClinicalPlan[]>([]);
@@ -1714,12 +1714,13 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
   const journey = usePlanJourney(actor, patient.id, verifiedPlan?._id ?? null, progress);
   const tabs = <PatientNavigation role={actor.role} patient={patient} state={journey} tab={progress ? 'progress' : 'plan'} />;
   if (verifiedPlan) {
-    return <>{tabs}<PlanEditor actor={actor} key={verifiedPlan._id} plan={verifiedPlan} patientName={patient.name} progress={progress} isDoctor={actor.role === 'doctor'}
+    return <>{tabs}{heading}<PlanEditor actor={actor} key={verifiedPlan._id} plan={verifiedPlan} patientName={patient.name} progress={progress} isDoctor={actor.role === 'doctor'}
       onClose={() => selectPlan(null)} onChanged={() => setReload(value => value + 1)} /></>;
   }
-  if (initialPlanId && !deepLinkError) return <>{tabs}<CircularProgress aria-label={uiLabel('正在读取方案')} /></>;
+  if (initialPlanId && !deepLinkError) return <>{tabs}{heading}<CircularProgress aria-label={uiLabel('正在读取方案')} /></>;
   return <Stack spacing={2}>
     {tabs}
+    {heading}
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
       <Typography variant="h6">{uiLabel('康复方案')} · {patient.name}</Typography>
       <Stack direction="row" spacing={1}><Button startIcon={<Refresh />} onClick={() => setReload(value => value + 1)} disabled={loading}>{uiLabel("刷新列表")}</Button>
@@ -1804,7 +1805,7 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
     else next.delete('patientId');
     setSearchParams(next, { replace: !!prevPatientId, state: id === prevPatientId ? location.state : null });
   };
-  return <Container maxWidth="lg" sx={{ py:progress ? {xs:1,sm:3} : 3 }}><Stack spacing={progress ? 1.5 : 2.5}>
+  const heading = (
     <WorkspaceHeading mb={0} title={progress ? uiLabel(searchParams.get('feedbackId') ? "训练核验" : "康复报告") : uiLabel("康复方案工作台")}>
       {back && <Button component={Link} to={back.to} state={back.state}>
         {back.home ? uiLabel('返回工作台') : location.state?.taskOrigin?.queue === 'preparation'
@@ -1815,8 +1816,17 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
         {uiLabel("返回患者工作区")}
       </Button>}
     </WorkspaceHeading>
+  );
+  return <Box sx={{ width: '100%', minWidth: 0, pb: progress ? { xs: 1, sm: 3 } : 3 }}><Stack spacing={progress ? 1.5 : 2}>
     {patientId && !patient && <PatientNavigation role={actor.role} patient={{ id: patientId, name: '' }}
       state={careRouteState(actor, patientId, location.state?.patientDirectory, location.state?.returnTo)} tab={progress ? 'progress' : 'plan'} />}
+    {patient ? (
+      <Stack spacing={progress ? 1.5 : 2}>
+        <PatientWorkspace key={`${actor.id}:${patient.id}`} actor={actor} patient={patient} progress={progress}
+          initialPlanId={searchParams.get('planId') || undefined} startCreating={!progress && searchParams.get('create') === '1'}
+          heading={heading} />
+      </Stack>
+    ) : heading}
     {!progress && !patientId && <EpisodeInbox key={actor.id} actor={actor} />}
     {scoped.loading && <CircularProgress size={24} aria-label={uiLabel("正在加载患者")} />}
     {!!scoped.error && <Alert severity="error" action={<Stack direction="row">
@@ -1827,7 +1837,5 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
           value={patient || undefined} onChange={changePatient} sx={{maxWidth:450}} />}
     {!patientId && <PatientDirectoryStart role={actor.role} actorId={actor.id} onChoose={changePatient}
       action={progress ? text('查看进度', 'View progress') : text('查看方案列表', 'View plans')} />}
-    {patient && <PatientWorkspace key={`${actor.id}:${patient.id}`} actor={actor} patient={patient} progress={progress}
-      initialPlanId={searchParams.get('planId') || undefined} startCreating={!progress && searchParams.get('create') === '1'} />}
-  </Stack></Container>;
+  </Stack></Box>;
 }

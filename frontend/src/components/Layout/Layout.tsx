@@ -165,14 +165,31 @@ const Layout: React.FC = () => {
   const { navigationLinks } = useMemo(() => roleMenu(userRole), [userRole]);
   const roleHome = getRoleHomePath(userRole);
   const section = location.pathname.slice(roleHome.length + 1).split('/')[0];
-  const patientNav = (userRole === 'doctor' || userRole === 'health_manager') &&
-    location.pathname.startsWith(roleHome + '/') && ['patients', 'communications', 'clinical'].includes(section);
-  const patientId = section === 'clinical' ? new URLSearchParams(location.search).get('patientId') : null;
+  const pathSegments = location.pathname.split('/').filter(Boolean);
+  const queryPatientId = new URLSearchParams(location.search).get('patientId');
+  const routePatientId = ['health-records', 'monitoring', 'health-data-timeline', 'thresholds'].includes(section)
+    ? pathSegments[3] || null
+    : null;
+  const isPatientSubPage = (userRole === 'doctor' || userRole === 'health_manager') && (
+    (location.pathname.startsWith(roleHome + '/') && (
+      Boolean(routePatientId) ||
+      (['documents', 'icf', 'form-fill', 'follow-ups', 'devices'].includes(section) && Boolean(queryPatientId))
+    )) ||
+    (['/app/rehab-plans', '/app/rehab-progress', '/app/rehab-assessment', '/app/exercise-recommendations']
+      .some(prefix => location.pathname === prefix || location.pathname.startsWith(prefix + '/')) && Boolean(queryPatientId))
+  );
+  const patientNav = (userRole === 'doctor' || userRole === 'health_manager') && (
+    (location.pathname.startsWith(roleHome + '/') && ['patients', 'communications', 'clinical'].includes(section)) ||
+    isPatientSubPage
+  );
+  const patientId = section === 'clinical' || isPatientSubPage ? (routePatientId || queryPatientId) : null;
+  const activePatientNav = isPatientSubPage ? 'clinical' : section;
   const directory = location.state?.patientDirectory;
   const listState = patientId && directory?.actorId === user?.id && directory?.role === userRole && directory?.patientId === patientId
     ? { patientDirectory: directory } : undefined;
   const contactPath = section === 'communications' && location.state?.actorId === user?.id
-    ? location.state?.contactPatient : null;
+    ? location.state?.contactPatient
+    : patientId;
 
   const activeItem = navigationLinks.reduce<ResolvedNavItem | undefined>((best, item) => {
     if (item.path === roleHome) return best;
@@ -488,7 +505,7 @@ const Layout: React.FC = () => {
           flexGrow: 1,
           ...workspaceFrame,
           ...(duplicateCommunicationTitle && { '& [data-communication-title]': visuallyHiddenTitle }),
-          ...(duplicateReportTitle && { '& > .MuiContainer-root > .MuiStack-root > .MuiStack-root:first-child > h1:first-child': visuallyHiddenTitle }),
+          ...(duplicateReportTitle && { '& > :is(.MuiContainer-root, .MuiBox-root) > .MuiStack-root > .MuiStack-root:first-child > h1:first-child': visuallyHiddenTitle }),
           // Only route-level containers inherit the frame. Keep inner forms and dialogs independent.
           '& > .MuiContainer-root, & > [data-role-outlet] > .MuiContainer-root': {
             padding: 0, marginBlock: 0, maxWidth: '100%',
@@ -535,36 +552,40 @@ const Layout: React.FC = () => {
                 </MuiLink>}
             </Breadcrumbs>
           </Box>
+        ) : patientNav ? (
+          <Box component="nav" aria-label={text('患者导航', 'Patient navigation')}
+            sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1, rowGap: 0.75, mb: 1.5, minWidth: 0 }}>
+            {desktopBack}
+            {desktopBack && <Box aria-hidden sx={{ width: '1px', height: '1em', bgcolor: 'divider', flexShrink: 0 }} />}
+            <Box sx={{
+              display:'flex', gap:0.5, p:0.5, flexWrap:'wrap', width:'fit-content', maxWidth:'100%',
+              borderRadius:'var(--radius-inset)', bgcolor:'action.hover',
+              '@container workspace (max-width: 34rem)': { width:'100%' },
+            }}>
+            {[
+              ['patients', text('患者列表', 'Patient list'), ''],
+              ['communications', text('医患沟通', 'Messages'), patientId ? '/' + encodeURIComponent(patientId) : ''],
+              ['clinical', text('患者工作区', 'Patient workspace'), contactPath ? '?patientId=' + encodeURIComponent(contactPath) : ''],
+            ].map(([key, title, suffix]) => (
+              <Button data-navigation="" key={key} component={Link} to={section === key && !isPatientSubPage ? location : roleHome + '/' + key + suffix}
+                state={key === 'patients' ? listState : undefined}
+                onClick={event => { if (section === key && !isPatientSubPage) event.preventDefault(); }}
+                startIcon={key === 'patients' ? <PeopleOutline /> : key === 'communications' ? <ChatBubbleOutline /> : <MedicalInformationOutlined />}
+                aria-current={activePatientNav === key ? 'page' : undefined}
+                variant="text"
+                sx={{ minHeight:40, minWidth:0, px:1.25, color:'text.secondary', textWrap:'balance',
+                  '&[aria-current]': { bgcolor:'background.paper', boxShadow:t=>t.customShadows.card,
+                    color:'primary.main', fontWeight:600 },
+                  '@container workspace (max-width: 34rem)': { flex:'1 1 0', px:0.25, fontSize:'0.875rem',
+                    '& .MuiButton-startIcon':{display:'none'} },
+                  '@container workspace (max-width: 16rem)': { flexBasis:'100%' },
+                }}>{title}</Button>
+            ))}
+            </Box>
+          </Box>
         ) : desktopBack ? (
           <Box sx={{ mb: 1.25 }}>{desktopBack}</Box>
         ) : null}
-        {patientNav && <Box component="nav" aria-label={text('患者导航', 'Patient navigation')}>
-          <Box sx={{
-            display:'flex', gap:0.5, mb:1.25, p:0.5, flexWrap:'wrap', width:'fit-content', maxWidth:'100%',
-            borderRadius:'var(--radius-inset)', bgcolor:'action.hover',
-            '@container workspace (max-width: 34rem)': { width:'100%' },
-          }}>
-          {[
-            ['patients', text('患者列表', 'Patient list'), ''],
-            ['communications', text('医患沟通', 'Messages'), patientId ? '/' + encodeURIComponent(patientId) : ''],
-            ['clinical', text('患者工作区', 'Patient workspace'), contactPath ? '?patientId=' + encodeURIComponent(contactPath) : ''],
-          ].map(([key, title, suffix]) => (
-            <Button data-navigation="" key={key} component={Link} to={section === key ? location : roleHome + '/' + key + suffix}
-              state={key === 'patients' ? listState : undefined}
-              onClick={event => { if (section === key) event.preventDefault(); }}
-              startIcon={key === 'patients' ? <PeopleOutline /> : key === 'communications' ? <ChatBubbleOutline /> : <MedicalInformationOutlined />}
-              aria-current={section === key ? 'page' : undefined}
-              variant="text"
-              sx={{ minHeight:44, minWidth:0, px:1.25, color:'text.secondary', textWrap:'balance',
-                '&[aria-current]': { bgcolor:'background.paper', boxShadow:t=>t.customShadows.card,
-                  color:'primary.main', fontWeight:600 },
-                '@container workspace (max-width: 34rem)': { flex:'1 1 0', px:0.25, fontSize:'0.875rem',
-                  '& .MuiButton-startIcon':{display:'none'} },
-                '@container workspace (max-width: 16rem)': { flexBasis:'100%' },
-              }}>{title}</Button>
-          ))}
-          </Box>
-        </Box>}
         <WorkspaceHistory.Provider value={history}>
           <Outlet context={{ recentPaths, clearRecentPaths: () => setRecentPaths([]), onLogout: handleLogout, profileHeader }} />
         </WorkspaceHistory.Provider>

@@ -431,6 +431,8 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
       {back && <Button component={Link} to={back.to} state={back.state}>
         {back.state.taskPosition.queue === 'monitoring' ? text('返回监测队列','Back to monitoring') : back.home ? text('返回工作台','Back to dashboard') : text('返回任务中心','Back to tasks')}
       </Button>}
+      {currentUser && selectedPatientId !== ALL_PATIENTS && <PatientJourneyBar actor={currentUser}
+        patient={directoryPatient ?? {id: selectedPatientId, name: ''}} current="visits" />}
       <WorkspaceHeading title={text('随访管理', 'Follow-up management')} />
       {currentUser && (currentUser.role === 'doctor' || currentUser.role === 'health_manager') && selectedPatientId === ALL_PATIENTS && (
         <Box sx={{ mb: 1.5 }}>
@@ -445,8 +447,6 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
       {!!scoped.error && <Alert severity="warning" action={<Button onClick={scoped.reload}>{text('重试', 'Retry')}</Button>}>
         {text('无法核对当前患者，请重试或重新选择患者。','Unable to verify this patient. Retry or select another patient.')}
       </Alert>}
-      {currentUser && selectedPatientId !== ALL_PATIENTS && <PatientJourneyBar actor={currentUser}
-        patient={directoryPatient ?? {id: selectedPatientId, name: ''}} current="visits" />}
       {statusCounts && Object.keys(statusCounts).length > 0 && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           {text('当前范围统计：', 'Current scope: ')}

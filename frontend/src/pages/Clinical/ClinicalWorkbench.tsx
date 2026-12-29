@@ -325,6 +325,8 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
 
   return <Box>
     {isCareStaff && <PreparationReturn patientId={selected} />}
+    {selected && isCareStaff && <PatientNavigation key={'navigation:' + selected} role={actor.role} patient={patient} tab={tab}
+      state={journey} />}
     {isCareStaff && selected ? <PatientHeading key={'heading:' + selected} patient={patient} actor={actor} onChange={choosePatient} /> :
     <WorkspaceHeading title={isCareStaff ? text('患者工作区', 'Patient workspace')
       : personal ? text(section.zh, section.en) : text('患者记录', 'Clinical records')}>
@@ -338,8 +340,6 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
         onChange={event => handlePatientChange(event.target.value)} />}
     </Stack>}
     </WorkspaceHeading>}
-    {selected && isCareStaff && <PatientNavigation key={'navigation:' + selected} role={actor.role} patient={patient} tab={tab}
-      state={journey} />}
     {!personal && followUpSummary}
     {isCareStaff && tab === 'portrait' && currentPortrait && (needsAttention || currentPortrait.overdue_followups > 0
       || currentPortrait.missing_followup_time > 0 || !!currentPortrait.patient_tasks?.review_count) &&

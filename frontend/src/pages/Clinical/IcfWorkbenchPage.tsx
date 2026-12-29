@@ -7,7 +7,7 @@ import PatientDirectoryStart from '../../components/common/PatientDirectoryStart
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import {
-  Alert, Box, Button, Chip, Container, Divider, FormControlLabel, MenuItem, Paper,
+  Alert, Box, Button, Chip, Divider, FormControlLabel, MenuItem, Paper,
   Stack, Switch, Tab, Tabs, TextField, Typography,
 } from '@mui/material';
 import { useSelector } from 'react-redux';
@@ -84,13 +84,13 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
   };
   const tabProps = { patientId: activePatientId, medical, run, write, onMessage: setMessage, onDirty: setDirty };
   return (
-    <Container maxWidth="xl">
+    <Box sx={{ width: '100%', minWidth: 0 }}>
       {exit.prompt}
       <Stack spacing={2}>
-        <WorkspaceHeading mb={0} title={text('ICF 评估工作台', 'ICF Assessment Workbench')} />
-        <PreparationReturn patientId={patientId} />
         {medical && patientId && <PatientJourneyBar actor={{ id: actorId, role }}
           patient={scopedPatient ?? {id: patientId, name: ''}} current="assessment" />}
+        <WorkspaceHeading mb={0} title={text('ICF 评估工作台', 'ICF Assessment Workbench')} />
+        <PreparationReturn patientId={patientId} />
         {
           <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 } }}>
             <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }}>
@@ -123,7 +123,7 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
           </Box>
         </Paper>}
       </Stack>
-    </Container>
+    </Box>
   );
 }
 
