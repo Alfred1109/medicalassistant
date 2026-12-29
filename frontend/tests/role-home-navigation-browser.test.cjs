@@ -432,6 +432,16 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         await categories.getByText('随访处理').click();
         assert.equal(await page.getByRole('link',{name:'随访准备助手'}).getAttribute('href'),'/medical/app/agents/builtin-followup');
         await page.getByText('暂无待审阅或逾期随访。').waitFor();
+        await categories.getByRole('link',{name:'随访审阅'}).click();
+        await categories.getByRole('link',{name:'随访审阅',current:'page'}).waitFor();
+        assert.equal(new URL(page.url()).search,'?queue=in_review');
+        assert.equal(await categories.getByRole('link').count(),7);
+        await page.getByText('暂无待审阅随访。').waitFor();
+        await categories.getByRole('link',{name:'逾期跟进'}).click();
+        await categories.getByRole('link',{name:'逾期跟进',current:'page'}).waitFor();
+        assert.equal(new URL(page.url()).search,'?queue=overdue');
+        assert.equal(await categories.getByRole('link').count(),7);
+        await page.getByText('暂无逾期随访。').waitFor();
         await categories.getByText('监测预警').click();
         await page.getByText('暂无待处置预警。').waitFor();
         await categories.getByText('疗程跟踪').click();

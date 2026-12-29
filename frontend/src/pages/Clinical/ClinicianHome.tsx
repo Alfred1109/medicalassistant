@@ -112,9 +112,15 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
   const basePath = isManager ? '/app/health-manager' : '/app/doctor';
   const [params] = useSearchParams();
   const position = useLocation().state?.taskPosition;
-  const followupSource = taskSource(actor, !tasks, 'followups');
-  const categories = CLINICAL_QUEUES.map(([id, name]) => [id, label(name)]);
-  const category = categories.find(([key]) => key === params.get('queue')) ?? categories[0];
+  const followupSource = (queue: 'followups' | 'in_review' | 'overdue', page = 0) =>
+    taskSource(actor, !tasks, queue, page > 0 ? { page } : {});
+  const categories = CLINICAL_QUEUES.map(([id, name]) => [id, label(name)] as const);
+  const tabItems = [
+    ...categories.map(([key, title]) => ({ key, title })),
+    { key: 'in_review' as const, title: text('随访审阅', 'Reviews') },
+    { key: 'overdue' as const, title: text('逾期跟进', 'Overdue') },
+  ];
+  const category = tabItems.find(item => item.key === params.get('queue')) ?? tabItems[0];
   const categoryNav = useRef<HTMLElement>(null);
   const [expanded, setExpanded] = useState(false);
   useEffect(() => {
@@ -130,14 +136,35 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
     const observer = new ResizeObserver(reveal);
     observer.observe(current);
     return () => observer.disconnect();
-  }, [category[0], tasks, expanded]);
-  const show = (key: string) => (tasks ? category[0] === key : key !== 'episode');
+  }, [category.key, tasks, expanded]);
+  const show = (key: string) => (tasks ? category.key === key : key !== 'episode');
+  const isReviewTab = tasks && category.key === 'in_review';
+  const isOverdueTab = tasks && category.key === 'overdue';
+  const showReview = show('followups') || isReviewTab;
+  const showOverdue = show('followups') || isOverdueTab;
+  const singleFollowupTab = isReviewTab || isOverdueTab;
+  const followupPageSize = singleFollowupTab ? 10 : 3;
   const taskPath = basePath + '/tasks';
   const identity = `${actor.id}:${actor.role}`;
   const noPageChange = useCallback(() => {}, []);
-  const followupScope = show('followups') ? identity : '';
-  const review = useFollowUpWorkbench(followupScope, '', REVIEW, 0, 3, noPageChange);
-  const overdue = useFollowUpWorkbench(followupScope, '', OVERDUE, 0, 3, noPageChange);
+  const [reviewPage, setReviewPage] = useState(() => taskPosition(actor, !tasks, 'in_review', position).page ?? 0);
+  const [overduePage, setOverduePage] = useState(() => taskPosition(actor, !tasks, 'overdue', position).page ?? 0);
+  const review = useFollowUpWorkbench(
+    showReview ? identity : '',
+    '',
+    REVIEW,
+    isReviewTab ? reviewPage : 0,
+    followupPageSize,
+    isReviewTab ? setReviewPage : noPageChange,
+  );
+  const overdue = useFollowUpWorkbench(
+    showOverdue ? identity : '',
+    '',
+    OVERDUE,
+    isOverdueTab ? overduePage : 0,
+    followupPageSize,
+    isOverdueTab ? setOverduePage : noPageChange,
+  );
 
   const training = useClinicalReviewQueue('training', 'active', show('training'), taskPosition(actor, !tasks, 'training', position).page);
   const alerts = useClinicalReviewQueue('alerts', 'active', show('alerts'), taskPosition(actor, !tasks, 'alerts', position).page);
@@ -156,13 +183,29 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
   );
   const followupsPath = `${basePath}/follow-ups`;
   const queues = [
-    { id: REVIEW.status, caption: text('待医护审阅', 'Awaiting clinical review'), resource: review },
-    { id: OVERDUE.status, caption: text('逾期随访', 'Overdue follow-ups'), resource: overdue },
+    {
+      id: REVIEW.status,
+      caption: text('待医护审阅', 'Awaiting clinical review'),
+      resource: review,
+      enabled: showReview,
+      queueKey: isReviewTab ? ('in_review' as const) : ('followups' as const),
+      page: isReviewTab ? reviewPage : 0,
+      setPage: setReviewPage,
+    },
+    {
+      id: OVERDUE.status,
+      caption: text('逾期随访', 'Overdue follow-ups'),
+      resource: overdue,
+      enabled: showOverdue,
+      queueKey: isOverdueTab ? ('overdue' as const) : ('followups' as const),
+      page: isOverdueTab ? overduePage : 0,
+      setPage: setOverduePage,
+    },
   ];
   if (isManager) queues.reverse();
   const today = formatAppDate(new Date(), 'yyyy-MM-dd');
   const dayPath = followupsPath + '?start=' + today + '&end=' + today;
-  const visibleFollowups = queues.filter(({ resource }) => resource.loading || resource.error || resource.total);
+  const visibleFollowups = queues.filter(({ enabled, resource }) => enabled && (resource.loading || resource.error || resource.total));
   const emptyMessage = !tasks && !visibleFollowups.length && training.data?.total === 0
     ? text('暂无预警、待审阅或逾期随访及待核验训练。', 'No alerts, pending or overdue visits, or training to review.')
     : undefined;
@@ -237,26 +280,9 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
               scrollbarWidth: 'thin', scrollSnapType: 'x mandatory',
             }}
           >
-            {[
-              ...categories.map(([key, title]) => ({
-                key,
-                title,
-                to: taskPath + '?queue=' + key,
-                active: category[0] === key,
-              })),
-              {
-                key: 'in_review' as const,
-                title: text('随访审阅', 'Reviews'),
-                to: followupsPath + '?status=' + REVIEW.status,
-                active: false,
-              },
-              {
-                key: 'overdue' as const,
-                title: text('逾期跟进', 'Overdue'),
-                to: followupsPath + '?status=' + OVERDUE.status,
-                active: false,
-              },
-            ].map(({ key, title, to, active }) => {
+            {tabItems.map(({ key, title }) => {
+              const active = category.key === key;
+              const to = taskPath + '?queue=' + key;
               const iconMeta = taskIcons[key as keyof typeof taskIcons];
               const Icon = iconMeta?.Icon;
               const tone = iconMeta?.tone;
@@ -342,13 +368,13 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
           {show('episode') ? (
             <EpisodeInbox embedded actor={actor} initialAfter={taskPosition(actor, false, 'episode', position).after}
               heading={<Typography id="clinical-tasks-title" variant="h6" component="h2" fontWeight={700}>
-                {category[1]}
+                {category.title}
               </Typography>} />
           ) : <Stack direction="row" alignItems="center" flexWrap="wrap" justifyContent="space-between" gap={1}>
             <Typography id="clinical-tasks-title" variant="h6" component="h2" fontWeight={700}>
-              {tasks ? category[1] : text('待处理工作', 'Work to do')}
+              {tasks ? category.title : text('待处理工作', 'Work to do')}
             </Typography>
-            {tasks && show('followups') && <Button variant="text" component={Link} to="/app/agents/builtin-followup" state={{ fromTasks: true }}>
+            {tasks && (showReview || showOverdue) && <Button variant="text" component={Link} to="/app/agents/builtin-followup" state={{ fromTasks: true }}>
               {text('随访准备助手', 'Follow-up assistant')}
             </Button>}
             {tasks && show('training') && <Button variant="text" component={Link} to="/app/agents/builtin-training" state={{ fromTasks: true }}>
@@ -365,8 +391,12 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
             </Stack>}
           </Stack>}
           <Stack spacing={2} sx={{ mt: tasks ? (show('episode') ? 0 : 2) : 1 }}>
-            {tasks && show('followups') && !visibleFollowups.length && (
-              <Typography>{text('暂无待审阅或逾期随访。', 'No pending or overdue follow-ups.')}</Typography>
+            {tasks && (showReview || showOverdue) && !visibleFollowups.length && (
+              <Typography>{isReviewTab
+                ? text('暂无待审阅随访。', 'No follow-ups awaiting review.')
+                : isOverdueTab
+                  ? text('暂无逾期随访。', 'No overdue follow-ups.')
+                  : text('暂无待审阅或逾期随访。', 'No pending or overdue follow-ups.')}</Typography>
             )}
             {tasks && show('training') && training.data?.total === 0 && (
               <Typography>{text('暂无待核验训练。', 'No training awaiting review.')}</Typography>
@@ -374,8 +404,8 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
             {!isManager && !deferEmptyAlerts && alertPanel}
             {!isManager && preparationPanel}
             {!isManager && trainingPanel}
-            {show('followups') &&
-              visibleFollowups.map(({ id, caption, resource }) => (
+            {(showReview || showOverdue) &&
+              visibleFollowups.map(({ id, caption, resource, queueKey, page: queuePage, setPage: setQueuePage }) => (
                 <Box key={id} component="section" aria-label={caption}>
                   <TaskGroupHeader kind={id} title={caption} count={!resource.loading && !resource.error ? resource.total : null}>
                     <TaskGroupLink to={followupsPath + '?status=' + id} name={text('查看全部', 'View all')} />
@@ -428,13 +458,27 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
                           </Typography>
                         </Box>
                         <Button variant={tasks || reviewable ? 'contained' : 'outlined'} component={Link}
-                          state={followupSource(record.patient_id)} to={`${followupsPath}?${query}`} size="small"
+                          state={followupSource(queueKey, queuePage)(record.patient_id)} to={`${followupsPath}?${query}`} size="small"
                           sx={{ flexShrink: 0, minHeight: tasks ? undefined : 44 }}>
                           {action}
                         </Button>
                       </Stack>
                     );
                   })}
+                  {singleFollowupTab && !resource.loading && !resource.error && resource.total > followupPageSize && (
+                    <Stack direction="row" justifyContent="flex-end" spacing={1} sx={{ mt: 1 }}>
+                      <Button size="small" disabled={queuePage === 0} onClick={() => setQueuePage(queuePage - 1)}>
+                        {text('上一页', 'Previous')}
+                      </Button>
+                      <Button
+                        size="small"
+                        disabled={(queuePage + 1) * followupPageSize >= resource.total}
+                        onClick={() => setQueuePage(queuePage + 1)}
+                      >
+                        {text('下一页', 'Next')}
+                      </Button>
+                    </Stack>
+                  )}
                 </Box>
               ))}
             {isManager && !deferEmptyAlerts && alertPanel}
