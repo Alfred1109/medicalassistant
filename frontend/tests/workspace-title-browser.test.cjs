@@ -310,7 +310,9 @@ for (const role of ['doctor','health_manager']) {
       await main.getByRole('tab',{name:'发给患者'}).press('Enter');
       assert.equal(new URL(page.url()).searchParams.get('patientId'),patientId);
       assert.equal(await main.getByRole('combobox',{name:'选择已授权患者'}).count(),0);
-      await main.getByText(/示例患者 · 编号尾号/).waitFor();
+      const patientHeading = main.locator('[data-patient-heading]');
+      await patientHeading.getByText('示例患者', { exact: true }).waitFor();
+      await patientHeading.getByText(/编号尾号/).waitFor();
       await snap('send');
       await page.goBack();
       await back.click();

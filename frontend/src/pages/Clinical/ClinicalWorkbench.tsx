@@ -1,7 +1,7 @@
 import { patientFileSection, patientFile } from '../Patient/patientFile';
 import ReportUpload from './ReportUpload';
 import PreparationReturn from '../../components/common/PreparationReturn';
-import { PatientHeading, PatientNavigation } from '../../components/common/PatientNavigation';
+import { PatientNavigation } from '../../components/common/PatientNavigation';
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 import PatientSelect from '../../components/common/PatientSelect';
@@ -325,21 +325,23 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
 
   return <Box>
     {isCareStaff && <PreparationReturn patientId={selected} />}
-    {selected && isCareStaff && <PatientNavigation key={'navigation:' + selected} role={actor.role} patient={patient} tab={tab}
-      state={journey} />}
-    {isCareStaff && selected ? <PatientHeading key={'heading:' + selected} patient={patient} actor={actor} onChange={choosePatient} /> :
-    <WorkspaceHeading title={isCareStaff ? text('患者工作区', 'Patient workspace')
-      : personal ? text(section.zh, section.en) : text('患者记录', 'Clinical records')}>
-    {(isCareStaff || actor.role === 'admin') && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{flex:{xs:'1 1 100%', sm:'1 1 340px'},minWidth:0}}>
-      <PatientSelect size="small" label={text('选择患者', 'Select a patient')} role={actor.role} actorId={actor.id}
-        value={selected ? { id: selected, name: selectedPatientName } : undefined}
-        sx={{ width: { xs: '100%', sm: 340 }, ml: { sm: 'auto' } }} onChange={choosePatient} />
-      {actor.role === 'admin' && !selected && !showId &&
-        <Button onClick={() => setShowId(true)}>{text('按完整编号打开', 'Open by full ID')}</Button>}
-      {actor.role === 'admin' && (selected || showId) && <TextField size="small" label={text('患者编号', 'Patient ID')} value={patientId}
-        onChange={event => handlePatientChange(event.target.value)} />}
-    </Stack>}
-    </WorkspaceHeading>}
+    {selected && isCareStaff ? (
+      <PatientNavigation key={'navigation:' + selected} role={actor.role} patient={patient} tab={tab}
+        state={journey} onSwitchPatient={choosePatient} />
+    ) : (
+      <WorkspaceHeading title={isCareStaff ? text('患者工作区', 'Patient workspace')
+        : personal ? text(section.zh, section.en) : text('患者记录', 'Clinical records')}>
+        {(isCareStaff || actor.role === 'admin') && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{flex:{xs:'1 1 100%', sm:'1 1 340px'},minWidth:0}}>
+          <PatientSelect size="small" label={text('选择患者', 'Select a patient')} role={actor.role} actorId={actor.id}
+            value={selected ? { id: selected, name: selectedPatientName } : undefined}
+            sx={{ width: { xs: '100%', sm: 340 }, ml: { sm: 'auto' } }} onChange={choosePatient} />
+          {actor.role === 'admin' && !selected && !showId &&
+            <Button onClick={() => setShowId(true)}>{text('按完整编号打开', 'Open by full ID')}</Button>}
+          {actor.role === 'admin' && (selected || showId) && <TextField size="small" label={text('患者编号', 'Patient ID')} value={patientId}
+            onChange={event => handlePatientChange(event.target.value)} />}
+        </Stack>}
+      </WorkspaceHeading>
+    )}
     {!personal && followUpSummary}
     {isCareStaff && tab === 'portrait' && currentPortrait && (needsAttention || currentPortrait.overdue_followups > 0
       || currentPortrait.missing_followup_time > 0 || !!currentPortrait.patient_tasks?.review_count) &&

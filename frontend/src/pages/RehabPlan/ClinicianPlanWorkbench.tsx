@@ -1718,11 +1718,10 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
       onClose={() => selectPlan(null)} onChanged={() => setReload(value => value + 1)} /></>;
   }
   if (initialPlanId && !deepLinkError) return <>{tabs}{heading}<CircularProgress aria-label={uiLabel('正在读取方案')} /></>;
-  return <Stack spacing={2}>
-    {tabs}
+  return <>{tabs}<Stack spacing={2}>
     {heading}
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1}>
-      <Typography variant="h6">{uiLabel('康复方案')} · {patient.name}</Typography>
+      <Typography variant="h6">{uiLabel('康复方案')}</Typography>
       <Stack direction="row" spacing={1}><Button startIcon={<Refresh />} onClick={() => setReload(value => value + 1)} disabled={loading}>{uiLabel("刷新列表")}</Button>
         {!progress && <Button startIcon={<Add />} variant="contained" onClick={() => { setForm(emptyContent()); setSourceNote(''); setUncertain(false); setCreateError(''); setCreating(true); }}>{uiLabel("新建方案草稿")}</Button>}</Stack>
     </Stack>
@@ -1769,7 +1768,7 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
       </DialogContent><DialogActions><Button disabled={pending} onClick={closeCreate}>{uiLabel("关闭")}</Button>
         <Button disabled={pending || uncertain} variant="contained" onClick={create}>{uiLabel("创建草稿并继续配置")}</Button></DialogActions>
     </Dialog>
-  </Stack>;
+  </Stack></>;
 }
 
 export default function ClinicianPlanWorkbench({ progress = false }: { progress?: boolean }) {
@@ -1817,25 +1816,25 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
       </Button>}
     </WorkspaceHeading>
   );
-  return <Box sx={{ width: '100%', minWidth: 0, pb: progress ? { xs: 1, sm: 3 } : 3 }}><Stack spacing={progress ? 1.5 : 2}>
+  return <Box sx={{ width: '100%', minWidth: 0, pb: progress ? { xs: 1, sm: 3 } : 3 }}>
     {patientId && !patient && <PatientNavigation role={actor.role} patient={{ id: patientId, name: '' }}
       state={careRouteState(actor, patientId, location.state?.patientDirectory, location.state?.returnTo)} tab={progress ? 'progress' : 'plan'} />}
     {patient ? (
-      <Stack spacing={progress ? 1.5 : 2}>
-        <PatientWorkspace key={`${actor.id}:${patient.id}`} actor={actor} patient={patient} progress={progress}
-          initialPlanId={searchParams.get('planId') || undefined} startCreating={!progress && searchParams.get('create') === '1'}
-          heading={heading} />
-      </Stack>
+      <PatientWorkspace key={`${actor.id}:${patient.id}`} actor={actor} patient={patient} progress={progress}
+        initialPlanId={searchParams.get('planId') || undefined} startCreating={!progress && searchParams.get('create') === '1'}
+        heading={heading} />
     ) : heading}
-    {!progress && !patientId && <EpisodeInbox key={actor.id} actor={actor} />}
-    {scoped.loading && <CircularProgress size={24} aria-label={uiLabel("正在加载患者")} />}
-    {!!scoped.error && <Alert severity="error" action={<Stack direction="row">
-      <Button onClick={scoped.reload}>{uiLabel("重试")}</Button>
-      <Button onClick={() => changePatient(null)}>{uiLabel("重新选择患者")}</Button>
-    </Stack>}>{workbenchError(scoped.error, '所选患者没有加载成功。')}</Alert>}
-    {(!searchParams.has('planId') || !patientId) && <PatientSelect role={actor.role} actorId={actor.id} label={uiLabel("选择已授权患者")}
-          value={patient || undefined} onChange={changePatient} sx={{maxWidth:450}} />}
-    {!patientId && <PatientDirectoryStart role={actor.role} actorId={actor.id} onChoose={changePatient}
-      action={progress ? text('查看进度', 'View progress') : text('查看方案列表', 'View plans')} />}
-  </Stack></Box>;
+    <Stack spacing={progress ? 1.5 : 2} sx={{ mt: progress ? 1.5 : 2, '&:empty': { display: 'none' } }}>
+      {!progress && !patientId && <EpisodeInbox key={actor.id} actor={actor} />}
+      {scoped.loading && <CircularProgress size={24} aria-label={uiLabel("正在加载患者")} />}
+      {!!scoped.error && <Alert severity="error" action={<Stack direction="row">
+        <Button onClick={scoped.reload}>{uiLabel("重试")}</Button>
+        <Button onClick={() => changePatient(null)}>{uiLabel("重新选择患者")}</Button>
+      </Stack>}>{workbenchError(scoped.error, '所选患者没有加载成功。')}</Alert>}
+      {(!searchParams.has('planId') || !patientId) && <PatientSelect role={actor.role} actorId={actor.id} label={uiLabel("选择已授权患者")}
+            value={patient || undefined} onChange={changePatient} sx={{maxWidth:450}} />}
+      {!patientId && <PatientDirectoryStart role={actor.role} actorId={actor.id} onChoose={changePatient}
+        action={progress ? text('查看进度', 'View progress') : text('查看方案列表', 'View plans')} />}
+    </Stack>
+  </Box>;
 }

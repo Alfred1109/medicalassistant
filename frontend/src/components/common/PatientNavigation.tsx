@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Box, Button, Dialog, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
 import { Security, SwapHoriz } from '@mui/icons-material';
-import { Link, useLocation, useNavigationType } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { useSelector } from 'react-redux';
+import type { RootState } from '../../store';
 import PatientSelect from './PatientSelect';
 import type { PatientOption } from '../../hooks/usePatientOptions';
 import { useInterface } from '../../interface/InterfaceProvider';
@@ -13,10 +15,12 @@ export function PatientHeading({
   patient,
   actor,
   onChange,
+  asHeading = true,
 }: {
   patient: PatientOption;
   actor: Actor;
   onChange: (patient: PatientOption | null) => void;
+  asHeading?: boolean;
 }) {
   const { text } = useInterface();
   const location = useLocation();
@@ -39,7 +43,7 @@ export function PatientHeading({
   const scopeParams = new URLSearchParams({ patientId: patient.id, tab: 'scope' });
   const inScope = location.pathname === base + '/clinical' && new URLSearchParams(location.search).get('tab') === 'scope';
   return (
-    <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1} mb={1} flexWrap="wrap">
+    <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1} mb={1} flexWrap="wrap" data-patient-heading="">
       <Stack
         direction="row"
         flexWrap="wrap"
@@ -49,11 +53,11 @@ export function PatientHeading({
         sx={{ minWidth: 0, overflowWrap: 'anywhere', flex: '1 1 12rem' }}
       >
         <Typography
-          component="h1"
+          component={asHeading ? 'h1' : 'div'}
           variant="h4"
           sx={{ textWrap: 'balance', '@container workspace (max-width: 20rem)': { '&&&': { fontSize: '1.25rem' } } }}
         >
-          {patient.name || text('患者工作区', 'Patient workspace')}
+          {patient.name || (asHeading ? text('患者工作区', 'Patient workspace') : text('当前患者', 'Current patient'))}
         </Typography>
         <Stack direction="row" flexWrap="wrap" useFlexGap columnGap={1} rowGap={0.25} alignItems="center">
           {details.map((piece, i) => (
@@ -152,21 +156,31 @@ export function PatientNavigation({
   patient,
   state,
   tab,
+  onSwitchPatient,
   children,
 }: {
   role: string;
   patient: PatientOption;
   state: CareRouteState;
   tab: string;
+  onSwitchPatient?: (patient: PatientOption | null) => void;
   children?: ReactNode;
 }) {
   const { text } = useInterface();
   const location = useLocation();
+  const navigate = useNavigate();
   const action = useNavigationType();
+  const actorId = useSelector((root: RootState) => root.auth.user?.id) ?? '';
   const container = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const therapist = role === 'health_manager';
   const base = therapist ? '/app/health-manager' : '/app/doctor';
+  const handleSwitchPatient = onSwitchPatient ?? ((next: PatientOption | null) => {
+    if (!next) return;
+    navigate(`${base}/clinical?patientId=${encodeURIComponent(next.id)}`, {
+      state: { workspacePatient: next },
+    });
+  });
   const id = encodeURIComponent(patient.id);
   const query = '?patientId=' + id;
   const to = careDestinations(role, patient.id, state.planContext);
@@ -447,7 +461,14 @@ export function PatientNavigation({
   };
 
   return (
-    <Box component="nav" aria-label={text('患者康复流程', 'Patient care steps')} sx={{ display: 'contents' }}>
+    <>
+      <PatientHeading
+        patient={patient}
+        actor={{ role, id: actorId }}
+        onChange={handleSwitchPatient}
+        asHeading={local && (tab === 'portrait' || tab === 'scope')}
+      />
+      <Box component="nav" aria-label={text('患者康复流程', 'Patient care steps')} sx={{ display: 'contents' }}>
       <Box
         ref={container}
         sx={{
@@ -589,5 +610,6 @@ export function PatientNavigation({
       </Box>
       {children}
     </Box>
+    </>
   );
 }

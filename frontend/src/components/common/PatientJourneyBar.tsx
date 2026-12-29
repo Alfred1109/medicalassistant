@@ -35,16 +35,15 @@ export default function PatientJourneyBar({ actor, patient, current }: Props) {
   const back = hint && (plan.data || plan.error) ? journey.returnTo
     : patientWorkspaceReturn(actor.role, patientId, state?.returnTo);
   return <PatientNavigation patient={patient} role={actor.role} state={{ ...journey, returnTo: back }} tab={current}>
-    <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 1.5, overflowWrap: 'anywhere' }}>
+    <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 1, overflowWrap: 'anywhere' }}>
       <Box sx={{ minWidth: 0, flex: '1 1 14rem' }}>
-        {patient.name && <Typography fontWeight={600}>{text('当前患者：', 'Current patient: ')}{patient.name}</Typography>}
         {plan.loading && <Typography variant="body2" role="status">{text('正在核对方案…', 'Checking plan…')}</Typography>}
         {plan.data && <Typography variant="body2" color="text.secondary">
           {text('参考方案：', 'Reference plan: ')}{plan.data.name}
         </Typography>}
       </Box>
-      {resume && <Button component={Link} to={resume} state={journey}>{text('返回康复方案', 'Return to plan')}</Button>}
-      <Button component={Link} to={back} state={journey}>
+      {resume && <Button size="small" component={Link} to={resume} state={journey}>{text('返回康复方案', 'Return to plan')}</Button>}
+      <Button size="small" component={Link} to={back} state={journey}>
         {current === 'assessment' ? text('返回患者工作区', 'Return to patient workspace') : text('返回该患者工作区', 'Return to patient workspace')}
       </Button>
     </Stack>

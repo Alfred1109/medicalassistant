@@ -86,9 +86,9 @@ function IcfWorkspace({ role, actorId, patientId: initialPatientId, setPatient }
   return (
     <Box sx={{ width: '100%', minWidth: 0 }}>
       {exit.prompt}
+      {medical && patientId && <PatientJourneyBar actor={{ id: actorId, role }}
+        patient={scopedPatient ?? {id: patientId, name: ''}} current="assessment" />}
       <Stack spacing={2}>
-        {medical && patientId && <PatientJourneyBar actor={{ id: actorId, role }}
-          patient={scopedPatient ?? {id: patientId, name: ''}} current="assessment" />}
         <WorkspaceHeading mb={0} title={text('ICF 评估工作台', 'ICF Assessment Workbench')} />
         <PreparationReturn patientId={patientId} />
         {

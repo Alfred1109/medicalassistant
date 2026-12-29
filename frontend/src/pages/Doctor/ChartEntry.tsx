@@ -30,7 +30,7 @@ export type Chart = {
 };
 const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
 
-export default function ChartEntry({ patientId, name, doctor, back, version, switchTo, returnPlan, returnWorkspace }: {
+export default function ChartEntry({ patientId, name: _name, doctor, back, version, switchTo, returnPlan, returnWorkspace }: {
   version?: number; switchTo:(version?:number)=>void; returnPlan?: () => void; returnWorkspace?: () => void;
   patientId: string; name: string; doctor: boolean; back: () => void;
 }) {
@@ -42,7 +42,7 @@ export default function ChartEntry({ patientId, name, doctor, back, version, swi
     return data;
   }, [url, patientId, version]);
   const { data, error, loading, reload } = useAsyncResource(load);
-  return <Stack spacing={2} sx={{ py: 2, overflowWrap: 'anywhere' }}>
+  return <Stack spacing={2} sx={{ pt: 1.5, pb: 2, overflowWrap: 'anywhere' }}>
     <WorkspaceHeading mb={0} title="患者病历档案">
       <Box sx={{display:'flex', flexWrap:'wrap'}}>
         {returnPlan && <Button onClick={returnPlan}>返回康复方案</Button>}
@@ -50,7 +50,6 @@ export default function ChartEntry({ patientId, name, doctor, back, version, swi
         {returnWorkspace && <Button onClick={returnWorkspace}>返回患者工作区</Button>}
         <Button onClick={back}>返回健康档案</Button></Box>
     </WorkspaceHeading>
-    <Typography><strong>{name || '姓名未记录'}</strong>&emsp;患者编号 {patientId}</Typography>
     {saved > 0 && <Alert severity="success">已保存第 {saved} 版，可在此回查。未修改处方或患者自报。</Alert>}
     {loading && <Typography role="status">正在读取病历…</Typography>}
     {!!error && <Alert severity="error" action={<Button onClick={reload}>重试</Button>}>病历未加载，请核对患者及访问权限。</Alert>}

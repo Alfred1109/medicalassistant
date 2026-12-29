@@ -505,7 +505,9 @@ const Layout: React.FC = () => {
           flexGrow: 1,
           ...workspaceFrame,
           ...(duplicateCommunicationTitle && { '& [data-communication-title]': visuallyHiddenTitle }),
-          ...(duplicateReportTitle && { '& > :is(.MuiContainer-root, .MuiBox-root) > .MuiStack-root > .MuiStack-root:first-child > h1:first-child': visuallyHiddenTitle }),
+          ...(duplicateReportTitle && {
+            '& > :is(.MuiContainer-root, .MuiBox-root) > .MuiStack-root:not([data-patient-heading]) > h1:first-child, & > :is(.MuiContainer-root, .MuiBox-root) > .MuiStack-root:not([data-patient-heading]) > .MuiStack-root:first-child > h1:first-child': visuallyHiddenTitle,
+          }),
           // Only route-level containers inherit the frame. Keep inner forms and dialogs independent.
           '& > .MuiContainer-root, & > [data-role-outlet] > .MuiContainer-root': {
             padding: 0, marginBlock: 0, maxWidth: '100%',

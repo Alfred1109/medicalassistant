@@ -415,7 +415,13 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
     <Box>
       {actor && <PatientCareLinks role={actor.role} accountId={actor.id} patientId={requestedPatient}
         name={selectedPatient === requestedPatient ? patientName : undefined} />}
-      <WorkspaceHeading title={text('患者数据监测', 'Patient Data Monitoring')} />
+      <WorkspaceHeading title={text('患者数据监测', 'Patient Data Monitoring')}>
+        {requestedPatient && selectedPatient === requestedPatient && (
+          <Button size="small" sx={{ flexShrink: 0 }} component={Link} to={patientWorkspaceReturn(role ?? '', selectedPatient, location.state?.returnTo)} state={{ patientDirectory: location.state?.patientDirectory }}>
+            {text('返回患者工作区', 'Return to patient workspace')}
+          </Button>
+        )}
+      </WorkspaceHeading>
       {!requestedPatient && actor && <Paper variant="outlined" sx={{p:{xs:1.5,sm:2.5}, mb:2}}>
         <ClinicalReviewQueue heading="h2" key={monitoringQueue.page} kind="alerts" basePath={recordsBase} queue={monitoringQueue}
           source={taskSource(actor, false, 'monitoring', {page:monitoringQueue.page})} />
@@ -424,12 +430,6 @@ function MonitoringForActor({ actor }: { actor: RootState['auth']['user'] }) {
         {back.state.taskPosition.queue === 'monitoring' ? text('返回监测队列','Back to monitoring') :
           back.home ? text('返回工作台','Back to dashboard') : text('返回任务中心','Back to tasks')}
       </Button>}
-      {requestedPatient && selectedPatient === requestedPatient && <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mb: 2, overflowWrap: "anywhere" }}>
-        <Typography color="text.secondary">{text('当前患者：', 'Current patient: ')}{patientName}</Typography>
-        <Button size="small" sx={{ flexShrink: 0 }} component={Link} to={patientWorkspaceReturn(role ?? '', selectedPatient, location.state?.returnTo)} state={{ patientDirectory: location.state?.patientDirectory }}>
-          {text('返回患者工作区', 'Return to patient workspace')}
-        </Button>
-      </Stack>}
 
       <Paper sx={{ p: {xs:1.5,sm:2}, mb: 2 }}>
         <Grid container spacing={2} alignItems="center">

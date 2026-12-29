@@ -21,11 +21,8 @@ export default function PatientListScope({ children, clearLabel }: { clearLabel:
   if (!scoped) return <Box key={actor.role + ':' + actor.id}>{children()}</Box>;
   return <Box key={actor.role + ':' + actor.id + ':' + id}>
     {valid && <PatientCareLinks role={actor.role} accountId={actor.id} patientId={id} name={patient.data?.name} />}
-    <Box sx={{display:'flex', alignItems:'center', gap:1, flexWrap:'wrap', mb:1}}>
-      {patient.data && <Typography sx={{overflowWrap:'anywhere'}} fontWeight={600}>
-        {patient.data.name} · {text('编号尾号 ', 'ID ending in ')}{id.slice(-6)}
-      </Typography>}
-      <Button component={Link} to={pathname} sx={{ml:'auto',minHeight:44}}>{clearLabel}</Button>
+    <Box sx={{display:'flex', alignItems:'center', justifyContent:'flex-end', gap:1, flexWrap:'wrap', mb:1}}>
+      <Button component={Link} to={pathname} sx={{minHeight:44}}>{clearLabel}</Button>
     </Box>
     {patient.loading ? <Typography role="status">{text('正在核对患者…','Checking patient…')}</Typography>
       : patient.data ? children(patient.data)

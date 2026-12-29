@@ -153,7 +153,7 @@ const HealthRecords: React.FC = () => {
   return (
     <>
       {navigation}
-    <Box sx={{ p: { xs: 0, sm: 2, lg: 3 }, overflowWrap: 'anywhere' }}>
+    <Box sx={{ pt: 1.5, pb: { xs: 0, sm: 2, lg: 3 }, overflowWrap: 'anywhere' }}>
       <Box display="flex" alignItems="center" justifyContent="space-between" gap={1} mb={3} flexWrap="wrap">
         <WorkspaceHeading mb={0} title={text('患者健康档案', 'Patient Health Record')} />
         <Box display="flex" flexWrap="wrap" gap={1}>
