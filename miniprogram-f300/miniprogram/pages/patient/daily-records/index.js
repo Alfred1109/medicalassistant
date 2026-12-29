@@ -73,6 +73,12 @@ Page({
       if (current()) this.setData({ dayLoading: false });
     }
   },
+  selectPanel(event) {
+    const history = event.currentTarget.dataset.panel === 'history';
+    if (this.data.todayPending || this.data.existingToday || this.navigationState() === 'pending') return;
+    this.setData({ history });
+    wx.pageScrollTo?.({ scrollTop: 0, duration: 0 });
+  },
   onLoad(options = {}) {
     this.setData({ todayPending: options.action === 'today' });
     this._todayOwner = undefined;
@@ -91,7 +97,7 @@ Page({
     if (this._sessionKey !== key) {
       this._submission = this._baseline = undefined;
       this._requestVersion = (this._requestVersion || 0) + 1;
-      this.setData({ historyDate: '', records: [], loading: false, loaded: false, saving: false, deletingRecordId: '', deleteConfirming: false,
+      this.setData({ history: false, historyDate: '', records: [], loading: false, loaded: false, saving: false, deletingRecordId: '', deleteConfirming: false,
         editingRecordId: '', existingToday: '', error: '', loadError: '', success: '', date: today(), painLevel: '', mood: '', sleep: '', exerciseCompleted: null, note: '' });
     }
     this._sessionKey = key;
@@ -178,7 +184,7 @@ Page({
       if (!this.data.records.includes(record)) return this.setData({ error: '记录已变化，请重新选择。' });
       this.clearTrainingDay();
       this._submission = undefined;
-      this.setData({ editingRecordId: id, existingToday: '', date: String(record.date || '').slice(0, 10),
+      this.setData({ history: false, editingRecordId: id, existingToday: '', date: String(record.date || '').slice(0, 10),
         painLevel: String(record.pain_level ?? ''), mood: record.mood || '', sleep: record.sleep || '',
         exerciseCompleted: typeof record.exercise_completed === 'boolean' ? record.exercise_completed : null,
         note: record.note || '', error: '', success: '' });

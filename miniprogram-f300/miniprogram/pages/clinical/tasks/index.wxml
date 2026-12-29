@@ -1,6 +1,6 @@
 <view class="page {{createOpen ? 'form-open' : ''}} {{themeClass}}">
   <page-back id="page-back" />
-  <view class="header"><view class="title">问卷任务</view><button class="primary small" disabled="{{!actorId || saving || candidateLoading}}" bindtap="openCreate">新建</button></view>
+  <view class="header"><view class="title">任务列表</view><button class="primary small" disabled="{{!actorId || saving || candidateLoading}}" bindtap="openCreate">新建</button></view>
   <view wx:if="{{actorId && !isAdmin}}" class="task-modes"><button class="{{taskMode === 'staff' ? 'primary' : 'secondary'}} small" data-mode="staff" bindtap="selectMode">医护代填</button><button class="{{taskMode === 'patient' ? 'primary' : 'secondary'}} small" data-mode="patient" bindtap="selectMode">患者自填</button></view>
   <view wx:if="{{actorId}}" class="card task-toolbar">
     <view class="task-filter-fields">
@@ -48,16 +48,17 @@
   </view>
   <button wx:if="{{hasMore}}" class="secondary more" loading="{{loading}}" bindtap="loadMore">加载更多</button>
 
+  <page-container show="{{patientFilterOpen || createOpen}}" position="right" overlay="{{false}}" bind:beforeleave="onPanelLeave">
   <view wx:if="{{patientFilterOpen}}" class="modal-mask">
-    <view class="modal">
+    <view class="modal" style="--safe-bottom:{{safeBottom || 0}}px">
       <view class="header"><view class="title">筛选患者</view><button class="secondary small" bindtap="closePatientFilter">关闭</button></view>
       <view class="patient-filter-search">
-        <input placeholder="搜索姓名或患者编号" maxlength="100" confirm-type="search" value="{{patientFilterInput}}"
+        <input aria-label="搜索姓名或患者编号" placeholder="姓名或患者编号" maxlength="100" confirm-type="search" value="{{patientFilterInput}}"
           bindinput="onPatientFilterInput" bindconfirm="searchPatients" />
         <button class="primary small" bindtap="searchPatients">搜索</button>
       </view>
       <button class="patient-filter-row" data-id="" bindtap="selectFilterPatient">全部患者</button>
-      <button wx:for="{{patientFilterRows}}" wx:key="id" class="patient-filter-row" data-id="{{item.id}}" bindtap="selectFilterPatient">
+      <button wx:for="{{patientFilterRows}}" wx:key="id" class="patient-filter-row" hover-class="row-active" data-id="{{item.id}}" bindtap="selectFilterPatient">
         <text>{{item.name || '患者档案'}}</text><text class="muted">{{item.id}}</text>
       </button>
       <view wx:if="{{patientFilterLoading}}" class="empty">正在搜索患者…</view>
@@ -67,7 +68,7 @@
     </view>
   </view>
 
-  <view wx:if="{{createOpen}}" class="modal-mask"><view class="modal">
+  <view wx:if="{{createOpen}}" class="modal-mask"><view class="modal" style="--safe-bottom:{{safeBottom || 0}}px">
     <view class="title">{{taskMode === 'patient' ? '分配患者自填问卷' : '新建医护代填任务'}}</view>
     <view wx:if="{{error}}" class="notice error">{{error}}</view>
     <view wx:if="{{candidateLoading}}" class="muted">正在读取可用关联…</view>
@@ -85,5 +86,6 @@
     </block>
     <view class="actions"><button class="secondary" disabled="{{saving}}" bindtap="closeCreate">取消</button><button class="primary" loading="{{saving}}" disabled="{{saving || patientIndex < 0 || referenceIndex < 0 || formIndex < 0 || candidateLoading}}" bindtap="createTask">创建任务</button></view>
   </view></view>
+  </page-container>
   <role-nav wx:if="{{!createOpen && !patientFilterOpen}}" current="{{isAdmin ? 'admin' : section}}" theme-class="{{themeClass}}" />
 </view>

@@ -31,7 +31,7 @@ def _validate_time(value):
 
 async def _store_raw_bundle(db, device, actor, *, hardware_id, capture_id,
                             data_type, sdk_type, measured_at, bundle,
-                            capture_time_source, metadata_extra=None):
+                            capture_time_source, metadata_extra=None, sync=None):
     try:
         serialized = json.dumps(bundle, ensure_ascii=False, allow_nan=False, sort_keys=True,
                                 separators=(",", ":")).encode("utf-8")
@@ -55,6 +55,11 @@ async def _store_raw_bundle(db, device, actor, *, hardware_id, capture_id,
         **(metadata_extra or {}),
     }
 
+    if sync:
+        metadata["automatic"] = True
+        if sync.kind == "daily" and len(bundle) > 300:
+            raise DeviceIngestionError("单次同步请按天传入日常记录", 413)
+
     async def persist(session):
         current = await db.devices.find_one({"_id": ObjectId(device_id)}, session=session)
         if not current or current.get("status") == "deleted":
@@ -75,12 +80,26 @@ async def _store_raw_bundle(db, device, actor, *, hardware_id, capture_id,
                     "$or": ([{"_device_write_fence": 0},
                              {"_device_write_fence": {"$exists": False}}]
                             if fence_value == 0 else [{"_device_write_fence": fence_value}])}
-        changed = await db.devices.update_one(
-            selector, {"$inc": {"_device_write_fence": 1}}, session=session)
+        update = {"$inc": {"_device_write_fence": 1}}
+        if sync:
+            update["$max"] = {"last_connected": min(timestamp, datetime.utcnow())}
+            if sync.battery_level is not None and (not current.get("last_connected")
+                                                  or current["last_connected"] <= timestamp):
+                update["$set"] = {"battery_level": sync.battery_level}
+        changed = await db.devices.update_one(selector, update, session=session)
         if changed.matched_count != 1:
             raise DeviceIngestionError("设备状态已变化，未保存采集数据", 409)
         await fence_device_patient(db, current["patient_id"], session=session)
         receipt = {"capture_id": capture_id, "device_id": device_id, "patient_id": patient_id}
+
+        async def response(action, saved=None):
+            if sync and sync.kind == "daily":
+                from .veepoo_sync import latest_packet
+                receipt["latest"] = await latest_packet(db, device_id, patient_id, bundle, sync.read_at, session)
+            if saved:
+                receipt.update(veepoo_storage_receipt(saved))
+            return {"action": action, **receipt}
+
         existing = await db.device_data.find_one({
             "device_id": device_id,
             "data_type": data_type,
@@ -92,7 +111,31 @@ async def _store_raw_bundle(db, device, actor, *, hardware_id, capture_id,
                 raise DeviceIngestionError("同一采集已关联其他患者，未保存本次采集", 409)
             if (existing.get("metadata") or {}).get("content_sha256") != content_hash:
                 raise DeviceIngestionError("capture_id 已用于不同采集数据", 409)
-            return {"action": "duplicate", **receipt, **veepoo_storage_receipt(existing)}
+            return await response("duplicate", existing)
+        # A wave explicitly saved by the patient can also appear on the next
+        # automatic pass. Match the same watch time, identifier AND samples.
+        if metadata.get("kind") == "ecgRecord" and metadata.get("watch_record_time"):
+            record_id = bundle[0].get("watch_record_id")
+            if type(record_id) is int and 1 <= record_id <= 65535:
+                prior = await db.device_data.find_one({
+                    "device_id": device_id, "patient_id": patient_id, "data_type": data_type,
+                    "metadata.source": SOURCE_VEEPOO_WECHAT, "metadata.kind": "ecgRecord",
+                    "metadata.watch_record_time": metadata["watch_record_time"],
+                    "value.0.watch_record_id": record_id,
+                    "value.0.wavefrom": bundle[0]["wavefrom"],
+                }, session=session)
+                if prior:
+                    receipt["original_capture_id"] = prior["metadata"]["capture_id"]
+                    return await response("duplicate", prior)
+        records = bundle
+        details = metadata.copy()
+        if sync:
+            from .veepoo_sync import unseen_records
+            keys, records = await unseen_records(db, device_id, patient_id, sync.kind, bundle, session)
+            if not records:
+                receipt.update(new_records=0, new_readings=0)
+                return await response("unchanged")
+            details.update(sync_keys=keys, record_count=len(records))
         capture_document_id = ObjectId(hashlib.sha256(
             f"{device_id}:{data_type}:{capture_id}".encode("utf-8")).digest()[:12])
         document = {
@@ -100,15 +143,20 @@ async def _store_raw_bundle(db, device, actor, *, hardware_id, capture_id,
             "device_id": device_id,
             "patient_id": patient_id,
             "data_type": data_type,
-            "value": bundle,
+            "value": records,
             "unit": None,
             "timestamp": timestamp,
-            "metadata": metadata,
+            "metadata": details,
             "quality_flags": [],
             "created_at": datetime.utcnow(),
         }
         await db.device_data.insert_one(document, session=session)
-        return {"action": "stored", **receipt, **veepoo_storage_receipt(document)}
+        if sync:
+            from .veepoo_sync import project_daily
+            receipt["new_records"] = len(records)
+            receipt["new_readings"] = (await project_daily(db, current, document, sync.read_at, session)
+                                       if sync.kind == "daily" else 0)
+        return await response("stored", document)
 
     return await run_transaction(
         db, persist, error_code="DEVICE_TRANSACTION_UNAVAILABLE",
@@ -129,7 +177,7 @@ async def store_veepoo_ecg_capture(db, device, actor, payload):
                         "packet_count": len(packets)})
 
 
-async def store_veepoo_history_batch(db, device, actor, payload):
+async def store_veepoo_history_batch(db, device, actor, payload, *, automatic=False):
     records = payload.records
     if len(records) > MAX_HISTORY_RECORDS:
         raise DeviceIngestionError("历史记录条数超过单次上报上限", 413)
@@ -157,4 +205,4 @@ async def store_veepoo_history_batch(db, device, actor, payload):
         capture_id=payload.capture_id, data_type="veepoo_history",
         sdk_type=payload.sdk_type, measured_at=payload.read_at,
         bundle=records, capture_time_source="phone_history_read",
-        metadata_extra=metadata)
+        metadata_extra=metadata, sync=payload if automatic else None)

@@ -135,3 +135,10 @@ button.staff-diagnostics { width:100%; margin:12rpx 0 0; background:transparent;
 .staff-home .staff-tasks-title { justify-content:flex-start; }
 .staff-shortcuts:not(.patient-actions) .staff-grid { grid-template-columns:repeat(var(--tool-columns),minmax(0,1fr)); }
 .staff-shortcuts .staff-grid + .staff-section-title { margin-top:20rpx; padding-top:24rpx; border-top:1rpx solid var(--line); }
+
+.directory-head { display:flex; align-items:center; justify-content:space-between; gap:18rpx; }
+.directory-head button.staff-link { width:auto; margin:0; flex:none; min-height:44px; }
+@media (max-width:350px) {
+  .staff-home .staff-banner .role-scene { width:20vw; max-width:20vw; }
+  .staff-home .staff-title { font-size:var(--type-section); }
+}

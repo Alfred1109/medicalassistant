@@ -67,7 +67,11 @@ function visible(page) {
 function paint(page, session, status) {
   if (!page || !visible(page) || activeSession() !== session) return;
   const data = appearance(session);
-  page.setData({ ...data, ...status });
+  // In a webview the CSS inset may be zero even on a gesture-navigation device.
+  const info = wx.getWindowInfo?.();
+  const safeBottom = info?.safeArea?.bottom > 0 && info.screenHeight >= info.safeArea.bottom
+    ? info.screenHeight - info.safeArea.bottom : 0;
+  page.setData({ ...data, ...status, safeBottom });
   wx.setNavigationBarColor?.({ frontColor: data.displayDark ? '#ffffff' : '#000000', backgroundColor: data.canvasColor });
   wx.setBackgroundColor?.({ backgroundColor: data.canvasColor });
 }

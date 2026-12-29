@@ -1,3 +1,4 @@
+const leaveReminder = require('../../../services/leaveReminder');
 const { readTrainingCycles } = require('../../../services/trainingCycles');
 const { request, getSession, getAccessToken } = require('../../../services/api');
 const { matchesTrainingReview, matchesTrainingCycle } = require('../../../shared/contracts');
@@ -73,10 +74,12 @@ Page({
     this.loadPlans();
   },
   onShow() {
+    this._visible = true;
     if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     if (!this._identity || this.identity() !== this._identity) this.clearForIdentityChange();
+    this.syncLeaveReminder();
   },
-  onUnload() { this.abortVideoDownloads(); this._generation += 1; },
+  onUnload() { this.onHide(); this.abortVideoDownloads(); this._generation += 1; },
   abortVideoDownloads() {
     (this._videoDownloads || []).forEach(task => { if (task && typeof task.abort === 'function') task.abort(); });
     this._videoDownloads = [];
@@ -100,6 +103,7 @@ Page({
   current(generation) {
     return !!this._identity && this.identity() === this._identity && generation === this._generation;
   },
+  ...leaveReminder,
   navigationState() {
     const d = this.data;
     if (d.saving || d.analyzing) return 'pending';
@@ -387,15 +391,15 @@ Page({
       if (this.current(generation)) this.setData({ error: error.message || '加载更多训练反馈失败。' });
     } finally { if (this.current(generation)) this.setData({ loading: false }); }
   },
-  onCycleTitle(event) { this.setData({ cycleTitle: event.detail.value }); },
-  onCycleStart(event) { this.setData({ cycleStart: event.detail.value }); },
-  onCycleEnd(event) { this.setData({ cycleEnd: event.detail.value }); },
+  onCycleTitle(event) { this.setData({ cycleTitle: event.detail.value }); this.syncLeaveReminder(); },
+  onCycleStart(event) { this.setData({ cycleStart: event.detail.value }); this.syncLeaveReminder(); },
+  onCycleEnd(event) { this.setData({ cycleEnd: event.detail.value }); this.syncLeaveReminder(); },
   editCycle(event) {
     const cycle = this.data.cycles[Number(event.currentTarget.dataset.index)];
     if (!cycle || !cycle.canEdit) return;
     this.setData({ editingCycle: cycle, cycleTitle: cycle.title, cycleStart: cycle.start_date, cycleEnd: cycle.end_date, error: '', message: '' });
   },
-  cancelCycleEdit() { this.setData({ editingCycle: null, cycleTitle: '', cycleStart: '', cycleEnd: '' }); },
+  cancelCycleEdit() { this.setData({ editingCycle: null, cycleTitle: '', cycleStart: '', cycleEnd: '' }); this.syncLeaveReminder(); },
   async createCycle() {
     const { cycleTitle, cycleStart, cycleEnd, selectedPlanId } = this.data;
     if (!cycleTitle.trim() || !cycleStart || !cycleEnd || cycleEnd < cycleStart) return this.setData({ error: '请填写周期名称和有效的起止日期。' });
@@ -410,7 +414,7 @@ Page({
       method: 'POST', data: { request_id: requestId(), title: cycleTitle.trim(), start_date: cycleStart, end_date: cycleEnd },
     }, '训练周期已保存。', { cycleTitle: '', cycleStart: '', cycleEnd: '' });
   },
-  onReviewNote(event) { this.setData({ [`feedback[${Number(event.currentTarget.dataset.index)}].note`]: event.detail.value }); },
+  onReviewNote(event) { this.setData({ [`feedback[${Number(event.currentTarget.dataset.index)}].note`]: event.detail.value }); this.syncLeaveReminder(); },
   copyWebReview(event) {
     if (!this.current(this._generation)) return;
     const row = this.data.feedback[Number(event.currentTarget.dataset.index)];
@@ -439,7 +443,7 @@ Page({
       method: 'POST', data: { expected_revision: Number(row.clinical_review?.revision || 0), status, note },
     }, status === 'verified' ? '视频已核验。' : '已退回患者补充。', {}, continuation);
   },
-  onCycleNote(event) { this.setData({ [`cycleNotes.${event.currentTarget.dataset.id}`]: event.detail.value }); },
+  onCycleNote(event) { this.setData({ [`cycleNotes.${event.currentTarget.dataset.id}`]: event.detail.value }); this.syncLeaveReminder(); },
   async acceptCycle(event) {
     const cycle = this.data.cycles[Number(event.currentTarget.dataset.index)];
     if (!cycle || cycle.status !== 'open') return;
@@ -458,6 +462,7 @@ Page({
     const planId = this.data.selectedPlanId;
     const generation = this._generation;
     this.setData({ saving: true, error: '', message: '' });
+    this.syncLeaveReminder();
     try {
       if (!continuation) {
         const key = JSON.stringify([path, { ...options.data, request_id: undefined }]);
@@ -490,7 +495,7 @@ Page({
     } catch (error) {
       if (this.current(generation)) this.setData({ uncertain: !error.statusCode || error.statusCode >= 500 || error.statusCode === 409,
         error: error.message || '无法核实保存结果，请重新读取当前方案。' });
-    } finally { if (this.current(generation) || this.identity() === this._identity) this.setData({ saving: false }); }
+    } finally { if (this.current(generation) || this.identity() === this._identity) this.setData({ saving: false }); this.syncLeaveReminder(); }
   },
   async reconcilePlan() {
     if (this.data.loading || this.data.saving || !this.current(this._generation)) return;

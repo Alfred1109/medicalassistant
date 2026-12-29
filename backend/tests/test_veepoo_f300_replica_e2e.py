@@ -174,7 +174,7 @@ def test_authenticated_f300_bind_upload_dedup_and_scope():
             history = {"hardware_id": device_hardware_id, "capture_id": capture_id, "kind": "ecgRecord",
                        "expected_patient_id": str(patient_id),
                        "sdk_type": 42, "read_at": timestamp,
-                       "records": [{"time": "2026-11-30-10-00-00", "wavefrom": samples}]}
+                       "records": [{"time": "2026-11-30-10-00-00", "watch_record_id": 7, "wavefrom": samples}]}
             history_url = f"/api/devices/{device_id}/veepoo/history"
             for records, status in [
                 ([{"time": "2026-11-30-10-00-00"}], 422),
@@ -220,6 +220,46 @@ def test_authenticated_f300_bind_upload_dedup_and_scope():
             assert detail.status_code == 200, detail.text
             assert detail.json()["value"][0]["wavefrom"] == samples
             assert client.get(archive_url, headers=other_headers, params=selection).status_code == 403
+
+            sync_url = f"/api/devices/{device_id}/veepoo/sync"
+            auto_ecg = client.post(sync_url, headers=patient_headers, json={**history, "capture_id": "auto-ecg"})
+            assert auto_ecg.json()["action"] == "duplicate"
+            assert auto_ecg.json()["original_capture_id"] == capture_id
+            assert auto_ecg.json()["data_id"] == entry["id"]
+            watch = now.astimezone(timezone(timedelta(hours=8))).replace(second=0, microsecond=0)
+            packet = {"date": watch.strftime("%Y-%m-%d-%H-%M"), "pulseReat": [76, 0, 0, 0, 0],
+                      "bloodOxygen": {"oxygens": [98, 0]}, "step": {"stepCount": 0},
+                      "bodyTemperature": {"bodyTemperature": 36.4}, "pressure": [255],
+                      "respirationRate": [255], "bloodPressure": {"bloodPressureHigh": 0}}
+            batch = {**history, "kind": "daily", "sdk_type": 5, "records": [packet, packet],
+                     "capture_id": "sync-1", "read_at": datetime.now(watch.tzinfo).isoformat(), "battery_level": 81,
+                     "expected_patient_id": str(patient_id)}
+            assert client.post(sync_url, headers=doctor_headers, json=batch).status_code == 403
+            assert client.post(sync_url, headers=other_headers, json=batch).status_code == 403
+            first_sync = client.post(sync_url, headers=patient_headers, json=batch)
+            assert first_sync.status_code == 200, first_sync.text
+            assert first_sync.json()["new_records"] == 1 and first_sync.json()["new_readings"] == 4
+            assert sync_db.devices.find_one({"_id": ObjectId(device_id)})["battery_level"] == 81
+            assert client.post(sync_url, headers=patient_headers, json=batch).json()["action"] == "duplicate"
+            second = {**batch, "capture_id": "sync-2", "records": [{**packet, "currentPackageNum": 9}]}
+            assert client.post(sync_url, headers=patient_headers, json=second).json()["action"] == "unchanged"
+            changed = client.post(sync_url, headers=patient_headers, json={
+                **batch, "capture_id": "sync-correction", "records": [{**packet, "pulseReat": [80]}]})
+            assert changed.json()["latest"]["heart_rate"] == 76
+            assert changed.json()["new_readings"] == 0
+            prior = {**packet, "date": (watch - timedelta(minutes=5)).strftime("%Y-%m-%d-%H-%M")}
+            extra = client.post(sync_url, headers=patient_headers,
+                                json={**batch, "capture_id": "sync-3", "records": [packet, prior]})
+            assert extra.json()["new_records"] == 1 and extra.json()["new_readings"] == 4
+            facts = list(sync_db.health_data.find({"metadata.adapter_id": "veepoo-wechat-daily-v1"}))
+            assert len(facts) == 8
+            assert {fact["data"]["type"] for fact in facts} == {
+                "heart_rate", "oxygen_saturation", "steps_interval", "body_temperature"}
+            assert max(fact["recorded_at"] for fact in facts) == now.replace(
+                tzinfo=None, second=0, microsecond=0)
+            assert all(fact["patient_id"] == str(patient_id) for fact in facts)
+            assert client.post(sync_url, headers=patient_headers, json={
+                **batch, "expected_patient_id": str(other_patient_id)}).status_code == 409
 
             mismatched_hardware = {**payload, "hardware_id": "F3:00:AA:BB:CC:DD"}
             rejected_hardware = client.post(upload_url, headers=patient_headers,
@@ -272,8 +312,8 @@ def test_authenticated_f300_bind_upload_dedup_and_scope():
             assert client.get(archive_url, headers=other_headers).json() == []
             assert client.get(archive_url, headers=other_headers, params=selection).json() == []
             assert client.get(archive_url + "/" + entry["id"], headers=other_headers).status_code == 404
-            assert sync_db.device_data.count_documents({"device_id": device_id}) == 3
-            assert sync_db.health_data.count_documents({"patient_id": str(patient_id)}) == 1
+            assert sync_db.device_data.count_documents({"device_id": device_id}) == 3 + 3 + 8  # manual captures, sync batches, interval readings
+            assert sync_db.health_data.count_documents({"patient_id": str(patient_id)}) == 1 + 8
             assert sync_db.health_data.count_documents({"patient_id": str(other_patient_id)}) == 0
 
             unbound = client.delete(f"/api/devices/{device_id}/unbind", headers=other_headers)

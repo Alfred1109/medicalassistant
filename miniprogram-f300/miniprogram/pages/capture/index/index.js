@@ -44,7 +44,7 @@ Page({
     patientChoices: [], patientPickerOpen: false, patientQuery: '', loadedPatientQuery: '', patientPage: 0,
     patientHasNext: false, patientDirectoryLoaded: false,
     devices: [], deviceIndex: 0, selectedDeviceId: '',
-    scanResults: [], scanning: false, connected: false, authenticated: false,
+    watchSync: null, scanResults: [], scanning: false, connected: false, authenticated: false,
     bleStatus: '未连接', hardwareId: '', firmware: '', measuring: false,
     measurementOptions: [], measurementIndex: 0, captureProgress: 0, captureValue: '', waveformPacketCount: 0,
     deviceDetailsOpen: false,
@@ -62,6 +62,7 @@ Page({
   _session: null,
 
   async onLoad(query = {}) {
+    this.setData({ standalone: typeof getCurrentPages === 'function' && getCurrentPages().length === 1 });
     if (!apiBaseUrl) return this.setData({ message: '需配置公开 HTTPS API 地址后才能连接系统。' });
     const session = api.getSession();
     if (!session || !session.identityConfirmed || !session.user) {
@@ -70,6 +71,7 @@ Page({
     }
     captureDraft.beginCaptureSession();
     this._session = session;
+    this._sync = session.role === 'patient' && typeof getApp === 'function' ? getApp()?.watchSync : null;
     const savedDraft = captureDraft.get();
     const resume = savedDraft && savedDraft.actorId === idOf(session.user) && savedDraft.role === session.role ? savedDraft : null;
     if (!resume && savedDraft) captureDraft.clear();
@@ -112,7 +114,7 @@ Page({
       } else if (resume) {
         captureDraft.clear();
         this.setData({ message: '此前采集的设备绑定已变化或无法核对，请重新采集。' });
-      } else if (session.role === 'patient' && this.data.devices.length === 1 && this.data.captureTab !== 'saved'
+      } else if (!this.data.connected && session.role === 'patient' && this.data.devices.length === 1 && this.data.captureTab !== 'saved'
           && this.data.watchSuffix) this.scan();
     }
   },
@@ -127,7 +129,8 @@ Page({
     if (this.data.measuring) this.stopMeasurement();
     this.finishScan();
     if (this._authTimer) clearTimeout(this._authTimer);
-    if (this.data.connected || this.data.bleStatus === '连接中') veepooBle.veepooWeiXinSDKloseBluetoothAdapterManager(() => {});
+    const keepLink = this._sync?.detach(this);
+    if (!keepLink && (this.data.connected || this.data.bleStatus === '连接中')) veepooBle.veepooWeiXinSDKloseBluetoothAdapterManager(() => {});
     if (this._leaveArmed && typeof wx !== 'undefined') wx.disableAlertBeforeUnload?.();
     const currentSession = api.getSession();
     if ((!currentSession || currentSession === this._session) && captureDraft.canPersist() && (this.data.pendingReading || this.data.pendingRaw)) {
@@ -160,15 +163,18 @@ Page({
     if (this.data.connected || this.data.bleStatus === '连接中') veepooBle.veepooWeiXinSDKloseBluetoothAdapterManager(() => {});
     this.setData({ connected: false, authenticated: false, scanning: false, bleStatus: '登录已失效',
       message: '登录状态已变化。待确认上传数据会保留在本次小程序会话中，请重新登录后继续。' });
-    wx.reLaunch({ url: '/pages/index/index' });
+    // The API client already opens login when it expires a confirmed session.
+    if (api.getSession()) wx.reLaunch({ url: '/pages/index/index' });
   },
   armLeaveReminder() {
-    const pending = !!(this.data.pendingReading || this.data.pendingRaw);
+    if (this._unloaded) return;
+    const pending = this.data.measuring ? 'measuring' : (this.data.pendingReading || this.data.pendingRaw) ? 'result' : '';
     if (pending === this._leaveArmed) return;
     this._leaveArmed = pending;
     if (!pending) this._leaveConfirmed = false;
     if (typeof wx === 'undefined') return;
-    if (pending) wx.enableAlertBeforeUnload?.({ message: '这次测量尚未保存。离开后仍可在本次打开期间回来保存。' });
+    if (pending) wx.enableAlertBeforeUnload?.({ message: pending === 'measuring'
+      ? '离开会停止本次采集。要继续测量，请点取消。' : '这次测量尚未保存。离开后仍可在本次打开期间回来保存。' });
     else wx.disableAlertBeforeUnload?.();
   },
   goBack() {
@@ -302,7 +308,8 @@ Page({
     const devices = asArray(await request(`/devices/${query}`));
     if (generation !== this._deviceListGeneration || !this.isCurrentSession(session)) return;
     const eligible = devices.filter((device) => isVeepooWatch(device) && device.status !== 'deleted');
-    let deviceIndex = eligible.findIndex(device => idOf(device) === this.data.selectedDeviceId);
+    const selected = this.data.selectedDeviceId || this._sync?.deviceId();
+    let deviceIndex = eligible.findIndex(device => idOf(device) === selected);
     if (deviceIndex < 0 && eligible.length === 1) deviceIndex = 0;
     const device = eligible[deviceIndex];
     const selectedDeviceId = idOf(device);
@@ -312,6 +319,7 @@ Page({
     this.setData({ devices: eligible, deviceIndex, selectedDeviceId, needsHardwareConfirmation,
       watchSuffix: this.deviceSuffix(device), saveReceipt: null, ecgReceipt: null, historyResult: '',
       message: eligible.length > 1 && !device ? '请选择本次使用的手表。' : (eligible.length ? '' : '请连接这位患者的 Veepoo 手表，核对后即可绑定。') });
+    this._sync?.resume(this);
     if (selectedDeviceId && this.data.captureTab === 'saved') await this.loadSavedPage();
     return true;
   },
@@ -333,6 +341,7 @@ Page({
     await this.withBusy(() => this.loadDevices());
   },
   selectPatient(patientIndex) {
+    this._sync?.release(this);
     this.resetArchive();
     this._rawCapture = null;
     this._connectionGeneration += 1;
@@ -352,6 +361,7 @@ Page({
     const deviceIndex = Number(event.detail.value);
     const device = this.data.devices[deviceIndex];
     if (!device || deviceIndex === this.data.deviceIndex) return;
+    this._sync?.release(this);
     this.resetArchive();
     this._rawCapture = null;
     this._connectionGeneration += 1;
@@ -462,18 +472,15 @@ Page({
         return;
       }
       this.setData({ connected: true, bleStatus: '已连接，验证设备中…' });
-      veepooBle.veepooWeiXinSDKNotifyMonitorValueChange((payload) => {
-        if (generation === this._connectionGeneration && this.isCurrentSession()) this.onSdkEvent(payload);
-      });
-      veepooBle.veepooWeiXinSDKBLEConnectionStateChangeManager((state) => {
-        if (generation !== this._connectionGeneration) return;
-        if (state && (state.connected === false || state.connection === false)) {
-          this._connectionGeneration += 1;
-          clearTimeout(this._authTimer);
-          const interrupted = this.data.measuring;
-          this.clearCapture();
-          this.setData({ ...(interrupted && { message: '蓝牙已断开，本次采集尚未完成。请重连后再试。' }), connected: false, authenticated: false, hardwareId: '', firmware: '', confirmBinding: false, bleStatus: '连接已断开' });
-        }
+      const bridge = this._bridge = {
+        notify: payload => {
+          if (generation === this._connectionGeneration && this.isCurrentSession()) this.onSdkEvent(payload);
+        },
+        lost: () => { if (generation === this._connectionGeneration) this.watchLost('连接已断开'); },
+      };
+      veepooBle.veepooWeiXinSDKNotifyMonitorValueChange(payload => bridge.notify(payload));
+      veepooBle.veepooWeiXinSDKBLEConnectionStateChangeManager(state => {
+        if (state && (state.connected === false || state.connection === false)) bridge.lost();
       });
       setTimeout(() => {
         if (generation !== this._connectionGeneration || !this.isCurrentSession() || this.data.authenticated) return;
@@ -482,6 +489,17 @@ Page({
       }, 500);
     });
   },
+  watchLost(reason) {
+    this._connectionGeneration += 1;
+    clearTimeout(this._authTimer);
+    const interrupted = this.data.measuring;
+    this.clearCapture();
+    this.setData({ message: interrupted ? '蓝牙已断开，本次采集尚未完成。请重连后再试。' : reason,
+      connected: false, authenticated: false, hardwareId: '', firmware: '', confirmBinding: false, bleStatus: '连接已断开' });
+  },
+  startWatchSync() { this._sync?.start(this, this._bridge, veepooFeature, veepooBle); },
+  syncNow() { if (this.data.watchSync) this._sync.now(); },
+  toggleSync() { if (this.data.watchSync) this._sync.toggle(); },
   refreshCaptureOptions() {
     const features = this._features || {};
     const options = availableMeasurements(features, veepooFeature);
@@ -544,6 +562,7 @@ Page({
         }
         this.setData({ authenticated: true, needsHardwareConfirmation: !!device && match === null, watchSuffix: mac.replace(/[:-]/g, '').slice(-4), hardwareId: mac, firmware: String(content.VPDeviceVersion || ''), bleStatus: '已连接并通过设备认证', message: '' });
         this.refreshCaptureOptions();
+        this.startWatchSync();
       } else if (verified && !mac) {
         this.clearCapture();
         this.setData({ authenticated: false, hardwareId: '', firmware: '', bleStatus: '设备标识缺失', message: 'SDK 未返回设备 MAC，无法匹配系统设备。' });
@@ -658,6 +677,13 @@ Page({
     const option = this.data.measurementOptions[this.data.measurementIndex];
     const entry = option && getMeasurement(option.id);
     if (!entry || (entry.id === 'ecg' && !this.data.ecgLiveAvailable)) return;
+    // Today's activity and automatic step history share the same type 9 reply.
+    if (entry.id === 'activity' && this._sync?.blocked('stepActivity'))
+      return this.setData({ message: '上次活动读取未完成，请断开手表并重连后再读。' });
+    if (this._sync?.defer(this, () => {
+      if (this.data.captureTab === 'measure' && this.data.measurementOptions[this.data.measurementIndex]?.id === entry.id)
+        this.startMeasurement();
+    })) return;
     if (!this.freezeOwner(entry.label)) return;
     this._measurement = entry;
     if (entry.mode === 'waveform') {
@@ -672,6 +698,8 @@ Page({
   stopMeasurement(keepReading = false) {
     const entry = this._measurement;
     const readings = this._lastReadings;
+    if (this._history) this._sync?.block(this._historyId);
+    if (entry?.id === 'activity' && !readings?.length) this._sync?.block('stepActivity');
     this.clearCapture();
     if (entry && this.data.connected) {
       try { sendMeasurementCommand(veepooFeature, entry, false); } catch (_) {}
@@ -690,8 +718,9 @@ Page({
   },
   beginCapture(label, duration, timeoutMessage) {
     this._lastReadings = null;
-    this.setData({ saveReceipt: null, ecgReceipt: null, measuring: true, captureProgress: 0, captureValue: '', waveformPacketCount: 0,
+    this.setData({ deviceDetailsOpen: false, saveReceipt: null, ecgReceipt: null, measuring: true, captureProgress: 0, captureValue: '', waveformPacketCount: 0,
       message: '正在采集' + label + '…' });
+    this.armLeaveReminder();
     this._captureTimer = setTimeout(() => {
       this.stopMeasurement(!timeoutMessage);
       if (timeoutMessage) this.setData({ message: timeoutMessage });
@@ -706,8 +735,10 @@ Page({
     if (this._history) this._history.cancel();
     this._ecg = null;
     this._history = null;
+    this._historyId = '';
     this._readSingleEcgAfterLookup = false;
     this.setData({ measuring: false });
+    this.armLeaveReminder();
   },
   setHistoryKind(event) {
     if (this.data.busy || this.data.measuring || this.data.pendingReading || this.data.pendingRaw) return;
@@ -744,6 +775,13 @@ Page({
     if (!this.isCurrentSession() || !this.data.identityConfirmed || !this.data.authenticated || this.data.measuring || this.data.busy
         || this.data.pendingReading || this.data.pendingRaw) return;
     if (!option) return;
+    if (this._sync?.blocked(option.id)) return this.setData({ message: '上次读取未完成，请断开手表并重连后再读。' });
+    const selection = () => [this.data.captureTab, this.data.historyIndex, this.data.historyDay,
+      this.data.manualHistoryIndex, this.data.historyRecordId, this.data.motionModule, this.data.ecgRecordId].join('/');
+    const expected = selection();
+    if (this._sync?.defer(this, () => {
+      if (this.data.captureTab === 'history' && selection() === expected) this.startHistoryRead(option, dataId, readSingle);
+    })) return;
     const history = createVeepooHistory();
     const command = history.start(option.id, this.data.historyDay, {
       dataType: this.data.manualHistoryIndex, dataId,
@@ -754,6 +792,7 @@ Page({
     }
     if (!this.freezeOwner(option.label)) return;
     this._history = history;
+    this._historyId = option.id;
     this._readSingleEcgAfterLookup = readSingle;
     this.setData({ historyCount: 0, historyResult: '', showRawHistory: false });
     const timeoutMessage = option === ECG_HISTORY_IDS || option === ECG_HISTORY_RECORD
@@ -835,10 +874,12 @@ Page({
       if (!deviceId) throw new Error('设备已提交绑定，但服务器响应缺少设备编号。请刷新设备列表核对。');
       this.setData({ selectedDeviceId: deviceId, watchSuffix: this.deviceSuffix(device), devices: [device], deviceIndex: 0, needsHardwareConfirmation: false, confirmBinding: false,
         message: '手表已绑定，可以开始采集。' });
+      this.startWatchSync();
     });
   },
   ...savingActions(api),
   disconnect(onClosed) {
+    this._sync?.release(this);
     this.finishScan();
     this._connectionGeneration += 1;
     if (this._authTimer) clearTimeout(this._authTimer);

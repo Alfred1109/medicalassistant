@@ -1,5 +1,5 @@
 const { request, getSession } = require('../../../services/api');
-const { openCapture } = require('../../../services/navigation');
+const { openCapture, attachTab, restoreTab } = require('../../../services/navigation');
 const { apiBaseUrl } = require('../../../config');
 const { webAppUrl } = require('../../../services/webNavigation');
 
@@ -74,9 +74,13 @@ Page({
     this._patientGeneration = 0;
     this._applicationGeneration = 0;
     this._candidateGeneration = 0;
-    this.syncIdentity(options.view);
+    const tab = !options.view && attachTab?.(this, getSession(), 'admin');
+    this.syncIdentity(options.view || tab?.view);
+    if (tab?.query) this.onBusinessQuery({ detail: { value: tab.query } });
   },
 
+  onPageScroll({ scrollTop }) { if (this._tab) this._tab.scrollTop = scrollTop; },
+  onReady() { this._tabReady = true; restoreTab?.(this); },
   onShow() {
     if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     if (this.syncIdentity() && this.data.view === 'overview') this.refreshCurrentView();
@@ -122,7 +126,9 @@ Page({
         patientSkip: 0, patientQuery: '', patientQueryDirty: false, patientHasMore: false, patientLoading: false,
         applicationLoading: false, applicationError: '', pendingApplicationCount: null, ...EMPTY_CANDIDATES,
         reviewDecision: '', evidenceReference: '', rejectionReason: '', decisionLoading: false, error: '' });
-      this.setView(['patients', 'applications', 'business'].includes(initialView) ? initialView : 'overview');
+      const saved = this._tabSession === session && this._tab?.view === initialView ? this._tab : null;
+      if (saved?.patientQuery) this.setData({ patientQuery: saved.patientQuery });
+      this.setView(['patients', 'applications', 'business'].includes(initialView) ? initialView : 'overview', saved?.intent, saved?.status);
       return true;
     }
     return true;
@@ -136,7 +142,14 @@ Page({
       && key === `${session.role}:${String(user.id || user._id || user.actor_id || '')}:${String(session.sessionId || '')}`);
   },
 
-  setView(view, intent) {
+  onReachBottom() {
+    const d = this.data;
+    if (d.reviewApplication || d.error || d.applicationError) return;
+    if (d.view === 'patients' && d.patientHasMore) return this.loadMorePatients();
+    if (d.view === 'applications' && d.applicationMore) return this.loadMoreApplications();
+  },
+
+  setView(view, intent, status = 'pending') {
     if (!this.isCurrent() || this.data.decisionLoading || !['overview', 'patients', 'applications', 'business'].includes(view)) return;
     this._patientGeneration += 1;
     this._applicationGeneration += 1;
@@ -144,8 +157,9 @@ Page({
     if (view === 'overview' && this.data.businessQuery) this.clearBusinessQuery();
     const captureIntent = view === 'patients' && intent === 'ecg-history' ? 'ecg-history' : '';
     this._syncGeneration += 1;
+    if (this._tab) Object.assign(this._tab, { view, intent: captureIntent, status });
     if (view !== this.data.view && typeof wx.pageScrollTo === 'function') wx.pageScrollTo({ scrollTop: 0, duration: 0 });
-    this.setData({ ...emptySync, view, searchOpen: false, captureIntent, applications: [], applicationStatus: 'pending', applicationMore: false, applicationsLoaded: false, patientLoading: false, applicationLoading: false,
+    this.setData({ ...emptySync, view, searchOpen: false, captureIntent, applications: [], applicationStatus: status, applicationMore: false, applicationsLoaded: false, patientLoading: false, applicationLoading: false,
       reviewApplication: null, applicationError: '', error: '', ...EMPTY_CANDIDATES });
     if (view === 'patients' && !this.data.patientQueryDirty) this.loadPatients(true);
     else if (view === 'applications' || view === 'overview') this.refreshCurrentView();
@@ -191,6 +205,7 @@ Page({
 
   onBusinessQuery(event) {
     const businessQuery = String(event.detail.value || '').slice(0, 100);
+    if (this._tab) this._tab.query = businessQuery;
     const query = businessQuery.trim().toLowerCase();
     const matches = text => text.toLowerCase().includes(query);
     this.setData({
@@ -227,6 +242,7 @@ Page({
     const patientQuery = String(event.detail.value || '').slice(0, 100);
     if (patientQuery === this.data.patientQuery) return;
     this._patientGeneration += 1;
+    if (this._tab) this._tab.patientQuery = patientQuery;
     this.setData({ patientQuery, patientQueryDirty: true, patients: [], patientSkip: 0,
       patientHasMore: false, patientLoading: false, error: '' });
   },
@@ -302,6 +318,7 @@ Page({
     if (!this.isCurrent() || this.data.view !== 'applications' || this.data.reviewApplication ||
         !applicationFilters.some(filter => filter.key === status) || this.data.applicationStatus === status) return;
     this._applicationGeneration += 1;
+    if (this._tab) this._tab.status = status;
     this.setData({ applicationStatus: status, applications: [], applicationMore: false, applicationLoading: false });
     return this.loadApplications();
   },

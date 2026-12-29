@@ -31,6 +31,7 @@ function harness(handler, { miniToken = 'test-token', storedToken = '' } = {}) {
     wx, Page(definition) { page = definition; }, Date, Promise, Number, String, Array, Math, Intl,
     encodeURIComponent, JSON,
     require(name) {
+      if (name === '../../../services/leaveReminder') return require('../miniprogram/services/leaveReminder');
       if (name === '../../../services/api') return api;
       if (name === '../../../services/trainingCycles') return require('../miniprogram/services/trainingCycles');
       if (name === '../../../shared/contracts') return require('../miniprogram/shared/contracts');

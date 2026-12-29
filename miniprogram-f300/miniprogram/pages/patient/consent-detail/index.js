@@ -12,6 +12,13 @@ const statusLabels = { pending: '待阅读与回应', signed: '已同意', decli
 Page({
   data: { documentId: '', document: null, signedName: '', accountName: '', loading: false, loaded: false, submitting: false, error: '' },
   onLoad(options) { this.setData({ documentId: String(options.document_id || '') }); },
+  guardSignature() {
+    const active = !!this.navigationState();
+    if (typeof wx === 'undefined' || !!this._guarded === active) return;
+    this._guarded = active;
+    if (active) wx.enableAlertBeforeUnload?.({ message: '签署操作尚未完成，离开将关闭当前填写。' });
+    else wx.disableAlertBeforeUnload?.();
+  },
   onShow() {
     if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     const session = getSession() || {};
@@ -25,6 +32,7 @@ Page({
     if (this._sessionKey !== key) this.setData({ document: null, signedName: '', accountName, loaded: false, error: '' });
     else if (accountName !== this.data.accountName) this.setData({ accountName });
     this._sessionKey = key;
+    this.guardSignature();
     this.loadDocument(session);
   },
   async onPullDownRefresh() { try { await this.loadDocument(); } finally { wx.stopPullDownRefresh(); } },
@@ -39,15 +47,19 @@ Page({
     try {
       const document = await request(`/consent/documents/${encodeURIComponent(this.data.documentId)}`);
       if (!sameSession(session)) return this.setData({ document: null, signedName: '', loaded: true, error: '登录状态已变化，请重新进入患者页面。' });
-      this.setData({ document: { ...document, status_label: statusLabels[document.status] || '状态未说明' }, signedName: document.signed_name || '', loaded: true, error: '' });
+      const unchanged = document.status === 'pending' && this.data.document?.status === 'pending' &&
+        this.data.document.id === document.id && this.data.document.body === document.body && this.data.document.title === document.title;
+      this.setData({ document: { ...document, status_label: statusLabels[document.status] || '状态未说明' },
+        signedName: unchanged ? this.data.signedName : document.signed_name || '', loaded: true, error: '' });
+      this.guardSignature();
     } catch (error) {
       if (!sameSession(session)) return this.setData({ document: null, signedName: '', loaded: true, error: '登录状态已变化，请重新进入患者页面。' });
       this.setData({ document: null, loaded: true, error: error.message || '暂时无法读取同意书。' });
     } finally { this.setData({ loading: false }); }
   },
-  onSignedNameInput(event) { this.setData({ signedName: event.detail.value }); },
+  onSignedNameInput(event) { this.setData({ signedName: event.detail.value }); this.guardSignature(); },
   fillAccountName() {
-    if (this.data.accountName) this.setData({ signedName: this.data.accountName });
+    if (this.data.accountName) this.onSignedNameInput({ detail: { value: this.data.accountName } });
   },
   confirmAccept() {
     const name = String(this.data.signedName || '').trim();
@@ -83,7 +95,7 @@ Page({
       const pages = getCurrentPages();
       const listPage = pages.length > 1 ? pages[pages.length - 2] : null;
       if (listPage && typeof listPage.loadDocuments === 'function') await listPage.loadDocuments(session);
-    } finally { this.setData({ submitting: false }); }
+    } finally { this.setData({ submitting: false }); this.guardSignature(); }
   },
   retryDocument() { return this.loadDocument(); },
   navigationState() {

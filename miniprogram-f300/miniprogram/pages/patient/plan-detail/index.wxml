@@ -248,5 +248,5 @@
     </view>
   </block>
 </view>
-<role-nav current="plans" theme-class="{{themeClass}}" />
+<role-nav wx:if="{{journal && !recordingOpen}}" current="plans" theme-class="{{themeClass}}" />
 <training-recorder class="{{themeClass}}" wx:if="{{recordingOpen}}" title="{{feedbackItems[selectedItemIndex].name}}" bind:dismiss="closeRecorder" bind:accept="acceptRecording" />

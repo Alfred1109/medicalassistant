@@ -46,3 +46,9 @@ button.quick-chip.selected {
 }
 
 .plan-reference { padding: 16rpx 0; color: var(--accent); font-weight: 600; }
+
+.record-tabs { display:flex; gap:8rpx; padding:8rpx; border-radius:18rpx; background:var(--line); }
+.record-tabs button { flex:1; margin:0; min-height:44px; padding:0; color:var(--muted); font-size:var(--type-status); background:transparent; }
+.record-tabs button.current { background:var(--surface); color:var(--accent); font-weight:700; }
+.record-save { position:sticky; bottom:0; background:var(--surface); border-top:1rpx solid var(--line); margin-top:18rpx; padding:14rpx 0 calc(12rpx + max(var(--safe-bottom, 0px), env(safe-area-inset-bottom, 0px))); z-index:2; }
+.record-save button.primary { margin-top:8rpx; }

@@ -1,5 +1,5 @@
-<view wx:if="{{items.length}}" class="role-nav-spacer" style="--device-bottom: {{bottomInset}}px"></view>
-<view wx:if="{{items.length}}" class="role-dock">
+<view wx:if="{{showDock && items.length}}" class="role-nav-spacer" style="--device-bottom: {{bottomInset}}px"></view>
+<view wx:if="{{showDock && items.length}}" class="role-dock">
   <slot />
 <view style="--device-bottom: {{bottomInset}}px" class="role-nav {{patient ? 'patient-nav' : (doctor ? 'doctor-nav' : 'staff-nav')}} {{themeClass}}">
   <button wx:for="{{items}}" wx:key="key" class="role-nav-item {{activeKey === item.key ? 'active' : ''}}"

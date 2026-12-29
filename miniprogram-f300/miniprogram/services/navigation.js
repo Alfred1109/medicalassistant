@@ -56,6 +56,30 @@ function matchesTopLevelPage(page, url) {
   return Object.keys(options).length === 0;
 }
 
+// Only remember transient UI state for the lifetime of this confirmed session.
+const tabs = new WeakMap();
+function tabState(session, name) {
+  if (!session?.identityConfirmed) return;
+  if (!tabs.has(session)) tabs.set(session, new Map());
+  const views = tabs.get(session);
+  if (!views.has(name)) views.set(name, {});
+  return views.get(name);
+}
+function restoreTab(page) {
+  const top = page._restoreTop;
+  if (!top || !page._tabReady || !page._tab || page._tab !== tabState(page._tabSession, page._tabKey)) return;
+  if (typeof getCurrentPages === 'function' && getCurrentPages().slice(-1)[0] !== page) return;
+  page._restoreTop = 0;
+  wx.pageScrollTo?.({ scrollTop: top, duration: 0 });
+}
+function attachTab(page, session, name) {
+  page._tabSession = session;
+  page._tabKey = name;
+  page._tab = tabState(session, name);
+  page._restoreTop = page._tab?.scrollTop || 0;
+  return page._tab;
+}
+
 let switchingTopLevel = false;
 
 function switchTopLevel(url, confirmedPages) {
@@ -66,10 +90,10 @@ function switchTopLevel(url, confirmedPages) {
   const pages = getCurrentPages();
   const current = pages.length - 1;
   // A tab change can unload a parent form too (e.g. feedback → assistant → profile).
+  const authRoot = pages.length && '/' + pages[0].route === AUTH_HOME;
   let keep = current;
-  while (keep > 0 && !matchesTopLevelPage(pages[keep], url)) keep--;
+  while (keep >= 0 && !matchesTopLevelPage(pages[keep], url)) keep--;
   const leaving = pages.slice(keep + 1);
-  if (current === 0 && '/' + pages[0].route !== AUTH_HOME) leaving.push(pages[0]);
   const states = leaving.map(page => page.navigationState?.());
   if (states.includes('pending')) {
     wx.showToast({ title: '正在提交，请稍候', icon: 'none' });
@@ -90,7 +114,7 @@ function switchTopLevel(url, confirmedPages) {
     });
     return;
   }
-  for (let index = current; index > 0; index -= 1) {
+  for (let index = current; index >= 0; index -= 1) {
     if (!matchesTopLevelPage(pages[index], url)) continue;
     if (index !== current) {
       switchingTopLevel = true;
@@ -98,11 +122,12 @@ function switchTopLevel(url, confirmedPages) {
     } else pages[index].onSelectTopLevel?.();
     return;
   }
-  // Keep the authenticated root page available for logout and OneID renewal.
   switchingTopLevel = true;
-  if (!pages.length || '/' + pages[0].route !== AUTH_HOME || current === 1) redirect();
+  // A switch from a subpage must not leave an unrelated root underneath it.
+  if (!authRoot && current > 0) wx.reLaunch({ url, fail, complete });
+  else if (!pages.length || !authRoot || current === 1) redirect();
   else if (current === 0) wx.navigateTo({ url, fail, complete });
   else wx.navigateBack({ delta: current - 1, success: redirect, fail: () => { complete(); fail(); } });
 }
 
-module.exports = { AUTH_HOME, getRoleHome, getRoleNavigation, returnToRoleHome, openCapture, openMetricHistory, switchTopLevel };
+module.exports = { matchesTopLevelPage, attachTab, restoreTab, AUTH_HOME, getRoleHome, getRoleNavigation, returnToRoleHome, openCapture, openMetricHistory, switchTopLevel };

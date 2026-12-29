@@ -60,6 +60,7 @@ Page({
     }
     if (!this.data.webviewUrl && !this.data.loading && !this.data.saving) this.loadTasks(true);
   },
+  navigationState() { if (this.data.saving) return 'pending'; },
   onUnload() {
     this._identityKey = '';
     this._patientFilterRequest = null;
@@ -147,6 +148,16 @@ Page({
       }
     } finally { if (generation === this._generation && this.isCurrent(identityKey)) this.setData({ loading: false }); }
   },
+  async onPullDownRefresh() {
+    try {
+      if (this.data.saving || this.data.createOpen || !this.isCurrent(this._identityKey)) return;
+      if (this.data.patientFilterOpen) await this.searchPatients();
+      else await this.refresh();
+    } finally { wx.stopPullDownRefresh(); }
+  },
+  onReachBottom() {
+    if (!this.data.createOpen && !this.data.patientFilterOpen && !this.data.error && this.data.hasMore && !this.data.saving) return this.loadMore();
+  },
   async refresh() { await this.loadTasks(true); },
   async loadMore() { await this.loadTasks(false); },
   patientQuery() { return this.data.patientId ? `&patient_id=${encodeURIComponent(this.data.patientId)}` : ''; },
@@ -161,6 +172,11 @@ Page({
     const index = Number(event.detail.value);
     if (!Number.isInteger(index) || !this.data.statusOptions[index] || index === this.data.statusIndex) return;
     return this.setListFilter({ statusIndex: index });
+  },
+  onPanelLeave() {
+    if (this.data.patientFilterOpen) this.closePatientFilter();
+    else if (this.data.createOpen && this.data.saving) this.setData({ createOpen: false, message: '正在提交任务…' });
+    else if (this.data.createOpen) this.closeCreate();
   },
   openPatientFilter() {
     if (this.data.saving || !this.isCurrent(this._identityKey)) return;
@@ -213,7 +229,7 @@ Page({
     return this.setListFilter({ patientId: selected?.id || '', patientName: selected?.name || '' });
   },
   async openCreate() {
-    if (this.data.candidateLoading || this.data.saving) return;
+    if (this.data.createOpen || this.data.candidateLoading || this.data.saving) return;
     const generation = ++this._candidateGeneration;
     this._followupGeneration += 1;
     this._followupPatientId = '';
@@ -247,9 +263,10 @@ Page({
   },
   closeCreate() {
     if (this.data.saving) return;
+    this._candidateGeneration += 1;
     this._followupGeneration += 1;
     this._followupPatientId = '';
-    this.setData({ createOpen: false, followupLoading: false });
+    this.setData({ createOpen: false, candidateLoading: false, followupLoading: false });
   },
   onPatientChange(event) {
     const patientIndex = Number(event.detail.value);
@@ -340,7 +357,7 @@ Page({
     } catch (error) {
       if (this.isCurrent(identityKey)) {
         if (error.statusCode === 401) this.clearState('登录已失效，请重新登录。');
-        else this.setData({ error: error.message || '创建问卷任务失败。' });
+        else this.setData({ createOpen: true, message: '', error: error.message || '创建问卷任务失败。' });
       }
     } finally { if (this.isCurrent(identityKey)) this.setData({ saving: false }); }
   },

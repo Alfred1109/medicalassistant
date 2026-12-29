@@ -96,6 +96,8 @@ class OidcConfigurationTests(unittest.TestCase):
         self.assertFalse(mini_bearer_route("POST", "/api/auth/access-applications/invalid/decision"))
         self.assertTrue(mini_bearer_route("POST", "/api/devices/0123456789abcdef01234567/veepoo/readings"))
         self.assertTrue(mini_bearer_route("POST", "/api/devices/0123456789abcdef01234567/veepoo/ecg"))
+        self.assertTrue(mini_bearer_route("POST", "/api/devices/0123456789abcdef01234567/veepoo/sync"))
+        self.assertFalse(mini_bearer_route("GET", "/api/devices/0123456789abcdef01234567/veepoo/sync"))
         self.assertFalse(mini_bearer_route("GET", "/api/devices/0123456789abcdef01234567/veepoo/ecg"))
         self.assertTrue(mini_bearer_route("GET", "/api/devices/0123456789abcdef01234567/data"))
         detail = "/api/devices/0123456789abcdef01234567/data/0123456789abcdef01234568"

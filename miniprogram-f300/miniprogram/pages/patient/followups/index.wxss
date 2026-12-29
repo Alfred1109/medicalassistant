@@ -40,3 +40,7 @@ button.filter-tab::after { border: 0; }
 .reply-field, .reply-reason { box-sizing: border-box; width: 100%; margin-top: 12rpx; border-radius: 14rpx; background: var(--canvas); border: 1rpx solid var(--line); padding: 18rpx; font-size: var(--type-body); }
 .reply-field { min-height: 84rpx; }
 .reply-reason { height: 150rpx; }
+
+.reply-sheet { padding:32rpx var(--page-gutter) calc(28rpx + max(var(--safe-bottom, 0px), env(safe-area-inset-bottom, 0px))); color:var(--ink); background:var(--surface); max-height:88vh; box-sizing:border-box; overflow-y:auto; }
+.reply-sheet .reply-actions { position:sticky; bottom:0; background:var(--surface); padding-top:10rpx; }
+.reply-sheet .reply-reason { box-sizing:border-box; width:100%; }

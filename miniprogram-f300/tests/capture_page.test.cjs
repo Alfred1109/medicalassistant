@@ -15,7 +15,7 @@ const watchFixture = {
   advertisData: Uint8Array.of(0xf8, 0xf8, 0x55, 0x44, 0x33, 0x22, 0x11, 0x02).buffer,
 };
 
-async function createPage(actor, query, responseForRequest) {
+async function createPage(actor, query, responseForRequest, shared) {
   const requests = [];
   const navigations = [];
   const redirects = [];
@@ -27,6 +27,8 @@ async function createPage(actor, query, responseForRequest) {
   const deviceFor = (patientId) => ({ id: 'f300-1', model: 'Veepoo F300', name: 'F300', patient_id: patientId,
     settings: { veepoo_hardware_id: WATCH_MAC } });
   const wx = {
+    enableAlertBeforeUnload({ message }) { radio.leaveMessage = message; },
+    disableAlertBeforeUnload() { radio.leaveMessage = ''; },
     getStorageSync() { return ''; },
     removeStorageSync() {},
     request(options) {
@@ -77,9 +79,15 @@ async function createPage(actor, query, responseForRequest) {
         draw() { previews.push(canvasId); } };
     },
   };
-  const api = createClient('https://test.invalid/api', () => wx);
-  api.setMiniToken('test-session');
-  api.setSession(actor);
+  const api = shared?.api || createClient('https://test.invalid/api', () => wx);
+  if (!shared?.api) {
+    api.setMiniToken('test-session');
+    api.setSession(actor);
+  }
+  if (shared && !shared.api) {
+    shared.api = api;
+    shared.watchSync = require('../miniprogram/services/watchSync').createWatchSync(api);
+  }
   let definition;
   const ble = {
     veepooWeiXinSDKStartScanDeviceAndReceiveScanningDevice(callback) { radio.scans += 1; radio.discovery = callback; },
@@ -93,12 +101,13 @@ async function createPage(actor, query, responseForRequest) {
     veepooWeiXinSDKBLEConnectionStateChangeManager(callback) { radio.state = callback; },
   };
   const feature = {
+    ...(shared && { veepooReadStepCalorieDistanceManager() { radio.activity = true; } }),
     veepooBlePasswordCheckManager() {},
     veepooSendECGmeasureStartDataManager() {},
     veepooSendECGmeasureStopDataManager() {},
   };
   const context = {
-    wx,
+    wx, getApp() { return shared; },
     Page(value) { definition = value; },
     getCurrentPages() { return [{ route: 'pages/index/index' }, { route: 'pages/patient/home/index' }]; },
     Date, Promise, Number, String, Array, Math, Object, JSON,
@@ -137,6 +146,46 @@ async function createPage(actor, query, responseForRequest) {
 }
 
 async function run() {
+  const app = {};
+  const patient = { id: 'owner', role: 'patient' };
+  const initial = await createPage(patient, {}, null, app);
+  initial.page.beginCapture('心率', 60000);
+  assert.match(initial.radio.leaveMessage, /停止本次采集/);
+  initial.page.setData({ pendingReading: { heartRate: 72 } });
+  initial.page.clearCapture();
+  assert.match(initial.radio.leaveMessage, /尚未保存/);
+  initial.page.setData({ pendingReading: null });
+  initial.page.armLeaveReminder();
+  assert.equal(initial.radio.leaveMessage, '');
+  initial.radio.discovery([watchFixture]);
+  initial.radio.connection({ connection: true });
+  assert.equal(initial.page.data.watchSync, null);
+  initial.radio.notifications({ type: 1, content: { VPDeviceAck: 'successfulVerification', VPDeviceMAC: WATCH_MAC } });
+  assert.equal(initial.page.data.watchSync.running, true);
+  initial.page.toggleSync();
+  initial.page.onUnload();
+  assert.equal(initial.radio.closeCalls, 0);
+  const returned = await createPage(patient, {}, null, app);
+  assert.equal(returned.radio.scans, 0, 'the original authenticated link survives page navigation');
+  assert.equal(returned.page.data.watchSync.paused, true);
+  assert.equal(returned.page.data.authenticated, true);
+  const activity = returned.page.data.measurementOptions.findIndex(row => row.id === 'activity');
+  returned.page.selectMeasurement({ detail: { value: activity } });
+  returned.page.startMeasurement();
+  assert.equal(returned.radio.activity, true);
+  returned.page.endMeasurement();
+  assert.equal(app.watchSync.blocked('stepActivity'), true);
+  returned.page.startMeasurement();
+  assert.match(returned.page.data.message, /重连/);
+  initial.radio.notifications({ type: 9, name: '读取实时计步数，卡路里，距离', content: { day: 'today', step: 999 } });
+  assert.equal(returned.page.data.measuring, false);
+  assert.equal(returned.page.data.pendingReading, null);
+  initial.radio.state({ connected: false });
+  assert.equal(returned.page.data.connected, false);
+  assert.equal(returned.page.data.watchSync, null);
+  assert.match(returned.page.data.message, /补同步/);
+  app.api.clearSession();
+
   const doctor = await createPage({ id: 'doctor-1', role: 'doctor', identityConfirmed: true, user: { id: 'doctor-1', role: 'doctor' } },
     { patientId: 'patient-2', view: 'saved' });
   assert.equal(doctor.page.data.loggedIn, true);

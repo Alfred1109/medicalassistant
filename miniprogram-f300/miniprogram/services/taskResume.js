@@ -72,6 +72,7 @@ function recoverExpiredTask(runtime, session, pages = typeof getCurrentPages ===
 function openLogin(runtime) {
   if (openingLogin || !runtime?.reLaunch) return;
   openingLogin = true;
+  runtime.disableAlertBeforeUnload?.();
   runtime.reLaunch({
     url: AUTH_HOME,
     fail: () => runtime.showToast?.({ title: '无法打开登录页，请返回后重试。', icon: 'none' }),

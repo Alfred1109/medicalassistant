@@ -38,6 +38,13 @@ test('role navigation keeps the auth root and returns directly to an existing to
   component.refresh();
   assert.deepEqual(Array.from(component.data.items, item => item.label), ['康复', '联系', '发现', '我的']);
   assert.equal(component.data.items.find(item => item.key === 'messages').showsUnread, true);
+  assert.equal(component.data.showDock, true);
+  pages.push({ route: 'pages/patient/home/index', options: { view: 'tasks' } });
+  component.refresh();
+  assert.equal(component.data.showDock, false);
+  pages.pop();
+  component.refresh();
+  assert.equal(component.data.showDock, true);
   definition.observers['current, patient, doctor'].call(component, 'messages', true, false);
   assert.equal(component.data.activeKey, 'messages');
   definition.observers['current, patient, doctor'].call(component, 'followups', true, false);

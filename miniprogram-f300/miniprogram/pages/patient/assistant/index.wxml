@@ -1,6 +1,5 @@
-<view class="page dialogue {{themeClass}}">
+<view class="page dialogue {{themeClass}}" style="--safe-bottom:{{keyboardHeight ? 0 : (safeBottom || 0)}}px; padding-bottom:calc(170rpx + var(--safe-bottom) + {{keyboardHeight || 0}}px)">
   <page-back id="page-back" />
-  <view class="identity"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/assistant.svg" />康复助手</view>
   <view class="shortcuts">
     <button class="link" data-key="ecg" bindtap="openShortcut">手表心电</button>
     <button class="link" data-key="education" bindtap="openShortcut">宣教课程</button>
@@ -25,11 +24,9 @@
     <view class="label">仅引用方案摘要</view>
     <button wx:for="{{questions}}" wx:key="*this" class="question" data-index="{{index}}" bindtap="prepareQuestion">{{item}}</button>
   </view>
-  <role-nav current="assistant" theme-class="{{themeClass}}">
-    <view class="write-bar">
-      <voice-input class="voice-entry" compact target="{{version}}" value="{{draft}}" limit="{{1200}}" disabled="{{!loaded || busy}}" bind:insert="input" />
-      <textarea placeholder-class="question-placeholder" cursor-spacing="24" aria-label="向康复助手提问" value="{{draft}}" bindinput="input" maxlength="1200" disabled="{{!loaded || busy}}" placeholder="输入康复问题…" />
-      <button class="send-btn" type="primary" loading="{{busy}}" disabled="{{busy || !loaded || !draft}}" bindtap="send">发送</button>
-    </view>
-  </role-nav>
+  <view class="write-bar" style="bottom:{{keyboardHeight || 0}}px">
+    <voice-input class="voice-entry" compact target="{{version}}" value="{{draft}}" limit="{{1200}}" disabled="{{!loaded || busy}}" bind:insert="input" />
+    <textarea placeholder-class="question-placeholder" fixed="{{true}}" adjust-position="{{false}}" bindkeyboardheightchange="keyboard" aria-label="向康复助手提问" value="{{draft}}" bindinput="input" maxlength="1200" disabled="{{!loaded || busy}}" placeholder="输入康复问题…" />
+    <button class="send-btn" type="primary" loading="{{busy}}" disabled="{{busy || !loaded || !draft}}" bindtap="send">发送</button>
+  </view>
 </view>

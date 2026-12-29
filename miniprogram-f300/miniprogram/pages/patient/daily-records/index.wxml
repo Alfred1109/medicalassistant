@@ -1,10 +1,12 @@
 <view class="page {{themeClass}}">
   <page-back id="page-back" />
-  <view class="heading"><view class="entry-heading art-heading"><view class="title">日常记录</view><image class="art-side" mode="aspectFit" aria-hidden="true" src="/art/sprout.svg" /></view></view>
-  <view class="card">
-    <view class="section-title">{{todayPending || existingToday ? '今日记录' : editingRecordId ? '编辑记录' : '新增记录'}}</view>
+  <view wx:if="{{!todayPending && !existingToday}}" class="record-tabs" role="tablist" aria-label="日常记录">
+    <button role="tab" aria-selected="{{!history}}" class="{{!history ? 'current' : ''}}" bindtap="selectPanel" data-panel="edit">{{editingRecordId ? '编辑记录' : '新增记录'}}</button>
+    <button role="tab" aria-selected="{{!!history}}" class="{{history ? 'current' : ''}}" bindtap="selectPanel" data-panel="history">历史记录</button>
+  </view>
+  <view wx:if="{{!history}}" class="card">
     <picker mode="date" value="{{date}}" disabled="{{saving || deletingRecordId || deleteConfirming}}" bindchange="onDateChange"><view class="field">日期：{{date}}</view></picker>
-    <view class="label">备注<text class="required">必填</text></view><textarea disabled="{{saving || deletingRecordId || deleteConfirming}}" class="textarea" maxlength="2000" placeholder="记录其他身体变化或情况" value="{{note}}" bindinput="onNoteInput" />
+    <view class="label">备注<text class="required">必填</text></view><textarea aria-label="备注，必填" cursor-spacing="86" disabled="{{saving || deletingRecordId || deleteConfirming}}" class="textarea" maxlength="2000" placeholder="记录其他身体变化或情况" value="{{note}}" bindinput="onNoteInput" />
     <voice-input target="{{editingRecordId}}" value="{{note}}" limit="{{2000}}" disabled="{{saving || deletingRecordId || deleteConfirming}}" bind:insert="onNoteInput" />
     <view class="label">疼痛程度（0–10）<text class="required">必填</text></view>
     <view class="quick-chips">
@@ -40,11 +42,13 @@
       <button class="secondary" data-id="{{existingToday}}" bindtap="editRecord">修改原记录</button>
       <button class="secondary" bindtap="continueNew">保留填写，继续新增</button>
     </view>
-    <view wx:if="{{error}}" class="error">{{error}}</view><view wx:if="{{success}}" class="success">{{success}}</view>
+    <view class="record-save" style="--safe-bottom:{{safeBottom || 0}}px">
+    <view wx:if="{{error}}" class="error" role="alert">{{error}}</view><view wx:if="{{success}}" class="success" aria-live="polite">{{success}}</view>
     <button class="primary" loading="{{saving}}" disabled="{{saving || deletingRecordId || deleteConfirming || todayPending || existingToday || exerciseCompleted === null}}" bindtap="saveRecord">{{editingRecordId ? '保存修改' : '保存记录'}}</button>
     <button wx:if="{{editingRecordId}}" class="secondary" disabled="{{saving}}" bindtap="cancelEdit">取消编辑</button>
+    </view>
   </view>
-  <block wx:if="{{!todayPending && !existingToday}}">
+  <block wx:if="{{history && !todayPending && !existingToday}}">
   <view class="history-tools"><view class="section-heading">历史记录</view>
     <picker mode="date" value="{{historyDate || date}}" disabled="{{saving || deletingRecordId || deleteConfirming}}" bindchange="changeHistoryDate"><view class="history-date">{{historyDate || '按日期查看'}} ⌄</view></picker>
     <button wx:if="{{historyDate}}" class="history-clear" disabled="{{saving || deletingRecordId || deleteConfirming}}" bindtap="changeHistoryDate">全部日期</button>
@@ -64,4 +68,3 @@
   <view wx:if="{{loadError && !saving}}" class="load-error">{{loadError}}<button class="retry" bindtap="loadRecords">重试读取</button></view>
   </block>
 </view>
-<role-nav current="daily" theme-class="{{themeClass}}" />

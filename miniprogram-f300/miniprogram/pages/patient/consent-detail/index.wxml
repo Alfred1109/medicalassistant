@@ -26,4 +26,4 @@
     <view class="footnote">仅记录同意状态，非电子签名认证</view>
   </block>
 </view>
-<role-nav current="todos" theme-class="{{themeClass}}" />
+<role-nav wx:if="{{document.status !== 'pending'}}" current="todos" theme-class="{{themeClass}}" />

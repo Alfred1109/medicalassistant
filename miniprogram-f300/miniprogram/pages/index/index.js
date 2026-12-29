@@ -310,7 +310,9 @@ Page({
     this._openingRoleHome = true;
     const originalTask = takeTaskResume(session);
     const finish = () => { this._openingRoleHome = false; };
-    wx.navigateTo({
+    // The authenticated destination becomes the root. Profile owns sign-out.
+    const enterHome = wx.redirectTo || wx.navigateTo;
+    enterHome({
       url: this.data.roleHome,
       success: () => {
         if (!originalTask || api.getSession() !== session) return finish();

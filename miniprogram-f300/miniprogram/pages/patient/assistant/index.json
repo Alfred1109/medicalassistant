@@ -4,7 +4,6 @@
   "backgroundColor": "#f2f4f3",
   "usingComponents": {
     "page-back": "../../../components/page-back/index",
-    "voice-input": "../../../components/voice-input/index",
-    "role-nav": "../../../components/role-nav/index"
+    "voice-input": "../../../components/voice-input/index"
   }
 }

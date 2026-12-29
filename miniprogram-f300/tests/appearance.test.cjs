@@ -112,3 +112,13 @@ test('reading inherits independently, follows the device and never alters color 
   await theme.select(page,'reading','standard');
   assert.match(page.data.themeClass,/reading-standard/);
 });
+
+test('fixed actions receive the current device inset, including after a window change', async t => {
+  const { page } = fixture(t, 'patient');
+  global.wx.getWindowInfo = () => ({ screenHeight: 844, safeArea: { bottom: 810 } });
+  await theme.syncPageTheme(page);
+  assert.equal(page.data.safeBottom, 34);
+  global.wx.getWindowInfo = () => ({ screenHeight: 568, safeArea: { bottom: 568 } });
+  await theme.syncPageTheme(page);
+  assert.equal(page.data.safeBottom, 0);
+});

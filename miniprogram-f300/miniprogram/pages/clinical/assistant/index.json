@@ -1,7 +1,6 @@
 {
   "navigationBarTitleText": "AI 助手",
   "usingComponents": {
-    "page-back": "../../../components/page-back/index",
-    "role-nav": "../../../components/role-nav/index"
+    "page-back": "../../../components/page-back/index"
   }
 }

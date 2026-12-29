@@ -1,53 +1,9 @@
-<view class="page {{session.role === 'patient' ? 'patient-layout' : 'staff-layout'}} {{session && messageView === 'conversations' && mobileListCollapsed ? 'thread-layout' : ''}} {{themeClass}}">
-  <page-back id="page-back" main="{{messageView === 'conversations'}}" />
-  <view wx:if="{{error}}" class="notice error">{{error}}</view>
-  <view wx:if="{{notice}}" class="notice">{{notice}}</view>
-
-  <view wx:if="{{session && messageView === 'conversations'}}" class="layout">
-    <view class="list-card {{mobileListCollapsed ? 'list-collapsed' : ''}}">
-      <button wx:if="{{session.role !== 'patient'}}" class="assistant-link inbox-link" bindtap="openBusinessInbox" hover-class="inbox-pressed">
-        <view class="inbox-icon" aria-hidden="true"><view class="inbox-icon-lines"></view></view>
-        <view class="inbox-copy"><view class="name">业务通知</view><view class="muted">健康预警和业务提醒</view></view>
-        <text wx:if="{{notificationCount > 0}}" class="badge">{{notificationCount > 99 ? '99+' : notificationCount}}</text>
-        <text class="inbox-arrow" aria-hidden="true">›</text>
-      </button>
-      <button wx:if="{{session.role === 'patient'}}" class="assistant-link inbox-link" hover-class="inbox-pressed" bindtap="openAssistant">
-        <image class="entry-icon" aria-hidden="true" src="/pages/patient/home/icons/assistant.svg" /><view class="inbox-copy"><view class="name">康复助手</view><view class="muted">AI 对话 · 不自动转发</view></view><text aria-hidden="true">›</text>
-      </button>
-      <view class="list-heading">
-        <view class="list-title">{{session.role === 'patient' ? '我的医护' : '医患会话'}}</view>
-        <view class="list-actions">
-          <button class="refresh" loading="{{loading}}" disabled="{{loading}}" bindtap="refreshCurrent" aria-label="刷新会话">↻</button>
-          <button class="new-chat" bindtap="showContactDirectoryNotice">{{session.role === 'patient' ? '联系医护' : '新建会话'}}</button>
-        </view>
-      </view>
-      <input wx:if="{{conversations.length}}" class="conversation-search" value="{{searchQuery}}" placeholder="按姓名查找已加载会话" confirm-type="search" bindinput="onSearchInput" />
-      <view wx:if="{{loading && !conversations.length}}" class="empty">正在加载会话…</view>
-      <view wx:elif="{{!conversations.length}}" class="empty">
-        <image class="art-empty" mode="aspectFit" aria-hidden="true" src="/art/letter.svg" /><view>还没有沟通会话</view>
-      </view>
-      <view wx:elif="{{!visibleConversations.length}}" class="empty">已加载的会话中没有匹配结果。</view>
-      <view wx:else class="conversation-list">
-        <button wx:for="{{visibleConversations}}" wx:key="id" class="conversation {{activeId === item.id ? 'selected' : ''}}" data-id="{{item.id}}" bindtap="selectConversation" disabled="{{sending || addingAttachment}}">
-          <view class="conversation-top">
-            <text class="name">{{item.other_user.name || '系统用户'}}</text>
-            <text wx:if="{{item.lastMessageLabel}}" class="conversation-time">{{item.lastMessageLabel}}</text>
-          </view>
-          <view class="conversation-preview">
-            <view class="preview">{{item.last_message_preview || '暂无消息'}}</view>
-            <text wx:if="{{item.unread_count > 0}}" class="badge">{{item.unread_count > 99 ? '99+' : item.unread_count}}</text>
-          </view>
-          <view wx:if="{{item.can_send === false}}" class="read-only-label">仅查看 · {{item.send_block_reason === 'care_relationship_ended' ? '管理关系已解除' : item.send_block_reason === 'account_invalid' ? '账号不可用' : '当前不可发送'}}</view>
-        </button>
-      </view>
-      <button wx:if="{{hasMoreConversations}}" class="older" loading="{{loadingMoreConversations}}" bindtap="loadMoreConversations">加载更多会话</button>
-    </view>
-
+<template name="thread">
     <view class="chat-card {{mobileListCollapsed ? 'thread-open' : ''}}">
       <view wx:if="{{!activeId}}" class="empty chat-empty">选择一个会话查看消息</view>
       <block wx:else>
         <view class="chat-heading">
-          <button class="mobile-back" disabled="{{addingAttachment}}" bindtap="toggleConversationList">‹ 会话列表</button>
+          <button wx:if="{{!showPanelBack}}" class="mobile-back" disabled="{{addingAttachment}}" bindtap="toggleConversationList">‹ 会话列表</button>
           <view class="chat-person">
             <view class="name">{{activeConversation.other_user.name || '系统用户'}}</view>
             <view class="muted">{{activeConversation.other_user.role === 'doctor' ? '医生' : activeConversation.other_user.role === 'health_manager' ? '康复治疗师' : activeConversation.other_user.role === 'patient' ? '患者' : ''}}</view>
@@ -99,8 +55,10 @@
             <view wx:if="{{attachmentError}}" class="inline-error">{{attachmentError}}</view>
           </view>
           <view class="composer">
-            <voice-input wx:if="{{session.role === 'patient'}}" compact target="{{activeId}}" value="{{draft}}" limit="{{2000}}" disabled="{{sending}}" bind:insert="onDraftInput" />
-            <textarea class="input" value="{{draft}}" maxlength="2000" auto-height="true" placeholder="输入消息" disabled="{{sending}}" bindinput="onDraftInput" />
+            <view class="mic-slot" wx:if="{{session.role === 'patient'}}">
+              <voice-input compact target="{{activeId}}" value="{{draft}}" limit="{{2000}}" disabled="{{sending}}" bind:insert="onDraftInput" />
+            </view>
+            <textarea aria-label="发送给当前会话的消息" cursor-spacing="60" class="input" value="{{draft}}" maxlength="2000" auto-height="true" placeholder="输入消息" disabled="{{sending}}" bindinput="onDraftInput" />
             <button class="send" loading="{{sending}}" disabled="{{sending || addingAttachment || !canSend || !sendAllowed}}" bindtap="sendMessage">发送</button>
           </view>
           <view class="attachment-actions">
@@ -112,6 +70,54 @@
         </block>
       </block>
     </view>
+</template>
+<view class="page {{session.role === 'patient' ? 'patient-layout' : 'staff-layout'}} {{!compact && session && messageView === 'conversations' && mobileListCollapsed ? 'thread-layout' : ''}} {{themeClass}}">
+  <page-back id="page-back" main="{{messageView === 'conversations'}}" />
+  <view wx:if="{{error}}" class="notice error">{{error}}</view>
+  <view wx:if="{{notice}}" class="notice">{{notice}}</view>
+
+  <view wx:if="{{session && messageView === 'conversations'}}" class="layout">
+    <view class="list-card {{!compact && mobileListCollapsed ? 'list-collapsed' : ''}}">
+      <button wx:if="{{session.role !== 'patient'}}" class="assistant-link inbox-link" bindtap="openBusinessInbox" hover-class="inbox-pressed">
+        <view class="inbox-icon" aria-hidden="true"><view class="inbox-icon-lines"></view></view>
+        <view class="inbox-copy"><view class="name">业务通知</view><view class="muted">健康预警和业务提醒</view></view>
+        <text wx:if="{{notificationCount > 0}}" class="badge">{{notificationCount > 99 ? '99+' : notificationCount}}</text>
+        <text class="inbox-arrow" aria-hidden="true">›</text>
+      </button>
+      <button wx:if="{{session.role === 'patient'}}" class="assistant-link inbox-link" hover-class="inbox-pressed" bindtap="openAssistant">
+        <image class="entry-icon" aria-hidden="true" src="/pages/patient/home/icons/assistant.svg" /><view class="inbox-copy"><view class="name">康复助手</view><view class="muted">AI 对话 · 不自动转发</view></view><text aria-hidden="true">›</text>
+      </button>
+      <view class="list-heading">
+        <view class="list-title">{{session.role === 'patient' ? '我的医护' : '医患会话'}}</view>
+        <view class="list-actions">
+          <button class="refresh" loading="{{loading}}" disabled="{{loading}}" bindtap="refreshCurrent" aria-label="刷新会话">↻</button>
+          <button class="new-chat" bindtap="showContactDirectoryNotice">{{session.role === 'patient' ? '联系医护' : '新建会话'}}</button>
+        </view>
+      </view>
+      <input wx:if="{{conversations.length}}" class="conversation-search" value="{{searchQuery}}" placeholder="按姓名查找已加载会话" confirm-type="search" bindinput="onSearchInput" />
+      <view wx:if="{{loading && !conversations.length}}" class="empty">正在加载会话…</view>
+      <view wx:elif="{{!conversations.length}}" class="empty">
+        <image class="art-empty" mode="aspectFit" aria-hidden="true" src="/art/letter.svg" /><view>还没有沟通会话</view>
+      </view>
+      <view wx:elif="{{!visibleConversations.length}}" class="empty">已加载的会话中没有匹配结果。</view>
+      <view wx:else class="conversation-list">
+        <button wx:for="{{visibleConversations}}" wx:key="id" hover-class="inbox-pressed" class="conversation {{activeId === item.id ? 'selected' : ''}}" data-id="{{item.id}}" bindtap="selectConversation" disabled="{{sending || addingAttachment}}">
+          <view class="conversation-top">
+            <text class="name">{{item.other_user.name || '系统用户'}}</text>
+            <text wx:if="{{item.lastMessageLabel}}" class="conversation-time">{{item.lastMessageLabel}}</text>
+          </view>
+          <view class="conversation-preview">
+            <view class="preview">{{item.last_message_preview || '暂无消息'}}</view>
+            <text wx:if="{{item.unread_count > 0}}" class="badge">{{item.unread_count > 99 ? '99+' : item.unread_count}}</text>
+          </view>
+          <view wx:if="{{item.can_send === false}}" class="read-only-label">仅查看 · {{item.send_block_reason === 'care_relationship_ended' ? '管理关系已解除' : item.send_block_reason === 'account_invalid' ? '账号不可用' : '当前不可发送'}}</view>
+        </button>
+      </view>
+      <button wx:if="{{hasMoreConversations}}" class="older" loading="{{loadingMoreConversations}}" bindtap="loadMoreConversations">加载更多会话</button>
+    </view>
+
+    <template wx:if="{{!compact}}" is="thread" data="{{session,activeId,activeConversation,mobileListCollapsed,addingAttachment,sending,messageAnchor,canLoadEarlier,loadingEarlier,loadingMessages,messages,messagesError,openingAttachmentId,openAttachmentError,quoteRecipient,pendingAttachments,attachmentError,draft,canSend,sendAllowed}}" />
+
   </view>
 
   <view wx:if="{{session && messageView !== 'conversations'}}" class="notification-panel">
@@ -142,7 +148,7 @@
       <button wx:if="{{notificationsHasMore}}" class="older" loading="{{notificationsLoading}}"
         disabled="{{notificationsLoading || openingNotificationId}}" bindtap="loadMoreNotifications">加载更早通知</button>
     </block>
-    <view wx:elif="{{selectedNotification}}" class="notification-detail">
+    <view wx:elif="{{selectedNotification && !compact}}" class="notification-detail">
       <view class="notification-title">{{selectedNotification.title}}</view>
       <view class="muted">{{selectedNotification.sender_name}} {{selectedNotification.displayTime}}</view>
       <view class="notification-body">{{selectedNotification.content}}</view>
@@ -175,5 +181,16 @@
       <view wx:if="{{textAttachment.truncated}}" class="muted">已显示文件开头的 32 KB。完整内容可在网页端查看。</view>
     </view>
   </view>
-  <role-nav current="{{session.role === 'patient' && messageView !== 'conversations' ? 'notifications' : 'messages'}}" unread-revision="{{unreadRevision}}" theme-class="{{themeClass}}" />
+  <page-container position="right" overlay="{{false}}" z-index="20" show="{{compact && (mobileListCollapsed || messageView === 'notice-detail')}}" bind:beforeleave="closePanel">
+    <view wx:if="{{messageView === 'notice-detail'}}" class="notification-detail notice-sheet" style="--safe-bottom:{{safeBottom || 0}}px">
+      <view class="notification-title">{{selectedNotification.title}}</view>
+      <view class="muted">{{selectedNotification.sender_name}} {{selectedNotification.displayTime}}</view>
+      <view class="notification-body">{{selectedNotification.content}}</view>
+    </view>
+    <view wx:elif="{{compact && mobileListCollapsed}}" class="thread-layout mobile-thread" style="--safe-bottom:{{safeBottom || 0}}px">
+      <view wx:if="{{error || notice}}" class="notice">{{error || notice}}</view>
+      <template is="thread" data="{{session,activeId,activeConversation,mobileListCollapsed,addingAttachment,sending,messageAnchor,canLoadEarlier,loadingEarlier,loadingMessages,messages,messagesError,openingAttachmentId,openAttachmentError,quoteRecipient,pendingAttachments,attachmentError,draft,canSend,sendAllowed,showPanelBack:nativeBack}}" />
+    </view>
+  </page-container>
+  <role-nav wx:if="{{!compact || (!mobileListCollapsed && messageView !== 'notice-detail' && !contactPickerOpen)}}" current="{{session.role === 'patient' && messageView !== 'conversations' ? 'notifications' : 'messages'}}" unread-revision="{{unreadRevision}}" theme-class="{{themeClass}}" />
 </view>

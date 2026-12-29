@@ -1,5 +1,5 @@
 const { getSession, request } = require('../../services/api');
-const { getRoleNavigation, switchTopLevel } = require('../../services/navigation');
+const { getRoleNavigation, matchesTopLevelPage, switchTopLevel } = require('../../services/navigation');
 Component({
   properties: {
     themeClass: { type: String, value: "theme-peach" },
@@ -31,14 +31,20 @@ Component({
       const s = getSession();
       const role = s && s.identityConfirmed && s.role;
       const items = getRoleNavigation(role);
+      const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
+      const current = pages[pages.length - 1];
+      const showDock = !!current && items.some(item => matchesTopLevelPage(current, item.url));
+      if (showDock && pages.length === 1) {
+        wx.hideHomeButton?.();
+      }
       const info = wx.getWindowInfo?.();
       const bottomInset = info?.safeArea?.bottom > 0 && info.screenHeight >= info.safeArea.bottom
         ? info.screenHeight - info.safeArea.bottom : 0;
       const sessionChanged = this._session !== s;
       this._session = s;
       if (sessionChanged) this._counts = [0, 0];
-      this.setData({ items, bottomInset, patient: role === 'patient', doctor: role === 'doctor', ...(sessionChanged && { badges: {} }) });
-      if (items.some(item => item.showsUnread)) this.refreshUnread(s);
+      this.setData({ items, showDock, bottomInset, patient: role === 'patient', doctor: role === 'doctor', ...(sessionChanged && { badges: {} }) });
+      if (showDock && items.some(item => item.showsUnread)) this.refreshUnread(s);
     },
     async refreshUnread(session) {
       if (!session?.identityConfirmed) return;

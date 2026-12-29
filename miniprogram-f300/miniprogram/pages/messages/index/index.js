@@ -7,6 +7,7 @@ const NOTIFICATION_PAGE_SIZE = 20;
 const OBJECT_ID = /^[0-9a-f]{24}$/i;
 const REFRESH_INTERVAL_MS = 30000;
 const ALLOWED_ROLES = new Set(['patient', 'doctor', 'health_manager']);
+const inboxPositions = new WeakMap();
 const draftsBySession = new WeakMap();
 const emptyAttachments = { pendingAttachments: [], attachmentError: '', addingAttachment: false, openingAttachmentId: '', openAttachmentError: '', textAttachment: null };
 const emptyInbox = {
@@ -128,6 +129,11 @@ Page({
   },
 
   onLoad(options = {}) {
+    if (typeof wx !== 'undefined') {
+      const width = wx.getWindowInfo?.().windowWidth;
+      this.setData({ compact: !!width && width < 700,
+        nativeBack: typeof getCurrentPages === 'function' && getCurrentPages().length > 1 });
+    }
     this.loadSession();
     if (options.patientId && ['doctor', 'health_manager'].includes(this.data.session?.role)) {
       let patientId;
@@ -189,7 +195,19 @@ Page({
     this.refreshCurrent().finally(() => wx.stopPullDownRefresh());
   },
 
+  onResize({ size }) { this.setData({ compact: size.windowWidth < 700 }); },
+  closePanel() {
+    if (this.data.messageView === 'notice-detail') return this.backFromNotification();
+    if (!this.data.mobileListCollapsed) return;
+    this.stopOpeningAttachment();
+    this.setView({ mobileListCollapsed: false, textAttachment: null });
+  },
+  onReachBottom() {
+    if (this.data.messageView === 'notifications') return this.loadMoreNotifications();
+    if (this.data.messageView === 'conversations' && !this.data.mobileListCollapsed && this.data.hasMoreConversations) return this.loadMoreConversations();
+  },
   onPageScroll(event) {
+    if (this._position && this.data.messageView === 'conversations' && !this.data.mobileListCollapsed) this._position.scrollTop = event.scrollTop;
     if (this.data.messageView === 'notifications') this._notificationsScrollTop = event.scrollTop;
   },
 
@@ -221,9 +239,12 @@ Page({
       this._incomingQuote = null;
       if (!draftsBySession.has(session)) draftsBySession.set(session, new Map());
       this._drafts = draftsBySession.get(session);
+      if (!inboxPositions.has(session)) inboxPositions.set(session, {});
+      this._position = inboxPositions.get(session);
+      this._restorePosition = this._position.scrollTop;
       this._attachmentUpload = null;
       this.stopOpeningAttachment(false);
-      this.setView({ ...emptyInbox, ...emptyAttachments, conversations: [], visibleConversations: [], searchQuery: '', conversationSkip: 0, hasMoreConversations: false, sending: false,
+      this.setView({ ...emptyInbox, ...emptyAttachments, conversations: [], visibleConversations: [], searchQuery: this._position.query || '', conversationSkip: this._position.loaded || 0, hasMoreConversations: false, sending: false,
         messages: [], messageAnchor: '', historyLoaded: false, activeId: '', mobileListCollapsed: false, activeConversation: null, sendAllowed: false,
         contacts: [], contactPatientId: '', contactPickerOpen: false, contactsLoading: false, contactsError: '', quotingContact: false, quoteRecipient: '',
         draft: '', canSend: false, messagesError: '', notice: '' });
@@ -276,10 +297,16 @@ Page({
     const visibleConversations = query
       ? conversations.filter(row => String(row.other_user?.name || '').toLowerCase().includes(query))
       : conversations;
-    this.setData({ ...patch, conversations, visibleConversations });
+    if (this._position) this._position.loaded = patch.conversationSkip ?? this.data.conversationSkip;
+    this.setData({ ...patch, conversations, visibleConversations }, () => {
+      if (!this._restorePosition || !this._visible || !conversations.length || this.data.messageView !== 'conversations') return;
+      wx.pageScrollTo?.({ scrollTop: this._restorePosition, duration: 0 });
+      this._restorePosition = 0;
+    });
   },
 
   onSearchInput(event) {
+    if (this._position) this._position.query = event.detail.value;
     this.setConversations(this.data.conversations, { searchQuery: event.detail.value });
   },
 
@@ -395,7 +422,7 @@ Page({
     }
     const messageView = this.data.messageView === 'notice-detail' ? 'notifications' : 'conversations';
     const scrollTop = messageView === 'conversations' ? 0 : this._notificationsScrollTop;
-    this.setData({ messageView, selectedNotification: null, notificationsError: '' },
+    this.setView({ messageView, selectedNotification: null, notificationsError: '' },
       () => wx.pageScrollTo?.({ scrollTop, duration: 0 }));
   },
 
@@ -827,9 +854,6 @@ Page({
     this.setData({ notice: '' });
   },
 
-  navigationState() {
-    if (this.data.sending || this.data.addingAttachment) return 'pending';
-  },
   openExistingPatientChat() {
     const { contactPatientId, contacts, contactPickerOpen, conversations, sending, addingAttachment } = this.data;
     if (!contactPickerOpen || !contactPatientId || contacts.length !== 1 || sending || addingAttachment ||

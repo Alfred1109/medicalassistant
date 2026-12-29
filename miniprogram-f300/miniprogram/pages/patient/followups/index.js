@@ -1,4 +1,10 @@
 const { request, getSession } = require('../../../services/api');
+const sessionDrafts = new WeakMap();
+function replyDrafts(session) {
+  if (!session?.identityConfirmed || session.role !== 'patient') return;
+  if (!sessionDrafts.has(session)) sessionDrafts.set(session, new Map());
+  return sessionDrafts.get(session);
+}
 const PAGE_SIZE = 100;
 const OBJECT_ID = /^[0-9a-f]{24}$/i;
 const sessionKey = (session) => `${String(session && session.user && (session.user.id || session.user.actor_id) || '')}|${String(session && session.sessionId || '')}`;
@@ -62,6 +68,7 @@ Page({
     const hasFollowupId = Object.prototype.hasOwnProperty.call(options, 'followupId');
     this._followupId = typeof options.followupId === 'string' ? options.followupId : '';
     this.setData({ detailMode: hasFollowupId });
+    if (typeof wx !== 'undefined' && hasFollowupId) wx.setNavigationBarTitle?.({ title: '随访详情' });
   },
   onShow() {
     if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
@@ -70,15 +77,21 @@ Page({
     if (this._sessionKey !== key) {
       this._activeLoad = null;
       this._activeReply = null;
+      this.setData({ proposedDate: '', proposedTime: '', replyReason: '', originalTime: '' });
       this.setData({ followups: [], loading: false, loadingMore: false, loaded: false, hasMore: false,
         moreError: '', error: '', replyError: '', replyTargetId: '', replyEditorOpen: false, replySaving: false });
     }
+    if (this.data.replyEditorOpen && this._sessionKey === key) return;
     if (this.data.detailMode && !this.data.replySaving) this.setData({ followups: [], loaded: false });
     this._sessionKey = key;
     this.loadFollowups(true);
   },
   onUnload() { this._activeLoad = null; this._activeReply = null; },
-  async onPullDownRefresh() { try { await this.loadFollowups(true); } finally { wx.stopPullDownRefresh(); } },
+  navigationState() { if (this.data.replySaving) return 'pending'; },
+  onReachBottom() {
+    if (this.data.hasMore && !this.data.replyEditorOpen && !this.data.moreError) return this.loadMore();
+  },
+  async onPullDownRefresh() { try { if (!this.data.replyEditorOpen) await this.loadFollowups(true); } finally { wx.stopPullDownRefresh(); } },
   async loadFollowups(reset = true) {
     const session = getSession() || {};
     if (!session.identityConfirmed || session.role !== 'patient') {
@@ -116,6 +129,7 @@ Page({
       }
       if (!isCurrent()) return;
       if (!sameSession(session)) return this.setData({ followups: [], loaded: true, hasMore: false, error: '登录状态已变化，请重新进入患者页面。' });
+      this._sessionKey = sessionKey(session);
       const items = (Array.isArray(result) ? result : []).map(formatFollowup);
       const followups = reset ? items : this.data.followups.concat(items);
       this.setData({ followups, loaded: true, hasMore: items.length === PAGE_SIZE, error: '',
@@ -154,14 +168,31 @@ Page({
   openAppointmentRequest(event) {
     const item = this.data.followups.find(row => row.id === event.currentTarget.dataset.id);
     if (!item?.canRequest || this.data.replySaving) return;
-    this.setData({ replyTargetId: item.id, replyEditorOpen: true, proposedDate: '', proposedTime: '', replyReason: '', replyError: '' });
+    const session = getSession();
+    if (!sameSession(session) || this._sessionKey !== sessionKey(session)) return;
+    const saved = replyDrafts(session).get(item.id);
+    this.setData({ replyTargetId: item.id, replyEditorOpen: true, originalTime: item.scheduledLabel || '',
+      proposedDate: saved?.proposedDate || '', proposedTime: saved?.proposedTime || '', replyReason: saved?.replyReason || '',
+      replyError: saved && saved.version !== item.mutation_version ? '随访已更新，请核对原安排后再提交。' : '' });
+  },
+  onReplyLeave() {
+    if (this.data.replySaving) return this.setData({ replyEditorOpen: false });
+    if (this.data.replyEditorOpen) this.closeAppointmentRequest();
   },
   closeAppointmentRequest() {
     if (!this.data.replySaving) this.setData({ replyTargetId: '', replyEditorOpen: false, replyError: '' });
   },
-  onProposedDate(event) { this.setData({ proposedDate: event.detail.value }); },
-  onProposedTime(event) { this.setData({ proposedTime: event.detail.value }); },
-  onReplyReason(event) { this.setData({ replyReason: event.detail.value }); },
+  updateReply(patch) {
+    const session = getSession();
+    const item = this.data.followups.find(row => row.id === this.data.replyTargetId);
+    if (!item || !this.data.replyEditorOpen || this.data.replySaving || !sameSession(session) || sessionKey(session) !== this._sessionKey) return;
+    this.setData({ ...patch, replyError: '' });
+    const { proposedDate, proposedTime, replyReason } = this.data;
+    replyDrafts(session).set(item.id, { proposedDate, proposedTime, replyReason, version: item.mutation_version });
+  },
+  onProposedDate(event) { this.updateReply({ proposedDate: event.detail.value }); },
+  onProposedTime(event) { this.updateReply({ proposedTime: event.detail.value }); },
+  onReplyReason(event) { this.updateReply({ replyReason: event.detail.value }); },
   sendAppointmentRequest() {
     const item = this.data.followups.find(row => row.id === this.data.replyTargetId);
     if (!item?.canRequest) return;
@@ -174,18 +205,20 @@ Page({
   },
   async saveAppointmentReply(item, data) {
     const session = getSession() || {};
-    if (!sameSession(session) || !OBJECT_ID.test(item.id) || this.data.replySaving || this.data.loading || this.data.loadingMore) return;
+    if (!sameSession(session) || this._sessionKey !== sessionKey(session) || !OBJECT_ID.test(item.id) || this.data.replySaving || this.data.loading || this.data.loadingMore) return;
     const submission = this._activeReply = {};
+    const submittedDraft = replyDrafts(session).get(item.id);
     const current = () => submission === this._activeReply && sameSession(session);
     this.setData({ replySaving: true, replyError: '', replyTargetId: item.id, replyEditorOpen: data.response === 'reschedule_requested' });
     try {
       const latest = await request(`/health-records/followups/${encodeURIComponent(item.id)}/appointment-response`, {
         method: 'POST', data: { ...data, expected_version: Number(item.mutation_version || 0) },
       });
-      if (!current()) return;
       if (latest?.id !== item.id || latest.appointment_response?.state !== data.response) {
         throw new Error('暂时无法确认本次回复，请刷新查看。');
       }
+      if (sameSession(session) && replyDrafts(session).get(item.id) === submittedDraft) replyDrafts(session).delete(item.id);
+      if (!current()) return;
       this.setData({ followups: this.data.followups.map(row => row.id === item.id ? formatFollowup(latest) : row), replyTargetId: '', replyEditorOpen: false });
     } catch (error) {
       if (current()) this.setData({ replyError: error.message || '回复未保存，请刷新后重试。' });

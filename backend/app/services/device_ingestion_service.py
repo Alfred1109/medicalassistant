@@ -59,6 +59,7 @@ DEFAULT_METRIC_RANGES: Dict[str, Tuple[float, float]] = {
     "respiration_rate": (5.0, 60.0),
     "blood_glucose": (1.0, 35.0),
     "steps": (0.0, 100000.0),
+    "steps_interval": (0.0, 65534.0),
     "stress": (0.0, 100.0),
 }
 

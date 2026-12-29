@@ -356,6 +356,37 @@ async def ingest_veepoo_history_batch(
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
 
 
+class VeePooSyncRequest(VeePooHistoryBatchRequest):
+    expected_patient_id: str = Field(..., min_length=1, max_length=128)
+    battery_level: Optional[int] = Field(None, strict=True, ge=0, le=100)
+
+
+@router.post("/{device_id}/veepoo/sync")
+async def sync_veepoo_watch(
+    device_id: str,
+    payload: VeePooSyncRequest,
+    current_user: Any = Depends(get_current_active_user),
+    db: AsyncIOMotorDatabase = Depends(get_database),
+    device_api: Any = Depends(get_device_service),
+    ingestion: Any = Depends(get_device_ingestion_service),
+):
+    """Patient-initiated watch connection. Staff captures still require review."""
+    if current_user.role != "patient":
+        raise HTTPException(403, detail="自动同步仅限患者本人的手表")
+    device = await _authorize_veepoo_capture(
+        db, device_api, device_id, current_user, payload.expected_patient_id)
+    settings = device.get("settings") or {}
+    if not (settings.get("veepoo_hardware_id") or settings.get("claimed_hardware_id")):
+        raise HTTPException(409, detail="请先确认手表绑定")
+    try:
+        pinned = await ingestion.pin_veepoo_hardware_id(
+            device, payload.hardware_id, actor=current_user)
+        from ...services.veepoo_capture_service import store_veepoo_history_batch
+        return await store_veepoo_history_batch(db, pinned, current_user, payload, automatic=True)
+    except DeviceIngestionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
 class DeviceConfigUpdate(BaseModel):
     sync_frequency: Optional[str] = Field(None, description="同步频率")
     notifications_enabled: Optional[bool] = Field(None, description="是否启用通知")

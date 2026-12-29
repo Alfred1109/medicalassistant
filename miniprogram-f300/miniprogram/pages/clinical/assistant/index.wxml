@@ -1,4 +1,4 @@
-<view class="page dialogue {{themeClass}}">
+<view class="page dialogue {{themeClass}}" style="--safe-bottom:{{keyboardHeight ? 0 : (safeBottom || 0)}}px; padding-bottom:calc(170rpx + var(--safe-bottom) + {{keyboardHeight || 0}}px)">
   <page-back id="page-back" />
   <view wx:if="{{!authorized}}" class="notice">请使用已确认的医生或治疗师账号登录。</view>
   <block wx:else>
@@ -23,10 +23,8 @@
     <view id="chat-error" wx:if="{{error}}" class="notice error" role="alert">{{error}}</view>
     <view wx:if="{{agents.length}}" class="dialogue-note">AI 回复仅供参考</view>
   </block>
-  <role-nav current="assistant" theme-class="{{themeClass}}">
-    <view wx:if="{{agents.length}}" class="write-bar">
-      <textarea placeholder-class="question-placeholder" cursor-spacing="24" aria-label="向当前助手提问" maxlength="6000" disabled="{{sending}}" bindinput="onInput" value="{{draft}}" placeholder="输入问题…" />
-      <button class="action" disabled="{{sending || !draft}}" loading="{{sending}}" bindtap="send">{{sending ? '回答中' : '发送'}}</button>
-      </view>
-  </role-nav>
+  <view wx:if="{{agents.length}}" class="write-bar" style="bottom:{{keyboardHeight || 0}}px">
+    <textarea placeholder-class="question-placeholder" fixed="{{true}}" adjust-position="{{false}}" bindkeyboardheightchange="keyboard" aria-label="向当前助手提问" maxlength="6000" disabled="{{sending}}" bindinput="onInput" value="{{draft}}" placeholder="输入问题…" />
+    <button class="action" disabled="{{sending || !draft}}" loading="{{sending}}" bindtap="send">{{sending ? '回答中' : '发送'}}</button>
+    </view>
 </view>

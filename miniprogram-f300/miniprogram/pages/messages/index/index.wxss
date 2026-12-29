@@ -31,6 +31,8 @@
 .mine-bubble { border-color: transparent; border-radius: var(--radius-bubble) var(--radius-bubble) var(--radius-tail) var(--radius-bubble); color: var(--on-accent); background: var(--accent); }
 .message-content { white-space: pre-wrap; word-break: break-word; font-size: var(--type-body); line-height: 1.6; }
 .timestamp { margin-top: 8rpx; opacity: .75; font-size: var(--type-caption); text-align: right; }
+.composer .mic-slot { flex: none; width: 44px; }
+.composer .input, .composer button.send { min-height: 44px; }
 .composer { display: flex; align-items: flex-end; gap: 12rpx; padding: 16rpx; border-top: 1rpx solid var(--line); background: var(--surface); }
 .quote-bar { display: flex; flex-wrap: wrap; gap: 10rpx; align-items: center; padding: 14rpx 16rpx; background: var(--accent-soft); }
 .quote-bar .muted { flex: 1 1 100%; }
@@ -88,6 +90,7 @@ button.conversation, button.assistant-link {
   width: 100%; margin: 0; border: 0; border-bottom: 1rpx solid var(--line);
   border-radius: 0; background: var(--surface); text-align: left; line-height: 1.4;
 }
+button.conversation { display: block; width: 100%; text-align: left; }
 button.conversation::after, button.assistant-link::after { border: 0; }
 button.assistant-link { display: flex; justify-content: space-between; align-items: center; padding: 22rpx 30rpx; }
 .assistant-link .muted { margin-top: 6rpx; }
@@ -96,7 +99,7 @@ button.assistant-link { display: flex; justify-content: space-between; align-ite
   background: var(--canvas); font-size: var(--type-body);
 }
 .conversation-preview { display: flex; align-items: center; gap: 12rpx; margin-top: 8rpx; }
-.conversation-preview .preview { flex: 1; min-width: 0; margin: 0; }
+.conversation-preview .preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; margin: 0; }
 .conversation-time { flex: none; color: var(--muted); font-size: var(--type-secondary); }
 
 .notification-panel { overflow: hidden; background: var(--surface); }
@@ -166,3 +169,8 @@ button.notification-row {
 .list-actions button.new-chat { background:var(--accent); color:var(--on-accent); min-height:44px; border:0; }
 .patient-layout .assistant-link .entry-icon { background:var(--lavender-soft); border-radius:50%; }
 .thread-layout .bubble { line-height:1.65; box-shadow:var(--panel-shadow); overflow-wrap:anywhere; }
+
+.mobile-thread, .notice-sheet { width:100vw; height:100vh; box-sizing:border-box; padding-bottom:max(var(--safe-bottom, 0px), env(safe-area-inset-bottom, 0px)); background:var(--surface); color:var(--ink); }
+.notice-sheet { overflow-y:auto; }
+.mobile-thread .chat-card { border:0; border-radius:0; }
+.mobile-thread .mobile-back { width:auto; margin:0; }

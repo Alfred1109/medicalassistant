@@ -1,7 +1,7 @@
 const { request, getSession } = require('../../../services/api');
 const { localRecordTime } = require('../../../utils/recordTime');
 const { hasWalkingActivity } = require('../../../shared/contracts');
-const { openCapture: openWatchCapture } = require('../../../services/navigation');
+const { attachTab, restoreTab, openCapture: openWatchCapture } = require('../../../services/navigation');
 const { webAppUrl } = require('../../../services/webNavigation');
 const { apiBaseUrl } = require('../../../config');
 const diaryUrl = '/pages/patient/daily-records/index';
@@ -55,8 +55,14 @@ Page({
     const taskView = options?.view === 'tasks';
     const discover = options?.view === 'discover';
     this.setData({ taskView, discover });
+    if (!taskView) {
+      const tab = attachTab?.(this, getSession(), discover ? 'discover' : 'home');
+      if (discover && tab?.query) this.searchTools({ detail: { value: tab.query } });
+    }
     if (typeof wx !== 'undefined') wx.setNavigationBarTitle?.({ title: discover ? '发现' : taskView ? '待办' : '康复' });
   },
+  onPageScroll({ scrollTop }) { if (this._tab) this._tab.scrollTop = scrollTop; },
+  onReady() { this._tabReady = true; if (this.data.discover || this._loadedTab) restoreTab?.(this); },
   onShow() {
     if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     const session = getSession() || {};
@@ -73,7 +79,11 @@ Page({
     const loads = [this.loadTodos(session)];
     if (!this.data.taskView) loads.push(this.loadPlans(session));
     loads.push(this.loadUpcomingFollowup(session));
-    return Promise.all(loads);
+    return Promise.all(loads).then(() => {
+      if (!sameSession(session)) return;
+      this._loadedTab = true;
+      this.setData({ userName: this.data.userName }, () => restoreTab?.(this));
+    });
   },
   async onPullDownRefresh() {
     try { await this.onShow(); } finally { wx.stopPullDownRefresh(); }
@@ -201,9 +211,11 @@ Page({
       title: group.title, tools: group.tools.filter(tool =>
         [group.title, tool.label, aliases[tool.key] || ''].some(value => value.includes(query))),
     })).filter(group => group.tools.length) : null;
+    if (this._tab) this._tab.query = toolQuery;
     this.setData({ toolQuery, filteredGroups });
   },
   clearToolSearch() {
+    if (this._tab) this._tab.query = '';
     this.setData({ toolQuery: '', filteredGroups: null });
   },
   openSection(event) {

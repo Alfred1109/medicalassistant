@@ -1,6 +1,6 @@
 const api = require('../../../services/api');
 const { isVeepooWatch } = require('../../../utils/veepooConnection');
-const { AUTH_HOME, openCapture } = require('../../../services/navigation');
+const { AUTH_HOME, openCapture, attachTab, restoreTab } = require('../../../services/navigation');
 const captureDraft = require('../../../services/captureDraft');
 const { clearTaskResume } = require('../../../services/taskResume');
 const buildId = require('../../../build-id');
@@ -15,8 +15,11 @@ Page({
     modes: [{ id: 'inherit', label: '跟随平台' }, { id: 'light', label: '浅色' },
       { id: 'dark', label: '深色' }, { id: 'auto', label: '跟随系统' }],
     ...emptyDevices, user: null, role: '', roleLabel: '', theme: 'peach', themeClass: 'theme-peach', buildId, environment: '未知', version: '' },
+  onPageScroll({ scrollTop }) { if (this._tab) this._tab.scrollTop = scrollTop; },
+  onReady() { this._tabReady = true; restoreTab?.(this); },
   onLoad(options) {
-    this._openDevices = options?.view === 'devices';
+    if (!options?.view) attachTab?.(this, api.getSession(), 'profile');
+    this._openDevices = options?.view === 'devices' || this._tab?.devicesOpen;
     try {
       const info = wx.getAccountInfoSync().miniProgram;
       this.setData({ environment: environments[info.envVersion] || '未知', version: info.version || '' });
@@ -52,6 +55,7 @@ Page({
     if (role === 'patient' && this.data.devicesOpen) this.loadDevices();
   },
   toggleDevices() {
+    if (this._tab) this._tab.devicesOpen = !this.data.devicesOpen;
     if (this.data.devicesOpen) {
       this._deviceRequest = null;
       this.setData(emptyDevices);
@@ -103,12 +107,17 @@ Page({
     if (root && '/' + root.route === AUTH_HOME && typeof root.logout === 'function') {
       root.logout();
     } else {
-      const token = api.getMiniToken();
+      const mini = api.getMiniToken();
+      const token = mini || api.getAccessToken?.();
       api.clearSession();
       captureDraft.clearForLogout();
       clearTaskResume();
       wx.removeStorageSync('rehab_access_token');
-      if (token) api.request('/auth/mini/session/logout', { method: 'POST', noAuth: true, accessToken: token }).catch(() => {});
+      if (token) api.request(mini ? '/auth/mini/session/logout' : '/users/logout', {
+        method: 'POST', noAuth: true, accessToken: token, header: { 'content-type': 'application/json' },
+      }).catch(() => {
+        if (!api.getAccessToken?.()) wx.showToast?.({ title: '本机已退出，未能确认服务器会话已结束。', icon: 'none' });
+      });
     }
     this.setData({ user: null, role: '', roleLabel: '' });
     this.returnToLogin();

@@ -6,6 +6,7 @@ const MANUAL_DATA_TYPES = Object.freeze({
   pressure: 3,
   bloodOxygen: 4,
   bodyTemperature: 5,
+  microExam: 9,
 });
 
 const COMMANDS = Object.freeze({
@@ -32,6 +33,17 @@ const MAX_STRING_LENGTH = 2048;
 const MAX_CAPTURE_RECORDS = 2000;
 const MAX_CAPTURE_BYTES = 1024 * 1024;
 const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+
+// A full day can contain 288 mostly ASCII packets. Counting every character
+// as three bytes can incorrectly reject an otherwise complete day.
+function utf8Bytes(text) {
+  let bytes = 0;
+  for (const char of text) {
+    const code = char.codePointAt(0);
+    bytes += code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4;
+  }
+  return bytes;
+}
 
 function sanitize(value, state, depth = 0, ancestors = new Set(), arrayLimit = MAX_ARRAY_LENGTH) {
   if (value === null || typeof value === 'boolean' || typeof value === 'number') return value;
@@ -107,8 +119,11 @@ function createVeepooHistory(now = () => new Date()) {
     const definition = COMMANDS[commandId];
     if (!definition || !Number.isInteger(day) || !DAYS.includes(day)) return null;
     let args;
-    if (commandId === 'daily') args = { day, package: 1 };
-    else if (commandId === 'manual') {
+    if (commandId === 'daily') {
+      const start = extra.startPackage ?? 1;
+      if (!Number.isInteger(start) || start < 1 || start > 288) return null;
+      args = { day, package: start };
+    } else if (commandId === 'manual') {
       const dataType = extra.dataType;
       if (!Number.isInteger(dataType) || !Object.values(MANUAL_DATA_TYPES).includes(dataType)) return null;
       args = { timestamp: localMidnightEpochSeconds(now(), day), dataType };
@@ -139,7 +154,7 @@ function createVeepooHistory(now = () => new Date()) {
     if (active.kind === 'bodyCompositionIds' && event.name !== '身体成分读取测量保存的数据ID') return null;
     if (active.kind === 'bodyCompositionRecord' && event.name !== '根据Id获取身体成分数据') return null;
     if (active.kind === 'ecgRecord' && event.name !== 'ECG根据ID获取手动测量数据') return null;
-    if (active.kind === 'ecgIds' && event.name !== 'ECG 手动测量保存数据ID') return null;
+    if (active.kind === 'ecgIds' && !['ECG 手动测量保存数据ID', 'ECG 手动测量保存的数据ID'].includes(event.name)) return null;
     if (active.kind === 'steps' && event.name !== '读取计步数') return null;
     if (active.kind === 'stepActivity' && event.name !== '读取实时计步数，卡路里，距离') return null;
     if (active.kind === 'manual' && Number(event.dataType) !== active.args.dataType) return null;
@@ -160,7 +175,7 @@ function createVeepooHistory(now = () => new Date()) {
         return;
       }
       const encoded = JSON.stringify(record);
-      const size = encoded.length * 3;
+      const size = utf8Bytes(encoded) + (active.records.length ? 1 : 2);
       if (active.bytes + size > MAX_CAPTURE_BYTES) {
         active.truncated = true;
         return;

@@ -21,7 +21,7 @@
     <view wx:if="{{!taskView}}" class="hero">
       <view class="hero-copy">
         <view class="brand">e智同行</view>
-        <view class="title">{{userName}}，你好</view>
+        <view class="title">{{userName}}，<text class="greeting">你好</text></view>
         <view class="hero-subtitle" wx:if="{{todoLoaded && !todoError && !todoWarning && todos.length}}">有 {{todos.length}} 项{{hasSuggestions ? '待办与建议' : '待办'}}</view>
         <view class="hero-subtitle" wx:elif="{{todoLoading && !todoLoaded}}">正在读取待办…</view>
       </view>

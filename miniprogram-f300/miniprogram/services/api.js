@@ -1,5 +1,5 @@
 const { apiBaseUrl } = require('../config');
-const { recoverExpiredTask } = require('./taskResume');
+const { recoverExpiredTask, openLogin } = require('./taskResume');
 
 const MINI_TOKEN_KEY = 'rehab_mini_token';
 const LEGACY_TOKEN_KEY = 'rehab_access_token';
@@ -8,6 +8,12 @@ function createClient(baseUrl, getWx = () => wx) {
   let miniToken = '';
   let session = null;
   let sessionSequence = 0;
+  const sessionEnd = new Set();
+  function endSession() {
+    if (session) sessionEnd.forEach(notify => notify());
+    session = null;
+    sessionSequence += 1;
+  }
 
   function readToken(runtime = getWx()) {
     return miniToken || runtime.getStorageSync?.(MINI_TOKEN_KEY) || runtime.getStorageSync?.(LEGACY_TOKEN_KEY) || '';
@@ -22,10 +28,9 @@ function createClient(baseUrl, getWx = () => wx) {
   function expireCurrentSession(runtime, token, sequence) {
     if (!token || sequence !== sessionSequence || token !== readToken(runtime)) return;
     const expired = session;
-    sessionSequence += 1;
-    session = null;
+    endSession();
     clearStoredTokens(runtime);
-    if (expired) recoverExpiredTask(runtime, expired);
+    if (expired && !recoverExpiredTask(runtime, expired)) openLogin(runtime);
   }
 
   function request(path, options = {}) {
@@ -105,6 +110,7 @@ function createClient(baseUrl, getWx = () => wx) {
     request,
     uploadFile,
     setMiniToken(value) {
+      if (session && value !== readToken()) sessionEnd.forEach(notify => notify());
       miniToken = value || '';
       const runtime = getWx();
       if (miniToken) runtime.setStorageSync?.(MINI_TOKEN_KEY, miniToken);
@@ -112,14 +118,14 @@ function createClient(baseUrl, getWx = () => wx) {
     },
     getMiniToken() { return miniToken || getWx().getStorageSync?.(MINI_TOKEN_KEY) || ''; },
     getAccessToken() { return readToken(); },
+    onSessionEnd(listener) { sessionEnd.add(listener); return () => sessionEnd.delete(listener); },
     setSession(user) {
-      sessionSequence += 1;
+      endSession();
       session = user ? { user, role: user.role, identityConfirmed: true, sessionId: sessionSequence } : null;
     },
     getSession() { return session; },
     clearSession() {
-      sessionSequence += 1;
-      session = null;
+      endSession();
       clearStoredTokens();
     },
   };

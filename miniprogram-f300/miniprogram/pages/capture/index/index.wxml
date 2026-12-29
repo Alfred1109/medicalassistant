@@ -1,12 +1,5 @@
 <view class="page capture-page {{user.role === 'patient' ? 'patient-layout' : 'staff-layout'}} {{themeClass}}">
-  <view class="capture-header row spread">
-    <view>
-      <view class="eyebrow">Veepoo 手表 · {{user.role === 'patient' ? '本人采集' : '患者设备采集'}}</view>
-      <view class="title">设备采集</view>
-    </view>
-    <image wx:if="{{identityConfirmed && !measuring && !pendingReading && !pendingRaw}}" class="art-side" mode="aspectFit" aria-hidden="true" src="/art/watch.svg" />
-    <button class="small secondary" disabled="{{busy || measuring}}" bindtap="goBack">返回</button>
-  </view>
+  <button wx:if="{{standalone && identityConfirmed}}" class="small secondary" disabled="{{busy || measuring}}" bindtap="goBack">返回首页</button>
   <view wx:if="{{!identityConfirmed}}" class="card">
     <view class="section-title">需要重新登录</view>
     <view wx:if="{{message}}" class="capture-feedback" aria-live="polite">{{message}}</view>
@@ -63,8 +56,8 @@
       <button wx:if="{{saveReceipt.captureId}}" class="secondary text-action" disabled="{{busy}}" bindtap="copyCaptureReference">复制采集编号</button>
     </view>
     <view wx:else class="card capture-summary">
-      <view class="section-title">{{captureTab === 'saved' ? '查看对象' : '采集对象'}}</view>
-      <view wx:if="{{patients.length && user.role === 'patient'}}" class="capture-patient">本人 · {{selectedPatientName}}</view>
+      <view wx:if="{{!watchSync || captureTab === 'saved'}}" class="section-title">{{captureTab === 'saved' ? '查看对象' : '采集对象'}}</view>
+      <view wx:if="{{patients.length && user.role === 'patient'}}" class="capture-patient">本人 · {{selectedPatientName}}<text class="muted" wx:if="{{watchSync && devices.length === 1 && captureTab !== 'saved'}}"> · {{devices[0].name || devices[0].model || '手表'}}</text></view>
       <block wx:elif="{{user.role === 'admin' || user.role === 'doctor' || user.role === 'health_manager'}}">
         <view wx:if="{{patientIndex >= 0}}" class="row spread patient-current">
           <view class="capture-patient">{{selectedPatientName}}<text wx:if="{{patients[patientIndex].reference}}" class="patient-reference">{{patients[patientIndex].reference}}</text></view>
@@ -97,7 +90,7 @@
         <view class="notice">{{busy ? '正在读取本人资料…' : '暂时无法读取采集对象。'}}</view>
         <button wx:if="{{!busy && user.role === 'patient'}}" class="secondary" bindtap="refreshPatients">重新读取</button>
       </block>
-      <view wx:if="{{devices.length === 1}}" class="muted device-selection">{{devices[0].name || devices[0].model || '手表'}}{{watchSuffix && user.role !== 'patient' ? ' · 手表尾号 ' + watchSuffix : ''}}</view>
+      <view wx:if="{{devices.length === 1 && (!watchSync || captureTab === 'saved')}}" class="muted device-selection">{{devices[0].name || devices[0].model || '手表'}}{{watchSuffix && user.role !== 'patient' ? ' · 手表尾号 ' + watchSuffix : ''}}</view>
       <picker wx:elif="{{devices.length > 1}}" range="{{devices}}" range-key="name" value="{{deviceIndex}}" disabled="{{busy || measuring}}" bindchange="onDeviceChange">
         <view class="picker">{{devices[deviceIndex].name || devices[deviceIndex].model || '请选择手表'}}{{watchSuffix && user.role !== 'patient' ? ' · 手表尾号 ' + watchSuffix : ''}}</view>
       </picker>
@@ -116,14 +109,37 @@
         </button>
         <block wx:if="{{authenticated && !devices.length}}">
           <view class="muted">手表已通过认证。确认归属并绑定后即可采集。</view>
-          <checkbox-group bindchange="onBindingConfirmChange"><label class="confirm"><checkbox value="confirmed" checked="{{confirmBinding}}" />{{user.role === 'patient' ? '我确认这块手表由本人使用' : '我确认这块手表由所选患者本人使用'}}</label></checkbox-group>
+          <checkbox-group bindchange="onBindingConfirmChange"><label class="confirm"><checkbox value="confirmed" checked="{{confirmBinding}}" />{{user.role === 'patient' ? '我确认这块手表及其中的历史记录属于本人，绑定后自动同步' : '我确认这块手表由所选患者本人使用'}}</label></checkbox-group>
           <button class="primary" loading="{{busy}}" disabled="{{!confirmBinding || busy || measuring}}" bindtap="bindConnectedDevice">{{user.role === 'patient' ? '绑定到我的账号' : '绑定到所选患者'}}</button>
         </block>
         <checkbox-group wx:if="{{authenticated && needsHardwareConfirmation}}" bindchange="onBindingConfirmChange">
           <label class="confirm"><checkbox value="confirmed" checked="{{confirmBinding}}" disabled="{{busy || measuring}}" />{{user.role === 'patient' ? '已核对这块手表由本人使用' : '已核对这块手表由所选患者使用'}}</label>
         </checkbox-group>
-        <button class="secondary text-action" bindtap="toggleDeviceDetails" aria-expanded="{{deviceDetailsOpen}}">{{deviceDetailsOpen ? '收起设备详情' : '设备详情'}}</button>
+        <view wx:if="{{watchSync}}" class="watch-sync">
+          <view class="result-datum"><text>{{watchSync.paused ? '手表数据' : '前台每 5 分钟同步'}}</text><text wx:if="{{watchSync.battery != null}}">电量 {{watchSync.battery}}%</text></view>
+          <view class="sync-feedback" role="status" aria-live="polite">{{watchSync.status}}</view>
+          <view wx:if="{{watchSync.last || watchSync.next}}" class="result-datum">
+            <text wx:if="{{watchSync.last}}">上次 {{watchSync.last}}</text><text wx:if="{{watchSync.next}}">下次 {{watchSync.next}}</text>
+          </view>
+        </view>
+        <view wx:elif="{{user.role === 'patient' && !authenticated && selectedDeviceId}}" class="footnote">连接后自动保存手表记录到本人档案，可随时暂停。</view>
+        <button wx:if="{{!measuring}}" class="secondary text-action" bindtap="toggleDeviceDetails" aria-expanded="{{deviceDetailsOpen}}">{{deviceDetailsOpen ? '收起设备详情' : (watchSync ? '同步管理与设备详情' : '设备详情')}}</button>
         <view wx:if="{{deviceDetailsOpen}}" class="device-details">
+          <block wx:if="{{watchSync}}">
+          <view wx:if="{{watchSync.latest || watchSync.steps != null}}" class="sync-readings">
+            <view wx:if="{{watchSync.latest}}" class="footnote">手表记录 · {{watchSync.measured}}</view>
+            <view class="sync-metrics">
+              <view wx:if="{{watchSync.latest.heart_rate}}" class="result-datum"><text>心率</text><text>{{watchSync.latest.heart_rate}} 次/分</text></view>
+              <view wx:if="{{watchSync.latest.spo2}}" class="result-datum"><text>血氧</text><text>{{watchSync.latest.spo2}}%</text></view>
+              <view wx:if="{{watchSync.latest.body_temperature}}" class="result-datum"><text>体温</text><text>{{watchSync.latest.body_temperature}} ℃</text></view>
+              <view wx:if="{{watchSync.steps != null}}" class="result-datum"><text>今日步数</text><text>{{watchSync.steps}} 步</text></view>
+            </view>
+          </view>
+          <view class="sync-actions">
+            <button wx:if="{{!watchSync.paused}}" class="secondary" bindtap="syncNow" disabled="{{watchSync.running || measuring || busy}}">{{watchSync.running ? '同步中…' : '立即同步'}}</button>
+            <button class="secondary" bindtap="toggleSync">{{watchSync.paused ? '恢复同步' : '暂停同步'}}</button>
+          </view>
+          </block>
           <view wx:if="{{hardwareId}}" class="result-datum"><text>手表 MAC</text><text>{{hardwareId}}</text></view>
           <view wx:if="{{firmware}}" class="result-datum"><text>固件</text><text>{{firmware}}</text></view>
           <view wx:if="{{waveformPacketCount}}" class="result-datum"><text>ECG 波形包</text><text>{{waveformPacketCount}} 个</text></view>
@@ -136,7 +152,7 @@
       </view>
       <button wx:if="{{patientIndex >= 0 && captureTab === 'saved'}}" class="secondary text-action" loading="{{busy}}" disabled="{{busy}}" bindtap="refreshDevices">刷新已绑定设备</button>
       <view wx:if="{{message}}" class="capture-feedback" aria-live="polite">{{message}}</view>
-      <view class="capture-stage" wx:if="{{authenticated && selectedDeviceId && captureTab === 'measure' && (!needsHardwareConfirmation || confirmBinding)}}">
+      <view class="capture-stage measure-action" wx:if="{{authenticated && selectedDeviceId && captureTab === 'measure' && (!needsHardwareConfirmation || confirmBinding)}}">
         <view class="section-title">测量项目</view>
         <picker wx:if="{{measurementOptions.length}}" range="{{measurementOptions}}" range-key="label"
           value="{{measurementIndex}}" disabled="{{measuring || busy}}" bindchange="selectMeasurement">
@@ -144,7 +160,7 @@
         </picker>
         <view wx:if="{{captureValue}}" class="metric-value">{{captureValue}}</view>
         <block wx:if="{{measuring}}">
-          <progress percent="{{captureProgress}}" activeColor="#1756b5" show-info="true" />
+          <progress aria-label="采集进度 {{captureProgress}}%" percent="{{captureProgress}}" activeColor="#1756b5" show-info="true" />
           <button class="secondary" bindtap="endMeasurement">停止测量</button>
         </block>
         <block wx:elif="{{measurementOptions[measurementIndex].id === 'ecg' && !ecgLiveAvailable}}">
@@ -155,10 +171,10 @@
         <button wx:elif="{{measurementOptions.length}}" class="primary" disabled="{{busy}}" bindtap="startMeasurement">{{measurementOptions[measurementIndex].id === 'ecg' ? '开始心电测量' : '开始测量'}}</button>
         <view wx:else class="muted">手表暂未返回可用的测量项目。</view>
       </view>
-      <view class="capture-stage" wx:if="{{authenticated && selectedDeviceId && captureTab === 'history' && (!needsHardwareConfirmation || confirmBinding)}}">
+      <view class="capture-stage measure-action" wx:if="{{authenticated && selectedDeviceId && captureTab === 'history' && (!needsHardwareConfirmation || confirmBinding)}}">
         <view class="section-title">读取手表历史</view>
         <block wx:if="{{measuring}}">
-          <progress percent="{{captureProgress}}" activeColor="#1756b5" show-info="true" />
+          <progress aria-label="采集进度 {{captureProgress}}%" percent="{{captureProgress}}" activeColor="#1756b5" show-info="true" />
           <button class="secondary" bindtap="endMeasurement">停止读取</button>
         </block>
         <block wx:else>

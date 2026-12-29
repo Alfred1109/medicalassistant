@@ -2,7 +2,9 @@ const assert = require('node:assert/strict');
 const { createClient } = require('../miniprogram/services/api');
 let call;
 const storage = new Map();
+const redirects = [];
 const wx = {
+  reLaunch({ url, complete }) { redirects.push(url); complete(); },
   getStorageSync: key => storage.get(key), removeStorageSync: key => storage.delete(key),
   request(options) { call = options; options.success({ statusCode: 401, data: { detail: '已失效' } }); },
 };
@@ -15,6 +17,7 @@ const wx = {
   await assert.rejects(api.request('/patients/todo-items'), /已失效/);
   assert.equal(call.header.Authorization, 'Bearer new');
   assert.equal(api.getSession(), null);
+  assert.deepEqual(redirects, ['/pages/index/index']);
   assert.equal(api.getMiniToken(), '');
   let oldRequest;
   wx.request = options => { oldRequest = options; };
@@ -49,6 +52,7 @@ const wx = {
     options.success({ statusCode: 401, data: { detail: { code: 'MINI_ROUTE_NOT_ALLOWED', message: '当前接口不支持小程序直接访问' } } });
   };
   await assert.rejects(api.request('/unlisted-route'), /当前接口不支持小程序直接访问/);
+  assert.equal(redirects.length, 1, 'stale and route-scope 401s must not open login');
   assert.equal(api.getMiniToken(), 'next', 'route-scope 401 must not wipe a valid mini session');
   assert.equal(api.getSession().user.id, 'u1');
   console.log('PASS: session generation and authentication failure clear');

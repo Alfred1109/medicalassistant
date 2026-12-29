@@ -166,7 +166,7 @@ def mini_bearer_route(method, path):
     if method == "POST" and path == "/api/devices/bind":
         return True
     return method == "POST" and bool(re.fullmatch(
-        r"/api/devices/[0-9a-fA-F]{24}/veepoo/(?:readings|ecg|history)", path))
+        r"/api/devices/[0-9a-fA-F]{24}/veepoo/(?:readings|ecg|history|sync)", path))
 
 
 class IdentityCsrfMiddleware(BaseHTTPMiddleware):

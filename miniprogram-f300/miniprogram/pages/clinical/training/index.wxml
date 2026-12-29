@@ -96,5 +96,4 @@
   </view>
 
   <view wx:if="{{!loading && !plans.length && !error && !message && !morePlans}}" class="card empty">该患者暂无可管理的康复方案。</view>
-  <role-nav current="{{section}}" theme-class="{{themeClass}}" />
 </view>

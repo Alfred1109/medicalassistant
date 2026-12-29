@@ -107,7 +107,9 @@ function savingActions(api) {
         const savedAt = raw ? result.saved_at : confirmed.map(row => row.savedAt).filter(Boolean).sort().pop();
         const isEcg = raw && (route === 'ecg' || payload.kind === 'ecgRecord');
         const references = [...new Set(confirmed.map(row => row.captureId))];
-        const captureId = raw ? result.capture_id : (references.length === 1 ? (references[0] || '') : '');
+        const original = isEcg && duplicate && typeof result.original_capture_id === 'string'
+          && result.original_capture_id.length <= 128 && result.original_capture_id.trim();
+        const captureId = raw ? (original || result.capture_id) : (references.length === 1 ? (references[0] || '') : '');
         const recordIds = raw ? [result.data_id] : [...new Set(confirmed.map(row => row.id))];
         this._rawCapture = null;
         captureDraft.clear();
@@ -115,7 +117,7 @@ function savingActions(api) {
           saveReceipt: { owner, captureId, label: pendingRaw?.label || owner.label, time: pendingRaw?.time || localRecordTime(pendingReading?.measured_at),
             timeLabel: pendingRaw?.timeLabel || '测量时间', savedAt: localRecordTime(savedAt), duplicate,
             recordIds, detail: '' },
-          ecgReceipt: isEcg ? { deviceId: owner.deviceId, captureId: result.capture_id } : null }, () => this.armLeaveReminder?.());
+          ecgReceipt: isEcg ? { deviceId: owner.deviceId, captureId } : null }, () => this.armLeaveReminder?.());
       });
     },
     viewSavedResult() {

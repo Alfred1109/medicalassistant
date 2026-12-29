@@ -8,11 +8,11 @@
     </view>
     <image class="role-scene" aria-hidden="true" mode="aspectFit" src="/shared/{{sessionRole === 'doctor' ? 'doctor' : 'health_manager'}}.svg" />
   </view>
-  <view wx:elif="{{!selectedPatientId && viewMode !== 'discover'}}" class="hero">
+  <view wx:elif="{{!selectedPatientId && !detailPage && viewMode !== 'discover' && (viewMode !== 'patients' || chooseForCapture)}}" class="hero">
     <view class="title">{{viewMode === 'alert' ? '健康预警' : (viewMode === 'followups' ? '随访记录' : (chooseForCapture ? '为患者采集设备数据' : '患者目录'))}}</view>
   </view>
-  <view wx:if="{{actorId && viewMode === 'patients' && !selectedPatientId}}" class="row spread">
-    <view class="staff-section-title">患者操作台</view>
+  <view wx:if="{{actorId && !detailPage && viewMode === 'patients' && !selectedPatientId}}" class="directory-head">
+    <view class="staff-section-title">患者目录</view>
     <button class="staff-link" bindtap="openMessages">消息 ›</button>
   </view>
   <view wx:if="{{error}}" class="notice error">{{error}}</view>
@@ -152,7 +152,7 @@
     <button class="secondary small staff-diagnostics" bindtap="openDiagnostics">测试手表连接与采集</button>
   </view>
 
-  <view wx:if="{{!selectedPatientId && viewMode === 'patients'}}" class="card">
+  <view wx:if="{{!selectedPatientId && !detailPage && viewMode === 'patients'}}" class="card">
     <view wx:if="{{chooseForSchedule}}" class="notice schedule-notice">
       <text>选择随访患者</text>
       <button class="secondary small" bindtap="backToPatients">取消</button>
@@ -176,7 +176,7 @@
 
   <block wx:if="{{selectedPatientId}}">
     <view class="patient-toolbar">
-      <view class="toolbar"><button class="secondary small" bindtap="backToPatients" disabled="{{alertSaving}}">‹ {{returnView === 'alert' ? '消息' : (returnView === 'workbench' ? '待办' : (returnView === 'followups' ? '随访列表' : '患者目录'))}}</button><view class="patient-name">{{selectedPatientName}}</view></view>
+      <view class="toolbar"><button wx:if="{{!detailPage && viewMode !== 'alert'}}" class="secondary small" bindtap="backToPatients" disabled="{{alertSaving}}">‹ {{returnView === 'alert' ? '消息' : (returnView === 'workbench' ? '待办' : (returnView === 'followups' ? '随访列表' : '患者目录'))}}</button><view class="patient-name">{{selectedPatientName}}</view></view>
       <view class="patient-tabs">
         <button class="{{detailTab === 'record' ? 'active' : ''}}" data-tab="record" bindtap="setDetailTab">健康档案</button>
         <button class="{{detailTab === 'followups' ? 'active' : ''}}" data-tab="followups" bindtap="setDetailTab">随访</button>
@@ -369,6 +369,6 @@
       </view>
     </view>
   </view>
-  <role-nav wx:if="{{viewMode !== 'alert' && !createOpen && !completionTarget && !reviewTarget && !reevaluateTarget && !appointmentTarget}}"
+  <role-nav wx:if="{{!detailPage && viewMode !== 'alert' && !createOpen && !completionTarget && !reviewTarget && !reevaluateTarget && !appointmentTarget}}"
     current="{{viewMode === 'discover' ? 'discover' : viewMode === 'workbench' ? 'home' : (viewMode === 'followups' ? 'followups' : 'patients')}}" theme-class="{{themeClass}}" />
 </view>

@@ -9,7 +9,7 @@ const objectId = value => typeof value === 'string' && /^[0-9a-f]{24}$/i.test(va
 
 const READING_NAMES = new Map([
   ['heart_rate', '心率'], ['spo2', '血氧'], ['systolic_pressure', '收缩压'],
-  ['diastolic_pressure', '舒张压'], ['body_temperature', '体温'], ['steps', '步数'],
+  ['diastolic_pressure', '舒张压'], ['body_temperature', '体温'], ['steps', '步数'], ['steps_interval', '时段步数'],
   ['stress', '压力'], ['blood_glucose', '血糖'], ['respiration_rate', '呼吸频率'],
 ]);
 const HISTORY_NAMES = new Map([

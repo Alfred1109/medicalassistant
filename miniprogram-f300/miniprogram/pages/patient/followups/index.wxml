@@ -1,9 +1,6 @@
 <view class="page {{themeClass}}">
   <page-back id="page-back" />
-  <view class="heading">
-    <view class="entry-heading"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/followups.svg" /><view class="title">{{detailMode ? '随访详情' : '随访安排'}}</view></view>
-    <button wx:if="{{detailMode}}" class="followup-list-link" bindtap="showAllFollowups">全部随访 ›</button>
-  </view>
+  <button wx:if="{{detailMode}}" class="followup-list-link" bindtap="showAllFollowups">全部随访 ›</button>
   <view wx:if="{{!detailMode}}" class="filter-tabs" role="tablist" aria-label="随访状态">
     <button class="filter-tab {{followupFilter === 'all' ? 'selected' : ''}}" role="tab" aria-selected="{{followupFilter === 'all'}}" data-filter="all" bindtap="selectFilter">全部</button>
     <button class="filter-tab {{followupFilter === 'pending' ? 'selected' : ''}}" role="tab" aria-selected="{{followupFilter === 'pending'}}" data-filter="pending" bindtap="selectFilter">待随访</button>
@@ -31,20 +28,7 @@
       <button wx:if="{{item.canConfirm}}" class="reply-primary" data-id="{{item.id}}" disabled="{{replySaving || loading || loadingMore}}" bindtap="confirmAppointment">确认参加</button>
       <button wx:if="{{item.canRequest}}" class="reply-secondary" data-id="{{item.id}}" disabled="{{replySaving || loading || loadingMore}}" bindtap="openAppointmentRequest">申请改期</button>
     </view>
-    <view wx:if="{{replyTargetId === item.id && replyEditorOpen && item.canRequest}}" class="summary">
-      <view>请提出方便的时间，医护确认前仍按原安排。</view>
-      <view class="reply-picker-row">
-        <picker class="reply-picker" mode="date" disabled="{{replySaving}}" value="{{proposedDate}}" bindchange="onProposedDate"><view class="reply-field">{{proposedDate || '选择日期'}} ›</view></picker>
-        <picker class="reply-picker" mode="time" disabled="{{replySaving}}" value="{{proposedTime}}" bindchange="onProposedTime"><view class="reply-field">{{proposedTime || '选择时间'}} ›</view></picker>
-      </view>
-      <textarea class="reply-reason" disabled="{{replySaving}}" value="{{replyReason}}" maxlength="500" placeholder="填写改期说明" bindinput="onReplyReason" />
-      <voice-input target="{{replyTargetId}}" value="{{replyReason}}" limit="{{500}}" disabled="{{replySaving}}" bind:insert="onReplyReason" />
-      <view class="reply-actions">
-        <button class="reply-primary" loading="{{replySaving}}" disabled="{{replySaving}}" bindtap="sendAppointmentRequest">提交改期申请</button>
-        <button class="reply-secondary" disabled="{{replySaving}}" bindtap="closeAppointmentRequest">收起</button>
-      </view>
-    </view>
-    <view wx:if="{{replyTargetId === item.id && replyError}}" class="error-text" aria-live="polite">{{replyError}}</view>
+    <view wx:if="{{replyTargetId === item.id && !replyEditorOpen && replyError}}" class="error-text" aria-live="polite">{{replyError}}</view>
     <view wx:if="{{detailMode && item.appointmentHistory.length && (item.appointmentHistory.length > 1 || !item.appointmentReply)}}" class="summary">
       <view class="label">安排记录</view>
       <view wx:for="{{item.appointmentHistory}}" wx:for-item="entry" wx:key="key">
@@ -57,5 +41,22 @@
   </view>
   <view wx:if="{{hasMore}}" class="load-more"><view wx:if="{{moreError}}" class="error-text">{{moreError}}</view><button loading="{{loadingMore}}" disabled="{{loadingMore}}" bindtap="loadMore">加载更多</button></view>
   <view wx:if="{{loading && loaded}}" class="footnote">正在刷新…</view>
+  <page-container show="{{replyEditorOpen}}" position="bottom" round="{{true}}" close-on-slide-down="{{false}}" bind:beforeleave="onReplyLeave">
+    <view class="reply-sheet" style="--safe-bottom:{{safeBottom || 0}}px">
+      <view class="type">申请改期</view>
+      <view class="meta">原安排　{{originalTime}}<view>医护确认前仍按原安排。</view></view>
+      <view class="reply-picker-row">
+        <picker class="reply-picker" mode="date" disabled="{{replySaving}}" value="{{proposedDate}}" bindchange="onProposedDate"><view class="reply-field">{{proposedDate || '选择日期'}} ›</view></picker>
+        <picker class="reply-picker" mode="time" disabled="{{replySaving}}" value="{{proposedTime}}" bindchange="onProposedTime"><view class="reply-field">{{proposedTime || '选择时间'}} ›</view></picker>
+      </view>
+      <textarea aria-label="改期说明" fixed="{{true}}" cursor-spacing="112" class="reply-reason" disabled="{{replySaving}}" value="{{replyReason}}" maxlength="500" placeholder="填写改期说明" bindinput="onReplyReason" />
+      <voice-input target="{{replyTargetId}}" value="{{replyReason}}" limit="{{500}}" disabled="{{replySaving}}" bind:insert="onReplyReason" />
+      <view wx:if="{{replyError}}" class="error-text" aria-live="polite">{{replyError}}</view>
+      <view class="reply-actions">
+        <button class="reply-primary" loading="{{replySaving}}" disabled="{{replySaving}}" bindtap="sendAppointmentRequest">提交改期申请</button>
+        <button class="reply-secondary" disabled="{{replySaving}}" bindtap="closeAppointmentRequest">收起</button>
+      </view>
+    </view>
+  </page-container>
 </view>
-<role-nav current="followups" theme-class="{{themeClass}}" />
+<role-nav wx:if="{{!replyEditorOpen}}" current="followups" theme-class="{{themeClass}}" />

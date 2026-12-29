@@ -36,9 +36,18 @@ Page({
       this._version = (this._version || 0) + 1;
       this.setData({ ...initial, authorized: !!key });
     }
+    this.protect(!!this.data.draft);
     if (key && !this.data.agents.length) return this.loadAgents();
   },
-  onUnload() { this._version++; },
+  keyboard(event) { this.setData({ keyboardHeight: Math.max(0, Number(event.detail.height) || 0) }); },
+  onUnload() { this._version++; this.protect(false); },
+  onHide() { this.protect(false); },
+  protect(active) {
+    if (typeof wx === 'undefined' || !!this._protected === active) return;
+    this._protected = active;
+    if (active) wx.enableAlertBeforeUnload?.({ message: '离开后，本次问题和当前对话将关闭。' });
+    else wx.disableAlertBeforeUnload?.();
+  },
   current(version) { return this._key && this._key === identity() && version === this._version; },
   navigationState() { return this.data.sending ? 'pending' : this.data.draft.trim() ? 'draft' : ''; },
   async loadAgents() {
@@ -64,9 +73,13 @@ Page({
   useExample() {
     if (!this.current(this._version) || this.data.draft || this.data.sending) return;
     const draft = examples[this.data.agents[this.data.index]?.id];
-    if (draft) this.setData({ draft });
+    if (draft) this.onInput({ detail: { value: draft } });
   },
-  onInput(e) { if (!this.data.sending) this.setData({ draft: e.detail.value }); },
+  onInput(e) {
+    if (this.data.sending) return;
+    this.setData({ draft: e.detail.value });
+    this.protect(!!this.data.draft);
+  },
   async send() {
     const version = this._version;
     const { agents, index, turns, draft, sending } = this.data;
@@ -89,6 +102,7 @@ Page({
     } catch {
       if (this.current(version)) this.setData({ error: '未收到有效回复，问题已保留，请稍后重试。' });
     } finally {
+      if (this.current(version)) this.protect(!!this.data.draft);
       if (this.current(version)) this.setData({ sending: false }, () => {
         if (!this.current(version)) return;
         const selector = this.data.error ? "#chat-error" : "#message-" + (this.data.turns.length - 1);

@@ -18,6 +18,7 @@ function mealActions({ getSession, sameSession, sessionKey, uploadFile }) {
       if (this.data.submitting || this.data.recognizing) return;
       this._pendingFeedback = null;
       this.setData({ meal: { ...this.data.meal, error: '', ...patch }, feedbackSent: false });
+      this.syncLeaveReminder?.();
     },
     onMealType(e) { this.editMeal({ type: Number(e.detail.value) }); },
     onMealTime(e) { this.editMeal({ time: e.detail.value }); },
