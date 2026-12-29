@@ -49,6 +49,7 @@ import { validFollowUpId } from '../../utils/notificationTarget';
 import { formDialogSx, useFormExit } from '../../hooks/useFormExit';
 import { useDraftExitGuard } from '../../components/Layout/DraftExitGuard';
 import PatientJourneyBar from '../../components/common/PatientJourneyBar';
+import TaskCategoryTabs from '../Clinical/TaskCategoryTabs';
 import { operationId } from '../../utils/rehabClinicalWorkbench';
 
 const ALL_PATIENTS = 'all';
@@ -431,6 +432,15 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         {back.state.taskPosition.queue === 'monitoring' ? text('返回监测队列','Back to monitoring') : back.home ? text('返回工作台','Back to dashboard') : text('返回任务中心','Back to tasks')}
       </Button>}
       <WorkspaceHeading title={text('随访管理', 'Follow-up management')} />
+      {currentUser && (currentUser.role === 'doctor' || currentUser.role === 'health_manager') && selectedPatientId === ALL_PATIENTS && (
+        <Box sx={{ mb: 1.5 }}>
+          <TaskCategoryTabs
+            basePath={currentUser.role === 'health_manager' ? '/app/health-manager' : '/app/doctor'}
+            activeKey={filters.status === 'in_review' ? 'in_review' : filters.status === 'overdue' ? 'overdue' : 'followups'}
+            resetKey={filters.status ?? ''}
+          />
+        </Box>
+      )}
       {scoped.loading && <Typography role="status">{text('正在核对患者范围…', 'Checking patient access…')}</Typography>}
       {!!scoped.error && <Alert severity="warning" action={<Button onClick={scoped.reload}>{text('重试', 'Retry')}</Button>}>
         {text('无法核对当前患者，请重试或重新选择患者。','Unable to verify this patient. Retry or select another patient.')}

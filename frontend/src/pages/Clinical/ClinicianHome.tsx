@@ -3,7 +3,7 @@ import { CLINICAL_QUEUES } from '../../config/appRoutes';
 import { FeatureIcon } from '../../components/common/FeatureIcon';
 import WorkspaceLead from '../../components/common/WorkspaceLead';
 import WorkBrief from '../../components/Agent/WorkBrief';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Alert, Badge, Box, Button, ButtonBase, CircularProgress, Paper, Stack, Typography } from '@mui/material';
 import {
   AppsOutlined,
@@ -32,6 +32,7 @@ import { taskPosition, taskSource } from '../../utils/clinicalTasks';
 import EpisodeInbox from '../RehabPlan/EpisodeInbox';
 import PreparationQueue from './PreparationQueue';
 import TaskGroupHeader, { TaskGroupLink, taskIcons } from './TaskGroupHeader';
+import TaskCategoryTabs, { useTaskTabItems } from './TaskCategoryTabs';
 
 const card = { border: 1, borderColor: 'divider', boxShadow: 'none', borderRadius: 'var(--radius-panel)', bgcolor: 'background.paper' };
 const REVIEW = { status: 'in_review' } as const;
@@ -106,7 +107,7 @@ export default function ClinicianHome({ tasks = false }: { tasks?: boolean }) {
 }
 
 function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullable<RootState['auth']['user']> }) {
-  const { text, label } = useInterface();
+  const { text } = useInterface();
   const navigate = useNavigate();
   const isManager = actor.role === 'health_manager';
   const basePath = isManager ? '/app/health-manager' : '/app/doctor';
@@ -114,29 +115,8 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
   const position = useLocation().state?.taskPosition;
   const followupSource = (queue: 'followups' | 'in_review' | 'overdue', page = 0) =>
     taskSource(actor, !tasks, queue, page > 0 ? { page } : {});
-  const categories = CLINICAL_QUEUES.map(([id, name]) => [id, label(name)] as const);
-  const tabItems = [
-    ...categories.map(([key, title]) => ({ key, title })),
-    { key: 'in_review' as const, title: text('随访审阅', 'Reviews') },
-    { key: 'overdue' as const, title: text('逾期跟进', 'Overdue') },
-  ];
+  const tabItems = useTaskTabItems();
   const category = tabItems.find(item => item.key === params.get('queue')) ?? tabItems[0];
-  const categoryNav = useRef<HTMLElement>(null);
-  const [expanded, setExpanded] = useState(false);
-  useEffect(() => {
-    const nav = categoryNav.current;
-    const current = nav?.querySelector<HTMLElement>('a[aria-current="page"]');
-    if (!nav || !current) return;
-    const reveal = () => {
-      const navRect = nav.getBoundingClientRect();
-      const itemRect = current.getBoundingClientRect();
-      if (itemRect.left < navRect.left) nav.scrollLeft -= navRect.left - itemRect.left;
-      else if (itemRect.right > navRect.right) nav.scrollLeft += itemRect.right - navRect.right;
-    };
-    const observer = new ResizeObserver(reveal);
-    observer.observe(current);
-    return () => observer.disconnect();
-  }, [category.key, tasks, expanded]);
   const show = (key: string) => (tasks ? category.key === key : key !== 'episode');
   const isReviewTab = tasks && category.key === 'in_review';
   const isOverdueTab = tasks && category.key === 'overdue';
@@ -267,56 +247,7 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
       )}
 
       {tasks ? (
-        <Box sx={{ minWidth: 0 }}>
-          <Stack
-            ref={categoryNav}
-            component="nav"
-            id="task-categories"
-            direction="row"
-            aria-label={text('任务分类', 'Task categories')}
-            sx={{
-              minWidth: 0, maxWidth: '100%', overflowX: 'auto', gap: 0.5,
-              flexWrap: expanded ? 'wrap' : 'nowrap',
-              scrollbarWidth: 'thin', scrollSnapType: 'x mandatory',
-            }}
-          >
-            {tabItems.map(({ key, title }) => {
-              const active = category.key === key;
-              const to = taskPath + '?queue=' + key;
-              const iconMeta = taskIcons[key as keyof typeof taskIcons];
-              const Icon = iconMeta?.Icon;
-              const tone = iconMeta?.tone;
-              return (
-                <Button
-                  key={key}
-                  component={Link}
-                  to={to}
-                  startIcon={Icon ? <Icon sx={{ color: active ? 'inherit' : tone ? `var(--rehab-${tone})` : undefined }} /> : undefined}
-                  aria-current={active ? 'page' : undefined}
-                  sx={{
-                    minHeight: 44, flex: '1 1 0', scrollSnapAlign: 'start', whiteSpace: 'nowrap', px: 1,
-                    '@container workspace (max-width: 48rem)': {
-                      flex: '0 0 calc(50% - 2px)', fontSize: '0.875rem', px: 0.5, whiteSpace: 'normal',
-                    },
-                    '@container workspace (max-width: 16rem)': { flexBasis: '100%' },
-                    fontWeight: 600,
-                    color: 'text.secondary',
-                    '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: '-2px' },
-                    '&[aria-current]': { bgcolor:'primary.main', color:'primary.contrastText', borderColor:'primary.main' },
-                  }}
-                >
-                  {title}
-                </Button>
-              );
-            })}
-          </Stack>
-          <Button variant="text" aria-expanded={expanded} aria-controls="task-categories"
-            onClick={() => setExpanded(open => !open)}
-            sx={{ display:'none', '@container workspace (max-width: 48rem)': {display:'flex'},
-              minHeight:44, ml:'auto', px:0.5, fontSize:'0.875rem' }}>
-            {expanded ? text('收起分类', 'Show fewer') : text('查看全部分类', 'All categories')}
-          </Button>
-        </Box>
+        <TaskCategoryTabs basePath={basePath} activeKey={category.key} />
       ) : !isManager ? (
         <DoctorTaskGrid basePath={basePath}
           training={!training.loading && !training.error ? training.data?.total : undefined}
@@ -484,8 +415,8 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
             {isManager && !deferEmptyAlerts && alertPanel}
             {isManager && trainingPanel}
             {isManager && preparationPanel}
-            {!tasks && <Box component="section" aria-label={categories[0][1]}>
-              <TaskGroupHeader kind="episode" title={categories[0][1]}>
+            {!tasks && <Box component="section" aria-label={tabItems[0].title}>
+              <TaskGroupHeader kind="episode" title={tabItems[0].title}>
                 <TaskGroupLink to={taskPath + '?queue=episode'} name={text('全部疗程待办','All episode tasks')} />
               </TaskGroupHeader>
               <EpisodeInbox embedded preview actor={actor} />
