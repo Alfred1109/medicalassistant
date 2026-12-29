@@ -309,6 +309,7 @@ test('shared Web entry opens the correct workspace and responsive navigation for
           if (screenshots) await page.screenshot({path:path.join(screenshots,'discover-'+width+'.png'),animations:'disabled'});
         }
         await page.setViewportSize({width:390,height:844});
+        await library.getByRole('region', { name: '按部位浏览' }).waitFor();
         await library.getByRole('combobox',{name:/身体部位/}).click();
         await page.getByRole('option',{name:'膝盖'}).click();
         await library.getByRole('combobox',{name:/难度/}).click();
