@@ -277,10 +277,10 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         if (role === 'doctor') {
           await page.setViewportSize({width:1440,height:960});
           await page.goto(origin + '/medical/app/doctor/knowledge');
-          const crumb = page.getByRole('navigation',{name:'当前位置'});
+          const row = page.getByRole('navigation',{name:'当前位置'}).locator('..');
           const title = page.getByRole('heading',{name:'知识中心',exact:true});
           await title.waitFor();
-          assert.ok(Math.abs((await crumb.boundingBox()).x - (await title.boundingBox()).x) < 2,
+          assert.ok(Math.abs((await row.boundingBox()).x - (await title.boundingBox()).x) < 2,
             'knowledge breadcrumb follows the reading frame');
           await page.setViewportSize({width:390,height:844});
         }
@@ -363,23 +363,23 @@ test('shared Web entry opens the correct workspace and responsive navigation for
           'the duplicate mobile title is still available to assistive technology');
         if (screenshots) await page.screenshot({path:path.join(screenshots,'questionnaires-390.png')});
         await page.setViewportSize({width:1440,height:960});
-        const crumb = page.getByRole('navigation',{name:'当前位置'});
+        const row = page.getByRole('navigation',{name:'当前位置'}).locator('..');
         const title = page.getByRole('heading',{name:'我的问卷',exact:true});
-        await crumb.waitFor();
-        assert.ok(Math.abs((await crumb.boundingBox()).x - (await title.boundingBox()).x) < 2,
+        await row.waitFor();
+        assert.ok(Math.abs((await row.boundingBox()).x - (await title.boundingBox()).x) < 2,
           'questionnaire breadcrumb follows the page frame');
         for (const [route, frameSelector] of [
           ['patient/follow-ups', 'main > .MuiBox-root > .MuiPaper-root'],
           ['patient/education', 'main > .MuiBox-root > .MuiPaper-root'],
           ['patient/todos', 'main > .MuiBox-root > .MuiPaper-root'],
           ['patient/health-status', 'main > .MuiBox-root > .MuiPaper-root'],
-          ['patient/assistant', 'main > .MuiBox-root > .MuiBox-root'],
+          ['patient/assistant', 'main > [data-role-outlet] > .MuiBox-root'],
           ['exercise-recommendations', 'main > .MuiStack-root'],
         ]) {
           await page.goto(origin + '/medical/app/' + route);
           const frame = page.locator(frameSelector).first();
           await frame.waitFor();
-          const current = page.getByRole('navigation',{name:'当前位置'});
+          const current = page.getByRole('navigation',{name:'当前位置'}).locator('..');
           assert.ok(Math.abs((await current.boundingBox()).x - (await frame.boundingBox()).x) < 2,
             route + ' breadcrumb follows the outer frame');
         }
@@ -405,10 +405,10 @@ test('shared Web entry opens the correct workspace and responsive navigation for
           await page.setViewportSize({width,height:width===1440?960:844});
           assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
           if (width === 1440) {
-            const crumb = page.getByRole('navigation',{name:'当前位置'});
+            const crumb = page.getByRole('main').getByRole('button',{name:'返回上一页'}).first();
             const frame = page.locator('main > .MuiBox-root > .MuiStack-root');
             assert.ok(Math.abs((await crumb.boundingBox()).x - (await frame.boundingBox()).x) < 2,
-              'task breadcrumb follows the outer frame');
+              'task back/breadcrumb row follows the outer frame');
           }
           if (screenshots) await page.screenshot({path:path.join(screenshots, role+'-tasks-'+width+'.png'),animations:'disabled'});
         }
@@ -561,8 +561,7 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       await checkDirectoryEntry(mobile, role, home);
     }
     await page.goto(origin + '/medical/app/' + home);
-    const top = page.locator('header.MuiAppBar-root');
-    const back = top.getByRole('button', {name:'返回上一页', exact:true});
+    const back = page.getByRole('button', {name:'返回上一页', exact:true});
     if (role === 'doctor' || role === 'health_manager') {
       const dock = page.getByRole('navigation',{name:'角色导航'});
       await dock.getByRole('link',{name:'发现'}).press('Enter');

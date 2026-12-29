@@ -59,7 +59,7 @@ test('clinician controls follow-up context and retains a failed question', {
   await page.getByRole('button',{name:'返回任务'}).click();
   await page.waitForURL(tasks+'?queue=followups');
   // Returning should consume the assistant visit, not push a duplicate list.
-  await page.locator('header').getByRole('button',{name:'返回上一页'}).click();
+  await page.getByRole('main').getByRole('button',{name:'返回上一页'}).click();
   await page.waitForURL(tasks+'?queue=training');
   await categories.getByRole('link',{name:'随访处理'}).click();
   await page.getByRole('link',{name:'随访准备助手'}).click();

@@ -256,6 +256,26 @@ const Layout: React.FC = () => {
     : source === roleHome + '/patients' ? text('患者列表', 'Patient list')
     : source?.split('?')[0] === roleHome + '/clinical' ? text('患者工作区', 'Patient workspace')
     : null;
+  const desktopBack = !isMobile && showBack ? (fromHome ? (
+    <Button data-navigation variant="text" component={Link} to={roleHome} aria-label={backLabel}
+      startIcon={<ArrowBack />} size="small"
+      sx={{ minHeight: 32, pl: 0, pr: 0.75, minWidth: 0, flexShrink: 0, color: 'text.secondary', '&:hover': { color: 'primary.main' } }}
+      onClick={event => {
+        if (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        event.preventDefault();
+        goBack();
+      }}>
+      {text('返回', 'Back')}
+    </Button>
+  ) : (
+    <Button data-navigation variant="text" aria-label={backLabel} onClick={goBack}
+      startIcon={<ArrowBack />} size="small"
+      sx={{ minHeight: 32, pl: 0, pr: 0.75, minWidth: 0, flexShrink: 0, color: 'text.secondary', '&:hover': { color: 'primary.main' } }}>
+      {text('返回', 'Back')}
+    </Button>
+  )) : null;
+  const showBreadcrumbs = (!isMobile ? userRole !== 'admin' : !workspaceRole && (!!sourceLabel || location.pathname !== activeNavigation?.path)) &&
+    !patientNav && activeNavigation && !(currentTab && location.pathname === menuPathFor(currentTab.id));
 
   useEffect(() => {
     const path = location.pathname;
@@ -331,7 +351,7 @@ const Layout: React.FC = () => {
           '& .MuiIconButton-root': { minWidth: 44, minHeight: 44 },
           '& .MuiIconButton-root svg': { fontSize: 24 },
         }}>
-          {showBack && (fromHome ? (
+          {isMobile && showBack && (fromHome ? (
             <IconButton component={Link} to={roleHome} aria-label={backLabel} sx={{ ml: -1 }}
               onClick={event => {
                 if (event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
@@ -340,14 +360,9 @@ const Layout: React.FC = () => {
               }}>
               {backIcon}
             </IconButton>
-          ) : isMobile ? (
+          ) : (
             <IconButton aria-label={backLabel} color={largeTitleVisible ? 'primary' : 'default'}
               sx={{ ml: -1 }} onClick={goBack}>{backIcon}</IconButton>
-          ) : (
-            <Button data-navigation variant="text" aria-label={backLabel} onClick={goBack}
-              startIcon={<ArrowBack />} sx={{ minHeight: 44, flexShrink: 0, ml: -1 }}>
-              {text('返回', 'Back')}
-            </Button>
           ))}
           {!isMobile && <BrandLockup />}
           {!workspaceRole ? (
@@ -495,29 +510,34 @@ const Layout: React.FC = () => {
         }}
       >
         {userRole === 'admin' && !isMobile && <AdminWorkspaceTabs key={user?.id} home={roleHome} active={activeNavigation} />}
-        {(!isMobile ? userRole !== 'admin' : !workspaceRole && (!!sourceLabel || location.pathname !== activeNavigation?.path)) &&
-          !patientNav && activeNavigation && !(currentTab && location.pathname === menuPathFor(currentTab.id)) && (
-          <Breadcrumbs aria-label={text('当前位置', 'Current location')} sx={{
-            mb: 2, minWidth: 0,
-            ...(isMobile && { '& .MuiLink-root': { display: 'inline-flex', alignItems: 'center', minWidth: 44, minHeight: 44 } }),
-          }}
-            separator="›">
-            {sourceLabel ? (
-              <MuiLink component="button" type="button" onClick={goBack} underline="hover" color="text.secondary" variant="body2">
-                {sourceLabel}
-              </MuiLink>
-            ) : (
-              <MuiLink component={Link} to={tabPath} state={{rootTab:true}} underline="hover" color="text.secondary" variant="body2">
-                {currentTab ? text(currentTab.cn, currentTab.en) : text('工作台', 'Workspace')}
-              </MuiLink>
-            )}
-            {location.pathname === activeNavigation.path
-              ? <Typography variant="body2" color="text.primary" aria-current="page">{label(activeNavigation.name)}</Typography>
-              : <MuiLink component={Link} to={parentDestination || activeNavigation.path} underline="hover" color="text.secondary" variant="body2">
-                {label(activeNavigation.name)}
-              </MuiLink>}
-          </Breadcrumbs>
-        )}
+        {showBreadcrumbs ? (
+          <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1, rowGap: 0.5, mb: 2, minWidth: 0 }}>
+            {desktopBack}
+            {desktopBack && <Box aria-hidden sx={{ width: '1px', height: '1em', bgcolor: 'divider', flexShrink: 0 }} />}
+            <Breadcrumbs aria-label={text('当前位置', 'Current location')} sx={{
+              minWidth: 0,
+              ...(isMobile && { '& .MuiLink-root': { display: 'inline-flex', alignItems: 'center', minWidth: 44, minHeight: 44 } }),
+            }}
+              separator="›">
+              {sourceLabel ? (
+                <MuiLink component="button" type="button" onClick={goBack} underline="hover" color="text.secondary" variant="body2">
+                  {sourceLabel}
+                </MuiLink>
+              ) : (
+                <MuiLink component={Link} to={tabPath} state={{rootTab:true}} underline="hover" color="text.secondary" variant="body2">
+                  {currentTab ? text(currentTab.cn, currentTab.en) : text('工作台', 'Workspace')}
+                </MuiLink>
+              )}
+              {location.pathname === activeNavigation.path
+                ? <Typography variant="body2" color="text.primary" aria-current="page">{label(activeNavigation.name)}</Typography>
+                : <MuiLink component={Link} to={parentDestination || activeNavigation.path} underline="hover" color="text.secondary" variant="body2">
+                  {label(activeNavigation.name)}
+                </MuiLink>}
+            </Breadcrumbs>
+          </Box>
+        ) : desktopBack ? (
+          <Box sx={{ mb: 1.25 }}>{desktopBack}</Box>
+        ) : null}
         {patientNav && <Box component="nav" aria-label={text('患者导航', 'Patient navigation')}>
           <Box sx={{
             display:'flex', gap:0.5, mb:1.25, p:0.5, flexWrap:'wrap', width:'fit-content', maxWidth:'100%',
