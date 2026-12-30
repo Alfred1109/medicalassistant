@@ -77,3 +77,5 @@ button.plan-action { flex: 1 1 7em; min-height: 94rpx; margin: 0; padding: 18rpx
 .tool-search { display:flex; align-items:center; gap:16rpx; margin:0 var(--page-gutter); padding:0 24rpx; min-height:88rpx; background:var(--surface); border:1rpx solid var(--line); border-radius:24rpx; }
 .tool-search input { flex:1; min-width:0; height:88rpx; color:var(--ink); font-size:var(--type-body); }
 .tool-search button { display:flex; align-items:center; justify-content:center; margin:0; padding:0; min-width:88rpx; min-height:88rpx; font-size:var(--type-secondary); background:transparent; color:var(--ink); }
+
+.todo-action { color:var(--accent); flex-shrink:0; max-width:40%; font-weight:600; font-size:var(--type-status); }

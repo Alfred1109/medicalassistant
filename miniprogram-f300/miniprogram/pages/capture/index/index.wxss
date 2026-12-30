@@ -201,3 +201,5 @@ button.archived-record {
 .sync-metrics { display: flex; flex-wrap: wrap; gap: 12rpx 24rpx; }
 .sync-metrics .result-datum { flex: 1 1 auto; flex-direction: column; gap: 4rpx; margin: 0; }
 .sync-metrics .result-datum > text:last-child { text-align: left; font-size: var(--type-body); }
+.upload-option { display:flex; align-items:center; min-height:44px; padding:8rpx 0; font-size:var(--type-body); line-height:1.5; color:var(--ink); }
+.upload-option checkbox { flex:none; margin-right:12rpx; }

@@ -66,6 +66,26 @@ test('business inbox uses scoped count, marks the notice once, and opens the aut
   }
 });
 
+test('opening a training notice carries the review revision without an eager read', async () => {
+  const session = activeSession();
+  const opens = [], writes = [];
+  const page = createPage('messages/index/index.js', {
+    getSession: () => session,
+    async request(url, options = {}) {
+      if (options.method) writes.push(url);
+      if (url.includes('unread/count')) return 1;
+      return [{id:noticeId,read:false,notification_type:'task',related_entity_type:'training_feedback',
+        related_entity_id:targetId+':'+noticeId+':3'}];
+    },
+  }, { navigateTo: ({ url }) => opens.push(url) });
+  page.loadSession();
+  await page.openBusinessInbox();
+  await page.openNotification(navigationEvent(noticeId));
+  assert.deepEqual(opens,[`/pages/patient/plan-detail/index?plan_id=${targetId}&feedback_id=${noticeId}&revision=3`]);
+  assert.deepEqual(writes,[]);
+  assert.equal(page.data.notifications[0].read,false);
+});
+
 test('deleted business notification stays on the list and stale login cannot navigate', async () => {
   let session = activeSession();
   let readResponse;

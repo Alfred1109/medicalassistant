@@ -10,9 +10,16 @@
       </view>
     </view>
 
+    <view wx:if="{{role === 'doctor' || role === 'health_manager'}}" class="card shortcuts-card">
+      <button class="shortcut device-toggle" bindtap="openInvitation" data-mode="badge"><image class="entry-icon" aria-hidden="true" src="/pages/profile/index/invite.svg" /><view class="shortcut-title shortcut-copy">邀请患者</view><text class="arrow">›</text></button>
+    </view>
     <view wx:if="{{role === 'patient'}}" class="card shortcuts-card">
+      <button class="shortcut device-toggle" bindtap="scanInvitation"><image class="entry-icon" aria-hidden="true" src="/pages/profile/index/invite.svg" /><view class="shortcut-title shortcut-copy">扫描康复邀请</view><text class="arrow">›</text></button>
+      <button class="shortcut device-toggle" bindtap="openInvitation" data-mode="history"><image class="entry-icon" aria-hidden="true" src="/pages/patient/home/icons/reports.svg" /><view class="shortcut-title shortcut-copy">我的评估记录</view><text class="arrow">›</text></button>
+      <navigator url="/pages/patient/consents/index" class="shortcut"><image class="entry-icon" aria-hidden="true" src="/pages/patient/home/icons/consents.svg" /><view class="shortcut-title shortcut-copy">知情同意</view><text class="arrow">›</text></navigator>
+      <navigator url="/pages/patient/records/index?view=metrics" class="shortcut"><image class="entry-icon" aria-hidden="true" src="/pages/patient/home/icons/records.svg" /><view class="shortcut-title shortcut-copy">我的健康</view><text class="arrow">›</text></navigator>
       <button class="shortcut device-toggle" hover-class="device-pressed" bindtap="toggleDevices" aria-expanded="{{devicesOpen}}">
-        <image class="entry-icon" aria-hidden="true" src="/pages/patient/home/icons/devices.svg" /><view class="shortcut-title">我的设备</view><text class="arrow">{{devicesOpen ? '⌄' : '›'}}</text>
+        <image class="entry-icon" aria-hidden="true" src="/pages/patient/home/icons/devices.svg" /><view class="shortcut-title shortcut-copy">我的设备</view><text class="arrow">{{devicesOpen ? '⌄' : '›'}}</text>
       </button>
       <view wx:if="{{devicesOpen}}" class="device-list">
         <view wx:if="{{devicesLoading}}">正在读取已绑定设备…</view>

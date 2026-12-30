@@ -109,21 +109,21 @@
         </button>
         <block wx:if="{{authenticated && !devices.length}}">
           <view class="muted">手表已通过认证。确认归属并绑定后即可采集。</view>
-          <checkbox-group bindchange="onBindingConfirmChange"><label class="confirm"><checkbox value="confirmed" checked="{{confirmBinding}}" />{{user.role === 'patient' ? '我确认这块手表及其中的历史记录属于本人，绑定后自动同步' : '我确认这块手表由所选患者本人使用'}}</label></checkbox-group>
+          <checkbox-group bindchange="onBindingConfirmChange"><label class="confirm"><checkbox value="confirmed" checked="{{confirmBinding}}" />{{user.role === 'patient' ? '我确认这块手表及其中的历史记录属于本人，绑定后自行选择自动上传范围' : '我确认这块手表由所选患者本人使用'}}</label></checkbox-group>
           <button class="primary" loading="{{busy}}" disabled="{{!confirmBinding || busy || measuring}}" bindtap="bindConnectedDevice">{{user.role === 'patient' ? '绑定到我的账号' : '绑定到所选患者'}}</button>
         </block>
         <checkbox-group wx:if="{{authenticated && needsHardwareConfirmation}}" bindchange="onBindingConfirmChange">
           <label class="confirm"><checkbox value="confirmed" checked="{{confirmBinding}}" disabled="{{busy || measuring}}" />{{user.role === 'patient' ? '已核对这块手表由本人使用' : '已核对这块手表由所选患者使用'}}</label>
         </checkbox-group>
         <view wx:if="{{watchSync}}" class="watch-sync">
-          <view class="result-datum"><text>{{watchSync.paused ? '手表数据' : '前台每 5 分钟同步'}}</text><text wx:if="{{watchSync.battery != null}}">电量 {{watchSync.battery}}%</text></view>
+          <view class="result-datum"><text>{{!watchSync.enabled || watchSync.paused ? '手表数据' : '前台每 5 分钟同步'}}</text><text wx:if="{{watchSync.battery != null}}">电量 {{watchSync.battery}}%</text></view>
           <view class="sync-feedback" role="status" aria-live="polite">{{watchSync.status}}</view>
           <view wx:if="{{watchSync.last || watchSync.next}}" class="result-datum">
             <text wx:if="{{watchSync.last}}">上次 {{watchSync.last}}</text><text wx:if="{{watchSync.next}}">下次 {{watchSync.next}}</text>
           </view>
         </view>
-        <view wx:elif="{{user.role === 'patient' && !authenticated && selectedDeviceId}}" class="footnote">连接后自动保存手表记录到本人档案，可随时暂停。</view>
-        <button wx:if="{{!measuring}}" class="secondary text-action" bindtap="toggleDeviceDetails" aria-expanded="{{deviceDetailsOpen}}">{{deviceDetailsOpen ? '收起设备详情' : (watchSync ? '同步管理与设备详情' : '设备详情')}}</button>
+        <view wx:elif="{{user.role === 'patient' && !authenticated && selectedDeviceId}}" class="footnote">连接后按本机选择的范围上传，首次使用请先选择数据项。</view>
+        <button wx:if="{{!measuring}}" class="secondary text-action" bindtap="toggleDeviceDetails" aria-expanded="{{deviceDetailsOpen}}">{{deviceDetailsOpen ? '收起设备详情' : (watchSync ? '自动上传范围与设备详情' : '设备详情')}}</button>
         <view wx:if="{{deviceDetailsOpen}}" class="device-details">
           <block wx:if="{{watchSync}}">
           <view wx:if="{{watchSync.latest || watchSync.steps != null}}" class="sync-readings">
@@ -135,7 +135,15 @@
               <view wx:if="{{watchSync.steps != null}}" class="result-datum"><text>今日步数</text><text>{{watchSync.steps}} 步</text></view>
             </view>
           </view>
-          <view class="sync-actions">
+          <view class="footnote">选择后自动上传至本人健康档案，包含设备电量。取消勾选将停止后续上传，不撤回已发送的记录。手动保存单独确认。</view>
+          <checkbox-group bindchange="selectUploads">
+            <label class="upload-option" wx:for="{{watchSync.options}}" wx:key="id">
+              <checkbox value="{{item.id}}" checked="{{item.checked}}" />{{item.label}}
+            </label>
+          </checkbox-group>
+          <view class="footnote">按手表实际支持的项目读取。睡眠独立记录待真机验证，暂未开放。</view>
+          <view wx:if="{{watchSync.scopeError}}" class="error">{{watchSync.scopeError}}</view>
+          <view wx:if="{{watchSync.enabled}}" class="sync-actions">
             <button wx:if="{{!watchSync.paused}}" class="secondary" bindtap="syncNow" disabled="{{watchSync.running || measuring || busy}}">{{watchSync.running ? '同步中…' : '立即同步'}}</button>
             <button class="secondary" bindtap="toggleSync">{{watchSync.paused ? '恢复同步' : '暂停同步'}}</button>
           </view>

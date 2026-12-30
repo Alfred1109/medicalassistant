@@ -132,7 +132,8 @@
     <view wx:elif="{{!applications.length && !applicationLoading && !applicationError}}" class="empty">当前状态下没有申请。</view>
     <view wx:for="{{applications}}" wx:key="id" class="card">
       <view class="patient-head"><view class="patient-name">{{item.requested_role === 'patient' ? '患者' : (item.requested_role === 'doctor' ? '医生' : '康复治疗师')}}账号申请</view><view class="role-tag">{{item.status === 'approved' ? '已通过' : item.status === 'rejected' ? '已拒绝' : '待审核'}}</view></view>
-      <view class="muted">{{item.note || '申请人未填写说明'}}</view>
+      <view wx:if="{{item.invitation}}" class="muted">{{item.invitation.project_name}} · #{{item.invitation.project_id}} · {{item.invitation.inviter_name}}</view>
+      <view wx:else class="muted">{{item.note || '申请人未填写说明'}}</view>
       <view class="muted">申请编号：{{item.id}}</view>
       <view class="muted">提交时间：{{item.created_at}}</view>
       <view wx:if="{{item.decided_at}}" class="muted">处理时间：{{item.decided_at}}</view>
@@ -142,6 +143,7 @@
     <button wx:if="{{applicationMore}}" class="secondary more" loading="{{applicationLoading}}" bindtap="loadMoreApplications">加载更多申请</button>
     <view wx:if="{{reviewApplication}}" class="modal-mask"><view class="modal">
       <view class="patient-name">处理接入申请</view>
+      <view wx:if="{{reviewApplication.invitation}}" class="muted">{{reviewApplication.invitation.project_name}} · #{{reviewApplication.invitation.project_id}} · {{reviewApplication.invitation.inviter_name}}<view>申请编号 {{reviewApplication.id}}</view></view>
       <view class="review-decisions">
         <button class="{{reviewDecision === 'approve' ? 'active' : ''}}" data-decision="approve" bindtap="selectReviewDecision" disabled="{{decisionLoading}}">核实并通过</button>
         <button class="{{reviewDecision === 'reject' ? 'active' : ''}}" data-decision="reject" bindtap="selectReviewDecision" disabled="{{decisionLoading}}">拒绝申请</button>

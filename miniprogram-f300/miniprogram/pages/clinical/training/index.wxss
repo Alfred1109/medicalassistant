@@ -1,6 +1,7 @@
 .page { padding: 24rpx var(--page-gutter) 120rpx; color: var(--ink); background: var(--canvas); min-height: 100vh; box-sizing: border-box; }
 .hero { padding: 24rpx 10rpx 28rpx; }
 .title { font-size: var(--type-page); font-weight: 700; }
+@media (max-width: 375px) { .hero .title { font-size: var(--type-section); } }
 .subtitle,.muted,.meta,.hint { overflow-wrap: anywhere; word-break: break-word; color: var(--muted); font-size: var(--type-secondary); line-height: 1.65; }
 .subtitle { margin-top: 8rpx; }
 .card { background: var(--surface); border: 1rpx solid var(--line); border-radius: 20rpx; padding: var(--panel-inset); margin-bottom: 22rpx; box-shadow: 0 6rpx 22rpx rgba(22,52,82,.055); }

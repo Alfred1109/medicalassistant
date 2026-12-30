@@ -34,6 +34,11 @@ function createFormWebview(roles, bridgePath) {
         return;
       }
       this._sessionStamp = stamp(session);
+      if (!patientView && session.role !== 'admin' && options.binding) {
+        this._assessment = options;
+        this.setData({ nativeAssessment: true });
+        return this.openAssessment();
+      }
       this._taskId = typeof options.taskId === 'string' && /^[0-9a-f]{24}$/i.test(options.taskId)
         ? options.taskId.toLowerCase() : '';
       if (!this._taskId) {
@@ -67,7 +72,32 @@ function createFormWebview(roles, bridgePath) {
       this.setData({ url: '', canRetry: this.isCurrentSession(),
         error: '微信未能打开问卷。请检查网络，或联系管理员核对微信业务域名后重试。' });
     },
+    async openAssessment() {
+      if (!this._assessment || this.data.retrying || !this.isCurrentSession()) return;
+      const { binding, project, form, version, purpose } = this._assessment;
+      const directory = binding === 'directory';
+      if (!directory && (!/^[a-f0-9]{24}$/.test(binding) || ![project, form, version].every(n => /^[1-9][0-9]*$/.test(n))
+          || !['initial_assessment', 'reassessment'].includes(purpose))) {
+        this.setData({ error: '评估入口无效，请返回重新选表。' });
+        return;
+      }
+      this.setData({ retrying:true, canRetry:false, error:'' });
+      try {
+        const entry = await request('/integrations/forms/assessment-entry?binding_id=' + binding);
+        if (!this.isCurrentSession()) return;
+        const origin = apiOrigin(entry?.url);
+        const path = directory ? '/questionnaire/list' : `/questionnaire/projects/${project}/questionnaires/${form}/fill`;
+        if (!origin || entry.binding_id !== binding || entry.url !== origin + path ||
+            (!directory && (String(entry.version) !== version || entry.purpose !== purpose))) throw Error();
+        this.setData({ url:entry.url });
+      } catch {
+        if (this.isCurrentSession()) this.setData({ error:'暂时无法核实入口，请检查项目授权和表单版本。', canRetry:true });
+      } finally {
+        if (this.isCurrentSession()) this.setData({ retrying:false });
+      }
+    },
     async retryLaunch() {
+      if (this._assessment) return this.openAssessment();
       if (!this.isCurrentSession() || this.data.retrying || !this.data.canRetry || !this._taskId) return;
       const taskPath = `/integrations/forms/${taskRoute}/${this._taskId}`;
       this.setData({ url: '', retrying: true, taskStatus: '' });
@@ -75,6 +105,10 @@ function createFormWebview(roles, bridgePath) {
         const task = await request(taskPath);
         if (!this.isCurrentSession()) return;
         if (task?.id !== this._taskId) throw new Error('Unexpected task returned');
+        if (task.assessment && (task.assessment.needsReview || task.sourceAttention)) {
+          this.setData({ canRetry:false, error:'评估回执待复核，请核对来源答卷。' });
+          return;
+        }
         if (task.status === 'confirmed' || task.status === 'submitted' || ['submitted', 'restored'].includes(task.remoteStatus)) {
           this.setData({ canRetry: false, error: '', taskStatus: task.status === 'confirmed' ? '问卷已核实' : '问卷已提交' });
           return;

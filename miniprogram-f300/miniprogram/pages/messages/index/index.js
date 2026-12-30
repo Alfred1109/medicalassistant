@@ -36,6 +36,10 @@ function withMessageTime(message) {
 
 function notificationTarget(notification, role) {
   const id = String(notification.related_entity_id || '');
+  if (role === 'patient' && notification.notification_type === 'task' && notification.related_entity_type === 'training_feedback') {
+    const match = /^([a-f\d]{24}):([a-f\d]{24}):([1-9]\d{0,8})$/.exec(id);
+    return match ? `/pages/patient/plan-detail/index?plan_id=${match[1]}&feedback_id=${match[2]}&revision=${match[3]}` : '';
+  }
   if (!OBJECT_ID.test(id)) return '';
   if (role === 'patient' && notification.related_entity_type === 'followup') {
     return `/pages/patient/followups/index?followupId=${id}`;
@@ -389,7 +393,7 @@ Page({
         || this.data.notificationsLoading || !this.isCurrentSession(stamp)) return;
     this.setData({ openingNotificationId: id, notificationsError: '' });
     try {
-      if (item.read !== true) {
+      if (item.read !== true && item.related_entity_type !== 'training_feedback') {
         await api.request(`/notifications/${id}/read`, { method: 'PUT' });
         if (!this.isCurrentSession(stamp)) return;
         this.setData({

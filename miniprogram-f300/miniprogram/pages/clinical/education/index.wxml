@@ -1,0 +1,25 @@
+<view class="page {{themeClass}}">
+  <page-back id="page-back" />
+  <view class="header">
+    <view class="title art-heading">我的课程与材料<image class="art-side" mode="aspectFit" aria-hidden="true" src="/art/book.svg" /></view>
+    <input class="input" aria-label="搜索患教资料" placeholder="搜索标题、课时或正文" value="{{query}}" bindinput="search" confirm-type="search" />
+  </view>
+  <view wx:if="{{loading}}" class="notice">正在读取患教资料…</view>
+  <view wx:elif="{{error}}" class="notice error" role="alert">{{error}}
+    <button class="secondary" bindtap="load">重试</button>
+  </view>
+  <view wx:elif="{{!rows.length}}" class="card notice">{{query ? '没有匹配的患教资料。' : '暂无本人创建的课程或材料。'}}</view>
+  <view wx:for="{{rows}}" wx:key="key" class="card">
+    <view class="eyebrow">{{item.kind}}</view>
+    <view class="card-title">{{item.title}}</view>
+    <view wx:if="{{item.summary}}" class="description">{{item.summary}}</view>
+    <button class="secondary" data-key="{{item.key}}" bindtap="toggle" aria-expanded="{{detail.key === item.key}}">{{detail.key === item.key ? '收起' : item.kind === '课程' ? '查看课时' : '查看正文'}}</button>
+    <block wx:if="{{detail.key === item.key}}">
+      <view wx:if="{{detail.body}}" class="body">{{detail.body}}</view>
+      <view wx:for="{{detail.lessons}}" wx:for-item="lesson" wx:key="id" class="body">
+        <view class="card-title">{{lesson.title}}</view>{{lesson.body}}
+        <view wx:if="{{lesson.media.length}}" class="notice">本课另含 {{lesson.media.length}} 个附件。</view>
+      </view>
+    </block>
+  </view>
+</view>

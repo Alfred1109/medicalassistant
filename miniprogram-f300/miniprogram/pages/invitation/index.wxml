@@ -1,0 +1,37 @@
+<web-view wx:if="{{url}}" src="{{url}}" binderror="webError" />
+<view wx:else class="page {{themeClass}}">
+  <page-back id="page-back" />
+  <view class="card invitation">
+    <view class="title">{{mode === 'history' ? '我的评估记录' : mode === 'badge' ? '邀请患者' : '确认康复邀请'}}</view>
+    <view wx:if="{{error}}" class="notice warning" aria-live="polite">{{error}}</view>
+    <button wx:if="{{retry}}" class="secondary" bindtap="load">重试</button>
+    <view wx:if="{{busy}}" aria-live="polite">正在核实…</view>
+    <block wx:elif="{{!error}}">
+      <block wx:if="{{mode === 'badge'}}">
+        <view class="muted">二维码有效期为 24 小时。重新生成后，旧码失效。</view>
+        <block wx:if="{{badge}}">
+          <view>{{badge.project_name}} · {{badge.inviter_name}}</view>
+          <image class="qr" mode="aspectFit" aria-label="患者邀请二维码" src="{{badge.image}}" />
+          <view class="muted">有效至 {{badge.expires}}</view>
+        </block>
+        <button class="primary" bindtap="load">{{badge ? '重新生成' : '生成邀请二维码'}}</button>
+      </block>
+      <block wx:elif="{{mode === 'history'}}">
+        <view wx:for="{{items}}" wx:key="index">
+          <view>{{item.title || '评估表'}} · {{item.purpose === 'initial_assessment' ? '初评' : '复评'}}</view>
+          <view class="muted">核实时间 {{item.date}}</view>
+        </view>
+        <view wx:if="{{!items.length}}">暂无可展示的评估记录。</view>
+        <button wx:if="{{skip > 0}}" class="secondary" bindtap="load" data-action="previous">上一页</button>
+        <button wx:if="{{more}}" class="secondary" bindtap="load" data-action="next">下一页</button>
+      </block>
+      <block wx:elif="{{info}}">
+        <view>{{info.project_name}} · 项目 {{info.project_id}}</view>
+        <view>邀请人 {{info.inviter_name}} · {{info.role === 'doctor' ? '医生' : '康复治疗师'}}</view>
+        <view class="muted">{{linked ? '已核实本人档案。' : '将核对当前账号的本人档案，不更改已有关系。'}}</view>
+        <button wx:if="{{linked}}" class="primary" bindtap="home">进入患者首页</button>
+        <button wx:else class="primary" bindtap="load" data-action="check">核对本人档案</button>
+      </block>
+    </block>
+  </view>
+</view>

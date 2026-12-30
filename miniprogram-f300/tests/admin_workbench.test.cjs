@@ -90,6 +90,10 @@ async function run() {
   assert.match(page.data.applicationError, /请选择/);
   page.selectCandidate({ currentTarget: { dataset: { id: 'actor-a' } } });
   page.onReviewInput({ currentTarget: { dataset: { field: 'evidenceReference' } }, detail: { value: '演示核验依据' } });
+  page.changeCandidate();
+  assert.equal(page.data.evidenceReference, '');
+  page.selectCandidate({ currentTarget: { dataset: { id: 'actor-a' } } });
+  page.onReviewInput({ currentTarget: { dataset: { field: 'evidenceReference' } }, detail: { value: '演示核验依据' } });
   const beforeSwitch = calls.length;
   await selectDecision('reject');
   await page.approveApplication();

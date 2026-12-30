@@ -86,7 +86,9 @@ async function createPage(actor, query, responseForRequest, shared) {
   }
   if (shared && !shared.api) {
     shared.api = api;
-    shared.watchSync = require('../miniprogram/services/watchSync').createWatchSync(api);
+    shared.watchSync = require('../miniprogram/services/watchSync').createWatchSync(api, {
+      storage:{ getStorageSync:()=>['daily','stepActivity'] },
+    });
   }
   let definition;
   const ble = {

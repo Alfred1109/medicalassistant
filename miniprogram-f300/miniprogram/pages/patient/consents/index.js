@@ -35,7 +35,9 @@ Page({
       const result = await request(`/consent/documents?patient_id=${encodeURIComponent(context.patient_id)}`);
       if (!current()) return;
       if (!Array.isArray(result?.documents)) throw new Error('同意文件列表格式异常。');
-      const documents = result.documents.map(row => ({ ...row, status_label: statusLabels[row.status] || '状态未说明' }));
+      const documents = result.documents.map(row => ({ ...row,
+        sync_status:row.sync_status === 'synced' && (row.status !== 'signed' || typeof row.receipt_id !== 'string' ||
+          !/^[a-zA-Z0-9_.:-]{1,128}$/.test(row.receipt_id)) ? 'pending' : row.sync_status, status_label: statusLabels[row.status] || '状态未说明' }));
       const groups = [
         { title: '待回应', items: documents.filter(row => row.status === 'pending') },
         { title: '已回应', items: documents.filter(row => ['signed', 'declined'].includes(row.status)) },

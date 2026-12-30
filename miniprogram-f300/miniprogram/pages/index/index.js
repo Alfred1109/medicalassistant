@@ -20,7 +20,9 @@ Page({
   _pageUnloaded: false,
   _openingRoleHome: false,
 
-  onLoad() {
+  scanInvitation() { require('../../services/invitations').scan(); },
+  onLoad(options) {
+    if (options?.q) require('../../services/invitations').open(options.q);
     this._pageUnloaded = false;
     this.setData({ resumeNotice: hasTaskResume() });
     if (!apiBaseUrl) this.setData({ message: '需配置公开 HTTPS API 地址后才能连接系统。' });

@@ -1,5 +1,41 @@
 <view class="page {{createOpen ? 'form-open' : ''}} {{themeClass}}">
   <page-back id="page-back" />
+  <block wx:if="{{assessing}}">
+    <view class="header"><view class="title">开始评估</view><button wx:if="{{assessment}}" class="secondary small" disabled="{{saving}}" bindtap="selectAssessment">换表</button></view>
+    <view wx:if="{{assessment}}" class="card">{{assessment.display}}</view>
+    <view wx:if="{{candidateLoading}}" class="muted">正在读取…</view>
+    <view wx:elif="{{error}}" class="notice error">{{error}}<button class="secondary small" bindtap="assessmentPage">重试</button></view>
+    <view wx:elif="{{patientIndex >= 0}}" class="card">
+      <view class="task-title">确认评估对象</view>
+      <view>{{candidates[patientIndex].display}}</view>
+      <view>中心 {{candidates[patientIndex].references[0].center_id}} · 受试者 {{candidates[patientIndex].references[0].subject_id}}</view>
+      <view class="actions">
+        <button class="secondary" disabled="{{saving}}" bindtap="selectAssessmentPatient">重新选人</button>
+        <button class="primary" disabled="{{saving}}" loading="{{saving}}" bindtap="createTask">确认并填写</button>
+      </view>
+    </view>
+    <block wx:else>
+      <view class="task-title">{{assessment ? '选择已核验的患者' : '选择评估表'}}</view>
+      <button wx:for="{{assessmentForms}}" wx:key="binding_id" class="picker" data-index="{{index}}" bindtap="selectAssessment">{{item.display}}</button>
+      <block wx:for="{{candidates}}" wx:key="patient_id">
+        <button wx:if="{{item.references.length === 1}}" class="picker" data-index="{{index}}" bindtap="selectAssessmentPatient">{{item.display}} · 中心 {{item.references[0].center_id}}</button>
+        <view wx:else class="notice">{{item.display}} · 档案关联不唯一，请人工核验。</view>
+      </block>
+      <view wx:if="{{!assessmentForms.length && !candidates.length}}" class="empty">暂无可用关联，请核对项目、表单和患者档案。</view>
+      <view class="actions">
+        <button wx:if="{{assessmentOffset}}" class="secondary small" data-delta="-20" bindtap="assessmentPage">上一页</button>
+        <button wx:if="{{assessmentMore}}" class="secondary small" data-delta="20" bindtap="assessmentPage">下一页</button>
+      </view>
+      <block wx:if="{{(assessment && candidates.length) || (!assessment && !assessmentForms.length && !assessmentOffset)}}">
+        <button class="secondary" bindtap="toggleNativeInfo">患者尚未关联康复档案？</button>
+        <view wx:if="{{nativeInfo}}" class="card">
+          <view>请在 MedVault 核对账号、项目和患者身份。表单支持基本信息时可办理入组，保存草稿也可能入组。提交后需另行核验档案，不会自动写入这里的评估记录。</view>
+          <button class="primary" bindtap="openNativeAssessment">{{assessment ? '在 MedVault 填表' : '前往 MedVault 选表'}}</button>
+        </view>
+      </block>
+    </block>
+  </block>
+  <block wx:else>
   <view class="header"><view class="title">任务列表</view><button class="primary small" disabled="{{!actorId || saving || candidateLoading}}" bindtap="openCreate">新建</button></view>
   <view wx:if="{{actorId && !isAdmin}}" class="task-modes"><button class="{{taskMode === 'staff' ? 'primary' : 'secondary'}} small" data-mode="staff" bindtap="selectMode">医护代填</button><button class="{{taskMode === 'patient' ? 'primary' : 'secondary'}} small" data-mode="patient" bindtap="selectMode">患者自填</button></view>
   <view wx:if="{{actorId}}" class="card task-toolbar">
@@ -15,6 +51,15 @@
   </view>
   <view wx:if="{{error && !createOpen}}" class="notice error">{{error}}<button class="secondary small" wx:if="{{actorId && !loading}}" bindtap="refresh">刷新任务</button></view>
   <view wx:if="{{message}}" class="notice success">{{message}}</view>
+  <view wx:if="{{assessmentReceipt}}" class="card assessment-receipt">
+    <view class="task-title">评估回执 · {{assessmentReceipt.title}} · {{assessmentReceipt.purpose}}</view>
+    <view>患者编号尾号 {{assessmentReceipt.tail}} · 项目 {{assessmentReceipt.project}} · 受试者 {{assessmentReceipt.subject}}</view>
+    <view wx:if="{{assessmentReceipt.submittedAt}}">提交时间 {{assessmentReceipt.submittedAt}}</view>
+    <view wx:if="{{assessmentReceipt.confirmedAt}}">核实时间 {{assessmentReceipt.confirmedAt}}</view>
+    <view>答卷 {{assessmentReceipt.response}} 已核实提交</view>
+    <text selectable class="muted">回执编号 {{assessmentReceipt.taskId}}</text>
+    <button class="primary" disabled="{{saving}}" bindtap="nextAssessment">继续评估下一位</button>
+  </view>
   <view wx:if="{{lastReceipt}}" class="card task-receipt">
     <view wx:if="{{lastReceipt.submittedAt}}">{{lastReceipt.timeLabel}} {{lastReceipt.submittedAt}}</view>
     <view wx:if="{{lastReceipt.confirmedAt}}">核实时间 {{lastReceipt.confirmedAt}}</view>
@@ -22,8 +67,8 @@
     <view wx:if="{{lastReceipt.responseId}}">源端答卷 {{lastReceipt.responseId}}</view>
   </view>
   <view wx:if="{{loading}}" class="card muted">正在读取任务…</view>
-  <view wx:elif="{{!error && tasks.length === 0}}" class="card empty"><image class="art-empty" mode="aspectFit" aria-hidden="true" src="/art/journal.svg" />当前筛选下暂无问卷任务。</view>
-  <view wx:for="{{tasks}}" wx:key="id" class="card task">
+  <view wx:elif="{{!error && !assessmentReceipt && tasks.length === 0}}" class="card empty"><image class="art-empty" mode="aspectFit" aria-hidden="true" src="/art/journal.svg" />当前筛选下暂无问卷任务。</view>
+  <view wx:for="{{tasks}}" wx:key="id" wx:if="{{!assessmentReceipt || item.id !== assessmentReceipt.taskId}}" class="card task">
     <view class="task-head"><view class="task-title">{{item.title}}</view><view class="status">{{item.statusLabel}}</view></view>
     <view class="muted">患者档案：{{item.patientId}}</view>
     <view wx:if="{{item.remoteRefs}}" class="muted">项目 {{item.remoteRefs.project_id}} · 中心 {{item.remoteRefs.center_id}} · 受试者 {{item.remoteRefs.subject_id}} · 问卷 {{item.remoteRefs.questionnaire_id}}</view>
@@ -87,5 +132,6 @@
     <view class="actions"><button class="secondary" disabled="{{saving}}" bindtap="closeCreate">取消</button><button class="primary" loading="{{saving}}" disabled="{{saving || patientIndex < 0 || referenceIndex < 0 || formIndex < 0 || candidateLoading}}" bindtap="createTask">创建任务</button></view>
   </view></view>
   </page-container>
+  </block>
   <role-nav wx:if="{{!createOpen && !patientFilterOpen}}" current="{{isAdmin ? 'admin' : section}}" theme-class="{{themeClass}}" />
 </view>

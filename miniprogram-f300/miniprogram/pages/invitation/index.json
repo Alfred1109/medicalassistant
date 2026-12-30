@@ -1,0 +1,4 @@
+{
+  "navigationBarTitleText": "康复邀请",
+  "usingComponents": { "page-back": "../../components/page-back/index" }
+}

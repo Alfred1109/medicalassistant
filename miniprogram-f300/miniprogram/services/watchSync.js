@@ -37,7 +37,27 @@ function tasks(features, sdk, backfill) {
   return jobs;
 }
 
-function createWatchSync(api) {
+// Daily records arrive as one vendor packet. Never describe a subset as independently selectable.
+const groups = [
+  ['daily','日常整包（含心率、血氧、体温、血压、压力、呼吸和步数等）'],
+  ['stepActivity','步数、热量与距离'], ['temperatureHistory','自动体温历史'],
+  ['manual','手表手动测量记录'], ['ecgIds','已保存的心电波形'],
+  ['bodyCompositionIds','身体成分'], ['motionCrc','运动记录'],
+];
+const parent = { ecgRecord:'ecgIds', bodyCompositionRecord:'bodyCompositionIds', motionRecord:'motionCrc' };
+function createWatchSync(api, { storage, verifiedSleep = false } = {}) {
+  const categories = verifiedSleep ? [...groups, ['sleep','睡眠']] : groups;
+  const allowed = (l, id) => id === 'battery' || l.selected.has(parent[id] || id);
+  function options(l) {
+    const supported = new Set(tasks(l.features, l.sdk, false).map(job => job.id));
+    return categories.filter(([id]) => supported.has(id))
+      .map(([id,label]) => ({ id, label, checked: l.selected.has(id) }));
+  }
+  const listeners = new Set();
+  function emit() {
+    const state = current(link) ? { status: link.state.status, last: link.state.last, running: link.state.running } : null;
+    for (const listener of listeners) listener(state);
+  }
   let link = null;
   let foreground = true;
   let pending = null;
@@ -50,12 +70,14 @@ function createWatchSync(api) {
       patch.running = false;
     }
     Object.assign(l.state, patch);
+    emit();
     l.page?.setData({ watchSync: { ...l.state } });
   }
   function stop(close = false, reason = '') {
     const l = link;
     if (!l) return;
     link = null;
+    emit();
     clearTimeout(l.timer);
     clearTimeout(l.timeout);
     clearTimeout(l.midnight);
@@ -114,7 +136,7 @@ function createWatchSync(api) {
       l.manual = null;
       run();
     }
-    if (l.sending || l.state.paused) return;
+    if (l.sending || l.state.paused || !l.selected.size) return;
     if (l.stepsDay && l.stepsDay !== calendar(Date.now(), 0)) {
       l.stepsDay = null;
       publish(l, { steps: null });
@@ -124,14 +146,16 @@ function createWatchSync(api) {
       return schedule(l, 1000);
     }
     if (!l.state.running && l.jobs) publish(l, { running: true, next: '' });
+    if (l.resetJobs) { l.jobs = null; l.resetJobs = false; }
     if (!l.jobs) {
       if (Date.now() < l.due) return schedule(l, l.due - Date.now());
       begin(l);
     }
+    if (pending && !allowed(l, pending.payload.kind)) pending = null;
     if (pending) return upload(l, pending);
     if (!l.jobs.length) return complete(l);
     const job = l.jobs.shift();
-    if (l.blocked.has(job.id)) return schedule(l, 0);
+    if (!allowed(l, job.id) || l.blocked.has(job.id)) return schedule(l, 0);
     const history = createVeepooHistory();
     const cmd = history.start(job.id, job.day || 0, job);
     if (!cmd || typeof l.sdk[cmd.manager] !== 'function') return failRead(l, job);
@@ -185,6 +209,11 @@ function createWatchSync(api) {
       }
     } catch (error) {
       if (!current(l)) return;
+      if (!allowed(l, data.kind)) {
+        pending = null;
+        schedule(l, 0);
+        return;
+      }
       if ([401, 403, 404, 409].includes(error.statusCode)) {
         pending = null;
         return stop(true, '无法核对同步权限或手表绑定，请刷新后重连');
@@ -208,6 +237,7 @@ function createWatchSync(api) {
       for (const [k, v] of Object.entries(event.FeatureType || {})) {
         if (typeof v === 'number' || (k === 'ECGFunction' && ['0', '1'].includes(v))) l.features[k.trim()] = Number(v);
       }
+      publish(l, {options:options(l)});
       l.page?.onSdkEvent(event);
       return;
     }
@@ -223,6 +253,7 @@ function createWatchSync(api) {
     if (result.truncated) return failRead(l, job);
     clearTimeout(l.timeout);
     l.active = null;
+    if (!allowed(l, job.id)) return schedule(l, 0);
     let records = result.records;
     const first = records[0] || {};
     const now = Date.now();
@@ -290,7 +321,15 @@ function createWatchSync(api) {
     const l = { session: page._session, deviceId: d.selectedDeviceId, patientId, owner, sdk, ble,
       hardwareId: d.hardwareId, firmware: d.firmware, features: { ...page._features }, due: 0, seen: new Set(), blocked: new Set(),
       state: { status: '正在确认可读取的指标…', running: true, battery: null, steps: null, last: '', next: '' } };
+    const account = page._session.user?.id || page._session.user?.actor_id;
+    l.scopeKey = account && 'watch-uploads-v1:' + JSON.stringify([account, patientId, d.selectedDeviceId, d.hardwareId]);
+    let saved;
+    try { saved = l.scopeKey && storage?.getStorageSync(l.scopeKey); } catch { /* remain off */ }
+    l.selected = new Set(categories.map(([id])=>id).filter(id=>Array.isArray(saved) && saved.includes(id)));
+    Object.assign(l.state, { options:options(l), enabled:!!l.selected.size });
+    if (!l.selected.size) Object.assign(l.state, {status:'尚未开启自动上传，请选择数据项',running:false});
     link = l;
+    emit();
     bridge.notify = event => receive(l, event);
     bridge.lost = () => { if (current(l)) stop(false, '连接已断开，重连后补同步'); };
     attach(l, page);
@@ -310,13 +349,38 @@ function createWatchSync(api) {
   }
   function now() {
     const l = link;
-    if (!current(l) || l.sending || l.active) return;
+    if (!current(l) || !l.selected.size || l.sending || l.active) return;
     l.due = 0;
     publish(l, { running: true, paused: false, status: '正在同步…', next: '' });
     schedule(l, 0);
   }
   return {
     start, resume, now,
+    subscribe(listener) { listeners.add(listener); emit(); return () => listeners.delete(listener); },
+    refresh() { if (current(link) && !link.state.paused && !link.state.running) now(); },
+    select(page, ids) {
+      const l = link;
+      if (!current(l) || l.page !== page || !available(page) || !Array.isArray(ids)) return;
+      const chosen = options(l).map(item=>item.id).filter(id=>ids.includes(id));
+      let failed = false;
+      try {
+        if (!l.scopeKey || !storage) throw Error();
+        storage.setStorageSync(l.scopeKey, chosen);
+      } catch {
+        failed = true;
+        try { storage?.removeStorageSync(l.scopeKey); } catch { /* warn before reconnecting */ }
+      }
+      l.selected = new Set(failed ? [] : chosen);
+      if (pending && !l.sending && !allowed(l, pending.payload.kind)) pending = null;
+      l.resetJobs = true;
+      l.backfill = true;
+      l.due = 0;
+      const enabled = !!l.selected.size;
+      publish(l, {enabled, options:options(l), running:enabled, next:'',
+        status:enabled ? '已更新自动上传范围' : '自动上传已关闭',
+        scopeError:failed ? '设置保存失败，本次已停止上传。请重试并在重连前核对设置。' : ''});
+      schedule(l, 300);
+    },
     deviceId: () => link?.deviceId,
     detach(page) { if (link?.page !== page) return false; link.page = null; link.manual = null; return true; },
     release(page) { if (link?.page === page) stop(); },
@@ -329,7 +393,7 @@ function createWatchSync(api) {
       return true;
     },
     toggle() {
-      if (!link) return;
+      if (!current(link) || !link.selected.size) return;
       if (link.state.paused) {
         publish(link, { paused: false, status: '正在继续同步…' });
         return now();

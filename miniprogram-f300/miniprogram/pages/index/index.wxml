@@ -25,6 +25,7 @@
     </block>
     <block wx:elif="{{authMode === 'oidc'}}">
       <button class="primary" loading="{{oidcLoading}}" disabled="{{oidcLoading}}" bindtap="startOneIdLogin">使用 MedVault 账号登录</button>
+      <button class="secondary" disabled="{{oidcLoading}}" bindtap="scanInvitation">扫描康复邀请</button>
     </block>
     <view wx:elif="{{authConfigLoading}}" class="notice">正在连接登录服务…</view>
     <button wx:else class="secondary" bindtap="initializeAuthMode">重试登录服务</button>

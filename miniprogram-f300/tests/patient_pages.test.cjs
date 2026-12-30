@@ -768,7 +768,8 @@ test('patient home prioritizes the next todo and the current published plan whil
     wxStub: { navigateTo: ({ url }) => navigation.push(url) },
     respond: async (url) => {
       if (url === '/patients/todo-center?routine=true') return {
-        items: [{ id: 'questionnaire:0123456789abcdef01234567', type: 'questionnaire', title: '出院随访问卷', description: '请在本周完成' }],
+        items: [{ id: 'questionnaire:0123456789abcdef01234567', type: 'questionnaire', title: '出院随访问卷', description: '请在本周完成' },
+          {id:'diary', type:'diary', title:'日常记录'}, {id:'intake', type:'intake', title:'完善资料'}],
         source_errors: ['consents_unavailable'],
       };
       if (url.startsWith('/rehabilitation/publications/my-plans')) return { total: 6, items: [{ id: 'plan-1', version_id: 'a'.repeat(24), content: { name: '膝关节训练', goal: '改善活动度' }, items: [{ item_id: 'exercise-1' }] }] };
@@ -781,6 +782,9 @@ test('patient home prioritizes the next todo and the current published plan whil
     '/patients/todo-center?routine=true', '/rehabilitation/publications/my-plans?skip=0&limit=5', '/health-records/followups/upcoming?days=7',
   ]);
   assert.equal(page.data.todos[0].title, '出院随访问卷');
+  assert.equal(page.data.assigned.length, 1);
+  assert.equal(page.data.assigned[0].type, 'questionnaire');
+  assert.equal(page.data.todos.length, 3);
   assert.match(page.data.todoWarning, /以下为目前已加载的事项/);
   assert.equal(page.data.plans[0].content.name, '膝关节训练');
   assert.equal(page.data.plans[0].canAsk, true);
@@ -1496,4 +1500,153 @@ test('patient task view opens only the reported outcome without loading a second
     open(id);
     assert.deepEqual(navigated,[`/pages/patient/reports/index?view=rehab&plan_id=${id}&outcome_id=${report}`]);
   } finally { global.wx = previous; }
+});
+
+test('timed training separates videos, preserves an uncertain receipt and resumes the remaining slot', async () => {
+  const planId = 'a'.repeat(24), itemId = 'c'.repeat(24);
+  const times = ['2026-12-30T09:00','2026-12-30T15:00'];
+  const todo = { id:'scheduled-training:' + planId, type:'scheduled_training', plan_id:planId };
+  const home = loadPage('pages/patient/home/index.js', { session:patientSession(),
+    respond:url=>url.includes('todo-center') ? {items:[todo],source_errors:[]} : {items:[],total:0} });
+  const posts = [], uploads = [];
+  const { page } = loadPage('pages/patient/plan-detail/index.js', {
+    session:patientSession(), upload:async (_,file) => {
+      uploads.push(file);
+      return {id:'b'.repeat(32), content_type:'video/mp4', name:'training.mp4'};
+    },
+    respond:(url,opts) => {
+      if (url.includes('my-plans')) return { id:planId, version_id:'v1',
+        items:[{item_id:itemId, intervention_type:'exercise', name:'步行', training_slots:times}],
+        training_today:{items:times.map((slot,i)=>({slot,item_id:itemId,status:i && posts.length===2?'submitted':'pending'}))} };
+      if (opts.method === 'POST') {
+        posts.push(opts.data);
+        return posts.length === 1 ? {} : { feedback:{...opts.data,plan_id:planId} };
+      }
+      return {items:[],total:0};
+    },
+  });
+  const prior = global.wx;
+  const opened = [];
+  global.wx = {showToast(){},navigateTo:({url})=>opened.push(url),pageScrollTo(){}};
+  try {
+    await home.page.onShow();
+    home.page.openTodo({currentTarget:{dataset:{id:todo.id}}});
+    assert.equal(opened[0], '/pages/patient/plan-detail/index?plan_id='+planId+'&view=feedback');
+    page.onLoad({plan_id:planId,view:'feedback'});
+    await page.loadPlan();
+    page.setData({feelings:'上午',selectedVideoPath:'morning.mp4'});
+    page.chooseTrainingSlot({detail:{value:1}});
+    assert.equal(page.data.selectedVideoPath,'');
+    page.setData({feelings:'下午',selectedVideoPath:'afternoon.mp4'});
+    await page.submitFeedback();
+    assert.match(page.data.submitError,/未收到匹配/);
+    assert.equal(page.data.selectedVideoPath,'afternoon.mp4');
+    await page.submitFeedback();
+    assert.deepEqual(uploads,['afternoon.mp4']);
+    assert.equal(posts.length,2);
+    assert.equal(posts[0].training_slot,times[1]);
+    assert.equal(posts[0].event_id,posts[1].event_id);
+    assert.equal(page.data.selectedVideoPath,'morning.mp4');
+    assert.equal(page.data.slotChoices[itemId],times[0]);
+  } finally { global.wx = prior; }
+});
+
+test('withdrawn plans show the exact historical opinion read-only, forbidden plans stay closed', async () => {
+  const id = 'f'.repeat(24), planId = 'a'.repeat(24);
+  for (const statusCode of [403,404]) {
+    const {page,calls} = loadPage('pages/patient/plan-detail/index.js', { session:patientSession(),
+      respond:url=>{
+        if (url.includes('my-plans')) throw Object.assign(new Error('不可用'),{statusCode});
+        if (url.includes('feedback_id=')) return {items:[{id,plan_id:planId,intervention_type:'exercise',execution_status:'completed',
+          clinical_review:{status:'verified',revision:3,note:'本次指导'},
+          review_history:[{status:'return_for_supplement',revision:1,note:'上次指导'}]}]};
+        return {read:true};
+      } });
+    const prior=global.wx;
+    global.wx={pageScrollTo(){}};
+    try {
+      page.onLoad({plan_id:planId,feedback_id:id,revision:'1'});
+      await page.loadPlan();
+      assert.equal(page.data.plan,null);
+      if (statusCode===403) assert.equal(calls.length,1);
+      else {
+        assert.equal(page.data.guided.clinical_review.note,'上次指导');
+        assert.equal(page.data.guided.canSupplement,false);
+        assert.ok(calls.at(-1).url.endsWith('/reviews/1/read'));
+        await page.retryPlan();
+        assert.equal(page.data.guided.clinical_review.note,'上次指导');
+        await page.onShow();
+        assert.equal(page.data.guided.clinical_review.note,'上次指导');
+      }
+    } finally { global.wx=prior; }
+  }
+});
+
+test('project consent refuses mismatched documents and receipts and clears names on revoked retry', async () => {
+  const session=patientSession();
+  const valid={id:'paper',title:'随访同意书',body:'演示正文',version:'v1',status:'signed',signed_name:'演示',sync_status:'pending'};
+  let response=valid;
+  const {page}=loadPage('pages/patient/consent-detail/index.js',{session,respond:async url=>{
+    if(url.endsWith('/sync'))throw Object.assign(Error('gone'),{statusCode:404});
+    return response;
+  }});
+  page.onLoad({document_id:'paper'});
+  page.onShow();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(page.data.signedName,'演示');
+  await page.retrySync();
+  assert.equal(page.data.document,null);
+  assert.equal(page.data.signedName,'');
+  for(const mismatch of [{id:'wrong'},{version:'other'},{sync_status:'synced'},{sync_status:'synced',receipt_id:' '}]) {
+    response={...valid,...mismatch};
+    await page.loadDocument();
+    assert.equal(page.data.document,null);
+  }
+  response={...valid,sync_status:'synced',receipt_id:'demo-1'};
+  await page.loadDocument();
+  assert.equal(page.data.document.receipt_id,'demo-1');
+});
+
+test('health refresh keeps previous readings on network failure, never on access denial', async () => {
+  let status=0;
+  const {page}=loadPage('pages/patient/records/index.js',{session:patientSession(),respond:async ()=>{
+    if(status)throw Object.assign(Error('failure'),{statusCode:status});
+    return [{id:'demo',type:'heart_rate',value:72,source:'device',measurement_source:'veepoo_wechat',
+      timestamp:'2026-12-30T00:15:00Z',synced_at:'2026-12-30T00:20:00Z'}];
+  }});
+  await page.loadMetrics();
+  assert.equal(page.data.metrics[0].origin,'手表');
+  assert.notEqual(page.data.metrics[0].collected,page.data.metrics[0].synced);
+  status=503;
+  await page.loadMetrics();
+  assert.equal(page.data.metrics[0].value,72);
+  assert.match(page.data.metricsError,/上次读取/);
+  status=403;
+  await page.loadMetrics();
+  assert.equal(page.data.metrics.length,0);
+});
+
+test('device completion during metrics read queues one fresh read only for the same account', async t=>{
+  const oldApp=global.getApp;
+  t.after(()=>{global.getApp=oldApp;});
+  let watcher;
+  global.getApp=()=>({watchSync:{subscribe(callback){watcher=callback;return ()=>{watcher=null;};}}});
+  for(const switched of [false,true]){
+    let session=patientSession(), finish, reads=0;
+    const {page}=loadPage('pages/patient/records/index.js',{session:()=>session,respond:url=>{
+      if(url==='/health-records/patient-context')return {patient_id:'demo'};
+      if(url!=='/patients/health-metrics')return [];
+      if(++reads===1)return new Promise(resolve=>{finish=resolve;});
+      return [{id:'new',type:'heart_rate',value:72}];
+    }});
+    page.onLoad({view:'metrics'});
+    const loading=page.onShow();
+    for(let n=0;n<2;n++){watcher({running:true});watcher({running:false});}
+    if(switched)session={...session,sessionId:101};
+    finish([{id:'old',type:'heart_rate',value:65}]);
+    await loading;
+    assert.equal(reads,switched ? 1 : 2);
+    assert.deepEqual(page.data.metrics.map(m=>m.value),switched ? [] : [72]);
+    page.onUnload();
+  }
 });

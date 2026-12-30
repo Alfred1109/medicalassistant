@@ -122,6 +122,11 @@ button.staff-diagnostics { width:100%; margin:12rpx 0 0; background:transparent;
 .clinical-symbol { width:52rpx; height:52rpx; }
 .staff-home .staff-queues { padding: 16rpx 8rpx; background: var(--surface); border-radius: var(--panel-radius); box-shadow: var(--panel-shadow); }
 .staff-home .staff-queues button.start-action { flex-direction: column; justify-content: flex-start; gap: 12rpx; background: transparent; color: var(--ink); padding: 10rpx 0; }
+.staff-home .therapist-actions { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4rpx; }
+.staff-home.reading-large .therapist-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.therapist-actions button.start-action { width:100%; min-height:44px; }
+.therapist-actions button.start-action:nth-child(3) .section-icon { background:var(--lavender-soft); }
+.therapist-actions button.start-action:last-child .section-icon { background:var(--butter-soft); }
 .staff-queues button.start-action:active { background: var(--accent-soft); }
 .staff-queues button.start-action:first-child .section-icon { background: var(--sage-soft); }
 .staff-queues button.start-action:nth-child(2) .section-icon { background: var(--butter-soft); }
@@ -142,3 +147,5 @@ button.staff-diagnostics { width:100%; margin:12rpx 0 0; background:transparent;
   .staff-home .staff-banner .role-scene { width:20vw; max-width:20vw; }
   .staff-home .staff-title { font-size:var(--type-section); }
 }
+
+.staff-home .staff-tasks-title .assess { margin-left:auto; min-height:88rpx; flex-shrink:0; }

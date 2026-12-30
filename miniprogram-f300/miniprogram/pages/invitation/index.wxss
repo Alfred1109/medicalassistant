@@ -1,0 +1,5 @@
+@import "../clinical/portal.wxss";
+.muted { color:var(--muted); font-size:var(--type-secondary); line-height:1.6; }
+.invitation { display:flex; flex-direction:column; gap:28rpx; overflow-wrap:anywhere; }
+.invitation button { width:100%; }
+.qr { width:440rpx; height:440rpx; max-width:100%; align-self:center; }

@@ -33,6 +33,12 @@
       </view>
     </block>
     <block wx:if="{{activeTab === 'metrics'}}">
+      <view class="patient-list">
+        <button class="patient-link" hover-class="patient-pressed" data-view="measure" bindtap="openDeviceHistory">
+          <view class="patient-link-text">我的设备<text class="patient-link-detail" aria-live="polite">{{watch ? watch.status : deviceStatus || '正在查询手表…'}}</text><text wx:if="{{watch.last}}" class="patient-link-detail">上次同步 {{watch.last}}</text></view>
+          <view aria-hidden="true" class="patient-link-arrow"/>
+        </button>
+      </view>
       <view class="patient-group-label">最近健康指标</view>
       <view class="patient-list">
         <view wx:if="{{metricsLoading && !metricsLoaded}}" class="metric-state">正在读取健康指标…</view>
@@ -46,7 +52,8 @@
               <text wx:if="{{item.type}}" class="metric-arrow" aria-hidden="true">›</text>
             </view>
           </view>
-          <view class="meta">记录时间 {{item.timestamp || '未提供'}}</view>
+          <view class="meta">{{item.origin ? item.origin + ' · ' : ''}}采集时间 {{item.collected || '未提供'}}</view>
+          <view wx:if="{{item.synced}}" class="meta">同步时间 {{item.synced}}</view>
           <view wx:if="{{item.quality_flags.length}}" class="meta">数据质量标记 {{item.quality_flags}}</view>
         </button>
       </view>

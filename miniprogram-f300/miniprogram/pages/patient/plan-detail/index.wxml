@@ -12,12 +12,27 @@
   <view wx:if="{{loading && !loaded}}" class="state art-loading">正在读取方案…</view>
   <view wx:elif="{{error}}" class="state error">
     <view>{{error}}</view>
+    <view wx:if="{{requestedFeedbackStatus}}" class="hint">{{requestedFeedbackStatus}}</view>
+    <view wx:if="{{guided.archived}}" class="card" id="feedback-{{guided.id}}">
+      <view class="section-title">历史训练 · 仅供查看</view>
+      <view class="meta">{{guided.slotLabel || guided.performedLabel}} · {{guided.reviewStatusLabel}}</view>
+      <view class="body">{{guided.clinical_review.note}}</view>
+    </view>
     <button class="retry" bindtap="retryPlan">重试</button>
     <button class="retry" bindtap="goHome">返回首页</button>
   </view>
   <block wx:elif="{{plan}}">
     <view class="hero"><view class="entry-heading"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/plans.svg" /><view class="title">{{plan.content.name}}</view></view><view wx:if="{{plan.content.goal}}" class="goal">{{plan.content.goal}}</view></view>
     <block wx:if="{{!journal}}">
+    <view wx:if="{{guided}}" class="card" id="feedback-{{guided.id}}">
+      <view class="section-title">训练反馈 · {{guided.historical ? '历史意见（已补交）' : '已指导'}}</view>
+      <view class="meta">{{guided.itemLabel}} · {{guided.slotLabel || guided.performedLabel}}</view>
+      <view class="body">{{guided.clinical_review.note || '医护已核验通过'}}</view>
+    </view>
+    <view wx:if="{{plan.today.length}}" class="card">
+      <view class="section-title">今日训练 · 已提交 {{plan.training_today.submitted}}/{{plan.training_today.total}}</view>
+      <view class="body" wx:for="{{plan.today}}" wx:key="index">{{item.time}} · {{item.name}} · {{item.label}}</view>
+    </view>
     <view wx:if="{{plan.completion}}" class="card">
       <view class="section-title">本阶段康复已完成</view>
       <view class="body">{{plan.completion.note}}</view>
@@ -130,7 +145,13 @@
         </view>
         <button wx:if="{{item.intervention_type === 'education'}}" class="retry" bindtap="openEducation">前往健康课堂</button>
     <view wx:if="{{!plan.completion && item.feedbackIndex !== undefined && selectedItemIndex === item.feedbackIndex}}" class="inline-form" id="execution-feedback">
-      <template wx:if="{{feedbackItems[selectedItemIndex].intervention_type === 'exercise'}}" is="training"
+      <view wx:if="{{item.training_slots}}" class="hint">训练时间（北京时间） · {{item.scheduleText}}</view>
+      <picker wx:if="{{item.slots.length}}" mode="selector" range="{{item.slotLabels}}" bindchange="chooseTrainingSlot"
+        disabled="{{submitting}}" value="{{item.slotIndex}}">
+        <view class="retry">本次场次 · {{item.slotLabel}} ▾</view>
+      </picker>
+      <view wx:if="{{item.training_slots && !item.slots.length}}" class="hint">本项今天没有待提交的训练。</view>
+      <template wx:elif="{{feedbackItems[selectedItemIndex].intervention_type === 'exercise'}}" is="training"
         data="{{exercise:feedbackItems[selectedItemIndex],items:feedbackItems,index:selectedItemIndex,options:statusOptions,status:selectedStatusIndex, ready:!!selectedVideoPath || selectedStatusIndex === 2,name:selectedVideoName,feelings:feelings,busy:submitting,phase:submitPhase, progress:uploadProgress,sent:false,result:trainingResult}}" />
       <block wx:else>
       <view class="section-title">记录执行反馈</view>

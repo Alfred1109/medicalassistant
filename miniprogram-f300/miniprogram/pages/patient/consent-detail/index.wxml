@@ -5,7 +5,8 @@
   <block wx:elif="{{document}}">
     <view class="card header"><image class="art-seal" mode="aspectFit" aria-hidden="true" src="/art/shield.svg" /><view class="title">{{document.title}}</view><view class="status">{{document.status_label}}</view></view>
     <view class="card">
-      <view class="section-title">文件全文</view>
+      <view wx:if="{{document.version}}" class="section-title">{{document.project_name}} · 版本 {{document.version}}</view>
+      <view wx:else class="section-title">文件全文</view>
       <view class="body">{{document.body}}</view>
       <view wx:if="{{document.id}}" class="meta">文件编号：<text selectable>{{document.id}}</text></view>
       <view wx:if="{{document.signed_name}}" class="meta">记录姓名：{{document.signed_name}}</view>
@@ -18,12 +19,27 @@
         <button wx:if="{{accountName && signedName !== accountName}}" class="quick-fill-name" disabled="{{submitting}}" bindtap="fillAccountName">填入 {{accountName}}</button>
       </view>
       <input class="input" maxlength="120" placeholder="填写你的姓名" value="{{signedName}}" bindinput="onSignedNameInput" />
-      <button class="accept" loading="{{submitting}}" disabled="{{submitting}}" bindtap="confirmAccept">阅读并同意</button>
+      <block wx:if="{{document.version}}">
+        <view class="label-row"><view class="label">请在框内手写签名</view>
+          <button class="quick-fill-name" disabled="{{submitting || !hasInk}}" bindtap="clearInk">清除重签</button>
+        </view>
+        <canvas type="2d" id="signature" class="signature" aria-label="手写签名区域" disable-scroll="{{true}}" catchtouchstart="startInk" catchtouchmove="moveInk" catchtouchend="endInk" catchtouchcancel="endInk" />
+        <view wx:if="{{padFull}}" class="error">已达到笔画上限，请清除重签。</view>
+        <button wx:if="{{padError}}" class="retry" bindtap="mountPad">签名区域加载失败，点此重试</button>
+        <view class="notice">签名将随同意书同步至 MedVault 项目。退出前未提交的笔迹不会保存。</view>
+      </block>
+      <button class="accept" loading="{{submitting}}" disabled="{{submitting || loading || (document.version && (!inkReady || padFull || !signedName))}}" bindtap="confirmAccept">阅读并同意</button>
       <button class="decline" loading="{{submitting}}" disabled="{{submitting}}" bindtap="confirmDecline">拒绝</button>
+    </view>
+    <view wx:if="{{document.sync_status}}" class="card" aria-live="polite">
+      <view wx:if="{{document.sync_status === 'synced' && document.receipt_id}}">已同步至 MedVault · 回执 {{document.receipt_id}}</view>
+      <block wx:else><view>已签署并保存，待同步至 MedVault</view>
+        <button class="secondary" loading="{{submitting}}" disabled="{{submitting}}" bindtap="retrySync">重试同步</button>
+      </block>
     </view>
     <view wx:if="{{error}}" class="inline-error">{{error}}</view>
     <button wx:if="{{document.status === 'signed' || document.status === 'declined'}}" class="secondary" bindtap="returnToSource">返回上一页</button>
-    <view class="footnote">仅记录同意状态，非电子签名认证</view>
+    <view class="footnote">{{document.version ? '手写签名用于记录本次决定，不提供电子签名认证。' : '仅记录同意状态，非电子签名认证'}}</view>
   </block>
 </view>
 <role-nav wx:if="{{document.status !== 'pending'}}" current="todos" theme-class="{{themeClass}}" />

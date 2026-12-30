@@ -65,7 +65,8 @@
       <button class="secondary small" data-index="{{index}}" bindtap="copyWebReview">复制电脑端此条反馈链接</button>
       <view wx:if="{{item.canReview && !item.hasVideo}}" class="muted">未附训练视频，请退回补充。</view>
       <block wx:if="{{item.canReview}}">
-        <textarea class="textarea compact" maxlength="2000" placeholder="核验意见；退回补充时必填" value="{{item.note}}" data-index="{{index}}" bindinput="onReviewNote" />
+        <view wx:if="{{item.training_slot}}" class="muted">训练场次 {{item.training_slot}} · 指导意见必填</view>
+        <textarea class="textarea compact" maxlength="2000" placeholder="{{item.training_slot ? '请填写本次训练的指导意见' : '核验意见；退回补充时必填'}}" value="{{item.note}}" data-index="{{index}}" bindinput="onReviewNote" />
         <view class="actions review-buttons">
           <button class="secondary" loading="{{saving}}" disabled="{{saving || loading || uncertain}}" data-index="{{index}}" data-status="return_for_supplement" bindtap="reviewFeedback">退回补充</button>
           <button class="primary" loading="{{saving}}" disabled="{{saving || loading || uncertain || !item.videoReady || !item.hasVideo}}" data-index="{{index}}" data-status="verified" bindtap="reviewFeedback">核验通过</button>

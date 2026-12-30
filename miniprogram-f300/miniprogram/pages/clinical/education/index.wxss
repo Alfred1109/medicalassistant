@@ -1,0 +1,5 @@
+@import "../portal.wxss";
+
+.input { margin-top: 24rpx; padding: 0 22rpx; background: var(--surface); border: 1rpx solid var(--line); }
+.body { margin-top: 24rpx; white-space: pre-wrap; }
+button.secondary { min-height: 44px; }

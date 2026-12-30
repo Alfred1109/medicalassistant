@@ -1,5 +1,8 @@
 const { request, getSession } = require('../../../services/api');
 const { openCapture, openMetricHistory } = require('../../../services/navigation');
+const { localRecordTime } = require('../../../utils/recordTime');
+const { VITAL_LABELS } = require('../../../shared/contracts');
+const { isVeepooWatch } = require('../../../utils/veepooConnection');
 const PAGE_SIZE = 100;
 const sessionKey = (session) => `${String(session && session.user && (session.user.id || session.user.actor_id) || '')}|${String(session && session.sessionId || '')}`;
 const sameSession = (expected) => {
@@ -10,21 +13,55 @@ const emptyMetrics = { metrics: [], metricsLoading: false, metricsLoaded: false,
 
 Page({
   data: { activeTab: 'records', records: [], patientAccess: false, loading: false, loadingMore: false, loaded: false, hasMore: false, moreError: '', error: '', ...emptyMetrics },
+  onLoad(options = {}) {
+    if (options.view === 'metrics') this.setData({ activeTab:'metrics' });
+  },
+  onHide() { this._off?.(); this._off = null; this._queuedMetrics = null; },
+  onUnload() { this.onHide(); },
+  async loadBinding(session) {
+    try {
+      const rows = await request('/devices/');
+      if (!Array.isArray(rows)) throw Error();
+      if (sameSession(session)) this.setData({deviceStatus:rows.some(r=>r.status!=='deleted' && isVeepooWatch(r)) ?
+        '手表未连接，连接后可同步' : '尚未绑定手表'});
+    } catch {
+      if (sameSession(session)) this.setData({deviceStatus:'暂时无法查询设备绑定'});
+    }
+  },
   onShow() {
     if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     const session = getSession() || {};
     const canLoad = Boolean(session.identityConfirmed && session.role === 'patient');
     const key = canLoad ? sessionKey(session) : '';
     if (!canLoad || this._sessionKey !== key) this.setData({
-      records: [], loaded: false, hasMore: false, loading: false, loadingMore: false, moreError: '', error: '', ...emptyMetrics,
+      watch:null, deviceStatus:'', records: [], loaded: false, hasMore: false, loading: false, loadingMore: false, moreError: '', error: '', ...emptyMetrics,
     });
     this._sessionKey = key;
     this.setData({ patientAccess: canLoad });
+    this._off?.();
+    if (!canLoad || !sameSession(this._queuedMetrics)) this._queuedMetrics = null;
+    if (canLoad) {
+      const watch = typeof getApp === 'function' && getApp()?.watchSync;
+      this._off = watch?.subscribe?.(state => {
+        if (!sameSession(session)) return;
+        const finished = this.data.watch?.running && !state?.running;
+        this.setData({watch:state});
+        if (finished) {
+          if (this.data.metricsLoading) this._queuedMetrics = session;
+          else this.loadMetrics();
+        }
+      });
+      if (this.data.activeTab === 'metrics') {
+        watch?.refresh?.();
+        this.loadBinding(session);
+      }
+    }
     return Promise.all([this.loadRecords(true), this.loadMetrics()]);
   },
   async onPullDownRefresh() { try { await this.onShow(); } finally { wx.stopPullDownRefresh(); } },
   selectTab(event) {
     const tab = event?.currentTarget?.dataset?.tab;
+    if (tab === 'metrics' && this.data.patientAccess) this.loadBinding(getSession());
     if (tab === 'records' || tab === 'metrics') this.setData({ activeTab: tab });
   },
   openDailyRecords() {
@@ -63,10 +100,25 @@ Page({
     try {
       const metrics = await request('/patients/health-metrics');
       if (!Array.isArray(metrics)) throw new Error('指标接口响应格式有误。');
-      if (sameSession(session)) this.setData({ metrics, metricsLoaded: true });
+      if (sameSession(session)) this.setData({ metrics:metrics.map(m=>({
+        ...m, name:Object.prototype.hasOwnProperty.call(VITAL_LABELS,m.type) ? VITAL_LABELS[m.type] : m.name,
+        collected:localRecordTime(m.timestamp), synced:localRecordTime(m.synced_at),
+        origin:m.source === 'device' ? (m.measurement_source === 'veepoo_wechat' ? '手表' : '设备') : '',
+      })), metricsLoaded: true });
     } catch (error) {
-      if (sameSession(session)) this.setData({ metricsError: error.message || '健康指标暂时无法读取。' });
-    } finally { if (sameSession(session)) this.setData({ metricsLoading: false }); }
+      if (sameSession(session)) {
+        const denied = [401,403,404,409].includes(error.statusCode);
+        this.setData({ ...(denied ? emptyMetrics : {}), metricsError: !denied && this.data.metrics.length ?
+          '刷新失败，以下为上次读取的记录。' : '健康指标暂时无法读取。' });
+      }
+    } finally {
+      if (sameSession(session)) {
+        this.setData({ metricsLoading:false });
+        const refresh = this._queuedMetrics;
+        this._queuedMetrics = null;
+        if (refresh && sameSession(refresh)) await this.loadMetrics();
+      }
+    }
   },
   async loadRecords(reset = true) {
     const session = getSession() || {};

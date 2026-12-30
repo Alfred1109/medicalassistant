@@ -10,7 +10,7 @@
 .section-title { margin-bottom: 12rpx; color: var(--ink); font-size: var(--type-section); font-weight: 700; }
 .hint { margin-top: 16rpx; color: var(--muted); font-size: var(--type-secondary); line-height: 1.55; }
 .shortcut { min-height: 96rpx; display: flex; align-items: center; gap: 16rpx; padding: 14rpx 0 0; }
-.shortcut-copy { min-width: 0; flex: 1; }
+.shortcut-copy { text-align: left; min-width: 0; flex: 1; }
 .shortcut-title { color: var(--ink); font-size: var(--type-body); font-weight: 600; }
 .shortcut-hint { margin-top: 6rpx; color: var(--muted); font-size: var(--type-secondary); }
 .arrow { color: var(--muted); font-size: var(--type-page); line-height: 1; }

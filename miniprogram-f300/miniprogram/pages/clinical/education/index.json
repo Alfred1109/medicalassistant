@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "患教资料",
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "page-back": "../../../components/page-back/index"
+  }
+}

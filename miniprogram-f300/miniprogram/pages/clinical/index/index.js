@@ -1,3 +1,4 @@
+const { localRecordTime } = require('../../../utils/recordTime');
 const { showDecision } = require('../../../utils/decision');
 const { request, getSession } = require('../../../services/api');
 const { patientSelfSnapshotDigest } = require('../../../utils/reviewEvidence');
@@ -55,7 +56,8 @@ function visitInterval(day) {
 }
 const followupFilters = [{ label: '全部状态', status: '' },
   ...['pending_schedule', 'scheduled', 'awaiting_fill', 'in_review', 'completed', 'overdue', 'lost', 'canceled', 'rescheduled', 'missed']
-    .map(status => ({ label: statusLabels[status], status }))];
+    .map(status => ({ label: statusLabels[status], status })),
+  { label: '随访待办', status: 'pending_queue' }];
 const emptyManagement = { managementTarget: null, managementAction: '', managementReason: '',
   managementDate: '', managementTime: '', managementMinDate: '', managementError: '', managementStale: false };
 
@@ -80,6 +82,29 @@ const lineText = (value) => {
   if (typeof value !== 'object') return String(value);
   return Object.entries(value).map(([key, item]) => `${key}：${typeof item === 'object' && item !== null ? JSON.stringify(item) : valueText(item, '')}`).filter(Boolean).join('；');
 };
+const patientSuffix = id => id ? '尾号 ' + String(id).slice(-4) : '';
+function vitalSummary(rows, patientId) {
+  if (!Array.isArray(rows) || rows.some(row => row?.patient_id !== patientId)) {
+    throw new Error('无法核对生命体征所属患者，请重新读取。');
+  }
+  // The provider returns the most recent 100 observations in descending order.
+  const types = new Set();
+  const vitalRows = rows.map(row => {
+    const payload = row.data_content || row.data || {};
+    const type = payload.type || payload.vital_type || '';
+    const name = Object.prototype.hasOwnProperty.call(vitalLabels, type) ? vitalLabels[type] : type || '体征记录';
+    const flags = row.metadata?.quality_flags;
+    const quality = flags == null ? '' : Array.isArray(flags)
+      ? flags.map(flag => typeof flag === 'string' && flag ? flag : '无法识别的质量标记').join('、')
+      : '无法识别的质量标记';
+    const latest = !types.has(type) && types.size < 3;
+    types.add(type);
+    return { latest, display: [name, lineText(payload.value) || '未记录', payload.unit].filter(Boolean).join(' '),
+      origin:row.source === 'device' ? (row.metadata?.measurement_source === 'veepoo_wechat' ? '手表' : '设备') : '',
+      date: localRecordTime(row.recorded_at) || '时间未记录', quality };
+  });
+  return { vitalRows, hasMoreVitals: vitalRows.some(row => !row.latest) };
+}
 const assignedPatientsPath = role => role === 'doctor' ? '/doctors/patients' : '/health-managers/patients';
 const formatAlert = (alert, patientName = alert.patient_name) => ({
   ...alert, patientName: valueText(patientName, alert.patient_id ? '患者编号 ' + alert.patient_id : '患者身份未返回'),
@@ -99,7 +124,7 @@ Page({
     followupFilters, followupFilterIndex: 0, visitDay: '',
     ...emptyCareWork,
     alertLinkLoading: false,
-    chooseForSchedule: false, chooseForCapture: false,
+    chooseForSchedule: false, chooseForCapture: false, chooseForTraining: false,
     detailTab: 'record', returnView: '',
     typeOptions: followupTypes, typeIndex: 0, createOpen: false, scheduledDate: '', scheduledTime: '09:00',
     description: '', completionTarget: null, completionResult: '', completionNotes: '', completionAnswers: [],
@@ -129,12 +154,12 @@ Page({
       return;
     }
     const fromAlertLink = options?.alertId !== undefined;
-    const viewMode = fromAlertLink ? 'alert' : ['workbench', 'followups', 'discover'].includes(requestedView) ? requestedView : 'patients';
+    const viewMode = fromAlertLink ? 'alert' : ['workbench', 'followups', 'discover', 'training'].includes(requestedView) ? requestedView : 'patients';
     if (!fromAlertLink && !options?.intent && ['workbench', 'patients', 'discover'].includes(viewMode)) {
       attachTab?.(this, getSession(), viewMode);
     }
     this.setView({ viewMode });
-    if (!this.syncIdentity(viewMode === 'patients' && options?.intent === 'device') || !fromAlertLink) return;
+    if (!this.syncIdentity(viewMode === 'patients' ? options?.intent : viewMode === 'followups' && options?.queue === 'pending' ? 'pending' : undefined) || !fromAlertLink) return;
     if (!validObjectId(options.alertId)) return this.setData({ error: '预警入口无效，请从消息列表重新打开。' });
     this._alertLink = options.alertId;
     return this.loadAlertLink();
@@ -190,9 +215,13 @@ Page({
     if (!this.data.selectedPatientId && ['workbench', 'followups', 'discover'].includes(this.data.viewMode)) this._overviewScrollTop = event.scrollTop;
   },
   onSelectTopLevel() {
-    if (this.data.selectedPatientId || this.data.chooseForSchedule || this.data.chooseForCapture) this.backToPatients();
+    if (this.data.selectedPatientId || this.data.chooseForSchedule || this.data.chooseForCapture || this.data.chooseForTraining) this.backToPatients();
   },
   setView(patch, callback) {
+    if ('selectedPatientId' in patch) {
+      patch.selectedSuffix = patientSuffix(patch.selectedPatientId);
+      patch.assessmentRows = [];
+    }
     this.setData(patch, callback);
     this.syncNavigationTitle();
   },
@@ -201,10 +230,12 @@ Page({
     const { viewMode, selectedPatientId, chooseForCapture, chooseForSchedule } = this.data;
     const title = viewMode === 'alert' ? '健康预警'
       : selectedPatientId ? '患者详情'
+      : this.data.chooseForTraining ? '选择训练患者'
       : chooseForCapture ? '选择采集对象'
       : chooseForSchedule ? '选择随访对象'
       : viewMode === 'workbench' ? '工作台'
       : viewMode === 'discover' ? '发现'
+      : viewMode === 'training' ? (this.data.sessionRole === 'doctor' ? '训练核验' : '指导训练')
       : viewMode === 'followups' ? '随访记录' : '患者';
     wx.setNavigationBarTitle?.({ title });
   },
@@ -214,7 +245,8 @@ Page({
     if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     if (!this.identityFrom(getSession()) || this.identityFrom(getSession()).key !== this._identityKey) { this.syncIdentity(); return; }
     this.guardClinicalBack(this.navigationState() === 'draft');
-    if (this.data.selectedPatientId && !this.data.healthRecord && !this.data.detailLoading && !this.data.busy) this.loadPatientDetail(true);
+    if (this.data.viewMode === 'training') return this.loadTrainingQueue();
+    if (this.data.selectedPatientId && this.data.detailTab === 'record' && !this.data.healthRecord && !this.data.detailLoading && !this.data.busy) this.loadPatientDetail(true);
     else if (['workbench', 'followups'].includes(this.data.viewMode) && !this.data.overviewLoading && !this.data.busy) this.loadFollowupOverview(true);
     if (this.data.viewMode === 'workbench' && !this.data.selectedPatientId) {
       this.loadCareWork();
@@ -265,17 +297,19 @@ Page({
       createOpen: false, completionTarget: null, reviewTarget: null, reviewLoading: false, reviewUncertain: false, reviewEvidenceRows: [], reviewEvidenceError: '', reevaluateTarget: null, overviewTotal: null,
       appointmentTarget: null, appointmentNote: '', followupFilterIndex: 0, visitDay: '', ...emptyManagement,
       completionAnswers: [], completionResult: '', completionNotes: '', reviewComment: '', description: '',
-      chooseForSchedule: false, chooseForCapture: false, detailTab: 'record', returnView: '',
+      chooseForSchedule: false, chooseForCapture: false, chooseForTraining: false, detailTab: 'record', returnView: '',
       error: message || '登录已失效，请重新登录后查看患者信息。', message: '',
     });
   },
-  syncIdentity(chooseForCapture = false) {
+  syncIdentity(intent) {
     const identity = this.identityFrom(getSession());
     if (!identity) { this.clearSensitiveState('请先使用已确认的医生或康复治疗师账号登录。'); return false; }
     if (identity.key !== this._identityKey) {
       this.clearSensitiveState('账号已切换，已清除上一账号的患者资料。');
       this._identityKey = identity.key;
-      this.setView({ roleLabel: roleLabels[identity.role], actorName: identity.actorName, actorId: identity.actorId, sessionRole: identity.role, chooseForCapture, error: '' });
+      this.setView({ roleLabel: roleLabels[identity.role], actorName: identity.actorName, actorId: identity.actorId, sessionRole: identity.role,
+        followupFilterIndex: intent === 'pending' ? followupFilters.findIndex(item => item.status === 'pending_queue') : 0,
+        chooseForCapture: intent === 'device', chooseForTraining: intent === 'training' && identity.role === 'health_manager', error: '' });
       if (this.data.viewMode === 'patients' && !this.data.detailPage) {
         if (this._tabSession === getSession() && this._tab?.keyword) this.setData({ patientKeyword: this._tab.keyword });
         this.loadPatients(true);
@@ -286,6 +320,7 @@ Page({
     return true;
   },
   async refresh() {
+    if (this.data.viewMode === 'training') return this.loadTrainingQueue();
     if (this.data.viewMode === 'workbench' && !this.data.selectedPatientId) await Promise.all([this.loadFollowupOverview(true), this.loadCareWork(), ...(this.data.preparationOpen ? [this.loadPreparation()] : [])]);
     else if (this.data.viewMode === 'followups' && !this.data.selectedPatientId) await this.loadFollowupOverview(true);
     else if (this.data.selectedPatientId) await Promise.all([
@@ -319,6 +354,7 @@ Page({
       } while (more && rows.length < until);
       const patients = rows.map((row) => ({
         id: String(row.id || row._id || row.patient_id || ''),
+        suffix: patientSuffix(row.id || row._id || row.patient_id),
         name: valueText(row.name, '未命名患者'),
         diagnosis: valueText(row.diagnosis || row.primary_diagnosis, ''),
       })).filter((row) => row.id);
@@ -358,13 +394,14 @@ Page({
     if (!patientId || patientId === this.data.selectedPatientId || !this.reconcileIdentity(identityKey)) return;
     const patient = this.data.patients.find((item) => item.id === patientId);
     if (!patient) return;
+    if (this.data.chooseForTraining) return this.openPatientTraining(patientId, patient.name, 'home');
     if (this.data.chooseForCapture) {
       openCapture(patientId);
       return;
     }
     if (this.data.chooseForSchedule) {
       const confirmed = await new Promise((resolve) => showDecision(wx, this.data.theme, {
-        title: '确认随访对象', content: `将为${patient ? patient.name : '该患者'}安排随访。`,
+        title: '确认随访对象', content: `将为${patient ? patient.name + '（' + patientSuffix(patientId) + '）' : '该患者'}安排随访。`,
         confirmText: '继续安排', cancelText: '重新选择', success: (result) => resolve(!!result.confirm), fail: () => resolve(false),
       }));
       if (!confirmed || !this.reconcileIdentity(identityKey)) return;
@@ -372,7 +409,7 @@ Page({
       this.setView({ selectedPatientId: patientId, selectedPatientName: patient.name, chooseForSchedule: false, viewMode: 'patients', detailTab: 'followups' },
         () => wx.pageScrollTo?.({ scrollTop: 0, duration: 0 }));
       this.openCreate();
-      return;
+      return this.loadPatientDetail(true);
     }
     if (this.getOpenerEventChannel) return this.pushPatient(patientId, patient.name, 'record');
     this.closeReview();
@@ -391,7 +428,8 @@ Page({
     const workbench = this.data.viewMode === 'workbench';
     this.setData({ overviewLoading: true, error: '' });
     try {
-      const statuses = workbench ? '&status=awaiting_fill&status=in_review&status=overdue&sort_order=asc&include_appointment_requests=true'
+      const pending = workbench || followupFilters[this.data.followupFilterIndex].status === 'pending_queue';
+      const statuses = pending ? '&status=awaiting_fill&status=in_review&status=overdue&include_appointment_requests=true' + (this.data.visitDay && !workbench ? '' : '&sort_order=asc')
         : (followupFilters[this.data.followupFilterIndex].status ? '&status=' + followupFilters[this.data.followupFilterIndex].status : '');
       const interval = workbench ? '' : visitInterval(this.data.visitDay);
       const page = await request(`/health-records/followup-workbench?skip=${skip}&limit=${workbench ? WORKBENCH_PREVIEW_SIZE : 50}${statuses}${interval}`);
@@ -720,7 +758,13 @@ Page({
   },
   setDetailTab(event) {
     const tab = event.currentTarget.dataset.tab;
-    if (tab === 'record' || tab === 'followups') this.setData({ detailTab: tab });
+    if (!['record', 'assessments', 'followups'].includes(tab) || tab === this.data.detailTab || this.data.busy) return;
+    this._patientGeneration += 1;
+    this.setData({ detailTab: tab, assessmentRows: [], detailLoading: false, error: '', hasMore: false });
+    return this.loadPatientDetail(true);
+  },
+  retryDetail() {
+    return this.loadPatientDetail(true);
   },
   locateQueue(event) {
     const panel = event.currentTarget.dataset.panel;
@@ -730,13 +774,19 @@ Page({
   openDirectory(event) {
     if (!this.reconcileIdentity()) return;
     const view = event.currentTarget.dataset.view;
+    if (view === 'training' && ['doctor', 'health_manager'].includes(this.data.sessionRole)) {
+      return wx.navigateTo({ url: '/pages/clinical/index/index?view=training' });
+    }
     if (!['patients', 'followups'].includes(view)) return;
-    const intent = view === 'patients' && event.currentTarget.dataset.intent === 'device' ? '&intent=device' : '';
+    const action = event.currentTarget.dataset.intent;
+    const intent = view === 'followups' && action === 'pending' ? '&queue=pending' : view === 'patients' && (action === 'device' || (action === 'training' && this.data.sessionRole === 'health_manager'))
+      ? '&intent=' + action : '';
     wx.navigateTo({ url: `/pages/clinical/index/index?view=${view}${intent}` });
   },
   openClinicalTool(event) {
     const tool = event.currentTarget.dataset.tool;
     if (this.isCurrentIdentity() && ((tool === 'assistant' && ['doctor', 'health_manager'].includes(this.data.sessionRole)) ||
+        (tool === 'education' && this.data.sessionRole === 'health_manager') ||
         (tool === 'knowledge' && this.data.sessionRole === 'doctor'))) {
       wx.navigateTo({ url: '/pages/clinical/' + tool + '/index' });
     }
@@ -746,6 +796,10 @@ Page({
     const patient = this.data.selectedPatientId;
     const query = patient ? '?patientId=' + encodeURIComponent(patient) : '';
     wx.navigateTo({ url: '/pages/messages/index/index' + query });
+  },
+  startAssessment() {
+    if (!this.reconcileIdentity() || this.data.selectedPatientId) return;
+    wx.navigateTo({ url: '/pages/clinical/tasks/index?start=assessment' });
   },
   openTasks() {
     if (!this.reconcileIdentity()) return;
@@ -769,11 +823,18 @@ Page({
   openTraining() {
     if (!this.reconcileIdentity()) return;
     if (!this.data.selectedPatientId) return;
-    wx.navigateTo({ url: `/pages/clinical/training/index?patientId=${encodeURIComponent(this.data.selectedPatientId)}&patientName=${encodeURIComponent(this.data.selectedPatientName)}&section=${this.detailSection()}` });
+    this.openPatientTraining(this.data.selectedPatientId, this.data.selectedPatientName, this.detailSection());
+  },
+  openPatientTraining(id, name, section) {
+    wx.navigateTo({ url: `/pages/clinical/training/index?patientId=${encodeURIComponent(id)}&patientName=${encodeURIComponent(name)}&section=${section}`,
+      fail: () => this.setData({ error: '无法打开训练记录，请重试。' }) });
   },
   detailSection() {
     const source = this.data.returnView || this.data.viewMode;
     return source === 'discover' ? 'discover' : source === 'workbench' ? 'home' : source === 'followups' ? 'followups' : 'patients';
+  },
+  toggleVitals() {
+    if (this.reconcileIdentity()) this.setData({ showMoreVitals: !this.data.showMoreVitals });
   },
   async loadPatientDetail(reset) {
     const patientId = this.data.selectedPatientId;
@@ -786,30 +847,56 @@ Page({
     const rolePrefix = this.data.sessionRole === 'doctor' ? '/doctors' : '/health-managers';
     const followupQuery = `patient_id=${encodeURIComponent(patientId)}&skip=${skip}&limit=${this.data.limit}`;
     try {
-      const [healthRecord, followupPage] = await Promise.all([
-        request(`${rolePrefix}/health-records/${encodeURIComponent(patientId)}`),
-        request(`/health-records/followup-workbench?${followupQuery}`),
-      ]);
+      const record = this.data.detailTab === 'record';
+      const history = this.data.detailTab === 'assessments';
+      const data = await request(history ? `/integrations/forms/fill-tasks?assessment_history=true&${followupQuery}`
+        : record ? `${rolePrefix}/health-records/${encodeURIComponent(patientId)}`
+        : `/health-records/followup-workbench?${followupQuery}`);
       if (generation !== this._patientGeneration || !this.reconcileIdentity(identityKey) || patientId !== this.data.selectedPatientId) return;
-      if (!followupPage || !Array.isArray(followupPage.items)) throw new Error('随访列表响应格式异常。');
-      healthRecord.allergies = Array.isArray(healthRecord.allergies) ? healthRecord.allergies : [];
-      healthRecord.allergiesLabel = healthRecord.allergies.map(lineText).filter(Boolean).join('、');
-      healthRecord.medicalHistoryRows = historyRows(healthRecord.medicalHistory);
-      healthRecord.rehabHistoryRows = historyRows(healthRecord.rehabHistory);
-      healthRecord.medicationRows = historyRows(healthRecord.medications);
-      healthRecord.vitalRows = (Array.isArray(healthRecord.vitalSigns) ? healthRecord.vitalSigns : []).map((item) => ({ display: [item.recorded_at, lineText(item.data_content || item.data || item)].filter(Boolean).join('　') }));
-      const formatted = followupPage.items.map((item) => this.formatFollowup(item));
-      this.setData({
-        healthRecord,
-        ...(typeof healthRecord.name === 'string' && healthRecord.name ? { selectedPatientName: healthRecord.name } : {}),
-        followups: reset ? formatted : this.data.followups.concat(formatted),
-        skip: skip + formatted.length,
-        hasMore: skip + formatted.length < Number(followupPage.total || 0),
-      });
+      if (history) {
+        if (data?.patientId !== patientId || !Array.isArray(data.items) || !Number.isSafeInteger(data.total)
+          || data.items.some(row => !row?.confirmedAt || !['initial_assessment','reassessment'].includes(row.purpose))) {
+          throw new Error('无法核对评估记录，请重新读取。');
+        }
+        const rows = data.items.map(row => ({
+          id:row.id, title:row.title || '问卷 ' + row.formId, purpose:row.purpose === 'initial_assessment' ? '初评' : '复评',
+          projectId:row.projectId, confirmed:localRecordTime(row.confirmedAt) || '未记录',
+          submitted:localRecordTime(row.submittedAt), needsReview:row.needsReview,
+        }));
+        this.setData({ assessmentRows: reset ? rows : this.data.assessmentRows.concat(rows),
+          skip:skip + rows.length, hasMore:rows.length > 0 && skip + rows.length < data.total });
+        return;
+      }
+      if (record) {
+        const healthRecord = { ...data };
+        if (healthRecord.patient_id && healthRecord.patient_id !== patientId) throw new Error('患者健康档案不匹配。');
+        healthRecord.allergies = Array.isArray(healthRecord.allergies) ? healthRecord.allergies : [];
+        healthRecord.allergiesLabel = healthRecord.allergies.map(lineText).filter(Boolean).join('、');
+        healthRecord.medicalHistoryRows = historyRows(healthRecord.medicalHistory);
+        healthRecord.rehabHistoryRows = historyRows(healthRecord.rehabHistory);
+        healthRecord.medicationRows = historyRows(healthRecord.medications);
+        Object.assign(healthRecord, vitalSummary(healthRecord.vitalSigns, patientId));
+        delete healthRecord.vitalSigns;
+        this.setData({ healthRecord, showMoreVitals: false,
+          ...(typeof healthRecord.name === 'string' && healthRecord.name ? { selectedPatientName: healthRecord.name } : {}) });
+        return;
+      }
+      if (!Array.isArray(data?.items) || data.items.some(item => item.patient_id && item.patient_id !== patientId)) {
+        throw new Error('随访列表响应格式异常。');
+      }
+      const formatted = data.items.map((item) => this.formatFollowup(item));
+      this.setData({ followups: reset ? formatted : this.data.followups.concat(formatted),
+        skip: skip + formatted.length, hasMore: skip + formatted.length < Number(data.total || 0) });
     } catch (error) {
       if (generation === this._patientGeneration && this.reconcileIdentity(identityKey) && patientId === this.data.selectedPatientId) {
         if (error.statusCode === 401) this.clearSensitiveState('登录已失效，请重新登录后查看患者信息。');
-        else this.setData({ error: errorText(error, '患者信息加载失败。') });
+        else this.setData({
+          error: errorText(error, '患者信息加载失败。'),
+          ...(error.statusCode === 403 || error.statusCode === 404
+            ? { healthRecord: null, assessmentRows: [], followups: [], selectedAlert: null, hasMore: false, skip: 0 }
+            : this.data.detailTab === 'assessments' ? { assessmentRows: [], hasMore: false, skip: 0 }
+            : this.data.detailTab === 'record' ? { healthRecord: null } : {}),
+        });
       }
     } finally { if (generation === this._patientGeneration && this.isCurrentIdentity(identityKey)) this.setData({ detailLoading: false }); }
   },
@@ -1009,7 +1096,7 @@ Page({
     const returnView = this.data.returnView;
     this.setView({ selectedPatientId: '', selectedPatientName: '', selectedAlert: null, alertNote: '', alertDispositionError: '', alertSaving: false, healthRecord: null, followups: [], skip: 0,
       hasMore: false, detailLoading: false, viewMode: returnView || 'patients', returnView: '',
-      chooseForSchedule: false, chooseForCapture: false, detailTab: 'record', error: '', message: '' },
+      chooseForSchedule: false, chooseForCapture: false, chooseForTraining: false, detailTab: 'record', error: '', message: '' },
     () => wx.pageScrollTo?.({ scrollTop: (returnView ? this._overviewScrollTop : this._patientScrollTop) || 0, duration: 0 }));
     if (returnView && this._overviewNeedsRefresh) {
       this._overviewNeedsRefresh = false;

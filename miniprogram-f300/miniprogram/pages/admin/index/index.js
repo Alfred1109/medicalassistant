@@ -382,7 +382,7 @@ Page({
     const candidateQuery = String(event.detail.value || '').slice(0, 100);
     if (candidateQuery.trim() === this.data.candidateQuery.trim()) return this.setData({ candidateQuery });
     this._candidateGeneration += 1;
-    this.setData({ ...EMPTY_CANDIDATES, candidateQuery });
+    this.setData({ ...EMPTY_CANDIDATES, evidenceReference: '', candidateQuery });
   },
 
   searchCandidates() { return this.loadCandidates(true); },
@@ -417,11 +417,12 @@ Page({
   selectCandidate(event) {
     if (!this.data.reviewApplication || this.data.reviewDecision !== 'approve' || !this.isCurrent() || this.data.decisionLoading) return;
     const candidate = this.data.candidates.find(item => item.id === event.currentTarget.dataset.id);
-    if (candidate) this.setData({ selectedCandidate: candidate, reviewUserId: candidate.id, applicationError: '' });
+    if (candidate) this.setData({ selectedCandidate: candidate,
+      evidenceReference: candidate.id === this.data.reviewUserId ? this.data.evidenceReference : '', reviewUserId: candidate.id, applicationError: '' });
   },
 
   changeCandidate() {
-    if (!this.data.decisionLoading) this.setData({ selectedCandidate: null, reviewUserId: '' });
+    if (!this.data.decisionLoading) this.setData({ selectedCandidate: null, reviewUserId: '', evidenceReference: '' });
   },
 
   onReviewInput(event) {
@@ -462,7 +463,9 @@ Page({
       this.setData({ reviewApplication: null, reviewDecision: '', ...EMPTY_CANDIDATES });
       await this.loadApplications();
     } catch (error) {
-      if (this.isCurrent(identityKey)) this.setData({ applicationError: error.message || '审批未完成，请刷新状态后重试。' });
+      if (this.isCurrent(identityKey)) this.setData({ applicationError:
+        ['IDENTITY_REVIEW_REQUIRED', 'INVITATION_INVALID'].includes(error.payload?.detail?.code)
+          ? '信息待核验，请核对 MedVault 项目、邀请人和患者档案。' : error.message || '审批未完成，请刷新状态后重试。' });
     } finally {
       if (this.isCurrent(identityKey)) this.setData({ decisionLoading: false });
     }

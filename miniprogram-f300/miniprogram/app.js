@@ -1,7 +1,7 @@
 const theme = require('./utils/theme');
 
 const { createWatchSync } = require('./services/watchSync');
-const watchSync = createWatchSync(require('./services/api'));
+const watchSync = createWatchSync(require('./services/api'), { storage: wx });
 
 App({
   watchSync,

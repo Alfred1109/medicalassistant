@@ -498,6 +498,7 @@ Page({
       connected: false, authenticated: false, hardwareId: '', firmware: '', confirmBinding: false, bleStatus: '连接已断开' });
   },
   startWatchSync() { this._sync?.start(this, this._bridge, veepooFeature, veepooBle); },
+  selectUploads(e) { this._sync?.select(this, e.detail.value); },
   syncNow() { if (this.data.watchSync) this._sync.now(); },
   toggleSync() { if (this.data.watchSync) this._sync.toggle(); },
   refreshCaptureOptions() {
@@ -507,7 +508,7 @@ Page({
     if (!ecgLiveAvailable) options.push({ id: 'ecg', label: getMeasurement('ecg').label });
     const selected = this.data.measurementOptions[this.data.measurementIndex];
     const index = selected ? options.findIndex((entry) => entry.id === selected.id) : 0;
-    const historyOptions = HISTORY_OPTIONS.filter((entry) => entry.id !== 'sleep' || features.sleepFlagBitType !== 2);
+    const historyOptions = HISTORY_OPTIONS.filter((entry) => entry.id !== 'sleep');
     if ([2, 4].includes(features.bodyTemperatureFunctionType)) historyOptions.push({ id: 'temperatureHistory', label: '自动体温历史' });
     if (features.bodyCompositionType === 1) {
       historyOptions.push({ id: 'bodyCompositionIds', label: '已保存的身体成分编号' },

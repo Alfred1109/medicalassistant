@@ -30,6 +30,7 @@ function harness(handler) {
     wx, Page(definition) { page = definition; }, Date, Promise, Number, String, Array, Math,
     encodeURIComponent, JSON,
     require(name) {
+      if (name === '../../../utils/recordTime') return require('../miniprogram/utils/recordTime');
       if (name === '../../../utils/decision') return require('../miniprogram/utils/decision');
       if (name === '../../../services/api') return api;
       if (name === '../../../services/navigation') return { openCapture: (patientId, intent) => calls.push({ capturePatientId: patientId, intent }) };
@@ -145,7 +146,7 @@ test('management uses a versioned reschedule and refreshes the patient list when
   });
   api.setSession({ id: 'doctor-1', role: 'doctor' });
   page._identityKey = 'doctor:doctor-1:1';
-  page.setData({ sessionRole: 'doctor', selectedPatientId: item.patient_id, selectedPatientName: '患者甲' });
+  page.setData({ sessionRole: 'doctor', selectedPatientId: item.patient_id, selectedPatientName: '患者甲', detailTab: 'followups' });
   await page.loadPatientDetail(true);
   page.openFollowupManagement({ currentTarget: { dataset: { id } } });
   page.selectManagementAction({ currentTarget: { dataset: { action: 'overdue' } } });
@@ -223,14 +224,17 @@ test('notification opens the exact authorized health alert and can return to the
   const { page, api, calls } = harness(({ url }) => {
     if (url.endsWith('/health/alerts/alerts/' + alertId)) return { id: alertId, patient_id: patientId, status: 'active' };
     if (url.includes('/followup-workbench')) return workbenchPage();
-    if (url.endsWith('/doctors/health-records/' + patientId)) return { name: '示例患者' };
+    if (url.endsWith('/doctors/health-records/' + patientId)) return { name: '示例患者', vitalSigns: [] };
     throw new Error('unexpected request ' + url);
   });
   api.setSession({ id: 'doctor-1', role: 'doctor' });
   await page.onLoad({ alertId });
   assert.equal(page.data.selectedAlert.id, alertId);
   assert.equal(page.data.selectedPatientName, '示例患者');
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 2);
+  assert.ok(!calls.some(call => call.url?.includes('followup-workbench')));
+  await page.setDetailTab({currentTarget:{dataset:{tab:'followups'}}});
+  assert.match(calls[2].url, /followup-workbench/);
   page.backToPatients();
   assert.equal(calls.at(-1).wentBack, true);
 });
@@ -301,7 +305,7 @@ test('followup creation follows FollowUpRecordCreate and refreshes the workbench
   api.setSession({ id: 'doctor-1', role: 'doctor' });
   page._identityKey = 'doctor:doctor-1:1';
   page.data = { ...page.data, sessionRole: 'doctor', actorId: 'doctor-1', selectedPatientId: 'patient-7',
-    selectedPatientName: '患者 patient-7', scheduledDate: '2026-11-17', scheduledTime: '09:30',
+    selectedPatientName: '患者 patient-7', detailTab: 'followups', scheduledDate: '2026-11-17', scheduledTime: '09:30',
     description: '电话核对康复训练执行情况', typeIndex: 0, createOpen: true };
 
   await page.createFollowup();
@@ -574,12 +578,15 @@ test('a patient detail response from a prior login cannot repopulate the new acc
   page.data = { ...page.data, sessionRole: 'doctor', actorId: 'doctor-old', selectedPatientId: 'old-patient',
     selectedPatientName: '旧患者', detailLoading: false };
   const oldRead = page.loadPatientDetail(true);
-  while (!releaseOldHealth || !releaseOldFollowups) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(typeof releaseOldHealth, 'function');
+  assert.equal(releaseOldFollowups, undefined);
+  const readingVisits = page.setDetailTab({currentTarget:{dataset:{tab:'followups'}}});
+  assert.equal(typeof releaseOldFollowups, 'function');
 
   api.setSession({ id: 'doctor-new', role: 'doctor' });
   releaseOldHealth({ id: 'old-patient', allergies: ['旧账号敏感资料'] });
   releaseOldFollowups(workbenchPage([{ id: 'old-followup', patient_id: 'old-patient', status: 'scheduled' }], 1));
-  await oldRead;
+  await Promise.all([oldRead, readingVisits]);
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.equal(page.data.selectedPatientId, '');
@@ -602,7 +609,7 @@ test('care workbench opens the exact scoped training task and patient alert, and
       return [{ id: 'other', name: '别的患者' }, { id: 'patient-1', name: '示例患者' }];
     }
     if (request.url.includes('/health-records/followup-workbench')) return workbenchPage();
-    if (request.url.includes('/health-records/patient-1')) return { name: '示例患者' };
+    if (request.url.includes('/health-records/patient-1')) return { name: '示例患者', vitalSigns: [] };
     throw new Error(`Unexpected API call: ${request.url}`);
   });
   api.setSession({ id: 'doctor-1', role: 'doctor' });
@@ -662,7 +669,7 @@ test('care workbench paginates training and alerts, records a disposition once, 
       return active.slice(skip, skip + limit);
     }
     if (url.pathname.endsWith('/followup-workbench')) return workbenchPage();
-    return { name: '示例患者' };
+    return { name: '示例患者', vitalSigns: [] };
   });
   api.setSession({ id: 'doctor-1', role: 'doctor' });
   page.onLoad({ view: 'workbench' });
@@ -715,7 +722,7 @@ test('stale alert dispositions reload the current record without dropping the no
     if (request.url.includes('/health/alerts/alerts?')) return [alert];
     if (request.url.includes('training-review')) return { items: [], total: 0 };
     if (request.url.includes('followup-workbench')) return workbenchPage();
-    return { name: '示例患者' };
+    return { name: '示例患者', vitalSigns: [] };
   });
   api.setSession({ id: 'health-1', role: 'health_manager' });
   page.onLoad({ view: 'workbench' });
@@ -811,7 +818,7 @@ test('a receipt showing a later disposition displays its history without claimin
     if (request.url.includes('/health/alerts/alerts?')) return page.data.selectedAlert?.status === 'ignored' ? [] : [alert];
     if (request.url.includes('training-review')) return { items: [], total: 0 };
     if (request.url.includes('followup-workbench')) return workbenchPage();
-    return { name: '示例患者' };
+    return { name: '示例患者', vitalSigns: [] };
   });
   api.setSession({ id: 'doctor-1', role: 'doctor' });
   page.onLoad({ view: 'workbench' });
@@ -845,7 +852,7 @@ test('a pending alert page cannot reinsert a disposed alert after the queue refr
     }
     if (request.url.includes('training-review')) return { items: [], total: 0 };
     if (request.url.includes('followup-workbench')) return workbenchPage();
-    return { name: '示例患者' };
+    return { name: '示例患者', vitalSigns: [] };
   });
   api.setSession({ id: 'doctor-1', role: 'doctor' });
   page.onLoad({ view: 'workbench' });
@@ -882,11 +889,13 @@ for (const role of ['doctor', 'health_manager']) {
           ...pendingReview, current_evidence: {source:'external_form'}, effective_response:{task_id:'t1',response_id:7} };
         if (url.endsWith('/fill-tasks/t1')) return slow;
         if (url.includes('followup-workbench')) return workbenchPage(url.includes('patient_id=p1') ? [pendingReview] : []);
-        return {};
+        return { vitalSigns: [] };
       }, role);
       await page.selectPatient(tap({id:'p1'}));
+      await page.setDetailTab(tap({tab:'followups'}));
       const loading = page.openReview(tap({id:'f1'}));
       await new Promise(resolve => setImmediate(resolve));
+      assert.equal(page.data.reviewLoading, true);
       for (const id of ['p2','p1']) {
         page.backToPatients();
         await page.selectPatient(tap({id}));
@@ -1113,4 +1122,141 @@ test('clinical discovery opens role tools without loading the workbench or a pat
     page.backToPatients();
     assert.equal(page.data.viewMode, 'discover');
   }
+});
+
+test('therapist shortcuts keep training selection separate from normal patient and follow-up browsing', async () => {
+  const { page, api, calls } = harness(() => [patient('abc')]);
+  api.setSession({ id: 'therapist', role: 'health_manager' });
+  page.onLoad({ view: 'discover' });
+  const tap = dataset => ({ currentTarget: { dataset } });
+  page.openDirectory(tap({ view: 'patients' }));
+  page.openDirectory(tap({ view: 'followups' }));
+  page.openDirectory(tap({ view: 'patients', intent: 'training' }));
+  page.openClinicalTool(tap({ tool: 'education' }));
+  assert.deepEqual(calls.map(row => row.navigationUrl), [
+    '/pages/clinical/index/index?view=patients', '/pages/clinical/index/index?view=followups',
+    '/pages/clinical/index/index?view=patients&intent=training', '/pages/clinical/education/index',
+  ]);
+  const picker = harness(() => [patient('abc')]);
+  picker.api.setSession({ id: 'therapist', role: 'health_manager' });
+  picker.page.onLoad({ view: 'patients', intent: 'training' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(picker.page.data.chooseForTraining, true);
+  await picker.page.selectPatient(tap({ id: 'missing' }));
+  assert.equal(picker.calls.length, 1);
+  await picker.page.selectPatient(tap({ id: 'abc' }));
+  assert.equal(picker.calls[1].navigationUrl, '/pages/clinical/training/index?patientId=abc&patientName=' +
+    encodeURIComponent('患者abc') + '&section=home');
+  assert.equal(picker.page.data.selectedPatientId, '');
+  picker.api.setSession({ id: 'other', role: 'doctor' });
+  await picker.page.selectPatient(tap({ id: 'abc' }));
+  assert.equal(picker.page.data.chooseForTraining, false);
+  picker.page.openClinicalTool(tap({tool:'education'}));
+  assert.equal(picker.calls.filter(row => row.navigationUrl).length, 1);
+});
+
+test('provider checks every measurement before displaying a compact summary and can retry', async () => {
+  const fact = { patient_id:'p1', recorded_at:'2026-12-28T00:00:00Z',
+    data_content:{ type:'heart_rate', value:76, unit:'bpm' }, metadata:{quality_flags:['待复核']} };
+  let response = {};
+  const {page,calls} = reviewPage(() => response, 'health_manager');
+  await page.selectPatient(tap({id:'p1'}));
+  assert.match(page.data.error, /生命体征/);
+  for (const patient_id of ['p2', undefined]) {
+    response = { vitalSigns:[fact, {...fact, patient_id}] };
+    await page.retryDetail();
+    assert.equal(page.data.healthRecord, null);
+    assert.match(page.data.error, /所属患者/);
+  }
+  response = { vitalSigns:[fact, {...fact, recorded_at:'2026-12-28T00:00:00'}] };
+  await page.retryDetail();
+  assert.equal(page.data.error, '');
+  const { vitalRows } = page.data.healthRecord;
+  assert.equal(vitalRows[0].display, '心率 76 bpm');
+  assert.equal(vitalRows[0].quality, '待复核');
+  assert.equal(vitalRows[0].date, vitalRows[1].date);
+  assert.equal(vitalRows[0].latest, true);
+  assert.equal(vitalRows[1].latest, false);
+  page.toggleVitals();
+  assert.equal(page.data.showMoreVitals, true);
+  assert.ok(calls.every(call => call.url.endsWith('/health-managers/health-records/p1')));
+});
+
+test('cancel after selecting a visit patient restores existing visits without fetching unrelated records', async () => {
+  const {page,calls} = reviewPage(() => workbenchPage([pendingReview]));
+  page.setData({viewMode:'followups'});
+  page.choosePatientForNewFollowup();
+  await page.selectPatient(tap({id:'p1'}));
+  assert.equal(page.data.createOpen, true);
+  page.closeCreate();
+  assert.equal(page.data.detailTab, 'followups');
+  assert.equal(page.data.followups[0].id, 'f1');
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /followup-workbench\?patient_id=p1/);
+});
+
+test('pending visit shortcut includes appointment requests and can return to all statuses', async () => {
+  const {page,api,calls} = harness(() => workbenchPage());
+  api.setSession({role:'health_manager', id:'staff'});
+  page.onLoad({view:'followups',queue:'pending'});
+  await new Promise(setImmediate);
+  const query = new URL(calls[0].url).searchParams;
+  assert.deepEqual(query.getAll('status'), ['awaiting_fill','in_review','overdue']);
+  assert.equal(query.get('include_appointment_requests'), 'true');
+  await page.selectFollowupStatus({detail:{value:0}});
+  assert.equal(new URL(calls.at(-1).url).searchParams.has('status'), false);
+});
+
+for (const role of ['doctor','health_manager']) {
+  test(role + ' can open training directly even when there are no pending reviews', async () => {
+    const {page,api,calls} = harness(() => ({items:[],total:0}));
+    api.setSession({role,id:'staff'});
+    page.onLoad({view:'training'});
+    await page.onShow();
+    assert.equal(calls.length,1);
+    assert.match(calls[0].url,/training-review-queue/);
+    page.openDirectory(tap({view:'training'}));
+    assert.equal(calls.at(-1).navigationUrl,'/pages/clinical/index/index?view=training');
+  });
+}
+
+test('verified assessment history is requested on demand and rejects another patient', async () => {
+  let id = 'p2';
+  const {page,calls} = reviewPage(({url}) => url.includes('assessment_history=true')
+    ? {patientId:id,items:[{id:'r1',title:'示例初评',purpose:'initial_assessment',
+      confirmedAt:'2026-12-28T00:00:00Z',needsReview:true}],total:1} : {vitalSigns:[]});
+  await page.selectPatient(tap({id:'p1'}));
+  assert.equal(calls.length,1);
+  await page.setDetailTab(tap({tab:'assessments'}));
+  assert.match(page.data.error,/核对评估记录/);
+  assert.equal(page.data.assessmentRows.length,0);
+  id = 'p1';
+  await page.retryDetail();
+  assert.match(calls.at(-1).url,/patient_id=p1/);
+  assert.equal(page.data.assessmentRows[0].needsReview,true);
+  page.backToPatients();
+  assert.equal(page.data.assessmentRows.length,0);
+});
+
+test('assessment history drops previous pages after revocation and retries from the beginning', async () => {
+  let denied = false;
+  const {page,calls} = reviewPage(async () => {
+    if (denied) throw Object.assign(new Error('授权已失效'), {statusCode:403});
+    return {patientId:'p1',items:[{id:'first',title:'示例初评',purpose:'initial_assessment',
+      confirmedAt:'2026-12-28T00:00:00Z'}],total:2};
+  });
+  page.setView({selectedPatientId:'p1',detailTab:'assessments'});
+  await page.loadPatientDetail(true);
+  assert.equal(page.data.assessmentRows.length,1);
+  assert.equal(page.data.hasMore,true);
+  denied = true;
+  await page.loadMore();
+  assert.ok(page.data.error);
+  assert.equal(page.data.assessmentRows.length,0);
+  assert.equal(page.data.hasMore,false);
+  assert.equal(page.data.skip,0);
+  denied = false;
+  await page.retryDetail();
+  assert.match(calls.at(-1).url,/skip=0/);
+  assert.equal(page.data.assessmentRows.length,1);
 });

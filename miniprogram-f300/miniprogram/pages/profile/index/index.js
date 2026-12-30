@@ -17,6 +17,10 @@ Page({
     ...emptyDevices, user: null, role: '', roleLabel: '', theme: 'peach', themeClass: 'theme-peach', buildId, environment: '未知', version: '' },
   onPageScroll({ scrollTop }) { if (this._tab) this._tab.scrollTop = scrollTop; },
   onReady() { this._tabReady = true; restoreTab?.(this); },
+  scanInvitation() { require('../../../services/invitations').scan(); },
+  openInvitation(event) {
+    wx.navigateTo({ url: '/pages/invitation/index?mode=' + event.currentTarget.dataset.mode });
+  },
   onLoad(options) {
     if (!options?.view) attachTab?.(this, api.getSession(), 'profile');
     this._openDevices = options?.view === 'devices' || this._tab?.devicesOpen;

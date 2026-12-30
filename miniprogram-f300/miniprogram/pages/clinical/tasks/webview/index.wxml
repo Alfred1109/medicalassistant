@@ -1,4 +1,5 @@
 <web-view wx:if="{{url}}" src="{{url}}" binderror="onWebviewError" />
+<view wx:elif="{{nativeAssessment && retrying}}" class="error-card {{themeClass}}">正在核对评估表…</view>
 <view wx:elif="{{error || taskStatus}}" class="error-card {{themeClass}}">
   <image wx:if="{{error}}" class="art-empty" mode="aspectFit" aria-hidden="true" src="/art/bridge.svg" />
   <view class="title">{{taskStatus || '无法打开问卷'}}</view>
@@ -6,6 +7,6 @@
   <view wx:else class="message success" aria-live="polite">返回任务列表查核验状态</view>
   <view class="actions">
     <button wx:if="{{canRetry}}" class="primary" loading="{{retrying}}" disabled="{{retrying}}" bindtap="retryLaunch">重新获取填写入口</button>
-    <button class="secondary" bindtap="close">返回任务列表</button>
+    <button class="secondary" bindtap="close">{{nativeAssessment ? '返回选择患者' : '返回任务列表'}}</button>
   </view>
 </view>

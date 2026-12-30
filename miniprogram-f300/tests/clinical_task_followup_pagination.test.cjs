@@ -18,7 +18,7 @@ function harness(handler) {
   };
   const context = {
     URL, Promise, Number, String, Array, Math, encodeURIComponent,
-    wx: {}, Page(definition) { page = definition; },
+    wx: {stopPullDownRefresh() {}, redirectTo({url}) { calls.push({redirect:url}); }, navigateTo({url}) { calls.push({ navigation:url }); }}, Page(definition) { page = definition; },
     require(name) {
       if (name === '../../../utils/decision') return require('../miniprogram/utils/decision');
       if (name === '../../../services/api') return api;
@@ -114,4 +114,100 @@ test('账号切换时清空关联随访并丢弃旧账号请求', async () => {
   assert.deepEqual(Array.from(page.data.followupOptions, (item) => item.id), ['']);
   assert.equal(page.data.followupError, '');
   assert.equal(page.data.followupLoading, false);
+});
+
+for (const mismatch of [false, true]) {
+  test('assessment checks patient receipt and clears stale selections, mismatch=' + mismatch, async () => {
+    const binding = 'c'.repeat(24);
+    const taskId = 'f'.repeat(24);
+    const form = {binding_id:binding, title:'步态量表', purpose:'initial_assessment', form_id:4, project_id:1, version:1};
+    const ref = {project_id:1, center_id:2, subject_id:3, forms:[form]};
+    let revoked = false;
+    const {page,calls} = harness((url, options) => {
+      if (url.includes('assessment=forms')) return {forms:[form],total:1};
+      if (url.includes('assessment=' + binding)) return revoked ? {patients:[],total:0} : {patients:[
+        {patient_id:'p-1234',name:'患者',references:[ref]},
+        {patient_id:'p-4567',name:'患者',references:[ref,{...ref,subject_id:6}]},
+      ],total:2};
+      if (url.endsWith('/fill-tasks') && options.method === 'POST') return {
+        id:taskId, patientId:mismatch ? 'p-4567' : 'p-1234',
+        remoteRefs:{project_id:1,center_id:2,subject_id:3,questionnaire_id:4},
+      };
+      if (url.endsWith('/launch')) return {taskId, webviewUrl:'https://care.example/api/integrations/forms/fill-tasks/launch-bridge/abc'};
+      if (url.includes('/fill-tasks?')) return {items:[],total:0};
+      throw Error('Unexpected request');
+    });
+    const tap = (index) => ({currentTarget:{dataset:{index}}});
+    page.onLoad({start:'assessment'});
+    await new Promise(setImmediate);
+    assert.equal(calls.length,1);
+    assert.match(calls[0].url,/assessment=forms/);
+    await page.selectAssessment(tap(0));
+    page.toggleNativeInfo();
+    page.openNativeAssessment();
+    assert.equal(calls.pop().navigation, '/pages/clinical/tasks/webview/index?binding=' + binding +
+      '&project=1&form=4&version=1&purpose=initial_assessment');
+    page.selectAssessmentPatient(tap(1));
+    assert.equal(page.data.patientIndex,-1);
+    page.selectAssessmentPatient(tap(0));
+    assert.equal(page.data.patientIndex,0);
+    revoked = true;
+    await page.onPullDownRefresh();
+    assert.equal(page.data.patientIndex,-1);
+    assert.equal(page.data.candidates.length,0);
+    assert.match(calls.at(-1).url, /assessment=cccc/);
+    revoked = false;
+    await page.onPullDownRefresh();
+    page.selectAssessmentPatient(tap(0));
+    await page.selectAssessment(tap());
+    assert.equal(page.data.candidates.length,0);
+    await page.selectAssessment(tap(0));
+    page.selectAssessmentPatient(tap(0));
+    await Promise.all([page.createTask(),page.createTask()]);
+    const posts = calls.filter(c => c.url?.endsWith('/fill-tasks'));
+    assert.equal(posts.length,1);
+    assert.equal(posts[0].options.data.form_binding_id,binding);
+    assert.equal(posts[0].options.data.patient_id,'p-1234');
+    assert.equal(calls.filter(c => c.navigation).length, mismatch ? 0 : 1);
+    if (mismatch) assert.match(page.data.error,/核对问卷任务/);
+    else assert.ok(calls.at(-1).navigation.endsWith('taskId=' + taskId));
+  });
+}
+
+test('empty catalog uses only MedVault staff directory without patient identifiers', async () => {
+  const {page,calls} = harness(() => ({forms:[],total:0}));
+  page.onLoad({start:'assessment'});
+  await new Promise(setImmediate);
+  page.toggleNativeInfo();
+  page.openNativeAssessment();
+  assert.equal(calls.at(-1).navigation, '/pages/clinical/tasks/webview/index?binding=directory');
+});
+test('assessment receipts require matching task and patient, no pending review, and a fresh account', async () => {
+  const task = {id:'a'.repeat(24),patientId:'p-1234',status:'confirmed',
+    assessment:{purpose:'initial_assessment',title:'步行能力评估',needsReview:false},
+    remoteRefs:{project_id:1,subject_id:5},confirmation:{response_id:987,submitted_at:'2026-12-29T00:59:00Z'},
+    confirmedAt:'2026-12-29T01:00:00Z'};
+  let result = {...task,id:'wrong'};
+  const {page,calls,api} = harness(url => url.includes('fill-tasks?') ? {items:[result],total:1} : result);
+  page._assessmentTask = {id:task.id,patientId:task.patientId};
+  await page.confirmStaffTask(task.id);
+  assert.match(page.data.error,/无法确认/);
+  result = {...task,patientId:'another'};
+  await page.refreshReturnedStaffTask(task.id);
+  assert.equal(page.data.assessmentReceipt,null);
+  result = {...task,assessment:{...task.assessment,needsReview:true}};
+  await page.refreshReturnedStaffTask(task.id);
+  assert.match(page.data.error,/待复核/);
+  assert.equal(page.data.assessmentReceipt,null);
+  result = task;
+  await page.refreshReturnedStaffTask(task.id);
+  assert.equal(page.data.assessmentReceipt.tail,'1234');
+  assert.equal(page.data.assessmentReceipt.response,987);
+  assert.ok(page.data.assessmentReceipt.submittedAt);
+  assert.ok(page.data.assessmentReceipt.confirmedAt);
+  page.nextAssessment();
+  assert.equal(calls.at(-1).redirect,'/pages/clinical/tasks/index?start=assessment');
+  api.setSession(null);
+  page.onShow();
+  assert.equal(page.data.assessmentReceipt,null);
 });

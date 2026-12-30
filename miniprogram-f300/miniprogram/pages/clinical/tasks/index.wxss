@@ -43,3 +43,8 @@ button.more { width: 100%; margin: 12rpx 0; }
 .modal .patient-filter-row.row-active { background:var(--accent-soft); }
 .modal .actions { position:sticky; bottom:0; padding:14rpx 0; background:var(--surface); }
 .modal .actions button { flex:1; }
+
+.page button.picker { width: 100%; max-width: none; text-align: left; margin: 16rpx 0; line-height: 1.5; }
+
+.assessment-receipt { display: flex; flex-direction: column; gap: 12rpx; overflow-wrap: anywhere; }
+.assessment-receipt .primary { margin-top: 8rpx; }

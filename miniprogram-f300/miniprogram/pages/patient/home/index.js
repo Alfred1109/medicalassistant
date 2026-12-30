@@ -14,7 +14,7 @@ const sameSession = (expected) => {
 
 const emptySections = {
   nextFollowup: null, followupError: '', followupLoading: true,
-  todos: [], nextTodo: null, hasSuggestions: false, hasDiarySuggestion: false, careStage: '', outcomePlanId: '', outcomeReportId: '',
+  assigned: [], todos: [], nextTodo: null, hasSuggestions: false, hasDiarySuggestion: false, careStage: '', outcomePlanId: '', outcomeReportId: '',
   todoLoading: false, todoLoaded: false, todoError: '', todoWarning: '',
   plans: [], planHint: '', plansTotal: null, plansLoading: false, plansLoaded: false, plansError: '',
 };
@@ -25,6 +25,9 @@ function resolveTodo(item) {
   }
   if (item?.type === 'diary' && /^diary:\d{4}-\d{2}-\d{2}$/.test(item.id || '')) {
     return { label: '记录今日感受', url: todayDiaryUrl };
+  }
+  if (item?.type === 'scheduled_training' && /^[a-f\d]{24}$/i.test(item.plan_id || '')) {
+    return { label: '去训练', url: `/pages/patient/plan-detail/index?plan_id=${item.plan_id}&view=feedback` };
   }
   if (item?.type === 'training_supplement'
       && /^[a-f\d]{24}$/i.test(item.plan_id || '') && /^[a-f\d]{24}$/i.test(item.feedback_id || '')) {
@@ -72,7 +75,10 @@ Page({
       return;
     }
     const key = sessionKey(session);
-    if (this._sessionKey !== key) this.setData(emptySections);
+    if (this._sessionKey !== key) {
+      this.setData(emptySections);
+      if (typeof getApp === 'function') getApp()?.watchSync?.refresh?.();
+    }
     this._sessionKey = key;
     this.setData({ userName: (session.user && (session.user.name || session.user.display_name || session.user.email)) || '患者', error: '' });
     if (this.data.discover) return;
@@ -89,7 +95,7 @@ Page({
     try { await this.onShow(); } finally { wx.stopPullDownRefresh(); }
   },
   async loadTodos(expected = getSession() || {}) {
-    if (!sameSession(expected)) return this.setData({ todos: [], nextTodo: null, todoLoaded: true, todoError: '请重新登录后查看。' });
+    if (!sameSession(expected)) return this.setData({ assigned: [], todos: [], nextTodo: null, todoLoaded: true, todoError: '请重新登录后查看。' });
     const revision = this._todoRevision = (this._todoRevision || 0) + 1;
     const current = () => sameSession(expected) && revision === this._todoRevision;
     this.setData({ todoLoading: true, todoError: '', todoWarning: '' });
@@ -108,7 +114,10 @@ Page({
           break;
         }
       }
-      this.setData({ todos, nextTodo, hasSuggestions: todos.some(item => item.isSuggestion),
+      const assigned = todos.filter(item => !item.isSuggestion).map(item => ({
+        ...item, actionLabel: resolveTodo(item)?.label || '查看详情',
+      }));
+      this.setData({ assigned, todos, nextTodo, hasSuggestions: todos.some(item => item.isSuggestion),
         hasDiarySuggestion: todos.some(item => item.type === 'diary' && resolveTodo(item)),
         careStage: todos.some(item => item.type === 'intake') ? '' : (stages[result.care_stage] || ''),
         outcomePlanId: /^[a-f\d]{24}$/i.test(result.outcome_plan_id || '') ? result.outcome_plan_id : '', todoLoaded: true,
@@ -116,7 +125,7 @@ Page({
         todoWarning: result.source_errors.length ? '部分待办来源暂时无法读取，以下为目前已加载的事项。' : '' });
     } catch (error) {
       if (!current()) return;
-      this.setData({ todos: [], nextTodo: null, hasSuggestions: false, hasDiarySuggestion: false, careStage: '', outcomePlanId: '', outcomeReportId: '', todoLoaded: true, todoError: error.message || '待办事项加载失败。', todoWarning: '' });
+      this.setData({ assigned: [], todos: [], nextTodo: null, hasSuggestions: false, hasDiarySuggestion: false, careStage: '', outcomePlanId: '', outcomeReportId: '', todoLoaded: true, todoError: error.message || '待办事项加载失败。', todoWarning: '' });
     } finally { if (current()) this.setData({ todoLoading: false }); }
   },
   openTodo(event) {

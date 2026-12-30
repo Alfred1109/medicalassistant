@@ -3,11 +3,12 @@ const assert = require('node:assert/strict');
 const { createWatchSync } = require('../miniprogram/services/watchSync');
 const { createClient } = require('../miniprogram/services/api');
 
-function setup(t, { features = {}, upload, start = new Date(2026, 11, 28, 12).getTime(), delay = 5 } = {}) {
+function setup(t, { features = {}, upload, policy, start = new Date(2026, 11, 28, 12).getTime(), delay = 5 } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: start });
   const api = createClient('https://test.invalid', () => ({ getStorageSync() {} }));
   api.setSession({ id: 'account', role: 'patient' });
-  const sync = createWatchSync(api);
+  const sync = createWatchSync(api, policy || { verifiedSleep:true,
+    storage:{getStorageSync:()=>['daily','stepActivity','temperatureHistory','manual','ecgIds','bodyCompositionIds','motionCrc','sleep']} });
   const requests = [], calls = [], bridge = {};
   const mac = '02:11:22:33:44:55';
   const device = { id: 'watch', patient_id: 'patient', settings: { veepoo_hardware_id: mac } };
@@ -235,4 +236,47 @@ test('a full day fits the byte limit; an oversized UTF-8 packet is rejected as a
   assert.equal(result.truncated, false);
   assert.equal(result.records.length, 288);
   assert.equal(read(day('值'.repeat(1500))).truncated, true);
+});
+
+test('new watches start private, only selected groups upload and unknown sleep permissions stay off', async t => {
+  const settings = new Map();
+  const storage = { getStorageSync:key=>settings.get(key), setStorageSync:(key,value)=>settings.set(key,value) };
+  const { page, sync, requests, calls, advance, start } = setup(t,{policy:{storage}, features:{sleepFlagBitType:1}});
+  start();
+  await advance(3000);
+  assert.equal(page.data.watchSync.enabled,false);
+  assert.equal(calls.length,0);
+  sync.select(page,['stepActivity','sleep','unknown']);
+  await advance(5000);
+  assert.deepEqual([...settings.values()], [['stepActivity']]);
+  assert.deepEqual(requests.map(r=>r.data.kind),['stepActivity','stepActivity','stepActivity']);
+  sync.toggle();
+  sync.refresh();
+  await advance(301000);
+  assert.equal(requests.length,3);
+  sync.toggle();
+  sync.select(page,[]);
+  await advance(301000);
+  assert.equal(requests.length,3);
+  assert.equal(page.data.watchSync.enabled,false);
+});
+
+test('scope changes discard an in-flight daily response and stop retries of deselected packets', async t=>{
+  let selected=['daily'];
+  const storage={ getStorageSync:()=>selected, setStorageSync:(k,v)=>{selected=v;} };
+  const { page, sync, requests, advance, calls, start } = setup(t,{policy:{storage}, delay:500,
+    upload(){throw Error('offline');}});
+  start();
+  await advance(1500);
+  assert.equal(calls.at(-1)[0],'daily');
+  sync.select(page,['stepActivity']);
+  await advance(5000);
+  assert.deepEqual(requests.map(r=>r.data.kind),['stepActivity']);
+  sync.select(page,[]);
+  sync.online();
+  await advance(301000);
+  assert.equal(requests.length,1);
+  sync.select(page,['daily']);
+  await advance(4000);
+  assert.deepEqual(requests.map(r=>r.data.kind),['stepActivity','daily']);
 });

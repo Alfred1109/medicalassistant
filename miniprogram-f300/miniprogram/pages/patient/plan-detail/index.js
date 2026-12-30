@@ -59,12 +59,16 @@ function latestRecordIndexes(plan, rows) {
 
 function preparePlan(plan) {
   if (!plan || !Array.isArray(plan.items)) return { plan, feedbackItems: [] };
+  const labels = { pending: '待训练', submitted: '等待指导', verified: '已指导', return_for_supplement: '待补交' };
+  const today = (plan.training_today?.items || []).map(row => ({ ...row, time: row.slot.slice(11), label: labels[row.status] }));
   let feedbackIndex = 0;
   const items = plan.items.map((item, instructionIndex) => {
     if (!item) return item;
     const typeLabel = interventionLabels[item.intervention_type] || '其他处方';
     if (item.intervention_type !== 'questionnaire') {
-      return { ...item, typeLabel, instructionIndex, feedbackIndex: feedbackIndex++ };
+      const slots = today.filter(row => row.item_id === item.item_id && row.status === 'pending').map(row => row.slot);
+      return { ...item, typeLabel, instructionIndex, feedbackIndex: feedbackIndex++, slots,
+        slotLabels: slots.map(slot => slot.replace('T', ' ')), scheduleText: item.training_slots?.join('、').replace(/T/g, ' ') };
     }
     const taskId = String(item.questionnaire_task_id || '');
     const status = String(item.questionnaire_status || '');
@@ -79,7 +83,7 @@ function preparePlan(plan) {
   const completionDate = localRecordTime(plan.completion?.completed_at);
   const exercises = items.flatMap((item, index) => item?.intervention_type === 'exercise'
     ? [{ index, name: item.name, feedbackIndex: item.feedbackIndex }] : []);
-  const preparedPlan = { ...plan, items, completionDate, exercises,
+  const preparedPlan = { ...plan, today, items, completionDate, exercises,
     startLabel: localRecordDate(plan.content?.start_date), endLabel: localRecordDate(plan.content?.end_date),
     publishedLabel: localRecordTime(plan.published_at), canAsk: /^[a-f0-9]{24}$/i.test(plan.version_id || '') };
   return { plan: preparedPlan, feedbackItems: items.filter(isFeedbackItem) };
@@ -121,7 +125,9 @@ Page({
     this._requestedItem = String(options.item_id || '');
     this._openFeedback = options.view === 'feedback';
     this._openHistory = options.view === 'history';
+    this._requestedRevision = String(options.revision || '');
     this._requestedFeedbackId = /^[a-f\d]{24}$/i.test(options.feedback_id || '') ? options.feedback_id.toLowerCase() : '';
+    this._notificationFeedbackId = this._requestedRevision ? this._requestedFeedbackId : '';
     if (this._openHistory) wx.setNavigationBarTitle?.({ title: '执行记录' });
     this.setData({ planId: String(options.plan_id || ''), journal: this._openHistory,
       recordId: this._openHistory && /^[a-f0-9]{24}$/i.test(options.record || '') ? options.record : '' });
@@ -136,7 +142,7 @@ Page({
       this._pendingFeedback = null;
       this._itemDrafts = new Map();
       this.resetSupplements();
-      this.setData({ meal: emptyMeal(), recognizing: false, plan: null, week: null, feedbackItems: [], feedback: [], trainingCycles: [], cycleTotal: 0, cyclesLoadingMore: false, acceptedCount: 0, currentTrainingCycle: null, receiptPosePending: false, receiptId: '',
+      this.setData({ guided: null, slotChoices: {}, meal: emptyMeal(), recognizing: false, plan: null, week: null, feedbackItems: [], feedback: [], trainingCycles: [], cycleTotal: 0, cyclesLoadingMore: false, acceptedCount: 0, currentTrainingCycle: null, receiptPosePending: false, receiptId: '',
         cycleLoading: false, cycleError: '', loaded: true, loading: false, submitting: false, ...emptyUpload,
         feedbackLoading: false, feedbackSkip: 0, feedbackHasMore: false, selectedItemIndex: 0,
         error: '请先使用患者账号登录并确认身份。', feedbackError: '', feelings: '', alternateNote: '', selectedVideoPath: '', selectedVideoName: '' });
@@ -147,7 +153,7 @@ Page({
       this._pendingFeedback = null;
       this._itemDrafts = new Map();
       this.resetSupplements();
-      this.setData({ meal: emptyMeal(), recognizing: false, plan: null, week: null, feedbackItems: [], feedback: [], trainingCycles: [], cycleTotal: 0, cyclesLoadingMore: false, acceptedCount: 0, currentTrainingCycle: null, receiptPosePending: false, receiptId: '',
+      this.setData({ guided: null, slotChoices: {}, meal: emptyMeal(), recognizing: false, plan: null, week: null, feedbackItems: [], feedback: [], trainingCycles: [], cycleTotal: 0, cyclesLoadingMore: false, acceptedCount: 0, currentTrainingCycle: null, receiptPosePending: false, receiptId: '',
         cycleLoading: false, cycleError: '', loaded: false, loading: false, submitting: false, ...emptyUpload,
         feedbackLoading: false, feedbackSkip: 0, feedbackHasMore: false, selectedItemIndex: 0, error: '',
         feedbackError: '', feelings: '', alternateNote: '', selectedVideoPath: '', selectedVideoName: '' });
@@ -184,13 +190,23 @@ Page({
         this._pendingFeedback = null;
         this._itemDrafts = new Map();
         // A training shortcut cannot target an earlier diet, medication or questionnaire item.
-        const selectedItemIndex = prepared.plan?.exercises?.[0]?.feedbackIndex ?? 0;
-        this.setData({ expandedId: '', receiptId: '', latestRows: {}, feedbackSent: false, meal: emptyMeal(), recognizing: false, selectedItemIndex, selectedStatusIndex: 0, feelings: '', alternateNote: '', selectedVideoPath: '', selectedVideoName: '',
+        const next = prepared.plan?.today?.find(row => row.status === 'pending');
+        const selectedItemIndex = prepared.feedbackItems.find(item => item.item_id === next?.item_id)?.feedbackIndex
+          ?? prepared.plan?.exercises?.[0]?.feedbackIndex ?? 0;
+        this.setData({ slotChoices: {}, guided: null, expandedId: '', receiptId: '', latestRows: {}, feedbackSent: false, meal: emptyMeal(), recognizing: false, selectedItemIndex, selectedStatusIndex: 0, feelings: '', alternateNote: '', selectedVideoPath: '', selectedVideoName: '',
           submitting: false, submitError: '', ...emptyUpload });
       } else if (currentIndex !== this.data.selectedItemIndex) {
         this.setData({ selectedItemIndex: currentIndex });
       }
-      this.setData({ ...prepared, loaded: true });
+      const slotChoices = versionChanged ? {} : { ...this.data.slotChoices };
+      for (const item of prepared.feedbackItems) {
+        if (!item.training_slots) continue;
+        const previousSlot = slotChoices[item.item_id];
+        if (!previousSlot) slotChoices[item.item_id] = item.slots[0] || '';
+        item.slotIndex = item.slots.indexOf(slotChoices[item.item_id]);
+        item.slotLabel = item.slotLabels[item.slotIndex] || '场次已变化，请重新选择';
+      }
+      this.setData({ ...prepared, slotChoices, loaded: true });
       const cycleRead = this.loadTrainingCycles(session);
       await Promise.all([this.loadFeedback(session), this.loadSupplements(session)]);
       if (this._requestedFeedbackId && sameSession(session)) {
@@ -217,10 +233,15 @@ Page({
         this._pendingFeedback = null;
         this._itemDrafts = new Map();
         this.resetSupplements();
-        this.setData({ meal: emptyMeal(), recognizing: false, plan: null, feedback: [], feedbackItems: [], trainingCycles: [], cycleTotal: 0, cyclesLoadingMore: false, acceptedCount: 0, currentTrainingCycle: null, receiptPosePending: false, receiptId: '',
+        this.setData({ guided: null, meal: emptyMeal(), recognizing: false, plan: null, feedback: [], feedbackItems: [], trainingCycles: [], cycleTotal: 0, cyclesLoadingMore: false, acceptedCount: 0, currentTrainingCycle: null, receiptPosePending: false, receiptId: '',
           submitting: false, feelings: '', alternateNote: '', selectedVideoPath: '', selectedVideoName: '', ...emptyUpload });
       }
       this.setData({ loaded: true, error: error.message || '暂时无法读取康复方案。' });
+      if (error.statusCode === 404 && this._notificationFeedbackId) {
+        this._requestedFeedbackId = this._notificationFeedbackId;
+        await this.loadRequestedFeedback(session, true);
+        if (!sameSession(session)) return;
+      }
     } finally { if (sameSession(session)) this.setData({ loading: false }); }
   },
   async loadTrainingCycles(session = getSession() || {}) {
@@ -285,7 +306,7 @@ Page({
     const needsTrainingReview = interventionType === 'exercise' && ['completed', 'partial'].includes(item.execution_status);
     const canSupplement = needsTrainingReview && item.clinical_review?.status === 'return_for_supplement';
     return {
-      ...item, performedLabel: localRecordTime(item.performed_at),
+      ...item, slotLabel: item.training_slot?.replace('T', ' '), performedLabel: localRecordTime(item.performed_at),
       mealLabel: mealLabels[mealTypes.indexOf(item.diet_log?.meal_type)] || '', canSupplement, needsTrainingReview, poseSummary: '',
       itemLabel: item.prescription_item_name || prescription?.name || '执行反馈',
       statusLabel: feedbackStatusLabels[item.execution_status] || item.execution_status || '未记录',
@@ -410,11 +431,11 @@ Page({
     const session = getSession() || {};
     if (this._requestedFeedbackId && sameSession(session)) return this.loadRequestedFeedback(session);
   },
-  async loadRequestedFeedback(session) {
+  async loadRequestedFeedback(session, archived = false) {
     const id = this._requestedFeedbackId;
     let row = this.data.supplementRows.find(item => item.id === id) || this.data.feedback.find(item => item.id === id);
     try {
-      if (!row || (row.canSupplement && !this.data.supplementRows.some(item => item.id === id))) {
+      if (this._requestedRevision || !row || (row.canSupplement && !this.data.supplementRows.some(item => item.id === id))) {
         const result = await request(`/rehabilitation/plans/${encodeURIComponent(this.data.planId)}/patient-feedback?feedback_id=${id}&limit=1`);
         if (!sameSession(session)) return;
         const item = result?.items?.find(entry => entry.id === id);
@@ -422,12 +443,18 @@ Page({
           this.setData({ requestedFeedbackStatus: '没有找到这条训练反馈，请从待办列表重新确认。' });
           return;
         }
-        row = this.feedbackRow(item, this.data.plan);
+        row = this.feedbackRow(item, this.data.plan || {});
         if (!row.canSupplement) {
           const present = this.data.feedback.some(item => item.id === id);
           this.setData({ feedback: present ? this.data.feedback.map(item => item.id === id ? row : item) : [...this.data.feedback, row] });
         }
       }
+      if (this._requestedRevision && String(row.clinical_review?.revision) !== this._requestedRevision) {
+        const previous = row.review_history?.find(entry => String(entry.revision) === this._requestedRevision);
+        if (!previous) throw new Error('未找到对应的历史指导意见，请重试。');
+        row = { ...row, clinical_review: previous, reviewStatusLabel: reviewStatusLabels[previous.status], canSupplement: false, historical: true };
+      }
+      if (archived) row = { ...row, canSupplement: false, archived: true };
       if (row.canSupplement) {
         this._pinnedSupplementId = id;
         if (!this.data.supplementRows.some(item => item.id === id)) {
@@ -435,10 +462,20 @@ Page({
         }
       }
       this._requestedFeedbackId = '';
-      this.setData({ requestedFeedbackStatus: '' }, () => {
+      const guided = row.needsTrainingReview && (archived || row.historical || row.clinical_review?.status === 'verified') ? row : null;
+      this.setData({ requestedFeedbackStatus: '', guided }, () => {
         if (!sameSession(session)) return;
         const section = row.canSupplement ? 'supplement' : 'feedback';
         wx.pageScrollTo?.({ selector: '#' + section + '-' + id, duration: 0 });
+        const revision = row.clinical_review?.revision;
+        if (!this.data.journal && (guided || row.canSupplement) && Number.isSafeInteger(revision) && revision > 0) {
+          request(`/rehabilitation/plans/${this.data.planId}/patient-feedback/${id}/reviews/${revision}/read`, { method: 'POST' })
+            .catch(() => {
+              if (!sameSession(session)) return;
+              this._requestedFeedbackId = id;
+              this.setData({ requestedFeedbackStatus: '已读状态同步失败，可重试。' });
+            });
+        }
       });
     } catch (error) {
       if (sameSession(session)) this.setData({ requestedFeedbackStatus: error.message || '暂时无法读取这条训练反馈。' });
@@ -742,6 +779,25 @@ Page({
       },
     });
   },
+  chooseTrainingSlot(event) {
+    const item = this.data.feedbackItems[this.data.selectedItemIndex];
+    if (this.data.submitting || !item?.slots[event.detail.value]) return;
+    const index = Number(event.detail.value);
+    const slot = item.slots[index];
+    const current = this.data.slotChoices[item.item_id];
+    if (current === slot) return;
+    const { selectedStatusIndex, feelings, selectedVideoPath, selectedVideoName, submitError, alternateNote } = this.data;
+    this._itemDrafts.set(item.item_id + current, { values: { selectedStatusIndex, feelings, selectedVideoPath, selectedVideoName, submitError, alternateNote }, pending: this._pendingFeedback });
+    const draft = this._itemDrafts.get(item.item_id + slot);
+    this._itemDrafts.delete(item.item_id + slot);
+    this._pendingFeedback = draft?.pending || null;
+    this.setData({ slotChoices: { ...this.data.slotChoices, [item.item_id]: slot },
+      [`plan.items[${item.instructionIndex}].slotIndex`]: index,
+      [`plan.items[${item.instructionIndex}].slotLabel`]: item.slotLabels[index],
+      selectedStatusIndex: 0, feelings: '', selectedVideoPath: '', selectedVideoName: '', submitError: '', alternateNote: '',
+      ...emptyUpload, ...draft?.values });
+    this.syncLeaveReminder();
+  },
   async submitFeedback() {
     if (this.data.recordingOpen) return;
     const session = getSession() || {};
@@ -761,6 +817,11 @@ Page({
     if (this.data.submitting) return;
     const fields = { version_id: plan.version_id, prescription_item_id: item.item_id,
       execution_status: this.data.statusValues[this.data.selectedStatusIndex], feelings };
+    if (item.training_slots) {
+      const selected = this.data.slotChoices?.[item.item_id];
+      fields.training_slot = item.slots.includes(selected) ? selected : undefined;
+      if (!fields.training_slot) return wx.showToast({ title: '请刷新今天的训练安排', icon: 'none' });
+    }
     if (isDiet) fields.diet_log = diary(meal);
     const performed = new Date();
     if (isDiet && meal.time) {
@@ -802,6 +863,12 @@ Page({
         header: { 'content-type': 'application/json' },
       });
       if (!current()) return;
+      const saved = receipt?.feedback;
+      if (fields.training_slot && (!saved || saved.plan_id !== this.data.planId || saved.version_id !== plan.version_id ||
+          saved.prescription_item_id !== item.item_id || saved.training_slot !== fields.training_slot ||
+          saved.event_id !== pending.data.event_id || saved.execution_status !== fields.execution_status)) {
+        throw new Error('未收到匹配的训练回执，请保留视频并重试。');
+      }
       this._pendingFeedback = null;
       this.setData({ feedbackSent: true, trainingResult: isExercise ? fields.execution_status : '', meal: emptyMeal(), selectedStatusIndex: 0, feelings: '', alternateNote: '', selectedVideoPath: '', selectedVideoName: '', submitting: false, ...emptyUpload });
       this.syncLeaveReminder();
@@ -812,6 +879,15 @@ Page({
         wx.pageScrollTo?.({ selector: '#instruction-' + index, duration: 0 });
       });
       wx.showToast({ title: '反馈已记录', icon: 'success' });
+      if (fields.training_slot) {
+        const nextSlot = item.slots.find(slot => slot !== fields.training_slot);
+        const draft = this._itemDrafts.get(item.item_id + nextSlot);
+        this._itemDrafts.delete(item.item_id + nextSlot);
+        this._pendingFeedback = draft?.pending || null;
+        this.setData({ slotChoices: { ...this.data.slotChoices, [item.item_id]: nextSlot || '' }, ...draft?.values });
+        await this.loadPlan(session);
+        return;
+      }
       this.loadTrainingCycles(session);
       await this.loadFeedback(session, true);
     } catch (error) {

@@ -1,6 +1,7 @@
 {
   "pages": [
     "pages/index/index",
+    "pages/invitation/index",
     "pages/capture/index/index",
     "pages/capture/diagnostics/index",
     "pages/capture/ecg/index",
@@ -21,6 +22,7 @@
     "pages/clinical/index/index",
     "pages/clinical/assistant/index",
     "pages/clinical/knowledge/index",
+    "pages/clinical/education/index",
     "pages/clinical/training/index",
     "pages/clinical/tasks/index",
     "pages/clinical/tasks/webview/index",

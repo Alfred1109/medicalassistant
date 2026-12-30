@@ -8,10 +8,10 @@
     </view>
     <image class="role-scene" aria-hidden="true" mode="aspectFit" src="/shared/{{sessionRole === 'doctor' ? 'doctor' : 'health_manager'}}.svg" />
   </view>
-  <view wx:elif="{{!selectedPatientId && !detailPage && viewMode !== 'discover' && (viewMode !== 'patients' || chooseForCapture)}}" class="hero">
-    <view class="title">{{viewMode === 'alert' ? '健康预警' : (viewMode === 'followups' ? '随访记录' : (chooseForCapture ? '为患者采集设备数据' : '患者目录'))}}</view>
+  <view wx:elif="{{!selectedPatientId && !detailPage && viewMode !== 'discover' && viewMode !== 'training' && (viewMode !== 'patients' || chooseForCapture || chooseForTraining)}}" class="hero">
+    <view class="title">{{viewMode === 'alert' ? '健康预警' : (viewMode === 'followups' ? '随访记录' : (chooseForTraining ? '指导训练' : chooseForCapture ? '为患者采集设备数据' : '患者目录'))}}</view>
   </view>
-  <view wx:if="{{actorId && !detailPage && viewMode === 'patients' && !selectedPatientId}}" class="directory-head">
+  <view wx:if="{{actorId && !detailPage && viewMode === 'patients' && !selectedPatientId && !chooseForTraining}}" class="directory-head">
     <view class="staff-section-title">患者目录</view>
     <button class="staff-link" bindtap="openMessages">消息 ›</button>
   </view>
@@ -20,33 +20,25 @@
   <view wx:if="{{reviewLoading}}" class="notice">正在核实随访和答卷证据…</view>
   <view wx:if="{{alertLinkLoading && !selectedPatientId}}" class="card muted">正在读取预警详情…</view>
 
-  <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="staff-queues">
-    <button class="start-action" data-view="patients" bindtap="openDirectory"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/profile.svg" />患者目录</button>
-    <button wx:if="{{sessionRole === 'health_manager'}}" class="start-action" bindtap="openMessages"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/messages.svg" />联系患者</button>
-    <button wx:else class="start-action" data-panel="alerts" bindtap="locateQueue"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/notifications.svg" />健康预警</button>
-    <button wx:if="{{sessionRole === 'health_manager'}}" class="start-action emphasis" bindtap="choosePatientForNewFollowup"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/followups.svg" />安排随访</button>
-    <button wx:else class="start-action emphasis" data-panel="training" bindtap="locateQueue"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/plans.svg" />训练核验</button>
-  </view>
-
-  <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="staff-tasks-title art-heading">{{sessionRole === 'health_manager' ? '服务跟进' : '临床待办'}}<view class="trail" aria-hidden="true"></view></view>
-  <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="card staff-queue-panel">
-    <view class="section-heading staff-overview-heading"><view class="staff-section-title">方案准备事项<text wx:if="{{preparationTotal !== null && !preparationError}}" class="staff-count">{{preparationTotal}} 项</text></view>
-      <button class="staff-link" bindtap="togglePreparation">{{preparationOpen ? '收起' : '查看事项'}} ›</button></view>
-    <block wx:if="{{preparationOpen}}">
-      <view class="muted">清单包括待核对入组、待建档、待初评和方案准备；未提交的入组资料不在此清单。请复制链接后使用同一医护账号在电脑端处理。</view>
-      <view wx:if="{{preparationError}}" class="notice error">{{preparationError}}<button class="secondary small" bindtap="retryPreparation">重新读取</button></view>
-      <view wx:elif="{{preparationLoading && !preparationItems.length}}" class="muted">正在读取准备事项…</view>
-      <view wx:elif="{{preparationTotal === 0}}" class="muted">当前清单暂无可处理准备事项。</view>
-      <view wx:for="{{preparationItems}}" wx:key="index" class="followup">
-        <view class="followup-title">{{item.patient_name || '患者'}} · {{item.stepLabel}}</view>
-        <view class="muted">下一步：{{item.stepLabel}}（电脑端）</view>
-        <button class="secondary small" data-index="{{index}}" bindtap="copyPreparationLink">复制电脑端处理链接</button>
-      </view>
-      <button wx:if="{{preparationHasMore}}" class="secondary more" loading="{{preparationLoading}}" disabled="{{preparationLoading}}" bindtap="loadMorePreparation">加载更多准备事项</button>
+  <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="staff-queues therapist-actions">
+    <block wx:if="{{sessionRole === 'health_manager'}}">
+      <button class="start-action" data-view="patients" bindtap="openDirectory"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/profile.svg" />管理患者</button>
+      <button class="start-action" data-view="followups" data-intent="pending" bindtap="openDirectory"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/followups.svg" />随访</button>
+      <button class="start-action" data-view="training" bindtap="openDirectory"><image class="section-icon" aria-hidden="true" src="./training.svg" />指导训练</button>
+      <button class="start-action" data-tool="education" bindtap="openClinicalTool"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/education.svg" />患教资料</button>
+    </block>
+    <block wx:else>
+      <button class="start-action" data-view="patients" bindtap="openDirectory"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/profile.svg" />患者目录</button>
+      <button class="start-action" data-panel="alerts" bindtap="locateQueue"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/notifications.svg" />健康预警</button>
+      <button class="start-action" data-view="followups" data-intent="pending" bindtap="openDirectory"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/followups.svg" />随访</button>
+      <button class="start-action emphasis" data-view="training" bindtap="openDirectory"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/plans.svg" />训练核验</button>
     </block>
   </view>
+
+  <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="staff-tasks-title art-heading">{{sessionRole === 'health_manager' ? '服务跟进' : '临床待办'}}<view class="trail" aria-hidden="true"></view><button class="staff-link assess" bindtap="startAssessment">开始评估 ›</button></view>
+  <button wx:if="{{viewMode === 'training' && sessionRole === 'health_manager'}}" class="secondary" data-view="patients" data-intent="training" bindtap="openDirectory">按患者查找</button>
   <block wx:if="{{sessionRole === 'doctor'}}"><include src="./training-queue.wxml" /></block>
-  <view wx:if="{{(viewMode === 'followups' || (viewMode === 'workbench' && actorId)) && !selectedPatientId}}" class="card staff-queue-panel">
+  <view wx:if="{{(viewMode === 'followups' || (viewMode === 'workbench' && actorId && (overviewLoading || overviewItems.length || error))) && !selectedPatientId}}" class="card staff-queue-panel">
     <view wx:if="{{viewMode === 'workbench'}}" class="section-heading staff-overview-heading">
       <view class="staff-section-title queue-title"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/followups.svg" />随访待办<text wx:if="{{overviewTotal !== null && !error}}" class="staff-count">{{overviewTotal}} 项</text></view>
       <button wx:if="{{actorId}}" class="staff-link" data-view="followups" bindtap="openDirectory">全部随访<text class="staff-arrow" aria-hidden="true">›</text></button>
@@ -63,6 +55,7 @@
       <button wx:if="{{visitDay}}" data-action="clear" bindtap="chooseVisitDay" disabled="{{busy}}">清除日期</button>
     </view>
     <view wx:if="{{viewMode === 'followups' && actorId}}" class="visit-shortcuts">
+      <button class="{{followupFilters[followupFilterIndex].status === 'pending_queue' ? 'active' : ''}}" data-status="pending_queue" aria-pressed="{{followupFilters[followupFilterIndex].status === 'pending_queue'}}" bindtap="chooseQueueStatus" disabled="{{busy}}">待办</button>
       <button class="{{!followupFilterIndex ? 'active' : ''}}" data-status="" aria-pressed="{{!followupFilterIndex}}" bindtap="chooseQueueStatus">全部</button>
       <button class="{{followupFilters[followupFilterIndex].status === 'in_review' ? 'active' : ''}}" data-status="in_review" aria-pressed="{{followupFilters[followupFilterIndex].status === 'in_review'}}" bindtap="chooseQueueStatus">待审阅</button>
       <button class="{{followupFilters[followupFilterIndex].status === 'overdue' ? 'active' : ''}}" data-status="overdue" aria-pressed="{{followupFilters[followupFilterIndex].status === 'overdue'}}" bindtap="chooseQueueStatus">已逾期</button>
@@ -99,6 +92,22 @@
   </view>
 
   <block wx:if="{{sessionRole !== 'doctor'}}"><include src="./training-queue.wxml" /></block>
+  <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="card staff-queue-panel">
+    <view class="section-heading staff-overview-heading"><view class="staff-section-title">方案准备事项<text wx:if="{{preparationTotal !== null && !preparationError}}" class="staff-count">{{preparationTotal}} 项</text></view>
+      <button class="staff-link" bindtap="togglePreparation">{{preparationOpen ? '收起' : '查看事项'}} ›</button></view>
+    <block wx:if="{{preparationOpen}}">
+      <view class="muted">清单包括待核对入组、待建档、待初评和方案准备；未提交的入组资料不在此清单。请复制链接后使用同一医护账号在电脑端处理。</view>
+      <view wx:if="{{preparationError}}" class="notice error">{{preparationError}}<button class="secondary small" bindtap="retryPreparation">重新读取</button></view>
+      <view wx:elif="{{preparationLoading && !preparationItems.length}}" class="muted">正在读取准备事项…</view>
+      <view wx:elif="{{preparationTotal === 0}}" class="muted">当前清单暂无可处理准备事项。</view>
+      <view wx:for="{{preparationItems}}" wx:key="index" class="followup">
+        <view class="followup-title">{{item.patient_name || '患者'}} · {{item.stepLabel}}</view>
+        <view class="muted">下一步：{{item.stepLabel}}（电脑端）</view>
+        <button class="secondary small" data-index="{{index}}" bindtap="copyPreparationLink">复制电脑端处理链接</button>
+      </view>
+      <button wx:if="{{preparationHasMore}}" class="secondary more" loading="{{preparationLoading}}" disabled="{{preparationLoading}}" bindtap="loadMorePreparation">加载更多准备事项</button>
+    </block>
+  </view>
   <view wx:if="{{actorId && viewMode === 'workbench' && !selectedPatientId}}" class="card staff-queue-panel" id="queue-alerts">
     <view class="staff-section-title queue-title"><image class="section-icon" aria-hidden="true" src="/pages/patient/home/icons/notifications.svg" />健康预警</view>
     <view class="patient-tabs">
@@ -157,6 +166,7 @@
       <text>选择随访患者</text>
       <button class="secondary small" bindtap="backToPatients">取消</button>
     </view>
+    <view wx:if="{{chooseForTraining}}" class="muted">选择患者，查看训练反馈和训练周期。</view>
     <view wx:if="{{chooseForCapture}}" class="muted">选择手表佩戴者</view>
     <view class="directory-search">
       <input class="input" confirm-type="search" maxlength="100" placeholder="姓名、患者编号或诊断" value="{{patientKeyword}}" bindinput="onPatientSearch" bindconfirm="searchPatients" />
@@ -166,7 +176,7 @@
     <view wx:elif="{{patientSearchPending}}" class="empty">请搜索患者</view>
     <view wx:elif="{{patients.length === 0}}" class="empty"><image wx:if="{{!error}}" class="art-empty" mode="aspectFit" aria-hidden="true" src="/art/folder.svg" />{{error ? '暂时无法读取患者目录，请下拉重试。' : (patientKeyword ? '没有找到可访问的匹配患者。' : '当前账号没有可访问的患者。')}}</view>
     <view wx:for="{{patients}}" wx:key="id" class="patient-row" hover-class="patient-row-hover" data-id="{{item.id}}" bindtap="selectPatient" aria-role="button">
-      <view class="patient-name">{{item.name}}</view>
+      <view class="patient-name">{{item.name}} <text class="muted">{{item.suffix}}</text></view>
       <view wx:if="{{item.diagnosis}}" class="muted">{{item.diagnosis}}</view>
       <view class="arrow">›</view>
     </view>
@@ -176,10 +186,11 @@
 
   <block wx:if="{{selectedPatientId}}">
     <view class="patient-toolbar">
-      <view class="toolbar"><button wx:if="{{!detailPage && viewMode !== 'alert'}}" class="secondary small" bindtap="backToPatients" disabled="{{alertSaving}}">‹ {{returnView === 'alert' ? '消息' : (returnView === 'workbench' ? '待办' : (returnView === 'followups' ? '随访列表' : '患者目录'))}}</button><view class="patient-name">{{selectedPatientName}}</view></view>
+      <view class="toolbar"><button wx:if="{{!detailPage && viewMode !== 'alert'}}" class="secondary small" bindtap="backToPatients" disabled="{{alertSaving}}">‹ {{returnView === 'alert' ? '消息' : (returnView === 'workbench' ? '待办' : (returnView === 'followups' ? '随访列表' : '患者目录'))}}</button><view class="patient-name">{{selectedPatientName}} <text class="muted">{{selectedSuffix}}</text></view></view>
       <view class="patient-tabs">
-        <button class="{{detailTab === 'record' ? 'active' : ''}}" data-tab="record" bindtap="setDetailTab">健康档案</button>
-        <button class="{{detailTab === 'followups' ? 'active' : ''}}" data-tab="followups" bindtap="setDetailTab">随访</button>
+        <button class="{{detailTab === 'record' ? 'active' : ''}}" data-tab="record" bindtap="setDetailTab">健康状况</button>
+        <button class="{{detailTab === 'assessments' ? 'active' : ''}}" data-tab="assessments" bindtap="setDetailTab">评估记录</button>
+        <button class="{{detailTab === 'followups' ? 'active' : ''}}" data-tab="followups" bindtap="setDetailTab">随访记录</button>
       </view>
     </view>
     <view class="staff-shortcuts patient-actions">
@@ -189,7 +200,7 @@
       </view>
       <view class="staff-grid">
         <button hover-class="staff-press" bindtap="openTraining">
-          <view class="staff-symbol violet" aria-hidden="true"><view class="staff-icon calendar"/></view><text>训练核验</text>
+          <view class="staff-symbol violet" aria-hidden="true"><view class="staff-icon calendar"/></view><text>训练记录</text>
         </button>
         <button hover-class="staff-press" bindtap="openTasks">
           <view class="staff-symbol teal" aria-hidden="true"><view class="staff-icon document"/></view><text>患者问卷</text>
@@ -226,9 +237,22 @@
         <button class="secondary small" bindtap="refreshSelectedAlert" disabled="{{alertSaving}}">重新读取记录</button>
       </view>
     </view>
-    <view wx:if="{{detailLoading && !healthRecord}}" class="card muted">正在读取健康档案和随访…</view>
+    <view wx:if="{{detailLoading}}" class="card muted">{{detailTab === 'record' ? '正在读取健康档案…' : detailTab === 'assessments' ? '正在读取评估记录…' : '正在读取随访记录…'}}</view>
+    <button wx:elif="{{error && actorId && !busy}}" class="secondary small" bindtap="retryDetail">重新读取{{detailTab === 'record' ? '健康档案' : detailTab === 'assessments' ? '评估记录' : '随访记录'}}</button>
     <view wx:if="{{detailTab === 'record' && healthRecord}}" class="card">
-      <view class="section-title">健康档案</view>
+      <view class="section-title">健康状况</view>
+      <view class="detail-block">
+        <view class="label">最近生命体征</view>
+        <view wx:if="{{!healthRecord.vitalRows.length}}" class="muted">暂无记录</view>
+        <block wx:for="{{healthRecord.vitalRows}}" wx:key="index">
+          <view wx:if="{{item.latest || showMoreVitals}}">
+            <view>{{item.display}}</view>
+            <view class="muted">{{item.origin ? item.origin + ' · ' : ''}}采集时间 {{item.date}}</view>
+            <view wx:if="{{item.quality}}" class="notice">质量标记 {{item.quality}}</view>
+          </view>
+        </block>
+        <button wx:if="{{healthRecord.hasMoreVitals}}" class="secondary small" bindtap="toggleVitals">{{showMoreVitals ? '收起' : '更多生命体征'}}</button>
+      </view>
       <view class="facts">
         <view>性别：{{healthRecord.gender || '未记录'}}</view><view>年龄：{{healthRecord.age || '未记录'}}</view>
         <view>身高：{{healthRecord.height || '未记录'}}</view><view>体重：{{healthRecord.weight || '未记录'}}</view>
@@ -238,7 +262,17 @@
       <view class="detail-block"><view class="label">既往病史</view><view wx:if="{{!healthRecord.medicalHistoryRows.length}}" class="muted">未记录</view><view wx:for="{{healthRecord.medicalHistoryRows}}" wx:key="index">{{item.display}}</view></view>
       <view class="detail-block"><view class="label">康复史</view><view wx:if="{{!healthRecord.rehabHistoryRows.length}}" class="muted">未记录</view><view wx:for="{{healthRecord.rehabHistoryRows}}" wx:key="index">{{item.display}}</view></view>
       <view class="detail-block"><view class="label">用药</view><view wx:if="{{!healthRecord.medicationRows.length}}" class="muted">未记录</view><view wx:for="{{healthRecord.medicationRows}}" wx:key="index">{{item.display}}</view></view>
-      <view class="detail-block"><view class="label">最近生命体征</view><view wx:if="{{!healthRecord.vitalRows.length}}" class="muted">暂无记录</view><view wx:for="{{healthRecord.vitalRows}}" wx:key="index">{{item.display}}</view></view>
+    </view>
+    <view wx:if="{{detailTab === 'assessments'}}" class="card">
+      <view class="muted">仅显示我发起且已核实的评估，按核实时间倒序。</view>
+      <view wx:if="{{!detailLoading && !error && !assessmentRows.length}}" class="empty">暂无已核实的评估</view>
+      <view wx:for="{{assessmentRows}}" wx:key="id" class="detail-block">
+        <view class="label">{{item.title}} · {{item.purpose}}</view>
+        <view>项目 {{item.projectId}} · 核实时间 {{item.confirmed}}</view>
+        <view wx:if="{{item.submitted}}">提交时间 {{item.submitted}}</view>
+        <view wx:if="{{item.needsReview}}" class="notice">源端记录有变化，需复核</view>
+      </view>
+      <button wx:if="{{hasMore}}" class="secondary more" disabled="{{detailLoading}}" bindtap="loadMore">加载更多</button>
     </view>
     <view wx:if="{{detailTab === 'followups'}}" class="card">
       <view class="section-heading followup-heading"><view class="section-title">随访管理</view><button class="primary small" bindtap="openCreate">安排随访</button></view>
@@ -370,5 +404,5 @@
     </view>
   </view>
   <role-nav wx:if="{{!detailPage && viewMode !== 'alert' && !createOpen && !completionTarget && !reviewTarget && !reevaluateTarget && !appointmentTarget}}"
-    current="{{viewMode === 'discover' ? 'discover' : viewMode === 'workbench' ? 'home' : (viewMode === 'followups' ? 'followups' : 'patients')}}" theme-class="{{themeClass}}" />
+    current="{{viewMode === 'discover' ? 'discover' : (viewMode === 'workbench' || viewMode === 'training') ? 'home' : (viewMode === 'followups' ? 'followups' : 'patients')}}" theme-class="{{themeClass}}" />
 </view>

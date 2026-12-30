@@ -81,7 +81,7 @@ test('staff questionnaire selection uses server patient search and scoped task s
   const api = { getSession: () => session, async request(url, options = {}) {
     calls.push([url, options.method || 'GET']);
     if (url.startsWith('/doctors/patients')) return url.includes('&q=') ? [patient] : [];
-    if (url.endsWith(taskId)) return { id: taskId, status: 'waiting_fill', remoteStatus: 'embedded' };
+    if (url.endsWith(taskId)) return { id: taskId, patientId:patient.id, status: 'waiting_fill', remoteStatus: 'embedded' };
     return { items: [], total: 0 };
   } };
   const context = { URL, wx: {}, Page(value) { page = value; }, require(name) {
@@ -153,6 +153,29 @@ test('both questionnaire WebViews renew only the original link and stop after su
     assert.equal(page.data.url, '');
 
     session = { role, identityConfirmed: true, sessionId: 1 };
+    if (role === 'doctor') {
+      const selection = {binding:'b'.repeat(24), project:'1',form:'4',version:'1',purpose:'initial_assessment',
+        url:'https://untrusted.example/'};
+      const url = 'https://medvault.test/questionnaire/projects/1/questionnaires/4/fill';
+      task = {binding_id:selection.binding, purpose:selection.purpose, version:1, url:url + '?response_id=9'};
+      evalFile(file);
+      await page.onLoad(selection);
+      assert.equal(page.data.url,'');
+      assert.equal(page.data.canRetry,true);
+      task.url = url;
+      await page.retryLaunch();
+      assert.equal(page.data.url,url);
+      session = {...session, sessionId:2};
+      page.onShow();
+      assert.equal(page.data.url,'');
+      evalFile(file);
+      task = {binding_id:'directory',url:'https://medvault.test/questionnaire/list'};
+      await page.onLoad({binding:'directory'});
+      assert.equal(page.data.url, task.url);
+      assert.deepEqual(requests.splice(0), [selection.binding,selection.binding,'directory'].map(
+        key => ['/integrations/forms/assessment-entry?binding_id=' + key,'GET']));
+      session = {...session, sessionId:1};
+    }
     evalFile(file);
     page.onLoad(options);
     assert.equal(page.data.url, launch);

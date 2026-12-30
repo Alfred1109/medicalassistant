@@ -8,7 +8,7 @@
     <view class="patient-group-label">{{group.title}} · {{group.items.length}}</view>
     <view class="patient-list">
       <button wx:for="{{group.items}}" wx:key="id" class="patient-link" hover-class="patient-pressed" data-id="{{item.id}}" bindtap="openDocument">
-        <view class="patient-link-text">{{item.title}}<text wx:if="{{item.signed_at}}" class="patient-link-detail">{{item.signed_at}}</text></view>
+        <view class="patient-link-text">{{item.title}}<text wx:if="{{item.version}}" class="patient-link-detail">{{item.project_name}} · 版本 {{item.version}}{{item.sync_status === 'pending' ? ' · 待同步' : item.sync_status === 'synced' && item.receipt_id ? ' · 已同步' : ''}}</text><text wx:if="{{item.signed_at}}" class="patient-link-detail">{{item.signed_at}}</text></view>
         <text class="status">{{item.status_label}}</text><view class="patient-link-arrow" aria-hidden="true"/>
       </button>
     </view>

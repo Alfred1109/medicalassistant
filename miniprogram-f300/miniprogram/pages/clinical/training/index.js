@@ -45,7 +45,7 @@ function feedbackRow(row) {
   const reviewable = row.intervention_type === 'exercise' && ['completed', 'partial'].includes(row.execution_status);
   const status = row.clinical_review?.status || 'pending';
   return { ...row, reviewAttachments: attachments, otherAttachmentNames: otherAttachments(row), hasVideo: attachments.length > 0,
-    canReview: reviewable && status === 'pending',
+    canReview: reviewable && status === 'pending' && (!row.training_slot || getSession()?.role === 'health_manager'),
     executionLabel: statusLabels[row.execution_status] || '执行情况未知',
     reviewLabel: reviewable ? reviewLabels[status] : '无需视频核验',
     note: '', videos: [], videoReady: false, videoLoading: false, videoError: '', poseAnalysis: null };
@@ -434,6 +434,7 @@ Page({
     if (!row || !['verified', 'return_for_supplement'].includes(status)) return;
     if (!row.canReview || (row.clinical_review?.status && row.clinical_review.status !== 'pending')) return this.setData({ error: '此反馈当前不处于待核验状态，请刷新后查看。' });
     if (status === 'verified' && (!row.videoReady || !row.hasVideo)) return this.setData({ error: '核验通过前请先加载并确认训练视频。' });
+    if (row.training_slot && !note) return this.setData({ error: '请填写本次训练的指导意见。' });
     if (status === 'return_for_supplement' && !note) return this.setData({ error: '退回补充时请填写原因。' });
     const following = this.data.feedback.slice(index + 1).find(item => item.canReview);
     const continuation = { reviewedId: row.id, nextId: following?.id,
