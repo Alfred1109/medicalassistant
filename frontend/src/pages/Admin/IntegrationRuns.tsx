@@ -1,25 +1,21 @@
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
+import {
+  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip,
+  Paper, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead,
+  TableRow, Typography,
+} from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import { Link } from 'react-router-dom';
 import { recordTable } from '../../components/common/recordTable';
 import httpClient from '../../services/httpClient';
+import { formCatalog, formCatalogError } from '../../services/formCatalog';
+import type { IntegrationRunItem, ProjectSyncState } from '../../types/formCatalog';
 import AdminQuestionnaireFlow from '../../components/Admin/AdminQuestionnaireFlow';
 import { formatAppDate } from '../../utils/dateTime';
 
 import AnswerReconciliation from './AnswerReconciliation';
-
-interface Run {
-  id: string;
-  kind: string;
-  project_id: number;
-  status: string;
-  created?: number | null;
-  existing?: number | null;
-  error_code?: string | null;
-  message?: string;
-}
 
 const changePath = '/integrations/forms/change-sync';
 const reconciliationSection = 'answer-reconciliation';
@@ -193,7 +189,7 @@ function AnswerChanges() {
 
   return <><Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>
     <Stack spacing={1}>
-      <WorkspaceHeading mb={0} title={text('答卷变更同步', 'Response change sync')} />
+      <Typography component="h2" variant="h6">{text('答卷变更同步', 'Response change sync')}</Typography>
       {status && <Typography variant="body2" color="text.secondary">
         {status.initialized
           ? text('已建立来源检查点', 'Source checkpoint configured')
@@ -210,8 +206,8 @@ function AnswerChanges() {
       {status?.automatic && <AutomaticSyncSummary automatic={status.automatic} />}
       {manualFailure && manualFailure !== automaticFailure && <ChangeFailureAlert code={manualFailure} severity="error" />}
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-        <Button disabled={busy} onClick={() => void run()}>{text('刷新状态', 'Refresh status')}</Button>
-        {status && <Button variant="contained" disabled={busy || expired}
+        <Button size="small" disabled={busy} onClick={() => void run()}>{text('刷新状态', 'Refresh status')}</Button>
+        {status && <Button size="small" variant="contained" disabled={busy || expired}
           onClick={() => void run(status.initialized ? 'pull' : 'bootstrap')}>
           {status.initialized ? text('同步下一页', 'Sync next page') : text('初始化同步', 'Initialize sync')}
         </Button>}
@@ -221,72 +217,245 @@ function AnswerChanges() {
     <AccordionSummary expandIcon={<ExpandMoreIcon />} aria-controls="reconciliation-content" id="reconciliation-heading">
       <Typography fontWeight={600}>{text('历史答卷对账', 'Historical response reconciliation')}</Typography>
     </AccordionSummary>
-    <AccordionDetails><AnswerReconciliation onApplied={() => void run()} /></AccordionDetails>
+    <AccordionDetails id="reconciliation-content"><AnswerReconciliation embedded onApplied={() => void run()} /></AccordionDetails>
   </Accordion></>;
+}
+
+function runKindLabel(kind: string, text: ReturnType<typeof useInterface>['text']) {
+  if (kind === 'people_import') return text('人员导入', 'People import');
+  if (kind === 'forms_sync') return text('问卷同步', 'Forms sync');
+  return kind;
 }
 
 export default function IntegrationRuns() {
   const { label: uiLabel, text } = useInterface();
-  const [runs, setRuns] = useState<Run[]>([]);
-  const [summary, setSummary] = useState<Array<{ project_id: number; attempts: number; last_success: Run | null; last_failure: Run | null }>>([]);
+  const [runs, setRuns] = useState<IntegrationRunItem[]>([]);
+  const [summary, setSummary] = useState<Array<{ project_id: number; attempts: number; last_success: IntegrationRunItem | null; last_failure: IntegrationRunItem | null }>>([]);
+  const [projectStates, setProjectStates] = useState<ProjectSyncState[]>([]);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [loadingRuns, setLoadingRuns] = useState(true);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [syncingProjectId, setSyncingProjectId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     setLoadingRuns(true);
     try {
-      const [runsResult, summaryResult] = await Promise.all([
+      const [runsResult, summaryResult, statesResult] = await Promise.all([
         httpClient.get('/integrations/forms/catalog/runs'),
         httpClient.get('/integrations/forms/catalog/runs/summary'),
+        formCatalog.projectSyncStates().catch(() => ({ data: { projects: [] as ProjectSyncState[] } })),
       ]);
       setRuns(runsResult.data.runs || []);
       setSummary(summaryResult.data.projects || []);
+      setProjectStates(statesResult.data.projects || []);
     } finally { setLoadingRuns(false); }
   }, []);
 
-  useEffect(() => { load().catch(() => setError('同步记录没有加载出来。')); }, [load]);
+  useEffect(() => { load().catch(() => setError(text('同步记录没有加载出来。', 'Could not load sync history.'))); }, [load, text]);
+
+  const latestSucceededByProjectKind = new Map<string, string>();
+  for (const run of runs) {
+    const key = `${run.project_id}:${run.kind}`;
+    if (!latestSucceededByProjectKind.has(key) && run.status === 'succeeded') {
+      latestSucceededByProjectKind.set(key, run.finished_at);
+    }
+  }
+
+  const isSupersededFailure = (run: IntegrationRunItem) => {
+    if (run.status !== 'failed') return false;
+    const latestSuccessAt = latestSucceededByProjectKind.get(`${run.project_id}:${run.kind}`);
+    return !!latestSuccessAt && latestSuccessAt > run.finished_at;
+  };
+
+  const handleRetry = async (run: IntegrationRunItem) => {
+    if (retryingId) return;
+    setRetryingId(run.id);
+    setError('');
+    setNotice('');
+    try {
+      const { data } = await formCatalog.retryRun(run.id);
+      if (run.kind === 'forms_sync' && data.forms) {
+        setNotice(text(
+          `项目 #${run.project_id} 问卷同步重试成功：共 ${data.forms.total} 份，新增 ${data.forms.new}，变更 ${data.forms.updated}。`,
+          `Project #${run.project_id} forms sync retried: ${data.forms.total} total, ${data.forms.new} new, ${data.forms.updated} updated.`,
+        ));
+      } else if (data.run) {
+        setNotice(text(
+          `项目 #${run.project_id} 人员导入重试成功：新增 ${data.run.created ?? 0} 人，已存在 ${data.run.existing ?? 0} 人。`,
+          `Project #${run.project_id} people import retried: ${data.run.created ?? 0} created, ${data.run.existing ?? 0} existing.`,
+        ));
+      } else {
+        setNotice(text(`项目 #${run.project_id} 重试已完成。`, `Project #${run.project_id} retry completed.`));
+      }
+      await load();
+    } catch (cause) {
+      setError(formCatalogError(cause, text('这次重试没有完成。来源目录可能仍不可用。', 'Retry failed. The source catalog may still be unavailable.')));
+    } finally {
+      setRetryingId(null);
+    }
+  };
+
+  const handleSyncProject = async (state: ProjectSyncState) => {
+    if (syncingProjectId !== null) return;
+    setSyncingProjectId(state.project_id);
+    setError('');
+    setNotice('');
+    try {
+      const { data } = await formCatalog.triggerProjectSync(state.project_id, {
+        project_name: state.project_name || undefined,
+      });
+      setNotice(text(
+        `项目 #${state.project_id} 同步完成：人员新增 ${data.people?.created ?? 0}、已存在 ${data.people?.existing ?? 0}；问卷共 ${data.forms?.total ?? 0} 份（新增 ${data.forms?.new ?? 0}，变更 ${data.forms?.updated ?? 0}）。`,
+        `Project #${state.project_id} synced: ${data.people?.created ?? 0} new / ${data.people?.existing ?? 0} existing people; ${data.forms?.total ?? 0} forms.`,
+      ));
+      await load();
+    } catch (cause) {
+      setError(formCatalogError(cause, text('项目同步失败，请稍后重试。', 'Project sync failed. Try again later.')));
+    } finally {
+      setSyncingProjectId(null);
+    }
+  };
+
+  const handleToggleAutoSync = async (state: ProjectSyncState, enabled: boolean) => {
+    setError('');
+    setNotice('');
+    try {
+      await formCatalog.updateProjectSync(state.project_id, {
+        auto_sync_enabled: enabled,
+        project_name: state.project_name || undefined,
+        interval_seconds: state.interval_seconds,
+      });
+      setProjectStates(current => current.map(item =>
+        item.project_id === state.project_id ? { ...item, auto_sync_enabled: enabled } : item));
+      setNotice(enabled
+        ? text(`已开启项目 #${state.project_id} 的自动同步。`, `Enabled auto sync for project #${state.project_id}.`)
+        : text(`已关闭项目 #${state.project_id} 的自动同步。`, `Disabled auto sync for project #${state.project_id}.`));
+    } catch (cause) {
+      setError(formCatalogError(cause, text('更新自动同步开关失败。', 'Failed to update auto sync setting.')));
+    }
+  };
 
   return <Box>
+    <WorkspaceHeading mb={1} title={uiLabel('同步记录')}>
+      <AdminQuestionnaireFlow compact />
+    </WorkspaceHeading>
+
+    {error && <Alert severity="error" sx={{ mb: 2 }} action={<Button color="inherit" onClick={() => { setError(''); void load().catch(() => setError(text('同步记录没有加载出来。', 'Could not load sync history.'))); }}>{text('重试', 'Retry')}</Button>}>{error}</Alert>}
+    {notice && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice('')}>{notice}</Alert>}
+
+    {projectStates.length > 0 && <Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap>
+        <Typography component="h2" variant="h6">{text('已接入项目同步状态', 'Project sync status')}</Typography>
+        <Button size="small" component={Link} to="/app/admin/patient-links">{text('前往来源管理', 'Manage sources')}</Button>
+      </Stack>
+      <Stack spacing={1.25}>
+        {projectStates.map(state => <Box key={state.project_id} sx={{ borderTop: 1, borderColor: 'divider', pt: 1.25, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}>
+          <Box sx={{ flex: 1, minWidth: 220 }}>
+            <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
+              <Typography fontWeight={600}>{state.project_name || text('项目', 'Project')} #{state.project_id}</Typography>
+              <Chip size="small" label={state.status === 'succeeded' ? text('同步正常', 'Healthy') : state.status === 'failed' ? text('同步异常', 'Failed') : state.status === 'running' ? text('同步中', 'Running') : text('待同步', 'Idle')}
+                color={state.status === 'succeeded' ? 'success' : state.status === 'failed' ? 'error' : 'default'} />
+              {!state.scheduler_enabled && state.auto_sync_enabled &&
+                <Chip size="small" variant="outlined" color="warning" label={text('后台定时器未开启', 'Scheduler disabled')} />}
+            </Stack>
+            <Typography variant="body2" color="text.secondary">
+              {text('人员', 'People')}: {state.last_people_sync_at ? formatAppDate(state.last_people_sync_at, 'minute') : '—'}
+              {state.last_people_result ? ` (+${state.last_people_result.created}/${state.last_people_result.existing})` : ''}
+              {' · '}
+              {text('问卷', 'Forms')}: {state.last_forms_sync_at ? formatAppDate(state.last_forms_sync_at, 'minute') : '—'}
+              {state.last_forms_result ? ` (${state.last_forms_result.total})` : ''}
+            </Typography>
+            {state.status === 'failed' && state.last_error_code &&
+              <Typography variant="caption" color="error.main">{state.last_error_message || state.last_error_code}</Typography>}
+          </Box>
+          <Stack direction="row" alignItems="center" spacing={1}>
+            <Typography variant="body2">{text('自动同步', 'Auto')}</Typography>
+            <Switch size="small" checked={state.auto_sync_enabled}
+              inputProps={{ 'aria-label': `${text('自动同步项目', 'Auto sync project')} ${state.project_id}` }}
+              onChange={(_, checked) => void handleToggleAutoSync(state, checked)} />
+            <Button size="small" variant="outlined" disabled={syncingProjectId !== null}
+              onClick={() => void handleSyncProject(state)}>
+              {syncingProjectId === state.project_id ? text('同步中…', 'Syncing…') : text('立即同步', 'Sync now')}
+            </Button>
+          </Stack>
+        </Box>)}
+      </Stack>
+    </Paper>}
+
     <AnswerChanges />
-    <AdminQuestionnaireFlow compact />
-    <Typography component="h2" variant="h6" gutterBottom>{uiLabel("同步记录")}</Typography>
-    {summary.map(item => <Typography key={item.project_id}>{uiLabel("项目")}{' '}{item.project_id}{uiLabel("：共")}{' '}{item.attempts} {uiLabel("次，最近成功")}{' '}{item.last_success ? '有' : '无'}{uiLabel("，最近失败")}{' '}{item.last_failure?.error_code || '无'}</Typography>)}
-    {error && <Alert severity="error" sx={{ mb: 2 }} action={<Button color="inherit" onClick={() => { setError(''); void load().catch(() => setError('同步记录没有加载出来。')); }}>{text('重试', 'Retry')}</Button>}>{error}</Alert>}
-    <Box sx={{ display: { xs: 'block', md: 'none' } }}>
-      {!error && loadingRuns && <Typography role="status">{text('正在读取同步记录…', 'Loading sync records…')}</Typography>}
-      {!error && !loadingRuns && runs.length === 0 && <Paper variant="outlined" sx={{ p: 2 }}>{uiLabel('还没有导入记录。')}</Paper>}
-      {runs.map(run => <Paper key={run.id} variant="outlined" sx={{ p: 2, mb: 1, overflowWrap: 'anywhere' }}>
-        <Typography fontWeight={600}>{uiLabel('项目')} {run.project_id} · {run.status === 'succeeded' ? uiLabel('成功') : uiLabel('失败')}</Typography>
-        <Typography variant="body2">{uiLabel('新增')}: {run.created ?? '—'} · {uiLabel('已存在')}: {run.existing ?? '—'}</Typography>
-        <Typography variant="body2">{uiLabel('错误')}: {run.error_code || run.message || '—'}</Typography>
-        {run.status === 'failed' && <Button size="small" onClick={async () => {
-          setError('');
-          try { await httpClient.post(`/integrations/forms/catalog/runs/${run.id}/retry`); await load(); }
-          catch { setError('这次重试没有完成。来源目录可能仍不可用。'); }
-        }}>{uiLabel('重试')}</Button>}
-      </Paper>)}
-    </Box>
-    <TableContainer tabIndex={0} role="region" aria-label={uiLabel("同步记录")} sx={{ display: { xs: 'none', md: 'block' } }}>
-      <Table size="small" sx={recordTable}>
-        <TableHead><TableRow>
-          <TableCell>{uiLabel("项目")}</TableCell><TableCell>{uiLabel("状态")}</TableCell><TableCell>{uiLabel("新增")}</TableCell><TableCell>{uiLabel("已存在")}</TableCell><TableCell>{uiLabel("错误")}</TableCell><TableCell></TableCell>
-        </TableRow></TableHead>
-        <TableBody>
-          {runs.map(run => <TableRow key={run.id}>
-            <TableCell>{run.project_id}</TableCell>
-            <TableCell>{run.status === 'succeeded' ? uiLabel("成功") : uiLabel("失败")}</TableCell>
-            <TableCell>{run.created ?? '—'}</TableCell>
-            <TableCell>{run.existing ?? '—'}</TableCell>
-            <TableCell>{run.error_code || run.message || '—'}</TableCell>
-            <TableCell>{run.status === 'failed' && <Button size="small" onClick={async () => {
-              setError('');
-              try { await httpClient.post(`/integrations/forms/catalog/runs/${run.id}/retry`); await load(); }
-              catch { setError('这次重试没有完成。来源目录可能仍不可用。'); }
-            }}>{uiLabel("重试")}</Button>}</TableCell>
-          </TableRow>)}
-          {runs.length === 0 && <TableRow><TableCell colSpan={6}>{loadingRuns ? text('正在读取同步记录…', 'Loading sync records…') : error ? text('同步记录暂不可用。', 'Sync records unavailable.') : uiLabel("还没有导入记录。")}</TableCell></TableRow>}
-        </TableBody>
-      </Table>
-    </TableContainer>
+
+    <Paper component="section" variant="outlined" sx={{ p: 2 }}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap>
+        <Typography component="h2" variant="h6">{text('项目导入与同步明细', 'Project import & sync history')}</Typography>
+        <Button size="small" disabled={loadingRuns} onClick={() => { setError(''); void load().catch(() => setError(text('同步记录没有加载出来。', 'Could not load sync history.'))); }}>
+          {loadingRuns ? text('刷新中…', 'Refreshing…') : text('刷新记录', 'Refresh history')}
+        </Button>
+      </Stack>
+
+      {summary.length > 0 && <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
+        {summary.map(item => <Chip key={item.project_id} variant="outlined"
+          label={`${text('项目', 'Project')} #${item.project_id} · ${item.attempts} ${text('次', 'runs')} · ${text('最近成功', 'Last ok')}: ${item.last_success ? formatAppDate(item.last_success.finished_at, 'minute') : text('无', 'None')}${item.last_failure ? ` · ${text('最近失败', 'Last fail')}: ${item.last_failure.error_code || text('未知', 'Error')}` : ''}`} />)}
+      </Stack>}
+
+      <Box sx={{ display: { xs: 'block', md: 'none' } }}>
+        {!error && loadingRuns && <Typography role="status">{text('正在读取同步记录…', 'Loading sync records…')}</Typography>}
+        {!error && !loadingRuns && runs.length === 0 && <Typography color="text.secondary">{uiLabel('还没有导入记录。')}</Typography>}
+        {runs.map(run => {
+          const superseded = isSupersededFailure(run);
+          return <Paper key={run.id} variant="outlined" sx={{ p: 1.5, mb: 1, overflowWrap: 'anywhere' }}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+              <Typography fontWeight={600}>{uiLabel('项目')} #{run.project_id} · {runKindLabel(run.kind, text)}</Typography>
+              <Chip size="small" label={run.status === 'succeeded' ? uiLabel('成功') : uiLabel('失败')}
+                color={run.status === 'succeeded' ? 'success' : 'error'} />
+            </Stack>
+            <Typography variant="caption" color="text.secondary">{formatAppDate(run.finished_at, 'minute', { empty: '—' })}</Typography>
+            <Typography variant="body2">{uiLabel('新增')}: {run.created ?? '—'} · {uiLabel('已存在')}: {run.existing ?? '—'}</Typography>
+            {(run.error_code || run.message) && <Typography variant="body2" color={run.status === 'failed' ? 'error.main' : 'text.secondary'}>{run.message || run.error_code}</Typography>}
+            {run.status === 'failed' && <Button size="small" color={superseded ? 'inherit' : 'primary'} disabled={retryingId !== null}
+              onClick={() => void handleRetry(run)}>
+              {retryingId === run.id ? text('重试中…', 'Retrying…') : superseded ? text('再次重试', 'Retry again') : uiLabel('重试')}
+            </Button>}
+          </Paper>;
+        })}
+      </Box>
+
+      <TableContainer tabIndex={0} role="region" aria-label={uiLabel('同步记录')} sx={{ display: { xs: 'none', md: 'block' } }}>
+        <Table size="small" sx={recordTable}>
+          <TableHead><TableRow>
+            <TableCell>{text('时间', 'Time')}</TableCell>
+            <TableCell>{uiLabel('项目')}</TableCell>
+            <TableCell>{text('类型', 'Type')}</TableCell>
+            <TableCell>{uiLabel('状态')}</TableCell>
+            <TableCell>{uiLabel('新增')}</TableCell>
+            <TableCell>{uiLabel('已存在')}</TableCell>
+            <TableCell>{text('说明 / 错误', 'Details')}</TableCell>
+            <TableCell></TableCell>
+          </TableRow></TableHead>
+          <TableBody>
+            {runs.map(run => {
+              const superseded = isSupersededFailure(run);
+              return <TableRow key={run.id}>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatAppDate(run.finished_at, 'minute', { empty: '—' })}</TableCell>
+                <TableCell>#{run.project_id}</TableCell>
+                <TableCell>{runKindLabel(run.kind, text)}</TableCell>
+                <TableCell>
+                  <Chip size="small" label={run.status === 'succeeded' ? uiLabel('成功') : uiLabel('失败')}
+                    color={run.status === 'succeeded' ? 'success' : 'error'} />
+                </TableCell>
+                <TableCell>{run.created ?? '—'}</TableCell>
+                <TableCell>{run.existing ?? '—'}</TableCell>
+                <TableCell>{run.message || run.error_code || '—'}</TableCell>
+                <TableCell>{run.status === 'failed' && <Button size="small" color={superseded ? 'inherit' : 'primary'} disabled={retryingId !== null}
+                  onClick={() => void handleRetry(run)}>
+                  {retryingId === run.id ? text('重试中…', 'Retrying…') : superseded ? text('再次重试', 'Retry again') : uiLabel('重试')}
+                </Button>}</TableCell>
+              </TableRow>;
+            })}
+            {runs.length === 0 && <TableRow><TableCell colSpan={8}>{loadingRuns ? text('正在读取同步记录…', 'Loading sync records…') : error ? text('同步记录暂不可用。', 'Sync records unavailable.') : uiLabel('还没有导入记录。')}</TableCell></TableRow>}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Paper>
   </Box>;
 }

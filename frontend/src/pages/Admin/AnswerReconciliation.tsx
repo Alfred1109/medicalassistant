@@ -68,7 +68,7 @@ function DifferenceDetails({ runId, reasons }: { runId: string; reasons: Record<
   </Stack>;
 }
 
-export default function AnswerReconciliation({ onApplied }: { onApplied: () => void }) {
+export default function AnswerReconciliation({ onApplied, embedded = false }: { onApplied: () => void; embedded?: boolean }) {
   const { text } = useInterface();
   const [run, setRun] = useState<Run | null>(null);
   const [busy, setBusy] = useState(true);
@@ -143,9 +143,8 @@ export default function AnswerReconciliation({ onApplied }: { onApplied: () => v
     reference_mismatch: text('引用不一致', 'References differ'), source_only: text('仅来源有提交记录', 'Source submission without confirmed task'),
   };
   const hasDifferences = !!run && (run.differences.length > 0 || Object.keys(reasons).some(key => run.counts[key] > 0));
-  return <Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>
-    <Stack spacing={1}>
-      <Typography variant="h6">{text('历史答卷对账', 'Response reconciliation')}</Typography>
+  const content = <Stack spacing={1}>
+      {!embedded && <Typography variant="h6">{text('历史答卷对账', 'Response reconciliation')}</Typography>}
       {run && <>
         <Typography role="status">{phases[run.status]}</Typography>
         <Typography variant="body2">{text('已核对来源答卷', 'Source responses')} {run.counts.source_rows}
@@ -168,6 +167,6 @@ export default function AnswerReconciliation({ onApplied }: { onApplied: () => v
         {run?.status === 'ready' && <Button disabled={busy || (hasDifferences && !acknowledged)}
           onClick={() => void execute('apply')}>{text('应用检查点', 'Apply checkpoint')}</Button>}
       </Stack>
-    </Stack>
-  </Paper>;
+    </Stack>;
+  return embedded ? content : <Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>{content}</Paper>;
 }

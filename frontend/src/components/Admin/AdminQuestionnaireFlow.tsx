@@ -5,12 +5,12 @@ import { useInterface } from '../../interface/InterfaceProvider';
 import type { RootState } from '../../store';
 
 const steps = [
-  { path: '/app/admin/patient-links', label: '患者与问卷来源' },
-  { path: '/app/admin/form-fill', label: '问卷填报任务' },
-  { path: '/app/admin/integration-runs', label: '导入同步记录' },
+  { path: '/app/admin/patient-links', zh: '患者与问卷来源', en: 'Patient & questionnaire sources' },
+  { path: '/app/admin/form-fill', zh: '问卷填报任务', en: 'Fill tasks' },
+  { path: '/app/admin/integration-runs', zh: '同步记录', en: 'Sync history' },
 ];
 
-export default function AdminQuestionnaireFlow({compact = false}: {compact?: boolean} = {}) {
+export default function AdminQuestionnaireFlow({ compact = false }: { compact?: boolean } = {}) {
   const { pathname } = useLocation();
   const { text } = useInterface();
   const role = useSelector((state: RootState) => state.auth.user?.role);
@@ -21,7 +21,7 @@ export default function AdminQuestionnaireFlow({compact = false}: {compact?: boo
       {steps.filter(step => !compact || !pathname.startsWith(step.path)).map(step => <Button key={step.path} component={Link} to={step.path}
         variant={pathname.startsWith(step.path) ? 'contained' : 'outlined'} size="small"
         aria-current={pathname.startsWith(step.path) ? 'page' : undefined}>
-        {text(step.label, step.label)}
+        {text(step.zh, step.en)}
       </Button>)}
     </Stack>
   </Box>;

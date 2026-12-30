@@ -52,3 +52,62 @@ export interface CreateFormBinding {
   project_id: number; form_id: number; version: number; purpose: FormPurpose;
   evidence_reference: string; confirmed: true;
 }
+export interface ProjectSyncState {
+  source_origin: string;
+  project_id: number;
+  project_name?: string | null;
+  auto_sync_enabled: boolean;
+  interval_seconds: number;
+  status: 'idle' | 'running' | 'succeeded' | 'failed';
+  last_attempt_at: string | null;
+  last_success_at: string | null;
+  last_people_sync_at: string | null;
+  last_forms_sync_at: string | null;
+  last_people_result: { created: number; existing: number } | null;
+  last_forms_result: { total: number; new: number; updated: number; closed: number; version_changed: number } | null;
+  last_error_code: string | null;
+  last_error_message: string;
+  consecutive_failures: number;
+  next_attempt_at: string | null;
+  scheduler_enabled: boolean;
+}
+export interface ProjectSyncResult {
+  state: ProjectSyncState;
+  people: { created: number; existing: number } | null;
+  forms: { total: number; new: number; updated: number; closed: number; version_changed: number } | null;
+}
+export interface SyncedFormItem {
+  form_id: number;
+  project_id: number;
+  title: string;
+  status: string;
+  current_version: CatalogForm['current_version'];
+  synced_at: string | null;
+  missing_from_source: boolean;
+  source_closed: boolean;
+  has_newer_version: boolean;
+  bindings: Array<{
+    id: string;
+    purpose: FormPurpose;
+    version: number;
+    version_ref?: CatalogForm['current_version'];
+    verified_at: string | null;
+  }>;
+}
+export interface SyncedFormsResult {
+  items: SyncedFormItem[];
+  total: number;
+  sync_state: ProjectSyncState;
+}
+export interface IntegrationRunItem {
+  id: string;
+  kind: string;
+  project_id: number;
+  status: string;
+  started_at?: string;
+  finished_at: string;
+  created?: number | null;
+  existing?: number | null;
+  error_code?: string | null;
+  message?: string;
+}

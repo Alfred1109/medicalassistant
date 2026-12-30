@@ -3,6 +3,7 @@ import type {
   CatalogCenter, CatalogForm, CatalogProject, CatalogResult, CatalogSubject,
   AddPatientContext, CreatePatientLink, LocalLinkPatient, PatientLink, PatientLinksResult, PatientReference,
   CreateFormBinding, FormBinding, FormBindingsResult, ImportedPerson, ImportedPeopleResult, ImportedRole,
+  IntegrationRunItem, ProjectSyncResult, ProjectSyncState, SyncedFormsResult,
 } from '../types/formCatalog';
 
 const ROOT = '/integrations/forms';
@@ -26,8 +27,20 @@ export const formCatalog = {
       : api.get<RosterResult>(url, { signal, params: filters });
   },
   projectRuns: (project_id: number, signal: AbortSignal) =>
-    api.get<{runs: {id: string; project_id: number; status: string; finished_at: string; created?: number; existing?: number; error_code?: string}[]}>(
+    api.get<{ runs: IntegrationRunItem[]; total?: number }>(
       `${ROOT}/catalog/runs`, { params: { project_id }, signal }),
+  projectSyncStates: (signal?: AbortSignal) =>
+    api.get<{ projects: ProjectSyncState[] }>(`${ROOT}/catalog/project-sync`, { signal }),
+  projectSyncState: (projectId: number, signal?: AbortSignal) =>
+    api.get<ProjectSyncState>(`${ROOT}/catalog/projects/${projectId}/sync`, { signal }),
+  updateProjectSync: (projectId: number, body: { auto_sync_enabled: boolean; project_name?: string; interval_seconds?: number }) =>
+    api.put<ProjectSyncState>(`${ROOT}/catalog/projects/${projectId}/sync`, body),
+  triggerProjectSync: (projectId: number, body: { project_name?: string; sync_people?: boolean; sync_forms?: boolean } = {}) =>
+    api.post<ProjectSyncResult>(`${ROOT}/catalog/projects/${projectId}/sync`, body),
+  syncedForms: (projectId: number, signal?: AbortSignal) =>
+    api.get<SyncedFormsResult>(`${ROOT}/catalog/projects/${projectId}/synced-forms`, { signal }),
+  retryRun: (runId: string) =>
+    api.post<{ run?: IntegrationRunItem; forms?: ProjectSyncResult['forms']; state?: ProjectSyncState }>(`${ROOT}/catalog/runs/${encodeURIComponent(runId)}/retry`),
   importPeople: (projectId: number) => api.post<ImportedPeopleResult>(`${ROOT}/catalog/projects/${projectId}/people/import`),
   assignImportedRole: (userId: string, role: ImportedRole, evidence_reference: string, expected_role: ImportedRole, project_id: number) => api.post<ImportedPerson>(`${ROOT}/catalog/people/${encodeURIComponent(userId)}/role`, { role, evidence_reference, expected_role, project_id }),
   setImportedCare: (patientId: string, practitionerId: string, assigned: boolean, evidence_reference: string) => api.post<ImportedPerson>(`${ROOT}/catalog/people/${encodeURIComponent(patientId)}/care`, { practitioner_id: practitionerId, assigned, evidence_reference }),

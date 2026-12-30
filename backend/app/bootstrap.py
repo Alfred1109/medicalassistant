@@ -13,6 +13,7 @@ from app.core.logging import app_logger as logger
 from app.db.indexes import ensure_communication_indexes, ensure_patient_scope_indexes, ensure_timeline_indexes
 from app.db.mongodb import db as mongodb_state
 from app.integrations.forms.change_sync_runtime import change_sync_runtime
+from app.integrations.forms.project_sync import project_sync_runtime
 from app.integrations.identity.config import oidc_settings
 from app.integrations.identity.service import ensure_identity_indexes
 from app.operations.runtime import backup_schedule
@@ -42,6 +43,8 @@ async def start_background_services(app) -> None:
     await report_schedule_runtime.start(mongodb_state.db)
     await change_sync_runtime.start(
         mongodb_state.db, enabled=settings.FORM_CHANGE_SYNC_ENABLED, interval=settings.FORM_CHANGE_SYNC_POLL_SECONDS)
+    await project_sync_runtime.start(
+        mongodb_state.db, enabled=settings.FORM_PROJECT_SYNC_ENABLED, interval=settings.FORM_PROJECT_SYNC_POLL_SECONDS)
     global _episode_task
     if _episode_task is None or _episode_task.done():
         _episode_task = asyncio.create_task(monitor(mongodb_state.db))
@@ -55,6 +58,7 @@ async def stop_background_services() -> None:
         with suppress(asyncio.CancelledError):
             await _episode_task
         _episode_task = None
+    await project_sync_runtime.stop()
     await change_sync_runtime.stop()
     await report_schedule_runtime.stop()
     await reminder_runtime.stop()

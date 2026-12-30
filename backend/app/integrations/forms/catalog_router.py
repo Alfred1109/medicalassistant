@@ -14,7 +14,8 @@ from app.db.mongodb import get_database, get_db
 from .client import FormPlatformClient, FormPlatformError
 from . import catalog_service as service
 from .people_import import annotate_links, assign_imported_role, import_project_people, list_imported_people, roster_page, set_imported_care
-from .sync_runs import list_runs, load_failed_import, record_run, summarize_runs
+from .sync_runs import count_runs, list_runs, load_failed_import, record_run, summarize_runs
+from . import project_sync
 
 router = APIRouter(prefix="/integrations/forms/catalog", tags=["form-catalog"])
 MAX_ID = 9223372036854775807
@@ -164,6 +165,7 @@ async def imported_people(request: Request, response: Response, project_id: int 
 
 
 async def _import_and_record(db, client, actor, project_id):
+    doc_id, lease, previous = await project_sync.acquire_project_lease(db, client.source_origin, project_id)
     started = datetime.now(timezone.utc)
     try:
         result = await import_project_people(db, client, actor, project_id)
@@ -172,10 +174,34 @@ async def _import_and_record(db, client, actor, project_id):
         await record_run(db, kind="people_import", project_id=project_id, actor_id=str(actor.id),
                          status="failed", started_at=started, error_code=detail.get("code") or "IMPORT_FAILED",
                          message=detail.get("message") or "")
+        await project_sync._release_lease(db, doc_id, lease, {
+            "status": "failed",
+            "last_error_code": detail.get("code") or "IMPORT_FAILED",
+            "last_error_message": detail.get("message") or "",
+            "consecutive_failures": int(previous.get("consecutive_failures") or 0) + 1,
+        })
+        raise
+    except Exception:
+        await project_sync._release_lease(db, doc_id, lease, {
+            "status": "failed",
+            "last_error_code": "IMPORT_FAILED",
+            "last_error_message": "导入失败，请稍后重试。",
+            "consecutive_failures": int(previous.get("consecutive_failures") or 0) + 1,
+        })
         raise
     run = await record_run(db, kind="people_import", project_id=project_id, actor_id=str(actor.id),
                            status="succeeded", started_at=started, created=result["created"],
                            existing=result["existing"])
+    finished = datetime.now(timezone.utc)
+    await project_sync._release_lease(db, doc_id, lease, {
+        "status": "succeeded",
+        "last_success_at": finished,
+        "last_people_sync_at": finished,
+        "last_people_result": {"created": result["created"], "existing": result["existing"]},
+        "last_error_code": None,
+        "last_error_message": "",
+        "consecutive_failures": 0,
+    })
     return {**result, "run": run}
 
 
@@ -187,6 +213,74 @@ async def import_people(request: Request, response: Response, project_id: int = 
     return await _import_and_record(db, client, actor, project_id)
 
 
+class ProjectSyncConfigRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    auto_sync_enabled: StrictBool
+    project_name: Optional[str] = Field(default=None, max_length=200)
+    interval_seconds: Optional[int] = Field(default=None, ge=30, le=3600)
+
+
+class ProjectSyncTriggerRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    project_name: Optional[str] = Field(default=None, max_length=200)
+    sync_people: StrictBool = True
+    sync_forms: StrictBool = True
+
+
+@router.get("/project-sync")
+async def all_project_sync_states(request: Request, response: Response,
+                                  _=Depends(require_catalog_admin), client=Depends(get_catalog_client),
+                                  db=Depends(get_database)):
+    _query(request, response, set())
+    return {"projects": await project_sync.list_project_sync_states(db, source_origin=client.source_origin)}
+
+
+@router.get("/projects/{project_id}/sync")
+async def project_sync_state(request: Request, response: Response, project_id: int = Path(gt=0, le=MAX_ID),
+                             _=Depends(require_catalog_admin), client=Depends(get_catalog_client),
+                             db=Depends(get_database)):
+    _query(request, response, set())
+    return await project_sync.get_project_sync_state(db, client.source_origin, project_id)
+
+
+@router.put("/projects/{project_id}/sync")
+async def update_project_sync(request: Request, response: Response, payload: ProjectSyncConfigRequest,
+                              project_id: int = Path(gt=0, le=MAX_ID),
+                              _=Depends(require_catalog_admin), client=Depends(get_catalog_client),
+                              db=Depends(get_database)):
+    _query(request, response, set())
+    return await project_sync.set_project_auto_sync(
+        db, client.source_origin, project_id,
+        enabled=payload.auto_sync_enabled,
+        project_name=payload.project_name,
+        interval_seconds=payload.interval_seconds,
+    )
+
+
+@router.post("/projects/{project_id}/sync")
+async def trigger_project_sync(request: Request, response: Response,
+                               project_id: int = Path(gt=0, le=MAX_ID),
+                               payload: Optional[ProjectSyncTriggerRequest] = Body(default=None),
+                               actor=Depends(require_catalog_admin), client=Depends(get_catalog_client),
+                               db=Depends(get_database)):
+    _query(request, response, set())
+    body = payload or ProjectSyncTriggerRequest()
+    return await project_sync.sync_project_once(
+        db, client, actor, project_id,
+        project_name=body.project_name,
+        sync_people=body.sync_people,
+        sync_forms=body.sync_forms,
+    )
+
+
+@router.get("/projects/{project_id}/synced-forms")
+async def synced_forms(request: Request, response: Response, project_id: int = Path(gt=0, le=MAX_ID),
+                       _=Depends(require_catalog_admin), client=Depends(get_catalog_client),
+                       db=Depends(get_database)):
+    _query(request, response, set())
+    return await project_sync.list_project_forms(db, client.source_origin, project_id)
+
+
 @router.get("/runs/summary")
 async def integration_summary(request: Request, response: Response, _=Depends(require_catalog_admin),
                               db=Depends(get_database)):
@@ -196,10 +290,16 @@ async def integration_summary(request: Request, response: Response, _=Depends(re
 
 @router.get("/runs")
 async def integration_runs(request: Request, response: Response,
-                           project_id: Optional[int] = Query(None, gt=0, le=MAX_ID), _=Depends(require_catalog_admin),
+                           project_id: Optional[int] = Query(None, gt=0, le=MAX_ID),
+                           kind: Optional[Literal["people_import", "forms_sync"]] = Query(None),
+                           skip: int = Query(0, ge=0),
+                           limit: int = Query(50, ge=1, le=200),
+                           _=Depends(require_catalog_admin),
                            db=Depends(get_database)):
-    _query(request, response, {"project_id"})
-    return {"runs": await list_runs(db, project_id=project_id)}
+    _query(request, response, {"project_id", "kind", "skip", "limit"})
+    runs = await list_runs(db, limit=limit, skip=skip, project_id=project_id, kind=kind)
+    total = await count_runs(db, project_id=project_id, kind=kind)
+    return {"runs": runs, "total": total, "skip": skip, "limit": limit}
 
 
 @router.post("/runs/{run_id}/retry")
@@ -208,6 +308,11 @@ async def retry_integration_run(request: Request, response: Response, run_id: st
                                 db=Depends(get_database)):
     _query(request, response, set())
     failed = await load_failed_import(db, run_id)
+    if failed.get("kind") == "forms_sync":
+        result = await project_sync.sync_project_once(
+            db, client, actor, failed["project_id"], sync_people=False, sync_forms=True
+        )
+        return {"forms": result["forms"], "state": result["state"]}
     return await _import_and_record(db, client, actor, failed["project_id"])
 
 

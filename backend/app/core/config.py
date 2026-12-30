@@ -184,6 +184,8 @@ class Settings(BaseSettings):
     FEDERATED_RESEARCH_USERS: str = ""
     FORM_CHANGE_SYNC_ENABLED: bool = False
     FORM_CHANGE_SYNC_POLL_SECONDS: int = Field(default=30, ge=1, le=300)
+    FORM_PROJECT_SYNC_ENABLED: bool = True
+    FORM_PROJECT_SYNC_POLL_SECONDS: int = Field(default=300, ge=30, le=3600)
     # Independent secret for source-platform authorization checks on patient-owned fill actions.
     REHAB_SELF_FILL_CALLBACK_SECRET: Optional[SecretStr] = (
         SecretStr(os.getenv("REHAB_SELF_FILL_CALLBACK_SECRET"))

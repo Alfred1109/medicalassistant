@@ -1,15 +1,17 @@
 import { useInterface } from '../../interface/InterfaceProvider';
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Alert, Box, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent,
-  DialogTitle, FormControlLabel, MenuItem, Paper, Table, TableBody, TableCell, TableContainer,
+  DialogTitle, FormControlLabel, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableContainer,
   TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import { formDialogSx } from '../../hooks/useFormExit';
 import { type PanelGuard, usePanelGuard } from './useAdminScope';
 import { formCatalog, formCatalogError, isStaleReview } from '../../services/formCatalog';
 import { useFormCatalog } from '../../hooks/useFormCatalog';
-import type { CatalogForm, CatalogProject, CreateFormBinding, FormBinding, FormBindingsResult, FormPurpose } from '../../types/formCatalog';
+import type { CatalogForm, CatalogProject, CreateFormBinding, FormBinding, FormBindingsResult, FormPurpose, SyncedFormItem } from '../../types/formCatalog';
+import { formatAppDate } from '../../utils/dateTime';
 import { buildFormBindingReview, FORM_PURPOSE_LABELS } from '../../utils/patientLinkReview';
 import CatalogPageState from './CatalogPageState';
 
@@ -24,8 +26,10 @@ export function FormBindingConfirmation({ project, form, purpose }: { project: C
   </Box>;
 }
 
-export default function FormBindingPanel({ requestChange, onGuard, project }: PanelGuard & { project: CatalogProject | null }) {
-  const { label: uiLabel } = useInterface();
+export default function FormBindingPanel({ requestChange, onGuard, project, syncRevision = 0 }: PanelGuard & { project: CatalogProject | null; syncRevision?: number }) {
+  const { label: uiLabel, text } = useInterface();
+  const [syncedForms, setSyncedForms] = useState<SyncedFormItem[]>([]);
+  const [syncedLoading, setSyncedLoading] = useState(false);
   const loader = useCallback((cursor: string | undefined, signal: AbortSignal) => formCatalog.forms(project?.project_id || 0, { cursor }, signal), [project?.project_id]);
   const forms = useFormCatalog<CatalogForm>(`forms:${project?.project_id || 0}`, project ? loader : null);
   const [formId, setFormId] = useState(0);
@@ -66,6 +70,17 @@ export default function FormBindingPanel({ requestChange, onGuard, project }: Pa
       .finally(() => { if (!controller.signal.aborted) setVersionLoading(false); });
     return () => controller.abort();
   }, [project, formId, versionRevision]);
+
+  useEffect(() => {
+    if (!project) { setSyncedForms([]); return; }
+    const controller = new AbortController();
+    setSyncedLoading(true);
+    formCatalog.syncedForms(project.project_id, controller.signal)
+      .then(({ data }) => { if (!controller.signal.aborted) setSyncedForms(data.items || []); })
+      .catch(() => { /* optional synced snapshot card */ })
+      .finally(() => { if (!controller.signal.aborted) setSyncedLoading(false); });
+    return () => controller.abort();
+  }, [project, syncRevision, revision]);
 
   useEffect(() => {
     const controller = new AbortController(); setListLoading(true); setListError(null); setBindings(null);
@@ -119,6 +134,48 @@ export default function FormBindingPanel({ requestChange, onGuard, project }: Pa
   return <>
     {notice && <Alert severity="success" sx={{ mb: 2 }}>{notice}</Alert>}
     {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+    {project && <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, mb: 3 }}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} sx={{ mb: 1 }}>
+        <Box>
+          <Typography variant="h6">{text('已同步的项目问卷清单', 'Synced project questionnaires')}</Typography>
+          <Typography variant="body2" color="text.secondary">
+            {text('展示已同步到本系统的问卷及用途绑定状态；谁填哪张、什么时候填在「问卷填报任务」中安排。',
+              'Shows questionnaires synced to this system and their binding status. Assign fill tasks in Fill tasks.')}
+          </Typography>
+        </Box>
+        <Button size="small" variant="outlined" component={Link} to="/app/admin/form-fill">{text('前往问卷填报任务', 'Open fill tasks')}</Button>
+      </Stack>
+      {syncedLoading && <CircularProgress size={20} sx={{ my: 1 }} />}
+      {!syncedLoading && syncedForms.length === 0 && <Typography variant="body2" color="text.secondary">
+        {text('尚未同步该项目问卷，请点击上方「立即同步（人员+问卷）」。', 'No synced questionnaires yet. Click "Sync people & forms" above.')}
+      </Typography>}
+      {syncedForms.length > 0 && <TableContainer sx={{ overflowX: 'auto' }}><Table size="small" sx={{ minWidth: 620 }}>
+        <TableHead><TableRow>
+          <TableCell>{text('问卷', 'Questionnaire')}</TableCell>
+          <TableCell>{text('当前正式版本', 'Current version')}</TableCell>
+          <TableCell>{text('绑定状态', 'Binding status')}</TableCell>
+          <TableCell>{text('同步时间', 'Synced at')}</TableCell>
+          <TableCell></TableCell>
+        </TableRow></TableHead>
+        <TableBody>{syncedForms.map(item => <TableRow key={item.form_id}>
+          <TableCell>{item.title}<br /><Typography variant="caption" color="text.secondary">#{item.form_id}</Typography></TableCell>
+          <TableCell>{item.current_version ? `v${item.current_version.version}` : text('无正式版本', 'No published version')}</TableCell>
+          <TableCell><Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
+            {item.bindings.length > 0
+              ? item.bindings.map(b => <Chip key={b.id} size="small" color="success" label={`${FORM_PURPOSE_LABELS[b.purpose] || b.purpose} (v${b.version})`} />)
+              : <Chip size="small" label={text('未绑定用途', 'Unbound')} />}
+            {item.has_newer_version && <Chip size="small" color="warning" label={text('有新版本', 'Newer version')} />}
+            {item.source_closed && <Chip size="small" color="error" variant="outlined" label={text('来源已关闭', 'Closed at source')} />}
+          </Stack></TableCell>
+          <TableCell>{item.synced_at ? formatAppDate(item.synced_at, 'minute') : '—'}</TableCell>
+          <TableCell>
+            {!item.source_closed && item.current_version && <Button size="small" onClick={() => requestChange(() => {
+              setFormId(item.form_id); setPurpose(''); setEvidence(''); setConfirmed(false); clearFeedback();
+            })}>{text('选择绑定', 'Select')}</Button>}
+          </TableCell>
+        </TableRow>)}</TableBody>
+      </Table></TableContainer>}
+    </Paper>}
     <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, mb: 3 }}>
       <Typography variant="h6" gutterBottom>{uiLabel("选择正式问卷及用途")}</Typography>
       {!project && <Typography color="text.secondary" sx={{ mb: 2 }}>{uiLabel("请先选择来源项目。")}</Typography>}
