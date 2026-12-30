@@ -18,6 +18,7 @@ import HomePage from './pages/HomePage';
 const AuthPage = React.lazy(() => import('./pages/Auth/AuthPage'));
 const Login = React.lazy(() => import('./pages/Auth/Login'));
 const Register = React.lazy(() => import('./pages/Auth/Register'));
+const PatientIdentityAuth = React.lazy(() => import('./pages/Auth/PatientIdentityAuth'));
 
 // App Pages
 const Dashboard = React.lazy(() => import('./pages/Dashboard'));
@@ -416,6 +417,7 @@ export const appRouteElements = (
       <Route index element={<Navigate to="/auth/login" replace />} />
       <Route path="login" element={<Login />} />
       <Route path="register" element={<Register />} />
+      <Route path="patient-identity" element={<PatientIdentityAuth />} />
       <Route path="oidc/complete" element={<Login />} />
     </Route>
     

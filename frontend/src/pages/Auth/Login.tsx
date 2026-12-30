@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   Alert,
   Box,
@@ -185,6 +185,9 @@ const Login: React.FC = () => {
           <Alert severity="error">{text('登录入口暂不可用，请刷新重试。', 'Sign-in is unavailable. Refresh to try again.')}</Alert>
         )}
         {registrationUrl && <CreateAccount href={registrationUrl} />}
+        <Link className="entry-link" to="/auth/patient-identity">
+          {text('患者核验 / 身份证登录', 'Patient verify / ID sign-in')}
+        </Link>
       </div>
     </>;
   }
@@ -378,6 +381,11 @@ const Login: React.FC = () => {
             text('登录', 'Sign in')
           )}
         </button>
+      </Box>
+      <Box mt={2} textAlign="center">
+        <Link className="entry-link" to="/auth/patient-identity">
+          {text('患者核验 / 激活与登录', 'Patient verify / activate & sign in')}
+        </Link>
       </Box>
     </Box>
   );

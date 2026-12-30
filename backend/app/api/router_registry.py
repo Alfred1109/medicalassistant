@@ -29,6 +29,7 @@ def register_routers(app) -> None:
     from app.directory.router import router as directory_router
     from app.integrations.forms.catalog_router import router as form_catalog_router
     from app.integrations.forms.form_bindings import router as form_bindings_router
+    from app.integrations.forms.patient_identity_auth import router as patient_identity_router
     from app.integrations.forms.patient_links import router as form_patient_links_router
     from app.integrations.forms.router import router as integration_forms_router
     from app.integrations.identity.router import router as identity_router
@@ -66,6 +67,7 @@ def register_routers(app) -> None:
     app.include_router(form_catalog_router, prefix="/api")
     app.include_router(form_patient_links_router, prefix="/api")
     app.include_router(form_bindings_router, prefix="/api")
+    app.include_router(patient_identity_router, prefix="/api")
     app.include_router(identity_router, prefix="/api")
     app.include_router(research_router, prefix="/api")
     app.include_router(clinical_router, prefix="/api")

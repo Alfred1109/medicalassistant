@@ -294,6 +294,29 @@ class FormPlatformClient:
     async def withdraw_share_request(self, share_id: int) -> Dict[str, Any]:
         return await self._request("POST", f"/integration/v1/share-requests/{share_id}/withdraw")
 
+    async def lookup_patient_by_identity(self, *, name: str, id_card_no: str,
+                                         project_id: Optional[int] = None,
+                                         center_id: Optional[int] = None) -> Dict[str, Any]:
+        body: Dict[str, Any] = {"name": name, "id_card_no": id_card_no}
+        if project_id is not None:
+            body["project_id"] = project_id
+        if center_id is not None:
+            body["center_id"] = center_id
+        return await self._request("POST", "/integration/v1/patients/lookup", json_body=body)
+
+    async def create_patient_archive(self, *, name: str, id_card_no: str,
+                                     phone: Optional[str] = None,
+                                     project_id: Optional[int] = None,
+                                     center_id: Optional[int] = None) -> Dict[str, Any]:
+        body: Dict[str, Any] = {"name": name, "id_card_no": id_card_no}
+        if phone:
+            body["phone"] = phone
+        if project_id is not None:
+            body["project_id"] = project_id
+        if center_id is not None:
+            body["center_id"] = center_id
+        return await self._request("POST", "/integration/v1/patients", json_body=body)
+
     @staticmethod
     def _catalog_params(limit: int, cursor: Optional[str]) -> Dict[str, Any]:
         return {"limit": limit, **({"cursor": cursor} if cursor is not None else {})}
