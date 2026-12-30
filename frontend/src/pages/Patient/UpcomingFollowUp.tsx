@@ -32,9 +32,10 @@ const sectionBadge = {
   '& svg': { fontSize: 18 },
 };
 
-export default function UpcomingFollowUp({ returnTo }: { returnTo: string }) {
+export default function UpcomingFollowUp({ returnTo, hideEmpty = false }: { returnTo: string; hideEmpty?: boolean }) {
   const { data, error, loading, reload } = useAsyncResource(nextVisit);
   const { text } = useInterface();
+  if (hideEmpty && !data && !error && !loading) return null;
   return <Box component="section" aria-labelledby="patient-upcoming">
     <Stack direction="row" flexWrap="wrap" useFlexGap alignItems="center" justifyContent="space-between" gap={1} mb={data || error || loading ? 1.25 : 0.75}>
       <Typography id="patient-upcoming" component="h2" variant="h6" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>

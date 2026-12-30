@@ -63,6 +63,14 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     await page.context().addCookies([{name:'__Host-rehab_csrf',value:'test-csrf',url:origin,secure:true}]);
     const errors = [];
     let inboxFails = true;
+    const binding = 'c'.repeat(24);
+    const assessmentForm = { binding_id: binding, form_id:4, version:1, purpose:'initial_assessment', title:'步行能力评估' };
+    const assessmentReads = [];
+    const nativeUrl = 'https://medvault.test/questionnaire/projects/1/questionnaires/4/fill';
+    let badEntry = true, needsReview = false, emptyCatalog = false;
+    const taskId = 'f'.repeat(24);
+    let submitted;
+
     let claimed = false, claimRevision = 0, colleague = false;
     page.on('pageerror', error => errors.push(error.message));
     let display;
@@ -82,6 +90,34 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       if (pathname.endsWith('/auth/config')) json = { mode: 'oidc', login_url: origin + '/medical/api/auth/oidc/start' };
       if (pathname.endsWith('/auth/session')) json = { authenticated: true, identity_state: 'bound', clinical_access: true,
         user: { id: 'layout-' + role, role, name, is_active: true } };
+      if (pathname.endsWith('/assessment-entry')) {
+        if (emptyCatalog) {
+          assert.equal(url.search, '?binding_id=directory');
+          return route.fulfill({json:{binding_id:'directory',url:'https://medvault.test/questionnaire/list'}});
+        }
+        assert.equal(url.search, '?binding_id=' + binding);
+        json = {...assessmentForm,url:badEntry ? nativeUrl + '?response_id=123' : nativeUrl};
+        badEntry = false;
+      }
+      if (pathname.endsWith('/fill-tasks/' + taskId)) {
+        json = {id:taskId, patientId:'p-1234', assessment:{...assessmentForm,needsReview}, status:'confirmed', confirmedAt:'2026-12-29T01:00:00Z',confirmation:{response_id:987,submitted_at:'2026-12-29T00:59:00Z'},
+          remoteRefs:{project_id:1, center_id:2, subject_id:3, questionnaire_id:4}};
+      }
+      if (pathname.endsWith('/fill-candidates')) {
+        const selection = url.searchParams.get('assessment');
+        assessmentReads.push(selection);
+        const ref = { project_id:1, center_id:2, subject_id:3, forms:[assessmentForm] };
+        if (selection === 'forms' && emptyCatalog) return route.fulfill({json:{forms:[],total:0}});
+        if (selection === 'forms') json = { forms:[{ ...assessmentForm, project_id:1 }], total:1 };
+        if (selection === binding) json = { patients:[
+          {patient_id:'p-1234', name:'示例患者', references:[ref]},
+          {patient_id:'p-4321', name:'示例患者', references:[ref,{...ref,subject_id:6}]},
+        ], total:2 };
+      }
+      if (pathname.endsWith('/fill-tasks') && route.request().method() === 'POST') {
+        submitted = route.request().postDataJSON();
+        json = {id:'f'.repeat(24),patientId:'p-1234',remoteRefs:{project_id:1, center_id:2, subject_id:3, questionnaire_id:4}};
+      }
       if (pathname.endsWith('/followup-workbench')) json = { items: [], total: 0, skip: 0, limit: Number(url.searchParams.get('limit')) };
       if (['/api/doctors/statistics', '/api/health-managers/statistics'].includes(pathname)) json = { patientCount: 2 };
       if (pathname.endsWith('/training-review-queue')) json = { items: [{ id: 'review', patient_id: 'patient', patient_name: '示例患者',
@@ -194,6 +230,70 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         await page.screenshot({ path: path.join(screenshots, role + '-' + width + '.png'), animations: 'disabled' });
       }
     }
+    if (role === 'doctor' || role === 'health_manager') {
+      await page.setViewportSize({width:320,height:844});
+      await page.getByRole('link',{name:'开始评估',exact:true}).press('Enter');
+      const pick = page.getByRole('button',{name:/步行能力评估/});
+      await pick.waitFor();
+      assert.deepEqual(assessmentReads,['forms']);
+      await pick.click();
+      await page.getByText(/档案关联不唯一/).waitFor();
+      assert.deepEqual(assessmentReads,['forms',binding]);
+      await page.getByRole('button',{name:/尚未关联康复档案/}).press('Enter');
+      await page.getByText(/暂时无法核实入口/).waitFor();
+      await page.getByRole('button',{name:'重试',exact:true}).click();
+      const native = page.getByRole('link',{name:/在 MedVault 填表/});
+      await native.waitFor();
+      assert.equal(await native.getAttribute('href'),nativeUrl);
+      assert.match(await native.getAttribute('rel'),/noreferrer/);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      if (screenshots) await page.screenshot({path:path.join(screenshots,role+'-patients.png'),fullPage:true});
+      await page.setViewportSize({width:1280,height:850});
+      if (screenshots) await page.screenshot({path:path.join(screenshots,role+'-patients-wide.png')});
+      await page.setViewportSize({width:320,height:844});
+      assert.equal(await page.getByRole('button',{name:/4321/}).count(),0);
+      await page.getByRole('button',{name:/尾号 1234/}).press('Enter');
+      await page.getByText(/受试者 3/).waitFor();
+      if (screenshots) await page.screenshot({path:path.join(screenshots,role+'-assess-confirm.png')});
+      await page.getByRole('button',{name:'换表'}).click();
+      await pick.waitFor();
+      assert.equal(await page.getByText(/尾号 1234/).count(),0);
+      assert.equal(submitted,undefined);
+      await pick.click();
+      await page.getByRole('button',{name:/尾号 1234/}).click();
+      await page.getByRole('button',{name:'确认并填写'}).click();
+      await page.waitForURL('**/form-fill/' + 'f'.repeat(24));
+      assert.equal(submitted.patient_id,'p-1234');
+      assert.equal(submitted.form_binding_id,binding);
+      assert.equal(submitted.remote_subject_id,3);
+      assert.equal(submitted.form_purpose,'initial_assessment');
+      await page.getByText(/患者编号尾号 1234/).waitFor();
+      await page.getByText(/答卷标识 987/).waitFor();
+      await page.getByText(/提交时间/).waitFor();
+      await page.getByText(/核实时间/).waitFor();
+      assert.equal(await page.getByText(/等待医护审阅/).count(),0);
+      if (screenshots) await page.screenshot({path:path.join(screenshots,role+'-receipt.png')});
+      await page.getByRole('button',{name:'继续评估下一位'}).press('Enter');
+      await pick.waitFor();
+      assert.equal(await page.getByText(/尾号 1234/).count(),0);
+      assert.equal(await native.count(),0);
+      needsReview = true;
+      await page.goto(origin + '/medical/app/' + home + '/form-fill/' + taskId);
+      await page.getByText(/评估回执待复核/).waitFor();
+      assert.equal(await page.getByRole('button',{name:'继续评估下一位'}).count(),0);
+      assert.equal(await page.getByText(/答卷已核实提交/).count(),0);
+      if (screenshots) await page.screenshot({path:path.join(screenshots,role+'-receipt-review.png')});
+      emptyCatalog = true;
+      await page.goto(origin + '/medical/app/' + home + '/form-fill?start=assessment');
+      await page.getByRole('button',{name:/尚未关联康复档案/}).click();
+      assert.equal(await page.getByRole('link',{name:/前往 MedVault 选表/}).getAttribute('href'),
+        'https://medvault.test/questionnaire/list');
+      if (screenshots) await page.screenshot({path:path.join(screenshots,role+'-first.png')});
+      await page.goto(origin + '/medical/app/' + home);
+      await page.getByText('示例患者 · 步行训练').waitFor();
+      await page.setViewportSize({width:390,height:844});
+    }
+    if (role === 'health_manager') await checkTherapistShortcuts(page, screenshots);
     if (tabs) {
       const nav = page.getByRole('navigation', { name: '角色导航' });
       const clinical = role === 'doctor' || role === 'health_manager';
@@ -810,6 +910,81 @@ test('shared Web entry opens the correct workspace and responsive navigation for
     assert.deepEqual(errors, []);
   })));
 });
+
+async function checkTherapistShortcuts(page, screenshots) {
+  const grid = page.getByRole('navigation', { name: '治疗师常用功能' });
+  const links = grid.getByRole('link');
+  assert.deepEqual(await links.allTextContents(), ['管理患者', '随访', '指导训练', '患教资料']);
+  for (const width of [1440, 320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const boxes = await links.evaluateAll(items => items.map(el => ({
+      y: el.querySelector('svg').getBoundingClientRect().top,
+      fits: el.scrollWidth <= el.clientWidth && el.clientWidth >= 44 && el.clientHeight >= 44,
+    })));
+    assert.ok(boxes.every(box => box.fits && box.y === boxes[0].y));
+    if (screenshots && width === 320) await page.screenshot({path:path.join(screenshots,'health_manager-320.png')});
+  }
+  const patients = '**/api/health-managers/patients?*';
+  const education = '**/api/clinical/education';
+  const plans = '**/api/rehabilitation/plans?*';
+  const id = 'a'.repeat(24);
+  await page.route(patients, route => route.fulfill({json:[{id, name:'训练示例患者'}]}));
+  await page.route(plans, route => route.fulfill({json:[{_id:'plan', patient_id:id, name:'步行训练示例'}]}));
+  let failed = false;
+  await page.route(education, route => {
+    if (!failed) {
+      failed = true;
+      return route.fulfill({status:503, json:{}});
+    }
+    return route.fulfill({json:{courses:[], materials:[{id:'example',title:'训练记录表',body:'记录训练时间'}]}});
+  });
+  const titles = ['患者列表', '随访管理', '指导训练', '患教资料'];
+  const pendingVisits = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/followup-workbench') && url.searchParams.getAll('status').length > 1) pendingVisits.push(url.searchParams);
+  });
+  await links.first().focus();
+  for (const [i, name] of titles.entries()) {
+    if (i) await page.keyboard.press('Tab');
+    assert.ok(await links.nth(i).evaluate(el => el.matches(':focus-visible')));
+    await page.keyboard.press('Enter');
+    await page.getByRole('main').getByRole('heading', {name, exact:true}).waitFor();
+    if (i === 1) {
+      await page.getByRole('button', {name:'随访待办', pressed:true}).waitFor();
+      await page.waitForFunction(() => performance.getEntriesByType('resource').some(r => r.name.includes('include_appointment_requests=true')));
+      assert.deepEqual(pendingVisits.at(-1).getAll('status'), ['awaiting_fill', 'in_review', 'overdue']);
+      assert.equal(pendingVisits.at(-1).get('sort_order'), 'asc');
+      await page.getByRole('button', {name:'全部随访', exact:true}).click();
+      await page.getByRole('button', {name:'全部随访', pressed:true}).waitFor();
+      await page.goBack();
+    }
+    if (i === 2) {
+      await page.getByRole('region',{name:'待核验训练'}).getByText('示例患者').first().waitFor();
+      await page.getByRole('link',{name:'按患者查找'}).click();
+      await page.locator('header.MuiAppBar-root').getByText(name, {exact:true}).waitFor();
+      await page.getByRole('region',{name:'授权患者目录'}).getByText('训练示例患者').click();
+      await page.getByRole('button',{name:'查看训练反馈与周期'}).waitFor();
+      assert.equal(new URL(page.url()).searchParams.get('patientId'), id);
+      await page.goBack();
+      await page.getByRole('region',{name:'授权患者目录'}).waitFor();
+      await page.goBack();
+      await page.getByRole('link',{name:'按患者查找'}).waitFor();
+    }
+    if (i === 3) {
+      const library = page.getByRole('region',{name:'宣教资料库'});
+      await library.getByRole('button',{name:'重试'}).click();
+      await library.getByRole('button',{name:'查看正文'}).click();
+      await library.getByText('记录训练时间').waitFor();
+      assert.equal(await library.getByRole('button',{name:'分配给当前患者'}).count(), 0);
+    }
+    if (screenshots) await page.screenshot({path:path.join(screenshots,'therapist-'+i+'.png'),animations:'disabled'});
+    await page.goBack();
+    await grid.locator('a:focus').waitFor();
+    assert.ok(await links.nth(i).evaluate(el => el === document.activeElement));
+  }
+  for (const pattern of [patients, plans, education]) await page.unroute(pattern);
+}
 
 async function checkDirectoryEntry(page, role, home) {
   const directory = {admin:'admin/clinical-patients', doctor:'doctors/patients', health_manager:'health-managers/patients'}[role];

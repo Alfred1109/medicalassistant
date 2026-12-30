@@ -10,6 +10,7 @@ const messages: Record<string, [string, string]> = {
   questionnaires_unavailable: ['问卷任务暂时无法读取。', 'Questionnaire tasks are temporarily unavailable.'],
   questionnaires_incomplete: ['问卷任务较多，本次未能完整读取。', 'Some questionnaire tasks could not be listed.'],
   consents_unavailable: ['知情同意文档暂时无法读取。', 'Consent documents are temporarily unavailable.'],
+  scheduled_training_unavailable: ['今日训练暂时无法读取。', 'Scheduled training unavailable.'],
   training_unavailable: ['训练补交任务暂时无法读取。', 'Training requests are temporarily unavailable.'],
   training_incomplete: ['部分训练补交任务暂未列出。', 'Some training requests could not be listed.'],
 };
@@ -18,6 +19,7 @@ export function taskLabel(type: ActionableTodo['type'], text: ReturnType<typeof 
   switch (type) {
     case 'intake': return text('完善资料', 'Update intake');
     case 'diary': return text('写日记', 'Log today');
+    case 'scheduled_training': return text('去训练', 'Start training');
     case 'training_supplement': return text('补交训练视频', 'Add training evidence');
     case 'questionnaire': return text('填写问卷', 'Complete questionnaire');
     case 'consent': return text('查看知情同意', 'Review consent');

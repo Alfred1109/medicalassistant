@@ -19,6 +19,13 @@ const domain = loaded.exports;
 const id = '507f1f77bcf86cd799439011';
 const notification = { notification_type: 'followup', related_entity_type: 'followup', related_entity_id: id };
 
+test('a training notification opens only its patient review revision', () => {
+  const item = { notification_type: 'task', related_entity_type: 'training_feedback', related_entity_id: id + ':' + id + ':3' };
+  assert.equal(domain.notificationTarget(item, 'patient'), `/app/rehab-plans/${id}?revision=3#feedback-${id}`);
+  assert.equal(domain.notificationTarget(item, 'doctor'), null);
+  assert.equal(domain.notificationTarget({ ...item, related_entity_id:item.related_entity_id + '?next=/' }, 'patient'), null);
+});
+
 test('only known followup identities and supported roles select a fixed internal route', () => {
   for (const role of ['patient', 'doctor', 'health_manager', 'admin']) {
     assert.equal(domain.notificationTarget(notification, role), `/app/follow-ups/${id}`);

@@ -10,6 +10,10 @@ export function validFollowUpId(value: unknown): value is string {
 
 /** Notification content is untrusted: only a known entity can select a route. */
 export function notificationTarget(notification: Notification, role: string | undefined): string | null {
+  if (role === 'patient' && notification.notification_type === 'task' && notification.related_entity_type === 'training_feedback') {
+    const match = /^([a-f\d]{24}):([a-f\d]{24}):([1-9]\d{0,8})$/.exec(notification.related_entity_id || '');
+    return match ? `/app/rehab-plans/${match[1]}?revision=${match[3]}#feedback-${match[2]}` : null;
+  }
   if (!role || !FOLLOWUP_ROLES.has(role) || notification.notification_type !== 'followup' ||
       notification.related_entity_type !== 'followup' || !validFollowUpId(notification.related_entity_id)) return null;
   return `/app/follow-ups/${notification.related_entity_id.toLowerCase()}`;

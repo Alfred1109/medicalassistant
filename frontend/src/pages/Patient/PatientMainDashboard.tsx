@@ -1,7 +1,5 @@
-import { FeatureIcon } from '../../components/common/FeatureIcon';
 import { ChevronRight } from '@mui/icons-material';
 import {
-  Calendar as EditCalendarOutlined, Book as MenuBookOutlined, Assistant as SmartToyOutlined,
   Tasks as FactCheckOutlined, Rehab as FitnessCenterOutlined,
 } from '../../components/common/LineIcons';
 import WorkspaceLead from '../../components/common/WorkspaceLead';
@@ -59,7 +57,8 @@ function PatientHome() {
   const rehabPlans = plans?.items ?? [];
   const activePlanCount = plans?.status_counts.active ?? 0;
   const { data: tasks, loading: todoLoading, error: todoError, reload: retryTasks } = useAsyncResource(loadPatientTasks);
-  const todoItems = tasks?.items ?? [];
+  // The full task center also carries optional daily suggestions.
+  const todoItems = (tasks?.items ?? []).filter(item => item.type !== 'diary' && item.type !== 'intake');
   const todoSourceErrors = tasks?.source_errors ?? [];
 
   const homeReturn = { returnTo: '/app/patient/main-dashboard' };
@@ -105,8 +104,6 @@ function PatientHome() {
       <Box component="span" sx={{ display: 'inline-block' }}>{text('健康任务', 'health tasks')}</Box>
       {text('待处理', '')}
     </>
-    : activePlanCount > 0 ? text('暂无待办 · 康复方案进行中', 'All caught up · Plan in progress')
-    : latestCompleted ? text('暂无待办 · 最近方案已完成', 'All caught up · Latest plan completed')
     : '';
 
   const todosPanel = (
@@ -156,7 +153,7 @@ function PatientHome() {
                   size={isPrimary ? 'medium' : 'small'}
                   sx={{
                     flexShrink: 0,
-                    minHeight: isPrimary ? 44 : 40,
+                    minHeight: 44,
                     width: { xs: isPrimary ? '100%' : 'auto', sm: 'auto' },
                     whiteSpace: 'nowrap',
                   }}
@@ -278,60 +275,6 @@ function PatientHome() {
     </Paper>
   );
 
-  const quickActionsPanel = (
-    <Paper elevation={0} component="section" aria-labelledby="patient-quick-actions-title" sx={panelStyle}>
-      <Typography id="patient-quick-actions-title" component="h2" variant="h6" sx={{ mb: 1.5 }}>
-        {text('常用功能', 'Quick actions')}
-      </Typography>
-      <Box sx={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-        borderTop: 1,
-        borderColor: 'divider',
-        mx: { xs: -2, sm: -2.5 },
-        mb: { xs: -1.5, sm: -2 },
-        overflow: 'hidden',
-        borderBottomLeftRadius: 'var(--radius-panel)',
-        borderBottomRightRadius: 'var(--radius-panel)',
-        '@container workspace (max-width: 19rem)': { gridTemplateColumns: '1fr' },
-      }}>
-        {[
-          { id: 'patient.daily-records' as const, mark: <EditCalendarOutlined />, title: text('日常记录', 'Daily log'), desc: text('疼痛、心情与睡眠', 'Pain, mood & sleep'), tone: 'sage' as const },
-          { id: 'patient.education' as const, mark: <MenuBookOutlined />, title: text('健康教育', 'Education'), desc: text('医护分配的课程', 'Assigned lessons'), tone: 'butter' as const },
-          { id: 'patient.assistant' as const, mark: <SmartToyOutlined />, title: text('康复助手', 'Assistant'), desc: text('提问与康复咨询', 'Ask rehab questions'), tone: 'lavender' as const },
-        ].map((item, index) => (
-          <Box
-            key={item.id}
-            component={Link}
-            to={menuPathFor(item.id) + (item.id === 'patient.daily-records' ? '?action=today' : '')}
-            state={homeReturn}
-            sx={{
-              px: 1.25, py: 2,
-              display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center',
-              gap: 1, textDecoration: 'none', color: 'text.primary', overflowWrap: 'anywhere',
-              borderLeft: index > 0 ? 1 : 0, borderColor: 'divider',
-              '@container workspace (max-width: 19rem)': {
-                flexDirection: 'row', textAlign: 'left', px: 2, py: 1.5,
-                borderLeft: 0, borderTop: index > 0 ? 1 : 0, borderColor: 'divider',
-              },
-              '&:hover': { bgcolor: 'action.hover' },
-              '&:active': { bgcolor: 'action.selected' },
-              '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
-            }}
-          >
-            <FeatureIcon tone={item.tone}>{item.mark}</FeatureIcon>
-            <Box sx={{ minWidth: 0 }}>
-              <Typography variant="body2" fontWeight={600}>{item.title}</Typography>
-              <Typography sx={{ display: { xs: 'none', sm: 'block' }, mt: 0.25 }} variant="caption" color="text.secondary">
-                {item.desc}
-              </Typography>
-            </Box>
-          </Box>
-        ))}
-      </Box>
-    </Paper>
-  );
-
   return (
     <Box>
       <WorkspaceLead role="patient" scene={highlightPlan && activePlanCount > 0 && hasWalkingActivity(visiblePlans[0]) ? 'walk' : 'patient'}>
@@ -345,24 +288,22 @@ function PatientHome() {
         </Typography>}
       </WorkspaceLead>
 
-      {/* Fixed coordinates prevent layout shift when tasks clear or finish loading. */}
-      <Box sx={{
-        display: 'grid',
-        gap: 2,
-        mt: 1,
-        alignItems: 'start',
-        gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1.55fr) minmax(20rem, 1fr)' },
-        gridTemplateRows: { md: 'auto 1fr' },
-      }}>
-        <Box sx={{ minWidth: 0, gridColumn: { md: 1 }, gridRow: { md: 1 } }}>{plansPanel}</Box>
-        <Stack spacing={2} minWidth={0} sx={{ gridColumn: { md: 2 }, gridRow: { md: '1 / span 2' } }}>
-          {todosPanel}
-          <Paper elevation={0} sx={panelStyle}>
-            <UpcomingFollowUp returnTo={homeReturn.returnTo} />
-          </Paper>
+      <Stack spacing={1.5} mt={1}>
+        {!highlightPlan && todosPanel}
+        {(loading || rehabPlansError || waiting || visiblePlans.length > 0 || activePlanCount > 0) && plansPanel}
+        {highlightPlan && todosPanel}
+        <Box sx={{ ...panelStyle, '&:empty': { display: 'none' } }}>
+          <UpcomingFollowUp returnTo={homeReturn.returnTo} hideEmpty />
+        </Box>
+        <Stack component="nav" aria-label={text('个人记录', 'My records')} direction="row"
+          flexWrap="wrap" gap={1} sx={{ '& a': { minHeight: 44 } }}>
+          <Button component={Link} to={menuPathFor('patient.daily-records') + '?action=today'} state={homeReturn}>
+            {text('日常记录', 'Daily log')}
+          </Button>
+          {!visiblePlans.length && !waiting && !activePlanCount && !loading && !rehabPlansError &&
+            <Button component={Link} to="/app/rehab-plans" state={homeReturn}>{text('查看全部方案', 'All plans')}</Button>}
         </Stack>
-        <Box sx={{ minWidth: 0, gridColumn: { md: 1 }, gridRow: { md: 2 } }}>{quickActionsPanel}</Box>
-      </Box>
+      </Stack>
     </Box>
   );
 }

@@ -47,8 +47,10 @@ export interface Medication {
 
 // 生命体征接口
 export interface VitalSign {
+  patient_id?: string;
   _id?: string;
   data_type: string;
+  source?: string;
   data?: Record<string, any>;
   data_content?: Record<string, any>;
   recorded_at?: string;

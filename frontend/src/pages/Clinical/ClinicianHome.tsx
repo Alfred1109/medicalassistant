@@ -6,11 +6,8 @@ import WorkBrief from '../../components/Agent/WorkBrief';
 import { useCallback, useState } from 'react';
 import { Alert, Badge, Box, Button, ButtonBase, CircularProgress, Paper, Stack, Typography } from '@mui/material';
 import {
-  AppsOutlined,
-  PhoneOutlined,
-  PendingActionsOutlined,
-  EditCalendarOutlined,
-  FactCheckOutlined,
+  PeopleOutline,
+  MenuBookOutlined,
   ArrowForward as ArrowForwardIcon,
   AssignmentOutlined as AssignmentIcon,
 } from '@mui/icons-material';
@@ -38,32 +35,34 @@ const card = { border: 1, borderColor: 'divider', boxShadow: 'none', borderRadiu
 const REVIEW = { status: 'in_review' } as const;
 const OVERDUE = { status: 'overdue' } as const;
 
-// Keep the follow-up queue beside its two filtered views on the second row.
-const homeQueues = [...CLINICAL_QUEUES].sort(([a], [b]) => Number(a === 'followups') - Number(b === 'followups'));
-
-function DoctorTaskGrid({ basePath, training, review, overdue }: {
-  basePath: string; training?: number | null; review?: number; overdue?: number;
+function WorkbenchGrid({ basePath, therapist, training }: {
+  therapist: boolean;
+  basePath: string; training?: number | null;
 }) {
   const { text, label, preferences } = useInterface();
   const taskPath = basePath + '/tasks';
-  const items = [
-    ...homeQueues.map(([id, name]) => ({
+  const items = therapist ? [
+    { Icon: PeopleOutline, tone: 'sage', name: text('管理患者', 'Manage patients'), to: basePath + '/patients' },
+    { ...taskIcons.followups, name: text('随访', 'Follow-ups'), to: basePath + '/follow-ups?queue=pending' },
+    { ...taskIcons.training, name: text('指导训练', 'Guide training'), to: taskPath + '?queue=training' },
+    { Icon: MenuBookOutlined, tone: 'butter', name: text('患教资料', 'Patient education'), to: basePath + '/clinical?tab=education' },
+  ] as const : [
+    { Icon: PeopleOutline, tone: 'sage', name: text('管理患者', 'Manage patients'), to: basePath + '/patients' },
+    ...CLINICAL_QUEUES.filter(([id]) => id !== 'episode' && id !== 'followups').map(([id, name]) => ({
       ...taskIcons[id], name: label(name), short: id === 'preparation' && preferences.language === 'zh-CN' ? '入组准备' : undefined,
       to: taskPath + '?queue=' + id,
       count: id === 'training' ? training : undefined,
     })),
-    { ...taskIcons.in_review, name: text('随访审阅', 'Reviews'), to: basePath + '/follow-ups?status=' + REVIEW.status, count: review },
-    { ...taskIcons.overdue, name: text('逾期跟进', 'Overdue'), to: basePath + '/follow-ups?status=' + OVERDUE.status, count: overdue },
-    { Icon: AppsOutlined, tone: 'accent', name: text('全部任务', 'All tasks'), to: taskPath, count: undefined },
   ] as const;
 
   return (
-    <Box component="nav" aria-label={text('临床核对', 'Clinical review')} sx={{
+    <Box component="nav" aria-label={therapist ? text('治疗师常用功能', 'Therapist shortcuts') : text('临床核对', 'Clinical review')} sx={{
       ...card, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', p: 0.5,
       '@container workspace (max-width: 16rem)': { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
     }}>
       {items.map(item => {
-        const { Icon, tone, name, to, count } = item;
+        const { Icon, tone, name, to } = item;
+        const count = 'count' in item ? item.count : undefined;
         const short = 'short' in item && item.short;
         return (
           <ButtonBase key={to} component={Link} to={to} data-tool-tile=""
@@ -229,15 +228,23 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
               {tasks
                 ? text('任务中心', 'Task center')
                 : text(
-                    isManager ? '随访与服务跟进' : '临床工作概览',
-                    isManager ? 'Care coordination' : 'Clinical overview',
+                    isManager ? '随访与训练指导' : '临床工作概览',
+                    isManager ? 'Follow-ups and training' : 'Clinical overview',
                   )}
             </Typography>
           </Box>
         </Stack>
       </WorkspaceLead>
-      {!tasks && isManager && (
-        <Stack direction="row" alignItems="center" flexWrap="wrap" gap={0.5} sx={{ '& a': { minHeight: 44 } }}>
+      {tasks ? (
+        <TaskCategoryTabs basePath={basePath} activeKey={category.key} />
+      ) : (
+        <WorkbenchGrid basePath={basePath} therapist={isManager}
+          training={!training.loading && !training.error ? training.data?.total : undefined}
+        />
+      )}
+      {!tasks && (
+        <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={0.5} sx={{ '& a': { minHeight: 44 } }}>
+          <Button component={Link} to={basePath + '/form-fill?start=assessment'}>{text('开始评估','Start assessment')}</Button>
           <Button component={Link} to={dayPath}
             variant={!overdue.loading && !overdue.error && !overdue.total ? 'outlined' : 'text'} endIcon={<ArrowForwardIcon />}>
             {text('今日随访', 'Today’s visits')}
@@ -246,55 +253,12 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
         </Stack>
       )}
 
-      {tasks ? (
-        <TaskCategoryTabs basePath={basePath} activeKey={category.key} />
-      ) : !isManager ? (
-        <DoctorTaskGrid basePath={basePath}
-          training={!training.loading && !training.error ? training.data?.total : undefined}
-          review={!review.loading && !review.error ? review.total : undefined}
-          overdue={!overdue.loading && !overdue.error ? overdue.total : undefined}
-        />
-      ) : (
-        <Stack component="nav" aria-label={text('随访日程', 'Visit schedule')}
-          direction="row" flexWrap="wrap" useFlexGap gap={1} sx={{
-            display: 'flex', bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 'var(--radius-panel)', p: 0.5,
-            '& a': {
-              flex: { xs: '1 1 max(7rem, 45%)', sm: '1 1 0' },
-              minHeight: 44, minWidth: 0, px: 0.5, py: 1, textAlign: 'center', overflowWrap: 'anywhere',
-              flexDirection: 'row', gap: 0.75, color: 'text.primary',
-            },
-          }}>
-          {[
-            { label: text('待安排', 'Unscheduled'), to: followupsPath + '?status=pending_schedule', Icon: EditCalendarOutlined },
-            { label: text('待填写', 'Awaiting response'), to: followupsPath + '?status=awaiting_fill', Icon: FactCheckOutlined },
-            { label: text('逾期跟进', 'Overdue'), to: followupsPath + '?status=overdue', Icon: PendingActionsOutlined,
-              count: !overdue.loading && !overdue.error ? overdue.total : null },
-            { label: text('失访联系', 'Lost contact'), to: followupsPath + '?status=lost', Icon: PhoneOutlined },
-          ].map(({ label, to, Icon, count }) => (
-            <Button key={to} variant="text" data-navigation component={Link} to={to}
-              sx={count && to.endsWith('status=overdue') ? {'&&': { bgcolor:'primary.main', color:'primary.contrastText', '& svg':{color:'inherit'} }}
-                : undefined}>
-              <Box component="span" sx={{display:'inline-flex',alignItems:'center',gap:0.5}}>
-                <Icon color="primary" />
-                {count != null && count > 0 && (
-                  <Typography component="span" variant="caption" sx={{
-                    px: 0.75, minWidth: '1.5em', borderRadius: '1em',
-                    fontWeight: 700, bgcolor: 'var(--rehab-accent-soft)', color: 'primary.main',
-                  }}>{count}</Typography>
-                )}
-              </Box>
-              <Box component="span">{label}</Box>
-            </Button>
-          ))}
-        </Stack>
-      )}
-
       <Stack useFlexGap spacing={{ xs: 1.5, md: 2 }}>
         <Paper
           component="section"
           elevation={0}
           aria-labelledby="clinical-tasks-title"
-          sx={{ ...card, p: { xs: 1.5, sm: 2.5 }, order: { xs: 1, md: 2 } }}
+          sx={{ ...card, p: { xs: 1.5, sm: 2.5 }, order: 1 }}
         >
           {show('episode') ? (
             <EpisodeInbox embedded actor={actor} initialAfter={taskPosition(actor, false, 'episode', position).after}
@@ -303,10 +267,13 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
               </Typography>} />
           ) : <Stack direction="row" alignItems="center" flexWrap="wrap" justifyContent="space-between" gap={1}>
             <Typography id="clinical-tasks-title" variant="h6" component="h2" fontWeight={700}>
-              {tasks ? category.title : text('待处理工作', 'Work to do')}
+              {tasks ? (isManager && show('training') ? text('指导训练', 'Guide training') : category.title) : text('待处理工作', 'Work to do')}
             </Typography>
             {tasks && (showReview || showOverdue) && <Button variant="text" component={Link} to="/app/agents/builtin-followup" state={{ fromTasks: true }}>
               {text('随访准备助手', 'Follow-up assistant')}
+            </Button>}
+            {tasks && show('training') && isManager && <Button component={Link} to="/app/rehab-progress?view=training">
+              {text('按患者查找', 'Find by patient')}
             </Button>}
             {tasks && show('training') && <Button variant="text" component={Link} to="/app/agents/builtin-training" state={{ fromTasks: true }}>
               {text('训练反馈助手', 'Training assistant')}
@@ -431,7 +398,7 @@ function ClinicianDashboard({ actor, tasks }: { tasks: boolean; actor: NonNullab
             aria-labelledby="clinical-patient-work"
             sx={{
               ...card,
-              order: { xs: 2, md: 1 },
+              order: 2,
               px: { xs: 1.5, sm: 2 },
               py: { xs: 1, sm: 0.75 },
               display: 'flex',

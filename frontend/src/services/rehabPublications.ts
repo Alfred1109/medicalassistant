@@ -18,6 +18,7 @@ export interface PublishedRehabItem {
   description?: string | null;
   schedule?: Record<string, unknown> | null;
   course?: PublishedRehabCourse | null;
+  training_slots?: string[];
   execution_requirements?: string[] | null;
   patient_instructions?: string | null;
   guidance_video_url?: string | null;
@@ -33,6 +34,10 @@ export interface PublishedRehabItem {
 
 export interface PublishedRehabPlan {
   id: string;
+  training_today?: { date: string; total: number; submitted: number; items: Array<{
+    item_id: string; name: string; slot: string; feedback_id?: string;
+    status: 'pending' | 'submitted' | 'verified' | 'return_for_supplement';
+  }> };
   version_id: string;
   publication_revision: number;
   published_at: string;
@@ -74,9 +79,12 @@ export interface MedicationDoseEntry {
 }
 
 export interface PatientRehabFeedback {
+  event_id?: string;
+  plan_id?: string;
   id: string;
   version_id: string;
   prescription_item_id: string;
+  training_slot?: string | null;
   execution_status: 'completed' | 'partial' | 'not_done';
   feelings: string;
   performed_at: string;
@@ -85,6 +93,7 @@ export interface PatientRehabFeedback {
   intervention_type?: RehabInterventionType | null;
   diet_log?: DietDiaryEntry | null;
   medication_log?: MedicationDoseEntry | null;
+  review_history?: NonNullable<PatientRehabFeedback['clinical_review']>[];
   clinical_review?: { status: 'pending' | 'verified' | 'return_for_supplement'; revision: number; note?: string | null; reviewed_at?: string | null } | null;
   supplements?: { id: string; note: string; submitted_at: string; attachments?: PatientRehabAttachment[] }[];
 }
@@ -170,18 +179,21 @@ export const rehabPublications = {
   },
   posePreview: (planId: string, mediaId: string) => api.get<{ image: string }>(
     `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/media/${encodeURIComponent(mediaId)}/pose-preview`),
-  uploadFeedbackMedia: (planId: string, file: File) => {
+  uploadFeedbackMedia: (planId: string, file: File, progress?: (value: number) => void) => {
     const body = new FormData();
     body.append('file', file);
     return api.post<PatientRehabAttachment>(`/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/media`, body, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: event => { if (event.total) progress?.(Math.round(100 * event.loaded / event.total)); },
     });
   },
   feedbackMedia: (planId: string, mediaId: string) => api.get<Blob>(
     `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback/media/${encodeURIComponent(mediaId)}`,
     { responseType: 'blob' }),
+  readReview: (planId: string, id: string, revision: number) =>
+    api.post(`/rehabilitation/plans/${planId}/patient-feedback/${id}/reviews/${revision}/read`),
   submitFeedback: (planId: string, body: { event_id: string; version_id: string; prescription_item_id: string;
-    execution_status: PatientRehabFeedback['execution_status']; feelings: string; performed_at: string; media_ids?: string[];
+    training_slot?: string; execution_status: PatientRehabFeedback['execution_status']; feelings: string; performed_at: string; media_ids?: string[];
     diet_log?: DietDiaryEntry; medication_log?: MedicationDoseEntry }) =>
     api.post<{ feedback: PatientRehabFeedback; created: boolean; pose_binding_pending?: boolean }>(
       `/rehabilitation/plans/${encodeURIComponent(planId)}/patient-feedback`, body),

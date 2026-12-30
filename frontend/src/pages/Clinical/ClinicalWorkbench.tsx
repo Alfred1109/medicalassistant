@@ -233,6 +233,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
   }, [patientId]);
 
   const selected = patientId;
+  const library = !selected && tab === 'education' && actor.role === 'health_manager';
   const returnDirectory = previousDirectory?.actorId === actor.id && previousDirectory.role === actor.role
     && previousDirectory.patientId === selected ? previousDirectory : null;
   const currentPortrait = resourceStatus.portrait?.patientId === selected && !resourceStatus.portrait.loading
@@ -329,7 +330,7 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
       <PatientNavigation key={'navigation:' + selected} role={actor.role} patient={patient} tab={tab}
         state={journey} onSwitchPatient={choosePatient} />
     ) : (
-      <WorkspaceHeading title={isCareStaff ? text('患者工作区', 'Patient workspace')
+      <WorkspaceHeading title={library ? text('患教资料', 'Patient education') : isCareStaff ? text('患者工作区', 'Patient workspace')
         : personal ? text(section.zh, section.en) : text('患者记录', 'Clinical records')}>
         {(isCareStaff || actor.role === 'admin') && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{flex:{xs:'1 1 100%', sm:'1 1 340px'},minWidth:0}}>
           <PatientSelect size="small" label={text('选择患者', 'Select a patient')} role={actor.role} actorId={actor.id}
@@ -399,7 +400,8 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
     {!selected && actor.role === 'patient' && !contextError && <Typography role="status" color="text.secondary" sx={{ mb: 2 }}>
       正在解析本人患者档案…
     </Typography>}
-    {!selected && clinical && <PatientDirectoryStart role={actor.role} actorId={actor.id}
+    {library && <EducationCoursePanel patientId="" />}
+    {!selected && clinical && !library && <PatientDirectoryStart role={actor.role} actorId={actor.id}
       action={isCareStaff ? text('打开工作区', 'Open workspace') : text('查看记录', 'View record')} onChoose={choosePatient} />}
     {selected && tab === 'intake' && <PatientIntakePanel key={selected} patientId={selected} role={actor.role} />}
     {selected && !personal && !isCareStaff && <Tabs aria-label={text('患者资料', 'Patient information')} value={tab} onChange={handleTabChange}

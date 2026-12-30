@@ -5,6 +5,8 @@ import { Link } from 'react-router-dom';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { useInterface } from '../../interface/InterfaceProvider';
 import api from '../../services/httpClient';
+import { assignedPatientsApi } from '../../services/api';
+import { checkedProviderRecord, vitalName, healthDataQualityFlags, healthDataValueText, healthDataVitalDisplay } from '../../utils/healthDataFacts';
 import { formatAppDate } from '../../utils/dateTime';
 import { careDestinations, type CareRouteState } from '../../utils/clinicalNavigation';
 import type { Chart } from '../Doctor/ChartEntry';
@@ -76,6 +78,86 @@ function ReadState({
       {text('未加载，请核对访问权限或重试。', ' unavailable. Check access or retry.')}
     </Alert>
   ) : null;
+}
+
+type AssessmentReceipt = {
+  id: string; purpose: 'initial_assessment' | 'reassessment'; title?: string;
+  formId: number; projectId: number; confirmedAt: string; submittedAt?: string; needsReview: boolean;
+};
+
+function AssessmentHistory({ patientId }: { patientId: string }) {
+  const { text } = useInterface();
+  const [open, setOpen] = useState(false);
+  const [skip, setSkip] = useState(0);
+  const limit = 10;
+  const history = useAsyncResource(useCallback(async (signal: AbortSignal) => {
+    const { data } = await api.get<{ patientId: string; items: AssessmentReceipt[]; total: number }>(
+      '/integrations/forms/fill-tasks', { signal, params: { assessment_history:true, patient_id:patientId, skip, limit } });
+    if (data?.patientId !== patientId || !Array.isArray(data.items) || !Number.isSafeInteger(data.total)
+      || data.items.some(r => !r.confirmedAt || !['initial_assessment','reassessment'].includes(r.purpose))) {
+      throw Error('Invalid assessment receipts');
+    }
+    return data;
+  }, [patientId, skip]), open);
+  return <>
+    <Button aria-expanded={open} onClick={() => { setOpen(!open); setSkip(0); }}>
+      {open ? text('收起评估记录','Hide assessment records') : text('评估记录','Assessment records')}
+    </Button>
+    {open && <Stack spacing={1}>
+      <Typography variant="body2">{text('仅显示我发起且已核实的评估，按核实时间倒序。','My verified assessments, newest confirmations first.')}</Typography>
+      <ReadState resource={history} label={text('评估记录','Assessment records')} />
+      {history.data?.total === 0 && <Typography>{text('暂无已核实的评估','No verified assessments')}</Typography>}
+      {history.data?.items.map(r => <Box key={r.id} sx={{ overflowWrap:'anywhere' }}>
+        <Typography fontWeight={600}>{r.title || text('问卷 ', 'Form ') + r.formId} · {r.purpose === 'initial_assessment' ? text('初评','Initial') : text('复评','Reassessment')}</Typography>
+        <Typography variant="body2">{text('项目 ', 'Project ')}{r.projectId} · {text('核实时间 ', 'Verified ')}{date(r.confirmedAt)}</Typography>
+        {r.submittedAt && <Typography variant="body2">{text('提交时间 ', 'Submitted ')}{date(r.submittedAt)}</Typography>}
+        {r.needsReview && <Alert severity="warning">{text('源端记录有变化，需复核','Source changed. Review required.')}</Alert>}
+      </Box>)}
+      <Stack direction="row">
+        {skip > 0 && <Button onClick={() => setSkip(skip - limit)}>{text('上一页','Previous')}</Button>}
+        {(history.data?.total ?? 0) > skip + limit && <Button onClick={() => setSkip(skip + limit)}>{text('下一页','Next')}</Button>}
+      </Stack>
+    </Stack>}
+  </>;
+}
+
+function HealthSummary({ patientId, role, state }: { patientId: string; role: string; state: RouteState }) {
+  const { text, label } = useInterface();
+  const result = useAsyncResource(useCallback(async (signal: AbortSignal) => {
+    const { data } = await assignedPatientsApi(role).getPatientHealthRecord(patientId, signal);
+    // The provider endpoint orders measurements by collection time, newest first.
+    const types = new Set<string>();
+    return checkedProviderRecord(data, patientId).vitalSigns.filter(row => {
+      const { type } = healthDataVitalDisplay(row);
+      if (types.has(type)) return false;
+      types.add(type);
+      return true;
+    }).slice(0, 3);
+  }, [patientId, role]));
+  return <Paper component="section" variant="outlined" sx={section} aria-label={text('健康状况', 'Health status')}>
+    <Typography component="h2" variant="h6">{text('健康状况', 'Health status')}</Typography>
+    <ReadState resource={result} label={text('生命体征', 'Vital signs')} />
+    {result.data?.length === 0 && <Typography variant="body2" color="text.secondary">
+      {text('暂无生命体征记录', 'No measurements yet')}
+    </Typography>}
+    {result.data?.map(row => {
+      const { type, value, unit } = healthDataVitalDisplay(row);
+      const flags = healthDataQualityFlags(row);
+      return <Stack key={type} spacing={0.25} mt={1}>
+        <Stack direction="row" justifyContent="space-between" gap={1} flexWrap="wrap">
+          <Typography>{label(vitalName(type)) || text('体征记录', 'Measurement')}</Typography>
+          <Typography fontWeight={600}>{healthDataValueText(value)} {unit}</Typography>
+        </Stack>
+        <Typography variant="caption" color="text.secondary">{row.source === 'device' && (row.metadata?.measurement_source === 'veepoo_wechat' ? text('手表 · ', 'Watch · ') : text('设备 · ', 'Device · '))}{text('采集时间 ', 'Collected ')}{date(row.recorded_at || '')}</Typography>
+        {flags.length > 0 && <Typography color="warning.main" variant="body2">{text('质量标记 ', 'Quality flags ')}{flags.join('、')}</Typography>}
+      </Stack>;
+    })}
+    {result.data && result.data.length > 0 && <Button component={Link} state={state}
+      to={'/app/' + (role === 'doctor' ? 'doctor' : 'health-manager') + '/health-records/' + encodeURIComponent(patientId) + '?entry=vitals'}>
+      {text('更多生命体征', 'More vital signs')}
+    </Button>}
+    <AssessmentHistory key={patientId} patientId={patientId} />
+  </Paper>;
 }
 
 function FunctionHistory({ patientId, href, state }: { patientId: string; href: string; state: RouteState }) {
@@ -431,6 +513,7 @@ export default function PatientPanorama({
       }}
     >
       <Stack spacing={2} sx={{ minWidth: 0 }}>
+        <HealthSummary patientId={patientId} role={role} state={state} />
         <Paper component="section" variant="outlined" sx={section}>
           <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} mb={1}>
             <Typography component="h2" variant="h6">

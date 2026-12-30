@@ -254,7 +254,7 @@ export default function EducationCoursePanel({ patientId, onMaterialsChange }: {
     return authorId === actorId ? '本人创建' : '其他账号创建';
   };
 
-  return <Stack spacing={2}>
+  const catalogView = (
     <Box component="section" aria-label="宣教资料库">
       <Stack spacing={1.5}>
         <Typography component="h2" variant="h6">宣教资料库</Typography>
@@ -290,7 +290,7 @@ export default function EducationCoursePanel({ patientId, onMaterialsChange }: {
             <Button size="small" aria-expanded={opened} onClick={() => setPreview(opened ? '' : key)}>
               {opened ? '收起预览' : kind === 'course' ? '查看课时' : '查看正文'}
             </Button>
-            {!receipt && <Button variant="contained" size="small" disabled={!canAssign} onClick={() => void assign(kind, entry.id)}>分配给当前患者</Button>}
+            {patientId && !receipt && <Button variant="contained" size="small" disabled={!canAssign} onClick={() => void assign(kind, entry.id)}>分配给当前患者</Button>}
             {opened && (kind === 'course' ? entry.lessons.map(lesson => <Box key={lesson.id} sx={{ my: 1, ml: 1 }}>
               <Typography variant="body2" fontWeight={600}>{lesson.title}</Typography>
               <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{lesson.body}</Typography>
@@ -299,6 +299,11 @@ export default function EducationCoursePanel({ patientId, onMaterialsChange }: {
         })}
       </Stack>
     </Box>
+  );
+  if (!patientId) return catalogView;
+
+  return <Stack spacing={2}>
+    {catalogView}
     {assigned.courses.length > 0 && <>
       <Typography component="h2" variant="h6">当前患者的课程回执</Typography>
       <CourseCards courses={assigned.courses} />

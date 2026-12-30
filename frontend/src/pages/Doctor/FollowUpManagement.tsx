@@ -83,6 +83,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
   const selectedPatientId = searchParams.get('patientId') || ALL_PATIENTS;
   const sourceAlertId = selectedPatientId === ALL_PATIENTS ? undefined : searchParams.get('sourceAlertId') || undefined;
   const filters: FollowUpFilters = {
+    pendingQueue: searchParams.get('queue') === 'pending' && !searchParams.has('status'),
     source_alert_id: sourceAlertId,
     status: followUpStatuses.find(item => item.value === searchParams.get('status'))?.value,
     follow_up_type: followUpTypes.find(item => item.value === searchParams.get('type'))?.value,
@@ -115,7 +116,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
   const { records: followUps, total, loading, error, statusCounts, reload: loadFollowUps } = useFollowUpWorkbench(
     identity, selectedPatientId, filters, page, pageSize, setPage);
   const applyFilters = (next: FollowUpFilters) => {
-    updateQuery({ page: undefined, status: next.status, type: next.follow_up_type, start: next.start_date || undefined,
+    updateQuery({ page: undefined, queue: next.pendingQueue && !next.status ? 'pending' : undefined, status: next.status, type: next.follow_up_type, start: next.start_date || undefined,
       end: next.end_date || undefined, name: next.patient_name });
   };
   const changePageSize = (size: number) => updateQuery({ page: undefined, pageSize: String(size) });
@@ -477,7 +478,9 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         '& button':{minHeight:44, maxWidth:'100%', whiteSpace:'normal', overflowWrap:'normal', wordBreak:'normal'},
         '& button[aria-pressed="true"]': { bgcolor: 'primary.main', color: 'primary.contrastText', fontWeight: 700 } }}>
         <Typography variant="body2" color="text.secondary" sx={{whiteSpace:'nowrap', flexShrink:0}}>{text('状态', 'Status')}</Typography>
+        <Button aria-pressed={Boolean(filters.pendingQueue)} onClick={() => applyFilters({ ...filters, pendingQueue: true, status: undefined })}>{text('随访待办', 'Pending visits')}</Button>
         <Button aria-pressed={!hasFilters} onClick={() => applyFilters({})}>{text('全部随访', 'All follow-ups')}</Button>
+        <Button aria-pressed={filters.status === 'pending_schedule'} onClick={() => applyFilters({ ...filters, status: 'pending_schedule' })}>{text('待安排', 'Needs scheduling')}</Button>
         <Button aria-pressed={filters.status === 'awaiting_fill'} onClick={() => applyFilters({ ...filters, status: 'awaiting_fill' })}>{text('待填写', 'Awaiting completion')}</Button>
         <Button aria-pressed={filters.status === 'in_review'} onClick={() => applyFilters({ ...filters, status: 'in_review' })}>{text('待医护审阅', 'Awaiting clinical review')}</Button>
         <Button aria-pressed={filters.status === 'overdue'} onClick={() => applyFilters({ ...filters, status: 'overdue' })}>{text('已逾期', 'Overdue')}</Button>

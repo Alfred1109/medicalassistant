@@ -74,7 +74,11 @@ test(
           { id: patient, name },
           { id: other, name: '王先生（合成病例）' },
         ];
-      if (p.endsWith('/health-records/' + other)) json = { id: other, name: '王先生（合成病例）' };
+      if (p.endsWith('/fill-tasks') && url.searchParams.get('assessment_history') === 'true') {
+        json = { patientId:url.searchParams.get('patient_id'), items:[{id:'a1', purpose:'initial_assessment', title:'步态量表',
+          projectId:1, formId:4, confirmedAt:stamp, needsReview:true}], total:1 };
+      }
+      if (p.endsWith('/health-records/' + other)) json = { id: other, name: '王先生（合成病例）', vitalSigns: [] };
       if (p.endsWith('/icf/categories')) json = { categories: [{id:'walk',code:'d450',name:'步行',domain:'activity',enabled:true}] };
       if (p.endsWith('/assessments')) {
         if (route.request().method() === 'POST') {
@@ -202,7 +206,10 @@ test(
           medicalHistory: [],
           rehabHistory: [],
           medications: [],
-          vitalSigns: [],
+          vitalSigns: [
+            { patient_id: patient, data_type: 'vital_sign', data_content: { type: 'heart_rate', value: 76, unit: 'bpm' }, recorded_at: stamp },
+            { patient_id: patient, data_type: 'vital_sign', data_content: { type: 'heart_rate', value: 80, unit: 'bpm' }, recorded_at: '2025-11-01' },
+          ],
         };
       if (p.endsWith('/chart')) {
         if (failChart) return route.fulfill({ status: 503, json: { detail: 'unavailable' } });
@@ -348,7 +355,18 @@ test(
     };
     await open();
     await page.getByText('打开随访审阅').waitFor();
-    for (const w of [1440, 390]) await capture('overview', w);
+    const health = page.getByRole('region',{name:'健康状况'});
+    await health.getByText('76 bpm').waitFor();
+    assert.equal(await health.getByText('80 bpm').count(), 0);
+    await health.getByText('心率', {exact:true}).waitFor();
+    assert.ok((await health.getByRole('link',{name:'更多生命体征'}).getAttribute('href')).endsWith(patient + '?entry=vitals'));
+    for (const w of [1440, 390, 320]) await capture('overview', w);
+    assert.equal(requests.filter(p => p.endsWith('/fill-tasks')).length,0);
+    await health.getByRole('button',{name:'评估记录',exact:true}).click();
+    await health.getByText('步态量表 · 初评').waitFor();
+    await health.getByText('源端记录有变化，需复核').waitFor();
+    if (process.env.REHAB_HOME_EVIDENCE) await page.screenshot({path:path.join(process.env.REHAB_HOME_EVIDENCE,'assessment-history.png')});
+    await health.getByRole('button',{name:'收起评估记录'}).click();
     assert.equal(requests.filter((p) => p.endsWith('/episode')).length, 0);
     const choose = async (title) => {
       await page.getByRole('combobox', { name: '选择康复方案' }).click();

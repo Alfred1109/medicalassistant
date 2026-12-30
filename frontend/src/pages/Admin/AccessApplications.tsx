@@ -13,7 +13,7 @@ import { useAsyncResource } from '../../hooks/useAsyncResource';
 
 type Status = 'pending' | 'approved' | 'rejected';
 type Candidate = { id: string; name: string };
-interface Application { id: string; requested_role: string; note: string; status: Status; created_at?: string; local_user_id?: string; reason?: string }
+interface Application { invitation?: { project_name:string; project_id:number; inviter_name:string }; id: string; requested_role: string; note: string; status: Status; created_at?: string; local_user_id?: string; reason?: string }
 const roles: Record<string, [string, string]> = { patient: ['患者', 'Patient'], doctor: ['医生', 'Doctor'], health_manager: ['康复治疗师', 'Rehabilitation therapist'] };
 const states: Record<Status, [string, string]> = { pending: ['待审核', 'Pending'], approved: ['已通过', 'Approved'], rejected: ['已拒绝', 'Rejected'] };
 
@@ -77,6 +77,8 @@ function Review({ row, close, completed, refresh }: { row: Application; close: (
       if (isAxiosError(error) && error.response?.data?.detail?.code === 'APPLICATION_NOT_PENDING') {
         setResolvedElsewhere(true);
         setFailed(text('该申请已离开待审核队列。', 'This application has left the pending queue.'));
+      } else if (isAxiosError(error) && ['IDENTITY_REVIEW_REQUIRED','INVITATION_INVALID'].includes(error.response?.data?.detail?.code)) {
+        setFailed(text('信息待核验，请核对 MedVault 项目、邀请人和患者档案。', 'Verify the MedVault project, inviter and patient record.'));
       } else {
         setFailed(text('处理结果未确认，请核对人员和申请状态后再试。', 'Decision unconfirmed. Check the account and application status before retrying.'));
       }
@@ -92,7 +94,7 @@ function Review({ row, close, completed, refresh }: { row: Application; close: (
             <Typography variant="subtitle1" fontWeight={700}>{text(...(roles[row.requested_role] || [row.requested_role, row.requested_role]))}</Typography>
             <Chip size="small" label={text(...states[row.status])} />
           </Stack>
-          <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{row.note || text('未填写说明', 'No note')}</Typography>
+          <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{row.invitation ? <>{row.invitation.project_name} · #{row.invitation.project_id} · {row.invitation.inviter_name}<br/>{text('申请编号 ', 'Request ID ')}{row.id}</> : row.note || text('未填写说明', 'No note')}</Typography>
         </Stack>
         {row.status === 'pending' && !resolvedElsewhere && <>
           <Tabs value={decision} onChange={(_, next) => { setDecision(next); setFailed(''); }} aria-label={text('处理方式', 'Decision type')}>
@@ -205,7 +207,7 @@ function ApplicationQueue() {
           sx={{ gap: 2, px: { xs: 2, sm: 3 }, py: 2 }}>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{text(...(roles[row.requested_role] || [row.requested_role, row.requested_role]))}</Typography>
-            <Typography variant="body2" color="text.secondary" noWrap>{row.note || text('未填写说明', 'No note')}</Typography>
+            <Typography variant="body2" color="text.secondary" noWrap={!row.invitation} sx={{overflowWrap:'anywhere'}}>{row.invitation ? <>{row.invitation.project_name} · #{row.invitation.project_id} · {row.invitation.inviter_name}<br/>{text('申请编号 ', 'Request ID ')}{row.id}</> : row.note || text('未填写说明', 'No note')}</Typography>
             {createdAt && Number.isFinite(createdAt.valueOf()) && <Typography variant="caption" color="text.secondary">{dateFormat.format(createdAt)}</Typography>}
           </Box>
           <Stack direction="row" alignItems="center" gap={0.25} color="primary.main" sx={{ flexShrink: 0 }}>

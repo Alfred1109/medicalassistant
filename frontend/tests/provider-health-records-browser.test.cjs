@@ -52,7 +52,7 @@ async function applicationBundle() {
 function record(patient) {
   return { id: patient, name: patient === 'patient-a' ? '合成患者甲' : patient === 'patient-b' ? '合成患者乙' : '迟到患者不得显示',
     age: 60, gender: '女', height: 160, weight: 60, bloodType: '未记录', allergies: [], emergencyContact: '未设置',
-    medicalHistory: [], rehabHistory: [], medications: [], vitalSigns: [{ _id: `${patient}-fact`,
+    medicalHistory: [], rehabHistory: [], medications: [], vitalSigns: [{ patient_id: patient, _id: `${patient}-fact`,
       data_type: 'vital_sign', data: { type: 'heart_rate', value: patient === 'patient-a' ? 131 : 77, unit: 'bpm' },
       recorded_at: '2026-11-15T01:02:03', source: 'device',
       metadata: { quality_flags: patient === 'patient-a' ? ['out_of_range:heart_rate'] : [],

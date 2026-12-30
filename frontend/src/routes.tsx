@@ -1,3 +1,4 @@
+import { PatientInvitation, invitationReturn } from './pages/Auth/PatientInvitation';
 import React from 'react';
 import { Navigate, Route, useLocation, useParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -215,8 +216,12 @@ export const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ childr
 
 // Public Route Component (accessible only if NOT authenticated)
 export const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { token, user, checking, mode } = useSelector((state: RootState) => state.auth);
+  const location = useLocation();
+  const { token, user, checking, mode, identityState } = useSelector((state: RootState) => state.auth);
   if (checking) return <LoadingFallback />;
+  const invitation = location.pathname === '/auth/oidc/complete' && !new URLSearchParams(location.search).has('error')
+    && (user || identityState === 'pending_binding') && invitationReturn();
+  if (invitation) return <Navigate to={'/invite?code=' + invitation} replace />;
   const isAuthenticated = Boolean(user && (mode === 'oidc' || token));
   
   if (isAuthenticated) {
@@ -398,6 +403,7 @@ export const appRouteElements = (
     <Route path="/doctor/*" element={<LegacyRedirect to="/app/doctor" />} />
     <Route path="/health-manager/*" element={<LegacyRedirect to="/app/health-manager" />} />
 
+    <Route path="/invite" element={<PatientInvitation />} />
     {/* Public routes (Auth) */}
     <Route 
       path="/auth" 

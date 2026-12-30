@@ -1,5 +1,10 @@
 export const CLINICAL_RECORD_TABS = ['portrait', 'education', 'reports', 'outcomes', 'voice', 'indicators', 'scope'];
 
+export function trainingView(params: URLSearchParams) {
+  if (params.get('feedbackId')) return 'review';
+  return params.get('view') === 'training' ? 'guidance' : 'report';
+}
+
 export type PatientDirectoryContext = { actorId: string; role: string; keyword: string; page: number; patientId: string; patientName: string };
 
 export function patientWorkspaceReturn(role: string, patientId: string, destination: unknown, selectedPlan?: string | null): string {

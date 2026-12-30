@@ -1,3 +1,4 @@
+import { InvitationBadge, MyAssessments } from '../Auth/PatientInvitation';
 import ProfileCollections from './ProfileCollections';
 import HelpPage from './HelpPage';
 import { usePageBack } from '../../components/Layout/useWorkspaceHistory';
@@ -134,6 +135,8 @@ const Profile = () => {
         </Box>
         <Button startIcon={<ManageAccountsOutlined />} sx={{ px:1, minHeight:44, ml:'auto' }} onClick={() => setParams({ view: 'account' })}>{uiLabel("个人资料")}</Button>
       </Paper>
+      {mode === 'oidc' && staff && <InvitationBadge key={user.id} />}
+      {mode === 'oidc' && role === 'patient' && <MyAssessments key={user.id} />}
       {personal && <ProfileCollections sections={staff ? CLINICAL_SECTIONS[role].profile : PATIENT_PROFILE_SECTIONS} staff={staff} />}
       {personal ? <Paper sx={{ mt:2, p:1 }}>
         {[

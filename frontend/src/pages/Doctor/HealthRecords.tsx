@@ -30,7 +30,7 @@ import { assignedPatientsApi } from '../../services/api';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { RootState } from '../../store';
 import { PatientHealthRecord } from '../../types/patient.types';
-import { healthDataPayload, healthDataQualityFlags, healthDataType, healthDataValueText } from '../../utils/healthDataFacts';
+import { checkedProviderRecord, vitalName, healthDataPayload, healthDataQualityFlags, healthDataType, healthDataValueText } from '../../utils/healthDataFacts';
 import { formatAppDate } from '../../utils/dateTime';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { scopedPlanContext, planReturn, patientWorkspaceReturn, type PatientDirectoryContext } from '../../utils/clinicalNavigation';
@@ -75,13 +75,13 @@ const emptyHealthRecord: PatientHealthRecord = {
 };
 
 const HealthRecords: React.FC = () => {
-  const { text } = useInterface();
+  const { text, label } = useInterface();
   const location = useLocation();
   const previous = React.useContext(WorkspaceHistory)?.previous?.path;
   const workspaceState = location.state as { returnTo?: string; patientDirectory?: PatientDirectoryContext } | null;
   const { patientId } = useParams<{ patientId: string }>();
   const navigate = useNavigate();
-  const [tabValue, setTabValue] = useState(0);
+  const [tabValue, setTabValue] = useState(() => new URLSearchParams(location.search).get('entry') === 'vitals' ? 3 : 0);
   const role = useSelector((state: RootState) => state.auth.user?.role);
   const actorId = useSelector((state: RootState) => state.auth.user?.id);
   const planContext = actorId && role && patientId
@@ -94,7 +94,7 @@ const HealthRecords: React.FC = () => {
   const loadRecord = useCallback(async (signal: AbortSignal) => {
     if (!actorId || !patientId) throw Error('需要重新核对当前账号和患者');
     const response = await assignedPatientsApi(role).getPatientHealthRecord(patientId, signal);
-    return response.data;
+    return checkedProviderRecord(response.data, patientId);
   }, [role, patientId, actorId]);
   const { data: healthRecord, loading, error: loadError, reload } =
     useAsyncResource(loadRecord, Boolean(patientId) && (role === 'doctor' || role === 'health_manager'));
@@ -193,14 +193,9 @@ const HealthRecords: React.FC = () => {
           <Grid item xs={12}>
             <Card variant="outlined">
               <CardContent sx={{ p: { xs: 2, sm: 2.5 }, '&:last-child': { pb: { xs: 2, sm: 2.5 } } }}>
-                <Box display="flex" alignItems="baseline" flexWrap="wrap" gap={1.5} mb={1.25}>
-                  <Typography variant="h5" component="h2">
-                    {record.name || '未知患者'}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    基本信息
-                  </Typography>
-                </Box>
+                <Typography variant="h6" component="h2" mb={1.25}>
+                  {text('基本信息', 'Basic information')}
+                </Typography>
                 <Divider sx={{ mb: 1.5 }} />
                 <Grid container spacing={2}>
                   <Grid item xs={6} sm={4} md={2}>
@@ -415,7 +410,7 @@ const HealthRecords: React.FC = () => {
                             disableTypography
                             primary={
                               <Box display="flex" justifyContent="space-between">
-                                <Typography variant="subtitle1">{healthDataType(vitalSign) || '体征记录'}</Typography>
+                                <Typography variant="subtitle1">{label(vitalName(healthDataType(vitalSign))) || text('体征记录', 'Measurement')}</Typography>
                                 <Typography variant="body2" color="textSecondary">
                                   {formatAppDate(vitalSign.recorded_at, 'localeZh24', { assumeUtc: true, empty: '时间未提供' })}
                                 </Typography>

@@ -17,6 +17,7 @@ export interface FillTaskRemoteRefs {
 }
 
 export interface FillTask {
+  assessment?: { needsReview: boolean; purpose: 'initial_assessment' | 'reassessment'; title?: string | null; version?: number | null };
   followupVisitId?: string | null;
   id: string;
   patientId: string;
@@ -144,6 +145,8 @@ export interface FillCandidateForm {
   purpose: CreateFillTaskPayload['formPurpose'];
   title: string;
 }
+
+export type AssessmentForm = FillCandidateForm & { project_id: number };
 
 export interface FillCandidateReference {
   project_id: number;
@@ -274,9 +277,30 @@ const buildCreatePayload = (payload: CreateFillTaskPayload): Record<string, unkn
 });
 
 export const formIntegrationService = {
-  async listFillCandidates(skip = 0, limit = 50, signal?: AbortSignal, patientId?: string): Promise<FillCandidatesPage> {
+  async assessmentEntry(form: AssessmentForm | undefined, signal: AbortSignal) {
+    const entry = await apiClient.get<Pick<AssessmentForm, 'binding_id' | 'version' | 'purpose'> & { url: string }>(
+      '/integrations/forms/assessment-entry', { params: { binding_id: form?.binding_id ?? 'directory' }, signal });
+    const url = new URL(entry.url);
+    if (!form) {
+      if (entry.binding_id !== 'directory' || url.protocol !== 'https:' ||
+        entry.url !== url.origin + '/questionnaire/list') throw Error('Invalid assessment directory');
+      return entry.url;
+    }
+    const path = `/questionnaire/projects/${form.project_id}/questionnaires/${form.form_id}/fill`;
+    if (entry.binding_id !== form.binding_id || entry.version !== form.version || entry.purpose !== form.purpose ||
+      url.protocol !== 'https:' || entry.url !== url.origin + path) throw Error('Invalid assessment entry');
+    return entry.url;
+  },
+
+  async assessmentForms(skip: number, limit: number, signal: AbortSignal) {
+    return apiClient.get<{forms: AssessmentForm[]; total: number}>('/integrations/forms/fill-candidates', {
+      params: { skip, limit, assessment: 'forms' }, signal,
+    });
+  },
+
+  async listFillCandidates(skip = 0, limit = 50, signal?: AbortSignal, patientId?: string, assessment?: string): Promise<FillCandidatesPage> {
     return apiClient.get<FillCandidatesPage>('/integrations/forms/fill-candidates', {
-      params: { skip, limit, ...(patientId ? { patient_id: patientId } : {}) }, signal,
+      params: { skip, limit, ...(assessment ? { assessment } : {}), ...(patientId ? { patient_id: patientId } : {}) }, signal,
     });
   },
 

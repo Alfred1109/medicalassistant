@@ -6,7 +6,7 @@ import httpClient from '../../services/httpClient';
 import type { AppDispatch } from '../../store';
 import { checkAuthStatus, signOut } from '../../store/slices/authSlice';
 
-type Application = { status: 'pending' | 'rejected' | 'approved'; reason?: string | null };
+type Application = { receipt?: string; status: 'pending' | 'rejected' | 'approved'; reason?: string | null };
 type View = 'loading' | 'ready' | 'pending' | 'approved' | 'unavailable';
 
 function parseApplication(data: unknown): Application | null {
@@ -16,7 +16,10 @@ function parseApplication(data: unknown): Application | null {
   if (row.status !== 'pending' && row.status !== 'approved' && row.status !== 'rejected') {
     throw new Error('Invalid application status');
   }
-  return { status: row.status, reason: typeof row.reason === 'string' ? row.reason : null };
+  const { invitation, id } = data as { invitation?: { project_name?: unknown; inviter_name?: unknown }; id?: unknown };
+  const receipt = typeof invitation?.project_name === 'string' && typeof invitation.inviter_name === 'string'
+    && typeof id === 'string' && /^[a-f0-9]{24}$/.test(id) ? [invitation.project_name, invitation.inviter_name, id].join(' · ') : undefined;
+  return { receipt, status: row.status, reason: typeof row.reason === 'string' ? row.reason : null };
 }
 
 /** A verified identity needs explicit review before it can access clinical records. */
@@ -26,6 +29,7 @@ export default function AccessRequest() {
   const [role, setRole] = useState('patient');
   const [note, setNote] = useState('');
   const [view, setView] = useState<View>('loading');
+  const [receipt, setReceipt] = useState<string>();
   const [reason, setReason] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -50,6 +54,7 @@ export default function AccessRequest() {
       const { data } = await httpClient.get('/auth/access-applications/mine', { signal: request.signal });
       const application = parseApplication(data);
       if (request.signal.aborted) return;
+      setReceipt(application?.receipt);
       setReason(application?.status === 'rejected' ? application.reason || '' : null);
       setView(application?.status === 'pending' ? 'pending' : application?.status === 'approved' ? 'approved' : 'ready');
       if (afterSubmission && application?.status !== 'pending' && application?.status !== 'approved') {
@@ -83,6 +88,7 @@ export default function AccessRequest() {
       if (!receipt || (receipt.status !== 'pending' && receipt.status !== 'approved')) throw new Error('Unconfirmed receipt');
       if (request.signal.aborted) return;
       setReason(null);
+      setReceipt(receipt.receipt);
       setView(receipt.status);
     } catch {
       if (!request.signal.aborted) await loadApplication(true);
@@ -110,6 +116,7 @@ export default function AccessRequest() {
     </Typography>
     <Stack spacing={1.5} sx={{ mt: 2.5, textAlign: 'left' }}>
       {view === 'loading' && <Alert severity="info" role="status">{text('正在查看申请状态…', 'Checking request status…')}</Alert>}
+      {view === 'pending' && receipt && <Typography sx={{ overflowWrap:'anywhere' }}>{text('邀请项目、邀请人和申请编号', 'Project, inviter and request ID')}<br/>{receipt}</Typography>}
       {view === 'pending' && <Alert severity="success" role="status">{text('申请已提交，等待管理员关联到已有人员。', 'Request submitted. An administrator will link it to an existing person.')}</Alert>}
       {view === 'approved' && <Alert severity="info" role="status">{text('申请已处理，请重新检查关联状态。', 'Your request has been processed. Check your access again.')}</Alert>}
       {reason !== null && <Alert severity="warning">{reason

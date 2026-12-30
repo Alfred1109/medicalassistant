@@ -103,6 +103,16 @@ test('access review keeps account searches across pagination and handles complet
   await dialog.getByText('该申请已离开待审核队列。').waitFor();
   await dialog.getByRole('button', { name: '返回并刷新列表' }).click();
   await page.getByText('没有待审核的申请。').waitFor();
+  const id = 'ab'.repeat(12);
+  applications.push({ id, requested_role:'patient', status:'pending',
+    invitation:{project_name:'示例康复项目',project_id:12,inviter_name:'示例邀请人'} });
+  await page.reload();
+  await page.getByRole('button', { name: /示例康复项目/ }).press('Enter');
+  await dialog.getByText(/示例邀请人/).waitFor();
+  assert.ok((await dialog.innerText()).includes(id));
+  await capture(page, 'invitation-approval-');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
   await page.getByRole('tab', { name: '已拒绝' }).click();
   await page.reload();
   await page.getByRole('tab', {name:'已拒绝',selected:true}).waitFor();

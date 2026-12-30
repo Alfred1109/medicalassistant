@@ -76,6 +76,7 @@ export interface FollowUpHandoffCandidate {
 }
 
 export interface FollowUpFilters {
+  pendingQueue?: boolean;
   source_alert_id?: string;
   follow_up_type?: string;
   status?: string;
@@ -85,10 +86,11 @@ export interface FollowUpFilters {
 }
 
 export interface FollowUpWorkbenchQuery {
+  include_appointment_requests?: boolean;
   sort_order?: 'asc' | 'desc';
   patient_id?: string;
   source_alert_id?: string;
-  status?: string;
+  status?: string | string[];
   follow_up_type?: string;
   start_date?: string;
   end_date?: string;

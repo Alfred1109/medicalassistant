@@ -1,8 +1,9 @@
+import { formatAppDate } from '../../utils/dateTime';
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { usePageBack } from '../../components/Layout/useWorkspaceHistory';
-import { useParams, useLocation } from 'react-router-dom';
+import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { RootState } from '../../store';
 import { Alert, Box, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
@@ -61,7 +62,10 @@ const FormFillEmbedPage: React.FC = () => {
   const role = useSelector((state: RootState) => state.auth.user?.role);
   const rolePrefix = role === 'admin' ? 'admin' : role === 'health_manager' ? 'health-manager' : 'doctor';
   const returnTo = resolveFormFillReturnTo((location.state as { returnTo?: unknown } | null)?.returnTo, rolePrefix);
-  const scopedPatient = new URLSearchParams(returnTo.split('?')[1]).get('patientId');
+  const navigate = useNavigate();
+  const expectedPatient = location.state?.assessmentPatient;
+  const scopedPatient = new URLSearchParams(returnTo.split('?')[1]).get('patientId')
+    || (typeof expectedPatient === 'string' ? expectedPatient : null);
   const actorId = useSelector((state: RootState) => state.auth.user?.id);
   const authMode = useSelector((state: RootState) => state.auth.mode);
   const authToken = useSelector((state: RootState) => state.auth.token);
@@ -91,7 +95,7 @@ const FormFillEmbedPage: React.FC = () => {
     }
     formIntegrationService.getFillTask(taskId).then(loaded => {
       if (sequence.current !== generation) return;
-      if (scopedPatient && (loaded.patientId !== scopedPatient || loaded.id !== taskId)) throw new Error('患者或任务不匹配');
+      if (loaded.id !== taskId || (scopedPatient && loaded.patientId !== scopedPatient)) throw new Error('患者或任务不匹配');
       setTask(loaded);
       setPhase(loaded.status === 'confirmed' ? 'confirmed' : 'idle');
     }).catch(() => {
@@ -102,7 +106,7 @@ const FormFillEmbedPage: React.FC = () => {
     return () => { sequence.current += 1; };
   }, [taskId, actorId, authMode, authToken, scopedPatient]);
 
-  const confirm = async () => {
+  const confirm = React.useCallback(async () => {
     if (!taskId || busy.current) return;
     const generation = sequence.current;
     busy.current = true;
@@ -111,7 +115,7 @@ const FormFillEmbedPage: React.FC = () => {
     try {
       const result = await formIntegrationService.confirmFillTask(taskId);
       if (generation !== sequence.current) return;
-      if (scopedPatient && (result.patientId !== scopedPatient || result.id !== taskId)) throw new Error('患者或任务不匹配');
+      if (result.id !== taskId || result.patientId !== task?.patientId) throw new Error('患者或任务不匹配');
       setTask(result);
       setPhase(result.status === 'confirmed' ? 'confirmed' : opened ? 'ready' : 'idle');
       if (result.status !== 'confirmed') setMessage('尚未核实到已提交答卷，可以继续填写后再确认');
@@ -122,7 +126,7 @@ const FormFillEmbedPage: React.FC = () => {
     } finally {
       if (generation === sequence.current) busy.current = false;
     }
-  };
+  }, [taskId, task, opened]);
 
   useEffect(() => {
     const handler = (event: MessageEvent) => {
@@ -131,7 +135,7 @@ const FormFillEmbedPage: React.FC = () => {
     };
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
-  }, []);
+  }, [confirm]);
 
   const sourceExpired = Boolean(task?.remoteStatus && EXPIRED_SOURCE_STATUSES.includes(task.remoteStatus));
   const available = task && !sourceExpired && ['session_created', 'waiting_fill'].includes(task.status);
@@ -154,32 +158,52 @@ const FormFillEmbedPage: React.FC = () => {
       setMessage(fillLaunchError(error));
       setPhase('idle');
       void formIntegrationService.getFillTask(taskId).then(loaded => {
-        if (generation === sequence.current) setTask(loaded);
+        if (generation === sequence.current && loaded.id === taskId && loaded.patientId === task.patientId) setTask(loaded);
       }).catch(() => undefined);
     } finally {
       if (generation === sequence.current) busy.current = false;
     }
   };
 
+  const needsReview = task?.assessment && (task.assessment.needsReview ||
+    (task.status === 'confirmed' && !task.confirmation?.response_id));
   const context = task && <Stack spacing={1}>
     {task.visitName && <Typography sx={{ overflowWrap: 'anywhere' }}>{text('访视：', 'Visit: ')}{task.visitName}</Typography>}
     {task.remoteRefs?.questionnaire_id != null && <Typography sx={{overflowWrap:'anywhere'}}>
       {text('问卷编号', 'Questionnaire ID')} {task.remoteRefs.questionnaire_id}
     </Typography>}
-    {task.sourceAttention
-      ? <Alert severity="warning">{sourceAttentionMessage(task.sourceAttention, text)}</Alert>
+    {task.assessment && (task.sourceAttention || needsReview)
+      ? <Alert severity="warning">{text('评估回执待复核，请核对来源答卷。','Check the source response before proceeding.')}</Alert>
+      : task.sourceAttention ? <Alert severity="warning">{sourceAttentionMessage(task.sourceAttention, text)}</Alert>
+      : task.assessment && task.status === 'confirmed' ? null
       : <Typography>{text('任务状态：', 'Task status: ')}{fillTaskStatus(task.status, text)}</Typography>}
   </Stack>;
 
+  const assessment = task?.assessment;
+  const clinicalAssessment = assessment && (role === 'doctor' || role === 'health_manager');
   if (phase === 'confirmed') return <Paper sx={{ p: { xs: 2, sm: 4 }, maxWidth: 720, mx: 'auto', mt: 4 }}>
-    <WorkspaceHeading title={text('问卷填报任务', 'Form filling task')} />
+    <WorkspaceHeading title={clinicalAssessment ? text('评估回执', 'Assessment receipt') : text('问卷填报任务', 'Form filling task')} />
+    {clinicalAssessment && task && <Stack spacing={1} mb={1} sx={{overflowWrap:'anywhere'}}>
+      <Typography>{assessment.title} · {assessment.purpose === 'initial_assessment' ? text('初评','Initial') : text('复评','Reassessment')}
+        {assessment.version && text(' · 版本 ', ' · Version ') + assessment.version}</Typography>
+      <Typography>{text('患者编号尾号 ', 'Patient ID ending ')}{task.patientId.slice(-4)}
+        {text(' · 项目 ', ' · Project ')}{task.remoteRefs.project_id}{text(' · 受试者 ', ' · Subject ')}{task.remoteRefs.subject_id}</Typography>
+      {task.confirmation?.submitted_at && <Typography>{text('提交时间 ', 'Submitted ')}
+        {formatAppDate(task.confirmation.submitted_at, 'minute', { assumeUtc:true, invalid:'—' })}</Typography>}
+      {task.confirmedAt && <Typography>{text('核实时间 ', 'Verified ')}
+        {formatAppDate(task.confirmedAt, 'minute', { assumeUtc:true, invalid:'—' })}</Typography>}
+    </Stack>}
     {context}
     {task?.confirmation && <Typography sx={{mt:1, overflowWrap:'anywhere'}}>
       {text('答卷标识', 'Response ID')} {task.confirmation.response_id}
     </Typography>}
-    {!task?.sourceAttention && <Alert sx={{mt:2}} severity="success">
-      {text('答卷已核实提交，等待医护审阅。', 'Submission verified. Awaiting clinical review.')}
+    {!task?.sourceAttention && !needsReview && <Alert sx={{mt:2}} severity="success">
+      {assessment ? text('评估答卷已核实提交。','Assessment submission verified.') : text('答卷已核实提交，等待医护审阅。', 'Submission verified. Awaiting clinical review.')}
     </Alert>}
+    {clinicalAssessment && !task?.sourceAttention && !needsReview && <Button
+      sx={{mt:2}} variant="contained" onClick={() => navigate(`/app/${rolePrefix}/form-fill?start=assessment`, { replace:true })}>
+      {text('继续评估下一位', 'Assess next patient')}
+    </Button>}
     <Button sx={{ mt: 3 }} onClick={() => returnToList(returnTo)}>{uiLabel("返回任务列表")}</Button>
   </Paper>;
 

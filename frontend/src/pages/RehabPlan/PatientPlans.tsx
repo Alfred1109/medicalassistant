@@ -136,7 +136,7 @@ export function FeedbackAttachments({ planId, items, onVideo }: { planId: string
   return <Stack spacing={1}>{items.map(item => <FeedbackFile key={planId + item.id} onVideo={onVideo} planId={planId} item={item} />)}</Stack>;
 }
 
-function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable }: { plan: PublishedRehabPlan; itemId: string; isExercise: boolean; onSaved: (notice: string) => void; onUnavailable: () => void }) {
+function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable, slot }: { slot?: string; plan: PublishedRehabPlan; itemId: string; isExercise: boolean; onSaved: (notice: string) => void; onUnavailable: () => void }) {
   const { label: uiLabel, text } = useInterface();
   const isDiet = plan.items.some(item => item.item_id === itemId && item.intervention_type === 'diet');
   const [mealType, setMealType] = useState<DietDiaryEntry['meal_type'] | ''>('');
@@ -154,6 +154,7 @@ function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable }: { pl
   const [when, setWhen] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [uploadProgress, setUploadProgress] = useState<number>();
   const [files, setFiles] = useState<File[]>([]);
   const attempt = useRef<string | null>(null);
   const uploaded = useRef<{ key: string; id: string }[]>([]);
@@ -197,14 +198,23 @@ function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable }: { pl
         const key = `${file.name}:${file.size}:${file.lastModified}`;
         const existing = uploaded.current.find(item => item.key === key);
         if (existing) { mediaIds.push(existing.id); continue; }
-        const { data } = await rehabPublications.uploadFeedbackMedia(plan.id, file);
+        setUploadProgress(0);
+        const { data } = await rehabPublications.uploadFeedbackMedia(plan.id, file, setUploadProgress);
+        setUploadProgress(undefined);
         if (!data?.id) throw new Error('附件没有保存成功');
         uploaded.current.push({ key, id: data.id });
         mediaIds.push(data.id);
       }
       const { data: receipt } = await rehabPublications.submitFeedback(plan.id, { event_id: attempt.current, version_id: plan.version_id,
-        prescription_item_id: itemId, execution_status: status, feelings: feelings.trim(),
+        prescription_item_id: itemId, training_slot: slot, execution_status: status, feelings: feelings.trim(),
         performed_at: new Date(when).toISOString(), media_ids: mediaIds, ...(diary ? { diet_log: diary } : {}) });
+      const saved = receipt?.feedback;
+      if (slot && (!saved || saved.plan_id !== plan.id || saved.version_id !== plan.version_id ||
+        saved.prescription_item_id !== itemId || saved.training_slot !== slot || saved.event_id !== attempt.current ||
+        saved.execution_status !== status)) {
+        setError('未收到匹配的训练回执，请保留视频并重试。');
+        return;
+      }
       const notice = receipt?.pose_binding_pending
         ? text('反馈已保存，视频分析尚未关联。查看执行记录时会重试，无需重复提交。', 'Feedback saved. Video analysis will reconnect when you open the record. No need to resubmit.')
         : isDiet ? text('饮食记录已提交，医护可以查看。', 'Your care team can now see your meal entry.')
@@ -217,7 +227,7 @@ function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable }: { pl
       if (code === 403 || code === 404) { onUnavailable(); return; }
       setError(code === 409 ? uiLabel("方案已更新或本次提交发生冲突，请刷新方案后重新确认再提交。") :
         code === 422 ? uiLabel("反馈内容或执行时间不符合要求，请检查后重试。") : uiLabel("反馈提交失败，请检查网络后重试。"));
-    } finally { setPending(false); }
+    } finally { setPending(false); setUploadProgress(undefined); }
   };
   return <Stack spacing={1.5} sx={{ mt: 2 }}>
     <Typography variant="subtitle2">{isDiet ? text('记录一餐', 'Log a meal') : uiLabel("填写执行情况和感受")}</Typography>
@@ -264,6 +274,7 @@ function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable }: { pl
       </Stack>
     </Paper>}
     {error && <Alert severity="error">{error}</Alert>}
+    {pending && <Typography role="status">{uploadProgress === undefined ? '正在提交反馈…' : `正在上传附件 · ${uploadProgress}%`}</Typography>}
     <Box><Button variant={isDiet && files.length > 0 && !accepted ? "outlined" : "contained"} disabled={pending || recognizing || Boolean(draft && !accepted)} onClick={submit}>{isDiet ? text('提交饮食记录', 'Submit meal entry') : uiLabel("提交反馈")}</Button></Box>
   </Stack>;
 }
@@ -319,6 +330,25 @@ function SupplementForm({ planId, feedbackId, onSaved }: { planId: string; feedb
   </Stack>;
 }
 
+function ScheduledFeedback({ chosen, choose, ...props }: React.ComponentProps<typeof FeedbackForm> & {
+  chosen?: string; choose: (slot: string) => void;
+}) {
+  const pending = props.plan.training_today?.items.filter(row => row.item_id === props.itemId && row.status === 'pending') ?? [];
+  const slot = pending.find(row => row.slot === chosen)?.slot ?? pending[0]?.slot;
+  const [visited, setVisited] = useState<string[]>([]);
+  useEffect(() => {
+    if (slot) setVisited(values => values.includes(slot) ? values : [...values, slot]);
+  }, [slot]);
+  if (!slot) return <Alert severity="info">本项今天没有待提交的训练。</Alert>;
+  return <Box sx={{ mt: 2 }}>
+    <TextField fullWidth select size="small" label="训练场次（北京时间）" value={slot} onChange={event => choose(event.target.value)}>
+      {pending.map(row => <MenuItem key={row.slot} value={row.slot}>{row.slot.replace('T', ' ')}</MenuItem>)}
+    </TextField>
+    {pending.filter(row => row.slot === slot || visited.includes(row.slot)).map(row =>
+      <Box key={row.slot} hidden={row.slot !== slot}><FeedbackForm {...props} slot={row.slot} /></Box>)}
+  </Box>;
+}
+
 function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: PublishedRehabPlan; history: PatientRehabFeedback[]; onFeedbackSaved: () => void; onUnavailable: () => void }) {
   const { label: uiLabel } = useInterface();
   const { hash, key, state } = useLocation();
@@ -326,7 +356,10 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
   const [returnAnchor] = useState(visit?.exerciseReturn?.anchor);
   const actorId = useSelector((s: RootState) => s.auth.user?.id);
   const assistantUrl = '/app/patient/assistant?version=' + plan.version_id;
-  const firstExercise = plan.items.find(item => item.intervention_type === 'exercise');
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const choose = (id: string, slot: string) => setChosen(values => ({ ...values, [id]: slot }));
+  const next = plan.training_today?.items.find(row => row.status === 'pending');
+  const firstExercise = plan.items.find(item => item.item_id === next?.item_id) ?? plan.items.find(item => item.intervention_type === 'exercise');
   const resumed = returnAnchor && plan.items.find(item => item.intervention_type === 'exercise'
     && exerciseAnchorId(plan, item.item_id) === returnAnchor);
   const target = resumed || (hash === '#diet-feedback' ? plan.items.find(item => item.intervention_type === 'diet')
@@ -346,6 +379,18 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
   }, [open]);
   return <Stack spacing={2}>
     <WorkspaceHeading mb={0} title={plan.content.name || uiLabel("康复方案")} />
+    {!!plan.training_today?.total && <Paper variant="outlined" sx={{ p: 2 }}>
+      <Typography variant="h6" role="status">今日训练 · 已提交 {plan.training_today.submitted}/{plan.training_today.total}</Typography>
+      {plan.training_today.items.map(row => <Stack sx={{ mt: 1 }} key={row.item_id + row.slot} direction="row" alignItems="center" justifyContent="space-between" gap={1}>
+        <Typography variant="body2">{row.slot.slice(11)} · {row.name}</Typography>
+        {row.feedback_id && row.status !== 'submitted' ? <Button component={RouterLink} to={'#feedback-' + row.feedback_id} state={state}>
+          {row.status === 'verified' ? '查看指导' : '去补交'}
+        </Button> : row.feedback_id ? <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>
+          等待指导
+        </Typography> : <Button component={RouterLink} to={'#' + exerciseAnchorId(plan, row.item_id)} state={state}
+          aria-label={row.slot.slice(11) + ' ' + row.name + ' 去训练'} onClick={() => choose(row.item_id, row.slot)}>去训练</Button>}
+      </Stack>)}
+    </Paper>}
     {plan.completion && <Alert severity="success">
       {uiLabel('本阶段康复已完成')} · {dateText(plan.completion.completed_at)}
       <Typography sx={{ whiteSpace: 'pre-wrap' }}>{plan.completion.note}</Typography>
@@ -363,7 +408,7 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
         '& a': { minHeight: 44, flex: { xs: '1 1 7rem', sm: '0 1 auto' }, px: 1 },
         '& a.MuiButton-contained': { flexBasis: { xs: '100%', sm: 'auto' } },
       }}>
-        {!plan.completion && firstExercise && <Button startIcon={<FitnessCenter />} component={RouterLink} to="#patient-feedback" state={state} variant="contained">
+        {!plan.completion && !plan.training_today && firstExercise && <Button startIcon={<FitnessCenter />} component={RouterLink} to="#patient-feedback" state={state} variant="contained">
           {uiLabel("记录训练")}
         </Button>}
         <Button startIcon={<History />} component={RouterLink} to="#execution-history" state={{...state, fromPlan:true}} variant="outlined">{uiLabel('执行记录')}</Button>
@@ -409,9 +454,11 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
             const feedback = plan.completion ? undefined : times.length > 0
               ? <MedicationDoseForm key={versionedItem} plan={plan} itemId={item.item_id} times={times} newRequestId={newRequestId}
                   onSaved={ok => ok ? saved(uiLabel('该次用药记录已保存。')) : onFeedbackSaved()} onUnavailable={onUnavailable} />
+              : item.training_slots ? <ScheduledFeedback key={versionedItem} plan={plan} itemId={item.item_id} isExercise
+                  chosen={chosen[item.item_id]} choose={slot => choose(item.item_id, slot)} onSaved={saved} onUnavailable={onUnavailable} />
               : <FeedbackForm key={versionedItem} plan={plan} itemId={item.item_id}
                   isExercise={isExercise} onSaved={saved} onUnavailable={onUnavailable} />;
-            const arrangement = ([['安排', item.schedule], ['疗程', item.course], ['执行要求', item.execution_requirements], ['饮食内容', item.diet_fields], ['用药内容', item.medication_fields], ['心理内容', item.psychology_fields], ['医护提示', item.patient_instructions], ['注意事项', item.contraindications]] as const).map(([label, value]) => {
+            const arrangement = ([['训练时间（北京时间）', item.training_slots?.map(t => t.replace('T', ' '))], ['安排', item.schedule], ['疗程', item.course], ['执行要求', item.execution_requirements], ['饮食内容', item.diet_fields], ['用药内容', item.medication_fields], ['心理内容', item.psychology_fields], ['医护提示', item.patient_instructions], ['注意事项', item.contraindications]] as const).map(([label, value]) => {
               const formatted = displayValue(value);
               if (!formatted) return null;
               return <Typography key={label} variant="body2" sx={{ overflowWrap: 'anywhere' }}>{uiLabel(label)} · {formatted}</Typography>;
@@ -474,7 +521,8 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
               {item.intervention_type === 'questionnaire' ? <QuestionnairePlanItem item={item} /> : <>
               {item.description && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.description}</Typography>}
               {isExercise ? <Box sx={{ mt: 1 }}><PatientTrainingGuide key={versionedItem} arrangement={arrangement}
-                feedbackRequest={!plan.completion && firstExercise === item && hash === '#patient-feedback' ? key : undefined}
+                feedbackRequest={!plan.completion && ((firstExercise === item && hash === '#patient-feedback')
+                  || (chosen[item.item_id] && hash === '#' + exerciseAnchorId(plan, item.item_id))) ? key : undefined}
                 videoUrl={videoUrl} imageUrls={imageUrls} feedback={feedback} /></Box> : <>
                 {imageUrls.length > 0 && <Box sx={{ my: 1 }}>
                   <Typography variant="body2" gutterBottom>{uiLabel("本项指导图片")}</Typography>
@@ -806,11 +854,15 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
   const [visitedSupplements, setVisitedSupplements] = useState<string[]>([]);
   const loadedPages = useRef(1);
   const nextRequest = useRef<AbortController | null>(null);
+  const targetRevision = new URLSearchParams(location.search).get('revision');
   const targetFeedbackId = /^#feedback-([a-f\d]{24})$/i.exec(location.hash)?.[1];
   useEffect(() => { setSupplementSaved(null); }, [targetFeedbackId]);
   const publishedPlanId = plan?.id;
+  const [missingPlan, setMissingPlan] = useState('');
+  const reviewPlanId = publishedPlanId || (id && id === missingPlan && targetRevision ? id : undefined);
   const outstandingFeedback = [...outstandingRows];
-  if (targetRow && !outstandingFeedback.some(row => row.id === targetRow.id)) outstandingFeedback.push(targetRow);
+  const guided = targetRow && targetRow.plan_id === reviewPlanId && targetRow.id === targetFeedbackId && (!plan || targetRow.clinical_review?.status === 'verified' || !!targetRow?.review_history?.length) ? targetRow : null;
+  if (!guided && targetRow?.clinical_review?.status === 'return_for_supplement' && !outstandingFeedback.some(row => row.id === targetRow.id)) outstandingFeedback.push(targetRow);
 
   // The cursor is independent of the journal page. Keep already mounted forms
   // while refreshing, and replace the loaded snapshot only after every page succeeds.
@@ -867,26 +919,31 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
   };
 
   useEffect(() => {
-    if (!publishedPlanId || !targetFeedbackId) { setTargetRow(null); setResolvedTarget(''); setTargetError(false); return; }
+    if (!reviewPlanId || !targetFeedbackId) { setTargetRow(null); setResolvedTarget(''); setTargetError(false); return; }
     const controller = new AbortController();
     setResolvedTarget(''); setTargetError(false);
-    setTargetRow(current => current?.id === targetFeedbackId ? current : null);
-    rehabPublications.feedback(publishedPlanId, 0, 1, controller.signal, { feedback_id: targetFeedbackId }).then(({ data }) => {
+    setTargetRow(null);
+    rehabPublications.feedback(reviewPlanId, 0, 1, controller.signal, { feedback_id: targetFeedbackId }).then(({ data }) => {
       if (controller.signal.aborted) return;
       if (!Array.isArray(data.items) || data.items.length > 1 || !data.items.every(row =>
-        validPatientFeedback(row, publishedPlanId, accountId) && row.id === targetFeedbackId)) throw new Error('invalid target feedback');
+        validPatientFeedback(row, reviewPlanId, accountId) && row.id === targetFeedbackId)) throw new Error('invalid target feedback');
       const row = data.items[0];
-      if (row?.clinical_review?.status === 'return_for_supplement') {
-        setTargetRow(row);
+      if (targetRevision && String(row?.clinical_review?.revision) !== targetRevision) {
+        const previous = row?.review_history?.find(entry => String(entry.revision) === targetRevision);
+        if (!previous) throw new Error('missing requested review');
+        setTargetRow({ ...row, clinical_review: previous, review_history: [previous] });
+      } else if (row?.clinical_review?.status === 'return_for_supplement') {
+        setTargetRow({ ...row, review_history: undefined });
         setOpenSupplements(current => current.includes(row.id) ? current : [...current, row.id]);
         setVisitedSupplements(current => current.includes(row.id) ? current : [...current, row.id]);
-      } else setResolvedTarget(targetFeedbackId);
+      } else if (row?.clinical_review?.status === 'verified') setTargetRow(row);
+      else setResolvedTarget(targetFeedbackId);
     }).catch(() => { if (!controller.signal.aborted) setTargetError(true); });
     return () => controller.abort();
-  }, [publishedPlanId, targetFeedbackId, accountId, historyReload, reload]);
+  }, [reviewPlanId, targetFeedbackId, targetRevision, accountId, historyReload, reload]);
   useEffect(() => {
     const controller = new AbortController();
-    setError(''); setLoading(true);
+    setError(''); setLoading(true); setMissingPlan('');
     if (!id || !/^[a-f\d]{24}$/i.test(id)) { setError(uiLabel("方案不存在。")); setLoading(false); return () => controller.abort(); }
     rehabPublications.myPlan(id, controller.signal).then(({ data }) => {
       if (!controller.signal.aborted) {
@@ -896,6 +953,7 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
     }).catch(error => {
       if (!controller.signal.aborted) {
         if (error?.response?.status === 403 || error?.response?.status === 404) setPlan(null);
+        if (error?.response?.status === 404) setMissingPlan(id);
         setError(error?.response?.status === 403 ? uiLabel("您无权查看该方案。") : error?.response?.status === 404 ? uiLabel("该方案不存在或已撤回。") : uiLabel("无法加载康复方案，请重试。"));
       }
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -923,18 +981,25 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
   useEffect(() => {
     if (journal) document.querySelectorAll<HTMLVideoElement>('[id^="panel-"] video').forEach(video => video.pause());
     const anchor = visit?.exerciseReturn?.anchor || location.hash.slice(1);
-    if (!plan || !anchor || lastFocused.current === location.key) return;
-    const exerciseAnchor = plan.items.some(item =>
+    if ((!plan && !guided) || !anchor || lastFocused.current === location.key) return;
+    const exerciseAnchor = plan?.items.some(item =>
       item.intervention_type === 'exercise' && exerciseAnchorId(plan, item.item_id) === anchor);
     if (!exerciseAnchor && anchor !== 'patient-feedback' && anchor !== 'diet-feedback' && anchor !== 'execution-history' &&
-      ![...outstandingFeedback, ...history].some(row => 'feedback-' + row.id === anchor)) return;
+      (!guided || guided.id !== targetFeedbackId) && ![...outstandingFeedback, ...history].some(row => 'feedback-' + row.id === anchor)) return;
     const target = document.getElementById(anchor);
     if (target) {
       lastFocused.current = location.key;
       target.focus({ preventScroll: true });
       target.scrollIntoView({ block: 'start' });
     }
-  }, [plan, history, outstandingFeedback, location.hash, location.key, visit]);
+  }, [plan, history, outstandingFeedback, location.hash, location.key, visit, guided, targetFeedbackId]);
+  useEffect(() => {
+    const review = targetRow?.clinical_review;
+    if (journal || !reviewPlanId || !targetRow || targetRow.id !== targetFeedbackId || targetRow.plan_id !== reviewPlanId
+      || !review || (targetRevision && String(review.revision) !== targetRevision) || !trainingReview(targetRow) || review.status === 'pending' || !document.getElementById('feedback-' + targetFeedbackId)) return;
+    rehabPublications.readReview(reviewPlanId, targetRow.id, review.revision)
+      .then(() => window.dispatchEvent(new Event('notifications:changed'))).catch(() => setTargetError(true));
+  }, [journal, reviewPlanId, targetRow, targetFeedbackId, targetRevision]);
 
   return <Container maxWidth="md"><Stack spacing={2}>
     {journal ? <Box><Button startIcon={<ArrowBack />} onClick={() => {
@@ -947,17 +1012,23 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
     {loading && <CircularProgress size={24} aria-label={uiLabel("正在加载方案")} />}
     {error && <Alert severity="error" action={<Button onClick={() => setReload(value => value + 1)}>{uiLabel("重试")}</Button>}>{error}</Alert>}
     <Stack spacing={2} sx={{display: journal ? "none" : "flex"}}>
-    {plan && (outstandingError || targetError) && <Alert severity="warning" action={<Button onClick={() => setHistoryReload(value => value + 1)}>{uiLabel("重试")}</Button>}>
+    {reviewPlanId && (outstandingError || targetError) && <Alert severity="warning" action={<Button onClick={() => setHistoryReload(value => value + 1)}>{uiLabel("重试")}</Button>}>
       {uiLabel("部分待补交的训练反馈暂时无法读取。")}
     </Alert>}
     {plan && supplementSaved && <Alert severity="success">{supplementSaved === 'pending' ? text('补充材料已保存，视频分析尚未关联。查看执行记录时会重试，无需重复提交。', 'Supplement saved. Video analysis will reconnect when you open the record. No need to resubmit.') : uiLabel('补充材料已提交，等待医护重新核验。')}</Alert>}
+    {guided && <Paper variant="outlined" id={'feedback-' + guided.id} tabIndex={-1} sx={{ p: 2, scrollMarginTop: 96 }}>
+      <Typography variant="h6">训练反馈</Typography>
+      <Typography>{plan ? feedbackReference(guided, plan) : '历史训练 · 仅供查看'} · {guided.training_slot?.replace('T', ' ') || dateText(guided.performed_at)}</Typography>
+      {!!guided.review_history?.length && guided.clinical_review?.status === 'return_for_supplement' && <Typography variant="body2">历史意见 · 已补交</Typography>}
+      <FeedbackReview record={guided} />
+    </Paper>}
     {plan && !supplementSaved && targetFeedbackId && resolvedTarget === targetFeedbackId && <Alert severity="info">
       {uiLabel("这条反馈当前没有待补交事项。")}
     </Alert>}
     {plan && outstandingFeedback.length > 0 && <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 }, borderColor: 'warning.main' }}>
       <Stack spacing={2}>
         <Typography component="h2" variant="h6">{uiLabel("待补充的训练反馈")}</Typography>
-        {outstandingFeedback.map(record => <Box key={record.id} id={'feedback-' + record.id} tabIndex={-1} sx={{ scrollMarginTop: 96 }}>
+        {outstandingFeedback.map(record => <Box key={record.id} id={guided?.id === record.id ? undefined : 'feedback-' + record.id} tabIndex={-1} sx={{ scrollMarginTop: 96 }}>
           <Typography fontWeight={600}>{feedbackReference(record, plan)} · {dateText(record.performed_at)}</Typography>
           {record.clinical_review?.note && <Typography variant="body2">{record.clinical_review.note}</Typography>}
           <Button aria-expanded={openSupplements.includes(record.id)} onClick={() => {
@@ -976,7 +1047,7 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
       </Stack>
     </Paper>}
     {plan && <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}><PlanSummary key={plan.version_id} plan={plan} history={recent}
-      onFeedbackSaved={() => { setHistoryPage(0); setHistoryReload(value => value + 1); }}
+      onFeedbackSaved={() => { if (plan.training_today) setReload(value => value + 1); setHistoryPage(0); setHistoryReload(value => value + 1); }}
       onUnavailable={() => { setPlan(null); setHistory([]); setError(uiLabel("当前无权查看该方案或方案已撤回，请刷新确认。")); }} /></Paper>}
     {plan && <PatientCycles key={plan.id} planId={plan.id} />}
     </Stack>
@@ -1000,7 +1071,7 @@ function PatientPlanDetailForActor({ id, accountId }: { id?: string; accountId: 
       {historyError && <Alert severity="error" action={<Button onClick={()=>setHistoryReload(v=>v+1)}>重试</Button>}>{historyError}</Alert>}
       {historyLoading && <CircularProgress size={20} aria-label={uiLabel("正在加载反馈")} />}
       {!historyLoading && !historyError && history.length === 0 && <Typography color="text.secondary">{uiLabel("暂无符合条件的执行记录。")}</Typography>}
-      {history.map(record => <Box key={record.id} id={record.clinical_review?.status === 'return_for_supplement' ? undefined : 'feedback-' + record.id} tabIndex={-1} sx={{ scrollMarginTop: 96, borderLeft:3, borderColor:'primary.main', pl:2 }}>
+      {history.map(record => <Box key={record.id} id={record.id === targetFeedbackId || record.clinical_review?.status === 'return_for_supplement' ? undefined : 'feedback-' + record.id} tabIndex={-1} sx={{ scrollMarginTop: 96, borderLeft:3, borderColor:'primary.main', pl:2 }}>
         <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{feedbackReference(record, plan)}</Typography>
         {!record.medication_log && <Typography variant="body2">{dateText(record.performed_at)} · {record.execution_status === 'completed' ? uiLabel("已执行") : record.execution_status === 'partial' ? uiLabel("部分执行") : uiLabel("未执行")}</Typography>}
         <DietDiaryDetails meal={record.diet_log} />

@@ -1,6 +1,6 @@
 # 页面入口清单
 
-Web 登录区 110 个路由节点（分区 4、菜单 70、默认 5、非菜单 31），旧前缀 6 个，小程序 29 页。
+Web 登录区 110 个路由节点（分区 4、菜单 70、默认 5、非菜单 31），旧前缀 6 个，小程序 31 页。
 
 由 [盘点脚本](../scripts/page-inventory.mjs) 生成。分类依据菜单声明，不含公共首页、登录和站外兜底。分区不是独立业务页；非菜单含详情、快捷入口与兜底。守卫列只表示路由层，不能推断接口授权、菜单可见性或已完成人工验收。
 
@@ -184,6 +184,7 @@ Web 登录区 110 个路由节点（分区 4、菜单 70、默认 5、非菜单 
 按注册顺序列出，校验 JS、WXML 文件存在，不代表真机运行。
 
 - [pages/index/index](../miniprogram-f300/miniprogram/pages/index/index.js)
+- [pages/invitation/index](../miniprogram-f300/miniprogram/pages/invitation/index.js)
 - [pages/capture/index/index](../miniprogram-f300/miniprogram/pages/capture/index/index.js)
 - [pages/capture/diagnostics/index](../miniprogram-f300/miniprogram/pages/capture/diagnostics/index.js)
 - [pages/capture/ecg/index](../miniprogram-f300/miniprogram/pages/capture/ecg/index.js)
@@ -204,6 +205,7 @@ Web 登录区 110 个路由节点（分区 4、菜单 70、默认 5、非菜单 
 - [pages/clinical/index/index](../miniprogram-f300/miniprogram/pages/clinical/index/index.js)
 - [pages/clinical/assistant/index](../miniprogram-f300/miniprogram/pages/clinical/assistant/index.js)
 - [pages/clinical/knowledge/index](../miniprogram-f300/miniprogram/pages/clinical/knowledge/index.js)
+- [pages/clinical/education/index](../miniprogram-f300/miniprogram/pages/clinical/education/index.js)
 - [pages/clinical/training/index](../miniprogram-f300/miniprogram/pages/clinical/training/index.js)
 - [pages/clinical/tasks/index](../miniprogram-f300/miniprogram/pages/clinical/tasks/index.js)
 - [pages/clinical/tasks/webview/index](../miniprogram-f300/miniprogram/pages/clinical/tasks/webview/index.js)

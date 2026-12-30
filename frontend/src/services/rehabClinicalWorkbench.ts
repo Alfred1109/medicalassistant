@@ -129,7 +129,7 @@ export const rehabClinicalWorkbench = {
   retireGenerationRule: (id: string) => api.delete(`${rulePath}/${encodeURIComponent(id)}`),
   publish: (id: string, body: { request_id: string; draft_id: string; expected_draft_revision: number;
     expected_publication_id: string | null; confirmed: true; declaration_acknowledged?: true;
-    medication_reconciled?: true;
+    medication_reconciled?: true; training_replacement_confirmed?: true;
     confirmation_note: string }) => api.post(`${planPath(id)}/publish`, body),
   withdraw: (id: string, body: { request_id: string; expected_publication_id: string;
     reason: string; action: 'withdraw' | 'cancel' | 'archive' }) => api.post(`${planPath(id)}/withdraw`, body),

@@ -20,7 +20,9 @@ export function buildFollowUpWorkbenchQuery(patientId: string, filters: FollowUp
     patient_id: patientId && patientId !== 'all' ? patientId : undefined,
     ...(filters.source_alert_id && { source_alert_id: filters.source_alert_id }),
     ...(filters.start_date && filters.start_date === filters.end_date ? { sort_order: 'asc' as const } : {}),
-    status: filters.status || undefined,
+    ...(filters.pendingQueue && !filters.status
+      ? { status: ['awaiting_fill', 'in_review', 'overdue'], sort_order: 'asc' as const, include_appointment_requests: true }
+      : { status: filters.status || undefined }),
     follow_up_type: filters.follow_up_type || undefined,
     start_date: filters.start_date ? localDayBoundary(filters.start_date) : undefined,
     end_date: filters.end_date ? localDayBoundary(filters.end_date, true) : undefined,

@@ -103,7 +103,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
   // 处理通知点击
   const handleNotificationClick = async (notification: Notification) => {
     try {
-      if (!notification.read && onMarkAsRead) await onMarkAsRead(notification.id);
+      if (notification.related_entity_type !== 'training_feedback' && !notification.read && onMarkAsRead) await onMarkAsRead(notification.id);
       onNotificationClick?.(notification);
     } catch (error) {
       // The owning page shows the failure. Keep the notification visible so

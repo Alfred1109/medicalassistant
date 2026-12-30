@@ -9,7 +9,7 @@ import EpisodeInbox from "./EpisodeInbox";
 import Episode, { EpisodeFacts, readEpisode } from './Episode';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { taskReturn } from '../../utils/clinicalTasks';
-import { planStage, type PlanStage, careRouteState, careDestinations, scopedPlanContext, planReturn } from '../../utils/clinicalNavigation';
+import { planStage, trainingView, type PlanStage, careRouteState, careDestinations, scopedPlanContext, planReturn } from '../../utils/clinicalNavigation';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -75,6 +75,11 @@ const editorSidebar = {
 };
 
 const LIMIT = 20;
+// Form inputs are local wall times. Use the same conversion as contentPayload.
+const trainingBoundary = (value: string) => formatAppDate(value, 'zoned', {
+  timeZone: 'Asia/Shanghai', invalid: '时间未识别',
+}).replace(' UTC+08:00', '');
+
 const dateText = (value: string) => {
   return formatAppDate(value, 'localeZh24', { empty: '时间未识别', invalid: '时间未识别', assumeUtc: true });
 };
@@ -249,6 +254,8 @@ function InterventionEditor({ item, index, disabled, isDoctor, change, remove, l
   onVideoUploading: (uploading: boolean) => void;
 }) {
   const { label: uiLabel } = useInterface();
+  const [slot, setSlot] = useState('');
+  const slots = item.training_slots ?? [];
   const [videoError, setVideoError] = useState('');
   const [videoUploading, setVideoUploading] = useState(false);
   const [imageError, setImageError] = useState('');
@@ -388,6 +395,24 @@ function InterventionEditor({ item, index, disabled, isDoctor, change, remove, l
         onChange={event => change({ ...item, course: { ...item.course, progression_rule: event.target.value || null } })} />
       <TextField label={uiLabel("疗程说明（选填）")} value={item.course?.note || ''} disabled={disabled}
         inputProps={{ maxLength: 2000 }} onChange={event => change({ ...item, course: { ...item.course, note: event.target.value } })} />
+      {item.intervention_type === 'exercise' && (isDoctor || item.training_slots) && <Stack spacing={1}>
+        <Typography variant="subtitle2">定时训练（北京时间）</Typography>
+        {isDoctor && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+          <TextField type="datetime-local" size="small" label="训练日期和时间" InputLabelProps={{ shrink: true }}
+            disabled={disabled} value={slot} onChange={event => setSlot(event.target.value)} />
+          <Button variant="outlined" disabled={disabled || !slot || slots.includes(slot) || slots.length >= 366}
+            onClick={() => { change({ ...item, training_slots: [...slots, slot].sort() }); setSlot(''); }}>添加场次</Button>
+        </Stack>}
+        <Typography variant="caption" color="text.secondary">
+          {slots.includes(slot) ? '这个时间已添加。' : '每个场次生成一次训练待办。启用后，请为所有运动项目安排时间并填写执行说明。'}
+        </Typography>
+        <Stack direction="row" flexWrap="wrap" gap={1}>
+          {slots.map(time => <Chip key={time} label={time.replace('T', ' ')}
+            onDelete={disabled || !isDoctor ? undefined : () => change({ ...item, training_slots: slots.filter(t => t !== time) })} />)}
+        </Stack>
+        {item.training_slots && !slots.length && isDoctor && <Button disabled={disabled}
+          onClick={() => change({ ...item, training_slots: undefined })}>取消本项定时安排</Button>}
+      </Stack>}
       <TextField label={uiLabel("执行要求（选填，每行一条）")} multiline minRows={2} value={lines(item.execution_requirements)}
         disabled={disabled} onChange={event => change({ ...item, execution_requirements: parseLines(event.target.value) })} />
       <TextField label={uiLabel("适用条件（选填，每行一条）")} multiline minRows={2} value={lines(item.applicability_conditions)}
@@ -675,8 +700,8 @@ function useReviewState(report: (state: ReviewState) => void, saving: boolean, e
   }, [report, saving, editing]);
 }
 
-function FeedbackList({ panels, planId, feedbackId, publication, refreshCycles, onReviewState }: {
-  onReviewState: (state: ReviewState) => void;
+function FeedbackList({ isDoctor, panels, planId, feedbackId, publication, refreshCycles, onReviewState }: {
+  isDoctor: boolean; onReviewState: (state: ReviewState) => void;
   panels?: { cycles: React.ReactNode; reports: React.ReactNode };
   planId: string; feedbackId?: string; publication: DraftState['published']; refreshCycles: () => void }) {
   const { label: uiLabel } = useInterface();
@@ -740,6 +765,7 @@ function FeedbackList({ panels, planId, feedbackId, publication, refreshCycles, 
   const review = async (row: ClinicalFeedback, status: 'verified' | 'return_for_supplement') => {
     if (status === 'verified' && !canVerify(row)) return;
     const note = (reviewNotes[reviewKey(row)] || '').trim();
+    if (row.training_slot && !note) { setError('请填写本次训练的指导意见。'); return; }
     if (status === 'return_for_supplement' && !note) { setError('退回补充时请填写原因。'); return; }
     setReviewing(true); setError(''); setReviewReceipt('');
     try {
@@ -781,14 +807,16 @@ function FeedbackList({ panels, planId, feedbackId, publication, refreshCycles, 
         <Typography variant="subtitle2">{uiLabel("训练视频人工核验：")}{row.clinical_review?.status === 'verified' ? '已通过' : row.clinical_review?.status === 'return_for_supplement' ? '已退回补充' : uiLabel("待核验")}</Typography>
         {row.clinical_review?.reviewed_at && <Typography variant="body2">{uiLabel("最近核验：")}{dateText(row.clinical_review.reviewed_at)}</Typography>}
         {row.clinical_review?.note && <Typography variant="body2">{uiLabel("核验意见：")}{row.clinical_review.note}</Typography>}
-        {row.clinical_review?.status === 'pending' && <>
+        {row.clinical_review?.status === 'pending' && row.training_slot && isDoctor &&
+          <Typography variant="body2">本场训练由负责的治疗师提交指导意见。</Typography>}
+        {row.clinical_review?.status === 'pending' && !(isDoctor && row.training_slot) && <>
           <Typography role="status" variant="body2" color="text.secondary">
             {uiLabel(!videosFor(row).length ? '未附训练视频，请退回补充。' : canVerify(row)
               ? '视频可播放，请观看后进行人工核验。' : '请加载并播放每段训练视频；无法核实时可退回补充。')}
           </Typography>
-          <TextField label={uiLabel("本次核验意见")} helperText={uiLabel("通过时选填，退回时必填")} multiline minRows={2} value={reviewNotes[reviewKey(row)] || ''} disabled={reviewing}
+          <TextField label={uiLabel("本次核验意见")} required={!!row.training_slot} helperText={row.training_slot ? row.training_slot.replace('T', ' ') + ' · 请填写指导意见' : uiLabel("通过时选填，退回时必填")} multiline minRows={2} value={reviewNotes[reviewKey(row)] || ''} disabled={reviewing}
           inputProps={{ maxLength: 2000 }} onChange={event => setReviewNotes(value => ({ ...value, [reviewKey(row)]: event.target.value }))} />
-          <Stack direction="row" spacing={1}><Button disabled={reviewing || !canVerify(row)} onClick={() => review(row, 'verified')}>{uiLabel("核验通过")}</Button>
+          <Stack direction="row" spacing={1}><Button disabled={reviewing || !canVerify(row) || (!!row.training_slot && !reviewNotes[reviewKey(row)]?.trim())} onClick={() => review(row, 'verified')}>{uiLabel("核验通过")}</Button>
             <Button color="warning" disabled={reviewing || !(reviewNotes[reviewKey(row)] || '').trim()} onClick={() => review(row, 'return_for_supplement')}>{uiLabel("退回补充")}</Button></Stack></>}
       </Stack>}
     </Paper>;
@@ -999,6 +1027,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
   const [message, setMessage] = useState('');
   const [reload, setReload] = useState(0);
   const [needsReload, setNeedsReload] = useState(false);
+  const [replaceTraining, setReplaceTraining] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [medicationReconciled, setMedicationReconciled] = useState(false);
   const [declaration, setDeclaration] = useState<SignatureDeclaration | null>(null);
@@ -1038,7 +1067,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
         (data.draft && (!Array.isArray(data.draft.items) || !Number.isSafeInteger(data.draft.revision)))) {
       throw new Error('方案读取结果不匹配，请重新加载。');
     }
-    setSnapshot(data); setNeedsReload(false); setDirty(false); setConfirmed(false); setSelectedItem(0);
+    setSnapshot(data); setReplaceTraining(false); setNeedsReload(false); setDirty(false); setConfirmed(false); setSelectedItem(0);
     setMedicationReconciled(false);
     setDeclarationAcknowledged(false); setNote('');
     if (data.draft) { setForm(contentForm(data.draft.content)); setItems(data.draft.items); setEditing(true); }
@@ -1068,7 +1097,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
     });
     return () => controller.abort();
   }, [generationOpen, plan._id, reload]);
-  const changed = () => { setDirty(true); setConfirmed(false); setMedicationReconciled(false); setMessage(''); setError(''); };
+  const changed = () => { setDirty(true); setReplaceTraining(false); setConfirmed(false); setMedicationReconciled(false); setMessage(''); setError(''); };
   const addItem = (type: DraftItem['intervention_type']) => {
     setSelectedItem(items.length);
     setItems(value => [...value, type === 'questionnaire'
@@ -1170,6 +1199,11 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
       : '已生成待审核运动候选，请核实每项内容并填写剂量。'));
     onChanged();
   });
+  const previousTraining = snapshot?.published?.items.filter(item => item.training_slots?.length) ?? [];
+  const replacing = previousTraining.length > 0;
+  const scheduled = items.some(item => item.training_slots);
+  const incompleteSchedule = scheduled && (!form.end_date || items.some(item => item.intervention_type === 'exercise'
+    && (!item.training_slots?.length || !(item.description?.trim() || item.patient_instructions?.trim() || item.execution_requirements?.length))));
   const requiresDoctorForDoseTimes = items.some(item => doseTimes(item.medication_fields?.daily_dose_times).length > 0);
   const needsMedicationReview = requiresDoctorForDoseTimes || (!!snapshot?.draft?.comprehensive_generation &&
     items.some(item => item.intervention_type === 'medication'));
@@ -1179,6 +1213,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
     }
     const body = { draft_id: snapshot.draft.id, expected_draft_revision: snapshot.draft.revision,
       expected_publication_id: snapshot.published_version_id, confirmed: true as const,
+      ...(replacing && replaceTraining ? { training_replacement_confirmed: true as const } : {}),
       ...(needsMedicationReview && medicationReconciled ? { medication_reconciled: true as const } : {}),
       declaration_acknowledged: true as const, confirmation_note: note.trim() };
     await api.publish(plan._id, { ...body, request_id: requestId('publish', body) });
@@ -1484,17 +1519,34 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
             )}
           </Stack>
           </>}
+          {snapshot.published?.training_today && <Typography role="status">
+            已发布方案 · 今日训练已提交 {snapshot.published.training_today.submitted}/{snapshot.published.training_today.total}
+          </Typography>}
           {stage === 'publish' && <>
           <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 'var(--radius-panel)' }}>
             <Stack spacing={1.75}>
               <Typography variant="h6">{uiLabel("确认发布给患者（医护签署）")}</Typography>
+              {replacing && <Alert severity="warning">
+                <Typography fontWeight={600}>旧版训练安排</Typography>
+                {previousTraining.map(item => <Typography key={item.item_id} variant="body2">
+                  {item.name} · {item.training_slots?.map(t => t.replace('T', ' ')).join('、')}
+                </Typography>)}
+                <Typography variant="body2">发布后将立即替换未提交的场次。患者可能已开始训练或正在上传，请先与患者核对。已交记录仍归原版本。</Typography>
+                <FormControlLabel control={<Checkbox checked={replaceTraining} disabled={pending || dirty || !isDoctor || needsReload}
+                  onChange={event => setReplaceTraining(event.target.checked)} />} label="我已核对进行中的训练，可以替换未提交的场次" />
+              </Alert>}
+              {scheduled && <Alert severity={incompleteSchedule || !isDoctor ? 'warning' : 'info'}>
+                {patientName} · 草稿第 {snapshot.draft?.version_no} 版 · {trainingBoundary(form.start_date)} 至 {form.end_date ? trainingBoundary(form.end_date) : '待填结束时间'} · 共 {items.reduce((n, item) => n + (item.training_slots?.length ?? 0), 0)} 次训练（北京时间）
+                {!isDoctor ? '。定时训练须由医生签发。' : incompleteSchedule ? '。请补齐结束日期、每项运动的场次和执行说明。' :
+                  ''}
+              </Alert>}
               <Typography fontWeight={600}>{form.name} · {items.length} {uiLabel('项干预')}</Typography>
               <Stack spacing={0.75}>
                 {items.map((item, i) => {
                   const times = doseTimes(item.medication_fields?.daily_dose_times);
                   return <Stack key={item.item_id || i} direction="row" spacing={1} alignItems="center" flexWrap="wrap">
                     <Chip size="small" label={uiLabel(interventionLabels[item.intervention_type])} />
-                    <Typography variant="body2">{item.name}{times.length > 0 && ` · ${uiLabel('每天（北京时间）')} ${times.join('、')}`}</Typography>
+                    <Typography variant="body2">{item.name}{item.training_slots?.length ? ' · ' + item.training_slots.map(t => t.replace('T', ' ')).join('、') : ''}{times.length > 0 && ` · ${uiLabel('每天（北京时间）')} ${times.join('、')}`}</Typography>
                   </Stack>;
                 })}
               </Stack>
@@ -1513,7 +1565,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
                 control={<Checkbox checked={medicationReconciled} disabled={pending || dirty || needsReload || !isDoctor}
                   onChange={event => setMedicationReconciled(event.target.checked)} />} />}
               <Box><Button variant="contained" disabled={pending || needsReload || unsaved || !snapshot.draft || !items.length
-                || !confirmed || !declarationAcknowledged || !note.trim() || (needsMedicationReview && !medicationReconciled)
+                || incompleteSchedule || (replacing && !replaceTraining) || (scheduled && !isDoctor) || !confirmed || !declarationAcknowledged || !note.trim() || (needsMedicationReview && !medicationReconciled)
                 || ((!!snapshot.draft.comprehensive_generation || requiresDoctorForDoseTimes) && !isDoctor)} onClick={publish}>{uiLabel("确认并签署发布方案")}</Button></Box>
               {requiresDoctorForDoseTimes && !isDoctor && <Typography variant="body2" color="warning.main">{uiLabel('逐次用药时点须由医生签发。')}</Typography>}
             </Stack>
@@ -1556,7 +1608,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
         </Stack>}
         {(stage === 'progress' || snapshot.published?.completion) && <>{feedbackId && <Button onClick={showAllFeedback}>{uiLabel('查看此方案全部训练反馈')}</Button>}
         {!progress && cycles}
-        <FeedbackList panels={progress && !feedbackId ? {
+        <FeedbackList isDoctor={isDoctor} panels={progress && !feedbackId ? {
           cycles,
           reports: <Stack spacing={2}>
             <Stack direction="row" gap={1} flexWrap="wrap">
@@ -1804,8 +1856,10 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
     else next.delete('patientId');
     setSearchParams(next, { replace: !!prevPatientId, state: id === prevPatientId ? location.state : null });
   };
+  const training = progress && trainingView(searchParams);
   const heading = (
-    <WorkspaceHeading mb={0} title={progress ? uiLabel(searchParams.get('feedbackId') ? "训练核验" : "康复报告") : uiLabel("康复方案工作台")}>
+    <WorkspaceHeading mb={0} title={training === 'guidance' ? text('指导训练', 'Guide training')
+      : progress ? uiLabel(training === 'review' ? "训练核验" : "康复报告") : uiLabel("康复方案工作台")}>
       {back && <Button component={Link} to={back.to} state={back.state}>
         {back.home ? uiLabel('返回工作台') : location.state?.taskOrigin?.queue === 'preparation'
           ? text('返回准备事项','Back to preparation') : uiLabel('返回任务中心')}
@@ -1834,7 +1888,7 @@ function Workspace({ actor, progress }: { actor: Actor; progress: boolean }) {
       {(!searchParams.has('planId') || !patientId) && <PatientSelect role={actor.role} actorId={actor.id} label={uiLabel("选择已授权患者")}
             value={patient || undefined} onChange={changePatient} sx={{maxWidth:450}} />}
       {!patientId && <PatientDirectoryStart role={actor.role} actorId={actor.id} onChoose={changePatient}
-        action={progress ? text('查看进度', 'View progress') : text('查看方案列表', 'View plans')} />}
+        action={training === 'guidance' ? text('指导训练', 'Guide training') : progress ? text('查看进度', 'View progress') : text('查看方案列表', 'View plans')} />}
     </Stack>
   </Box>;
 }

@@ -1,3 +1,4 @@
+import AssessmentStart from './AssessmentStart';
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import PatientListScope from '../../components/common/PatientListScope';
 import { useDecision } from '../../hooks/useDecision';
@@ -58,6 +59,12 @@ const STATUS_COLORS: Record<string, 'default' | 'primary' | 'info' | 'warning' |
 
 function FormFillTasksPage() {
   const { text } = useInterface();
+  const [params] = useSearchParams();
+  const actor = useSelector((state: RootState) => state.auth.user);
+  if (params.get('start') === 'assessment' && !params.has('patientId') && actor?.id
+    && (actor.role === 'doctor' || actor.role === 'health_manager')) {
+    return <AssessmentStart key={actor.role + actor.id} base={actor.role === 'doctor' ? '/app/doctor' : '/app/health-manager'} />;
+  }
   return <PatientListScope clearLabel={text('查看全部任务','All tasks')}>
     {patient => <TaskList patientId={patient?.id} />}
   </PatientListScope>;
@@ -177,6 +184,10 @@ function TaskList({ patientId }: { patientId?:string }) {
 
   const taskStatus = (task: FillTask) => {
     const attention = task.sourceAttention;
+    if (task.assessment && (attention || task.assessment.needsReview)) {
+      return <Chip size="small" color="warning" label={text('评估回执待复核', 'Assessment pending review')} />;
+    }
+    if (task.assessment && task.status === 'confirmed') return <Chip size="small" color="success" label={text('已核实提交', 'Verified')} />;
     if (!attention) return <Chip size="small" label={statusLabel(task.status)} color={STATUS_COLORS[task.status] ?? 'default'} />;
     const message = sourceAttentionMessage(attention, text);
     return <Box>

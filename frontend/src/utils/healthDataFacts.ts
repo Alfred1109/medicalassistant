@@ -1,3 +1,18 @@
+import type { PatientHealthRecord } from '../types/patient.types';
+import { VITAL_LABELS } from '../shared/contracts';
+
+export function checkedProviderRecord(record: PatientHealthRecord, patientId: string) {
+  if (!Array.isArray(record?.vitalSigns) || record.vitalSigns.some(row => row?.patient_id !== patientId)) {
+    throw new Error('无法核对生命体征所属患者，请重新读取。');
+  }
+  return record;
+}
+
+export function vitalName(type: string) {
+  return Object.prototype.hasOwnProperty.call(VITAL_LABELS, type)
+    ? VITAL_LABELS[type as keyof typeof VITAL_LABELS] : type;
+}
+
 /** HealthDataResponse uses data_content; old in-memory consumers also use data. */
 export interface HealthDataFact {
   id?: string;

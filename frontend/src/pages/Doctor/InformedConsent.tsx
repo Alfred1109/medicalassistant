@@ -17,9 +17,11 @@ import AddIcon from '@mui/icons-material/Add';
 import api from '../../services/api';
 import { useInterface } from '../../interface/InterfaceProvider';
 
+import { ProjectLabel, type ProjectFields } from '../Patient/ProjectConsent';
+
 interface PatientOption { id: string; name: string }
-interface ConsentTemplate { id: string; title: string; body: string }
-interface ConsentDocument {
+interface ConsentTemplate extends ProjectFields { id: string; title: string; body: string }
+interface ConsentDocument extends ProjectFields {
   id: string; patient_id: string; patient_name: string; title: string; body?: string;
   status: 'pending' | 'signed' | 'declined'; signed_name: string; signed_at?: string | null;
 }
@@ -32,6 +34,10 @@ function errorMessage(error: any, fallback: string): string {
   const messages: Record<string, string> = {
     PATIENT_NOT_ASSIGNED: '该患者当前不在你的管理范围内，请刷新患者列表。',
     PATIENT_NOT_FOUND: '患者档案不存在或当前不可用。',
+    CONSENT_ALREADY_ISSUED: '该患者已收到此版本，请核对现有记录。',
+    CONSENT_PROJECT_MISMATCH: '患者档案与当前项目或中心不匹配，请核验关联。',
+    CONSENT_PROJECT_UNAVAILABLE: '无法核实当前项目权限，请刷新后重试。',
+    CONSENT_VERSION_CHANGED: '模板已更新，请刷新后重新选择。',
     INVALID_TEMPLATE: '请填写标题和正文，正文不能超过 20000 个字符。',
     TEMPLATE_NOT_FOUND: '所选模板已不可用，请刷新后重新选择。',
   };
@@ -83,6 +89,7 @@ function ConsentWorkspace({ patient }: { patient?: PatientOption }) {
       if (!Array.isArray(rows) || !Array.isArray(templateResponse.data?.templates)) throw new Error('知情同意接口返回的数据格式异常，请刷新重试。');
       setDocuments(rows);
       setTemplates(templateResponse.data.templates);
+      if (templateResponse.data.project_unavailable) setError('项目授权尚未核实，当前仅显示本地模板。');
     } catch (failure) {
       setError(errorMessage(failure, '加载知情同意、模板或授权患者失败。'));
     } finally { setLoading(false); }
@@ -177,7 +184,7 @@ function ConsentWorkspace({ patient }: { patient?: PatientOption }) {
     </Box>
     <Stack spacing={2} sx={{ mb: 2 }}>
       {view === 'templates' && <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2.5 } }}><Stack spacing={1.5}>
-        {templates.map(template => <Typography key={template.id}>{template.title}</Typography>)}
+        {templates.map(template => <Typography key={template.id}>{template.title}<ProjectLabel row={template}/></Typography>)}
         <Typography variant="h6">{text('新建模板', 'Create a template')}</Typography>
         <TextField label={text('模板标题', 'Template title')} value={templateTitle} disabled={saving} inputProps={{ maxLength: 120 }}
           onChange={(event) => setTemplateTitle(event.target.value)} />
@@ -190,8 +197,12 @@ function ConsentWorkspace({ patient }: { patient?: PatientOption }) {
         <Typography variant="h6">{text('发给患者', 'Send to a patient')}</Typography>
         {loading ? <CircularProgress size={22} /> : <>
           <TextField select disabled={saving} label={text('选择模板', 'Select a template')} value={selectedTemplate} onChange={(event) => setSelectedTemplate(event.target.value)}>
-            {templates.map((template) => <MenuItem key={template.id} value={template.id}>{template.title}</MenuItem>)}
+            {templates.map((template) => <MenuItem key={template.id} value={template.id}>{template.title}{template.version && ' · '+template.version}</MenuItem>)}
           </TextField>
+          {templates.filter(t=>t.id===selectedTemplate && t.version).map(t=><Box key={t.id}>
+            <ProjectLabel row={t}/>
+            <Typography variant="body2" sx={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{t.body}</Typography>
+          </Box>)}
           {actor && !patient && <PatientSelect disabled={saving} role={actor.role} actorId={actor.id} value={selectedPatient || undefined}
             label={text('选择已授权患者', 'Select an authorized patient')} onChange={setSelectedPatient} />}
           <Box><Button variant="contained" disabled={saving || !selectedTemplate || !selectedPatient}
@@ -215,7 +226,7 @@ function ConsentWorkspace({ patient }: { patient?: PatientOption }) {
         : filtered.map((document) => <Paper key={document.id} variant="outlined" sx={{ p: 1.5 }}>
           <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1}>
             <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-              <Typography variant="subtitle2" fontWeight={700}>{document.title}</Typography>
+              <Typography variant="subtitle2" fontWeight={700}>{document.title}<ProjectLabel row={document}/></Typography>
               <Typography variant="body2" color="text.secondary">
                 {document.patient_name || '患者'}{document.signed_name ? ` · ${document.signed_name}` : ''}
               </Typography>
@@ -247,7 +258,7 @@ function ConsentWorkspace({ patient }: { patient?: PatientOption }) {
           </TableCell></TableRow>
           : filtered.map((document) => <TableRow key={document.id}>
             <TableCell>{document.patient_name || '患者'}</TableCell>
-            <TableCell>{document.patient_id}</TableCell><TableCell>{document.title}</TableCell>
+            <TableCell>{document.patient_id}</TableCell><TableCell>{document.title}<ProjectLabel row={document}/></TableCell>
             <TableCell>{document.signed_at ? new Date(document.signed_at).toLocaleString() : '—'}</TableCell>
             <TableCell><Chip size="small" label={statusLabels[document.status] || '状态未知'}
               color={document.status === 'signed' ? 'success' : document.status === 'declined' ? 'error' : 'warning'} /></TableCell>
@@ -265,6 +276,7 @@ function ConsentWorkspace({ patient }: { patient?: PatientOption }) {
           <Typography color="text.secondary">{text('患者：', 'Patient: ')}{selectedDocument.patient_name ||
             selectedDocument.patient_id}
             {' · '}{statusLabels[selectedDocument.status] || '状态未知'}</Typography>
+          <ProjectLabel row={selectedDocument}/>
           <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{selectedDocument.body}</Typography>
           {selectedDocument.signed_name && <Typography>{text('签署姓名：', 'Signer: ')}{selectedDocument.signed_name}</Typography>}
         </Stack>}

@@ -1,5 +1,5 @@
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Container, Stack, TextField, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
 import { Link, useLocation, useParams } from 'react-router-dom';
@@ -8,7 +8,9 @@ import httpClient from '../../services/httpClient';
 import type { RootState } from '../../store';
 import { useInterface } from '../../interface/InterfaceProvider';
 
-interface ConsentDocument {
+import { ProjectLabel, SignaturePad, validReceipt, type Lines, type ProjectFields } from './ProjectConsent';
+
+interface ConsentDocument extends ProjectFields {
   id: string;
   title: string;
   body: string;
@@ -22,29 +24,59 @@ function DocumentView({ id, role }: { id: string; role: 'doctor' | 'patient' }) 
     ? (location.state as { returnTo: string }).returnTo
     : `/app/${role}/documents`;
   const [name, setName] = useState('');
+  const [ink,setInk] = useState<Lines|null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [uncertain, setUncertain] = useState(false);
   const [submitted, setSubmitted] = useState<ConsentDocument | null>(null);
   const path = `/consent/documents/${encodeURIComponent(id)}`;
+  const expected = useRef<string>();
   const load = useCallback(async (signal: AbortSignal) => {
     const { data } = await httpClient.get<ConsentDocument>(path, { signal });
     if (data?.id !== id || typeof data.body !== 'string') throw new Error('invalid document payload');
+    if (expected.current && expected.current !== data.version) throw new Error('invalid document version');
+    expected.current = data.version;
     return data;
   }, [id, path]);
   const document = useAsyncResource(load, Boolean(id));
   const row = submitted ?? document.data;
 
-  const respond = async (accepted: boolean) => {
-    if (busy || role !== 'patient' || row?.status !== 'pending' || (accepted && !name.trim())) return;
+  const retrySync = async () => {
+    if (busy || role !== 'patient' || row?.sync_status !== 'pending') return;
+    setUncertain(false);
     setBusy(true);
     setError('');
     try {
-      const { data } = await httpClient.post<ConsentDocument>(`${path}/signature`, { signed_name: name.trim(), accepted });
-      if (data?.id !== id || data.status !== (accepted ? 'signed' : 'declined')) {
+      const {data} = await httpClient.post<ConsentDocument>(path+'/sync');
+      if (data?.id !== id || data.version !== row.version || !validReceipt(data)) throw Error();
+      setSubmitted(data);
+    } catch (failure) {
+      const status = (failure as {response?:{status:number}})?.response?.status;
+      if (status && [401,403,404,409].includes(status)) {
+        setSubmitted(null); setName(''); setInk(null); document.reload();
+        return;
+      }
+      setError(text('尚未确认回执，无需重签，请稍后刷新或重试。','Receipt not confirmed. Retry later without signing again.'));
+    } finally { setBusy(false); }
+  };
+
+  const respond = async (accepted: boolean) => {
+    if (busy || role !== 'patient' || row?.status !== 'pending' || (accepted && (!name.trim() || (row.version && !ink)))) return;
+    setUncertain(false);
+    setBusy(true);
+    setError('');
+    try {
+      const { data } = await httpClient.post<ConsentDocument>(`${path}/signature`, { signed_name: accepted ? name.trim() : '', accepted,
+        ...(row.version ? {version:row.version,strokes:accepted ? ink : undefined} : {}) });
+      if (data?.id !== id || data.version !== row.version || data.status !== (accepted ? 'signed' : 'declined') ||
+          (accepted && row.version && data.sync_status !== 'pending' && !validReceipt(data))) {
         throw new Error('unconfirmed consent response');
       }
       setSubmitted(data);
+      setInk(null);
     } catch {
+      setInk(null);
+      setUncertain(true);
       setError(text('回应结果未能确认。已重新读取文档，请核对状态后再操作。', 'The response could not be confirmed. The document was reloaded; check its status before trying again.'));
       document.reload();
     } finally {
@@ -71,20 +103,24 @@ function DocumentView({ id, role }: { id: string; role: 'doctor' | 'patient' }) 
     <WorkspaceHeading mb={0} title={row?.title || text('知情同意', 'Informed consent')} />
     {document.loading && <CircularProgress size={24} aria-label={text('正在读取文档', 'Reading document')} />}
     {!!document.error && <Alert severity="error" action={<Button onClick={document.reload}>{text('重试', 'Retry')}</Button>}>{text('无法读取该文档。', 'Unable to load this document.')}</Alert>}
-    {error && <Alert severity="error">{error}</Alert>}
+    {error && (!uncertain || row?.status === 'pending') && <Alert severity="error">{error}</Alert>}
     {row && <>
+      <ProjectLabel row={row}/>
+      {role === 'patient' && row.sync_status === 'pending' &&
+        <Button disabled={busy} onClick={()=>void retrySync()}>{text('重试同步','Retry sync')}</Button>}
       <Box component="section" aria-label={text('文档正文', 'Document text')}>
         <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.body}</Typography>
         <Button onClick={() => void downloadText()}>{text('下载文本', 'Download text')}</Button>
       </Box>
       <Typography>{text('状态：', 'Status: ')}{row.status === 'signed' ? text('已签署', 'Signed') : row.status === 'declined' ? text('已拒绝', 'Declined') : row.status === 'pending' ? text('待签署', 'Pending signature') : row.status}{row.signed_name ? ` · ${row.signed_name}` : ''}</Typography>
       {role === 'patient' && row.status === 'pending' && <Stack component="section" aria-label={text('签署决定', 'Signature decision')} spacing={2} alignItems="flex-start">
-        <TextField size="small" label={text('签署姓名', 'Name for signature')} value={name} disabled={busy}
+        <TextField size="small" label={text('签署姓名', 'Name for signature')} value={name} disabled={busy} inputProps={{maxLength:120}}
           onChange={event => setName(event.target.value)} sx={{ maxWidth: 360 }} />
+        {row.version && <SignaturePad key={row.version} disabled={busy} onChange={setInk} />}
         <Stack direction="row" spacing={2} useFlexGap sx={{ width: '100%', flexWrap: 'wrap',
           '@container workspace (max-width: 28rem)': { flexDirection: 'column', alignItems: 'stretch' },
         }}>
-          <Button variant="outlined" disabled={busy || !name.trim()} onClick={() => void respond(true)}>{text('签署', 'Sign')}</Button>
+          <Button variant="outlined" disabled={busy || !name.trim() || (!!row.version && !ink)} onClick={() => void respond(true)}>{text('签署', 'Sign')}</Button>
           <Button variant="outlined" disabled={busy} onClick={() => void respond(false)}>{text('拒绝', 'Decline')}</Button>
         </Stack>
       </Stack>}

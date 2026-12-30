@@ -133,7 +133,7 @@ export const apiService = {
     }),
 
   getFollowUpWorkbench: (params: FollowUpWorkbenchQuery, signal?: AbortSignal): Promise<AxiosResponse<FollowUpWorkbenchPage>> =>
-    api.get('/health-records/followup-workbench', { params, signal }),
+    api.get('/health-records/followup-workbench', { params, signal, paramsSerializer: { indexes: null } }),
 
   getFollowUp: (followUpId: string): Promise<AxiosResponse<FollowUpRecord>> =>
     api.get(`/health-records/followups/${followUpId}`),

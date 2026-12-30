@@ -10,7 +10,9 @@ import httpClient from '../../services/httpClient';
 import type { RootState } from '../../store';
 import { useInterface } from '../../interface/InterfaceProvider';
 
-interface ConsentRow { id: string; title: string; status: string }
+import { ProjectLabel, type ProjectFields } from './ProjectConsent';
+
+interface ConsentRow extends ProjectFields { id: string; title: string; status: string }
 function DocumentList() {
   const { text } = useInterface();
   const load = useCallback(async (signal: AbortSignal) => {
@@ -29,7 +31,7 @@ function DocumentList() {
         sx={{width:'100%',textAlign:'left',p:2,gap:1,flexWrap:'wrap',borderRadius:'inherit',
           '&:hover':{bgcolor:'action.hover'},'&:active':{bgcolor:'action.selected'},
           '&:focus-visible':{outline:'2px solid',outlineColor:'primary.main'}}}>
-        <Box component="span" sx={{flex:'1 1 9rem',overflowWrap:'anywhere',fontWeight:600}}>{row.title}</Box>
+        <Box component="span" sx={{flex:'1 1 9rem',overflowWrap:'anywhere',fontWeight:600}}>{row.title}<ProjectLabel row={row}/></Box>
         <Chip size="small" color={row.status === 'pending' ? 'primary' : row.status === 'signed' ? 'success' : 'default'}
           label={row.status === 'signed' ? text('已签署','Signed') : row.status === 'declined' ? text('已拒绝','Declined')
             : row.status === 'pending' ? text('待签署','Pending signature') : row.status} />

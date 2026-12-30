@@ -73,6 +73,17 @@ test('the three-column editor saves selected fields and intervention order throu
   assert.ok(boxes[0].y + boxes[0].height <= boxes[1].y + 1 && boxes[1].x < boxes[2].x);
 
   await config.getByLabel('具体内容').fill('上传前修改的训练说明');
+  const day = '2030-01-02';
+  const slot = config.getByLabel('训练日期和时间');
+  if (!process.env.REHAB_TRAINING_BASELINE) {
+    for (const time of ['09:00', '15:00']) {
+      await slot.fill(day + 'T' + time);
+      await config.getByRole('button', { name: '添加场次' }).press('Enter');
+    }
+    await config.getByText(day + ' 15:00').waitFor();
+    await slot.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  } else await videoInput.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  if (process.env.REHAB_TRAINING_SHOTS) await page.screenshot({path:path.join(process.env.REHAB_TRAINING_SHOTS,'doctor.png')});
   await videoInput.setInputFiles({ name: 'exercise.mp4', mimeType: 'video/mp4', buffer: Buffer.from('synthetic') });
   await uploadStarted;
   await page.getByRole('status').getByText('视频正在上传，请稍候。').waitFor();
@@ -107,12 +118,18 @@ test('the three-column editor saves selected fields and intervention order throu
   assert.equal(saved.expected_draft_revision, 4);
   assert.deepEqual(saved.items.map(item => item.name), ['饮食记录', '步行', '睡眠记录']);
   assert.equal(saved.items[0].description, '更新后的饮食记录');
+  if (!process.env.REHAB_TRAINING_BASELINE) assert.deepEqual(saved.items[1].training_slots, [day + 'T09:00', day + 'T15:00']);
   assert.equal(saved.items[1].schedule.frequency, '每日');
   assert.equal(saved.items[1].description, '上传前修改的训练说明');
   assert.equal(saved.items[1].guidance_video_url, '/api/rehabilitation/exercises/media/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mp4');
   assert.equal(saved.items[0].guidance_video_url, null);
   await page.getByRole('tab', { name: '确认发布' }).click();
   await page.getByRole('button', { name: '确认并签署发布方案' }).waitFor();
+  if (!process.env.REHAB_TRAINING_BASELINE) {
+    const preview = page.getByText(/共 2 次训练/);
+    await preview.waitFor();
+    assert.match(await preview.innerText(), /2026.12.01 09:00/);
+  }
 
   await page.getByRole('tab', { name: '编辑草稿' }).click();
   await page.setViewportSize({ width: 390, height: 844 });

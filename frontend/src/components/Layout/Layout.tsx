@@ -48,6 +48,7 @@ import RoleWorkspaceNavigation, { hasWorkspaceTabs, workspaceTabTitle } from './
 import { showSnackbar } from '../../store/slices/uiSlice';
 import NotificationPusher from '../common/NotificationPusher';
 import { useInterface } from '../../interface/InterfaceProvider';
+import { trainingView } from '../../utils/clinicalNavigation';
 
 function BrandLockup() {
   const { text } = useInterface();
@@ -227,13 +228,14 @@ const Layout: React.FC = () => {
   // Tapping the role navigation itself still opens a top-level destination.
   const showBack = innerPage || (history.previous?.shortcut && !location.state?.rootTab);
   const clinicalRole = userRole === 'doctor' || userRole === 'health_manager';
-  const reviewingTraining = clinicalRole && location.pathname === menuPathFor('rehab-progress') && !!params.get('feedbackId');
+  const training = clinicalRole && location.pathname === menuPathFor('rehab-progress') && trainingView(params);
   const mobileTitle = profileView === 'account' ? text('个人资料', 'Profile')
     : profileView === 'help' ? text('使用帮助', 'Help')
     : tools ? text('发现', 'Discover')
     : location.pathname === '/app/settings' ? text('设置', 'Settings')
     : location.pathname === '/app/notifications' ? text('通知中心', 'Notifications')
-    : reviewingTraining ? text('训练核验', 'Training review')
+    : training === 'review' ? text('训练核验', 'Training review')
+    : training === 'guidance' ? text('指导训练', 'Guide training')
     : innerPage && activeNavigation ? label(activeNavigation.name)
     : currentTab && text(currentTab.cn, currentTab.en);
   const duplicateCommunicationTitle = isMobile && clinicalRole && section === 'communications' &&
@@ -531,8 +533,8 @@ const Layout: React.FC = () => {
         {userRole === 'admin' && !isMobile && <AdminWorkspaceTabs key={user?.id} home={roleHome} active={activeNavigation} />}
         {showBreadcrumbs ? (
           <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1, rowGap: 0.5, mb: 2, minWidth: 0 }}>
-            {desktopBack}
-            {desktopBack && <Box aria-hidden sx={{ width: '1px', height: '1em', bgcolor: 'divider', flexShrink: 0 }} />}
+            {userRole !== 'patient' && desktopBack}
+            {userRole !== 'patient' && desktopBack && <Box aria-hidden sx={{ width: '1px', height: '1em', bgcolor: 'divider', flexShrink: 0 }} />}
             <Breadcrumbs aria-label={text('当前位置', 'Current location')} sx={{
               minWidth: 0,
               ...(isMobile && { '& .MuiLink-root': { display: 'inline-flex', alignItems: 'center', minWidth: 44, minHeight: 44 } }),
@@ -553,6 +555,7 @@ const Layout: React.FC = () => {
                   {label(activeNavigation.name)}
                 </MuiLink>}
             </Breadcrumbs>
+            {userRole === 'patient' && desktopBack}
           </Box>
         ) : patientNav ? (
           <Box component="nav" aria-label={text('患者导航', 'Patient navigation')}

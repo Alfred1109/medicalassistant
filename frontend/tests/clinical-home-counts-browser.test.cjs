@@ -105,8 +105,13 @@ test('clinician home displays authorized counts and leaves failures explicit', {
     await page.setViewportSize({width:390, height:844});
     const grid = page.getByRole('navigation', { name: '临床核对' });
     if (role === 'doctor') {
-      const paths = ['tasks?queue=episode', 'tasks?queue=preparation', 'tasks?queue=alerts', 'tasks?queue=training',
-        'tasks?queue=followups', 'follow-ups?status=in_review', 'follow-ups?status=overdue', 'tasks'];
+      const paths = ['patients', 'tasks?queue=preparation', 'tasks?queue=alerts', 'tasks?queue=training'];
+      for (const path of ['tasks?queue=episode', 'tasks?queue=followups', 'tasks']) {
+        await page.locator('main a[href="/medical/app/doctor/' + path + '"]').first().waitFor();
+      }
+      for (const status of ['in_review', 'overdue']) {
+        await work.locator('a[href$="follow-ups?status=' + status + '"]').getByText('4', {exact:true}).waitFor();
+      }
       const links = grid.getByRole('link');
       assert.deepEqual(await links.evaluateAll(items => items.map(link => link.getAttribute('href'))),
         paths.map(path => '/medical/app/doctor/' + path));
@@ -116,12 +121,10 @@ test('clinician home displays authorized counts and leaves failures explicit', {
           const icon = link.querySelector('svg').getBoundingClientRect();
           return { x: icon.x, y: icon.y, fits: link.scrollWidth <= link.clientWidth && link.clientWidth >= 44 && link.clientHeight >= 44 };
         }));
-        assert.ok(layout.every((item,i) => item.fits && item.y === layout[i < 4 ? 0 : 4].y && item.x === layout[i%4].x));
-        assert.ok(layout[4].y > layout[0].y && new Set(layout.map(item => item.x)).size === 4);
+        assert.ok(layout.every(item => item.fits && item.y === layout[0].y));
+        assert.ok(new Set(layout.map(item => item.x)).size === 4);
         await grid.getByRole('link', {name:width === 1440 ? '入组与方案准备' : '入组准备', exact:true}).waitFor();
       }
-      await grid.getByRole('link', { name: '随访审阅 · 4' }).waitFor();
-      await grid.getByRole('link', { name: '逾期跟进 · 4' }).waitFor();
       const tile = grid.getByRole('link', { name: '入组准备', exact:true });
       await links.first().focus();
       await page.keyboard.press('Tab');
@@ -132,7 +135,12 @@ test('clinician home displays authorized counts and leaves failures explicit', {
       await grid.locator('a:focus[href$="queue=preparation"]').waitFor();
     } else {
       assert.equal(await grid.count(), 0);
-      assert.equal(await page.getByRole('navigation', { name: '随访日程' }).getByRole('link').count(), 4);
+      assert.equal(await page.getByRole('navigation', { name: '随访日程' }).count(), 0);
+      await page.getByRole('navigation', {name:'治疗师常用功能'}).getByRole('link', {name:'随访', exact:true}).click();
+      for (const name of ['待安排', '待填写', '已逾期', '已失访']) {
+        await page.getByRole('button', {name, exact:true}).first().waitFor();
+      }
+      await page.goBack();
     }
     failCounts = true;
     await page.reload();
