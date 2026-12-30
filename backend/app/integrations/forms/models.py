@@ -198,12 +198,24 @@ def serialize_source_attention(doc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
+def assessment_needs_review(doc: Dict[str, Any]) -> bool:
+    return bool(doc.get("source_attention") or doc.get("source_reconciliation_attention"))
+
+
 def serialize_task(doc: Dict[str, Any]) -> Dict[str, Any]:
     """API 输出：驼峰风格、不含任何凭证材料。"""
     session = active_session(doc)
     confirmation = doc.get("confirmation")
     followup_visit_id = doc.get("followup_visit_id")
+    context = doc.get("reviewed_context") or {}
+    assessment = {}
+    if (context.get("purpose") in ("initial_assessment", "reassessment")
+            and doc.get("task_type") != "patient_self" and not followup_visit_id):
+        assessment = {"assessment": {"purpose": context["purpose"], "title": context.get("title"),
+                                     "needsReview": assessment_needs_review(doc),
+                                     "version": (context.get("version_ref") or {}).get("version")}}
     return {
+        **assessment,
         "id": str(doc["_id"]) if doc.get("_id") is not None else None,
         "patientId": doc.get("patient_id"),
         "operator": {

@@ -3,6 +3,7 @@
 处理患者仪表盘相关的数据获取与处理逻辑
 """
 import json
+from app.services.device_health_data import observed_vital_query
 from datetime import datetime, timezone
 from typing import Dict, List, Any
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -40,11 +41,12 @@ class DashboardService:
         """Project the patient's recorded vital signs without inventing a status or trend."""
         patient_id = await resolve_self_patient_entity(
             db, SimpleNamespace(id=user_id, role="patient"))
-        cursor = db.health_data.find({"patient_id": patient_id, "data_type": "vital_sign", "deleted": {"$ne": True}})
+        cursor = db.health_data.find(observed_vital_query(patient_id))
         rows = await cursor.sort("recorded_at", -1).limit(10).to_list(length=10)
         result = []
         for row in rows:
             data = row.get("data") or {}
+            meta = row.get("metadata") or {}
             value = data.get("value")
             flags = (row.get("metadata") or {}).get("quality_flags") or []
             if not isinstance(flags, list) or not all(isinstance(flag, str) for flag in flags):
@@ -55,6 +57,9 @@ class DashboardService:
             result.append({"id": str(row["_id"]), "type": data.get("type"),
                            "name": data.get("type"), "value": value,
                            "unit": data.get("unit"), "timestamp": row.get("recorded_at"),
+                           "source": row.get("source"),
+                           "measurement_source": meta.get("measurement_source"),
+                           "synced_at": row.get("created_at") if row.get("source") == "device" else None,
                            "quality_flags": flags})
         return result
     

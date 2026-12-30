@@ -260,7 +260,9 @@ def _require_patient_education_mobile(request, actor):
 @router.get("/education")
 async def education(request: Request, response: Response, patient_id: str | None = None, actor=Depends(get_current_active_user),
                     db=Depends(get_database)):
-    _require_patient_education_mobile(request, actor)
+    # Therapists can browse their own catalog on mobile, never patient assignments.
+    if actor.role != "health_manager" or patient_id is not None:
+        _require_patient_education_mobile(request, actor)
     _file(response)
     return {"materials": await workspace.list_materials(db, actor, patient_id),
             "courses": await workspace.list_courses(db, actor, patient_id)}

@@ -15,7 +15,7 @@ EXPORT_COLLECTIONS = (
     "consent_templates", "consent_documents", "followup_records", "rehab_plans",
     "exercises", "notifications", "audit_logs",
 )
-SECRET_KEYS = {"password", "password_hash", "hashed_password", "refresh_tokens", "avatar_bytes",
+SECRET_KEYS = {"password", "password_hash", "hashed_password", "refresh_tokens", "avatar_bytes", "strokes",
                "access_token", "secret", "api_key"}
 
 

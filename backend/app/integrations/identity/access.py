@@ -39,6 +39,10 @@ def mini_proof_route(method, path):
 
 def mini_bearer_route(method, path):
     """Permit only the mobile workflows; each endpoint still enforces object access."""
+    if method == "POST" and path in {"/api/auth/invitations", "/api/auth/invitations/check"}:
+        return True
+    if method == "GET" and path in {"/api/auth/invitations/preview", "/api/auth/my-assessments"}:
+        return True
     if method in {"GET", "PUT"} and path == "/api/settings/me/appearance":
         return True
     if method in {"GET", "POST"} and path == "/api/clinical/patient-reports":
@@ -64,6 +68,7 @@ def mini_bearer_route(method, path):
             "/api/health-records/followup-workbench",
             "/api/rehabilitation/publications/my-plans", "/api/rehabilitation/plans",
             "/api/consent/documents", "/api/clinical/education",
+            "/api/integrations/forms/assessment-entry",
             "/api/integrations/forms/fill-candidates", "/api/integrations/forms/fill-tasks",
             "/api/integrations/forms/patient-self/tasks",
             "/api/communications/conversations", "/api/communications/unread-count",
@@ -95,7 +100,7 @@ def mini_bearer_route(method, path):
             r"/api/clinical/education/(?:assignments/[0-9a-fA-F]{24}/read|"
             r"courses/assignments/[0-9a-fA-F]{24}/lessons/[0-9a-fA-F]{24}/complete)", path):
         return True
-    if method == "POST" and re.fullmatch(r"/api/consent/documents/[0-9a-fA-F]{24}/signature", path):
+    if method == "POST" and re.fullmatch(r"/api/consent/documents/[0-9a-fA-F]{24}/(?:signature|sync)", path):
         return True
     if method in {"GET", "POST"} and re.fullmatch(
             r"/api/rehabilitation/plans/[0-9a-fA-F]{24}/patient-feedback", path):
@@ -110,7 +115,7 @@ def mini_bearer_route(method, path):
             r"/api/rehabilitation/plans/[0-9a-fA-F]{24}/patient-feedback/[0-9a-fA-F]{24}/pose-analyses", path):
         return True
     if method == "POST" and re.fullmatch(
-            r"/api/rehabilitation/plans/[0-9a-fA-F]{24}/patient-feedback/[0-9a-fA-F]{24}/(?:supplements|review)", path):
+            r"/api/rehabilitation/plans/[0-9a-fA-F]{24}/patient-feedback/[0-9a-fA-F]{24}/(?:supplements|review|reviews/[1-9][0-9]{0,8}/read)", path):
         return True
     if method in {"GET", "POST"} and re.fullmatch(
             r"/api/rehabilitation/plans/[0-9a-fA-F]{24}/training-cycles", path):

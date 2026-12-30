@@ -5,6 +5,7 @@ from bson import ObjectId
 from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
 
+from . import project_consent
 from .appearance import write_revision
 from app.core.user_record import revoke_account_sessions
 from app.core.patient_access import patient_domain_context
@@ -110,11 +111,13 @@ def _template(row):
     return {"id": str(row["_id"]), "title": row["title"], "body": row["body"], "active": row.get("active", True)}
 
 
-def _document(row):
+def document_view(row):
     return {"id": str(row["_id"]), "patient_id": row["patient_id"], "patient_name": row.get("patient_name") or "",
             "title": row["title"], "body": row["body"], "status": row["status"],
             "signed_name": row.get("signed_name") or "", "signed_at": row.get("signed_at"),
-            "created_by": row.get("created_by") or ""}
+            "created_by": row.get("created_by") or "",
+            **{k: row[k] for k in ("project_name", "version", "sync_status", "synced_at", "receipt_id")
+               if k in row}}
 
 
 async def create_template(db, actor, title, body):
@@ -139,6 +142,9 @@ async def issue_consent(db, actor, template_id, patient_id):
         patient = await context.load_patient_doc(patient_id)
     else:
         raise HTTPException(403, detail={"code": "ROLE_NOT_ALLOWED"})
+    if template_id.startswith("p"):
+        return document_view(await project_consent.issue(
+            db, actor, template_id, context.entity_id(patient), patient.get("name") or ""))
     template = await db.consent_templates.find_one({"_id": _id(template_id), "active": True})
     if not template:
         raise HTTPException(404, detail={"code": "TEMPLATE_NOT_FOUND"})
@@ -147,7 +153,7 @@ async def issue_consent(db, actor, template_id, patient_id):
                 "patient_name": patient.get("name") or "", "title": template["title"], "body": template["body"],
                 "status": "pending", "created_by": str(actor.id), "created_at": _now()}
     await db.consent_documents.insert_one(document)
-    return _document(document)
+    return document_view(document)
 
 
 async def _consent_scope(db, actor, patient_id):
@@ -171,21 +177,24 @@ async def _consent_scope(db, actor, patient_id):
 
 async def list_consents(db, actor, patient_id=None):
     query = await _consent_scope(db, actor, patient_id)
-    return [_document(row) async for row in db.consent_documents.find(query)]
+    cache = {}
+    return [document_view(row) async for row in db.consent_documents.find(query)
+            if await project_consent.visible(db, actor, row, cache)]
 
 
 async def list_pending_consent_summaries(db, actor):
     query = await _consent_scope(db, actor, None)
+    cache = {}
     return [
         {"id": str(row["_id"]), "title": row.get("title"), "created_at": row.get("created_at")}
-        async for row in db.consent_documents.find(
-            {**query, "status": "pending"}, {"title": 1, "created_at": 1})
+        async for row in db.consent_documents.find({**query, "status": "pending"})
+        if await project_consent.visible(db, actor, row, cache)
     ]
 
 
 async def read_consent(db, actor, document_id):
     row = await db.consent_documents.find_one({"_id": _id(document_id)})
-    if not row:
+    if not row or not await project_consent.visible(db, actor, row):
         raise HTTPException(404, detail={"code": "CONSENT_NOT_FOUND"})
     if actor.role == "patient":
         context = await patient_domain_context(db)
@@ -198,7 +207,7 @@ async def read_consent(db, actor, document_id):
     return row
 
 
-async def sign_consent(db, actor, document_id, signed_name, accepted):
+async def sign_consent(db, actor, document_id, signed_name, accepted, *, version=None, strokes=None):
     if actor.role != "patient":
         raise HTTPException(403, detail={"code": "PATIENT_SIGNATURE_ONLY"})
     signed_name = signed_name.strip()
@@ -252,10 +261,15 @@ async def sign_consent(db, actor, document_id, signed_name, accepted):
                 error_code="CONSENT_ACCOUNT_FENCE_INVALID",
                 error_message="患者账号并发状态异常")
 
+        evidence = {}
+        if consent.get("submission_id"):
+            evidence = await project_consent.signature_fields(db, actor, consent, version, strokes, session, accepted)
+        elif strokes:
+            raise HTTPException(422, detail={"code": "UNEXPECTED_SIGNATURE"})
         signed_at = _now()
         result = await db.consent_documents.update_one(
             {"_id": consent["_id"], "status": "pending"},
-            {"$set": {"status": status, "signed_name": signed_name, "signed_at": signed_at}},
+            {"$set": {"status": status, "signed_name": signed_name, "signed_at": signed_at, **evidence}},
             session=session)
         if result.matched_count != 1:
             current = await db.consent_documents.find_one({"_id": consent["_id"]}, session=session)
@@ -264,8 +278,11 @@ async def sign_consent(db, actor, document_id, signed_name, accepted):
         current = await db.consent_documents.find_one({"_id": consent["_id"]}, session=session)
         if current is None:
             raise HTTPException(404, detail={"code": "CONSENT_NOT_FOUND"})
-        return _document(current)
+        return current
 
-    return await run_transaction(db, apply,
+    current = await run_transaction(db, apply,
         error_code="CONSENT_TRANSACTION_UNAVAILABLE",
         error_message="知情同意状态未能确认，请重新读取后再试；数据库必须支持事务")
+    if current.get("sync_status") == "pending":
+        current = await project_consent.deliver(db, actor, current)
+    return document_view(current)

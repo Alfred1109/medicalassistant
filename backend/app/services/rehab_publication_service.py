@@ -27,6 +27,7 @@ from app.models.health_record import FollowUpRecord
 # 取 "rehab_publish"：该栅栏守护的是发布域的草稿/发布/撤回写授权（账号态 +
 # 患者归属态两次复核），命名直指被守护的写域。
 REHAB_PUBLISH_FENCE = "rehab_publish"
+from app.services import rehab_training_tasks as training
 from app.db.transactions import run_transaction
 from app.schemas.rehab_publication import GenerateComprehensiveDraft, PublicationContent, PublicationItem, SavePublicationDraft
 from app.services.rehab_clinical_config import load_contraindication_rules, load_signature_declaration
@@ -269,6 +270,11 @@ class RehabPublicationService:
         identity = [plan_id, str(actor.id), payload.request_id]
         key = hashlib.sha256(json_util.dumps(identity).encode()).hexdigest()
         body = payload.model_dump(mode="json")
+        for item in body.get("items") or []:
+            if isinstance(item, dict) and item.get("training_slots") is None:
+                item.pop("training_slots", None)
+        if kind == "publish" and body.get("training_replacement_confirmed") is None:
+            body.pop("training_replacement_confirmed", None)
         if kind == "publish" and body.get("medication_reconciled") is None:
             # Preserve the operation identity used by existing publication clients.
             body.pop("medication_reconciled", None)
@@ -316,6 +322,7 @@ class RehabPublicationService:
         if plan.get("published_version_id") and plan.get("status") not in {"cancelled", "canceled", "archived"}:
             version = await self._published(plan, session)
             published = self._patient_projection(plan, version)
+            await training.attach(self.db, plan, published, session)
             signature = self._signature_projection(version)
             published_generation = version.get("comprehensive_generation")
             if version.get("generation_basis"):
@@ -536,6 +543,7 @@ class RehabPublicationService:
                 raise error("REHAB_ITEM_MISMATCH", "处方项不属于当前草稿", 422)
             draft_items = [item.model_dump(exclude_none=True) for item in payload.items]
             if getattr(actor, "role", None) != "doctor":
+                training.require_doctor(actor, previous_items + draft_items)
                 def signed_slots(rows):
                     return {row.get("item_id"): (row.get("medication_fields") or {}).get("daily_dose_times")
                             for row in rows if (row.get("medication_fields") or {}).get("daily_dose_times")}
@@ -656,6 +664,7 @@ class RehabPublicationService:
             plan = await self._plan(plan_id, session)
             await self._authorize(plan, actor, session)
             result = self._patient_projection(plan, await self._published(plan, session))
+            await training.attach(self.db, plan, result, session)
             links = await self._questionnaire_links(plan, result["items"], session)
             known_statuses = patient_self.VISIBLE_TASK_STATES | patient_self.TRAINING_TASK_STATES
             for item in result["items"]:
@@ -682,6 +691,34 @@ class RehabPublicationService:
         await self._authorize({"patient_id": patient_id}, actor, session, context=context)
         return {"patient_id": patient_id, "published_version_id": {"$type": "string"},
                 "status": {"$nin": ["cancelled", "canceled", "archived"]}}
+
+    async def training_todos(self, actor):
+        async def read(session):
+            query = await self.visible_patient_plans(actor, session)
+            query.update({"deleted": {"$ne": True}, "completion": {"$exists": False}})
+            plans = {str(p["_id"]): p async for p in self.plans.find(query, session=session)}
+            if not plans:
+                return []
+            day = training.today()
+            versions = self.versions.find({"$or": [self._published_filter(p) for p in plans.values()],
+                                           "items_snapshot.training_slots": {"$regex": "^" + day}},
+                                          session=session)
+            todos = []
+            async for version in versions:
+                plan = plans[version["plan_id"]]
+                detail = self._patient_projection(plan, version)
+                await training.attach(self.db, plan, detail, session, day)
+                progress = detail["training_today"]
+                pending = next((row for row in progress["items"] if row["status"] == "pending"), None)
+                if pending:
+                    todos.append({"id": "scheduled-training:" + detail["id"], "type": "scheduled_training",
+                                  "title": f"今日训练 · {progress['submitted']}/{progress['total']}",
+                                  "description": pending["slot"][11:] + " · " + pending["name"],
+                                  "plan_id": detail["id"], "status": "pending",
+                                  "created_at": detail["published_at"],
+                                  "href": f"/app/rehab-plans/{detail['id']}#patient-feedback"})
+            return sorted(todos, key=lambda task: task["description"])
+        return await run_rehab_transaction(self.db, read)
 
     async def patient_list(self, actor, *, skip=0, limit=20, intervention=None):
         async def read(session):
@@ -766,6 +803,12 @@ class RehabPublicationService:
             if not entries or len(entries) > 200:
                 raise error("REHAB_ITEMS_REQUIRED", "发布前请明确填写至少一项干预内容", 422)
             snapshot_items = [public_item(item) for item in entries]
+            if plan.get("published_version_id"):
+                current = await self._published(plan, session)
+                training.require_doctor(actor, current["items_snapshot"])
+                if training.scheduled(current["items_snapshot"]) and not payload.training_replacement_confirmed:
+                    raise error("REHAB_TRAINING_REPLACEMENT_REQUIRED", "请单独核对旧版的训练安排，确认可以替换未提交场次", 422)
+            await training.validate_release(self, plan, actor, version["snapshot"], snapshot_items, session)
             dose_times = any((item.get("medication_fields") or {}).get("daily_dose_times") for item in snapshot_items)
             if dose_times and getattr(actor, "role", None) != "doctor":
                 raise error("REHAB_DOCTOR_REQUIRED", "逐次用药时点须由医生签发", 403)
@@ -829,6 +872,7 @@ class RehabPublicationService:
                     raise error("REHAB_QUESTIONNAIRE_TASK_UNAVAILABLE", "训练问卷任务已变化，请重新读取", 409)
             await self.versions.update_one({"_id": version["_id"]}, {"$set": {
                 "status": "published", "items_snapshot": snapshot_items,
+                **({"training_replacement_confirmed": True} if payload.training_replacement_confirmed else {}),
                 "published_by": str(actor.id), "published_at": stamp, "publication_revision": revision,
                 "confirmation_note": payload.confirmation_note, "signature": signature,
                 "contraindication_findings": findings, "updated_at": stamp}}, session=session)
@@ -857,6 +901,7 @@ class RehabPublicationService:
             if plan.get("published_version_id") != payload.expected_publication_id:
                 raise error("REHAB_PUBLICATION_CONFLICT", "已发布版本已变化，请重新读取")
             version = await self._published(plan, session)
+            training.require_doctor(actor, version["items_snapshot"])
             stamp = now_utc()
             await self.versions.update_one({"_id": version["_id"]}, {"$set": {
                 "status": "withdrawn", "withdrawn_by": str(actor.id), "withdrawn_at": stamp,

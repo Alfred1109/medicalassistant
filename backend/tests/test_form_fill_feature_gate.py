@@ -30,6 +30,19 @@ class FormFillFeatureGateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(f.remote.requests, [])
         self.assertEqual(f.collection.docs, {})
 
+    async def test_native_assessment_and_directory_require_fill_permission(self):
+        f = self.fixture
+        for binding in ("directory", "b" * 24):
+            response = await f.client.get("/api/integrations/forms/assessment-entry",
+                                          params={"binding_id": binding}, headers=f.auth())
+            self.assertEqual(response.status_code, 503, response.text)
+            self.assertEqual(response.json()["detail"]["error"], "FORM_FILL_DISABLED")
+            with self.assertRaises(service.FormIntegrationError) as raised:
+                await service.assessment_entry(f.database, f.operator, f.remote_client, binding)
+            self.assertEqual(raised.exception.error_code, "FORM_FILL_DISABLED")
+        self.assertEqual(f.remote.requests, [])
+        self.assertEqual(f.collection.docs, {})
+
     async def test_direct_service_cannot_bypass_default_gate(self):
         f = self.fixture
         with self.assertRaises(service.FormIntegrationError) as raised:

@@ -27,6 +27,8 @@ from app.schemas.rehab_feedback import (
     PatientFeedbackResult,
 )
 from app.services.pose_analysis_service import PoseAnalysisService
+from app.services.rehab_training_tasks import validate_submission
+from app.services.notification_service import NotificationService
 from app.services.rehab_publication_service import RehabPublicationService, run_rehab_transaction
 
 PATIENT_REPORT = "patient_report"
@@ -40,6 +42,10 @@ MEDIA_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
 REVIEWABLE_EXECUTION = ["completed", "partial"]
 UNINITIALIZED_REVIEW = {"clinical_review": {"$in": [None, {}]}}
 PENDING_REVIEW = {"$or": [{"clinical_review.status": "pending"}, UNINITIALIZED_REVIEW]}
+
+
+def _can_review_scheduled_training(actor):
+    return actor.role == "health_manager"
 
 
 def _error(code, message, status=409):
@@ -58,6 +64,8 @@ def _request_data(payload):
             "execution_status": payload.execution_status.value,
             "feelings": payload.feelings,
             "performed_at": payload.performed_at.isoformat()}
+    if payload.training_slot:
+        data["training_slot"] = payload.training_slot
     if payload.media_ids:
         data["media_ids"] = sorted(payload.media_ids)
     if payload.diet_log is not None:
@@ -97,7 +105,7 @@ def _validate_medication_occurrence(payload, version, item, now):
         raise _error("REHAB_MEDICATION_SLOT_OUTSIDE_WINDOW", "仅可记录方案有效期内已到达的用药时点", 422)
 
 
-def _response(document):
+def _response(document, *, include_reviews=False):
     """An explicit projection: never return old events or internal metadata."""
     try:
         if document.get("event_type") != PATIENT_REPORT or document.get("schema_version") != REPORT_SCHEMA:
@@ -106,6 +114,7 @@ def _response(document):
             id=str(document["_id"]), event_id=document["client_event_id"],
             plan_id=document["plan_id"], version_id=document["version_id"],
             prescription_item_id=document["prescription_item_id"],
+            training_slot=document.get("training_slot"),
             execution_status=document["execution_status"], feelings=document["feelings"],
             performed_at=_utc(document["performed_at"]), recorded_by=document["recorded_by"],
             created_at=_utc(document["created_at"]),
@@ -113,6 +122,9 @@ def _response(document):
             intervention_type=document.get("intervention_type"),
             diet_log=document.get("diet_log"),
             medication_log=document.get("medication_log"),
+            **({"review_history": [RehabFeedbackService._review_projection(review)
+                                   for review in (document.get("clinical_review") or {}).get("history", [])]}
+               if include_reviews else {}),
             clinical_review=RehabFeedbackService._review_projection(document.get("clinical_review")),
             supplements=[RehabFeedbackService._supplement_projection(item)
                          for item in document.get("supplements") or []])
@@ -271,7 +283,10 @@ class RehabFeedbackService:
             raise _error("REHAB_FEEDBACK_PATIENT_REQUIRED", "仅患者本人可以提交执行反馈", 403)
         await ensure_feedback_indexes(self.db)
         dose = payload.medication_log
-        if dose is None:
+        scheduled = payload.training_slot and payload.execution_status.value in {"completed", "partial"}
+        if scheduled:
+            event_id = f"{REPORT_NAMESPACE}training:{actor.id}:{payload.prescription_item_id}:{payload.training_slot}"
+        elif dose is None:
             event_id = f"{REPORT_NAMESPACE}{actor.id}:{payload.event_id}"
         else:
             # Existing unique (plan_id, event_id) index also protects this occurrence.
@@ -292,6 +307,8 @@ class RehabFeedbackService:
                 expected = {**(await self._identity_query(plan, session=session, context=context)), "event_id": event_id,
                             "request_fingerprint": fingerprint, "client_event_id": str(payload.event_id)}
                 if any(existing.get(key) != value for key, value in expected.items()):
+                    if scheduled:
+                        raise _error("REHAB_TRAINING_SLOT_RECORDED", "本次训练已提交，请刷新查看回执")
                     if dose is not None:
                         raise _error("REHAB_MEDICATION_SLOT_RECORDED", "该次用药已记录，请查看已有回执")
                     raise _error("REHAB_FEEDBACK_EVENT_CONFLICT", "此提交标识已用于其他内容，请重新核对")
@@ -321,6 +338,7 @@ class RehabFeedbackService:
             if meal is not None and intervention_type != "diet":
                 raise _error("REHAB_DIET_ITEM_REQUIRED", "饮食记录只能关联已发布的饮食干预", 422)
             now = datetime.now(timezone.utc)
+            validate_submission(item_snapshot, payload, now, version.get("snapshot") or {})
             _validate_medication_occurrence(payload, version, item_snapshot, now)
             # A real write serializes feedback against publication/withdrawal.
             # Mongo no-op writes cannot provide this guarantee.
@@ -366,6 +384,8 @@ class RehabFeedbackService:
                 "cycle_id": cycle["_id"] if cycle else None,
                 "clinical_review": {"status": "pending", "revision": 0,
                                     "note": "", "history": []}, "supplements": []}
+            if payload.training_slot:
+                document.update(training_slot=payload.training_slot, training_name=item_snapshot["name"])
             if meal is not None:
                 document["diet_log"] = meal.model_dump()
             if dose is not None:
@@ -411,6 +431,10 @@ class RehabFeedbackService:
                 raise _error("REHAB_FEEDBACK_REVIEW_NOT_EXERCISE", "此核验流程只适用于运动训练反馈", 422)
             if document.get("execution_status") not in {"completed", "partial"}:
                 raise _error("REHAB_FEEDBACK_REVIEW_NOT_REQUIRED", "未执行的训练反馈无需视频核验", 422)
+            if document.get("training_slot") and not _can_review_scheduled_training(actor):
+                raise _error("REHAB_THERAPIST_REQUIRED", "定时训练由负责的治疗师提交指导意见", 403)
+            if document.get("training_slot") and not payload.note.strip():
+                raise _error("REHAB_TRAINING_NOTE_REQUIRED", "请填写本次训练的指导意见", 422)
             if payload.status == "verified":
                 attachments = list(document.get("attachments") or [])
                 for supplement in document.get("supplements") or []:
@@ -434,8 +458,39 @@ class RehabFeedbackService:
                 {"$set": {"clinical_review": review}}, session=session)
             if result.matched_count != 1:
                 raise _error("REHAB_FEEDBACK_REVIEW_CONFLICT", "反馈核验状态已变化，请刷新后重试")
-            return {"feedback": _response({**document, "clinical_review": review})}
-        return await run_rehab_transaction(self.db, write)
+            identity = await self._identity_query(plan, session=session)
+            if any(document.get(key) != value for key, value in identity.items()):
+                raise _error("REHAB_FEEDBACK_IDENTITY_CHANGED", "患者关联已变化，请重新核对")
+            notice_id = await NotificationService.create_notification(
+                self.db, "训练反馈", "你有一条新的训练反馈。", "system:training-review", "康复团队", "system",
+                document["recorded_by"], notification_type="task", related_entity_type="training_feedback",
+                related_entity_id=f"{plan_id}:{feedback_id}:{item['revision']}", time=stamp, session=session)
+            return {"feedback": _response({**document, "clinical_review": review})}, notice_id
+        response, notice_id = await run_rehab_transaction(self.db, write)
+        try:
+            await NotificationService.deliver_notification(self.db, notice_id, email=False)
+        except Exception as exc:
+            logger.warning("Training notification saved, realtime delivery failed (%s)", type(exc).__name__)
+        return response
+
+    async def read_review(self, plan_id, feedback_id, revision, actor):
+        if actor.role != "patient" or not ObjectId.is_valid(feedback_id) or revision < 1:
+            raise _error("REHAB_FEEDBACK_FORBIDDEN", "无法查看该训练意见", 403)
+
+        async def read(session):
+            plan = await self._plan(plan_id, session=session)
+            await self.publication._authorize(plan, actor, session)
+            identity = await self._identity_query(plan, session=session)
+            if not await self.events.find_one({**identity, "_id": ObjectId(feedback_id),
+                    "clinical_review.history": {"$elemMatch": {"revision": revision,
+                        "status": {"$in": ["verified", "return_for_supplement"]}}}}, session=session):
+                raise _error("REHAB_FEEDBACK_REVIEW_CONFLICT", "反馈核验状态已变化，请刷新")
+            await self.db.notifications.update_one({
+                "recipient_id": str(actor.id), "sender_id": "system:training-review",
+                "related_entity_type": "training_feedback", "related_entity_id": f"{plan_id}:{feedback_id}:{revision}",
+                "read": False}, {"$set": {"read": True}}, session=session)
+            return {"read": True}
+        return await run_rehab_transaction(self.db, read)
 
     async def supplement(self, plan_id, feedback_id, payload: PatientFeedbackSupplement, actor):
         if getattr(actor, "role", None) != "patient":
@@ -586,6 +641,10 @@ class RehabFeedbackService:
                 "execution_status": {"$in": REVIEWABLE_EXECUTION}, "performed_at": {"$type": "date"},
                 **PENDING_REVIEW,
             }
+            # The work queue contains actionable reviews only. Keep the plan history
+            # visible to the whole assigned team, including doctors tracking progress.
+            if not _can_review_scheduled_training(actor):
+                query["training_slot"] = None
             identity = {"$expr": {"$eq": ["$recorded_by", {"$ifNull": [
                 {"$toString": {"$convert": {"input": "$patient_id", "to": "objectId", "onError": None, "onNull": None}}},
                 "$patient_id",
@@ -734,7 +793,7 @@ class RehabFeedbackService:
                              for offset in range(6, -1, -1)] if last else [],
                     "review_counts": {key: (page.get("overview_reviews") or [{}])[0].get(key, 0)
                                       for key in ("pending", "return_for_supplement", "verified")}}
-        return PatientFeedbackPage(week=week, overview=overview, items=[_response(item) for item in page["items"]],
+        return PatientFeedbackPage(week=week, overview=overview, items=[_response(item, include_reviews=bool(feedback_id and actor.role == "patient")) for item in page["items"]],
             total=page["count"][0]["total"] if page["count"] else 0, skip=skip, limit=limit)
 
     async def _claim_media(self, plan, event_id, media_ids, session):

@@ -5,7 +5,9 @@ from typing import Any, Dict
 from bson import ObjectId
 from fastapi import HTTPException
 
+from app.core.patient_identity import resolve_unique_account
 from app.core.patient_access import (
+    assigned_clinical_rows,
     patient_domain_context, patient_assignment_field, PatientAccessError,
     is_domain_state_unavailable,
 )
@@ -14,6 +16,15 @@ from app.core.patient_access import (
 ALLOWED_ROLES = {"doctor", "health_manager", "admin"}
 MAX_SKIP = 10_000
 MAX_LIMIT = 100
+
+
+async def assessment_account(db, actor):
+    if actor.role not in {"doctor", "health_manager"}:
+        raise HTTPException(403, detail="仅医护人员可访问评估")
+    account = await resolve_unique_account(db, str(actor.id))
+    if not account or account.get("role") != actor.role or account.get("is_active") is not True:
+        raise HTTPException(403, detail="当前账号不可用")
+    return account
 
 
 def _patient_match(context, actor) -> Dict[str, Any]:
@@ -36,12 +47,14 @@ def _patient_match(context, actor) -> Dict[str, Any]:
 
 
 def _pipeline(context, actor, source_origin: str, skip: int, limit: int,
-              patient_id: str | None = None) -> list[Dict[str, Any]]:
+              patient_id: str | None = None, assessment: str | None = None,
+              authorized_ids=None, project_id=None) -> list[Dict[str, Any]]:
     # domain-dispatch: 迁移完成后可删
     patient_id_field = {"$toString": "$patient_id"} if context.is_canonical else {"$toString": "$_id"}
-    return [
+    stages = [
         {"$match": _patient_match(context, actor)},
         {"$addFields": {"_fill_patient_id": patient_id_field}},
+        *([{"$match": {"_fill_patient_id": {"$in": authorized_ids}}}] if authorized_ids is not None else []),
         *([{"$match": {"_fill_patient_id": patient_id}}] if patient_id is not None else []),
         {"$lookup": {
             "from": "external_patient_links",
@@ -60,6 +73,11 @@ def _pipeline(context, actor, source_origin: str, skip: int, limit: int,
         {"$addFields": {"_fill_references": {"$ifNull": [
             "$_fill_links.references", ["$_fill_links.reference"]]}}},
         {"$unwind": "$_fill_references"},
+        *([{"$match": {"_fill_references.project_id": project_id}}] if project_id else []),
+        *([{"$match": {"$expr": {"$or": [
+            {"$not": [{"$ifNull": ["$source_project_id", False]}]},
+            {"$eq": ["$source_project_id", "$_fill_references.project_id"]},
+        ]}}}] if assessment else []),
         {"$match": {
             "_fill_links.source_origin": {"$type": "string", "$ne": ""},
             "_fill_references.project_id": {"$type": "number", "$gt": 0},
@@ -93,6 +111,10 @@ def _pipeline(context, actor, source_origin: str, skip: int, limit: int,
                     "version_ref.form_id": {"$type": "number"},
                     "version_ref.version": {"$type": "number"},
                 }},
+                *([{"$match": {"purpose": {"$in": ["initial_assessment", "reassessment"]}}}]
+                  if assessment else []),
+                *([{"$match": {"_id": ObjectId(assessment)}}]
+                  if assessment and assessment != "forms" else []),
                 {"$project": {
                     "form_id": 1, "version": 1, "purpose": 1, "title": 1,
                 }},
@@ -118,6 +140,21 @@ def _pipeline(context, actor, source_origin: str, skip: int, limit: int,
                 },
             }},
         }},
+    ]
+    if assessment == "forms":
+        # Select from the full authorized scope before pagination, without returning patient data.
+        return stages + [
+            {"$unwind": "$forms"},
+            {"$group": {"_id": "$forms.binding_id", "form": {"$first": "$forms"},
+                        "project_id": {"$first": "$reference.project_id"}}},
+            {"$sort": {"project_id": 1, "form.title": 1, "_id": 1}},
+            {"$facet": {
+                "forms": [{"$skip": skip}, {"$limit": limit},
+                          {"$replaceWith": {"$mergeObjects": ["$form", {"project_id": "$project_id"}]}}],
+                "total": [{"$count": "count"}],
+            }},
+        ]
+    return stages + [
         {"$group": {
             "_id": "$patient_id",
             "name": {"$first": "$name"},
@@ -140,7 +177,8 @@ def _pipeline(context, actor, source_origin: str, skip: int, limit: int,
 
 
 async def list_fill_candidates(db, actor, source_origin: str, *, skip: int = 0,
-                               limit: int = 50, patient_id: str | None = None) -> Dict[str, Any]:
+                               limit: int = 50, patient_id: str | None = None,
+                               assessment: str | None = None) -> Dict[str, Any]:
     if actor.role not in ALLOWED_ROLES:
         raise HTTPException(403, detail={"error": "FILL_CANDIDATES_FORBIDDEN",
                                          "message": "当前角色不能发起表单填报"})
@@ -148,13 +186,26 @@ async def list_fill_candidates(db, actor, source_origin: str, *, skip: int = 0,
         raise HTTPException(422, detail={"error": "INVALID_FILL_CANDIDATE_PAGINATION",
                                          "message": "候选列表分页参数无效"})
 
+    if assessment is not None:
+        if patient_id is not None or (assessment != "forms" and not ObjectId.is_valid(assessment)):
+            raise HTTPException(422, detail="评估表单选择无效")
     context = await patient_domain_context(db)
     # domain-dispatch: 迁移完成后可删
     collection = db.clinical_patients if context.is_canonical else db.users
-    cursor = collection.aggregate(_pipeline(context, actor, source_origin, skip, limit, patient_id))
+    authorized_ids = project_id = None
+    if assessment:
+        account = await assessment_account(db, actor)
+        rows = await assigned_clinical_rows(db, context, actor, account)
+        authorized_ids = [context.entity_id(row) for row in rows]
+        project_id = account.get("source_project_id")
+    cursor = collection.aggregate(_pipeline(context, actor, source_origin, skip, limit, patient_id,
+                                            assessment, authorized_ids, project_id))
     pages = await cursor.to_list(length=1)
     page = pages[0] if pages else {"patients": [], "total": []}
     total = page.get("total") or []
+    if assessment == "forms":
+        return {"forms": page.get("forms", []), "skip": skip, "limit": limit,
+                "total": total[0]["count"] if total else 0}
     patients = page.get("patients", [])
     if actor.role != "admin":
         for patient in patients:

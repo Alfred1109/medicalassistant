@@ -188,6 +188,14 @@ def test_missing_config_and_insecure_catalog_config_fail_closed():
             assert error.value.status_code == 503
 
 
+def test_staff_browser_origin_requires_tls_verification_even_for_pilot():
+    for origin, verify in (("http://source.example", True), ("https://source.example", False),
+                           ("https://@source.example", True), ("https://source.example?x=1", True)):
+        with pytest.raises(FormPlatformError):
+            FormPlatformClient(origin, "id", "secret", 1, verify_tls=verify).assessment_origin
+    assert FormPlatformClient("https://source.example/", "id", "secret", 1).assessment_origin == "https://source.example"
+
+
 def test_source_origin_is_controlled_and_production_requires_https():
     assert FormPlatformClient("https://SOURCE.example/", "id", "secret", 1).source_origin == "https://source.example"
     for url in ["https://user:secret@source.example", "https://source.example?a=1", "https://source.example#x", "https://source.example/path", "https://source.example:bad", "https://source.example\n"]:

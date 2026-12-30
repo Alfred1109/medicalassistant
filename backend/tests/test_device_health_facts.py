@@ -78,6 +78,28 @@ class DeviceFactTransactions(unittest.IsolatedAsyncioTestCase):
         await self.client.drop_database(self.db.name)
         self.client.close()
 
+    async def test_patient_and_assigned_doctor_see_same_last_observation_before_limit(self):
+        from app.api.routers.doctor_router import load_provider_health_record
+        from app.services.dashboard_service import DashboardService
+        stamp = self.now - timedelta(minutes=10)
+        await self.gateway.ingest(self.device, [self.frame(at=stamp)])
+        base = await self.db.health_data.find_one({})
+        for i in range(12):
+            flag = [{"simulated": True}, {"source": "automated_simulated_replay"},
+                    {"measurement_source": "automated_simulated_replay"}][i % 3]
+            await self.db.health_data.insert_one({**base, "_id": ObjectId(), "metadata": flag,
+                                                   "recorded_at": self.now + timedelta(seconds=i)})
+        patient = await DashboardService.get_health_metrics(self.db, str(self.pid))
+        provider = await load_provider_health_record(self.db, str(self.pid), self.actor.id, "doctor")
+        self.assertEqual(len(patient), 1)
+        self.assertEqual(len(provider["vitalSigns"]), 1)
+        fact = provider["vitalSigns"][0]
+        self.assertEqual(patient[0]["timestamp"], stamp)
+        self.assertEqual(fact["recorded_at"], stamp.isoformat())
+        self.assertEqual(patient[0]["value"], fact["data"]["value"])
+        self.assertEqual(patient[0]["measurement_source"], fact["metadata"]["measurement_source"])
+        self.assertEqual(patient[0]["synced_at"].isoformat(), fact["created_at"])
+
     def frame(self, metric="heart_rate", value=72, at=None):
         return {"device_sn": "FACT-SN", "measured_at": (at or self.now).isoformat() + "Z",
                 "metrics": [{"metric": metric, "value": value, "unit": "raw-unit"}]}

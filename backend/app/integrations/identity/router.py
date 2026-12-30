@@ -15,6 +15,8 @@ from app.core.exceptions import AppBaseException
 from app.db.mongodb import get_database
 from .applications import application_candidates, decide_application, list_applications, own_application, submit_application
 from .config import oidc_settings
+from . import invitations
+from app.integrations.forms.catalog_router import get_catalog_client
 from .service import OidcClient, OidcFailure, OidcUnavailable, digest
 from .access import unified_authentication
 
@@ -376,6 +378,57 @@ async def current_session(request: Request, client=Depends(oidc_client)):
         return await client.session(request.cookies.get(SESSION_COOKIE))
     except OidcUnavailable:
         raise HTTPException(503, detail={"code": "IDENTITY_SOURCE_UNAVAILABLE"}) from None
+
+
+class InvitationCode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(pattern=r"^[A-Za-z0-9_-]{32}$")
+
+
+@router.post("/invitations")
+async def issue_invitation(response: Response, user=Depends(get_current_active_user),
+                           db=Depends(get_database), client=Depends(get_catalog_client)):
+    require_mini_authentication()
+    headers(response)
+    return await invitations.issue(db, client, oidc_settings, user)
+
+
+@router.get("/invitations/preview")
+async def preview_invitation(response: Response, code: str = Query(..., pattern=r"^[A-Za-z0-9_-]{32}$"),
+                             db=Depends(get_database), client=Depends(get_catalog_client)):
+    require_mini_authentication()
+    headers(response)
+    return invitations.public(await invitations.resolve(db, client, oidc_settings, code))
+
+
+@router.post("/invitations/apply")
+async def apply_invitation(payload: InvitationCode, response: Response, session=Depends(current_session),
+                           db=Depends(get_database), client=Depends(get_catalog_client)):
+    require_mini_authentication()
+    headers(response)
+    if not session or session.get("identity_state") != "pending_binding":
+        invitations.conflict()
+    scope = await invitations.resolve(db, client, oidc_settings, payload.code)
+    receipt = await submit_application(db, session, "patient", "", invitation=scope)
+    return {"status": receipt["status"], "id": receipt["id"]}
+
+
+@router.post("/invitations/check")
+async def check_invitation(payload: InvitationCode, response: Response, user=Depends(get_current_active_user),
+                           db=Depends(get_database), client=Depends(get_catalog_client)):
+    require_mini_authentication()
+    headers(response)
+    scope = await invitations.resolve(db, client, oidc_settings, payload.code)
+    return await invitations.check_patient(db, client, user, scope)
+
+
+@router.get("/my-assessments")
+async def my_assessments(response: Response, skip: int = Query(0, ge=0), limit: int = Query(10, ge=1, le=30),
+                         user=Depends(get_current_active_user), db=Depends(get_database),
+                         client=Depends(get_catalog_client)):
+    require_mini_authentication()
+    headers(response)
+    return await invitations.my_assessments(db, client, user, skip, limit)
 
 
 @router.get("/access-applications/mine")

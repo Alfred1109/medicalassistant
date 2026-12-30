@@ -3,7 +3,7 @@ import asyncio
 import json
 import os
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from unittest.mock import AsyncMock, patch
 
@@ -73,6 +73,113 @@ class FormsMongoTransactionTests(unittest.IsolatedAsyncioTestCase):
             await self.client.drop_database(self.db_name)
         if hasattr(self, "client"):
             self.client.close()
+
+    async def test_assessment_catalog_and_selection_respect_assignment_and_review(self):
+        from app.integrations.forms.candidates import list_fill_candidates
+
+        other = str(ObjectId())
+        await self.db.users.insert_many([{"_id": ObjectId(id_), "role": "doctor", "is_active": True,
+                                         "source_project_id": 1, "source_center_id": 2}
+                                        for id_ in [OPERATOR_ID, other]])
+        await self.db.users.update_one({"_id": ObjectId(self.patient_id)}, {"$set": {"is_active": True}})
+        link, form = reviewed_documents(self.patient_id)
+        binding = ObjectId()
+        await self.db.external_form_bindings.insert_many([
+            {**form, "_id": binding, "purpose": "initial_assessment", "title": "初评表"},
+            {**form, "_id": ObjectId(), "purpose": "reassessment", "status": "revoked"},
+            {**form, "_id": ObjectId(), "purpose": "followup"},
+            {**form, "_id": ObjectId(), "purpose": "reassessment", "project_id": 2},
+        ])
+        async def options(mode, actor=OPERATOR_ID):
+            return await list_fill_candidates(self.db, make_operator(user_id=actor),
+                                              link["source_origin"], assessment=mode)
+        catalog = await options("forms")
+        self.assertNotIn("patients", catalog)
+        self.assertEqual(catalog["forms"], [{"binding_id": str(binding), "form_id": 4,
+                         "version": 1, "project_id": 1, "purpose": "initial_assessment", "title": "初评表"}])
+        self.assertEqual((await options("forms", other))["forms"], [])
+        self.assertEqual((await options(str(ObjectId())))["patients"], [])
+        patients = (await options(str(binding)))["patients"]
+        self.assertEqual([p["patient_id"] for p in patients], [self.patient_id])
+        self.assertEqual(patients[0]["references"][0]["forms"][0]["binding_id"], str(binding))
+        from fastapi import HTTPException
+        source = make_remote_client(self.remote)
+        entry = await service.assessment_entry(self.db, make_operator(), source, str(binding))
+        self.assertEqual(entry, {"binding_id": str(binding), "version": 1, "purpose": "initial_assessment",
+                                 "url": "https://form.example/questionnaire/projects/1/questionnaires/4/fill"})
+        with self.assertRaises(HTTPException) as forbidden:
+            await service.assessment_entry(self.db, make_operator(user_id=other), source, str(binding))
+        self.assertEqual(forbidden.exception.status_code, 403)
+        await self.db.external_form_bindings.update_one({"_id": binding},
+            {"$set": {"version_ref.definition_sha256": "b" * 64}})
+        with self.assertRaises(HTTPException) as changed:
+            await service.assessment_entry(self.db, make_operator(), source, str(binding))
+        self.assertEqual(changed.exception.status_code, 409)
+        await self.db.external_form_bindings.update_one({"_id": binding}, {"$set": {"version_ref": form["version_ref"]}})
+        for project, center in [(3, 2), (1, 5)]:
+            await self.db.users.update_one({"_id": ObjectId(self.patient_id)},
+                {"$set": {"source_project_id": project, "source_center_id": center}})
+            self.assertEqual((await options("forms"))["total"], 0)
+            self.assertEqual((await options(str(binding)))["total"], 0)
+        await self.db[models.COLLECTION_NAME].insert_one({"patient_id": self.patient_id,
+            "operator": {"user_id": OPERATOR_ID}, "status": "confirmed", "confirmation": {"answers": ["private"]}})
+        with self.assertRaises(service.FormIntegrationError) as denied:
+            await service.list_fill_tasks(self.db, make_operator(), patient_id=self.patient_id)
+        self.assertEqual(denied.exception.status_code, 403)
+        self.assertEqual((await service.list_fill_tasks(self.db, make_operator()))["total"], 0)
+        grant = {"patient_id": self.patient_id, "source_center_id": 5, "target_center_id": 2,
+                 "status": "active", "expires_at": datetime.now(timezone.utc) + timedelta(days=1)}
+        await self.db.center_grants.insert_one({**grant, "expires_at": datetime.now(timezone.utc) - timedelta(days=1)})
+        self.assertEqual((await options("forms"))["total"], 0)
+        await self.db.center_grants.insert_one(grant.copy())
+        self.assertEqual((await options(str(binding)))["total"], 1)
+        self.assertEqual((await service.list_fill_tasks(self.db, make_operator(), status="confirmed"))["total"], 1)
+        await self.db.center_grants.insert_one(grant.copy())
+        self.assertEqual((await service.list_fill_tasks(self.db, make_operator()))["total"], 0)
+        self.assertEqual((await options("forms"))["total"], 0)
+        self.assertEqual((await options(str(binding)))["total"], 0)
+
+    async def test_history_returns_only_own_confirmed_assessments_without_answers(self):
+        discrepancy = {"status": "confirmed", "reviewed_context": {"purpose": "reassessment"},
+                       "confirmation": {"response_id": 123, "revision": 1},
+                       "source_reconciliation_attention": {"response_id": 123, "local_revision": 1}}
+        serialized = models.serialize_task(discrepancy)
+        self.assertIsNone(serialized["sourceAttention"])
+        self.assertTrue(serialized["assessment"]["needsReview"])
+        await self.db.users.insert_one({"_id": ObjectId(OPERATOR_ID), "role": "doctor",
+                                        "is_active": True, "source_project_id": 1})
+        row = {"operator": {"user_id": OPERATOR_ID}, "patient_id": self.patient_id,
+               "remote_refs": {"project_id": 1, "questionnaire_id": 4},
+               "reviewed_context": {"purpose": "initial_assessment", "title": "初评表"},
+               "status": "confirmed", "confirmed_at": datetime.now(timezone.utc),
+               "confirmation": {"answers": ["private"], "submitted_at": "2026-12-10T12:00:00Z"}}
+        await self.db[models.COLLECTION_NAME].insert_many([
+            row.copy(), {**row, "remote_refs": {"project_id": 2}}, {**row, "status": "waiting_fill"}, {**row, "patient_id": str(ObjectId())},
+            {**row, "operator": {"user_id": str(ObjectId())}}, {**row, "task_type": "patient_self"},
+            {**row, "reviewed_context": {"purpose": "followup"}},
+        ])
+        other = await self.db[models.COLLECTION_NAME].find_one({"remote_refs.project_id": 2})
+        for selected in (None, self.patient_id):
+            tasks = await service.list_fill_tasks(self.db, self.operator, patient_id=selected)
+            self.assertNotIn(str(other["_id"]), [item["id"] for item in tasks["items"]])
+            self.assertEqual(tasks["total"], 4)
+        with self.assertRaises(service.FormIntegrationError) as denied:
+            await service.get_fill_task(self.db, str(other["_id"]), self.operator)
+        self.assertEqual(denied.exception.error_code, "TASK_PROJECT_MISMATCH")
+        before = len(self.remote.requests)
+        with self.assertRaises(service.FormIntegrationError) as denied:
+            await service.create_fill_task(self.db, self.remote_client, self.operator, {
+                "patient_id": self.patient_id, "remote_project_id": 2, "remote_center_id": 2,
+                "remote_subject_id": 3, "remote_questionnaire_id": 4, "form_binding_id": FORM_BINDING_ID,
+                "form_purpose": "initial_assessment"}, delegation=synthetic_delegation(self.operator))
+        self.assertEqual(denied.exception.error_code, "TASK_PROJECT_MISMATCH")
+        self.assertEqual(len(self.remote.requests), before)
+        history = await service.assessment_history(self.db, self.operator, self.patient_id, 0, 20)
+        self.assertEqual(history["total"], 1)
+        self.assertEqual(history["items"][0]["title"], "初评表")
+        self.assertNotIn("private", str(history))
+        with self.assertRaises(AppBaseException):
+            await service.assessment_history(self.db, self.operator, str(ObjectId()), 0, 20)
 
     async def test_confirmation_task_write_failure_rolls_back_real_node_write(self):
         original = AsyncIOMotorCollection.update_one

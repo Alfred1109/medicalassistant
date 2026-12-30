@@ -282,6 +282,31 @@ class ClinicalWorkspaceTests(unittest.IsolatedAsyncioTestCase):
             await portrait(db, SimpleNamespace(id=doctor_id, role="doctor"), str(patient_id))
         self.assertEqual(caught.exception.detail["code"], "DIFFERENT_PROJECT")
 
+    async def test_mini_therapist_reads_only_own_catalog_without_patient_context(self):
+        from fastapi import Response
+        from app.clinical.router import education, download_course_media
+
+        db = Database()
+        request = SimpleNamespace(state=SimpleNamespace(identity_transport="mini_bearer"))
+        therapist = SimpleNamespace(id=ObjectId(), role="health_manager")
+        colleague = SimpleNamespace(id=ObjectId(), role="health_manager")
+        for author in (therapist, colleague):
+            await create_material(db, author, "材料", "正文")
+            await create_course(db, author, "课程", "", [{"title": "课时"}])
+        response = Response()
+        catalog = await education(request, response, actor=therapist, db=db)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        for key in ("materials", "courses"):
+            self.assertEqual([row["author_id"] for row in catalog[key]], [str(therapist.id)])
+        for actor, patient_id in ((therapist, str(ObjectId())), (therapist, ""),
+                                  (SimpleNamespace(role="admin"), None), (SimpleNamespace(role="doctor"), None)):
+            with self.assertRaises(HTTPException) as error:
+                await education(request, Response(), patient_id, actor, db)
+            self.assertEqual(error.exception.status_code, 403)
+        with self.assertRaises(HTTPException) as error:
+            await download_course_media(str(ObjectId()), request, therapist, db)
+        self.assertEqual(error.exception.status_code, 403)
+
     async def test_education_feedback_and_unparsed_report_and_voice(self):
         db = Database()
         patient_id = ObjectId()

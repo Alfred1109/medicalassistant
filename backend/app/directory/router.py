@@ -1,12 +1,14 @@
-from fastapi import APIRouter, Depends, Response
+from fastapi import HTTPException, APIRouter, Depends, Response
 from fastapi.responses import PlainTextResponse
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictBool, model_validator
 
 from app.core.auth import get_current_active_user
 from app.db.mongodb import get_database
 from .appearance import AppearanceKey, Palette, ReadingMode, platform_appearance
+from . import project_consent
 from .records import (
+    document_view,
     create_template, issue_consent, list_consents, list_templates, read_consent, read_preferences,
     save_preferences, sign_consent,
 )
@@ -28,8 +30,17 @@ class IssueWrite(BaseModel):
 
 class SignatureWrite(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    signed_name: str = ""
-    accepted: bool
+    signed_name: str = Field(default="", max_length=120)
+    accepted: StrictBool
+    version: str | None = Field(default=None, max_length=40)
+    strokes: list[list[tuple[StrictInt, StrictInt]]] | None = Field(default=None, max_length=100)
+
+    @model_validator(mode="after")
+    def check_pad(self):
+        if self.strokes is not None and (sum(map(len, self.strokes)) > 4096 or any(
+                not 0 <= x <= 1000 or not 0 <= y <= 500 for line in self.strokes for x, y in line)):
+            raise ValueError("Invalid signature coordinates")
+        return self
 
 
 class InterfacePreferenceWrite(BaseModel):
@@ -66,7 +77,12 @@ def _private(response: Response):
 @router.get("/consent/templates")
 async def templates(response: Response, actor=Depends(get_current_active_user), db=Depends(get_database)):
     _private(response)
-    return {"templates": await list_templates(db)}
+    local = await list_templates(db)
+    try:
+        projects = await project_consent.templates(db, actor)
+    except HTTPException:
+        return {"templates": local, "project_unavailable": True}
+    return {"templates": projects + local}
 
 
 @router.post("/consent/templates", status_code=201)
@@ -95,15 +111,23 @@ async def document(document_id: str, response: Response, actor=Depends(get_curre
                    db=Depends(get_database)):
     _private(response)
     row = await read_consent(db, actor, document_id)
-    return {"id": str(row["_id"]), "title": row["title"], "body": row["body"], "status": row["status"],
-            "patient_id": row["patient_id"], "signed_name": row.get("signed_name") or ""}
+    return document_view(row)
+
+
+@router.post("/consent/documents/{document_id}/sync")
+async def retry_signature(document_id: str, response: Response,
+                          actor=Depends(get_current_active_user), db=Depends(get_database)):
+    _private(response)
+    row = await read_consent(db, actor, document_id)
+    return document_view(await project_consent.deliver(db, actor, row))
 
 
 @router.post("/consent/documents/{document_id}/signature")
 async def signature(document_id: str, payload: SignatureWrite, response: Response,
                     actor=Depends(get_current_active_user), db=Depends(get_database)):
     _private(response)
-    return await sign_consent(db, actor, document_id, payload.signed_name, payload.accepted)
+    return await sign_consent(db, actor, document_id, payload.signed_name, payload.accepted,
+                              version=payload.version, strokes=payload.strokes)
 
 
 @router.get("/consent/documents/{document_id}/text")
@@ -111,6 +135,12 @@ async def document_text(document_id: str, actor=Depends(get_current_active_user)
     row = await read_consent(db, actor, document_id)
     signed = row.get("signed_name") or "未签署"
     text = f"{row['title']}\n\n{row['body']}\n\n状态：{row['status']}\n签署姓名：{signed}\n"
+    if row.get("version"):
+        text += f"项目 {row['project_name']} · 版本 {row['version']}\n"
+        if row.get("signed_at"):
+            text += f"记录时间（UTC） {row['signed_at']}\n"
+        if row.get("sync_status"):
+            text += f"同步状态 {row['sync_status']} · 回执 {row.get('receipt_id') or '待确认'}\n"
     return PlainTextResponse(text, headers={"Cache-Control": "no-store"})
 
 

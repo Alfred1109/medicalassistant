@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from typing import Annotated, List, Optional
 import json
+from app.services.device_health_data import observed_vital_query
 from app.services.work_statistics import collect_work_statistics, WorkStatisticsOperatorNotFound
 from app.schemas.user import UserResponse
 from app.schemas.followup import FollowUpRecordCreate, FollowUpRecordResponse
@@ -29,7 +30,7 @@ async def load_provider_health_record(db, patient_id, operator_id, role):
     """医护查看一名归属患者的健康档案。医生与健康管理师共用这一份读取。"""
     patient = await ensure_patient_access(db, patient_id, str(operator_id), role)
     record = await get_health_record_for_patient(patient_id, db)
-    cursor = db["health_data"].find({"patient_id": patient_id, "data_type": "vital_sign", "deleted": {"$ne": True}})
+    cursor = db["health_data"].find(observed_vital_query(patient_id))
     facts = await cursor.sort("recorded_at", -1).limit(100).to_list(length=100)
     vital_signs = [format_mongo_doc(fact) for fact in facts]
     if not record:

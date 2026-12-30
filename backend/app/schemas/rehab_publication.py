@@ -54,6 +54,20 @@ class PublicationItem(BaseModel):
     intervention_type: InterventionType
     name: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
+    training_slots: list[str] | None = Field(default=None, max_length=366)
+
+    @field_validator("training_slots")
+    @classmethod
+    def training_times(cls, slots, info):
+        if slots is None:
+            return None
+        if info.data.get("intervention_type") != "exercise" or len(set(slots)) != len(slots):
+            raise ValueError("只有运动处方可以安排训练，时间不能重复")
+        for slot in slots:
+            if datetime.strptime(slot, "%Y-%m-%dT%H:%M").isoformat(timespec="minutes") != slot:
+                raise ValueError("训练时间须精确到分钟")
+        return sorted(slots)
+
     schedule: PrescriptionSchedule | None = None
     course: PrescriptionCourse | None = None
     # T72 增量字段：执行要求（每行一条的医护执行口径，只随处方下发）
@@ -214,6 +228,7 @@ class PublishDraft(OperationRequest):
     # 确认是签署行为的最低要求）。
     declaration_acknowledged: StrictBool | None = None
     medication_reconciled: StrictBool | None = None
+    training_replacement_confirmed: StrictBool | None = None
     confirmation_note: str = Field(min_length=1, max_length=2000)
 
     @field_validator("confirmed")

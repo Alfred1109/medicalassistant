@@ -17,6 +17,7 @@ patient_account_links。模式读取失败或观察到未知状态一律 fail-cl
 透传进来（否则状态读取会脱离事务快照）；只读展示路径用
 patient_domain_context_safe（fail-safe unknown 口径，与 fail-closed 刻意分化）。
 """
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from bson import ObjectId
@@ -25,8 +26,8 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo.errors import PyMongoError
 
 from app.core.exceptions import AppBaseException
-from app.core.clinical_scope import clinical_scope
-from app.core.patient_identity import resolve_unique_account
+from app.core.clinical_scope import clinical_scope, clinical_scope_from_grants, _center_id
+from app.core.patient_identity import identity_candidates, resolve_unique_account
 from app.patients.legacy import LegacyPatientRepository, self_patient_id
 from app.patients.repository import (
     ACCOUNT_LINKS, ClinicalPatientRepository, PatientDomainError,
@@ -492,3 +493,56 @@ async def patient_domain_context_safe(db, *, fallback: str = "unknown") -> Patie
     """
     mode = await patient_domain_mode_safe(db, fallback=fallback)
     return PatientDomainContext(db, mode)
+
+
+def _active_grant(row, now):
+    expires = row.get("expires_at")
+    if not isinstance(expires, datetime):
+        return False
+    expires = expires if expires.tzinfo else expires.replace(tzinfo=timezone.utc)
+    return expires > now
+
+
+async def assigned_clinical_rows(db, context, actor, account, *, legacy_tasks=False):
+    """Batch-check current assignment, source project and center grants before pagination."""
+    # Older staff tasks may reference an unscoped legacy record without an activity flag.
+    active = {"$in": [True, None]} if legacy_tasks else True
+    ids = await context.assigned_scope_ids(str(actor.id), actor.role, extra_query={"is_active": active})
+    if not ids:
+        return []
+    candidates = identity_candidates(ids)
+    # Re-check assignment and availability in the same read as the patient
+    # metadata. A patient may have been removed after the roster was loaded.
+    assignment = {patient_assignment_field(actor.role): {"$in": identity_candidates([actor.id])}}
+    if context.is_canonical:
+        query = {"patient_id": {"$in": ids}, "status": "active", **assignment}
+        patients_collection = db.clinical_patients
+    else:
+        query = {"_id": {"$in": candidates}, "role": "patient", "is_active": active, **assignment}
+        patients_collection = db.users
+    rows = await patients_collection.find(query, {"patient_id": 1, "name": 1,
+        "source_project_id": 1, "source_center_id": 1}).to_list(length=None)
+
+    # Grants are preloaded once and interpreted by the same central scope
+    # decision as individual patient authorization, including duplicate denial.
+    target_center = _center_id(account.get("source_center_id"))
+    grants = {}
+    if target_center:
+        cursor = db.center_grants.find({"patient_id": {"$in": [str(pid) for pid in ids]},
+            "target_center_id": target_center, "status": "active"},
+            {"patient_id": 1, "source_center_id": 1, "expires_at": 1})
+        now = datetime.now(timezone.utc)
+        async for grant in cursor:
+            source_center = _center_id(grant.get("source_center_id"))
+            if source_center and _active_grant(grant, now):
+                key = (str(grant.get("patient_id")), source_center)
+                grants[key] = grants.get(key, 0) + 1
+    patients = []
+    for row in rows:
+        if not account and (row.get("source_project_id") or row.get("source_center_id")):
+            continue
+        pid = context.entity_id(row)
+        count = grants.get((pid, _center_id(row.get("source_center_id"))), 0)
+        if clinical_scope_from_grants(row, account, actor.role, count)["clinical_access"]:
+            patients.append(row)
+    return patients

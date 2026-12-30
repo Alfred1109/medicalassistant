@@ -174,5 +174,93 @@ class ConsentReplicaSetTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("_fence_consent", patient)
 
 
+    async def test_project_consent_recovers_uncertain_delivery_and_pins_source(self):
+        import httpx
+        import json
+        from app.core.config import settings, ProjectConsentTemplate
+        from app.directory import project_consent as flow
+        from app.directory.router import SignatureWrite
+        from app.integrations.forms.client import FormPlatformClient
+        from types import SimpleNamespace
+
+        origin = "https://medvault.invalid"
+        template = ProjectConsentTemplate(origin=origin, project_id=23, key="study", version="v2",
+            title="随访知情同意书", body="演示正文", delivery_enabled=True)
+        source = {"system": "form-platform-11344", "environment": "pilot"}
+        ref = dict(source=source, project_id=23, center_id=4, subject_id=5, patient_id=6, patient_archive_id=7)
+        scope = dict(project_id=23, project_name="康复项目", centers=[4], origin=origin, source=source)
+        link = dict(status="verified", verified_at=records._now(), verified_by="reviewer", reference=ref,
+                    source_origin=origin, evidence_reference="fixture", local_patient_id=self.patient_id)
+        await self.db.external_patient_links.insert_one(link)
+        calls = []
+        remote = {}
+        def receive(request):
+            body = json.loads(request.content)
+            key = request.headers["Idempotency-Key"]
+            self.assertEqual(key, body["submission_id"])
+            calls.append(body)
+            receipt = remote.setdefault(key, dict(status="accepted", submission_id=key, version="v2",
+                payload_hash=body["payload_hash"], receipt_id="receipt-1"))
+            if len(calls) == 1:
+                raise httpx.ReadTimeout("response lost")
+            if len(calls) == 2:
+                return httpx.Response(200, json={**receipt, "payload_hash": "other"})
+            if len(calls) == 3:
+                return httpx.Response(302, headers={"Location": "/other"}, json=receipt)
+            return httpx.Response(200, json=receipt)
+
+        client = FormPlatformClient(origin, "fixture", "test", 3, transport=httpx.MockTransport(receive))
+        doctor = SimpleNamespace(id=str(ObjectId()), role="doctor")
+        with patch.object(settings, "FORM_PLATFORM_CONSENT_TEMPLATES", [template]), \
+             patch.object(FormPlatformClient, "from_settings", return_value=client), \
+             patch.object(flow, "staff_project", return_value=scope), \
+             patch.object(flow.invitations, "active_project", return_value=scope), \
+             patch.object(flow.invitations.catalog_service, "patient_reference", return_value=ref):
+            key = (await flow.templates(self.db, doctor))[0]["id"]
+            async def issue():
+                return await flow.issue(self.db, doctor, key, self.patient_id, "甲")
+            results = await asyncio.gather(issue(), issue(), return_exceptions=True)
+            self.assertEqual(sum(isinstance(x, HTTPException) and x.status_code == 409 for x in results), 1)
+            row = next(x for x in results if isinstance(x, dict))
+            identifier = str(row["_id"])
+            async def sign(version, strokes):
+                return await records.sign_consent(self.db, self.actor, identifier, "甲", True,
+                                                  version=version, strokes=strokes)
+            lines = [[(10, 30), (100, 150)]]
+            with self.assertRaises(ValueError):
+                SignatureWrite(signed_name="甲", accepted=True, strokes=[[(0, 501)]])
+            with self.assertRaises(HTTPException):
+                await records.sign_consent(self.db, self.actor, identifier, "", False, version="v1")
+            self.assertFalse(await flow.visible(self.db, doctor, row))  # unassigned creator
+            for version, strokes in (("v1", lines), ("v2", []), ("v2", [[(7, 8)]])):
+                with self.assertRaises(HTTPException):
+                    await sign(version, strokes)
+            # Disabled delivery must not contact the proposed receipt service.
+            template.delivery_enabled = False
+            saved = await sign("v2", lines)
+            self.assertFalse(calls)
+            template.delivery_enabled = True
+            self.assertEqual(saved["sync_status"], "pending")
+            self.assertNotIn("strokes", saved)
+            with self.assertRaises(HTTPException):
+                await sign("v2", lines)
+            async def retry():
+                fresh = await records.read_consent(self.db, self.actor, identifier)
+                return await flow.deliver(self.db, self.actor, fresh)
+            self.assertEqual((await retry())["sync_status"], "pending")
+            self.assertEqual((await retry())["sync_status"], "pending")
+            self.assertEqual((await retry())["sync_status"], "pending")
+            await self.db.external_patient_links.update_one({}, {"$set": {"status": "disabled"}})
+            with self.assertRaises(HTTPException):
+                await retry()
+            self.assertNotIn(identifier, [r["id"] for r in await records.list_consents(self.db, self.actor)])
+            self.assertEqual(len(calls), 3)
+            await self.db.external_patient_links.update_one({}, {"$set": {"status": "verified"}})
+            self.assertEqual((await retry())["sync_status"], "synced")
+            self.assertEqual((await retry())["receipt_id"], "receipt-1")
+            self.assertEqual(len(remote), 1)
+            self.assertEqual(calls, [calls[0]] * 4)
+
+
 if __name__ == "__main__":
     unittest.main()

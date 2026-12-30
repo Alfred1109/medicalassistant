@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 # 按 UTC 存储时间的通知生产者（提醒链路）。其余生产者的 naive 时间来源
 # 不明（历史 datetime.now()），不得静默按 UTC 重新解释。
-_UTC_STORED_PRODUCERS = {("followup", "system:followup-reminders")}
+_UTC_STORED_PRODUCERS = {("followup", "system:followup-reminders"), ("task", "system:training-review")}
 
 
 def _stores_utc(notification: Dict[str, Any]) -> bool:
@@ -242,7 +242,7 @@ class NotificationService:
         return str(result.inserted_id)
 
     @staticmethod
-    async def deliver_notification(db: AsyncIOMotorClient, notification_id: str) -> bool:
+    async def deliver_notification(db: AsyncIOMotorClient, notification_id: str, *, email=True) -> bool:
         """投递已落库的通知（可选邮件 + 实时推送）。
 
         随事务落库的通知在事务提交后调用本方法投递；通知不存在（已被删除）
@@ -253,7 +253,7 @@ class NotificationService:
         notification = await db.notifications.find_one({"_id": ObjectId(notification_id)})
         if not notification:
             return False
-        await NotificationService._deliver(db, notification)
+        await NotificationService._deliver(db, notification, email=email)
         return True
 
     @staticmethod

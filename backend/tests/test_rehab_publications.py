@@ -238,6 +238,120 @@ class PublicationMongoTests(unittest.IsolatedAsyncioTestCase):
         draft = await self.draft()
         return await self.svc.publish(self.plan, self.doctor, self.publish_request(draft))
 
+    async def test_signed_training_progress_retries_guidance_and_receipt_scope(self):
+        from app.schemas.rehab_feedback import ClinicalFeedbackReview, PatientFeedbackCreate
+        from app.services.rehab_feedback_service import ensure_feedback_indexes, RehabFeedbackService
+        from app.services.rehab_training_tasks import today
+
+        await ensure_feedback_indexes(self.db)
+        service = RehabFeedbackService(self.db)
+        manager = SimpleNamespace(id=str(ObjectId()), role="health_manager")
+        await self.db.users.insert_one({"_id": ObjectId(manager.id), "role": manager.role, "is_active": True})
+        await self.db.users.update_one({"_id": self.patient_id}, {"$set": {"health_managers": [manager.id]}})
+        day = today()
+        times = [day + "T09:00", day + "T15:00"]
+        content = {"name": "训练计划", "description": "已确认", "goal": "训练",
+                   "start_date": day + "T00:00:00+08:00", "end_date": day + "T23:59:00+08:00"}
+        item = {"intervention_type": "exercise", "name": "训练", "description": "执行说明", "training_slots": times}
+        with self.assertRaises(ValidationError):
+            self.draft_request(items=[{**item, "training_slots": times * 2}])
+        with self.assertRaises(AppBaseException):
+            await self.svc.save_draft(self.plan, manager, self.draft_request(content=content, items=[item]))
+        draft = await self.draft(content=content, items=[item])
+        request = self.publish_request(draft)
+        with self.assertRaises(AppBaseException):
+            await self.svc.publish(self.plan, manager, request)
+        with patch("app.services.rehab_training_tasks.unified_authentication", return_value=True):
+            with self.assertRaises(AppBaseException) as unlinked:
+                await self.svc.publish(self.plan, self.doctor, request)
+            self.assertEqual(unlinked.exception.error_code, "REHAB_TRAINING_SCHEDULE_INVALID")
+            self.assertEqual(await self.svc.training_todos(self.patient), [])
+        published = await self.svc.publish(self.plan, self.doctor, request)
+        self.assertEqual(published, await self.svc.publish(self.plan, self.doctor, request))
+        self.assertEqual((await self.svc.training_todos(self.patient))[0]["title"], "今日训练 · 0/2")
+
+        async def payload(slot):
+            media = uuid4().hex
+            await self.db.patient_feedback_media.insert_one({"_id": media, "plan_id": self.plan,
+                "patient_id": self.patient.id, "name": "示例.mp4", "content_type": "video/mp4", "bound_event_id": None})
+            return PatientFeedbackCreate(event_id=str(uuid4()), version_id=published["version_id"],
+                prescription_item_id=published["items"][0]["item_id"], execution_status="completed",
+                feelings="已训练", performed_at=datetime.now(timezone.utc), training_slot=slot, media_ids=[media])
+
+        for slot in [None, day + "T12:00"]:
+            with self.assertRaises(AppBaseException):
+                await service.submit(self.plan, await payload(slot), self.patient)
+        first = await payload(times[0])
+        saved = await service.submit(self.plan, first, self.patient)
+        self.assertFalse((await service.submit(self.plan, first, self.patient)).created)
+        with self.assertRaises(AppBaseException):
+            await service.submit(self.plan, await payload(times[0]), self.patient)
+        with self.assertRaises(AppBaseException):
+            await service.submit(self.plan, (await payload(times[1])).model_copy(update={"media_ids": []}), self.patient)
+        self.assertEqual((await self.svc.training_todos(self.patient))[0]["title"], "今日训练 · 1/2")
+        second = await service.submit(self.plan, await payload(times[1]), self.patient)
+        self.assertEqual(await self.svc.training_todos(self.patient), [])
+        detail = await self.svc.patient_detail(self.plan, self.patient)
+        self.assertEqual(detail["training_today"]["submitted"], 2)
+        fid = saved.feedback.id
+        review = ClinicalFeedbackReview(expected_revision=0, status="verified", note="示例指导")
+        with self.assertRaises(AppBaseException):
+            await service.review(self.plan, fid, review.model_copy(update={"note": " "}), manager)
+        self.assertEqual(await self.db.notifications.count_documents({}), 0)
+        with self.assertRaises(AppBaseException) as denied:
+            await service.review(self.plan, fid, review, self.doctor)
+        self.assertEqual(denied.exception.status_code, 403)
+        with patch("app.services.notification_service.NotificationService.deliver_notification", side_effect=OSError):
+            await service.review(self.plan, fid, review, manager)
+        with self.assertRaises(AppBaseException):
+            await service.review(self.plan, fid, review, self.doctor)
+        self.assertEqual(await self.db.notifications.count_documents({}), 1)
+        notice = await self.db.notifications.find_one()
+        self.assertNotIn("示例指导", str(notice))
+        self.assertEqual(notice["related_entity_id"], f"{self.plan}:{fid}:1")
+        for actor in [manager, SimpleNamespace(id=str(self.other_id), role="patient")]:
+            with self.assertRaises(AppBaseException):
+                await service.read_review(self.plan, fid, 1, actor)
+        self.assertEqual(await self.db.notifications.count_documents({"read": False}), 1)
+        await service.read_review(self.plan, fid, 1, self.patient)
+        self.assertEqual(await self.db.notifications.count_documents({"read": True}), 1)
+        colleague = SimpleNamespace(id=str(ObjectId()), role="health_manager")
+        await self.db.users.insert_one({"_id": ObjectId(colleague.id), "role": colleague.role, "is_active": True})
+        await self.db.users.update_one({"_id": self.patient_id}, {"$push": {"health_managers": colleague.id}})
+        outcomes = await asyncio.gather(
+            service.review(self.plan, second.feedback.id, review, manager),
+            service.review(self.plan, second.feedback.id, review.model_copy(update={"note": "另一条指导"}), colleague),
+            return_exceptions=True)
+        self.assertEqual(sum(isinstance(result, dict) for result in outcomes), 1)
+        self.assertEqual([result.error_code for result in outcomes if isinstance(result, AppBaseException)],
+                         ["REHAB_FEEDBACK_REVIEW_CONFLICT"])
+        event = await self.db.rehab_execution_events.find_one({"_id": ObjectId(second.feedback.id)})
+        self.assertEqual(len(event["clinical_review"]["history"]), 1)
+        self.assertEqual(await self.db.notifications.count_documents({"read": False}), 1)
+        changed = await self.draft(content=content, items=[{**published["items"][0], "description": "新的执行要求"}])
+        with self.assertRaises(AppBaseException) as conflict:
+            await self.svc.publish(self.plan, self.doctor, self.publish_request(changed, published["version_id"]))
+        self.assertEqual(conflict.exception.error_code, "REHAB_TRAINING_REPLACEMENT_REQUIRED")
+        with self.assertRaises(AppBaseException) as changed_content:
+            await self.svc.publish(self.plan, self.doctor, self.publish_request(
+                changed, published["version_id"], training_replacement_confirmed=True))
+        self.assertEqual(changed_content.exception.error_code, "REHAB_TRAINING_SLOT_CHANGED")
+
+    async def test_scheduled_release_rejects_missing_time_and_slot_outside_plan_hours(self):
+        from app.services.rehab_training_tasks import today
+        day = today()
+        content = {"name": "训练计划", "description": "已确认", "goal": "训练",
+                   "start_date": day + "T12:00:00+08:00", "end_date": day + "T14:00:00+08:00"}
+        previous = {}
+        for slots in [[], [day + "T09:00"], [day + "T15:00"]]:
+            draft = await self.draft(content=content, items=[{"intervention_type": "exercise", "name": "训练",
+                                      "description": "执行说明", "training_slots": slots}], **previous)
+            with self.assertRaises(AppBaseException) as invalid:
+                await self.svc.publish(self.plan, self.doctor, self.publish_request(draft))
+            self.assertEqual(invalid.exception.error_code, "REHAB_TRAINING_SCHEDULE_INVALID")
+            previous = dict(expected_draft_id=draft["draft"]["id"], expected_draft_revision=draft["draft"]["revision"])
+        self.assertEqual(await self.svc.training_todos(self.patient), [])
+
     async def test_current_plans_precede_newer_history_across_pages(self):
         ids = []
         for index in range(5):

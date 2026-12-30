@@ -23,7 +23,11 @@ class DashboardHealthMetricsTests(IsolatedAsyncioTestCase):
                    new=AsyncMock(return_value="patient-entity")) as resolve:
             result = await DashboardService.get_health_metrics(db, "account-id")
         self.assertEqual(resolve.await_args.args[1].id, "account-id")
-        db.health_data.find.assert_called_once_with({"patient_id": "patient-entity", "data_type": "vital_sign", "deleted": {"$ne": True}})
+        db.health_data.find.assert_called_once_with({
+            "patient_id": "patient-entity", "data_type": "vital_sign", "deleted": {"$ne": True},
+            "metadata.source": {"$ne": "automated_simulated_replay"}, "metadata.simulated": {"$ne": True},
+            "metadata.measurement_source": {"$ne": "automated_simulated_replay"},
+            "source": {"$ne": "automated_simulated_replay"}})
         db.health_metrics.find.assert_not_called()
         self.assertEqual(result[0]["value"], 72)
         self.assertEqual(result[0]["name"], "heart_rate")

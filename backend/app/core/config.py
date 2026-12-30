@@ -1,5 +1,5 @@
 from pydantic_settings import BaseSettings
-from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, AnyHttpUrl, Field, SecretStr, field_validator
 from typing import List, Optional, Union, Dict
 import os
 from dotenv import load_dotenv
@@ -72,7 +72,31 @@ def vision_configuration():
     return (key, base_url, model) if key and base_url and model else None
 
 
+class ProjectConsentTemplate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
+    origin: str = Field(pattern=r"^https://[^/]+$")
+    project_id: int = Field(gt=0)
+    key: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+    version: str = Field(pattern=r"^[a-zA-Z0-9_.-]{1,40}$")
+    title: str = Field(min_length=1, max_length=120)
+    body: str = Field(min_length=1, max_length=20000)
+    active: bool = True
+    delivery_enabled: bool = False
+
+
 class Settings(BaseSettings):
+    FORM_PLATFORM_CONSENT_TEMPLATES: List[ProjectConsentTemplate] = []
+
+    @field_validator("FORM_PLATFORM_CONSENT_TEMPLATES")
+    @classmethod
+    def unique_project_versions(cls, templates):
+        versions = {(t.origin, t.project_id, t.key, t.version) for t in templates}
+        active = {(t.origin, t.project_id, t.key) for t in templates if t.active}
+        if len(versions) != len(templates) or len(active) != sum(t.active for t in templates):
+            raise ValueError("Each consent template requires distinct versions and at most one active version")
+        return templates
+
+
     # API Settings
     API_V1_STR: str = "/api"
     PROJECT_NAME: str = "Medical Rehabilitation Assistant"

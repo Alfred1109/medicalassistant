@@ -524,4 +524,9 @@ async def get_todo_center(
         db, current_user, include_questionnaires=bool(getattr(request.state, "identity_issuer", None)))
     if routine:
         await DashboardService.append_routine(db, current_user, result)
+        from app.services.rehab_publication_service import RehabPublicationService
+        try:
+            result["items"][:0] = await RehabPublicationService(db).training_todos(current_user)
+        except Exception:
+            result["source_errors"].append("scheduled_training_unavailable")
     return result

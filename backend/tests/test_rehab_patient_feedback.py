@@ -552,6 +552,22 @@ class FeedbackReplicaTests(unittest.IsolatedAsyncioTestCase):
         self.actor = SimpleNamespace(id=str(self.patient), role="patient")
         self.assertEqual((await self.client.get(path)).status_code, 403)
 
+    async def test_training_queue_filters_by_reviewer_before_counting_and_paging(self):
+        doctor = SimpleNamespace(id=str(self.doctor), role="doctor")
+        manager = SimpleNamespace(id=str(self.manager), role="health_manager")
+        earlier = datetime.now(timezone.utc) - timedelta(minutes=30)
+        scheduled = (await self.submit(self.payload(performed_at=earlier))).feedback
+        await self.db.rehab_execution_events.update_one(
+            {"_id": ObjectId(scheduled.id)}, {"$set": {"training_slot": "2026-12-29T09:00"}})
+        regular = (await self.submit()).feedback
+        for actor, total, first in [(doctor, 1, regular), (manager, 2, scheduled)]:
+            page = await self.service.training_review_queue(actor, limit=1)
+            self.assertEqual(page["total"], total)
+            self.assertEqual([row["id"] for row in page["items"]], [first.id])
+        self.assertEqual((await self.service.training_review_queue(doctor, skip=1))["items"], [])
+        history = await self.service.list(str(self.plan), doctor, review_status="pending")
+        self.assertEqual({row.id for row in history.items}, {regular.id, scheduled.id})
+
     async def test_review_queue_canonical_binding_must_pass_self_resolution(self):
         feedback = (await self.submit()).feedback
         clinical_key = str(ObjectId())

@@ -68,6 +68,16 @@ class FormPlatformClient:
             raise FormPlatformError("表单平台来源地址配置无效")
         return f"{parsed.scheme}://{parsed.netloc.lower()}"
 
+    @property
+    def assessment_origin(self) -> str:
+        """Only expose a verified HTTPS origin for staff browser navigation."""
+        origin = self.source_origin
+        if (not origin.startswith("https://") or "@" in origin or "\\" in origin
+                or self._verify_tls is False or (isinstance(self._verify_tls, ssl.SSLContext)
+                and (not self._verify_tls.check_hostname or self._verify_tls.verify_mode != ssl.CERT_REQUIRED))):
+            raise FormPlatformError("评估页面需要经过验证的 HTTPS 来源")
+        return origin
+
     @classmethod
     def from_settings(cls) -> "FormPlatformClient":
         secret = settings.FORM_PLATFORM_CLIENT_SECRET
@@ -102,6 +112,8 @@ class FormPlatformClient:
             # httpx.HTTPError 覆盖 TransportError 与无效请求构造；均属"无法完成调用"
             raise FormPlatformUnavailable(f"表单平台不可达：{type(exc).__name__}") from exc
 
+        if response.is_redirect:
+            raise FormPlatformError("表单平台接口返回了重定向", status_code=response.status_code)
         if response.status_code in (401, 403):
             code = self._remote_code(response)
             raise AuthorizationRejected(
@@ -257,6 +269,12 @@ class FormPlatformClient:
                          cursor: Optional[str] = None) -> Dict[str, Any]:
         return await self._request("GET", f"/integration/v1/projects/{project_id}/forms",
                                    params=dict(self._catalog_params(limit, cursor), status=status))
+
+    async def submit_project_consent(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        # Proposed MedVault contract. Only invoked for explicitly enabled versions.
+        return await self._request(
+            "POST", "/integration/v1/consent-receipts", json_body=payload,
+            extra_headers={"Idempotency-Key": payload["submission_id"]})
 
     async def get_patient_reference(self, project_id: int, center_id: int,
                                     subject_id: int) -> Dict[str, Any]:

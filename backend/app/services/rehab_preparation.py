@@ -3,10 +3,7 @@
 This is a projection over existing records, never a new clinical state.  Batch
 reads bound the number of database round trips independently of patient count.
 """
-from datetime import datetime, timezone
-
-from app.core.clinical_scope import _center_id, clinical_scope_from_grants
-from app.core.patient_access import patient_assignment_field, patient_domain_context
+from app.core.patient_access import assigned_clinical_rows, patient_domain_context
 from app.core.patient_identity import identity_candidates, identity_key, resolve_unique_account
 from app.services.rehab_publication_service import error
 
@@ -20,14 +17,6 @@ async def has_reviewed_icf(db, patient_id, session=None) -> bool:
     return bool(row)
 
 
-def _active_grant(row, now):
-    expires = row.get("expires_at")
-    if not isinstance(expires, datetime):
-        return False
-    expires = expires if expires.tzinfo else expires.replace(tzinfo=timezone.utc)
-    return expires > now
-
-
 async def list_preparation(db, actor, skip=0, limit=20):
     if actor.role not in {"doctor", "health_manager"}:
         raise error("REHAB_REPORT_STAFF_REQUIRED", "当前角色不能管理康复报告", 403)
@@ -38,42 +27,11 @@ async def list_preparation(db, actor, skip=0, limit=20):
     account = await resolve_unique_account(db, str(actor.id))
     if not account or account.get("role") != actor.role or account.get("is_active") is not True:
         raise error("REHAB_ACCOUNT_UNAVAILABLE", "当前账号不可用", 403)
-    ids = await context.assigned_scope_ids(str(actor.id), actor.role, extra_query={"is_active": True})
-    if not ids:
-        return {"items": [], "total": 0}
-    candidates = identity_candidates(ids)
-    # Re-check assignment and availability in the same read as the patient
-    # metadata. A patient may have been removed after the roster was loaded.
-    assignment = {patient_assignment_field(actor.role): {"$in": identity_candidates([account["_id"]])}}
-    if context.is_canonical:
-        query = {"patient_id": {"$in": ids}, "status": "active", **assignment}
-        patients_collection = db.clinical_patients
-    else:
-        query = {"_id": {"$in": candidates}, "role": "patient", "is_active": True, **assignment}
-        patients_collection = db.users
-    rows = await patients_collection.find(query, {"patient_id": 1, "name": 1,
-        "source_project_id": 1, "source_center_id": 1}).to_list(length=None)
-
-    # Grants are preloaded once and interpreted by the same central scope
-    # decision as individual patient authorization, including duplicate denial.
-    target_center = _center_id(account.get("source_center_id"))
-    grants = {}
-    if target_center:
-        cursor = db.center_grants.find({"patient_id": {"$in": [str(pid) for pid in ids]},
-            "target_center_id": target_center, "status": "active"},
-            {"patient_id": 1, "source_center_id": 1, "expires_at": 1})
-        now = datetime.now(timezone.utc)
-        async for grant in cursor:
-            source_center = _center_id(grant.get("source_center_id"))
-            if source_center and _active_grant(grant, now):
-                key = (str(grant.get("patient_id")), source_center)
-                grants[key] = grants.get(key, 0) + 1
+    rows = await assigned_clinical_rows(db, context, actor, account)
     patients = {}
     for row in rows:
         pid = context.entity_id(row)
-        count = grants.get((pid, _center_id(row.get("source_center_id"))), 0)
-        if clinical_scope_from_grants(row, account, actor.role, count)["clinical_access"]:
-            patients[identity_key(pid)] = {"patient_id": pid, "patient_name": row.get("name") or "患者"}
+        patients[identity_key(pid)] = {"patient_id": pid, "patient_name": row.get("name") or "患者"}
     if not patients:
         return {"items": [], "total": 0}
 

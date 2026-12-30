@@ -22,6 +22,13 @@ def observed_device_filter(*, automated_only=False):
     return {"metadata.source": sources, "metadata.simulated": {"$ne": True}}
 
 
+def observed_vital_query(patient_id):
+    """Keep manual and imported observations. Exclude simulated packets before pagination."""
+    return {"patient_id": patient_id, "data_type": "vital_sign", "deleted": {"$ne": True},
+            **observed_device_filter(), "metadata.measurement_source": {"$ne": SOURCE_AUTOMATED_SIMULATED},
+            "source": {"$ne": SOURCE_AUTOMATED_SIMULATED}}
+
+
 VITAL_TYPES = {
     "heart_rate": "heart_rate", "pulse": "heart_rate",
     "blood_glucose": "blood_glucose", "body_temperature": "body_temperature",

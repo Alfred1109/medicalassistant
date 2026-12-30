@@ -63,6 +63,7 @@ class PatientFeedbackCreate(BaseModel):
     event_id: UUID
     version_id: str
     prescription_item_id: str
+    training_slot: str | None = Field(default=None, min_length=16, max_length=16)
     execution_status: PatientExecutionStatus
     feelings: str = Field(default="", max_length=2000)
     performed_at: datetime
@@ -120,6 +121,7 @@ class PatientFeedbackResponse(BaseModel):
     plan_id: str
     version_id: str
     prescription_item_id: str
+    training_slot: str | None = Field(default=None, min_length=16, max_length=16)
     execution_status: PatientExecutionStatus
     feelings: str
     performed_at: datetime
@@ -130,6 +132,7 @@ class PatientFeedbackResponse(BaseModel):
     intervention_type: Literal["diet", "exercise", "medication", "psychology"] | None = None
     diet_log: ConfirmedMeal | DietDiaryEntry | None = None
     medication_log: MedicationDoseEntry | None = None
+    review_history: List[dict] | None = None
     clinical_review: dict | None = None
     supplements: List[dict] = Field(default_factory=list)
 

@@ -81,12 +81,56 @@ class OidcFillInterop(base.OidcSourceInterop):
             self.assertEqual((await self.login_and_consent()).status_code,200)
             source=FormPlatformClient(self.origin,'test-catalog-client','catalog-client-secret',5,verify_tls=self.context)
             actor=SimpleNamespace(id=str(actor_id))
+            assessment = os.environ.get('REHAB_TEST_ASSESSMENT') == '1'
+            app.dependency_overrides[get_form_platform_client]=lambda:source
+            if assessment:
+                listing = await self.http.get('/api/integrations/forms/assessment-entry?binding_id=directory')
+                self.assertEqual(listing.json(), {"binding_id": "directory", "url": self.origin + "/questionnaire/list"})
+                catalog = await self.browser.get(listing.json()["url"])
+                self.assertEqual(catalog.status_code, 200)
             await bind_reviewed_patient(self.db,source,actor,PatientLinkRequest(local_patient_id=str(patient_id),project_id=self.ids['project'],center_id=self.ids['center'],subject_id=self.ids['subject'],evidence_reference='review/patient',identity_verified=True))
             version=await form_version(source,self.ids['project'],self.ids['questionnaire'])
-            binding=await bind_form(self.db,source,actor,FormBindingRequest(project_id=self.ids['project'],form_id=self.ids['questionnaire'],version=version['version']['version'],purpose='followup',confirmed=True,evidence_reference='review/form'))
-            app.dependency_overrides[get_form_platform_client]=lambda:source
-            payload={'patient_id':str(patient_id),'remote_project_id':self.ids['project'],'remote_center_id':self.ids['center'],'remote_subject_id':self.ids['subject'],'remote_questionnaire_id':self.ids['questionnaire'],'form_binding_id':binding['id'],'form_purpose':'followup','allowed_origin':'https://rp.synthetic'}
+            purpose = 'initial_assessment' if assessment else 'followup'
+            binding=await bind_form(self.db,source,actor,FormBindingRequest(project_id=self.ids['project'],form_id=self.ids['questionnaire'],version=version['version']['version'],purpose=purpose,confirmed=True,evidence_reference='review/form'))
+            if assessment:
+                entry = await self.http.get('/api/integrations/forms/assessment-entry',
+                                            params={'binding_id': binding['id']})
+                self.assertEqual(entry.status_code, 200, entry.text)
+                self.assertEqual(entry.headers['Cache-Control'], 'no-store')
+                self.assertEqual(entry.json()['url'], self.origin +
+                    f"/questionnaire/projects/{self.ids['project']}/questionnaires/{self.ids['questionnaire']}/fill")
+                native = await self.browser.get(entry.json()['url'])
+                self.assertEqual(native.status_code, 200)
+                self.assertIn('questionnaire_version_presentation', base.Inputs(native.text).values)
+                self.history_url = f"/api/integrations/forms/fill-tasks?assessment_history=true&patient_id={patient_id}"
+            payload={'patient_id':str(patient_id),'remote_project_id':self.ids['project'],'remote_center_id':self.ids['center'],'remote_subject_id':self.ids['subject'],'remote_questionnaire_id':self.ids['questionnaire'],'form_binding_id':binding['id'],'form_purpose':purpose,'allowed_origin':'https://rp.synthetic'}
             headers={'Origin':'https://rp.synthetic','X-CSRF-Token':self.http.cookies.get('__Host-rehab_csrf')}
+            if os.environ.get("REHAB_TEST_INVITATION") == "1":
+                from app.integrations.forms.catalog_router import get_catalog_client
+                from app.integrations.forms.catalog_service import people
+                from app.integrations.identity import invitations
+                app.dependency_overrides[get_catalog_client] = lambda: source
+                roster = await people(source, self.ids["project"], limit=200)
+                member = next(row for row in roster["data"] if row["source_user_id"] == self.ids["user"])
+                await self.db.users.update_one({"_id":actor_id}, {"$set":{
+                    "source_origin":source.source_origin, "source_person_ref":member["person_key"],
+                    "source_account_active":member["source_account_active"],
+                    "source_memberships":member["source_memberships"], "source_project_id":member["project_id"]}})
+                code = "I"*32
+                with patch.object(invitations.secrets, "token_urlsafe", return_value=code):
+                    badge = await self.http.post("/api/auth/invitations", headers=headers)
+                self.assertEqual(badge.status_code, 200, badge.text[:100])
+                self.assertTrue(badge.json()["image"].startswith("data:image/png;base64,"))
+                self.assertEqual((await self.http.post("/api/auth/invitations")).status_code, 403)
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url="https://rp.synthetic") as visitor:
+                    scan = await visitor.get("/api/auth/invitations/preview", params={"code":code})
+                    self.assertEqual(scan.status_code, 200, scan.text)
+                    self.assertEqual(scan.json()["project_id"], self.ids["project"])
+                    self.assertNotIn("image",scan.json())
+                    self.assertEqual((await visitor.post("/api/auth/invitations/apply",json={"code":code})).status_code,403)
+                scope = await invitations.staff_scope(self.db,source,self.origin,str(actor_id),approving=True)
+                self.invited = SimpleNamespace(id=str(patient_id),role="patient")
+                self.assertEqual(await invitations.check_patient(self.db,source,self.invited,scope),{"status":"linked"})
             rejected=await self.http.post('/api/integrations/forms/fill-tasks',json={**payload,'remote_operator_user_id':999},headers=headers);self.assertEqual(rejected.status_code,422,rejected.text)
             original_create = source.create_fill_session
             async def create_with_stale_version(body, **kwargs):
@@ -160,7 +204,10 @@ class OidcFillInterop(base.OidcSourceInterop):
                 self.assertEqual(str(row[0]), draft_id)
                 self.assertNotEqual(row[1], opening['token'])
                 self.assertEqual(source_db.execute('SELECT COUNT(*) FROM response WHERE id=?', (draft_id,)).fetchone()[0], 1)
-            if os.environ.get("REHAB_TEST_SOURCE_ANSWER_CHANGES") == "1":
+            if assessment:
+                self.assertEqual(created.json()["assessment"]["purpose"], purpose)
+                self.assertEqual((await self.http.get(self.history_url)).json()["items"], [])
+            if assessment or os.environ.get("REHAB_TEST_SOURCE_ANSWER_CHANGES") == "1":
                 await self._assert_answer_change_flow(source, created.json()["id"], draft_id, recovered,
                                                      submit_url, fill_url, headers)
             (self.store/'disable-account').touch()
@@ -200,6 +247,18 @@ class OidcFillInterop(base.OidcSourceInterop):
         self.assertEqual(confirmed.status_code, 200, confirmed.text)
         self.assertEqual(confirmed.json()["confirmation"]["revision"], 1)
 
+        if hasattr(self, "history_url"):
+            history = (await self.http.get(self.history_url)).json()
+            self.assertEqual([item["id"] for item in history["items"]], [task_id])
+            self.assertFalse(history["items"][0]["needsReview"])
+            self.assertNotIn("synthetic final answer", json.dumps(history))
+
+        if hasattr(self, "invited"):
+            from app.integrations.identity import invitations
+            personal = await invitations.my_assessments(self.db, source, self.invited, 0, 10)
+            self.assertEqual(len(personal["items"]), 1)
+            self.assertNotIn("synthetic final answer", json.dumps(personal, default=str))
+
         (self.store / "void-response").write_text(response_id)
         changed = await pull_changes(self.db, source)
         self.assertEqual(changed["accepted"], 1)
@@ -207,6 +266,10 @@ class OidcFillInterop(base.OidcSourceInterop):
         task = await self.db.integration_fill_tasks.find_one({"_id": ObjectId(task_id)})
         self.assertEqual(task["source_attention"]["event_type"], "response.voided")
         self.assertEqual(task["source_attention"]["revision"], 2)
+        if hasattr(self, "invited"):
+            self.assertEqual((await invitations.my_assessments(self.db, source, self.invited, 0, 10))["items"], [])
+        if hasattr(self, "history_url"):
+            self.assertTrue((await self.http.get(self.history_url)).json()["items"][0]["needsReview"])
         rechecked = await self.http.post(f"/api/integrations/forms/fill-tasks/{task_id}/confirm", headers=headers)
         self.assertEqual(rechecked.status_code, 200, rechecked.text)
         self.assertEqual(rechecked.json()["sourceAttention"]["remoteStatus"], "voided")

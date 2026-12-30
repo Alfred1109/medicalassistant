@@ -213,6 +213,12 @@ class TrainingCycleReplicaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(supplemented["feedback"].supplements), 1)
         await self.feedback.review(str(self.plan), report_id,
             ClinicalFeedbackReview(expected_revision=2, status="verified", note="视频已核验"), self.doctor_actor)
+        page = await self.feedback.list(str(self.plan), self.patient_actor, feedback_id=report_id)
+        self.assertEqual([row["revision"] for row in page.items[0].review_history], [1, 3])
+        await self.feedback.read_review(str(self.plan), report_id, 1, self.patient_actor)
+        notices = await self.db.notifications.find({"sender_id": "system:training-review"}).to_list(None)
+        self.assertEqual({row["related_entity_id"]: row["read"] for row in notices}, {
+            f"{self.plan}:{report_id}:1": True, f"{self.plan}:{report_id}:3": False})
         cycle = (await self.cycles.list(str(self.plan), self.doctor_actor))["items"][0]
         self.assertEqual(cycle["feedback_count"], 1)
         self.assertEqual(cycle["verified_count"], 1)

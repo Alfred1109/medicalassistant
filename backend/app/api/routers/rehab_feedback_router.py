@@ -128,6 +128,13 @@ async def read_feedback_pose_analyses(plan_id: str, feedback_id: str, response: 
     return result
 
 
+@router.post("/{plan_id}/patient-feedback/{feedback_id}/reviews/{revision}/read")
+async def read_patient_review(plan_id: str, feedback_id: str, revision: int, response: Response,
+                              actor=Depends(get_current_active_user), db=Depends(get_database)):
+    private(response)
+    return await RehabFeedbackService(db).read_review(plan_id, feedback_id, revision, actor)
+
+
 @router.post("/{plan_id}/patient-feedback/{feedback_id}/review")
 async def review_patient_feedback(plan_id: str, feedback_id: str, payload: ClinicalFeedbackReview,
                                   response: Response, actor=Depends(get_current_active_user),

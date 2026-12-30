@@ -23,11 +23,13 @@ from pymongo.errors import PyMongoError
 
 from app.core.exceptions import AppBaseException
 from app.core.patient_access import (
-    PatientAccessError, assigned_patient_query, ensure_patient_access,
+    PatientAccessError, assigned_clinical_rows, assigned_patient_query,
+    patient_domain_context, ensure_patient_access,
     is_domain_state_unavailable,
 )
-from app.patients.legacy import LegacyPatientRepository
+from app.core.patient_identity import identity_key, load_identity_groups
 from . import models
+from .candidates import assessment_account
 from .client import (
     AuthorizationRejected,
     FormPlatformClient,
@@ -258,8 +260,30 @@ async def _create_remote_session(db: AsyncIOMotorDatabase, client: FormPlatformC
     raise unavailable
 
 
+async def _task_account(db, operator):
+    if operator.role == "admin":
+        return {}
+    groups = await load_identity_groups(db, [operator.id], projection={
+        "role": 1, "is_active": 1, "source_project_id": 1, "source_center_id": 1})
+    rows = groups.get(identity_key(operator.id), [])
+    if len(rows) > 1 or (rows and (rows[0].get("role") != operator.role or rows[0].get("is_active") is False)):
+        raise FormIntegrationError("账号不可用", error_code="ACCOUNT_UNAVAILABLE", status_code=403)
+    # Legacy unscoped tasks use the authenticated actor and assignment alone.
+    return rows[0] if rows else {}
+
+
+def _task_project(account, patient):
+    return account.get("source_project_id") or patient.get("source_project_id")
+
+
+async def _verify_task_project(db, operator, patient, refs):
+    project = _task_project(await _task_account(db, operator), patient)
+    if project and refs.get("project_id") not in (None, project):
+        raise FormIntegrationError("任务与当前项目不一致", error_code="TASK_PROJECT_MISMATCH", status_code=403)
+
+
 async def _verify_patient_assignment(db: AsyncIOMotorDatabase, patient_id: str,
-                                     operator_id: str, operator_role: str) -> None:
+                                     operator_id: str, operator_role: str) -> Dict[str, Any]:
     """默认拒绝：操作者必须是患者档案中的主治医生（或管理员）。
 
     校验逻辑复用 app.core.patient_access.ensure_patient_access（AUTH01 共享实现）；
@@ -270,7 +294,7 @@ async def _verify_patient_assignment(db: AsyncIOMotorDatabase, patient_id: str,
     混同（对抗审查缺陷 2 的集成侧第四处）。
     """
     try:
-        await ensure_patient_access(db, patient_id, operator_id, operator_role)
+        return await ensure_patient_access(db, patient_id, operator_id, operator_role)
     except PatientAccessError as exc:
         if is_domain_state_unavailable(exc):
             raise FormIntegrationError("患者域状态不可用，已拒绝访问",
@@ -529,7 +553,7 @@ async def create_fill_task(db: AsyncIOMotorDatabase, client: FormPlatformClient,
     if not patient_id or not isinstance(patient_id, str):
         raise FormIntegrationError("patient_id 必填", error_code="INVALID_PATIENT",
                                    status_code=422)
-    await _verify_patient_assignment(db, patient_id, operator_id, operator_role)
+    patient = await _verify_patient_assignment(db, patient_id, operator_id, operator_role)
 
     # FU01 S4 创建联动（最小）：带 followup_visit_id 时校验节点存在且归属一致；
     # 操作者对该患者的归属权限已由上方 ensure_patient_access 覆盖（节点→patient_id 链路）
@@ -547,6 +571,7 @@ async def create_fill_task(db: AsyncIOMotorDatabase, client: FormPlatformClient,
         _visit_accepts_delegated_operator(followup_visit, operator_id)
 
     refs = _extract_remote_refs(payload)
+    await _verify_task_project(db, operator, patient, refs)
     refs, reviewed_link, reviewed_binding, reviewed_reference = await _reviewed_fill_context(
         db, client, patient_id, refs, payload)
     allowed_origin = (payload.get("allowed_origin") or "").strip().rstrip("/")
@@ -584,7 +609,8 @@ async def create_fill_task(db: AsyncIOMotorDatabase, client: FormPlatformClient,
     task.doc["mutation_version"] = 0
     task.doc["reviewed_context"] = {"patient_link_id": reviewed_link["_id"],
         "form_binding_id": reviewed_binding["_id"], "reference": deepcopy(reviewed_reference),
-        "version_ref": deepcopy(reviewed_binding["version_ref"]), "purpose": reviewed_binding["purpose"]}
+        "version_ref": deepcopy(reviewed_binding["version_ref"]), "purpose": reviewed_binding["purpose"],
+        "title": reviewed_binding.get("title")}
 
     remote_payload = {
         "project_id": refs["project_id"],
@@ -697,7 +723,8 @@ async def get_fill_task(db: AsyncIOMotorDatabase, task_id: str,
     if (doc.get("operator") or {}).get("user_id") != operator_id and operator.role != "admin":
         raise FormIntegrationError("无权查看该填报任务", error_code="TASK_FORBIDDEN",
                                    status_code=403)
-    await _verify_patient_assignment(db, doc.get("patient_id"), operator_id, operator.role)
+    patient = await _verify_patient_assignment(db, doc.get("patient_id"), operator_id, operator.role)
+    await _verify_task_project(db, operator, patient, doc.get("remote_refs") or {})
     return doc
 
 
@@ -1133,6 +1160,72 @@ async def confirm_fill_task(db: AsyncIOMotorDatabase, client: FormPlatformClient
     return await run_followup_transaction(db, persist_confirmation)
 
 
+async def assessment_entry(db, operator, client: FormPlatformClient, binding_id: str):
+    """Open a fresh MedVault project form. No patient/session or local task is implied."""
+    from fastapi import HTTPException
+    from . import catalog_service
+    from .candidates import list_fill_candidates
+
+    require_fill_enabled()
+    await assessment_account(db, operator)
+    origin = client.assessment_origin
+    # The first patient has no local reference. Only offer MedVault's own
+    # authenticated catalog, without returning any project or form metadata.
+    if binding_id == "directory":
+        return {"binding_id": "directory", "url": f"{origin}/questionnaire/list"}
+    page = await list_fill_candidates(db, operator, origin, assessment=binding_id, limit=1)
+    if not page["patients"]:
+        raise HTTPException(403, detail="当前评估表不可用，请核对项目授权")
+    reference = page["patients"][0]["references"][0]
+    form = reference["forms"][0]
+    project_id, form_id, version = reference["project_id"], form["form_id"], form["version"]
+    if any(type(value) is not int or value <= 0 for value in (project_id, form_id, version)):
+        raise HTTPException(409, detail="评估表标识无效")
+    current = await catalog_service.form_version(client, project_id, form_id, version=version)
+    binding = await db.external_form_bindings.find_one({
+        "_id": ObjectId(binding_id), "status": "active", "source_origin": origin,
+        "project_id": project_id, "form_id": form_id, "version": version, "purpose": form["purpose"],
+    })
+    if (not binding or binding.get("source") != current["source"]
+            or binding.get("version_ref") != current["version"]
+            or not isinstance(binding.get("verified_at"), datetime)
+            or any(not isinstance(binding.get(k), str) or not binding[k].strip()
+                   for k in ("verified_by", "evidence_reference"))):
+        raise HTTPException(409, detail="评估表审核或版本发生变化，请重新核验")
+    return {"binding_id": binding_id, "purpose": form["purpose"], "version": version,
+            "url": f"{origin}/questionnaire/projects/{project_id}/questionnaires/{form_id}/fill"}
+
+
+async def assessment_history(db, operator, patient_id: str, skip: int, limit: int):
+    """Only this operator's verified assessments for one currently assigned patient."""
+    account = await assessment_account(db, operator)
+    patient = await _verify_patient_assignment(db, patient_id, str(operator.id), operator.role)
+    project = _task_project(account, patient)
+    query = {"operator.user_id": str(operator.id), "patient_id": patient_id,
+             "task_type": {"$ne": "patient_self"}, "status": "confirmed",
+             "reviewed_context.purpose": {"$in": ["initial_assessment", "reassessment"]},
+             "confirmed_at": {"$type": "date"}}
+    if project:
+        query["remote_refs.project_id"] = project
+    collection = db[models.COLLECTION_NAME]
+    # Do not send answers, source credentials, or patient identifiers for other records.
+    projection = {"reviewed_context.purpose": 1, "reviewed_context.title": 1,
+                  "remote_refs.questionnaire_id": 1, "remote_refs.project_id": 1,
+                  "confirmed_at": 1, "confirmation.submitted_at": 1, "source_attention.response_id": 1,
+                  "source_reconciliation_attention": 1}
+    cursor = collection.find(query, projection).sort([("confirmed_at", -1), ("_id", -1)]).skip(skip).limit(limit)
+    items = []
+    async for row in cursor:
+        context = row["reviewed_context"]
+        refs = row.get("remote_refs") or {}
+        items.append({"id": str(row["_id"]), "purpose": context["purpose"], "title": context.get("title"),
+                      "projectId": refs.get("project_id"), "formId": refs.get("questionnaire_id"),
+                      "confirmedAt": row["confirmed_at"].isoformat() + "Z",
+                      "submittedAt": (row.get("confirmation") or {}).get("submitted_at"),
+                      "needsReview": models.assessment_needs_review(row)})
+    return {"patientId": patient_id, "items": items, "total": await collection.count_documents(query)}
+
+
 async def list_fill_tasks(db: AsyncIOMotorDatabase, operator: Any,
                           status: Optional[str] = None,
                           patient_id: Optional[str] = None,
@@ -1151,15 +1244,28 @@ async def list_fill_tasks(db: AsyncIOMotorDatabase, operator: Any,
         query["operator.user_id"] = str(operator.id)
     if status is not None:
         query["status"] = status
+    account = await _task_account(db, operator)
     if patient_id:
-        await _verify_patient_assignment(db, patient_id, str(operator.id), operator.role)
+        patient = await _verify_patient_assignment(db, patient_id, str(operator.id), operator.role)
         query["patient_id"] = patient_id
+        project = _task_project(account, patient)
+        if project:
+            query["remote_refs.project_id"] = {"$in": [None, project]}
     elif operator.role != "admin":
-        # 患者范围经共享读取适配器解析（角色化归属字段 + ObjectId/string 双字面
-        # 兼容 + 多实体歧义防护），与上方显式 patient_id 分支的 ensure_patient_access
-        # 同源（AUTH01 共享实现），不再直查 users 集合。
-        query["patient_id"] = {"$in": await LegacyPatientRepository(db).assigned_ids(
-            assigned_patient_query(str(operator.id), operator.role))}
+        context = await patient_domain_context(db)
+        rows = await assigned_clinical_rows(db, context, operator, account, legacy_tasks=True)
+        by_project = {}
+        for row in rows:
+            by_project.setdefault(_task_project(account, row), []).append(context.entity_id(row))
+        # Apply the same project scope before counting and paging. Unscoped
+        # historical tasks have no project reference and retain assignment checks.
+        if not by_project:
+            query["patient_id"] = {"$in": []}
+        else:
+            query["$or"] = [
+                {"patient_id": {"$in": ids}, **({"remote_refs.project_id": {"$in": [None, project]}} if project else {})}
+                for project, ids in by_project.items()
+            ]
 
     total = await db[models.COLLECTION_NAME].count_documents(query)
     cursor = (db[models.COLLECTION_NAME].find(query)

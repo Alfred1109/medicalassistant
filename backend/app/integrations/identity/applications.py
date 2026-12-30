@@ -9,12 +9,14 @@ from pymongo import ASCENDING
 from app.db.transactions import run_transaction
 
 from .bindings import manage_binding
+from . import invitations
 
 REQUESTED_ROLES = {"patient", "doctor", "health_manager"}
 
 
 def _public(row):
-    return {"id": str(row["_id"]), "requested_role": row["requested_role"], "note": row.get("note") or "",
+    return {**({"invitation": invitations.public(row["invitation"])} if row.get("invitation") else {}),
+            "id": str(row["_id"]), "requested_role": row["requested_role"], "note": row.get("note") or "",
             "status": row["status"], "created_at": row["created_at"],
             "local_user_id": row.get("local_user_id"), "reason": row.get("reason")}
 
@@ -25,7 +27,13 @@ async def _indexes(db):
         partialFilterExpression={"status": "pending"})
 
 
-async def submit_application(db, session, requested_role, note):
+def _receipt(row, invitation):
+    if invitation and (not row or row.get("invitation") != invitation or row["requested_role"] != "patient"):
+        invitations.conflict()
+    return _public(row)
+
+
+async def submit_application(db, session, requested_role, note, *, invitation=None):
     if not session or not session.get("authenticated") or session.get("identity_state") != "pending_binding":
         raise HTTPException(403, detail={"code": "ACCESS_APPLICATION_NOT_ALLOWED"})
     if requested_role not in REQUESTED_ROLES:
@@ -37,9 +45,12 @@ async def submit_application(db, session, requested_role, note):
     existing = await db.access_applications.find_one(
         {"issuer": session["issuer"], "subject": session["subject"], "status": "pending"})
     if existing:
-        return _public(existing)
+        return _receipt(existing, invitation)
     now = datetime.now(timezone.utc)
-    document = {"_id": ObjectId(), "issuer": session["issuer"], "subject": session["subject"],
+    if invitation and (requested_role != "patient" or invitation["issuer"] != session["issuer"]
+                       or await db.oidc_principal_bindings.find_one({"issuer": session["issuer"], "subject": session["subject"]})):
+        invitations.conflict()
+    document = {**({"invitation": invitation} if invitation else {}), "_id": ObjectId(), "issuer": session["issuer"], "subject": session["subject"],
                 "requested_role": requested_role, "note": note, "status": "pending", "created_at": now}
     try:
         await db.access_applications.insert_one(document)
@@ -48,7 +59,7 @@ async def submit_application(db, session, requested_role, note):
             raise
         existing = await db.access_applications.find_one(
             {"issuer": session["issuer"], "subject": session["subject"], "status": "pending"})
-        return _public(existing)
+        return _receipt(existing, invitation)
     return _public(document)
 
 
@@ -79,6 +90,10 @@ async def application_candidates(db, application_id, keyword, skip, limit):
     if not application or application["requested_role"] not in REQUESTED_ROLES:
         raise HTTPException(404, detail={"code": "APPLICATION_NOT_PENDING"})
     criteria = {"_id": {"$type": "objectId"}, "role": application["requested_role"], "is_active": True}
+    if application.get("invitation"):
+        scope = application["invitation"]
+        criteria.update(source_project_id={"$in": [None, scope["project_id"]]},
+                        source_origin={"$in": [None, scope["origin"]]})
     keyword = keyword.strip()
     if keyword:
         names = {"name": {"$regex": re.escape(keyword), "$options": "i"}}
@@ -108,6 +123,20 @@ async def decide_application(db, actor, application_id, *, approved, local_user_
         if not evidence_reference:
             raise HTTPException(422, detail={"code": "EVIDENCE_REQUIRED"})
 
+    verified = scope = client = None
+    if approved:
+        pending = await db.access_applications.find_one({"_id": ObjectId(application_id), "status": "pending"})
+        scope = (pending or {}).get("invitation")
+        if scope:
+            from app.integrations.forms.catalog_router import get_catalog_client
+            from .config import oidc_settings
+            client = get_catalog_client()
+            if (scope["issuer"] != oidc_settings.issuer or scope["issuer"] != pending["issuer"]
+                    or pending["requested_role"] != "patient"
+                    or await invitations.staff_scope(db, client, scope["issuer"], scope["inviter_id"], approving=True) != scope):
+                invitations.conflict()
+            verified = await invitations.patient_record(db, client, local_user_id, scope)
+
     async def decide(session):
         row = await db.access_applications.find_one(
             {"_id": ObjectId(application_id), "status": "pending"}, session=session)
@@ -117,6 +146,35 @@ async def decide_application(db, actor, application_id, *, approved, local_user_
         changes = {"status": "approved" if approved else "rejected",
                    "decided_at": now, "decided_by": str(actor.id)}
         if approved:
+            if row.get("invitation") != scope:
+                invitations.conflict()
+            if scope:
+                current = await invitations.patient_record(db, client, local_user_id, scope, session=session, live=False)
+                if current != verified:
+                    invitations.conflict()
+                # Conflict with a concurrent revocation rather than binding a stale record.
+                if scope["archive_id"]:
+                    locked = await db.project_roster_archives.update_one({
+                        "_id": scope["archive_id"], "members": {"$elemMatch": {
+                            "linked_account": scope["inviter_id"], "source_person_ref": scope["member"],
+                            "source_project_id": scope["project_id"], "source_account_active": True}}},
+                        {"$inc": {"invitation_revision": 1}}, session=session)
+                    if not locked.matched_count:
+                        invitations.conflict()
+                for collection, query in (
+                    (db.external_patient_links, {"_id": current[1], "status": "verified"}),
+                    (db.oidc_principal_bindings, {"actor_id": scope["inviter_id"], "issuer": scope["issuer"],
+                     "enabled": True, "authorization_revision": scope["revision"]}),
+                    (db.users, {"_id": ObjectId(scope["inviter_id"]), "role": scope["role"], "is_active": True,
+                     "source_origin": scope["origin"], "source_person_ref": scope["member"],
+                     **({"staff_local_link": True} if scope["archive_id"] else
+                        {"source_project_id": scope["project_id"], "source_account_active": True})}),
+                    (db.users, {"_id": ObjectId(local_user_id), "role": "patient", "is_active": True}),
+                ):
+                    result = await collection.update_one(query, {"$inc": {"invitation_revision": 1}}, session=session)
+                    if result.matched_count != 1:
+                        invitations.conflict()
+                changes.update(patient_link_id=current[1])
             changes.update(local_user_id=local_user_id, evidence_reference=evidence_reference)
         else:
             changes["reason"] = reason

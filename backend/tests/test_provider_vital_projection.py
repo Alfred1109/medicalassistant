@@ -27,7 +27,11 @@ class ProviderVitalProjectionTests(IsolatedAsyncioTestCase):
         self.assertEqual(result["vitalSigns"][0]["data"]["value"], 120)
         self.assertEqual(result["vitalSigns"][0]["metadata"]["quality_flags"], ["out_of_range"])
         self.assertNotIn("bp", result["vitalSigns"][0])
-        db["health_data"].find.assert_called_once_with({"patient_id": "patient-entity", "data_type": "vital_sign", "deleted": {"$ne": True}})
+        db["health_data"].find.assert_called_once_with({
+            "patient_id": "patient-entity", "data_type": "vital_sign", "deleted": {"$ne": True},
+            "metadata.source": {"$ne": "automated_simulated_replay"}, "metadata.simulated": {"$ne": True},
+            "metadata.measurement_source": {"$ne": "automated_simulated_replay"},
+            "source": {"$ne": "automated_simulated_replay"}})
 
     async def test_patient_domain_failure_is_not_hidden_as_empty_record(self):
         db = MagicMock()
