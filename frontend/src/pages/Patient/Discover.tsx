@@ -1,8 +1,11 @@
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useContext, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Alert, Box, Button, ButtonBase, InputAdornment, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogTitle, InputAdornment, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import {
+  AccessibilityNewOutlined,
+  BalanceOutlined,
+  DirectionsWalkOutlined,
   AssessmentOutlined,
   ChevronRight,
   DescriptionOutlined,
@@ -22,7 +25,7 @@ import type { ResolvedNavItem } from '../../config/appRoutes';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { readExerciseLibrary } from '../../store/slices/rehabSlice';
-import { bodyParts, difficultyLevels } from '../Exercise/filters';
+import { browseLibrary, type LibraryItem } from '../../shared/discovery';
 import { fileSections, patientFile } from './patientFile';
 
 function toolIcon(path: string) {
@@ -38,7 +41,6 @@ function toolIcon(path: string) {
   return { Icon: DirectionsRunOutlined, tone: 'sage' };
 }
 
-const BODY_PART_TONES = ['sage', 'mist', 'chart', 'lavender', 'accent', 'butter'] as const;
 
 function IconBadge({ tone, children }: { tone: string; children: React.ReactNode }) {
   return (
@@ -74,7 +76,7 @@ function ToolRowIcon({ path }: { path: string }) {
 }
 
 const row = {
-  width:'100%', justifyContent:'flex-start', textAlign:'start', minHeight:56, py:1.25, gap:1.5,
+  width:'100%', justifyContent:'flex-start', textAlign:'start', minHeight:56, py:1.25, gap:{xs:0.75,sm:1.5},
   '& + &': { borderTop:1, borderColor:'divider' }, '&:hover':{ bgcolor:'action.hover' },
   '&:focus-visible':{ outline:'2px solid', outlineColor:'primary.main' }, overflowWrap:'anywhere',
 } as const;
@@ -82,7 +84,7 @@ const row = {
 export default function Discover({ search, change, results }: {
   search:string; change:(value:string)=>void; results:ResolvedNavItem[];
 }) {
-  const { label, text } = useInterface();
+  const { label, text, preferences } = useInterface();
   const visit = useContext(WorkspaceHistory)?.current;
   const [part, setPart] = useState(visit?.bodyPart ?? 'all');
   const [level, setLevel] = useState(visit?.difficulty ?? 'all');
@@ -100,127 +102,109 @@ export default function Discover({ search, change, results }: {
   const tools = query ? [...results.filter(item => item.path !== '/app/exercises')
     .map(item => ({name:label(item.name), path:item.path})),
     ...more.filter(item => match(item.name) || match(item.terms))] : [];
-  const allExercises = library.data ?? [];
-  const exercises = allExercises.filter(item => {
-    const body = bodyParts.find(p => p.value === item.body_part)?.label;
-    return (part === 'all' || item.body_part === part) && (level === 'all' || item.difficulty?.toLowerCase() === level) &&
-      (!query || match(text('康复练习库', 'Exercise library')) || [item.name, item.description, body && label(body), item.body_part].some(s => typeof s === "string" && match(s)));
-  });
-  const bodyPartRows = bodyParts
-    .filter(p => p.value !== 'all')
-    .map((p, index) => {
-      const items = allExercises.filter(item => item.body_part === p.value);
-      const videoCount = items.filter(item => item.video_url).length;
-      return { value: p.value, name: label(p.label), count: items.length, videoCount, tone: BODY_PART_TONES[index % BODY_PART_TONES.length] };
-    })
-    .filter(item => item.count > 0);
-  const selectPart = (value: string) => {
-    setPart(value);
-    if (visit) visit.bodyPart = value;
+  const [type, setType] = useState(visit?.exerciseType ?? 'all');
+  const [video, setVideo] = useState(visit?.videoOnly ?? false);
+  const [latest, setLatest] = useState(visit?.latestFirst ?? false);
+  const [guide, setGuide] = useState<LibraryItem | null>(null);
+  const catalog = browseLibrary(library.data ?? [], { query, part, level, type, video, latest }, preferences.language === 'en-US');
+  const hasLevels = catalog.levels.length > 1 || level !== 'all';
+  const filtered = part !== 'all' || level !== 'all' || type !== 'all' || video;
+  const resetFilters = () => {
+    setPart('all'); setLevel('all'); setType('all'); setVideo(false);
+    if (visit) Object.assign(visit, { bodyPart:'all', difficulty:'all', exerciseType:'all', videoOnly:false });
   };
   const clear = () => change('');
-  const resetFilters = () => {
-    setPart('all'); setLevel('all');
-    if (visit) { visit.bodyPart = 'all'; visit.difficulty = 'all'; }
-  };
-  return <Stack spacing={2} component="nav" aria-label={query ? text('菜单搜索结果','Menu search results') : text('发现','Discover')}>
+  const pill = { minHeight:44, minWidth:44, px:{xs:1,sm:1.5}, borderRadius:6 };
+  return <Stack spacing={1.5} component="nav" aria-label={query ? text('菜单搜索结果','Menu search results') : text('发现','Discover')}>
     <Box>
+      <WorkspaceHeading mb={0.5} title={text('康复练习库','Exercise library')} />
+      <Typography variant="body2" color="text.secondary">{text('动作资料供查阅，训练请以医护方案为准。','For reference only. Follow your care team’s training plan.')}</Typography>
+    </Box>
+    <Stack direction="row" flexWrap="wrap" gap={0.5} role="group" aria-label={text('训练类型','Training type')}>
+      {catalog.types.map(option => <Button key={option.value} aria-pressed={type === option.value}
+        variant={type === option.value ? 'contained' : 'text'} sx={pill}
+        onClick={() => { setType(option.value); if (visit) visit.exerciseType = option.value; }}>{option.label}</Button>)}
+    </Stack>
+    <Stack component="section" aria-label={text('按部位浏览','Browse by body part')} gap={1.5}
+      sx={{ display:'grid', gridTemplateColumns:hasLevels ? 'repeat(2,minmax(0,1fr))' : 'minmax(0,1fr)', alignItems:'center',
+        '@media(min-width:720px)':{ gridTemplateColumns:'1fr 1fr 2fr' } }}>
+      <TextField select fullWidth size="small" label={text('身体部位','Body part')} value={part}
+        onChange={e=>{ setPart(e.target.value); if (visit) visit.bodyPart=e.target.value; }}>
+        {catalog.parts.map(p=><MenuItem key={p.value} value={p.value}>{p.label}</MenuItem>)}
+        {!catalog.parts.some(p=>p.value===part) && <MenuItem value={part} disabled>{part}</MenuItem>}
+      </TextField>
+      {hasLevels && <TextField select fullWidth size="small" label={text('难度','Difficulty')} value={level}
+        onChange={e=>{ setLevel(e.target.value); if (visit) visit.difficulty=e.target.value; }}>
+        {catalog.levels.map(d=><MenuItem key={d.value} value={d.value}>{d.label}</MenuItem>)}
+        {!catalog.levels.some(d=>d.value===level) && <MenuItem value={level} disabled>{level}</MenuItem>}
+      </TextField>}
       <TextField type="search" size="small" fullWidth value={search} placeholder={text('搜索练习或功能','Search exercises or tools')}
+        sx={{gridColumn:'1/-1', '@media(min-width:720px)':{gridColumn:hasLevels ? 'auto' : '2/-1'}}}
         inputProps={{'aria-label':text('搜索菜单','Search menu')}} onChange={e=>change(e.target.value)}
         onKeyDown={e=>{ if (e.key === 'Escape') clear(); }}
         InputProps={{startAdornment:<InputAdornment position="start"><Search /></InputAdornment>}} />
-      {!query && (
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75, px: 0.5 }}>
-          {text('可搜索练习动作、健康档案、设备、检查报告等', 'Search exercises, health records, devices, reports and more')}
-        </Typography>
-      )}
-    </Box>
-    {query && <Box>
-      <Stack direction="row" alignItems="center" justifyContent="space-between">
-        <Typography component="h2" variant="subtitle1" fontWeight={700}>{text('功能','Tools')}</Typography>
-        <Button onClick={clear} sx={{minHeight:44}}>{text('清除搜索','Clear search')}</Button>
-      </Stack>
-      {tools.length ? <Paper sx={{px:2}}>{tools.map(tool=>{
+    </Stack>
+    <Stack direction="row" alignItems="center" flexWrap="wrap" gap={0.5}>
+      <Typography role="status" variant="body2" color="text.secondary" sx={{mr:'auto'}}>
+        {text(`${catalog.items.length} 个动作`, `${catalog.items.length} exercises`)}
+      </Typography>
+      {(catalog.hasVideo || video) && <Button aria-pressed={video} variant={video?'contained':'text'} sx={pill}
+        onClick={()=>{ setVideo(!video); if(visit) visit.videoOnly=!video; }}>{text('只看视频','Video only')}</Button>}
+      {(catalog.hasDates || latest) && <Button aria-pressed={latest} variant={latest?'contained':'text'} sx={pill}
+        onClick={()=>{ setLatest(!latest); if(visit) visit.latestFirst=!latest; }}>{text('最新优先','Newest first')}</Button>}
+      {filtered && <Button sx={pill} onClick={resetFilters}>{text('清除筛选','Reset filters')}</Button>}
+      {query && <Button sx={pill} onClick={clear}>{text('清除搜索','Clear search')}</Button>}
+    </Stack>
+    {library.loading && <Typography role="status">{text('正在读取院内练习…','Loading clinic exercises…')}</Typography>}
+    {!!library.error && <Alert severity="warning" action={<Button onClick={library.reload}>{text('重试','Retry')}</Button>}>{text('练习库暂时无法读取','Could not load exercises')}</Alert>}
+    {!library.loading && !catalog.items.length && !tools.length && <Paper sx={{p:2}}>
+      <Typography role="status">{query ? text('没有匹配的功能或练习','No matching tools or exercises') : text('没有符合条件的练习','No matching exercises')}</Typography>
+    </Paper>}
+    {!!catalog.items.length && <Paper component="section" aria-label={text('康复练习库','Exercise library')} sx={{px:2}}>
+      {catalog.items.map(item=>{
+        const [Icon, tone] = item.video ? [PlayCircleOutline, 'sage'] as const :
+          item.type === 'strength' ? [FitnessCenterOutlined, 'accent'] as const :
+          item.type === 'balance' ? [BalanceOutlined, 'chart'] as const :
+          item.type === 'flexibility' ? [AccessibilityNewOutlined, 'sage'] as const : [DirectionsWalkOutlined, 'lavender'] as const;
+        const content = <>
+          <IconBadge tone={tone}><Icon /></IconBadge>
+          <Box component="span" sx={{flex:1,minWidth:0}}>
+            <Typography component="span" fontWeight={600}>{item.name}</Typography>
+            <Typography component="span" display="block" color="text.secondary" variant="body2">
+              {item.tags}{latest && !!item.timestamp && ' · ' + new Date(item.timestamp).toLocaleDateString(preferences.language)}
+            </Typography>
+          </Box><ChevronRight color="action" />
+        </>;
+        return item.sourceUrl
+          ? <ButtonBase key={item.id} sx={row} onClick={()=>setGuide(item)} aria-haspopup="dialog">{content}</ButtonBase>
+          : <ButtonBase component={Link} key={item.id} data-tool-tile="" state={{returnTo:'/app/patient/discover'}}
+              to={'/app/exercises/'+encodeURIComponent(item.id)} sx={row}>{content}</ButtonBase>;
+      })}
+    </Paper>}
+    {!!tools.length && <Box>
+      <Typography component="h2" variant="subtitle1" fontWeight={700}>{text('功能','Tools')}</Typography>
+      <Paper sx={{px:2}}>{tools.map(tool=>{
         const tab = workspaceTabTitle('patient', tool.path.split('?')[0]);
         return <ButtonBase key={tool.path} component={Link} to={tool.path} data-tool-tile="" sx={row}>
           <ToolRowIcon path={tool.path} />
           <Typography component="span" fontWeight={600} sx={{flex:1}}>{tool.name}</Typography>
           <Typography variant="body2" color="text.secondary">{text(tab.cn,tab.en)}</Typography><ChevronRight color="action" />
         </ButtonBase>;
-      })}</Paper> : <Typography role="status" color="text.secondary">{text('没有匹配的功能','No matching tools')}</Typography>}
+      })}</Paper>
     </Box>}
-    <Box component="section" aria-label={text('康复练习库','Exercise library')}>
-      <WorkspaceHeading mb={0.5} title={text('康复练习库','Exercise library')} />
-      <Typography variant="body2" color="text.secondary" sx={{mt:0.5}}>{text('这里可以查看动作示范。今天的训练请按康复方案执行。','Browse demonstrations here. Follow your plan for today’s training.')}</Typography>
-      <Stack direction={{xs:'column',sm:'row'}} gap={1.5} sx={{mt:2.5,mb:2,'@media(min-width:360px)':{flexDirection:'row'}}}>
-        <TextField select fullWidth size="small" label={text('身体部位','Body part')} value={part}
-          onChange={e=>selectPart(e.target.value)}>
-          {bodyParts.map(p=><MenuItem key={p.value} value={p.value}>{label(p.label)}</MenuItem>)}
-        </TextField>
-        <TextField select fullWidth size="small" label={text('难度','Difficulty')} value={level}
-          onChange={e=>{ setLevel(e.target.value); if (visit) visit.difficulty=e.target.value; }}>
-          {difficultyLevels.map(d=><MenuItem key={d.value} value={d.value}>{label(d.label)}</MenuItem>)}
-        </TextField>
-      </Stack>
-      {!query && part === 'all' && level === 'all' && !!bodyPartRows.length && (
-        <Box component="section" aria-label={text('按部位浏览', 'Browse by body part')} sx={{ mb: 2 }}>
-          <Typography component="h3" variant="subtitle2" fontWeight={700} color="text.secondary" sx={{ mb: 1 }}>
-            {text('按部位浏览', 'Browse by body part')}
-          </Typography>
-          <Paper sx={{ px: 2 }}>
-            {bodyPartRows.map(item => (
-              <ButtonBase key={item.value} type="button" onClick={() => selectPart(item.value)} sx={row}>
-                <IconBadge tone={item.tone}><DirectionsRunOutlined /></IconBadge>
-                <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography component="span" fontWeight={600}>{item.name}</Typography>
-                  <Typography component="span" display="block" color="text.secondary" variant="body2">
-                    {item.videoCount > 0
-                      ? text(`${item.count} 个练习 · 含 ${item.videoCount} 个视频示范`, `${item.count} exercises · ${item.videoCount} with video`)
-                      : text(`${item.count} 个练习`, `${item.count} exercises`)}
-                  </Typography>
-                </Box>
-                <ChevronRight color="action" />
-              </ButtonBase>
-            ))}
-          </Paper>
-        </Box>
-      )}
-      {!query && part === 'all' && level === 'all' && !!exercises.length && (
-        <Typography component="h3" variant="subtitle2" fontWeight={700} color="text.secondary" sx={{ mb: 1 }}>
-          {text('全部练习', 'All exercises')}
+    <Dialog open={!!guide} onClose={()=>setGuide(null)} aria-labelledby="guide-title" maxWidth="xs" fullWidth>
+      <DialogTitle id="guide-title">{guide?.name}</DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" color="text.secondary" gutterBottom>{guide?.tags}</Typography>
+        <Typography>{guide?.description}</Typography>
+        <Typography sx={{mt:2}} variant="body2" color="text.secondary">
+          {text('仅供了解动作。用椅时请选择无轮稳固座椅。请先向医护确认是否适合，如有不适立即停止。','For reference only. Use a stable chair without wheels. Check with your care team before trying. Stop if uncomfortable.')}
         </Typography>
-      )}
-      {!query && (part !== 'all' || level !== 'all') && !!exercises.length && (
-        <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
-          <Typography component="h3" variant="subtitle2" fontWeight={700} color="text.secondary">
-            {text(`筛选结果（${exercises.length}）`, `Filtered (${exercises.length})`)}
-          </Typography>
-          <Button size="small" onClick={resetFilters}>{text('清除筛选', 'Reset filters')}</Button>
-        </Stack>
-      )}
-      {library.loading && <Typography role="status">{text('正在读取练习…','Loading exercises…')}</Typography>}
-      {!!library.error && <Alert severity="warning" action={<Button onClick={library.reload}>{text('重试','Retry')}</Button>}>{text('练习库暂时无法读取','Could not load exercises')}</Alert>}
-      {library.data && !exercises.length && <Paper sx={{p:2}}>
-        <Typography>{library.data.length ? text('没有符合条件的练习','No matching exercises') : text('暂无可浏览的练习','No exercises available')}</Typography>
-        {(part !== 'all' || level !== 'all') && <Button onClick={resetFilters}>{text('清除筛选','Reset filters')}</Button>}
-      </Paper>}
-      {!!exercises.length && <Paper sx={{px:2}}>{exercises.map(item=>{
-        const id = item._id || item.id;
-        if (!id) return null;
-        const tags = [bodyParts.find(p=>p.value===item.body_part)?.label || item.body_part,
-          difficultyLevels.find(p=>p.value===item.difficulty?.toLowerCase())?.label].flatMap(tag=>tag ? [label(tag)] : []);
-        const Icon = item.video_url ? PlayCircleOutline : DirectionsRunOutlined;
-        return <ButtonBase component={Link} key={id} data-tool-tile="" state={{returnTo:'/app/patient/discover'}}
-          to={'/app/exercises/'+encodeURIComponent(id)} sx={row}>
-          <Icon sx={{color:'var(--rehab-sage)',fontSize:28}} />
-          <Box component="span" sx={{flex:1,minWidth:0}}>
-            <Typography component="span" fontWeight={600}>{item.name}</Typography>
-            <Typography component="span" display="block" color="text.secondary" variant="body2">
-              {[...tags,...(item.video_url ? [text('视频示范','Video')] : [])].join(' · ')}
-            </Typography>
-          </Box><ChevronRight color="action" />
-        </ButtonBase>;
-      })}</Paper>}
-    </Box>
+      </DialogContent>
+      <DialogActions sx={{flexWrap:'wrap'}}>
+        {guide?.sourceUrl && <Button component="a" href={guide.sourceUrl} target="_blank" rel="noopener noreferrer">{text('查看 NHS 原文图解（英文）','Open NHS illustrated guide')}</Button>}
+        <Button onClick={()=>setGuide(null)}>{text('关闭','Close')}</Button>
+      </DialogActions>
+    </Dialog>
   </Stack>;
 }

@@ -39,6 +39,8 @@ def mini_proof_route(method, path):
 
 def mini_bearer_route(method, path):
     """Permit only the mobile workflows; each endpoint still enforces object access."""
+    if method == "POST" and path == "/api/rehabilitation/exercises/list":
+        return True
     if method == "POST" and path in {"/api/auth/invitations", "/api/auth/invitations/check"}:
         return True
     if method == "GET" and path in {"/api/auth/invitations/preview", "/api/auth/my-assessments"}:

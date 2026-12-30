@@ -9,6 +9,9 @@ type Visit = {
   patientList?: { keyword:string; page:number; patientId?:string };
   bodyPart?: string;
   difficulty?: string;
+  exerciseType?: string;
+  videoOnly?: boolean;
+  latestFirst?: boolean;
   // Keep the exercise context off URLs and out of persistent browser history.
   exerciseReturn?: { anchor: string; question?: { conversationId: string; name: string } };
   shortcut?: { href: string; top: number; index: number; tile: boolean };

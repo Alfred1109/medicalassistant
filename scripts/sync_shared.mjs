@@ -37,17 +37,30 @@ export function renderWebTarget() {
 
 export function renderMiniTarget() {
   const header = '// GENERATED FROM shared/contracts.mjs — DO NOT EDIT DIRECTLY.\n// Run `node scripts/sync_shared.mjs` to regenerate.\n\n';
+  return renderCommonJs(header, body);
+}
+
+function renderCommonJs(header, body) {
   const exportedNames = [];
   const cjsBody = body
     .replace(/^export const (\w+)/gm, (_, name) => {
       exportedNames.push(name);
       return `const ${name}`;
     })
-    .replace(/^export function (\w+)/gm, (_, name) => {
+    .replace(/^export (async )?function (\w+)/gm, (_, prefix, name) => {
       exportedNames.push(name);
-      return `function ${name}`;
+      return `${prefix || ""}function ${name}`;
     });
   return `${header}${cjsBody}\n\nmodule.exports = {\n  ${exportedNames.join(',\n  ')},\n};\n`;
+}
+
+export function renderDiscovery() {
+  const header = '// Generated from shared/discovery.mjs by scripts/sync_shared.mjs\n';
+  const code = readFileSync(path.join(rootDir, 'shared/discovery.mjs'), 'utf8');
+  return {
+    'frontend/src/shared/discovery.js': header + code,
+    'miniprogram-f300/miniprogram/shared/discovery.js': renderCommonJs(header, code),
+  };
 }
 
 export function renderDesign() {
@@ -99,5 +112,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   mkdirSync(path.dirname(miniOutPath), { recursive: true });
   writeFileSync(webOutPath, renderWebTarget(), 'utf8');
   writeFileSync(miniOutPath, renderMiniTarget(), 'utf8');
-  for (const [file, content] of Object.entries(renderDesign())) writeFileSync(path.join(rootDir, file), content);
+  for (const [file, content] of Object.entries({ ...renderDesign(), ...renderDiscovery() })) writeFileSync(path.join(rootDir, file), content);
 }

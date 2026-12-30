@@ -305,12 +305,13 @@ async def list_exercises(
             difficulty=difficulty,
             body_parts=body_parts,
             skip=skip,
-            limit=limit
+            limit=limit,
+            patient_view=current_user.role == "patient",
         )
-    except Exception as e:
+    except Exception:
         raise HTTPException(
-            status_code=500, 
-            detail=f"Error fetching exercises: {str(e)}"
+            status_code=503,
+            detail="Exercise catalogue unavailable"
         )
 
 # AUTH01：按查询参数 patient_id 校验归属
@@ -335,7 +336,7 @@ async def get_exercise(
     rehab_service: RehabilitationService = Depends(get_rehabilitation_service)
 ):
     """Get a single rehabilitation exercise by ID"""
-    exercise = await rehab_service.get_exercise(exercise_id)
+    exercise = await rehab_service.get_exercise(exercise_id, patient_view=current_user.role == "patient")
     if not exercise:
         raise HTTPException(status_code=404, detail="Exercise not found")
     return exercise

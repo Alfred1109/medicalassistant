@@ -450,53 +450,57 @@ class RehabilitationService:
         
         return exercise
         
+    @staticmethod
+    def _exercise_scope(patient_view: bool):
+        if not patient_view:
+            return {}, None
+        # Legacy clinic entries have no publication metadata. Exclude explicit
+        # non-public material before pagination, including the integration fixture.
+        query = {
+            "name": {"$not": re.compile(r"^\s*【(?:合成联测|联测|测试)】")},
+            "metadata.is_test": {"$ne": True},
+            "metadata.is_demo": {"$ne": True},
+            "metadata.status": {"$nin": ["draft", "archived", "unpublished"]},
+        }
+        fields = ("name", "description", "body_part", "category", "difficulty",
+                  "duration_minutes", "repetitions", "sets", "instructions",
+                  "contraindications", "benefits", "video_url", "image_url",
+                  "metadata.training_type", "created_at", "updated_at")
+        return query, dict.fromkeys(fields, 1)
+
     async def list_exercises(
-        self, 
+        self,
         category: Optional[str] = None,
         difficulty: Optional[str] = None,
         body_parts: Optional[List[str]] = None,
-        skip: int = 0, 
-        limit: int = 100
+        skip: int = 0,
+        limit: int = 100,
+        *, patient_view: bool = False,
     ) -> List[Dict[str, Any]]:
-        """获取康复运动列表，支持按类别、难度和身体部位筛选"""
-        try:
-            filter_dict = {}
-            
-            if category:
-                filter_dict["category"] = category
-                
-            if difficulty:
-                filter_dict["difficulty"] = difficulty
-                
-            if body_parts and len(body_parts) > 0:
-                filter_dict["body_part"] = {"$in": body_parts}
+        query, fields = self._exercise_scope(patient_view)
+        if category:
+            query["category"] = category
+        if difficulty:
+            query["difficulty"] = difficulty
+        if body_parts:
+            query["body_part"] = {"$in": body_parts}
 
-            print(f"Exercise list query: {filter_dict}, skip: {skip}, limit: {limit}")
-                
-            cursor = self.exercises_collection.find(filter_dict).skip(skip).limit(limit)
-            exercises = []
-            
-            async for exercise in cursor:
-                exercise["_id"] = str(exercise["_id"])
-                exercises.append(exercise)
-                
-            print(f"Found {len(exercises)} exercises")
-            return exercises
-        except Exception as e:
-            print(f"Error in list_exercises: {str(e)}")
-            # 出错时返回空列表
-            return []
-        
-    async def get_exercise(self, exercise_id: str) -> Optional[Dict[str, Any]]:
-        """Get exercise by ID"""
-        try:
-            exercise = await self.exercises_collection.find_one({"_id": ObjectId(exercise_id)})
-            if exercise:
-                exercise["_id"] = str(exercise["_id"])
-                return exercise
-        except Exception:
+        cursor = self.exercises_collection.find(query, fields).sort("_id", 1).skip(skip).limit(limit)
+        exercises = []
+        async for exercise in cursor:
+            exercise["_id"] = str(exercise["_id"])
+            exercises.append(exercise)
+        return exercises
+
+    async def get_exercise(self, exercise_id: str, *, patient_view: bool = False) -> Optional[Dict[str, Any]]:
+        if not ObjectId.is_valid(exercise_id):
             return None
-        return None
+        query, fields = self._exercise_scope(patient_view)
+        query["_id"] = ObjectId(exercise_id)
+        exercise = await self.exercises_collection.find_one(query, fields)
+        if exercise:
+            exercise["_id"] = str(exercise["_id"])
+        return exercise
 
     async def update_exercise(
         self, exercise_id: str, exercise_data: Dict[str, Any]

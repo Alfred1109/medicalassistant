@@ -388,18 +388,47 @@ test('shared Web entry opens the correct workspace and responsive navigation for
       }
       const route = clinical ? home + '/tasks' : 'patient/todos';
       if (!clinical) {
-        const knee = {_id:'e'.repeat(24), name:'坐位伸膝', description:'伸膝动作示范', instructions:['查看示范'],
+        const knee = {_id:'e'.repeat(24), name:'坐位伸膝', created_at:'2026-01-02', description:'伸膝动作示范', instructions:['查看示范'],
           body_part:'knee', difficulty:'Easy', video_url:'/api/rehabilitation/exercises/media/'+'e'.repeat(32)+'.mp4', sets:1, repetitions:3, duration_minutes:2};
-        const shoulder = {...knee, _id:'f'.repeat(24),name:'肩部绕环',body_part:'shoulder',difficulty:'medium',video_url:null};
-        let unavailable = true;
+        const shoulder = {...knee, _id:'f'.repeat(24),name:'肩部绕环',created_at:'2026-02-02',body_part:'shoulder',difficulty:'medium',video_url:null};
+        let unavailable = true, clinic = [];
         await page.route('**/api/rehabilitation/exercises/list', r => unavailable
-          ? r.fulfill({status:503,json:{}}) : r.fulfill({json:[knee,shoulder]}));
+          ? r.fulfill({status:503,json:{}}) : r.fulfill({json:clinic}));
         await page.route('**/api/rehabilitation/exercises/'+knee._id, r => r.fulfill({json:knee}));
         await nav.getByRole('link',{name:'发现'}).click();
         const library = page.getByRole('navigation',{name:'发现',exact:true});
         await library.getByText('练习库暂时无法读取').waitFor();
+        const seated = library.getByRole('button',{name:/坐姿转头/});
+        await seated.waitFor();
         unavailable = false;
         await library.getByRole('button',{name:'重试'}).press('Enter');
+        await library.getByText('正在读取院内练习…').waitFor({state:'hidden'});
+        await library.getByText('8 个动作').waitFor();
+        assert.equal(await library.getByRole('link').count(), 0);
+        assert.equal(await library.getByRole('button',{name:'只看视频'}).count(), 0);
+        for (const width of [320,1440,390]) {
+          await page.setViewportSize({width,height:844});
+          await page.locator(width === 1440 ? 'header nav' : '[data-role-dock]').first().waitFor();
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+          if (screenshots) await page.screenshot({path:path.join(screenshots,'discover-public-'+width+'.png'),animations:'disabled'});
+        }
+        await seated.press('Enter');
+        const guide = page.getByRole('dialog',{name:'坐姿转头'});
+        assert.equal(await guide.getByRole('link',{name:/NHS/}).getAttribute('href'),'https://www.nhs.uk/live-well/exercise/sitting-exercises/');
+        assert.equal(await guide.locator('video').count(),0);
+        await guide.evaluate(el=>Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished)));
+        if (screenshots) await page.screenshot({path:path.join(screenshots,'discover-guide.png'),animations:'disabled'});
+        await page.keyboard.press('Escape');
+        await guide.waitFor({state:'hidden'});
+        assert.ok(await seated.evaluate(el=>el===document.activeElement));
+        await library.getByRole('button',{name:'平衡',exact:true}).press('Enter');
+        await library.getByText('侧向并步').waitFor();
+        assert.equal(await seated.count(),0);
+        await library.getByRole('button',{name:'清除筛选'}).press('Enter');
+        clinic = [knee, shoulder];
+        await nav.getByRole('link',{name:'我的',exact:true}).click();
+        await page.getByRole('navigation',{name:'个人健康与服务'}).waitFor();
+        await nav.getByRole('link',{name:'发现'}).click();
         const firstExercise = library.getByRole('link',{name:/坐位伸膝/});
         await firstExercise.waitFor();
         for (const width of [320,390,1440]) {
@@ -410,6 +439,13 @@ test('shared Web entry opens the correct workspace and responsive navigation for
         }
         await page.setViewportSize({width:390,height:844});
         await library.getByRole('region', { name: '按部位浏览' }).waitFor();
+        await library.getByRole('button',{name:'最新优先'}).press('Enter');
+        assert.match(await library.getByRole('link').first().innerText(), /肩部绕环/);
+        await library.getByRole('button',{name:'最新优先'}).press('Enter');
+        await library.getByRole('button',{name:'只看视频'}).press('Enter');
+        assert.equal(await library.getByRole('link').count(),1);
+        assert.equal(await seated.count(),0);
+        await library.getByRole('button',{name:'清除筛选'}).press('Enter');
         await library.getByRole('combobox',{name:/身体部位/}).click();
         await page.getByRole('option',{name:'膝盖'}).click();
         await library.getByRole('combobox',{name:/难度/}).click();

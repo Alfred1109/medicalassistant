@@ -130,7 +130,7 @@ Web 登录区 110 个路由节点（分区 4、菜单 70、默认 5、非菜单 
 
 ## Web 表单弹窗候选
 
-按 pages、components 下同文件出现 Dialog 与 TextField 或 Autocomplete 粗筛，共 44 个文件，直接调用共享退出保护的有 9 个。不是表单总量或验收率：含只读、筛选与已有专用保护的页面，不含拆到子组件的控件或非弹窗表单。
+按 pages、components 下同文件出现 Dialog 与 TextField 或 Autocomplete 粗筛，共 45 个文件，直接调用共享退出保护的有 9 个。不是表单总量或验收率：含只读、筛选与已有专用保护的页面，不含拆到子组件的控件或非弹窗表单。
 
 | 组件 | 直接调用 useFormExit |
 | --- | --- |
@@ -169,6 +169,7 @@ Web 登录区 110 个路由节点（分区 4、菜单 70、默认 5、非菜单 
 | [pages/Integration/FillTaskCreateDialog.tsx](../frontend/src/pages/Integration/FillTaskCreateDialog.tsx) | 是 |
 | [pages/Patient/DailyRecords.tsx](../frontend/src/pages/Patient/DailyRecords.tsx) | 是 |
 | [pages/Patient/DeviceBinding.tsx](../frontend/src/pages/Patient/DeviceBinding.tsx) | 否 |
+| [pages/Patient/Discover.tsx](../frontend/src/pages/Patient/Discover.tsx) | 否 |
 | [pages/Profile/Profile.tsx](../frontend/src/pages/Profile/Profile.tsx) | 否 |
 | [pages/Quality/QualityIssueDetail.tsx](../frontend/src/pages/Quality/QualityIssueDetail.tsx) | 否 |
 | [pages/RehabPlan/CareVisit.tsx](../frontend/src/pages/RehabPlan/CareVisit.tsx) | 否 |

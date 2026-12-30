@@ -4,6 +4,14 @@ const { hasWalkingActivity } = require('../../../shared/contracts');
 const { attachTab, restoreTab, openCapture: openWatchCapture } = require('../../../services/navigation');
 const { webAppUrl } = require('../../../services/webNavigation');
 const { apiBaseUrl } = require('../../../config');
+const { browseLibrary, loadLibrary } = require('../../../shared/discovery');
+function mediaUrl(url) {
+  if (typeof url !== 'string') return '';
+  if (/^\/api\/rehabilitation\/exercises\/media\/[a-f\d]{32}\.(?:mp4|webm|png|jpe?g|webp)$/i.test(url)) {
+    return apiBaseUrl.replace(/\/$/, '') + url.slice(4);
+  }
+  return /^https:\/\//i.test(url) ? url : '';
+}
 const diaryUrl = '/pages/patient/daily-records/index';
 const todayDiaryUrl = diaryUrl + '?action=today';
 const sessionKey = (session) => `${String(session && session.user && (session.user.id || session.user.actor_id) || '')}|${String(session && session.sessionId || '')}`;
@@ -60,28 +68,112 @@ Page({
     this.setData({ taskView, discover });
     if (!taskView) {
       const tab = attachTab?.(this, getSession(), discover ? 'discover' : 'home');
+      if (discover) { this._filters = tab?.libraryFilters || {}; this.refreshLibrary(); }
       if (discover && tab?.query) this.searchTools({ detail: { value: tab.query } });
     }
     if (typeof wx !== 'undefined') wx.setNavigationBarTitle?.({ title: discover ? '发现' : taskView ? '待办' : '康复' });
   },
   onPageScroll({ scrollTop }) { if (this._tab) this._tab.scrollTop = scrollTop; },
-  onReady() { this._tabReady = true; if (this.data.discover || this._loadedTab) restoreTab?.(this); },
+  onReady() {
+    this._tabReady = true;
+    if (this.data.discover) return this.loadLibrary();
+    if (this._loadedTab) restoreTab?.(this);
+  },
+  onUnload() { this._libraryRevision = null; },
+  async loadLibrary() {
+    const session = getSession();
+    if (!this.data.discover || !session || !sameSession(session) || sessionKey(session) !== this._sessionKey) return;
+    const revision = this._libraryRevision = {};
+    const current = () => this._libraryRevision === revision && sameSession(session);
+    this.setData({ libraryLoading: true, libraryError: false });
+    try {
+      const rows = await loadLibrary(data => {
+        if (!current()) throw new Error('Session changed');
+        return request('/rehabilitation/exercises/list', { method: 'POST', data });
+      });
+      if (!current()) return;
+      this._exercises = rows.map(row => ({
+        ...row, image_url: mediaUrl(row.image_url), video_url: mediaUrl(row.video_url),
+      }));
+    } catch {
+      if (!current()) return;
+      this._exercises = [];
+      this.setData({ libraryError: true });
+    }
+    this.setData({ libraryLoading: false });
+    this.refreshLibrary(true);
+    if (!this._loadedTab) {
+      this._loadedTab = true;
+      restoreTab?.(this);
+    }
+  },
+  refreshLibrary(keepOpen = false) {
+    const filters = this._filters || {};
+    const catalog = browseLibrary(this._exercises || [], { ...filters, query: this.data.toolQuery });
+    this._items = catalog.items;
+    const { part, level, type = 'all', video, latest } = filters;
+    const partIndex = catalog.parts.findIndex(option => option.value === (part || 'all'));
+    const levelIndex = catalog.levels.findIndex(option => option.value === (level || 'all'));
+    const filtered = !!(video || type !== 'all' || partIndex || levelIndex);
+    const items = catalog.items.map(({ id, name, tags, timestamp }) => ({
+      id, name, tags: latest && timestamp ? tags + ' · ' + new Date(timestamp).toISOString().slice(0,10) : tags,
+    }));
+    const open = keepOpen && this._items.find(row => row.id === this.data.expanded);
+    this.setData({ catalog: { ...catalog, items }, partIndex, levelIndex, filtered, type,
+      video: !!video, latest: !!latest, ...this.exerciseDetail(open) });
+  },
+  filterLibrary(event) {
+    const { field, value } = event.currentTarget.dataset;
+    const filters = { ...this._filters };
+    if (field === 'level' || field === 'part') {
+      filters[field] = this.data.catalog[field + 's'][Number(event.detail.value)].value;
+    } else if (field === 'type') filters.type = value;
+    else if (field === 'video' || field === 'latest') filters[field] = !filters[field];
+    this._filters = field === 'reset' ? { latest: filters.latest } : filters;
+    if (this._tab) this._tab.libraryFilters = this._filters;
+    this.refreshLibrary();
+  },
+  toggleExercise(event) {
+    const session = getSession();
+    if (!session || !sameSession(session) || sessionKey(session) !== this._sessionKey) return;
+    const id = event.currentTarget.dataset.id;
+    const item = this._items.find(row => row.id === id);
+    this.setData(this.exerciseDetail(this.data.expanded === id ? null : item));
+  },
+  exerciseDetail(item) {
+    if (!item) return { expanded: '', detail: null };
+    const { description, image, video, sourceUrl, record } = item;
+    return { expanded: item.id, mediaError: false, detail: {
+      description, image: image || '', video: video || '', sourceUrl: sourceUrl || '',
+      steps: record?.instructions || [], warnings: record?.contraindications || [],
+    } };
+  },
+  mediaFailed() { this.setData({ mediaError: true }); },
+  copySource() {
+    const url = this.data.detail?.sourceUrl;
+    if (url) wx.setClipboardData({ data: url });
+  },
   onShow() {
     if (typeof getApp === 'function') getApp()?.theme?.syncPageTheme?.(this);
     const session = getSession() || {};
     if (!session.identityConfirmed || session.role !== 'patient') {
       this._sessionKey = '';
+      this._libraryRevision = null; this._exercises = []; this._items = [];
       this.setData({ ...emptySections, userName: '', error: '请先使用患者账号登录并确认身份。' });
       return;
     }
     const key = sessionKey(session);
     if (this._sessionKey !== key) {
+      if (this.data.discover && this._tabReady) {
+        attachTab?.(this, session, 'discover');
+        this._exercises = []; this._filters = {}; this.clearToolSearch();
+      }
       this.setData(emptySections);
       if (typeof getApp === 'function') getApp()?.watchSync?.refresh?.();
     }
     this._sessionKey = key;
     this.setData({ userName: (session.user && (session.user.name || session.user.display_name || session.user.email)) || '患者', error: '' });
-    if (this.data.discover) return;
+    if (this.data.discover) return this._tabReady ? this.loadLibrary() : undefined;
     const loads = [this.loadTodos(session)];
     if (!this.data.taskView) loads.push(this.loadPlans(session));
     loads.push(this.loadUpcomingFollowup(session));
@@ -222,10 +314,12 @@ Page({
     })).filter(group => group.tools.length) : null;
     if (this._tab) this._tab.query = toolQuery;
     this.setData({ toolQuery, filteredGroups });
+    this.refreshLibrary();
   },
   clearToolSearch() {
     if (this._tab) this._tab.query = '';
     this.setData({ toolQuery: '', filteredGroups: null });
+    this.refreshLibrary();
   },
   openSection(event) {
     const session = getSession();

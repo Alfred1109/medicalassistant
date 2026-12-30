@@ -1,4 +1,5 @@
 """Shared exercise catalogue mutations require medical/admin roles."""
+import os
 import unittest
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -66,3 +67,59 @@ class ExerciseCatalogRoleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.post("/api/rehabilitation/exercises/list", json={}, headers=headers)).status_code, 200)
         for method, url, body in self.mutations():
             self.assertEqual((await self.client.request(method, url, json=body)).status_code, 401)
+
+    async def test_patient_scope_is_server_owned_and_database_errors_are_retryable(self):
+        path = "/api/rehabilitation/exercises/"
+        for role in ("doctor", "patient"):
+            headers = self.auth(role)
+            await self.client.post(path + "list", json={"patient_view": False}, headers=headers)
+            await self.client.get(path + "example", headers=headers)
+            for call in (self.service.list_exercises, self.service.get_exercise):
+                self.assertEqual(call.await_args.kwargs["patient_view"], role == "patient")
+        self.service.list_exercises.side_effect = RuntimeError("internal detail")
+        result = await self.client.post(path + "list", json={}, headers=headers)
+        self.assertEqual(result.status_code, 503)
+        self.assertNotIn("internal detail", result.text)
+
+    def test_mobile_allows_only_catalogue_read(self):
+        from app.integrations.identity.access import mini_bearer_route
+        path = "/api/rehabilitation/exercises"
+        self.assertTrue(mini_bearer_route("POST", path + "/list"))
+        self.assertFalse(mini_bearer_route("POST", path))
+        self.assertFalse(mini_bearer_route("POST", path + "/media"))
+        self.assertFalse(mini_bearer_route("PUT", path + "/list"))
+
+    @unittest.skipUnless(os.getenv("REHAB_TEST_OIDC_MONGO_URI"), "set isolated local Mongo URI")
+    async def test_patient_filter_precedes_pagination_and_protects_direct_lookup(self):
+        from motor.motor_asyncio import AsyncIOMotorClient
+        from app.services.rehabilitation_service import RehabilitationService
+        uri = os.environ["REHAB_TEST_OIDC_MONGO_URI"]
+        self.assertTrue(uri.startswith(("mongodb://127.0.0.1:", "mongodb://localhost:")))
+        mongo = AsyncIOMotorClient(uri, serverSelectionTimeoutMS=3000)
+        db = mongo["rehab_test_exercises_" + str(ObjectId())]
+        try:
+            self.service = RehabilitationService(db)
+            rows = [
+                {"name": "【合成联测】上肢动作条目"},
+                {"name": "draft", "metadata": {"status": "draft"}},
+                {"name": "sample", "metadata": {"is_test": True}},
+                {"name": "肩部绕环", "metadata": {"training_type": "flexibility", "internal": True}},
+                {"name": "坐位伸膝"},
+            ]
+            await db.exercises.insert_many(rows)
+            path = "/api/rehabilitation/exercises/"
+            headers = self.auth("patient")
+            for i in range(2):
+                response = await self.client.post(path + "list", headers=headers, json={"skip": i, "limit": 1})
+                self.assertEqual([row["name"] for row in response.json()], [rows[i + 3]["name"]])
+            for row in rows[:3]:
+                url = path + str(row["_id"])
+                self.assertEqual((await self.client.get(url, headers=self.auth("patient"))).status_code, 404)
+                self.assertEqual((await self.client.get(url, headers=self.auth("doctor"))).status_code, 200)
+            result = await self.client.get(path + str(rows[3]["_id"]), headers=self.auth("patient"))
+            self.assertEqual(result.json()["metadata"], {"training_type": "flexibility"})
+            all_rows = await self.client.post(path + "list", headers=self.auth("doctor"), json={})
+            self.assertEqual(len(all_rows.json()), len(rows))
+        finally:
+            await mongo.drop_database(db.name)
+            mongo.close()

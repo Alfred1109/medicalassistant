@@ -2,13 +2,58 @@
   <page-back id="page-back" main="{{!taskView}}" />
   <view wx:if="{{error}}" class="state error">{{error}}</view>
   <view wx:elif="{{discover}}" class="discover">
+    <view class="library">
+      <view class="title">康复练习库</view>
+      <view class="data-meta">动作资料供查阅，训练请以医护方案为准。</view>
+      <view class="library-controls">
+        <button wx:for="{{catalog.types}}" wx:key="value" class="library-type {{type === item.value ? 'chosen' : ''}}" aria-pressed="{{type === item.value}}" data-field="type" data-value="{{item.value}}" bindtap="filterLibrary">{{item.label}}</button>
+      </view>
+      <view class="library-controls">
+        <picker range="{{catalog.parts}}" range-key="label" value="{{partIndex}}" data-field="part" bindchange="filterLibrary">
+          <view class="library-select">部位：{{partIndex >= 0 ? catalog.parts[partIndex].label : '未找到'}} ▾</view>
+        </picker>
+        <picker wx:if="{{catalog.levels.length > 1 || levelIndex}}" range="{{catalog.levels}}" range-key="label" value="{{levelIndex}}" data-field="level" bindchange="filterLibrary">
+          <view class="library-select">难度：{{levelIndex >= 0 ? catalog.levels[levelIndex].label : '未找到'}} ▾</view>
+        </picker>
+      </view>
+    </view>
     <view class="tool-search">
       <icon type="search" size="17" aria-hidden="true" />
-      <input aria-label="搜索功能" placeholder="搜索功能" maxlength="64" value="{{toolQuery}}" bindinput="searchTools" />
+      <input aria-label="搜索练习或功能" placeholder="搜索练习或功能" maxlength="64" value="{{toolQuery}}" bindinput="searchTools" />
       <button wx:if="{{toolQuery}}" bindtap="clearToolSearch">清除</button>
     </view>
-    <view wx:if="{{filteredGroups && !filteredGroups.length}}" class="state">没有匹配的功能</view>
-    <view wx:for="{{filteredGroups || toolGroups}}" wx:key="title" wx:for-item="group">
+    <view class="library">
+      <view class="library-controls">
+        <text class="data-meta">{{catalog.items.length}} 个动作</text>
+        <button wx:if="{{catalog.hasVideo || video}}" class="library-type {{video ? 'chosen' : ''}}" aria-pressed="{{video}}" data-field="video" bindtap="filterLibrary">只看视频</button>
+        <button wx:if="{{catalog.hasDates || latest}}" class="library-type {{latest ? 'chosen' : ''}}" aria-pressed="{{latest}}" data-field="latest" bindtap="filterLibrary">最新优先</button>
+        <button wx:if="{{filtered}}" class="library-type" data-field="reset" bindtap="filterLibrary">清除筛选</button>
+      </view>
+      <view wx:if="{{libraryLoading}}" class="data-meta">正在读取院内练习…</view>
+      <view wx:if="{{libraryError}}" class="library-controls">院内练习暂时无法读取<button class="library-type" bindtap="loadLibrary">重试</button></view>
+      <view wx:if="{{!libraryLoading && !catalog.items.length && !filteredGroups.length}}" class="mini-state">没有符合条件的练习</view>
+      <view class="library-list">
+        <view wx:for="{{catalog.items}}" wx:key="id" class="library-row">
+          <button class="library-item" aria-expanded="{{expanded === item.id}}" data-id="{{item.id}}" bindtap="toggleExercise">
+            <view class="library-label"><view class="row-title">{{item.name}}</view><view wx:if="{{item.tags}}" class="data-meta">{{item.tags}}</view></view>
+            <text>{{expanded === item.id ? '收起' : '›'}}</text>
+          </button>
+          <view wx:if="{{expanded === item.id}}" class="library-detail">
+            <view wx:if="{{detail.warnings.length}}" class="source-warning">注意：<text wx:for="{{detail.warnings}}" wx:key="index">{{item}} </text></view>
+            <view>{{detail.description}}</view>
+            <view wx:for="{{detail.steps}}" wx:key="index">{{index + 1}}. {{item}}</view>
+            <image wx:if="{{detail.image}}" mode="widthFix" src="{{detail.image}}" binderror="mediaFailed" />
+            <video wx:if="{{detail.video}}" controls src="{{detail.video}}" binderror="mediaFailed" />
+            <view wx:if="{{mediaError}}" class="data-meta">图像或视频无法加载，请稍后重试。</view>
+            <view wx:if="{{detail.sourceUrl}}">
+              <view class="data-meta">仅供了解动作。用椅时请选择无轮稳固座椅。请先向医护确认是否适合，如有不适立即停止。</view>
+              <button class="library-type" bindtap="copySource">复制 NHS 原文图解链接（英文）</button>
+            </view>
+          </view>
+        </view>
+      </view>
+    </view>
+    <view wx:for="{{filteredGroups}}" wx:key="title" wx:for-item="group">
       <view class="home-heading">{{group.title}}<view class="trail" aria-hidden="true"></view></view>
       <view class="tool-grid">
         <button wx:for="{{group.tools}}" wx:key="key" class="tool" hover-class="patient-pressed" data-key="{{item.key}}" bindtap="openSection">

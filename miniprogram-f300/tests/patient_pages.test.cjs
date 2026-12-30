@@ -1650,3 +1650,59 @@ test('device completion during metrics read queues one fresh read only for the s
     page.onUnload();
   }
 });
+
+test('Discover retains the open guide through slow clinic results, failures and retry, not across identities', async () => {
+  let current = patientSession();
+  let complete, fail;
+  const {page, calls} = loadPage('pages/patient/home/index.js', {
+    session: () => current, respond: () => new Promise((resolve,reject) => { complete=resolve; fail=reject; }),
+  });
+  page.onLoad({view:'discover'});
+  await page.onShow();
+  const loading = page.onReady();
+  assert.equal(calls[0].url, '/rehabilitation/exercises/list');
+  assert.equal(calls[0].options.method,'POST');
+  const choose = dataset => ({currentTarget:{dataset}});
+  page.toggleExercise(choose({id:'guide-turn'}));
+  const original = page.data.detail;
+  assert.match(original.sourceUrl,/sitting-exercises/);
+  complete([]);
+  await loading;
+  assert.deepEqual(page.data.detail,original);
+  const reload = page.loadLibrary();
+  fail(new Error('unavailable'));
+  await reload;
+  assert.equal(page.data.libraryError,true);
+  assert.deepEqual(page.data.detail,original);
+  const retry = page.loadLibrary();
+  const video = '/api/rehabilitation/exercises/media/' + 'a'.repeat(32) + '.mp4';
+  const row = { _id:'knee', name:'坐位伸膝', body_part:'knee', difficulty:'Easy', video_url:video };
+  complete([row]);
+  await retry;
+  assert.equal(page.data.libraryError,false);
+  assert.deepEqual(page.data.detail,original);
+  page.filterLibrary(choose({field:'video'}));
+  assert.equal(page.data.detail,null);
+  assert.equal(page.data.catalog.items.length,1);
+  page.toggleExercise(choose({id:'knee'}));
+  assert.ok(page.data.detail.video.endsWith(video));
+  page.filterLibrary(choose({field:'reset'}));
+  page.filterLibrary(choose({field:'type',value:'balance'}));
+  assert.equal(page.data.catalog.items.length,2);
+  page.searchTools({detail:{value:'无匹配'}});
+  assert.equal(page.data.catalog.items.length,0);
+  page.clearToolSearch();
+  assert.equal(page.data.catalog.items.length,2);
+  page.toggleExercise(choose({id:'guide-step'}));
+  const stale = page.loadLibrary();
+  const staleComplete = complete;
+  current = patientSession('next',2);
+  const fresh = page.onShow();
+  assert.equal(page.data.detail,null);
+  complete([]);
+  await fresh;
+  staleComplete([row]);
+  await stale;
+  assert.equal(page.data.catalog.hasVideo,false);
+  assert.equal(page.data.catalog.items.length,8);
+});

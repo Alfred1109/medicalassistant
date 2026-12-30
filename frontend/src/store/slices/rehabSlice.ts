@@ -1,3 +1,4 @@
+import { loadLibrary } from "../../shared/discovery";
 import httpClient from '../../services/httpClient';
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import {
@@ -46,13 +47,13 @@ export const deleteRehabPlan = createAsyncThunk<string, string, ThunkApiConfig>(
   }
 );
 
-export async function readExerciseLibrary(signal: AbortSignal) {
-  const { data } = await httpClient.post<Exercise[]>('/rehabilitation/exercises/list', {
-    category: null, difficulty: null, body_parts: [], skip: 0, limit: 100,
-  }, { signal });
-  if (!Array.isArray(data) || data.some(item => !item || typeof item.name !== 'string' ||
-    typeof (item._id || item.id) !== 'string' || !(item._id || item.id))) throw new Error('Invalid exercise list');
-  return data;
+export function readExerciseLibrary(signal: AbortSignal) {
+  return loadLibrary(async page => {
+    const { data } = await httpClient.post<Exercise[]>("/rehabilitation/exercises/list", {
+      category: null, difficulty: null, body_parts: [], ...page,
+    }, { signal });
+    return data;
+  });
 }
 
 export const fetchExercises = createAsyncThunk<Exercise[], void, ThunkApiConfig>(
