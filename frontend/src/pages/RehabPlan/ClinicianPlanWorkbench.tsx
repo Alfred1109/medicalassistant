@@ -1508,7 +1508,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
                 </Button>
               </Stack>
             </Paper>
-            <Dialog open={recommendOpen} onClose={() => setRecommendOpen(false)} maxWidth="md" fullWidth>
+            <Dialog open={recommendOpen} onClose={() => setRecommendOpen(false)} fullScreen={isMobile} maxWidth="md" fullWidth>
               <DialogTitle>{uiLabel('智能推荐训练动作')}</DialogTitle>
               <DialogContent dividers>
                 <ExerciseRecommendation patientId={plan.patient_id} onAddExercises={addRecommendedExercises} />

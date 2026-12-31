@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import DeviceCaptureArchive from '../../components/Devices/DeviceCaptureArchive';
 import { READING_TYPES, displayReadingValue } from '../../components/Devices/recordDisplay';
 import { formatAppDate } from '../../utils/dateTime';
+import { useTheme } from '@mui/material/styles';
 import {
   Alert,
   Box,
@@ -13,6 +14,7 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  useMediaQuery,
   Grid,
   MenuItem,
   Paper,
@@ -228,8 +230,9 @@ const DeviceIngestionPanel: React.FC<{
 
   const activeSession = sessions.find((s) => s.status === 'active');
 
+  const isMobile = useMediaQuery(useTheme().breakpoints.down('md'));
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth>
+    <Dialog open={open} onClose={onClose} fullScreen={isMobile} maxWidth="lg" fullWidth>
       <DialogTitle>
         {uiLabel("自动采集详情 —")}{' '}{deviceName}
         <Typography variant="caption" color="text.secondary" sx={{ ml: 2 }}>

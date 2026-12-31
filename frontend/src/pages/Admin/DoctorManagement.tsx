@@ -357,7 +357,7 @@ const DoctorManagement: React.FC = () => {
       )}
 
       {/* 医生详情对话框（仅展示真实行数据） */}
-      <Dialog sx={formDialogSx} open={detailDialogOpen} onClose={handleCloseDialog} maxWidth="md" fullWidth>
+      <Dialog sx={formDialogSx} open={detailDialogOpen} onClose={handleCloseDialog} fullScreen={narrow} maxWidth="md" fullWidth>
         <DialogTitle>
           <Box display="flex" alignItems="center">
             <Avatar

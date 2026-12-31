@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Alert, Autocomplete, Box, Button, Chip, CircularProgress, Dialog, DialogActions,
   DialogContent, DialogTitle, Paper, Stack, Table, TableBody, TableCell, TableContainer,
-  TableHead, TableRow, TextField, Typography,
+  TableHead, TableRow, TextField, Typography, useMediaQuery,
 } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { formDialogSx, useFormExit } from '../../hooks/useFormExit';
 import DialogSummaryCard, { dialogActionsSx, dialogContentSx } from '../../components/common/DialogSummaryCard';
@@ -27,6 +28,7 @@ export default function AccountBindings({ embedded = false }: { embedded?: boole
 }
 
 function BindingWorkspace({ embedded = false }: { embedded?: boolean }) {
+  const isMobile = useMediaQuery(useTheme().breakpoints.down('md'));
   const { text, label: uiLabel } = useInterface();
   const [items, setItems] = useState<AccountBinding[]>([]);
   const [total, setTotal] = useState(0);
@@ -318,7 +320,7 @@ function BindingWorkspace({ embedded = false }: { embedded?: boolean }) {
         </DialogActions>
       </Dialog>
 
-      <Dialog sx={formDialogSx} open={autoOpen} onClose={() => { if (!busy) setAutoOpen(false); }} fullWidth maxWidth="md">
+      <Dialog sx={formDialogSx} open={autoOpen} onClose={() => { if (!busy) setAutoOpen(false); }} fullScreen={isMobile} fullWidth maxWidth="md">
         <DialogTitle>{text('自动关联预览', 'Auto-link preview')}</DialogTitle>
         <DialogContent dividers sx={dialogContentSx}>
           <Stack spacing={2}>

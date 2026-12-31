@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider,
-  MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+  MenuItem, Paper, Stack, TextField, Typography, useMediaQuery } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import { useNavigate } from 'react-router-dom';
 import { qualityApi } from '../../services/quality';
 import type { QualityAssignee, QualityFact, QualityIssueDetail as Issue } from '../../types/quality';
@@ -132,7 +133,8 @@ export default function QualityIssueDetailDialog({ issueId, actor, onClose, onCh
     } finally { if (alive.current) setPending(false); }
   };
   const actionLabel: Record<string, string> = { create: '登记问题', assign: '分派责任人', confirm: '确认处理', resolve: '提交整改', review: '复核' };
-  return <Dialog open onClose={pending ? undefined : onClose} maxWidth="md" fullWidth>
+  const isMobile = useMediaQuery(useTheme().breakpoints.down('md'));
+  return <Dialog open onClose={pending ? undefined : onClose} fullScreen={isMobile} maxWidth="md" fullWidth>
     <DialogTitle>{text('过程问题处置', 'Process issue')}</DialogTitle><DialogContent dividers><Stack spacing={2} sx={{ pt: 1 }}>
       <Box><Button disabled={loading || pending} onClick={() => setReload(value => value + 1)}>{text('重新加载问题', 'Reload issue')}</Button></Box>
       {loading && <CircularProgress size={24} aria-label="正在加载问题详情" />}{error && <Alert severity="error">{error}</Alert>}{message && <Alert severity="success">{message}</Alert>}

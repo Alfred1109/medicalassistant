@@ -269,7 +269,7 @@ function ConsentWorkspace({ patient }: { patient?: PatientOption }) {
           </TableRow>)}
       </TableBody>
     </Table></TableContainer>}</>}
-    <Dialog open={!!selectedDocument} onClose={() => setSelectedDocument(null)} maxWidth="md" fullWidth>
+    <Dialog open={!!selectedDocument} onClose={() => setSelectedDocument(null)} fullScreen={isCompact} maxWidth="md" fullWidth>
       <DialogTitle>{selectedDocument?.title || '知情同意'}</DialogTitle>
       <DialogContent dividers>
         {documentLoading ? <CircularProgress /> : selectedDocument && <Stack spacing={2}>

@@ -158,7 +158,44 @@ export default function QualityMonitoringPanel({ filters, source, patientNames, 
       {source === 'rehab_plan' && <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">{visibleOverview.plans.publication_states.map(item => <Chip key={item.state} label={`${publicationLabels[item.state] || item.state}：${item.count}`} />)}</Stack>}
     </>}
     {visibleResult && <>
-      {visibleResult.items.length === 0 ? <Alert severity="info">{text('当前筛选没有过程记录。此结果不代表患者没有风险。', 'No process records match these filters. This does not indicate that the patient has no risks.')}</Alert> : <TableContainer component={Paper} variant="outlined"><Table size="small" sx={{ minWidth: 720 }} aria-label={text('质控过程事实明细', 'Quality process details')}>
+      {visibleResult.items.length === 0 ? <Alert severity="info">{text('当前筛选没有过程记录。此结果不代表患者没有风险。', 'No process records match these filters. This does not indicate that the patient has no risks.')}</Alert> : <>
+        <Stack spacing={1.25} sx={{ display: { xs: 'flex', md: 'none' } }}>
+          {visibleResult.items.map((row, index) => (
+            <Paper key={`m-${row.source_type}:${row.source_reference_state}:${row.source_id}:${index}`} variant="outlined" sx={{ p: 1.5 }}>
+              <Stack spacing={1}>
+                <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1}>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="body2" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>
+                      {row.patient_id ? patientNames.get(row.patient_id) || row.patient_id : text('患者引用缺失', 'Patient reference missing')}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" display="block" sx={{ overflowWrap: 'anywhere' }}>
+                      {text('来源编号：', 'Source ID: ')}{row.source_id}
+                    </Typography>
+                  </Box>
+                  <Chip size="small" variant="outlined" label={statusText(source, row.status)} sx={{ flexShrink: 0 }} />
+                </Stack>
+                <Typography variant="caption" color="text.secondary">
+                  {source === 'followup' ? text('计划时间：', 'Scheduled: ') : text('创建时间：', 'Created: ')}
+                  {row.date_quality === 'valid' ? qualityTime(row.date) : row.date_quality === 'missing' ? text('缺失时间', 'Missing date') : text('时间格式异常', 'Invalid date')}
+                  {row.publication_state ? ` · ${publicationLabels[row.publication_state] || row.publication_state}` : ''}
+                </Typography>
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                  <Button size="small" variant="outlined" disabled={row.source_reference_state !== 'valid' || !qualitySourcePath(row.source_type, row.source_id)}
+                    onClick={() => { const path = qualitySourcePath(row.source_type, row.source_id); if (row.source_reference_state === 'valid' && path) navigate(path); }}>
+                    {text('查看来源', 'View source')}
+                  </Button>
+                  {canCreate && (
+                    <Button size="small" variant="contained" disabled={!row.issue_eligible || row.source_reference_state !== 'valid' || !row.patient_id || !/^[a-f\d]{24}$/i.test(row.source_id)}
+                      onClick={() => onCreate(row)}>
+                      {text('登记问题', 'Register issue')}
+                    </Button>
+                  )}
+                </Stack>
+              </Stack>
+            </Paper>
+          ))}
+        </Stack>
+        <TableContainer component={Paper} variant="outlined" sx={{ display: { xs: 'none', md: 'block' } }}><Table size="small" sx={{ minWidth: 720 }} aria-label={text('质控过程事实明细', 'Quality process details')}>
         <TableHead><TableRow><TableCell>{text('患者', 'Patient')}</TableCell><TableCell>{text('当前状态', 'Current status')}</TableCell><TableCell>{source === 'followup' ? text('计划时间', 'Scheduled') : text('方案创建时间', 'Plan created')}</TableCell><TableCell>{text('操作', 'Actions')}</TableCell></TableRow></TableHead>
         <TableBody>{visibleResult.items.map((row, index) => <TableRow key={`${row.source_type}:${row.source_reference_state}:${row.source_id}:${index}`}>
           <TableCell sx={{ maxWidth: 260, overflowWrap: 'anywhere' }}>{row.patient_id ? patientNames.get(row.patient_id) || row.patient_id : text('患者引用缺失', 'Patient reference missing')}
@@ -172,7 +209,8 @@ export default function QualityMonitoringPanel({ filters, source, patientNames, 
             {canCreate && <Stack spacing={0.5}><Button size="small" disabled={!row.issue_eligible || row.source_reference_state !== 'valid' || !row.patient_id || !/^[a-f\d]{24}$/i.test(row.source_id)} onClick={() => onCreate(row)}>{text('登记问题', 'Register issue')}</Button>
               {!row.issue_eligible && <Typography variant="caption" color="text.secondary">{text('患者或来源暂不满足登记条件', 'Patient or source does not meet registration requirements')}</Typography>}</Stack>}
           </Stack></TableCell>
-        </TableRow>)}</TableBody></Table></TableContainer>}
+        </TableRow>)}</TableBody></Table></TableContainer>
+      </>}
       <TablePagination component="div" count={visibleResult.total} page={page} rowsPerPage={limit} rowsPerPageOptions={[20, 50, 100]}
         onPageChange={(_, next) => setPage(next)} onRowsPerPageChange={event => { setLimit(Number(event.target.value)); setPage(0); }}
         labelRowsPerPage={text('每页行数', 'Rows per page')} labelDisplayedRows={({ from, to, count }) => text(`${from}-${to} 共 ${count}`, `${from}-${to} of ${count}`)} />
