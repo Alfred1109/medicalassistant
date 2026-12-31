@@ -20,6 +20,21 @@ export interface AccountBinding {
   evidence_reference?: string | null;
   bound_at?: string | null;
   disabled_at?: string | null;
+  patient_name?: string | null;
+  account_name?: string | null;
+  account_email?: string | null;
+}
+
+export interface AccountBindingListResponse {
+  items: AccountBinding[];
+  total: number;
+  skip: number;
+  limit: number;
+}
+
+export interface AccountBindingOptions {
+  patients: Array<{ id: string; name: string; status?: string }>;
+  accounts: Array<{ id: string; name: string; email: string; is_active?: boolean }>;
 }
 
 export interface AccountBindingCreatePayload {
@@ -63,6 +78,18 @@ export const accountBindingErrorCopy = (failure: unknown): string => {
 };
 
 export const patientAccountBindingService = {
+  /** 只读列表：获取患者账号绑定记录（含姓名与邮箱） */
+  listBindings: async (params: { skip?: number; limit?: number; status?: string } = {}): Promise<AccountBindingListResponse> => {
+    const { data } = await api.get('/patients/account-bindings', { params });
+    return data;
+  },
+
+  /** 获取可供选择的临床患者与患者登录账号列表 */
+  getOptions: async (): Promise<AccountBindingOptions> => {
+    const { data } = await api.get('/patients/account-bindings/options');
+    return data;
+  },
+
   /** 为临床患者显式绑定登录账号（人工核实后；审计必填；409=已存在链接） */
   createBinding: async (payload: AccountBindingCreatePayload): Promise<AccountBinding> => {
     const { data } = await api.post('/patients/account-bindings', payload);

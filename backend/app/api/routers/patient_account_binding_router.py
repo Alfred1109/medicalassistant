@@ -17,7 +17,8 @@ tests/test_patient_account_binding_api.py 以独立 FastAPI 应用覆盖。
 import logging
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from bson import ObjectId
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.auth import get_current_active_user
@@ -69,9 +70,12 @@ class AccountBindingResponse(BaseModel):
     evidence_reference: str | None = None
     bound_at: datetime | None = None
     disabled_at: datetime | None = None
+    patient_name: str | None = None
+    account_name: str | None = None
+    account_email: str | None = None
 
 
-def _binding_response(document) -> AccountBindingResponse:
+def _binding_response(document, *, patient_name=None, account_name=None, account_email=None) -> AccountBindingResponse:
     # audit 为创建时的单条审计 dict；停用后为追加式 list（最近一条在末尾）。
     audit = document.get("audit") or {}
     if isinstance(audit, list):
@@ -80,7 +84,8 @@ def _binding_response(document) -> AccountBindingResponse:
         patient_id=document["patient_id"], account_id=document["account_id"],
         status=document["status"], source=document["source"],
         reviewer=audit.get("reviewer"), evidence_reference=audit.get("evidence_reference"),
-        bound_at=document.get("bound_at"), disabled_at=document.get("disabled_at"))
+        bound_at=document.get("bound_at"), disabled_at=document.get("disabled_at"),
+        patient_name=patient_name, account_name=account_name, account_email=account_email)
 
 
 # PatientDomainError → HTTP：与仓储错误语义一一对应，fail-closed 错误
@@ -108,6 +113,81 @@ def _map_domain_error(error: PatientDomainError) -> HTTPException:
     code = getattr(error, "code", "PATIENT_DOMAIN_ERROR")
     return HTTPException(status_code=_BINDING_ERROR_STATUS.get(code, 500),
                          detail={"error": code, "message": str(error)})
+
+
+@router.get("", dependencies=[Depends(_private_response)])
+async def list_account_bindings(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    status_filter: str | None = Query(default=None, alias="status"),
+    current_user=Depends(get_current_active_user),
+    db=Depends(get_database),
+):
+    """只读列表：返回患者账号绑定记录并补充患者姓名与账号信息。"""
+    _require_admin(current_user)
+    query = {}
+    if status_filter in {"verified", "disabled"}:
+        query["status"] = status_filter
+    col = db.patient_account_links
+    cursor = col.find(query).sort("bound_at", -1)
+    if hasattr(cursor, "skip"):
+        cursor = cursor.skip(skip)
+    if hasattr(cursor, "limit"):
+        cursor = cursor.limit(limit)
+    docs = [doc async for doc in cursor]
+    total = await col.count_documents(query) if hasattr(col, "count_documents") else len(docs)
+
+    patient_ids = [d["patient_id"] for d in docs if d.get("patient_id")]
+    account_oids = [ObjectId(d["account_id"]) for d in docs if d.get("account_id") and ObjectId.is_valid(d["account_id"])]
+
+    patient_names = {}
+    if patient_ids:
+        async for p in db.clinical_patients.find({"patient_id": {"$in": patient_ids}}, {"patient_id": 1, "name": 1}):
+            patient_names[p["patient_id"]] = p.get("name")
+    account_info = {}
+    if account_oids:
+        async for u in db.users.find({"_id": {"$in": account_oids}}, {"name": 1, "email": 1}):
+            account_info[str(u["_id"])] = (u.get("name"), u.get("email"))
+
+    items = []
+    for doc in docs:
+        a_name, a_email = account_info.get(doc.get("account_id"), (None, None))
+        items.append(_binding_response(
+            doc,
+            patient_name=patient_names.get(doc.get("patient_id")),
+            account_name=a_name,
+            account_email=a_email,
+        ).model_dump())
+    return {"items": items, "total": total, "skip": skip, "limit": limit}
+
+
+@router.get("/options", dependencies=[Depends(_private_response)])
+async def account_binding_options(
+    current_user=Depends(get_current_active_user),
+    db=Depends(get_database),
+):
+    """供管理端新建绑定弹窗使用的临床患者与患者登录账号下拉选项。"""
+    _require_admin(current_user)
+    patients = []
+    cursor_p = db.clinical_patients.find({}, {"patient_id": 1, "name": 1, "status": 1})
+    if hasattr(cursor_p, "limit"):
+        cursor_p = cursor_p.limit(200)
+    async for p in cursor_p:
+        pid = p.get("patient_id") or str(p.get("_id"))
+        patients.append({"id": pid, "name": p.get("name") or "未命名患者", "status": p.get("status")})
+
+    accounts = []
+    cursor_a = db.users.find({"role": "patient"}, {"name": 1, "email": 1, "is_active": 1})
+    if hasattr(cursor_a, "limit"):
+        cursor_a = cursor_a.limit(200)
+    async for u in cursor_a:
+        accounts.append({
+            "id": str(u["_id"]),
+            "name": u.get("name") or "未命名账号",
+            "email": u.get("email") or "",
+            "is_active": u.get("is_active", True),
+        })
+    return {"patients": patients, "accounts": accounts}
 
 
 @router.post("", status_code=status.HTTP_201_CREATED,

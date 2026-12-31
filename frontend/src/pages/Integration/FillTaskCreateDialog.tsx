@@ -2,8 +2,8 @@ import { formDialogSx, useFormExit } from '../../hooks/useFormExit';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { useEffect, useState } from 'react';
 import {
-  Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent,
-  DialogTitle, MenuItem, TextField, Typography,
+  Alert, Box, Button, ButtonBase, Chip, CircularProgress, Dialog, DialogActions, DialogContent,
+  DialogTitle, MenuItem, Paper, Stack, TextField, Typography,
 } from '@mui/material';
 import { FillCandidatePatient, FillCandidatesPage, formIntegrationService } from '../../services/formIntegrationService';
 import type { FollowUpWorkbenchPage } from '../../types/followup';
@@ -119,13 +119,48 @@ export default function FillTaskCreateDialog({ open, onClose, onCreated, scopedP
                 {uiLabel("项目")}{' '}{item.project_id} {uiLabel("· 中心")}{' '}{item.center_id} {uiLabel("· 受试者")}{' '}{item.subject_id}
               </MenuItem>)}
             </TextField>
-            <TextField select fullWidth margin="normal" label="问卷及用途" value={formId} disabled={saving || !reference}
-              onChange={event => setFormId(event.target.value)}>
-              {(reference?.forms ?? []).map(item => <MenuItem key={item.binding_id} value={item.binding_id}>
-                {item.title} · {PURPOSE[item.purpose] ?? item.purpose} {uiLabel("· 版本")}{' '}{item.version}
-              </MenuItem>)}
-            </TextField>
-            {reference && reference.forms.length === 0 && <Alert severity="info">该来源尚无已审核的问卷用途。</Alert>}
+            {reference && (
+              <Box sx={{ mt: 2 }}>
+                <Typography variant="subtitle2" fontWeight={600} sx={{ mb: 1 }}>
+                  {uiLabel('选择问卷及用途')} ({reference.forms.length})
+                </Typography>
+                {reference.forms.length === 0 ? (
+                  <Alert severity="info">该来源尚无已审核的问卷用途。</Alert>
+                ) : (
+                  <Stack spacing={1} role="radiogroup" aria-label="问卷及用途">
+                    {reference.forms.map(item => {
+                      const selected = formId === item.binding_id;
+                      return (
+                        <Paper
+                          key={item.binding_id}
+                          variant="outlined"
+                          sx={{
+                            borderColor: selected ? 'primary.main' : 'divider',
+                            bgcolor: selected ? 'action.selected' : 'background.paper',
+                          }}
+                        >
+                          <ButtonBase
+                            disabled={saving}
+                            aria-checked={selected}
+                            role="radio"
+                            onClick={() => setFormId(item.binding_id)}
+                            sx={{ width: '100%', p: 1.25, justifyContent: 'space-between', textAlign: 'left', gap: 1 }}
+                          >
+                            <Typography fontWeight={selected ? 700 : 500} sx={{ flex: 1, minWidth: 0 }}>
+                              {item.title}
+                            </Typography>
+                            <Stack direction="row" spacing={0.5} flexShrink={0}>
+                              <Chip size="small" color={selected ? 'primary' : 'default'} label={PURPOSE[item.purpose] ?? item.purpose} />
+                              <Chip size="small" variant="outlined" label={`v${item.version}`} />
+                            </Stack>
+                          </ButtonBase>
+                        </Paper>
+                      );
+                    })}
+                  </Stack>
+                )}
+              </Box>
+            )}
             {patient && <>
               {followupError && <Alert severity="warning" action={<Button disabled={saving} onClick={() => setRetryVisits(n => n + 1)}>{uiLabel("重试")}</Button>}>{followupError}</Alert>}
               <TextField select fullWidth margin="normal" label="关联随访（可选）" value={followupId}
