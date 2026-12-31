@@ -11,7 +11,7 @@ import { Link } from 'react-router-dom';
 import { recordTable } from '../../components/common/recordTable';
 import httpClient from '../../services/httpClient';
 import { formCatalog, formCatalogError } from '../../services/formCatalog';
-import type { IntegrationRunItem, ProjectSyncState } from '../../types/formCatalog';
+import type { CatalogProject, IntegrationRunItem, ProjectSyncState } from '../../types/formCatalog';
 import AdminQuestionnaireFlow from '../../components/Admin/AdminQuestionnaireFlow';
 import { formatAppDate } from '../../utils/dateTime';
 
@@ -232,6 +232,8 @@ export default function IntegrationRuns() {
   const [runs, setRuns] = useState<IntegrationRunItem[]>([]);
   const [summary, setSummary] = useState<Array<{ project_id: number; attempts: number; last_success: IntegrationRunItem | null; last_failure: IntegrationRunItem | null }>>([]);
   const [projectStates, setProjectStates] = useState<ProjectSyncState[]>([]);
+  const [catalogProjects, setCatalogProjects] = useState<CatalogProject[]>([]);
+  const [catalogError, setCatalogError] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loadingRuns, setLoadingRuns] = useState(true);
@@ -241,14 +243,18 @@ export default function IntegrationRuns() {
   const load = useCallback(async () => {
     setLoadingRuns(true);
     try {
-      const [runsResult, summaryResult, statesResult] = await Promise.all([
+      const [runsResult, summaryResult, statesResult, projectsResult] = await Promise.all([
         httpClient.get('/integrations/forms/catalog/runs'),
         httpClient.get('/integrations/forms/catalog/runs/summary'),
         formCatalog.projectSyncStates().catch(() => ({ data: { projects: [] as ProjectSyncState[] } })),
+        formCatalog.projects({ limit: 200 }).then(res => ({ items: res.data.data || [], err: '' }))
+          .catch(() => ({ items: [] as CatalogProject[], err: '无法读取上游获授权项目列表，当前仅展示已记录项目。' })),
       ]);
       setRuns(runsResult.data.runs || []);
       setSummary(summaryResult.data.projects || []);
       setProjectStates(statesResult.data.projects || []);
+      setCatalogProjects(projectsResult.items);
+      setCatalogError(projectsResult.err);
     } finally { setLoadingRuns(false); }
   }, []);
 
@@ -321,20 +327,58 @@ export default function IntegrationRuns() {
     setError('');
     setNotice('');
     try {
-      await formCatalog.updateProjectSync(state.project_id, {
+      const { data } = await formCatalog.updateProjectSync(state.project_id, {
         auto_sync_enabled: enabled,
         project_name: state.project_name || undefined,
         interval_seconds: state.interval_seconds,
       });
-      setProjectStates(current => current.map(item =>
-        item.project_id === state.project_id ? { ...item, auto_sync_enabled: enabled } : item));
+      setProjectStates(current => {
+        const exists = current.some(item => item.project_id === state.project_id);
+        return exists
+          ? current.map(item => item.project_id === state.project_id ? data : item)
+          : [...current, data];
+      });
       setNotice(enabled
-        ? text(`已开启项目 #${state.project_id} 的自动同步。`, `Enabled auto sync for project #${state.project_id}.`)
+        ? text(`已开启项目 #${state.project_id} 的自动同步（每 ${Math.round(data.interval_seconds / 60)} 分钟）。`, `Enabled auto sync for project #${state.project_id}.`)
         : text(`已关闭项目 #${state.project_id} 的自动同步。`, `Disabled auto sync for project #${state.project_id}.`));
     } catch (cause) {
       setError(formCatalogError(cause, text('更新自动同步开关失败。', 'Failed to update auto sync setting.')));
     }
   };
+
+  // Merge upstream authorized catalog projects with local sync states so every project can be configured here.
+  const stateById = new Map(projectStates.map(item => [item.project_id, item]));
+  const mergedProjects: ProjectSyncState[] = catalogProjects.map(proj => {
+    const existing = stateById.get(proj.project_id);
+    if (existing) {
+      return { ...existing, project_name: existing.project_name || proj.name };
+    }
+    return {
+      source_origin: '',
+      project_id: proj.project_id,
+      project_name: proj.name,
+      auto_sync_enabled: false,
+      interval_seconds: 300,
+      status: 'idle',
+      last_attempt_at: null,
+      last_success_at: null,
+      last_people_sync_at: null,
+      last_forms_sync_at: null,
+      last_people_result: null,
+      last_forms_result: null,
+      last_error_code: null,
+      last_error_message: '',
+      consecutive_failures: 0,
+      next_attempt_at: null,
+      scheduler_enabled: true,
+    };
+  });
+  for (const state of projectStates) {
+    if (!mergedProjects.some(item => item.project_id === state.project_id)) {
+      mergedProjects.push(state);
+    }
+  }
+  mergedProjects.sort((a, b) => a.project_id - b.project_id);
 
   return <Box>
     <WorkspaceHeading mb={1} title={uiLabel('同步记录')}>
@@ -344,17 +388,31 @@ export default function IntegrationRuns() {
     {error && <Alert severity="error" sx={{ mb: 2 }} action={<Button color="inherit" onClick={() => { setError(''); void load().catch(() => setError(text('同步记录没有加载出来。', 'Could not load sync history.'))); }}>{text('重试', 'Retry')}</Button>}>{error}</Alert>}
     {notice && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice('')}>{notice}</Alert>}
 
-    {projectStates.length > 0 && <Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 1.5 }} flexWrap="wrap" useFlexGap>
-        <Typography component="h2" variant="h6">{text('已接入项目同步状态', 'Project sync status')}</Typography>
-        <Button size="small" component={Link} to="/app/admin/patient-links">{text('前往来源管理', 'Manage sources')}</Button>
+    <Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 1 }} flexWrap="wrap" useFlexGap>
+        <Box>
+          <Typography component="h2" variant="h6">{text('项目同步配置', 'Project sync configuration')}</Typography>
+          <Typography variant="body2" color="text.secondary">
+            {text('选择要同步进来的项目，开启每 5 分钟自动同步或点击立即同步；完成后点击「管理映射」进入该项目核实人员与问卷用途。',
+              'Choose which projects to sync, toggle 5-minute auto sync or sync now, then open Manage mappings.')}
+          </Typography>
+        </Box>
+        <Button size="small" disabled={loadingRuns} onClick={() => { setError(''); void load().catch(() => setError(text('同步记录没有加载出来。', 'Could not load sync history.'))); }}>
+          {text('刷新列表', 'Refresh')}
+        </Button>
       </Stack>
+      {catalogError && <Alert severity="warning" sx={{ mb: 1 }}>{catalogError}</Alert>}
+      {!loadingRuns && mergedProjects.length === 0 && (
+        <Typography variant="body2" color="text.secondary" sx={{ py: 1 }}>
+          {text('当前没有获授权的来源项目。请先在问卷平台将项目授权给本系统。', 'No authorized source projects found.')}
+        </Typography>
+      )}
       <Stack spacing={1.25}>
-        {projectStates.map(state => <Box key={state.project_id} sx={{ borderTop: 1, borderColor: 'divider', pt: 1.25, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}>
+        {mergedProjects.map(state => <Box key={state.project_id} sx={{ borderTop: 1, borderColor: 'divider', pt: 1.25, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}>
           <Box sx={{ flex: 1, minWidth: 220 }}>
             <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
               <Typography fontWeight={600}>{state.project_name || text('项目', 'Project')} #{state.project_id}</Typography>
-              <Chip size="small" label={state.status === 'succeeded' ? text('同步正常', 'Healthy') : state.status === 'failed' ? text('同步异常', 'Failed') : state.status === 'running' ? text('同步中', 'Running') : text('待同步', 'Idle')}
+              <Chip size="small" label={state.status === 'succeeded' ? text('同步正常', 'Healthy') : state.status === 'failed' ? text('同步异常', 'Failed') : state.status === 'running' ? text('同步中', 'Running') : text('待同步', 'Not synced')}
                 color={state.status === 'succeeded' ? 'success' : state.status === 'failed' ? 'error' : 'default'} />
               {!state.scheduler_enabled && state.auto_sync_enabled &&
                 <Chip size="small" variant="outlined" color="warning" label={text('后台定时器未开启', 'Scheduler disabled')} />}
@@ -369,7 +427,7 @@ export default function IntegrationRuns() {
             {state.status === 'failed' && state.last_error_code &&
               <Typography variant="caption" color="error.main">{state.last_error_message || state.last_error_code}</Typography>}
           </Box>
-          <Stack direction="row" alignItems="center" spacing={1}>
+          <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
             <Typography variant="body2">{text('自动同步', 'Auto')}</Typography>
             <Switch size="small" checked={state.auto_sync_enabled}
               inputProps={{ 'aria-label': `${text('自动同步项目', 'Auto sync project')} ${state.project_id}` }}
@@ -378,10 +436,13 @@ export default function IntegrationRuns() {
               onClick={() => void handleSyncProject(state)}>
               {syncingProjectId === state.project_id ? text('同步中…', 'Syncing…') : text('立即同步', 'Sync now')}
             </Button>
+            <Button size="small" component={Link} to={`/app/admin/patient-links?project=${state.project_id}`}>
+              {text('管理映射', 'Manage mappings')}
+            </Button>
           </Stack>
         </Box>)}
       </Stack>
-    </Paper>}
+    </Paper>
 
     <AnswerChanges />
 

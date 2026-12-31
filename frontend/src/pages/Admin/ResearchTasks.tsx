@@ -19,6 +19,48 @@ type Task = Item & {
 const states: Record<string, string> = { running: '训练中', review: '待审核', published: '已批准发布', rejected: '已拒绝发布', cancelled: '已停止' };
 const fields: Record<string, string> = { metrics: '联合评价', model: '模型权重', sites: '分中心结果与局限' };
 
+function FederatedGuide({ defaultOpen = true }: { defaultOpen?: boolean }) {
+  return (
+    <Paper variant="outlined" sx={{ p: 2 }}>
+      <Box component="details" open={defaultOpen}>
+        <Typography component="summary" variant="subtitle1" fontWeight={700} sx={{ cursor: 'pointer' }}>
+          使用说明：什么时候用、怎么用、需要谁来处理
+        </Typography>
+        <Stack spacing={1.5} sx={{ mt: 1.5 }}>
+          <Box>
+            <Typography variant="subtitle2" fontWeight={700}>一、什么时候用</Typography>
+            <Typography variant="body2" color="text.secondary">
+              仅用于<strong>多家医院各自私有化部署</strong>，或合作方要求<strong>“原始病例绝不出院内网”</strong>的跨中心联合科研建模（当前支持二分类逻辑回归）。如果所有数据都已经集中在本系统里，日常诊疗、随访和单中心统计分析<strong>不需要使用本页面</strong>。
+            </Typography>
+          </Box>
+          <Box>
+            <Typography variant="subtitle2" fontWeight={700}>二、怎么用</Typography>
+            <Typography variant="body2" color="text.secondary" component="ol" sx={{ m: 0, pl: 2.5 }}>
+              <li>授权方使用命令行签发任务清单（<code>task.json</code>）与任务指纹，定义特征列、标签列（0/1）、轮次、参与中心和有效期。</li>
+              <li>获授权的研究人员在本页点击「导入已签名任务」上传 <code>task.json</code>。</li>
+              <li>各中心在自己内网的本地 CSV 主机上运行 <code>python -m scripts.research_node center ...</code> 提交密文梯度；本系统只在密文上求和，不接收明文病例。</li>
+              <li>独立保管方运行 <code>python -m scripts.research_node custodian ...</code> 拉取密文总和、解密聚合并签发下一轮权重。</li>
+              <li>全部轮次完成后，由<strong>另一位获授权研究人员</strong>在本页复核并批准发布，随后下载获准的模型权重与联合评价结果。</li>
+            </Typography>
+          </Box>
+          <Box>
+            <Typography variant="subtitle2" fontWeight={700}>三、需要谁来处理</Typography>
+            <Typography variant="body2" color="text.secondary" component="ul" sx={{ m: 0, pl: 2.5 }}>
+              <li><strong>系统运维 / 管理员</strong>：安装研究依赖（<code>requirements-federated.txt</code>），在后端配置 <code>FEDERATED_AUTHORITY_PUBLIC</code> 和 <code>FEDERATED_RESEARCH_USERS</code> 白名单（至少 2 个账号，用于双人复核）。</li>
+              <li><strong>研究授权方 &amp; 密钥保管方</strong>：分别生成并保管私钥与保管库（<code>vault.sqlite</code>），负责签发任务、密钥验签及必要时撤销发布。</li>
+              <li><strong>各参与中心数据负责人</strong>：在本地准备经授权、去标识化的 CSV（特征统一缩放到 <code>[-1, 1]</code>，无缺失值）并运行中心节点程序。</li>
+              <li><strong>独立复核研究员</strong>：对训练完成的结果进行双人审核，决定允许导出的字段（联合评价 / 模型权重 / 分中心结果与局限）。</li>
+            </Typography>
+          </Box>
+          <Typography variant="caption" color="text.secondary">
+            说明：临床病历、随访和患者自报不会自动进入联邦训练；审核通过的研究结果也不会自动成为可执行临床处方。详细命令见仓库文档 <code>docs/federated-training.md</code>。
+          </Typography>
+        </Stack>
+      </Box>
+    </Paper>
+  );
+}
+
 export default function ResearchTasks() {
   const user = useSelector((state: RootState) => state.auth.user);
   return user ? <ResearchAccess key={`${user.role}:${user.id}`} /> : null;
@@ -42,7 +84,11 @@ function ResearchAccess() {
   if (error) return <Alert severity="error" action={<Button onClick={reload}>重试</Button>}>
     {apiErrorMessage(error, '无法确认研究工作台权限')}
   </Alert>;
-  if (revoked || !allowed) return <Alert severity="info">本账号未获研究工作台授权</Alert>;
+  if (revoked || !allowed) return <Stack spacing={2}>
+    <WorkspaceHeading mb={0} title="联邦研究任务" />
+    <Alert severity="info">本账号未获研究工作台授权。如需参与多中心联邦科研，请联系系统管理员将账号 ID 加入 <code>FEDERATED_RESEARCH_USERS</code> 白名单。</Alert>
+    <FederatedGuide defaultOpen />
+  </Stack>;
   return <AuthorizedResearchTasks onForbidden={onForbidden} />;
 }
 
@@ -118,6 +164,7 @@ function AuthorizedResearchTasks({ onForbidden }: { onForbidden: (failure: unkno
   const latest = current?.receipts[current.receipts.length - 1];
   return <Stack spacing={2}>
     <WorkspaceHeading mb={0} title="联邦研究任务" />
+    <FederatedGuide defaultOpen={listState === 'ready' && items.length === 0} />
     <Stack direction="row" spacing={1}>
       <Button component="label" variant="contained" disabled={busy || !actor}>导入已签名任务
         <input hidden type="file" accept=".json,application/json" onChange={event => {

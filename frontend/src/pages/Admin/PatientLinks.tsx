@@ -45,6 +45,7 @@ function SourceWorkspace() {
   const [syncNotice, setSyncNotice] = useState('');
   const [syncError, setSyncError] = useState('');
   const [syncState, setSyncState] = useState<ProjectSyncState | null>(null);
+  const [syncedProjects, setSyncedProjects] = useState<ProjectSyncState[]>([]);
   const [subjectPage, setSubjectPage] = useState(0);
   const [subjectId, setSubjectId] = useState(0);
   const [tab, setTab] = useState(() => parseTab(searchParams.get('tab')));
@@ -78,6 +79,14 @@ function SourceWorkspace() {
   const center = centers.items.find(item => item.center_id === centerId && item.project_id === projectId) || null;
   const options = subjects.items.filter(item => item.project_id === projectId && item.center_id === centerId);
   const subject = options.find(item => item.subject_id === subjectId) || null;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    formCatalog.projectSyncStates(controller.signal)
+      .then(({ data }) => { if (!controller.signal.aborted) setSyncedProjects(data.projects || []); })
+      .catch(() => { /* optional entry list */ });
+    return () => controller.abort();
+  }, [formsRevision]);
 
   useEffect(() => {
     setSyncState(null);
@@ -183,13 +192,53 @@ function SourceWorkspace() {
     {syncError && <Alert severity="error" sx={{ mb: 1.5 }} onClose={() => setSyncError('')}>{syncError}</Alert>}
     {syncNotice && <Alert severity="success" sx={{ mb: 1.5 }} onClose={() => setSyncNotice('')}>{syncNotice}</Alert>}
 
-    {!project && !projects.loading && projects.items.length > 0 && <Paper variant="outlined" sx={{ p: 3, textAlign: 'center' }}>
-      <Typography variant="subtitle1" gutterBottom>{text('请先选择一个来源项目', 'Select a source project to get started')}</Typography>
-      <Typography variant="body2" color="text.secondary">
-        {text('选择项目后可一键同步项目人员与全部问卷清单，核实患者关联、配置问卷用途并管理自动同步。',
-          'After selecting a project, you can sync its people and questionnaire catalog, verify patient links, assign form purposes, and manage auto sync.')}
-      </Typography>
-    </Paper>}
+    {!project && !projects.loading && (
+      <Paper variant="outlined" sx={{ p: 2.5, mb: 1.5 }}>
+        <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} sx={{ mb: 1.5 }}>
+          <Box>
+            <Typography variant="subtitle1" fontWeight={700}>{text('已同步的项目', 'Synced projects')}</Typography>
+            <Typography variant="body2" color="text.secondary">
+              {text('先在「同步记录」配置并同步需要接入的项目，再点击下方项目进入人员映射、患者关联与问卷用途管理。',
+                'Configure and sync projects in Sync history first, then select a project below to manage mappings.')}
+            </Typography>
+          </Box>
+          <Button size="small" variant="outlined" component={Link} to="/app/admin/integration-runs">
+            {text('前往项目同步配置', 'Open sync configuration')}
+          </Button>
+        </Stack>
+        {syncedProjects.length === 0 ? (
+          <Typography variant="body2" color="text.secondary">
+            {text('暂无已同步项目。你可以点击右上角「前往项目同步配置」选择并同步项目，或在上方下拉框直接选择。',
+              'No synced projects yet. Open Sync configuration to sync a project, or select one from the dropdown above.')}
+          </Typography>
+        ) : (
+          <Stack spacing={1}>
+            {syncedProjects.map(item => (
+              <Paper key={item.project_id} variant="outlined" sx={{ p: 1.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}>
+                <Box sx={{ flex: 1, minWidth: 200 }}>
+                  <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
+                    <Typography fontWeight={600}>{item.project_name || text('项目', 'Project')} #{item.project_id}</Typography>
+                    <Chip size="small"
+                      label={item.status === 'succeeded' ? text('同步正常', 'Healthy') : item.status === 'failed' ? text('同步异常', 'Failed') : text('待同步', 'Idle')}
+                      color={item.status === 'succeeded' ? 'success' : item.status === 'failed' ? 'error' : 'default'} />
+                    {item.auto_sync_enabled && <Chip size="small" variant="outlined" color="primary" label={text('自动同步中', 'Auto sync')} />}
+                  </Stack>
+                  <Typography variant="caption" color="text.secondary">
+                    {text('人员', 'People')}: {item.last_people_sync_at ? formatAppDate(item.last_people_sync_at, 'minute') : '—'}
+                    {' · '}
+                    {text('问卷', 'Forms')}: {item.last_forms_sync_at ? `${formatAppDate(item.last_forms_sync_at, 'minute')} (${item.last_forms_result?.total ?? 0})` : '—'}
+                  </Typography>
+                </Box>
+                <Button size="small" variant="contained" onClick={() => {
+                  setSubjectPage(0); setProjectId(item.project_id); setCenterId(0); setSubjectId(0);
+                  updateUrl(item.project_id, tab);
+                }}>{text('进入管理', 'Open')}</Button>
+              </Paper>
+            ))}
+          </Stack>
+        )}
+      </Paper>
+    )}
 
     <Box hidden={!project}>
       <Tabs aria-label={text('项目工作区', 'Project workspace')} value={tab} onChange={(_, next: number) => exit.requestChange(() => {
