@@ -1,6 +1,5 @@
 import { CLINICAL_QUEUES, getRoleHomePath, menuPathFor, type ResolvedNavItem } from '../../config/appRoutes';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
-import { loadPendingApplications } from '../../services/dashboardService';
 import { loadPublishedPlans } from '../../services/rehabPublications';
 import { formatAppDate } from '../../utils/dateTime';
 
@@ -29,7 +28,6 @@ export function useToolJourney(role:string) {
   const patient = role === 'patient';
   const plansPath = menuPathFor('rehab-plans');
   const plans = useAsyncResource(loadPublishedPlans, patient);
-  const applications = useAsyncResource(loadPendingApplications, role === 'admin');
   const active = plans.data?.items.filter(plan => !plan.completion);
   const current = plans.data?.status_counts.active === 1 && active?.length === 1 ? active[0] : null;
   function action(key:string, hash:string, type?:string) {
@@ -42,8 +40,5 @@ export function useToolJourney(role:string) {
     {name:'执行记录', path:action('history','execution-history'), icon:'history'},
     {name:'饮食记录', path:action('diet','diet-feedback','diet'), icon:'favorite'},
   ] : role === 'admin' ? [] : clinicalSearch(role);
-  const pending = { path:menuPathFor('admin.access-applications'), count:applications.data };
-  const flow = [['人员导入',menuPathFor('admin.patient-links')],['同步记录',menuPathFor('admin.integration-runs')],
-    ['接入申请',pending.path],['权限审计',menuPathFor('admin.permission-audit')]];
-  return { shortcuts, flow, pending, applications };
+  return { shortcuts };
 }

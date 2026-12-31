@@ -125,7 +125,7 @@ export default function ProfileMenu({ role }: { role: string }) {
 function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
   const { role } = actor;
   const staff = role === 'doctor' || role === 'health_manager';
-  const { shortcuts, flow, pending, applications } = useToolJourney(role);
+  const { shortcuts } = useToolJourney(role);
   const { label, text } = useInterface();
   const { common, groups, navigationLinks } = React.useMemo(() => roleMenu(role), [role]);
   const { recentPaths = [] } = useOutletContext<{ recentPaths?: string[] } | null>() ?? {};
@@ -198,21 +198,6 @@ function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
       {results.length ? tiles(results) : <Typography role="status" sx={{display:"flex",alignItems:"center",gap:1,p:2}}><SearchOffOutlined color="action" />{text('没有匹配的功能','No matching tools')}</Typography>}
       <Button sx={{minHeight:44}} onClick={() => setSearch('')}>{text('清除搜索','Clear search')}</Button>
     </Box> : <>
-      {!staff && <>
-      <Box sx={{mt:2,borderRadius:'var(--radius-inset)',bgcolor:'action.hover',p:0.5}}>
-        <Box sx={{display:'flex',alignItems:'center',flexWrap:'wrap',justifyContent:'space-evenly',gap:0}}>
-          {flow.map(([title,path]) => <Box component="span" key={path} sx={{ display:'inline-flex', alignItems:'center',
-            flex:'1 0 40%' }}>
-            <Button data-navigation="" variant={'text'} component={Link} to={path} aria-label={label(title) + text('快捷入口',' shortcut')}
-              sx={{minHeight:44,minWidth:44,px:{xs:0,sm:1},whiteSpace:'normal',flex:'1 0 auto'}}>{label(title)}
-              {path === pending.path && !!pending.count && <Chip color="primary" size="small" sx={{ml:0.5}} label={pending.count} />}
-            </Button>
-          </Box>)}
-        </Box>
-      </Box>
-      {!!applications.error && <Button onClick={applications.reload} sx={{minHeight:44}}>
-        {text('部分数据未加载 · 重试','Some data unavailable · Retry')}</Button>}
-      </>}
       <Box sx={{display:'grid',gridTemplateColumns:{xs:'minmax(0,1fr)',md:'repeat(2,minmax(0,1fr))'},columnGap:4}}>
       {sections.map(group => (
         <Box component="section" key={group.name} sx={{ mt:2, pt:2, borderTop:1, borderColor:'divider', minWidth:0, containerType:'inline-size', containerName:'directory' }}>
