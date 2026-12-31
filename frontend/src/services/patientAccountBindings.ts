@@ -37,6 +37,23 @@ export interface AccountBindingOptions {
   accounts: Array<{ id: string; name: string; email: string; is_active?: boolean }>;
 }
 
+export interface AutoLinkResult {
+  dry_run: boolean;
+  matched: Array<{
+    patient_id: string;
+    patient_name: string;
+    account_id: string;
+    account_name: string;
+    account_email: string;
+    match_reason: 'source_id' | 'unique_name';
+  }>;
+  linked: number;
+  failed: Array<{ patient_id: string; patient_name: string; error: string }>;
+  ambiguous: Array<{ patient_id: string; patient_name: string; reason: string }>;
+  unmatched_count: number;
+  unmatched: Array<{ patient_id: string; patient_name: string }>;
+}
+
 export interface AccountBindingCreatePayload {
   patient_id: string;
   account_id: string;
@@ -87,6 +104,12 @@ export const patientAccountBindingService = {
   /** 获取可供选择的临床患者与患者登录账号列表 */
   getOptions: async (): Promise<AccountBindingOptions> => {
     const { data } = await api.get('/patients/account-bindings/options');
+    return data;
+  },
+
+  /** 安全批量自动关联（先预览 dry_run=true，确认后执行 dry_run=false） */
+  autoLink: async (payload: { reviewer: string; evidence_reference?: string; dry_run: boolean }): Promise<AutoLinkResult> => {
+    const { data } = await api.post('/patients/account-bindings/auto-link', payload);
     return data;
   },
 

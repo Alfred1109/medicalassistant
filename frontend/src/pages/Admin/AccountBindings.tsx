@@ -12,6 +12,7 @@ import { formatAppDate } from '../../utils/dateTime';
 import {
   AccountBinding,
   AccountBindingOptions,
+  AutoLinkResult,
   accountBindingErrorCopy,
   patientAccountBindingService,
 } from '../../services/patientAccountBindings';
@@ -42,6 +43,11 @@ function BindingWorkspace({ embedded = false }: { embedded?: boolean }) {
 
   // Disable dialog
   const [disabling, setDisabling] = useState<AccountBinding | null>(null);
+
+  // Auto-link dialog
+  const [autoOpen, setAutoOpen] = useState(false);
+  const [autoPreview, setAutoPreview] = useState<AutoLinkResult | null>(null);
+  const [autoLoading, setAutoLoading] = useState(false);
 
   // Shared audit fields
   const [reviewer, setReviewer] = useState('');
@@ -111,6 +117,52 @@ function BindingWorkspace({ embedded = false }: { embedded?: boolean }) {
     setDialogError('');
   }, Boolean(reviewer || evidence));
 
+  const openAutoLink = async () => {
+    setDialogError('');
+    setAutoPreview(null);
+    setReviewer('');
+    setEvidence('auto-link-batch');
+    setAutoOpen(true);
+    setAutoLoading(true);
+    try {
+      const data = await patientAccountBindingService.autoLink({
+        reviewer: 'preview',
+        evidence_reference: 'auto-link-preview',
+        dry_run: true,
+      });
+      setAutoPreview(data);
+    } catch (cause) {
+      setDialogError(accountBindingErrorCopy(cause));
+    } finally {
+      setAutoLoading(false);
+    }
+  };
+
+  const submitAutoLink = async () => {
+    if (!autoPreview || autoPreview.matched.length === 0 || !reviewer.trim() || !evidence.trim() || busy) return;
+    setBusy(true);
+    setDialogError('');
+    try {
+      const res = await patientAccountBindingService.autoLink({
+        reviewer: reviewer.trim(),
+        evidence_reference: evidence.trim(),
+        dry_run: false,
+      });
+      setAutoOpen(false);
+      setNotice(text(
+        `自动关联完成：成功 ${res.linked} 组` +
+        (res.failed.length ? `，失败 ${res.failed.length} 组` : '') +
+        (res.ambiguous.length ? `；跳过重名异常 ${res.ambiguous.length} 人（请手工处理）` : ''),
+        `Auto-linked ${res.linked} pairs.`,
+      ));
+      await load();
+    } catch (cause) {
+      setDialogError(accountBindingErrorCopy(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const submitCreate = async () => {
     if (!selectedPatient || !selectedAccount || !reviewer.trim() || !evidence.trim() || busy) return;
     setBusy(true);
@@ -168,6 +220,7 @@ function BindingWorkspace({ embedded = false }: { embedded?: boolean }) {
           </Stack>
           <Stack direction="row" spacing={1}>
             <Button size="small" disabled={loading} onClick={() => void load()}>{text('刷新', 'Refresh')}</Button>
+            <Button size="small" variant="outlined" onClick={() => void openAutoLink()}>{text('自动关联', 'Auto-link')}</Button>
             <Button size="small" variant="contained" onClick={() => void openCreate()}>{text('新建绑定', 'New binding')}</Button>
           </Stack>
         </Stack>
@@ -260,6 +313,83 @@ function BindingWorkspace({ embedded = false }: { embedded?: boolean }) {
           <Button variant="contained" disabled={busy || !selectedPatient || !selectedAccount || !reviewer.trim() || !evidence.trim()}
             onClick={() => void submitCreate()}>
             {busy ? text('提交中…', 'Saving…') : text('确认绑定', 'Confirm binding')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog sx={formDialogSx} open={autoOpen} onClose={() => { if (!busy) setAutoOpen(false); }} fullWidth maxWidth="md">
+        <DialogTitle>{text('自动关联预览', 'Auto-link preview')}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <Typography variant="body2" color="text.secondary">
+              {text(
+                '系统仅自动匹配「上游来源 ID 一致」或「双方姓名均唯一」的未绑定患者；重名、冲突与未匹配人员一律跳过，留给你手工处理。',
+                'Only unambiguous source-ID or globally unique name matches are linked automatically. Conflicts and homonyms are skipped.',
+              )}
+            </Typography>
+            {dialogError && <Alert severity="error">{dialogError}</Alert>}
+            {autoLoading && <CircularProgress size={20} />}
+            {autoPreview && (
+              <>
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                  <Chip size="small" color="success" label={text(`可自动关联 ${autoPreview.matched.length} 组`, `${autoPreview.matched.length} ready`)} />
+                  <Chip size="small" color={autoPreview.ambiguous.length > 0 ? 'warning' : 'default'} label={text(`重名/冲突需人工 ${autoPreview.ambiguous.length} 人`, `${autoPreview.ambiguous.length} ambiguous`)} />
+                  <Chip size="small" variant="outlined" label={text(`暂未匹配 ${autoPreview.unmatched_count} 人`, `${autoPreview.unmatched_count} unmatched`)} />
+                </Stack>
+
+                {autoPreview.matched.length > 0 ? (
+                  <TableContainer sx={{ maxHeight: 240, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+                    <Table size="small" stickyHeader>
+                      <TableHead><TableRow>
+                        <TableCell>{text('临床患者', 'Patient')}</TableCell>
+                        <TableCell>{text('匹配账号', 'Account')}</TableCell>
+                        <TableCell>{text('匹配依据', 'Rule')}</TableCell>
+                      </TableRow></TableHead>
+                      <TableBody>
+                        {autoPreview.matched.map(pair => (
+                          <TableRow key={`${pair.patient_id}:${pair.account_id}`}>
+                            <TableCell>{pair.patient_name}</TableCell>
+                            <TableCell>{pair.account_name}{pair.account_email ? ` (${pair.account_email})` : ''}</TableCell>
+                            <TableCell>
+                              <Chip size="small" variant="outlined"
+                                label={pair.match_reason === 'source_id' ? text('来源 ID 精确匹配', 'Source ID') : text('双方姓名唯一', 'Unique name')} />
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+                ) : (
+                  <Alert severity="info">{text('当前没有可直接自动关联的唯一匹配项。', 'No unambiguous pairs ready to auto-link.')}</Alert>
+                )}
+
+                {autoPreview.ambiguous.length > 0 && (
+                  <Alert severity="warning">
+                    <Typography variant="subtitle2" fontWeight={600}>{text('以下异常需手工处理（已自动跳过）：', 'Skipped for manual review:')}</Typography>
+                    <Typography variant="body2">
+                      {autoPreview.ambiguous.map(item => `${item.patient_name || item.patient_id}（${item.reason}）`).join('、')}
+                    </Typography>
+                  </Alert>
+                )}
+
+                {autoPreview.matched.length > 0 && (
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                    <TextField fullWidth required label={uiLabel('审核人')} value={reviewer} disabled={busy}
+                      inputProps={{ maxLength: 200 }} onChange={e => setReviewer(e.target.value)} />
+                    <TextField fullWidth required label={uiLabel('批次依据引用')} value={evidence} disabled={busy}
+                      inputProps={{ maxLength: 1024 }} onChange={e => setEvidence(e.target.value)} />
+                  </Stack>
+                )}
+              </>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAutoOpen(false)} disabled={busy}>{uiLabel('取消')}</Button>
+          <Button variant="contained"
+            disabled={busy || autoLoading || !autoPreview || autoPreview.matched.length === 0 || !reviewer.trim() || !evidence.trim()}
+            onClick={() => void submitAutoLink()}>
+            {busy ? text('关联中…', 'Linking…') : text(`确认关联 ${autoPreview?.matched.length ?? 0} 组`, `Confirm (${autoPreview?.matched.length ?? 0})`)}
           </Button>
         </DialogActions>
       </Dialog>

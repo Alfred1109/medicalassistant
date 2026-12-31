@@ -52,6 +52,14 @@ class AccountBindingCreate(BaseModel):
         return value
 
 
+class AccountBindingAutoLinkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    reviewer: str = Field(min_length=1, max_length=200)
+    evidence_reference: str = Field(default="auto-link-batch", min_length=1, max_length=1024)
+    dry_run: bool = True
+
+
 class AccountBindingDisable(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -188,6 +196,145 @@ async def account_binding_options(
             "is_active": u.get("is_active", True),
         })
     return {"patients": patients, "accounts": accounts}
+
+
+@router.post("/auto-link", dependencies=[Depends(_private_response)])
+async def auto_link_account_bindings(
+    payload: AccountBindingAutoLinkRequest,
+    current_user=Depends(get_current_active_user),
+    db=Depends(get_database),
+):
+    """安全批量自动关联：仅关联唯一确定匹配项，重名/冲突/未匹配一律留给人工处理。"""
+    _require_admin(current_user)
+
+    existing_patient_ids = set()
+    existing_account_ids = set()
+    async for link in db.patient_account_links.find({}, {"patient_id": 1, "account_id": 1}):
+        if link.get("patient_id"):
+            existing_patient_ids.add(link["patient_id"])
+        if link.get("account_id"):
+            existing_account_ids.add(link["account_id"])
+
+    patients = []
+    async for p in db.clinical_patients.find({}):
+        pid = p.get("patient_id") or str(p.get("_id"))
+        if pid in existing_patient_ids:
+            continue
+        patients.append({
+            "patient_id": pid,
+            "name": (p.get("name") or "").strip(),
+            "source_patient_id": (p.get("source") or {}).get("patient_id"),
+            "source_origin": (p.get("source") or {}).get("origin"),
+            "raw": p,
+        })
+
+    accounts = []
+    async for u in db.users.find({"role": "patient", "is_active": {"$ne": False}}):
+        aid = str(u["_id"])
+        if aid in existing_account_ids:
+            continue
+        accounts.append({
+            "account_id": aid,
+            "name": (u.get("name") or "").strip(),
+            "email": u.get("email") or "",
+            "source_patient_id": u.get("source_patient_id"),
+            "source_origin": u.get("source_origin"),
+        })
+
+    # Count names to guarantee strict uniqueness before matching by name.
+    p_name_counts: dict[str, int] = {}
+    for p in patients:
+        if p["name"]:
+            p_name_counts[p["name"]] = p_name_counts.get(p["name"], 0) + 1
+    a_name_counts: dict[str, int] = {}
+    for a in accounts:
+        if a["name"]:
+            a_name_counts[a["name"]] = a_name_counts.get(a["name"], 0) + 1
+
+    accounts_by_source = {}
+    for a in accounts:
+        if a["source_patient_id"] is not None:
+            key = (a["source_origin"] or "", int(a["source_patient_id"]))
+            accounts_by_source.setdefault(key, []).append(a)
+
+    accounts_by_name = {}
+    for a in accounts:
+        if a["name"]:
+            accounts_by_name.setdefault(a["name"], []).append(a)
+
+    used_accounts = set()
+    matched = []
+    ambiguous = []
+    unmatched = []
+
+    for p in patients:
+        candidate = None
+        reason = ""
+        # Rule 1: exact upstream source_patient_id match
+        if p["source_patient_id"] is not None:
+            s_key = (p["source_origin"] or "", int(p["source_patient_id"]))
+            hits = [a for a in accounts_by_source.get(s_key, []) if a["account_id"] not in used_accounts]
+            if len(hits) == 1:
+                candidate = hits[0]
+                reason = "source_id"
+            elif len(hits) > 1:
+                ambiguous.append({"patient_id": p["patient_id"], "patient_name": p["name"], "reason": "来源 ID 对应多个账号"})
+                continue
+
+        # Rule 2: strictly unique name match across both unbound sets
+        if candidate is None and p["name"]:
+            if p_name_counts.get(p["name"], 0) == 1 and a_name_counts.get(p["name"], 0) == 1:
+                hits = [a for a in accounts_by_name.get(p["name"], []) if a["account_id"] not in used_accounts]
+                if len(hits) == 1:
+                    candidate = hits[0]
+                    reason = "unique_name"
+            elif p_name_counts.get(p["name"], 0) > 1 or a_name_counts.get(p["name"], 0) > 1:
+                ambiguous.append({"patient_id": p["patient_id"], "patient_name": p["name"], "reason": "存在重名，需人工核实"})
+                continue
+
+        if candidate is None:
+            unmatched.append({"patient_id": p["patient_id"], "patient_name": p["name"] or "未命名患者"})
+            continue
+
+        used_accounts.add(candidate["account_id"])
+        matched.append({
+            "patient_id": p["patient_id"],
+            "patient_name": p["name"] or "未命名患者",
+            "account_id": candidate["account_id"],
+            "account_name": candidate["name"] or "未命名账号",
+            "account_email": candidate["email"],
+            "match_reason": reason,
+        })
+
+    linked = 0
+    failed = []
+    if not payload.dry_run and matched:
+        repo = ClinicalPatientRepository(db)
+        for pair in matched:
+            try:
+                await repo.bind_account(
+                    pair["patient_id"],
+                    account_id=pair["account_id"],
+                    reviewer=payload.reviewer,
+                    evidence_reference=f"{payload.evidence_reference}:{pair['match_reason']}",
+                )
+                linked += 1
+            except PatientDomainError as error:
+                failed.append({
+                    "patient_id": pair["patient_id"],
+                    "patient_name": pair["patient_name"],
+                    "error": getattr(error, "code", "PATIENT_DOMAIN_ERROR"),
+                })
+
+    return {
+        "dry_run": payload.dry_run,
+        "matched": matched,
+        "linked": linked,
+        "failed": failed,
+        "ambiguous": ambiguous,
+        "unmatched_count": len(unmatched),
+        "unmatched": unmatched[:50],
+    }
 
 
 @router.post("", status_code=status.HTTP_201_CREATED,
