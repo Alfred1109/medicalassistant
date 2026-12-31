@@ -6,6 +6,10 @@ export const entitlementLabels = {
   rehabilitation: '康复方案与训练',
   education: '患者宣教',
   monitoring: '健康数据监测',
+  assessment: '康复评估与量表',
+  ai_assistant: '智能康复助手',
+  communication: '图文医患沟通',
+  report: '阶段康复报告',
 } as const;
 
 export type Entitlement = keyof typeof entitlementLabels;
@@ -26,6 +30,9 @@ export interface ServicePackageDefinition {
   name: string;
   description: string;
   entitlements: Entitlement[];
+  duration_days?: number | null;
+  target_tags?: string[];
+  service_notes?: string;
   approved_at: string;
 }
 
@@ -59,7 +66,15 @@ export const servicePackages = {
     httpClient.get<{ items: ServiceOrganization[] }>(adminRoot, { signal }),
   definitions: (orgId: string, signal: AbortSignal) =>
     httpClient.get<{ items: ServicePackageDefinition[] }>(institution(orgId) + '/definitions', { signal }),
-  approve: (orgId: string, body: { request_id: string; name: string; description: string; entitlements: Entitlement[] }) =>
+  approve: (orgId: string, body: {
+    request_id: string;
+    name: string;
+    description: string;
+    entitlements: Entitlement[];
+    duration_days?: number | null;
+    target_tags?: string[];
+    service_notes?: string;
+  }) =>
     httpClient.post(institution(orgId) + '/definitions', body),
   grants: (orgId: string, patientId: string, signal: AbortSignal) =>
     httpClient.get<{ items: AdminServicePackageGrant[]; patient_affiliated: boolean }>(institution(orgId) + '/grants', {

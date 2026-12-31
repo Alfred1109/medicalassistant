@@ -5,6 +5,7 @@ import { useScopedPatientOption, type PatientOption } from '../../hooks/usePatie
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Checkbox,
@@ -40,6 +41,20 @@ import {
 } from '../../services/servicePackages';
 import type { RootState } from '../../store';
 import { formatAppDate } from '../../utils/dateTime';
+import apiClient from '../../services/api';
+
+const DURATION_PRESETS = [
+  { value: '', label: '不限 / 分配时手填' },
+  { value: '30', label: '30 天（1 个月）' },
+  { value: '90', label: '90 天（1 季度）' },
+  { value: '180', label: '180 天（半年）' },
+  { value: '365', label: '365 天（1 年）' },
+];
+
+function toLocalDateTimeInput(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 
 const entitlementOptions = Object.keys(entitlementLabels) as Entitlement[];
 
@@ -59,17 +74,22 @@ async function readOrganizations(signal: AbortSignal) {
 function DefinitionDialog({
   open,
   orgId,
+  tagOptions,
   onClose,
   onSaved,
 }: {
   open: boolean;
   orgId: string;
+  tagOptions: string[];
   onClose: () => void;
   onSaved: () => void;
 }) {
   const isMobile = useMediaQuery(useTheme().breakpoints.down('md'));
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [serviceNotes, setServiceNotes] = useState('');
+  const [durationDays, setDurationDays] = useState('');
+  const [targetTags, setTargetTags] = useState<string[]>([]);
   const [entitlements, setEntitlements] = useState<Entitlement[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -83,7 +103,14 @@ function DefinitionDialog({
 
   const approve = async (event: FormEvent) => {
     event.preventDefault();
-    const body = { name: name.trim(), description: description.trim(), entitlements };
+    const body = {
+      name: name.trim(),
+      description: description.trim(),
+      entitlements,
+      duration_days: durationDays ? Number(durationDays) : null,
+      target_tags: targetTags,
+      service_notes: serviceNotes.trim(),
+    };
     if (saving || !body.name || entitlements.length === 0) return;
     setSaving(true);
     setError('');
@@ -91,6 +118,9 @@ function DefinitionDialog({
       await servicePackages.approve(orgId, { ...body, request_id: requestId(attempt, body) });
       setName('');
       setDescription('');
+      setServiceNotes('');
+      setDurationDays('');
+      setTargetTags([]);
       setEntitlements([]);
       attempt.current = null;
       onSaved();
@@ -122,6 +152,47 @@ function DefinitionDialog({
               inputProps={{ maxLength: 120 }}
             />
             <TextField
+              select
+              size="small"
+              fullWidth
+              label="默认服务周期"
+              value={durationDays}
+              onChange={event => setDurationDays(event.target.value)}
+              disabled={saving}
+              helperText="分配给患者时自动计算结束时间"
+            >
+              {DURATION_PRESETS.map(option => (
+                <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>
+              ))}
+            </TextField>
+            <Autocomplete
+              multiple
+              freeSolo
+              size="small"
+              options={tagOptions}
+              value={targetTags}
+              disabled={saving}
+              onChange={(_, value) => setTargetTags(value.slice(0, 10))}
+              renderTags={(value, getTagProps) =>
+                value.map((option, index) => (
+                  <Chip {...getTagProps({ index })} key={option} size="small" label={option} />
+                ))
+              }
+              renderInput={params => (
+                <TextField {...params} label="适用分层标签（选填）" placeholder="例如：脑卒中康复、高跌倒风险" />
+              )}
+            />
+            <TextField
+              size="small"
+              fullWidth
+              label="服务频次与额度说明（选填）"
+              placeholder="例如：阶段复评 2 次，AI 助手不限次，工作日 24 小时内回复"
+              value={serviceNotes}
+              onChange={event => setServiceNotes(event.target.value)}
+              disabled={saving}
+              inputProps={{ maxLength: 300 }}
+            />
+            <TextField
               size="small"
               multiline
               minRows={2}
@@ -134,9 +205,9 @@ function DefinitionDialog({
             />
             <Box>
               <Typography variant="caption" color="text.secondary" display="block" mb={0.5}>
-                包含权益（至少选择 1 项）
+                包含权益（至少选择 1 项，已选 {entitlements.length} 项）
               </Typography>
-              <Stack direction="row" useFlexGap flexWrap="wrap">
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' } }}>
                 {entitlementOptions.map(code => (
                   <FormControlLabel
                     key={code}
@@ -155,7 +226,7 @@ function DefinitionDialog({
                     }
                   />
                 ))}
-              </Stack>
+              </Box>
             </Box>
           </Stack>
         </DialogContent>
@@ -235,10 +306,24 @@ function AssignGrantDialog({
               label="选择服务包"
               value={packageId}
               disabled={busy}
-              onChange={event => setPackageId(event.target.value)}
+              onChange={event => {
+                const nextId = event.target.value;
+                setPackageId(nextId);
+                const chosen = definitions.find(item => item.id === nextId);
+                if (chosen?.duration_days) {
+                  const base = start ? new Date(start) : new Date();
+                  if (!start) setStart(toLocalDateTimeInput(base));
+                  if (Number.isFinite(base.getTime())) {
+                    const computedEnd = new Date(base.getTime() + chosen.duration_days * 86400000);
+                    setEnd(toLocalDateTimeInput(computedEnd));
+                  }
+                }
+              }}
             >
               {definitions.map(item => (
-                <MenuItem key={item.id} value={item.id}>{item.name}</MenuItem>
+                <MenuItem key={item.id} value={item.id}>
+                  {item.name}{item.duration_days ? `（${item.duration_days} 天）` : ''}
+                </MenuItem>
               ))}
             </TextField>
             <TextField
@@ -421,7 +506,20 @@ function InstitutionWorkspace({
 }) {
   const [tab, setTab] = useState<'catalog' | 'grants'>(patientId ? 'grants' : 'catalog');
   const [createOpen, setCreateOpen] = useState(false);
+  const [tagOptions, setTagOptions] = useState<string[]>([]);
   const [picked, setPicked] = useState<PatientOption | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiClient.get('/admin/tags')
+      .then(res => {
+        if (!cancelled && Array.isArray(res.data)) {
+          setTagOptions(Array.from(new Set(res.data.map((item: { name?: string }) => item.name).filter((n): n is string => Boolean(n)))));
+        }
+      })
+      .catch(() => { /* 标签字典不可用时不阻断服务包管理 */ });
+    return () => { cancelled = true; };
+  }, []);
   const scoped = useScopedPatientOption('admin', actorId, picked?.id === patientId ? '' : patientId);
   const resolvedPatient = picked?.id === patientId ? picked : scoped.data?.id === patientId ? scoped.data : undefined;
 
@@ -471,7 +569,17 @@ function InstitutionWorkspace({
             {definitions.data?.map(item => (
               <Paper key={item.id} variant="outlined" sx={{ p: 2 }}>
                 <Stack spacing={1}>
-                  <Typography fontWeight={700}>{item.name}</Typography>
+                  <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
+                    <Typography fontWeight={700}>{item.name}</Typography>
+                    {item.duration_days && (
+                      <Chip size="small" variant="outlined" label={`${item.duration_days} 天周期`} />
+                    )}
+                  </Stack>
+                  {item.service_notes && (
+                    <Typography variant="body2" color="text.primary" sx={{ overflowWrap: 'anywhere' }}>
+                      {item.service_notes}
+                    </Typography>
+                  )}
                   {item.description && (
                     <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                       {item.description}
@@ -482,6 +590,14 @@ function InstitutionWorkspace({
                       <Chip key={code} size="small" color="primary" variant="outlined" label={entitlementLabels[code]} />
                     ))}
                   </Stack>
+                  {Boolean(item.target_tags?.length) && (
+                    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap alignItems="center">
+                      <Typography variant="caption" color="text.secondary">适用：</Typography>
+                      {(item.target_tags || []).map(tag => (
+                        <Chip key={tag} size="small" label={tag} />
+                      ))}
+                    </Stack>
+                  )}
                   <Typography variant="caption" color="text.secondary">
                     批准时间 {formatAppDate(item.approved_at, 'minute')}
                   </Typography>
@@ -493,6 +609,7 @@ function InstitutionWorkspace({
           <DefinitionDialog
             open={createOpen}
             orgId={organization.id}
+            tagOptions={tagOptions}
             onClose={() => setCreateOpen(false)}
             onSaved={definitions.reload}
           />

@@ -110,8 +110,16 @@ async def _patient_context(db, patient_id, *, session=None):
 
 
 def _definition(row):
-    return {"id": str(row["_id"]), "approved_at": _utc(row["approved_at"]),
-            **{key: row[key] for key in ("name", "description", "entitlements")}}
+    return {
+        "id": str(row["_id"]),
+        "approved_at": _utc(row["approved_at"]),
+        "name": row["name"],
+        "description": row.get("description") or "",
+        "entitlements": row.get("entitlements") or [],
+        "duration_days": row.get("duration_days"),
+        "target_tags": row.get("target_tags") or [],
+        "service_notes": row.get("service_notes") or "",
+    }
 
 
 def _grant_status(row, *, organization_active, patient_affiliated, now):
@@ -195,7 +203,7 @@ async def approve_definition(db, actor, organization_id, payload):
         row = await db[PACKAGES].find_one({"_id": identifier}, session=session)
         if row:
             if (row["organization_id"] != organization_id_value or row["request_id"] != request_id
-                    or any(row[key] != value for key, value in content.items())):
+                    or any(row.get(key) != value for key, value in content.items())):
                 raise _error(409, "PACKAGE_REQUEST_REUSED", "请求标识已用于不同的服务包")
             return _definition(row)
         row = {"_id": identifier, "organization_id": organization_id_value, "request_id": request_id,
