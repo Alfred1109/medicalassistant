@@ -153,43 +153,50 @@ function SourceWorkspace({ embedded = false }: { embedded?: boolean }) {
         <AdminQuestionnaireFlow compact />
       </WorkspaceHeading>
     )}
-    <Paper variant="outlined" sx={{ px: 1.5, py: 1.25, mb: 1 }}>
-      <TextField size="small" select fullWidth label={uiLabel('来源项目')} value={projectId || ''} onChange={event => {
-        changeSelection(event.target.value, id => {
-          setSubjectPage(0); setProjectId(id); setCenterId(0); setSubjectId(0);
-          updateUrl(id, tab);
-        });
-      }} disabled={projects.loading}>
-        <MenuItem value="" disabled>{uiLabel('请选择项目')}</MenuItem>
-        {projects.items.map(item => <MenuItem sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }} key={item.project_id} value={item.project_id}>{item.name} {uiLabel('· 项目 #')}{item.project_id}</MenuItem>)}
-      </TextField>
-      {(projects.loading || projects.error || projects.more) && <CatalogPageState {...projects} />}
-      {!projects.loading && !projects.error && projects.items.length === 0 && <Typography variant="body2" sx={{ mt: 1 }}>{uiLabel('当前没有可访问的项目。请先在问卷平台配置明确的项目授权。')}</Typography>}
-
-      {project && <Stack direction="row" flexWrap="wrap" alignItems="center" gap={1.5} sx={{ mt: 1.25, pt: 1, borderTop: 1, borderColor: 'divider' }}>
-        <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap" sx={{ flex: 1, minWidth: 220 }}>
-          {syncState && <Chip size="small"
-            label={syncState.status === 'succeeded' ? text('同步正常', 'Healthy') : syncState.status === 'failed' ? text('同步异常', 'Failed') : syncState.status === 'running' ? text('同步中', 'Running') : text('待同步', 'Idle')}
-            color={syncState.status === 'succeeded' ? 'success' : syncState.status === 'failed' ? 'error' : 'default'} />}
-          <Typography variant="caption" color="text.secondary">
-            {text('人员', 'People')}: {syncState?.last_people_sync_at ? formatAppDate(syncState.last_people_sync_at, 'minute') : (runs.data?.length ? formatAppDate(runs.data[0].finished_at, 'minute') : text('未同步', 'Not synced'))}
-            {' · '}
-            {text('问卷', 'Forms')}: {syncState?.last_forms_sync_at ? `${formatAppDate(syncState.last_forms_sync_at, 'minute')} (${syncState.last_forms_result?.total ?? 0})` : text('未同步', 'Not synced')}
-          </Typography>
-          {syncState?.auto_sync_enabled && !syncState.scheduler_enabled &&
-            <Chip size="small" variant="outlined" color="warning" label={text('后台定时同步未开启', 'Background scheduler disabled')} />}
+    {project ? (
+      <Paper variant="outlined" sx={{ px: 2, py: 1.25, mb: 1.5 }}>
+        <Stack direction="row" flexWrap="wrap" alignItems="center" justifyContent="space-between" gap={1.5}>
+          <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap" sx={{ flex: 1, minWidth: 220 }}>
+            <Button size="small" onClick={() => exit.requestChange(() => {
+              setSubjectPage(0); setProjectId(0); setCenterId(0); setSubjectId(0);
+              updateUrl(0, 0);
+            })}>{text('← 返回项目列表', '← Back to projects')}</Button>
+            <Typography fontWeight={700}>{project.name} #{project.project_id}</Typography>
+            {syncState && <Chip size="small"
+              label={syncState.status === 'succeeded' ? text('同步正常', 'Healthy') : syncState.status === 'failed' ? text('同步异常', 'Failed') : syncState.status === 'running' ? text('同步中', 'Running') : text('待同步', 'Idle')}
+              color={syncState.status === 'succeeded' ? 'success' : syncState.status === 'failed' ? 'error' : 'default'} />}
+            <Typography variant="caption" color="text.secondary">
+              {text('人员', 'People')}: {syncState?.last_people_sync_at ? formatAppDate(syncState.last_people_sync_at, 'minute') : (runs.data?.length ? formatAppDate(runs.data[0].finished_at, 'minute') : text('未同步', 'Not synced'))}
+              {' · '}
+              {text('问卷', 'Forms')}: {syncState?.last_forms_sync_at ? `${formatAppDate(syncState.last_forms_sync_at, 'minute')} (${syncState.last_forms_result?.total ?? 0})` : text('未同步', 'Not synced')}
+            </Typography>
+          </Stack>
+          <Stack direction="row" alignItems="center" gap={1}>
+            <Typography variant="body2">{text('自动同步', 'Auto')}</Typography>
+            <Switch size="small" checked={Boolean(syncState?.auto_sync_enabled)} disabled={!syncState || syncBusy}
+              inputProps={{ 'aria-label': text('开启或关闭项目自动同步', 'Toggle project auto sync') }}
+              onChange={(_, checked) => void handleToggleAutoSync(checked)} />
+            <Button size="small" variant="contained" disabled={syncBusy} onClick={() => void handleSyncNow()}>
+              {syncBusy ? text('同步中…', 'Syncing…') : text('立即同步', 'Sync now')}
+            </Button>
+          </Stack>
         </Stack>
-        <Stack direction="row" alignItems="center" gap={1}>
-          <Typography variant="body2">{text('自动同步', 'Auto sync')}</Typography>
-          <Switch size="small" checked={Boolean(syncState?.auto_sync_enabled)} disabled={!syncState || syncBusy}
-            inputProps={{ 'aria-label': text('开启或关闭项目自动同步', 'Toggle project auto sync') }}
-            onChange={(_, checked) => void handleToggleAutoSync(checked)} />
-          <Button size="small" variant="contained" disabled={syncBusy} onClick={() => void handleSyncNow()}>
-            {syncBusy ? text('同步中…', 'Syncing…') : text('立即同步（人员+问卷）', 'Sync people & forms')}
-          </Button>
-        </Stack>
-      </Stack>}
-    </Paper>
+      </Paper>
+    ) : (
+      <Paper variant="outlined" sx={{ px: 1.5, py: 1.25, mb: 1.5 }}>
+        <TextField size="small" select fullWidth label={uiLabel('直接选择来源项目')} value="" onChange={event => {
+          changeSelection(event.target.value, id => {
+            setSubjectPage(0); setProjectId(id); setCenterId(0); setSubjectId(0);
+            updateUrl(id, tab);
+          });
+        }} disabled={projects.loading}>
+          <MenuItem value="" disabled>{uiLabel('请选择项目')}</MenuItem>
+          {projects.items.map(item => <MenuItem sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }} key={item.project_id} value={item.project_id}>{item.name} {uiLabel('· 项目 #')}{item.project_id}</MenuItem>)}
+        </TextField>
+        {(projects.loading || projects.error || projects.more) && <CatalogPageState {...projects} />}
+        {!projects.loading && !projects.error && projects.items.length === 0 && <Typography variant="body2" sx={{ mt: 1 }}>{uiLabel('当前没有可访问的项目。请先在问卷平台配置明确的项目授权。')}</Typography>}
+      </Paper>
+    )}
 
     {syncError && <Alert severity="error" sx={{ mb: 1.5 }} onClose={() => setSyncError('')}>{syncError}</Alert>}
     {syncNotice && <Alert severity="success" sx={{ mb: 1.5 }} onClose={() => setSyncNotice('')}>{syncNotice}</Alert>}
