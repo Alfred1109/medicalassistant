@@ -5,11 +5,12 @@ import { formatAppDate } from '../../utils/dateTime';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  Alert, Box, Button, Chip, MenuItem, Paper, Stack, Switch, Tab, Tabs, TextField, Typography,
+  Alert, Box, Button, Chip, CircularProgress, Drawer, MenuItem, Paper, Stack, Switch,
+  Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography,
 } from '@mui/material';
 import { formCatalog, formCatalogError } from '../../services/formCatalog';
 import { useFormCatalog } from '../../hooks/useFormCatalog';
-import type { CatalogCenter, CatalogProject, CatalogSubject, ProjectSyncState } from '../../types/formCatalog';
+import type { CatalogCenter, CatalogProject, CatalogSubject, ImportedPerson, ProjectSyncState } from '../../types/formCatalog';
 import CatalogPageState from '../../components/Admin/CatalogPageState';
 import PatientLinkPanel from '../../components/Admin/PatientLinkPanel';
 import FormBindingPanel from '../../components/Admin/FormBindingPanel';
@@ -18,6 +19,152 @@ import AdminQuestionnaireFlow from '../../components/Admin/AdminQuestionnaireFlo
 
 import { useFormExit } from '../../hooks/useFormExit';
 import { useAdminId } from '../../components/Admin/useAdminScope';
+
+function ProjectSubjectLinksTab({ project, centers, revision, onChanged, onGuard, requestChange }: {
+  project: CatalogProject;
+  centers: CatalogCenter[];
+  revision: number;
+  onChanged: () => void;
+  onGuard: (guard: { dirty: boolean; busy: boolean }) => void;
+  requestChange: (action: () => void) => void;
+}) {
+  const { text } = useInterface();
+  const [rows, setRows] = useState<ImportedPerson[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [active, setActive] = useState<ImportedPerson | null>(null);
+  const [localRev, setLocalRev] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    formCatalog.importedPeople(project.project_id, controller.signal, {
+      skip: page * 20, limit: 20, search: '', progress: '', kind: 'subject', role: '', order: 'name',
+    }).then(({ data }) => {
+      if (!controller.signal.aborted) {
+        setRows(data.people || []);
+        setTotal(data.total ?? 0);
+      }
+    }).catch(cause => {
+      if (!controller.signal.aborted) setError(formCatalogError(cause, '无法读取本项目受试者列表。'));
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [project.project_id, page, revision, localRev]);
+
+  const centerName = (id?: number | null) =>
+    id ? (centers.find(c => c.center_id === id)?.name || centers.find(c => c.center_id === id)?.center_code || `中心 #${id}`) : '未提供中心';
+
+  const activeCenter = active ? (centers.find(c => c.center_id === active.center_id && c.project_id === project.project_id) || null) : null;
+  const activeSubject: CatalogSubject | null = active && active.subject_id && active.center_id ? {
+    subject_id: active.subject_id,
+    project_id: project.project_id,
+    center_id: active.center_id,
+    display_name: active.name,
+    code: active.subject_code || '',
+    status: '导入记录',
+  } : null;
+
+  const closeDrawer = () => requestChange(() => {
+    setActive(null);
+    onGuard({ dirty: false, busy: false });
+  });
+
+  return (
+    <>
+      <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, mb: 3 }}>
+        <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} sx={{ mb: 1.5 }}>
+          <Box>
+            <Typography variant="h6">{text('本项目受试者列表', 'Project subjects')}</Typography>
+            <Typography variant="body2" color="text.secondary">
+              {text('直接查看项目下所有受试者及关联状态，点击行尾「核实关联」即可完成与本系统康复患者的绑定。',
+                'View all project subjects and their link status; click Verify link on any row to bind a local patient.')}
+            </Typography>
+          </Box>
+          <Button size="small" disabled={loading} onClick={() => setLocalRev(r => r + 1)}>{text('刷新', 'Refresh')}</Button>
+        </Stack>
+
+        {error && <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert>}
+        {loading && <CircularProgress size={20} sx={{ my: 1 }} />}
+        {!loading && !error && rows.length === 0 && (
+          <Typography variant="body2" color="text.secondary" sx={{ py: 1 }}>
+            {text('尚未同步到本项目受试者，请点击上方「立即同步」拉取。', 'No subjects synced yet. Click Sync now above.')}
+          </Typography>
+        )}
+
+        {rows.length > 0 && (
+          <TableContainer sx={{ overflowX: 'auto' }}>
+            <Table size="small" sx={{ minWidth: 560 }}>
+              <TableHead><TableRow>
+                <TableCell>{text('受试者', 'Subject')}</TableCell>
+                <TableCell>{text('所属中心', 'Center')}</TableCell>
+                <TableCell>{text('关联状态', 'Status')}</TableCell>
+                <TableCell align="right">{text('操作', 'Action')}</TableCell>
+              </TableRow></TableHead>
+              <TableBody>
+                {rows.map(person => (
+                  <TableRow key={person.id}>
+                    <TableCell>
+                      <Typography fontWeight={600}>{person.name || text('姓名待核实', 'Unnamed')}</Typography>
+                      <Typography variant="caption" color="text.secondary">{person.subject_code || `受试者 #${person.subject_id ?? '—'}`}</Typography>
+                    </TableCell>
+                    <TableCell>{centerName(person.center_id)}</TableCell>
+                    <TableCell>
+                      <Chip size="small"
+                        color={person.link_state === 'linked' ? 'success' : person.link_state === 'pending' ? 'warning' : 'default'}
+                        label={person.link_state === 'linked' ? text('已关联', 'Linked') : person.link_state === 'pending' ? text('待关联', 'Pending') : text('资料待补', 'Incomplete')} />
+                    </TableCell>
+                    <TableCell align="right">
+                      {person.subject_id && person.center_id && (
+                        <Button size="small" variant={person.link_state === 'linked' ? 'outlined' : 'contained'} onClick={() => setActive(person)}>
+                          {person.link_state === 'linked' ? text('查看 / 追加', 'Manage') : text('核实关联', 'Verify link')}
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+
+        {total > 20 && (
+          <Box sx={{ mt: 1.5, display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Button size="small" disabled={page === 0 || loading} onClick={() => setPage(p => p - 1)}>{text('上一页', 'Previous')}</Button>
+            <Typography variant="body2">{text(`第 ${page + 1} 页，共 ${total} 人`, `Page ${page + 1} · ${total} total`)}</Typography>
+            <Button size="small" disabled={(page + 1) * 20 >= total || loading} onClick={() => setPage(p => p + 1)}>{text('下一页', 'Next')}</Button>
+          </Box>
+        )}
+      </Paper>
+
+      <Drawer anchor="right" open={Boolean(active)} onClose={closeDrawer}
+        PaperProps={{ role: 'dialog', 'aria-label': '核实患者关联', sx: { width: { xs: '100%', sm: 580 }, maxWidth: '100%', overflowWrap: 'anywhere' } }}>
+        <Box sx={{ p: 2, position: 'sticky', top: 0, zIndex: 2, bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider' }}>
+          <Button size="small" onClick={closeDrawer}>{text('← 返回列表', '← Back to list')}</Button>
+          <Typography variant="subtitle1" fontWeight={700}>{active?.name} · {active?.subject_code}</Typography>
+          <Typography variant="body2" color="text.secondary">{project.name} · {centerName(active?.center_id)}</Typography>
+        </Box>
+        {active && activeSubject && activeCenter && (
+          <Box key={active.id} sx={{ p: 2 }}>
+            <PatientLinkPanel
+              project={project}
+              center={activeCenter}
+              subject={activeSubject}
+              suggested={active}
+              requestChange={requestChange}
+              onGuard={onGuard}
+              onChanged={() => { setLocalRev(r => r + 1); onChanged(); }}
+            />
+          </Box>
+        )}
+      </Drawer>
+    </>
+  );
+}
 
 export default function PatientLinks({ embedded = false }: { embedded?: boolean } = {}) {
   const actor = useAdminId();
@@ -76,7 +223,6 @@ function SourceWorkspace({ embedded = false }: { embedded?: boolean }) {
   const subjectLoader = useCallback((cursor: string | undefined, signal: AbortSignal) => formCatalog.subjects(projectId, centerId, { cursor, limit: 20, include_names: true }, signal), [projectId, centerId]);
   const subjects = useFormCatalog<CatalogSubject>(`subjects:${projectId}:${centerId}`, projectId && centerId ? subjectLoader : null);
   const project = projects.items.find(item => item.project_id === projectId) || null;
-  const center = centers.items.find(item => item.center_id === centerId && item.project_id === projectId) || null;
   const options = subjects.items.filter(item => item.project_id === projectId && item.center_id === centerId);
   const subject = options.find(item => item.subject_id === subjectId) || null;
 
@@ -265,37 +411,16 @@ function SourceWorkspace({ embedded = false }: { embedded?: boolean }) {
         <ProjectPeoplePanel {...panelGuard} key={projectId} project={project} centers={centers.items}
           revision={revision} centerState={centers} onImported={runs.reload} />
       </Box>
-      {tab === 1 && <>
-        <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, mb: 3 }}>
-          <Typography variant="h6" id="review-source" tabIndex={-1} gutterBottom>{uiLabel('选择来源患者')}</Typography>
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }, gap: 2 }}>
-            <Box>
-              <TextField select fullWidth label={uiLabel('所属中心')} value={centerId || ''} disabled={!project || centers.loading} onChange={event => { changeSelection(event.target.value, id => { setSubjectPage(0); setCenterId(id); setSubjectId(0); }); }}>
-                <MenuItem value="" disabled>{uiLabel('请选择中心')}</MenuItem>
-                {centers.items.filter(item => item.project_id === projectId).map(item => <MenuItem sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }} key={item.center_id} value={item.center_id}>{item.name || item.center_code} {uiLabel('· 中心 #')}{item.center_id}</MenuItem>)}
-              </TextField><CatalogPageState {...centers} />
-            </Box>
-            <Box>
-              <TextField select fullWidth label={uiLabel('项目受试者')} value={subjectId || ''} disabled={!center || subjects.loading} onChange={event => changeSelection(event.target.value, setSubjectId)}>
-                <MenuItem value="" disabled>{uiLabel('请选择受试者代码')}</MenuItem>
-                {visible.map(item => <MenuItem sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }} key={item.subject_id} value={item.subject_id}>{item.display_name || '姓名待核实'} · {item.code || '受试者 #' + item.subject_id} · {({ screening: '筛查中', enrolled: '已入组', completed: '已完成', withdrawn: '已退出' } as Record<string, string>)[item.status] || item.status}</MenuItem>)}
-              </TextField><CatalogPageState {...subjects} more={false} reload={() => { setSubjectPage(0); void subjects.reload(); }} />
-              {(subjectPage > 0 || subjects.more || options.length > 20) && <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Button disabled={!subjectPage || subjects.loading} onClick={() => setSubjectPage(subjectPage - 1)}>{text('上一页', 'Previous')}</Button>
-                <Typography variant="body2">{text(`第 ${subjectPage + 1} 页`, `Page ${subjectPage + 1}`)}</Typography>
-                <Button disabled={subjects.loading || (!subjects.more && options.length <= (subjectPage + 1) * 20)}
-                  onClick={async () => {
-                    if (options.length <= (subjectPage + 1) * 20 && !await subjects.next()) return;
-                    setSubjectPage(subjectPage + 1);
-                  }}>{text('下一页', 'Next')}</Button>
-              </Box>}
-            </Box>
-          </Box>
-          {project && !centers.loading && !centers.error && centers.items.length === 0 && <Typography variant="body2" sx={{ mt: 2 }}>{uiLabel('该项目没有获授权的中心。')}</Typography>}
-          {center && !subjects.loading && !subjects.error && options.length === 0 && <Typography variant="body2" sx={{ mt: 2 }}>{uiLabel('该中心没有获授权的受试者。')}</Typography>}
-        </Paper>
-        <PatientLinkPanel {...panelGuard} key={`${projectId}:${centerId}:${subjectId}`} project={project} center={center} subject={subject} onChanged={() => setRevision(r => r + 1)} />
-      </>}
+      {tab === 1 && project && (
+        <ProjectSubjectLinksTab
+          project={project}
+          centers={centers.items}
+          revision={revision}
+          onChanged={() => setRevision(r => r + 1)}
+          onGuard={setGuard}
+          requestChange={exit.requestChange}
+        />
+      )}
       {tab === 2 && <FormBindingPanel {...panelGuard} key={projectId} project={project} syncRevision={formsRevision} />}
       {tab === 3 && (project ? <Paper variant="outlined" sx={{ p: 2 }}>
         <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} sx={{ mb: 1 }}>
