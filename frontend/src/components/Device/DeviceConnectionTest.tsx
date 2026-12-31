@@ -86,7 +86,6 @@ const DeviceConnectionTest: React.FC<DeviceConnectionTestProps> = ({
   const [testResults, setTestResults] = useState<TestItem[]>(buildInitialTests);
   const [overallSuccess, setOverallSuccess] = useState<boolean | null>(null);
   const [testCompleted, setTestCompleted] = useState(false);
-  const [repairing, setRepairing] = useState(false);
   const [repairResult, setRepairResult] = useState<RepairResult | null>(null);
   const [repairError, setRepairError] = useState<string | null>(null);
 
@@ -214,27 +213,7 @@ const DeviceConnectionTest: React.FC<DeviceConnectionTestProps> = ({
 
   }, [deviceId, deviceType, autoStart]);
 
-  // 修复动作：调用真实的 POST /devices/{id}/repair，并展示后端返回的修复结果
-  const handleRepair = async () => {
-    if (!deviceId || repairing) return;
-
-    setRepairing(true);
-    setRepairResult(null);
-    setRepairError(null);
-
-    try {
-      const result = await deviceService.repairDevice(deviceId);
-      setRepairResult(result);
-      if (result.success) {
-        // 修复成功后重新执行检查，验证修复效果
-        await runTests();
-      }
-    } catch (err: any) {
-      setRepairError(apiErrorMessage(err, '修复请求失败'));
-    } finally {
-      setRepairing(false);
-    }
-  };
+  // 设备状态：检查结果来自后端真实接口
 
   // 获取测试状态图标
   const getTestStatusIcon = (status: string) => {
@@ -298,16 +277,21 @@ const DeviceConnectionTest: React.FC<DeviceConnectionTestProps> = ({
           </Box>
         )}
 
-        {testCompleted && overallSuccess !== null && (
-          <Alert
-            severity={overallSuccess ? "success" : "error"}
-            sx={{ mb: 3 }}
-          >
-            {overallSuccess
-              ? "检查完成，设备状态与数据链路正常。"
-              : "检查完成，发现设备存在问题，可尝试执行修复。"}
-          </Alert>
-        )}
+        {testCompleted && overallSuccess !== null && (() => {
+          const hasFailure = testResults.some(item => item.status === 'failure');
+          const hasWarning = testResults.some(item => item.status === 'warning');
+          const severity = hasFailure ? 'error' : hasWarning ? 'warning' : 'success';
+          const text = hasFailure
+            ? '检查完成，发现设备连接异常，请稍后重试或联系医护核查。'
+            : hasWarning
+              ? '检查完成，设备存在提醒项（如当前离线），请确认设备已开机并在小程序端同步。'
+              : '检查完成，设备在线且数据链路正常。';
+          return (
+            <Alert severity={severity} sx={{ mb: 3 }}>
+              {text}
+            </Alert>
+          );
+        })()}
 
         <List>
           {testResults.map((test, index) => (
@@ -388,21 +372,11 @@ const DeviceConnectionTest: React.FC<DeviceConnectionTestProps> = ({
           <Button
             variant="contained"
             color="primary"
-            disabled={!deviceId || testInProgress || repairing}
+            disabled={!deviceId || testInProgress}
             onClick={runTests}
             sx={{ minWidth: 120 }}
           >
             {testCompleted ? "重新测试" : "开始测试"}
-          </Button>
-
-          <Button
-            variant="outlined"
-            color="primary"
-            sx={{ minWidth: 120 }}
-            onClick={handleRepair}
-            disabled={!deviceId || testInProgress || repairing}
-          >
-            {repairing ? <CircularProgress size={20} /> : "修复设备"}
           </Button>
         </Stack>
       </Paper>

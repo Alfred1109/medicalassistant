@@ -284,7 +284,7 @@ const DeviceDataDisplay: React.FC<DeviceDataDisplayProps> = ({
   if (items.length === 0) {
     return (
       <Box sx={{ width: '100%', height }}>
-        <Alert severity="info">{uiLabel("该设备暂无数据。设备上报或完成同步后，这里会展示真实测量记录。")}</Alert>
+        <Alert severity="info">{uiLabel("当前时间范围内暂无数据。可切换更长时间范围（如 7 天 / 30 天）查看历史同步记录。")}</Alert>
       </Box>
     );
   }
