@@ -28,6 +28,8 @@ class ModelStep:
                 "agent_query", "patient_reply", "assessment_report", "care_coordination",
             }:
                 parameters["reasoning_effort"] = "none"
+            elif settings.LLM_REASONING_EFFORT and "reasoning_effort" not in parameters:
+                parameters["reasoning_effort"] = settings.LLM_REASONING_EFFORT
             if self.tokens is not None:
                 parameters["max_tokens"] = self.tokens
             result = await asyncio.wait_for(provider(
@@ -40,11 +42,11 @@ class ModelStep:
                      int((monotonic() - start) * 1000))
 
 
-PATIENT_REPLY = ModelStep("patient_reply", 30, 500, 0.2)
-EXERCISE_CANDIDATES = ModelStep("exercise_candidates", 25, 900, 0.2)
-FOLLOWUP_PREPARATION = ModelStep("followup_preparation", 12, 180, 0)
-AGENT_QUERY = ModelStep("agent_query", 60, 1500, 0.7)
+PATIENT_REPLY = ModelStep("patient_reply", 30, 2000, 0.2)
+EXERCISE_CANDIDATES = ModelStep("exercise_candidates", 25, 2000, 0.2)
+FOLLOWUP_PREPARATION = ModelStep("followup_preparation", 20, 1024, 0)
+AGENT_QUERY = ModelStep("agent_query", 60, 2000, 0.7)
 PLAN_ANALYSIS = ModelStep("plan_analysis", 60, 2000, 0.7)
 TRAINING_SUGGESTIONS = ModelStep("training_suggestions", 60, None, 0.2)
-CARE_COORDINATION = ModelStep("care_coordination", 12, 256, 0)
-ASSESSMENT_REPORT = ModelStep("assessment_report", 35, 500, 0.1)
+CARE_COORDINATION = ModelStep("care_coordination", 20, 1024, 0)
+ASSESSMENT_REPORT = ModelStep("assessment_report", 35, 2000, 0.1)

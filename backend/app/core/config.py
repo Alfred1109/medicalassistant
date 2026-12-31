@@ -198,6 +198,8 @@ class Settings(BaseSettings):
     LLM_API_MODEL: str = "deepseek-v3-241226"
     # Opt in only for compatible providers (e.g. local Qwen via Ollama).
     AGENT_DISABLE_REASONING: bool = False
+    # Optional reasoning effort forwarded to OpenAI-compatible reasoning models (e.g. "low" for TokenHub glm-5.3-flash).
+    LLM_REASONING_EFFORT: Optional[str] = None
     
     # 系统日志级别
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO")
