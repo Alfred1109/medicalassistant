@@ -1,7 +1,7 @@
 import { PatientNavigation } from '../../components/common/PatientNavigation';
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { readTrainingCycles } from '../../services/trainingCycles';
-import { FactCheck, EditNote, Publish, FitnessCenter, Forum, TaskAlt, History, FolderShared, Assignment, Add, Refresh } from '@mui/icons-material';
+import { FactCheck, EditNote, Publish, FitnessCenter, Forum, TaskAlt, History, FolderShared, Assignment, Add, Refresh, ArrowBack, ChevronRight } from '@mui/icons-material';
 import PatientDirectoryStart from '../../components/common/PatientDirectoryStart';
 import { useDecision } from '../../hooks/useDecision';
 import { matchesTrainingCycle, matchesTrainingReview } from '../../shared/contracts';
@@ -16,7 +16,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useBlocker, useLocation, useSearchParams, type BlockerFunction } from 'react-router-dom';
 import { Drawer, Alert, Box, Button, Card, CardContent, Checkbox, Chip, CircularProgress, Dialog,
   DialogActions, DialogContent, DialogTitle, Divider, FormControlLabel, MenuItem, Paper, Stack,
-  Tab, Tabs, TablePagination, TextField, Typography } from '@mui/material';
+  Tab, Tabs, TablePagination, TextField, Typography, useMediaQuery } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import TabScrollButton, { type TabScrollButtonProps } from '@mui/material/TabScrollButton';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
@@ -943,7 +944,10 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
   const [snapshot, setSnapshot] = useState<DraftState | null>(null);
   const [form, setForm] = useState(emptyContent);
   const [items, setItems] = useState<DraftItem[]>([]);
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [selectedItem, setSelectedItem] = useState(0);
+  const [mobileEditorOpen, setMobileEditorOpen] = useState(false);
   const [library, setLibrary] = useState<{ id: string; name: string; video_url: string }[]>([]);
   const [questionnaireTasks, setQuestionnaireTasks] = useState<PatientSelfTask[]>([]);
   const [questionnaireTasksLoading, setQuestionnaireTasksLoading] = useState(false);
@@ -1128,6 +1132,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
       ? { intervention_type: type, name: '患者自填问卷', questionnaire_phase: null }
       : { intervention_type: type, name: '' }]);
     changed();
+    if (isMobile) setMobileEditorOpen(true);
   };
   const moveItem = (index: number, offset: -1 | 1) => {
     const destination = index + offset;
@@ -1515,11 +1520,21 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(220px, 260px) minmax(0, 1fr)' }, gap: 2, alignItems: 'start' }}>
               <Paper component="section" aria-label={uiLabel('方案干预顺序')} variant="outlined" sx={editorSidebar}>
                 <Typography variant="subtitle1" fontWeight="medium" gutterBottom>{uiLabel('方案内容')} · {items.length}</Typography>
+                {items.length === 0 && (
+                  <Typography variant="body2" color="text.secondary" sx={{ py: 1 }}>
+                    {uiLabel('请先点击上方按钮添加干预细项。')}
+                  </Typography>
+                )}
                 <Stack spacing={1}>
-                  {items.map((item, index) => <Box key={item.item_id || `new-${index}`} sx={{ border: 1, borderColor: selectedItem === index ? 'primary.main' : 'divider', borderRadius: 'var(--radius-control)', p: 0.75 }}>
-                    <Button fullWidth disabled={pending || needsReload} aria-pressed={selectedItem === index} onClick={() => setSelectedItem(index)} sx={{ textAlign: 'left', justifyContent: 'space-between', gap: 1, overflowWrap: 'anywhere' }}>
+                  {items.map((item, index) => <Box key={item.item_id || `new-${index}`} sx={{ border: 1, borderColor: !isMobile && selectedItem === index ? 'primary.main' : 'divider', borderRadius: 'var(--radius-control)', p: 0.75 }}>
+                    <Button fullWidth disabled={pending || needsReload} aria-pressed={!isMobile && selectedItem === index}
+                      onClick={() => { setSelectedItem(index); if (isMobile) setMobileEditorOpen(true); }}
+                      sx={{ textAlign: 'left', justifyContent: 'space-between', gap: 1, overflowWrap: 'anywhere' }}>
                       <Box component="span" sx={{ minWidth: 0 }}>{index + 1}. {item.name || uiLabel(`未命名${interventionLabels[item.intervention_type]}`)}</Box>
-                      <Chip size="small" label={uiLabel(interventionLabels[item.intervention_type])} sx={{ flexShrink: 0 }} />
+                      <Stack direction="row" spacing={0.25} alignItems="center" flexShrink={0}>
+                        <Chip size="small" label={uiLabel(interventionLabels[item.intervention_type])} />
+                        {isMobile && <ChevronRight fontSize="small" color="action" />}
+                      </Stack>
                     </Button>
                     <Stack direction="row" spacing={0.5} flexWrap="wrap">
                       <Button size="small" disabled={pending || needsReload || index === 0} onClick={() => moveItem(index, -1)} aria-label={`${uiLabel('上移')}${item.name || interventionLabels[item.intervention_type]}`}>{uiLabel('上移')}</Button>
@@ -1529,23 +1544,62 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
                   </Box>)}
                 </Stack>
               </Paper>
-              <Box component="section" aria-label={uiLabel('干预配置')} sx={{ minWidth: 0 }}>
-                {items[selectedItem] ? <InterventionEditor key={items[selectedItem].item_id || `new-${selectedItem}`}
-                  item={items[selectedItem]} index={selectedItem} library={library} isDoctor={isDoctor}
-                  questionnaireTasks={questionnaireTasks} questionnaireTasksLoading={questionnaireTasksLoading} onCreateQuestionnaire={targetIndex => {
-                    setQuestionnaireTargetIndex(targetIndex); setQuestionnaireDialogOpen(true);
-                  }} disabled={pending || needsReload}
-                  onVideoUploading={uploading => { if (alive.current) setPending(uploading); }}
-                  change={next => { setItems(value => value.map((entry, position) => position === selectedItem ? next : entry)); changed(); }}
-                  remove={() => {
-                    setItems(value => value.filter((_, position) => position !== selectedItem));
-                    setSelectedItem(Math.max(0, Math.min(selectedItem, items.length - 2))); changed();
-                  }} /> : <Paper variant="outlined" sx={{ p: 2 }}>
-                    <Typography variant="subtitle1">{uiLabel('干预配置')}</Typography>
-                    <Typography variant="body2" color="text.secondary">{uiLabel('请选择干预项目')}</Typography>
-                  </Paper>}
-              </Box>
+              {!isMobile && (
+                <Box component="section" aria-label={uiLabel('干预配置')} sx={{ minWidth: 0 }}>
+                  {items[selectedItem] ? <InterventionEditor key={items[selectedItem].item_id || `new-${selectedItem}`}
+                    item={items[selectedItem]} index={selectedItem} library={library} isDoctor={isDoctor}
+                    questionnaireTasks={questionnaireTasks} questionnaireTasksLoading={questionnaireTasksLoading} onCreateQuestionnaire={targetIndex => {
+                      setQuestionnaireTargetIndex(targetIndex); setQuestionnaireDialogOpen(true);
+                    }} disabled={pending || needsReload}
+                    onVideoUploading={uploading => { if (alive.current) setPending(uploading); }}
+                    change={next => { setItems(value => value.map((entry, position) => position === selectedItem ? next : entry)); changed(); }}
+                    remove={() => {
+                      setItems(value => value.filter((_, position) => position !== selectedItem));
+                      setSelectedItem(Math.max(0, Math.min(selectedItem, items.length - 2))); changed();
+                    }} /> : <Paper variant="outlined" sx={{ p: 2 }}>
+                      <Typography variant="subtitle1">{uiLabel('干预配置')}</Typography>
+                      <Typography variant="body2" color="text.secondary">{uiLabel('请选择干预项目')}</Typography>
+                    </Paper>}
+                </Box>
+              )}
             </Box>
+            {isMobile && (
+              <Dialog
+                fullScreen
+                open={mobileEditorOpen && Boolean(items[selectedItem])}
+                onClose={() => setMobileEditorOpen(false)}
+                aria-label={uiLabel('编辑方案细项')}
+              >
+                <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, py: 1.25, px: 1.5, borderBottom: 1, borderColor: 'divider' }}>
+                  <Button startIcon={<ArrowBack />} onClick={() => setMobileEditorOpen(false)} sx={{ minWidth: 0, px: 1 }}>
+                    {uiLabel('返回列表')}
+                  </Button>
+                  <Typography variant="subtitle2" fontWeight={700} noWrap sx={{ flex: 1, textAlign: 'center' }}>
+                    {selectedItem + 1}. {items[selectedItem]?.name || (items[selectedItem] ? uiLabel(`未命名${interventionLabels[items[selectedItem].intervention_type]}`) : '')}
+                  </Typography>
+                  <Button variant="contained" size="small" onClick={() => setMobileEditorOpen(false)}>
+                    {uiLabel('完成')}
+                  </Button>
+                </DialogTitle>
+                <DialogContent sx={{ p: 2, bgcolor: 'background.default' }}>
+                  {items[selectedItem] && (
+                    <InterventionEditor key={items[selectedItem].item_id || `mobile-${selectedItem}`}
+                      item={items[selectedItem]} index={selectedItem} library={library} isDoctor={isDoctor}
+                      questionnaireTasks={questionnaireTasks} questionnaireTasksLoading={questionnaireTasksLoading} onCreateQuestionnaire={targetIndex => {
+                        setQuestionnaireTargetIndex(targetIndex); setQuestionnaireDialogOpen(true);
+                      }} disabled={pending || needsReload}
+                      onVideoUploading={uploading => { if (alive.current) setPending(uploading); }}
+                      change={next => { setItems(value => value.map((entry, position) => position === selectedItem ? next : entry)); changed(); }}
+                      remove={() => {
+                        setItems(value => value.filter((_, position) => position !== selectedItem));
+                        setSelectedItem(Math.max(0, Math.min(selectedItem, items.length - 2)));
+                        setMobileEditorOpen(false);
+                        changed();
+                      }} />
+                  )}
+                </DialogContent>
+              </Dialog>
+            )}
           </Stack>
           <Stack direction="row" spacing={1.5} flexWrap="wrap">
             <Button variant="contained" disabled={pending || needsReload} onClick={save}>{uiLabel("保存医护草稿")}</Button>
