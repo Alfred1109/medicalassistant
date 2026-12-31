@@ -1,7 +1,9 @@
 import { useInterface } from '../../interface/InterfaceProvider';
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import React, { useState, useEffect, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import {
+  Alert,
   Box,
   Typography,
   Button,
@@ -18,6 +20,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Stack,
   TextField,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
@@ -32,7 +35,18 @@ interface TagRow {
   name?: string;
   category?: string;
   color?: string;
+  patient_count?: number;
 }
+
+const COLOR_OPTIONS: { value: string; label: string; chipColor: ChipProps['color'] }[] = [
+  { value: 'primary', label: '主色', chipColor: 'primary' },
+  { value: 'info', label: '蓝色（信息）', chipColor: 'info' },
+  { value: 'success', label: '绿色（正常）', chipColor: 'success' },
+  { value: 'warning', label: '橙色（关注）', chipColor: 'warning' },
+  { value: 'error', label: '红色（高风险）', chipColor: 'error' },
+  { value: 'secondary', label: '辅助色', chipColor: 'secondary' },
+  { value: 'default', label: '灰色（默认）', chipColor: 'default' },
+];
 
 function tagChipColor(value?: string): ChipProps['color'] {
   switch (value) {
@@ -53,6 +67,7 @@ const TagManagement: React.FC = () => {
   const [createOpen, setCreateOpen] = useState(false);
   const [tagName, setTagName] = useState('');
   const [tagCategory, setTagCategory] = useState('');
+  const [tagColor, setTagColor] = useState('primary');
   const [actionError, setActionError] = useState('');
 
   useEffect(() => {
@@ -134,10 +149,16 @@ const TagManagement: React.FC = () => {
   return (
     <Box>
       <WorkspaceHeading title={uiLabel("标签管理")}>
+        <Button variant="outlined" component={Link} to="/app/admin/patients">
+          去患者管理打标
+        </Button>
         <Button variant="contained" color="primary" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>
           {uiLabel("添加标签")}
         </Button>
       </WorkspaceHeading>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+        用于患者分层管理（如病种方向、跌倒风险、随访优先级）。在「患者管理」中可为患者勾选标签并按标签筛选。
+      </Typography>
 
       <Paper sx={{ p: { xs: 2, md: 3 }, mb: 3 }}>
         {error && <Typography color="error" role="alert" sx={{ mb: 2 }}>{error}</Typography>}
@@ -197,9 +218,19 @@ const TagManagement: React.FC = () => {
                         '& .MuiChip-icon': { color: 'inherit' } }) };
                     }}
                   />
-                  <Typography variant="caption" color="text.secondary" sx={{ ml: 1, mr: 2 }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ ml: 0.5, mr: 1.5 }}>
                     {tag.category || '—'}
                   </Typography>
+                  {tag.name && (
+                    <Button
+                      size="small"
+                      component={Link}
+                      to={`/app/admin/patients?tag=${encodeURIComponent(tag.name)}`}
+                      sx={{ mr: 0.5, minWidth: 0 }}
+                    >
+                      {tag.patient_count ?? 0} 人
+                    </Button>
+                  )}
                   {tag.id !== undefined && <Button size="small" color="error" onClick={async () => {
                     setActionError('');
                     try { await apiClient.delete(`/admin/tags/${tag.id}`); setReloadKey(key => key + 1); }
@@ -211,20 +242,40 @@ const TagManagement: React.FC = () => {
           </Grid>
         )}
       </Paper>
-      <Dialog open={createOpen} onClose={() => setCreateOpen(false)}>
+      <Dialog open={createOpen} onClose={() => setCreateOpen(false)} maxWidth="xs" fullWidth>
         <DialogTitle>{uiLabel("添加标签")}</DialogTitle>
         <DialogContent dividers>
-          {actionError && <Typography color="error" role="alert" sx={{ mb: 1 }}>{actionError}</Typography>}
-          <TextField required autoFocus inputProps={{ maxLength: 40 }} fullWidth margin="dense" label={uiLabel("名称")} value={tagName} onChange={event => setTagName(event.target.value)} />
-          <TextField required inputProps={{ maxLength: 40 }} fullWidth margin="dense" label={uiLabel("类别")} value={tagCategory} onChange={event => setTagCategory(event.target.value)} />
+          <Stack spacing={2} sx={{ pt: 0.5 }}>
+            {actionError && <Alert severity="error">{actionError}</Alert>}
+            <TextField required autoFocus inputProps={{ maxLength: 40 }} fullWidth label={uiLabel("名称")} placeholder="例如：高跌倒风险" value={tagName} onChange={event => setTagName(event.target.value)} />
+            <TextField required inputProps={{ maxLength: 40 }} fullWidth label={uiLabel("类别")} placeholder="例如：风险等级 / 病种方向" value={tagCategory} onChange={event => setTagCategory(event.target.value)} />
+            <Box>
+              <Typography variant="caption" color="text.secondary" display="block" mb={1}>
+                标签颜色
+              </Typography>
+              <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                {COLOR_OPTIONS.map(option => (
+                  <Chip
+                    key={option.value}
+                    label={option.label}
+                    color={option.chipColor}
+                    variant={tagColor === option.value ? 'filled' : 'outlined'}
+                    size="small"
+                    clickable
+                    onClick={() => setTagColor(option.value)}
+                  />
+                ))}
+              </Stack>
+            </Box>
+          </Stack>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setCreateOpen(false)}>{uiLabel("取消")}</Button>
           <Button variant="contained" disabled={!tagName.trim() || !tagCategory.trim()} onClick={async () => {
             setActionError('');
             try {
-              await apiClient.post('/admin/tags', { name: tagName.trim(), category: tagCategory.trim() });
-              setTagName(''); setTagCategory(''); setCreateOpen(false); setReloadKey(key => key + 1);
+              await apiClient.post('/admin/tags', { name: tagName.trim(), category: tagCategory.trim(), color: tagColor });
+              setTagName(''); setTagCategory(''); setTagColor('primary'); setCreateOpen(false); setReloadKey(key => key + 1);
             } catch (failure: any) {
               const duplicate = failure.response?.data?.detail?.code === 'TAG_EXISTS';
               setActionError(duplicate ? '该类别下已有同名标签。' : apiErrorMessage(failure, '标签保存失败，请检查名称和类别后重试。'));

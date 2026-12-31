@@ -32,7 +32,17 @@ def _id(value):
 
 async def list_tags(db, category=None):
     query = {"category": category} if category else {}
-    return [_tag(row) async for row in db.tags.find(query)]
+    rows = [row async for row in db.tags.find(query)]
+    counts = {}
+    if rows:
+        pipeline = [
+            {"$match": {"role": "patient", "tags": {"$exists": True, "$ne": []}}},
+            {"$unwind": "$tags"},
+            {"$group": {"_id": "$tags", "count": {"$sum": 1}}},
+        ]
+        async for item in db.users.aggregate(pipeline):
+            counts[item["_id"]] = int(item["count"])
+    return [{**_tag(row), "patient_count": counts.get(row["name"], 0)} for row in rows]
 
 
 def _tag(row):
@@ -52,14 +62,49 @@ async def create_tag(db, name, category, color):
         # 唯一索引（TAG_UNIQUE_INDEX_NAME）兜底查重-插入竞态：并发重复
         # 一律转换为既有 TAG_EXISTS 语义（409），错误码与响应不变。
         raise HTTPException(409, detail={"code": "TAG_EXISTS"}) from None
-    return _tag(document)
+    return {**_tag(document), "patient_count": 0}
 
 
 async def delete_tag(db, tag_id):
-    result = await db.tags.delete_one({"_id": _id(tag_id)})
+    oid = _id(tag_id)
+    existing = await db.tags.find_one({"_id": oid})
+    if not existing:
+        raise HTTPException(404, detail={"code": "TAG_NOT_FOUND"})
+    result = await db.tags.delete_one({"_id": oid})
     if result.deleted_count != 1:
         raise HTTPException(404, detail={"code": "TAG_NOT_FOUND"})
+    # 若无其他同名标签，同步清理患者档案上的该标签引用
+    if not await db.tags.find_one({"name": existing["name"]}):
+        await db.users.update_many(
+            {"role": "patient", "tags": existing["name"]},
+            {"$pull": {"tags": existing["name"]}},
+        )
     return {"id": tag_id, "deleted": True}
+
+
+async def set_patient_tags(db, patient_id: str, tags: list[str]):
+    oid = _id(patient_id)
+    existing = await db.users.find_one({"_id": oid, "role": "patient"}, {"_id": 1})
+    if not existing:
+        raise HTTPException(404, detail={"code": "PATIENT_NOT_FOUND"})
+    cleaned = []
+    seen = set()
+    for raw in tags or []:
+        name = str(raw).strip()
+        if not name:
+            continue
+        if len(name) > 40:
+            raise HTTPException(422, detail={"code": "INVALID_TAG"})
+        if name not in seen:
+            seen.add(name)
+            cleaned.append(name)
+    if len(cleaned) > 20:
+        raise HTTPException(422, detail={"code": "TOO_MANY_TAGS"})
+    await db.users.update_one(
+        {"_id": oid, "role": "patient"},
+        {"$set": {"tags": cleaned, "updated_at": _now()}},
+    )
+    return {"id": patient_id, "tags": cleaned}
 
 
 async def set_account_active(db, user_id, active, *, expected_role=None):

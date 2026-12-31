@@ -15,7 +15,7 @@ from app.db.crud_services import PatientCRUD
 from app.models.user import Patient
 from app.directory.appearance import PlatformWrite, save_platform_appearance
 from app.directory.records import (
-    create_tag, delete_tag, list_tags, set_account_active, set_organization_active,
+    create_tag, delete_tag, list_tags, set_account_active, set_organization_active, set_patient_tags,
 )
 from bson import ObjectId
 import logging
@@ -163,6 +163,7 @@ async def get_patients(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
     q: Optional[str] = Query(None, max_length=100),
+    tag: Optional[str] = Query(None, max_length=40),
     current_user: UserResponse = Depends(get_current_user),
     db: AsyncIOMotorDatabase = Depends(get_database)
 ):
@@ -171,6 +172,8 @@ async def get_patients(
 
     try:
         patient_filter = await _patient_search_filter(db, q)
+        if tag and tag.strip():
+            patient_filter["tags"] = tag.strip()
         docs = await _list_patients_page_unambiguous(db, skip, limit, patient_filter)
         total = await db.users.count_documents(patient_filter)
         response.headers["X-Total-Count"] = str(total)
@@ -211,6 +214,7 @@ async def get_patients(
             "treatment_plan": "",
             "admission_date": "",
             "status": "正常" if doc.get("is_active", True) else "停用",
+            "tags": [str(item) for item in (doc.get("tags") or []) if isinstance(item, str)],
         })
     return patients
 
@@ -428,6 +432,11 @@ class TagWrite(BaseModel):
     color: str = ""
 
 
+class PatientTagsWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tags: List[str] = Field(default_factory=list, max_length=20)
+
+
 class ActiveChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     active: bool
@@ -467,6 +476,18 @@ async def remove_tag(
 ):
     await _require_admin(current_user)
     return await delete_tag(db, tag_id)
+
+
+@router.put("/patients/{patient_id}/tags")
+async def update_patient_tags(
+    patient_id: str,
+    payload: PatientTagsWrite,
+    current_user: UserResponse = Depends(get_current_user),
+    db: AsyncIOMotorDatabase = Depends(get_database)
+):
+    """更新患者分层标签。"""
+    await _require_admin(current_user)
+    return await set_patient_tags(db, patient_id, payload.tags)
 
 
 @router.put("/accounts/{user_id}/active")
