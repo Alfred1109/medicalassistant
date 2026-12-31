@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Chip, CircularProgress, Grid, Paper, Stack, Table, TableBody, TableCell,
+import { Alert, Box, Button, Chip, CircularProgress, Paper, Stack, Table, TableBody, TableCell,
   TableContainer, TableHead, TablePagination, TableRow, Typography } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { qualityApi } from '../../services/quality';
@@ -97,26 +97,57 @@ export default function QualityMonitoringPanel({ filters, source, patientNames, 
     }
   };
   const summary = source === 'followup' ? visibleOverview?.followups : visibleOverview?.plans;
+  const scopeLabel = visibleOverview?.scope_kind === 'all_source_records'
+    ? text('全部来源记录', 'All source records')
+    : visibleOverview?.scope_kind === 'selected_patient'
+      ? text('指定患者', 'Selected patient')
+      : text('负责的在管患者', 'Assigned active patients');
   return <Stack spacing={2}>
-    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between">
-      <Typography variant="h6">{source === 'followup' ? text('随访过程事实', 'Follow-up process facts') : text('康复方案过程事实', 'Rehabilitation plan process facts')}</Typography>
+    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ xs: 'flex-start', sm: 'center' }} justifyContent="space-between">
+      <Box>
+        <Typography variant="h6" fontWeight={700}>{source === 'followup' ? text('随访过程事实', 'Follow-up process facts') : text('康复方案过程事实', 'Rehabilitation plan process facts')}</Typography>
+        {visibleOverview && (
+          <Typography variant="caption" color="text.secondary">
+            {scopeLabel} · {text('生成于 ', 'Generated ')}{qualityTime(visibleOverview.generated_at)}
+          </Typography>
+        )}
+      </Box>
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-        <Button disabled={loading} onClick={() => setReload(value => value + 1)}>{text('刷新过程数据', 'Refresh process data')}</Button>
-        <Button disabled={exporting !== null} onClick={() => void exportReport('csv')}>{exporting === 'csv' ? text('正在导出 CSV…', 'Exporting CSV…') : text('导出 CSV', 'Export CSV')}</Button>
-        <Button disabled={exporting !== null} onClick={() => void exportReport('xlsx')}>{exporting === 'xlsx' ? text('正在导出 Excel…', 'Exporting Excel…') : text('导出 Excel', 'Export Excel')}</Button>
+        <Button size="small" variant="outlined" disabled={loading} onClick={() => setReload(value => value + 1)}>{text('刷新', 'Refresh')}</Button>
+        <Button size="small" variant="outlined" disabled={exporting !== null} onClick={() => void exportReport('csv')}>{exporting === 'csv' ? text('导出中…', 'Exporting…') : text('导出 CSV', 'Export CSV')}</Button>
+        <Button size="small" variant="outlined" disabled={exporting !== null} onClick={() => void exportReport('xlsx')}>{exporting === 'xlsx' ? text('导出中…', 'Exporting…') : text('导出 Excel', 'Export Excel')}</Button>
       </Stack>
     </Stack>
     {exportError && <Alert severity="error">{exportError}</Alert>}
-    {loading && <CircularProgress size={24} aria-label={text('正在加载过程监测', 'Loading process monitoring')} />}
+    {loading && <Stack direction="row" spacing={1} alignItems="center"><CircularProgress size={18} aria-label={text('正在加载过程监测', 'Loading process monitoring')} /><Typography variant="body2" color="text.secondary">{text('正在加载过程数据…', 'Loading process data…')}</Typography></Stack>}
     {error && <Alert severity="error" action={<Button onClick={() => setReload(value => value + 1)}>{text('重试', 'Retry')}</Button>}>{error}</Alert>}
     {summary && visibleOverview && <>
-      <Typography variant="body2" color="text.secondary">{text('统计生成时间：', 'Generated: ')}{qualityTime(visibleOverview.generated_at)}{text('（本地时区：', ' (local time zone: ')}{Intl.DateTimeFormat().resolvedOptions().timeZone}）</Typography>
-      <Typography variant="body2" color="text.secondary">{visibleOverview.scope_kind === 'all_source_records' ? text('全部来源记录', 'All source records') : visibleOverview.scope_kind === 'selected_patient' ? text('指定患者', 'Selected patient') : text('负责的在管患者', 'Assigned active patients')}</Typography>
-      <Grid container spacing={1.5}>{[
-        [text('筛选范围内记录', 'Filtered records'), summary.selected_total], [text('当前完整读取范围记录', 'All records in current scope'), summary.scope_total],
-        [text('缺失时间（全量）', 'Missing dates (all)'), summary.missing_date_count], [text('时间格式异常（全量）', 'Invalid dates (all)'), summary.invalid_date_count], [text('患者引用待核实（全量）', 'Unresolved patient references (all)'), summary.unresolved_patient_count],
-      ].map(([label, count]) => <Grid item xs={6} md={3} key={String(label)}><Paper variant="outlined" sx={{ p: 2 }}><Typography variant="body2" color="text.secondary">{label}</Typography><Typography variant="h5">{count}</Typography></Paper></Grid>)}</Grid>
-      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">{summary.by_status.map(item => <Chip key={item.status} label={`${statusText(source, item.status)}：${item.count}`} />)}</Stack>
+      <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(5, minmax(0, 1fr))' } }}>
+          {[
+            [text('筛选记录', 'Filtered'), summary.selected_total],
+            [text('范围总量', 'Scope total'), summary.scope_total],
+            [text('缺失时间', 'Missing date'), summary.missing_date_count],
+            [text('时间异常', 'Invalid date'), summary.invalid_date_count],
+            [text('患者待核实', 'Unresolved patient'), summary.unresolved_patient_count],
+          ].map(([label, count], idx) => (
+            <Box
+              key={String(label)}
+              sx={{
+                px: 2,
+                py: 1.5,
+                borderLeft: { xs: idx % 2 === 1 ? 1 : 0, md: idx > 0 ? 1 : 0 },
+                borderTop: { xs: idx >= 2 ? 1 : 0, md: 0 },
+                borderColor: 'divider',
+              }}
+            >
+              <Typography variant="caption" color="text.secondary">{label}</Typography>
+              <Typography variant="h5" fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums', mt: 0.25 }}>{count}</Typography>
+            </Box>
+          ))}
+        </Box>
+      </Paper>
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">{summary.by_status.map(item => <Chip key={item.status} size="small" variant="outlined" label={`${statusText(source, item.status)}：${item.count}`} />)}</Stack>
       {source === 'followup' && <Typography>{text('待医护审阅：', 'Awaiting care-team review: ')}{visibleOverview.followups.in_review_count}</Typography>}
       {source === 'followup' && visibleOverview.followups.completion && <Alert severity="info">
         {text('随访完成率：', 'Follow-up completion: ')}{visibleOverview.followups.completion.value === null ? text('无法计算', 'Unavailable') : `${(visibleOverview.followups.completion.value * 100).toFixed(1)}%`}
