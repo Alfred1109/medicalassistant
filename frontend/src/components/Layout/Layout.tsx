@@ -35,7 +35,7 @@ import { Button } from '@mui/material';
 import { NavLink } from 'react-router-dom';
 import { Back as ArrowBack } from '../common/LineIcons';
 import BrandMark from '../common/BrandMark';
-import { Translate, Apps, HomeOutlined, PeopleOutline, ChatBubbleOutline, MedicalInformationOutlined } from '@mui/icons-material';
+import { Translate, Apps, HelpOutline, HomeOutlined, PeopleOutline, ChatBubbleOutline, MedicalInformationOutlined } from '@mui/icons-material';
 import { roleMenu } from './ProfileMenu';
 import { AppDispatch, RootState } from '../../store';
 import { signOut } from '../../store/slices/authSlice';
@@ -392,7 +392,12 @@ const Layout: React.FC = () => {
               '& .MuiButton-root.active': { color:'var(--rehab-nav-ink)', bgcolor:'var(--rehab-nav-bg)', fontWeight:600 },
             }}>
               <Button data-navigation="" variant="text" component={NavLink} end state={{rootTab:true}} to={roleHome}><HomeOutlined fontSize="small" />{text('首页','Home')}</Button>
-              <Button data-navigation="" variant="text" component={NavLink} state={{rootTab:true}} to="/app/profile"><Apps fontSize="small" />{text('我的','Profile')}</Button>
+              <Button data-navigation="" variant="text" component={Link} state={{rootTab:true}} to="/app/profile"
+                className={profile && profileView !== 'help' ? 'active' : undefined}
+                aria-current={profile && profileView !== 'help' ? 'page' : undefined}><Apps fontSize="small" />{text('我的','Profile')}</Button>
+              <Button data-navigation="" variant="text" component={Link} state={{rootTab:true}} to="/app/profile?view=help"
+                className={profileView === 'help' ? 'active' : undefined}
+                aria-current={profileView === 'help' ? 'page' : undefined}><HelpOutline fontSize="small" />{text('使用帮助','Help')}</Button>
             </Box>
           ) : isMobile ? (
             <>

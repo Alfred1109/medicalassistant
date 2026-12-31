@@ -148,7 +148,7 @@ const Profile = () => {
           <Box sx={{ display:'grid', placeItems:'center', width:42, height:42, borderRadius:'var(--radius-control)', color:'primary.main', bgcolor:'action.selected' }}>{icon}</Box>
           <Box sx={{flex:1}}>{name}</Box><ChevronRight color="action" />
         </Button>)}
-      </Paper> : <><Button startIcon={<HelpOutline />} component={Link} to="/app/profile?view=help">{text('使用帮助','Help')}</Button><ProfileMenu role={user.role} /></>}
+      </Paper> : <ProfileMenu role={user.role} />}
       <Paper sx={{ display: { xs: 'flex', md: 'none' }, mt: 2, px: 2, py: 1, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' }}>
         <LanguageSwitch />
         {onLogout && <Button variant="text" color="error" onClick={onLogout} sx={{ minHeight: 44 }}>{text('退出登录', 'Sign out')}</Button>}
