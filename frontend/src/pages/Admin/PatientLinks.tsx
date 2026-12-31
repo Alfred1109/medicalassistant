@@ -19,9 +19,9 @@ import AdminQuestionnaireFlow from '../../components/Admin/AdminQuestionnaireFlo
 import { useFormExit } from '../../hooks/useFormExit';
 import { useAdminId } from '../../components/Admin/useAdminScope';
 
-export default function PatientLinks() {
+export default function PatientLinks({ embedded = false }: { embedded?: boolean } = {}) {
   const actor = useAdminId();
-  return actor ? <SourceWorkspace key={actor} /> : null;
+  return actor ? <SourceWorkspace key={actor} embedded={embedded} /> : null;
 }
 
 function parseTab(value: string | null): number {
@@ -29,7 +29,7 @@ function parseTab(value: string | null): number {
   return Number.isInteger(parsed) && parsed >= 0 && parsed <= 3 ? parsed : 0;
 }
 
-function SourceWorkspace() {
+function SourceWorkspace({ embedded = false }: { embedded?: boolean }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [guard, setGuard] = useState({ dirty: false, busy: false });
   const exit = useFormExit(guard.dirty, guard.busy, () => {});
@@ -148,9 +148,11 @@ function SourceWorkspace() {
 
   return <Box>
     {exit.prompt}
-    <WorkspaceHeading mb={1} title={uiLabel('患者与问卷来源')}>
-      <AdminQuestionnaireFlow compact />
-    </WorkspaceHeading>
+    {!embedded && (
+      <WorkspaceHeading mb={1} title={uiLabel('患者与问卷来源')}>
+        <AdminQuestionnaireFlow compact />
+      </WorkspaceHeading>
+    )}
     <Paper variant="outlined" sx={{ px: 1.5, py: 1.25, mb: 1 }}>
       <TextField size="small" select fullWidth label={uiLabel('来源项目')} value={projectId || ''} onChange={event => {
         changeSelection(event.target.value, id => {

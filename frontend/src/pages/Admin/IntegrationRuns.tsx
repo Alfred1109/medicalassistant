@@ -268,7 +268,7 @@ function runKindLabel(kind: string, text: ReturnType<typeof useInterface>['text'
   return kind;
 }
 
-export default function IntegrationRuns() {
+export default function IntegrationRuns({ embedded = false }: { embedded?: boolean } = {}) {
   const { label: uiLabel, text } = useInterface();
   const [tab, setTab] = useState(0);
   const [onlyFailed, setOnlyFailed] = useState(false);
@@ -428,13 +428,17 @@ export default function IntegrationRuns() {
   const visibleRuns = onlyFailed ? runs.filter(item => item.status === 'failed') : runs;
 
   return <Box>
-    <WorkspaceHeading mb={0.5} title={uiLabel('同步记录')}>
-      <AdminQuestionnaireFlow compact />
-    </WorkspaceHeading>
-    <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-      {text('记录两类同步：① 项目人员与问卷目录（每 5 分钟）；② 患者提交后答卷的状态更新。',
-        'Tracks two sync streams: (1) project people and questionnaire catalogs (every 5m); (2) post-submission response state updates.')}
-    </Typography>
+    {!embedded && (
+      <>
+        <WorkspaceHeading mb={0.5} title={uiLabel('同步记录')}>
+          <AdminQuestionnaireFlow compact />
+        </WorkspaceHeading>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          {text('记录两类同步：① 项目人员与问卷目录（每 5 分钟）；② 患者提交后答卷的状态更新。',
+            'Tracks two sync streams: (1) project people and questionnaire catalogs (every 5m); (2) post-submission response state updates.')}
+        </Typography>
+      </>
+    )}
 
     <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
       <Chip size="small" variant="outlined" color={autoEnabledCount > 0 ? 'primary' : 'default'}
