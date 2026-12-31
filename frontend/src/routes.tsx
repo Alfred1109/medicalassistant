@@ -110,6 +110,7 @@ const AccessApplications = React.lazy(() => import('./pages/Admin/AccessApplicat
 const ResearchTasks = React.lazy(() => import('./pages/Admin/ResearchTasks'));
 const IntegrationRuns = React.lazy(() => import('./pages/Admin/IntegrationRuns'));
 const ProjectSyncConfig = React.lazy(() => import('./pages/Admin/ProjectSyncConfig'));
+const AccessAndBindings = React.lazy(() => import('./pages/Admin/AccessAndBindings'));
 const ClinicalWorkbench = React.lazy(() => import('./pages/Clinical/ClinicalWorkbench'));
 const IcfWorkbenchPage = React.lazy(() => import('./pages/Clinical/IcfWorkbenchPage'));
 const HealthManagerManagement = React.lazy(() => import('./pages/Admin/HealthManagerManagement'));
@@ -355,6 +356,7 @@ const ROUTE_ELEMENTS: Record<string, React.ReactNode> = {
   'admin.doctors': <DoctorManagement />,
   'admin.patients': <AdminPatientManagement />,
   'admin.project-sync': <ProjectSyncConfig />,
+  'admin.access-bindings': <AccessAndBindings />,
   'admin.patient-links': <PatientLinks />,
   'admin.form-fill': <FormFillTasksPage />,
   'admin.form-fill.detail': <FormFillEmbedPage />,

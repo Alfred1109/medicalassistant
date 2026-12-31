@@ -254,6 +254,7 @@ export const APP_ROUTES: AppRouteNode[] = [
       { id: 'admin.doctors', path: 'doctors', menu: { name: '医生管理', icon: 'doctor' } },
       { id: 'admin.patients', path: 'patients', menu: { name: '患者管理', icon: 'patient' } },
       { id: 'admin.project-sync', path: 'project-sync', menu: { name: '同步配置', icon: 'link' } },
+      { id: 'admin.access-bindings', path: 'access-bindings', menu: { name: '接入与绑定', icon: 'admin' } },
       { id: 'admin.patient-links', path: 'patient-links', menu: { name: '患者与问卷来源', icon: 'assignment' } },
       { id: 'admin.form-fill', path: 'form-fill', menu: { name: '问卷填报', icon: 'assignment' } },
       { id: 'admin.form-fill.detail', path: 'form-fill/:taskId', hidden: true },
@@ -362,22 +363,21 @@ export const NAV_SECTIONS: NavGroup[] = [
     'patient.contact-doctor',
   ]),
   ...Object.values(CLINICAL_SECTIONS).flatMap(tabs => Object.values(tabs).flat()),
-  group('admin-people', '机构与人员', ADMIN_ROLES, [
-    'admin.organizations', 'admin.patients', 'admin.doctors', 'admin.health-managers',
+  group('admin-org-access', '机构与接入', ADMIN_ROLES, [
+    'admin.organizations', 'admin.doctors', 'admin.health-managers', 'admin.patients',
+    'admin.project-sync', 'admin.access-bindings',
   ], 'admin'),
-  group('admin-sources', '数据接入与人员导入', ADMIN_ROLES, ['admin.project-sync']),
-  group('admin-accounts', '账号与权限', ADMIN_ROLES, [
-    'admin.access-applications', 'admin.account-bindings', { routeId: 'admin.permission-audit', name: '权限审计', icon: 'admin' },
+  group('admin-care', '临床与服务', ADMIN_ROLES, [
+    'admin.clinical', 'admin.form-fill', 'rehab-assessment', 'rehab-plans',
+    'admin.devices', 'admin.service-packages',
   ]),
-  group('admin-care', '康复业务管理', ADMIN_ROLES, [
-    'admin.clinical', 'admin.form-fill', 'rehab-assessment', 'rehab-plans', 'exercises', 'exercise-recommendations', 'agents',
-  ]),
-  group('admin-services', '设备与服务', ADMIN_ROLES, ['admin.devices', 'admin.service-packages']),
-  group('admin-quality', '数据分析与质控', ADMIN_ROLES, [
-    'admin.visualization', 'report-schedules', 'quality-control', 'research-tasks', 'content-review',
+  group('admin-resources-quality', '资源、数据与质控', ADMIN_ROLES, [
+    'exercises', 'agents', 'content-review',
+    'admin.visualization', 'report-schedules', 'quality-control',
   ]),
   group('admin-settings', '系统与安全', ADMIN_ROLES, [
-    'admin.tags', { routeId: 'admin.settings', name: '平台设置', icon: 'tune' }, 'admin.audit-logs',
+    { routeId: 'admin.settings', name: '平台设置', icon: 'tune' }, 'admin.tags',
+    { routeId: 'admin.permission-audit', name: '权限审计', icon: 'admin' }, 'admin.audit-logs',
   ]),
 ];
 

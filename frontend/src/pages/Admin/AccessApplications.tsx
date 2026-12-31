@@ -165,12 +165,12 @@ function Review({ row, close, completed, refresh }: { row: Application; close: (
   </Dialog>;
 }
 
-export default function AccessApplications() {
+export default function AccessApplications({ embedded = false }: { embedded?: boolean } = {}) {
   const actor = useSelector((state: RootState) => state.auth.user);
-  return actor?.role === 'admin' ? <ApplicationQueue key={actor.id} /> : null;
+  return actor?.role === 'admin' ? <ApplicationQueue key={actor.id} embedded={embedded} /> : null;
 }
 
-function ApplicationQueue() {
+function ApplicationQueue({ embedded = false }: { embedded?: boolean }) {
   const { text, preferences } = useInterface();
   const [params, setParams] = useSearchParams();
   const filter = params.get('status');
@@ -185,9 +185,15 @@ function ApplicationQueue() {
   const [notice, setNotice] = useState('');
   const dateFormat = new Intl.DateTimeFormat(preferences.language, { dateStyle: 'medium', timeStyle: 'short' });
   return <Stack spacing={2}>
-    <WorkspaceHeading mb={0} title={text('接入申请', 'Access applications')}>
-      <Button startIcon={<Refresh />} disabled={rows.loading} onClick={rows.reload}>{text('刷新列表', 'Refresh list')}</Button>
-    </WorkspaceHeading>
+    {!embedded ? (
+      <WorkspaceHeading mb={0} title={text('接入申请', 'Access applications')}>
+        <Button startIcon={<Refresh />} disabled={rows.loading} onClick={rows.reload}>{text('刷新列表', 'Refresh list')}</Button>
+      </WorkspaceHeading>
+    ) : (
+      <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <Button size="small" startIcon={<Refresh />} disabled={rows.loading} onClick={rows.reload}>{text('刷新列表', 'Refresh list')}</Button>
+      </Box>
+    )}
     {notice && <Alert severity="success" onClose={() => setNotice('')}>{notice}</Alert>}
     <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
       <Tabs value={status} variant="fullWidth" aria-label={text('申请状态', 'Application status')}

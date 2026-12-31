@@ -57,12 +57,12 @@ function BindingResultCard({ result, title }: { result: AccountBinding | null; t
   );
 }
 
-export default function AccountBindings() {
+export default function AccountBindings({ embedded = false }: { embedded?: boolean } = {}) {
   const actor = useAdminId();
-  return actor ? <BindingWorkspace key={actor} /> : null;
+  return actor ? <BindingWorkspace key={actor} embedded={embedded} /> : null;
 }
 
-function BindingWorkspace() {
+function BindingWorkspace({ embedded = false }: { embedded?: boolean }) {
   const { label: uiLabel } = useInterface();
   const [disable, setDisable] = useState(false);
   const [patient, setPatient] = useState('');
@@ -111,7 +111,7 @@ function BindingWorkspace() {
     }
   };
   return <Box sx={{ overflowWrap: 'anywhere' }}>
-    <WorkspaceHeading title={uiLabel('账号绑定管理')} />
+    {!embedded && <WorkspaceHeading title={uiLabel('账号绑定管理')} />}
     <Tabs value={Number(disable)} onChange={(_, next) => exit.requestChange(() => { reset(); setDisable(!!next); })}>
       <Tab label={uiLabel('创建绑定')} /><Tab label={uiLabel('停用绑定')} />
     </Tabs>
