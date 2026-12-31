@@ -1,4 +1,5 @@
 import ReportUpload from './ReportUpload';
+import SectionDisclosure from '../../components/common/SectionDisclosure';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Alert, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel,
@@ -146,14 +147,13 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
           <Typography variant="body2">{text('关联报告', 'Linked reports')}</Typography>{record.proposal.report_ids.map(reportLink)}
         </Stack>}
         {record.review && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{text('医生意见', 'Doctor note')} · {record.review.note}</Typography>}
-        {!!record.history.length && <details>
-          <summary>{text('查看历次提交', 'View prior submissions')}</summary>
-          {record.history.map(version => <Stack spacing={0.5} key={version.revision} sx={{ mt: 1 }}>
+        {!!record.history.length && <SectionDisclosure title={text('查看历次提交', 'View prior submissions')}>
+          {record.history.map(version => <Stack spacing={0.5} key={version.revision} sx={{ '& + &': { mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider' } }}>
             <Typography fontWeight={600}>{formatAppDate(version.submitted_at, 'minute', { assumeUtc: true })}</Typography>
             {showProposal(version.proposal)}
             {version.review && <Typography variant="body2">{text('医生意见', 'Doctor note')} · {version.review.note}</Typography>}
           </Stack>)}
-        </details>}
+        </SectionDisclosure>}
         {role === 'doctor' && record.status === 'pending' && <>
           <TextField label={text('核对说明', 'Review note')} value={note} multiline required inputProps={{ maxLength: 1000 }}
             onChange={event => setNote(event.target.value)} disabled={saving} />
@@ -184,17 +184,16 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
           <TextField label={text('治疗通路（可选）', 'Access (optional)')} value={draft.access}
             onChange={change('access')} inputProps={{ maxLength: 500 }} />
           <Typography variant="body2">{text('关联本人已上传的检查报告（可选，最多 6 份）', 'Link up to six uploaded reports (optional)')}</Typography>
-          <details>
-            <summary style={{cursor:'pointer',paddingBlock:10}}>{text('上传新的检查报告','Upload a new test report')}</summary>
-            <Typography variant="body2" color="text.secondary" sx={{mb:2}}>{text('上传后会自动勾选。即使取消入组，报告也会保存在健康档案中。','Reports are selected automatically and stay in your records even if you cancel intake.')}</Typography>
+          <SectionDisclosure title={text('上传新的检查报告', 'Upload a new test report')}>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{text('上传后会自动勾选。即使取消入组，报告也会保存在健康档案中。', 'Reports are selected automatically and stay in your records even if you cancel intake.')}</Typography>
             <ReportUpload patientId={patientId} onBusy={setUploading} disabled={draft.report_ids.length >= 6}
               onUploaded={report => {
                 const { id } = report;
                 setUploaded([...Array.from(choices.values()).filter(item => item.id !== id && draft.report_ids.includes(item.id)), report]);
-                setDraft(current => current.report_ids.includes(id) ? current : {...current,report_ids:[...current.report_ids,id]});
+                setDraft(current => current.report_ids.includes(id) ? current : { ...current, report_ids: [...current.report_ids, id] });
                 reports.reload();
               }} />
-          </details>
+          </SectionDisclosure>
           {reports.loading && <Typography variant="body2">{text('正在读取报告…', 'Loading reports…')}</Typography>}
           {Boolean(reports.error) && <Alert severity="warning" action={<Button onClick={reports.reload}>{text('重试','Retry')}</Button>}>{text('报告暂时无法读取，可以先填写资料。', 'Reports are unavailable. Intake can still be completed.')}</Alert>}
           {Array.from(choices.values()).map(report => <FormControlLabel key={report.id}

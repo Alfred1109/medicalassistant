@@ -1,4 +1,5 @@
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
+import SectionDisclosure from '../../components/common/SectionDisclosure';
 import { useDecision } from '../../hooks/useDecision';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
@@ -149,10 +150,9 @@ const AgentDetail = () => {
       <Paper elevation={0} sx={{ p: { xs: 1.5, sm: 2, md: 3 }, border: 1, borderColor: 'divider', borderRadius: 'var(--radius-panel)' }}>
         <ClinicalConversation key={scope} id={selectedAgent._id} task={selectedAgent.builtin ? selectedAgent.description : undefined} />
       </Paper>
-      <Box component="details" key={scope} sx={{ overflowWrap: 'anywhere', mt: 1,
-        '& summary': { cursor: 'pointer', color: 'primary.main', py: 1.5 } }}>
-        <summary>{uiLabel('助手信息')}</summary>
-          <Paper variant="outlined" sx={{ p: 2 }}>
+      <Box key={scope} sx={{ overflowWrap: 'anywhere', mt: 2 }}>
+        <SectionDisclosure title={uiLabel('助手信息')}>
+          <Stack spacing={1}>
             
             <Typography variant="body1" gutterBottom>
               <strong>{uiLabel("类型：")}</strong> {selectedAgent.builtin ? text('内置助手','Built-in') : selectedAgent.type || text('自建助手','Custom')}
@@ -171,16 +171,16 @@ const AgentDetail = () => {
               <strong>{uiLabel("更新时间：")}</strong> {formatAppDate(selectedAgent.updated_at, 'locale', { invalid: 'Invalid Date' })}
             </Typography>
             </>}
-          </Paper>
+          </Stack>
           
           {selectedAgent.parameters && Object.keys(selectedAgent.parameters).length > 0 && (
-            <Paper sx={{ p: 3 }}>
-              <Typography variant="h6" gutterBottom>{uiLabel("参数配置")}</Typography>
-              <Divider sx={{ mb: 2 }} />
+            <Paper variant="outlined" sx={{ p: 2, mt: 2 }}>
+              <Typography variant="subtitle1" fontWeight={600} gutterBottom>{uiLabel("参数配置")}</Typography>
+              <Divider sx={{ mb: 1 }} />
               
-              <List>
+              <List dense>
                 {Object.entries(selectedAgent.parameters).map(([key, value]) => (
-                  <ListItem key={key} sx={{ py: 1 }}>
+                  <ListItem key={key} sx={{ py: 0.5 }}>
                     <ListItemText 
                       primary={<strong>{key}</strong>} 
                       secondary={typeof value === 'object' ? JSON.stringify(value) : String(value)} 
@@ -190,6 +190,7 @@ const AgentDetail = () => {
               </List>
             </Paper>
           )}
+        </SectionDisclosure>
       </Box>
     </Container>
   );

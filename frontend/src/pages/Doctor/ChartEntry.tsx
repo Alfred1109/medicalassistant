@@ -1,4 +1,5 @@
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
+import SectionDisclosure from '../../components/common/SectionDisclosure';
 import PreparationReturn from '../../components/common/PreparationReturn';
 import { useDecision } from '../../hooks/useDecision';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -159,15 +160,18 @@ function Editor({ chart, url, doctor, historical, switchTo, onSaved, onChange, r
   return <Paper component="form" onSubmit={save} autoComplete="off" variant="outlined" sx={{p:{xs:2,sm:3}}}>
     {prompt}
     <Stack spacing={2.5}>
-      {!!chart.timeline?.length && <Box component="details">
-        <summary style={{cursor:'pointer'}}>就诊时间轴 · {chart.timeline.length} 次记录</summary>
-        {chart.timeline.map(v => <Box key={v.encounter} sx={{mt:2}}>
-          <Typography>{v.date} · {v.author} · {v.complaint}</Typography>
-          {v.revisions.map((n,i) => <Button key={n} disabled={busy || n === record?.revision}
-            onClick={() => switchTo(n === revision ? undefined : n)}>
-            第 {n} 版{i === 0 && ' · 本次最新'}</Button>)}
-        </Box>)}
-      </Box>}
+      {!!chart.timeline?.length && <SectionDisclosure title={`就诊时间轴 · ${chart.timeline.length} 次记录`}>
+        <Stack spacing={1.5}>
+          {chart.timeline.map(v => <Box key={v.encounter}>
+            <Typography variant="body2">{v.date} · {v.author} · {v.complaint}</Typography>
+            <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap mt={0.5}>
+              {v.revisions.map((n, i) => <Button size="small" key={n} disabled={busy || n === record?.revision}
+                onClick={() => switchTo(n === revision ? undefined : n)}>
+                第 {n} 版{i === 0 && ' · 本次最新'}</Button>)}
+            </Stack>
+          </Box>)}
+        </Stack>
+      </SectionDisclosure>}
       {!historical && record && <Stack spacing={1}>
         <Typography variant="h6" component="h2">临床事实 · 医生确认</Typography>
         {confirmed ? <>
@@ -175,15 +179,16 @@ function Editor({ chart, url, doctor, historical, switchTo, onSaved, onChange, r
           <Typography>诊断：{confirmed.diagnoses.join('、') || '未列出'}<br/>
             过敏原：{confirmed.allergens.join('、') || '未列出'}<br/>
             禁用关键词：{confirmed.prohibited.join('、') || '未列出'}<br/>核对说明：{confirmed.reason}</Typography>
-          {!!chart.fact_history?.length && <Box component="details">
-            <summary style={{cursor:'pointer'}}>查看历次确认与更正</summary>
-            {chart.fact_history.map(item => <Box key={item.version} mt={1.5}>
-              <Typography variant="body2">事实第 {item.version} 版 · {item.author_name} · {new Date(item.at).toLocaleString()}</Typography>
-              <Typography variant="body2">诊断：{item.diagnoses.join('、') || '未列出'} · 过敏原：{item.allergens.join('、') || '未列出'}
-                <br/>禁用关键词：{item.prohibited.join('、') || '未列出'} · {item.reason}</Typography>
-              <Button disabled={busy || item.revision === revision} onClick={() => switchTo(item.revision)}>核对病历第 {item.revision} 版</Button>
-            </Box>)}
-          </Box>}
+          {!!chart.fact_history?.length && <SectionDisclosure title="查看历次确认与更正">
+            <Stack spacing={1.5}>
+              {chart.fact_history.map(item => <Box key={item.version}>
+                <Typography variant="body2" fontWeight={600}>事实第 {item.version} 版 · {item.author_name} · {new Date(item.at).toLocaleString()}</Typography>
+                <Typography variant="body2" color="text.secondary">诊断：{item.diagnoses.join('、') || '未列出'} · 过敏原：{item.allergens.join('、') || '未列出'}
+                  <br />禁用关键词：{item.prohibited.join('、') || '未列出'} · {item.reason}</Typography>
+                <Button size="small" disabled={busy || item.revision === revision} onClick={() => switchTo(item.revision)}>核对病历第 {item.revision} 版</Button>
+              </Box>)}
+            </Stack>
+          </SectionDisclosure>}
           {confirmed.revision !== revision && <Alert severity="warning">病历已有更新。原确认事实仍有效，请医生复核。</Alert>}
         </> : <Typography variant="body2">尚未确认。病历正文不直接参与处方检查。</Typography>}
         {doctor && !reviewing && !newVisit && <Box><Button disabled={busy || dirty} onClick={() => {

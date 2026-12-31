@@ -1,4 +1,5 @@
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
+import SectionDisclosure from '../../components/common/SectionDisclosure';
 import { formDialogSx, useFormExit } from '../../hooks/useFormExit';
 import { useSearchParams } from 'react-router-dom';
 import { contentRegisterPath as PATH, contentStatuses as STATUS, listReferences, type ReferenceStatus } from '../../services/contentRegister';
@@ -228,10 +229,11 @@ function EntryDialog({ entryId, admin, close, onSaved }: { entryId: string; admi
             {' · '}{event.actor_id}{event.reviewer && ' → ' + event.reviewer.name}
             {event.note && ' · ' + event.note}
           </Typography>
-          {event.metadata && <details>
-            <summary>{text('查看这一版材料信息', 'View material details for this version')}</summary>
-            {fields.map(({ key, label }) => <Typography key={key} variant="body2">{label} · {event.metadata?.[key]}</Typography>)}
-          </details>}
+          {event.metadata && <SectionDisclosure title={text('查看这一版材料信息', 'View material details for this version')}>
+            <Stack spacing={0.5}>
+              {fields.map(({ key, label }) => <Typography key={key} variant="body2">{label} · {event.metadata?.[key]}</Typography>)}
+            </Stack>
+          </SectionDisclosure>}
         </Stack>)}
       </Stack>}
     </Stack></DialogContent>

@@ -1,6 +1,6 @@
 import { recordTable } from '../../components/common/recordTable';
 import { useEffect, useState } from 'react';
-import { Alert, Box, Button, Checkbox, CircularProgress, FormControlLabel, Paper, Stack, Table,
+import { Alert, Button, Checkbox, CircularProgress, FormControlLabel, Paper, Stack, Table,
   TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow } from '@mui/material';
 import { qualityApi } from '../../services/quality';
 import type { QualityIssue, QualityPage } from '../../types/quality';
@@ -45,20 +45,24 @@ export default function QualityIssueList({ patientId, actor, patientNames, onOpe
   }, [key, refresh, reload, actor.id]);
   const visible = responseKey === key ? response : null;
   return <Stack spacing={2}>
-    <Box component="details" sx={{ '& summary': { cursor: 'pointer', minHeight: 44, py: 1, color: 'primary.main', overflowWrap: 'anywhere' } }}>
-      <summary>{text('筛选问题', 'Filter issues')} · {status ? statusName(status as QualityIssue['status']) : text('全部状态', 'All statuses')}{mine ? ` · ${text('只看分派给我', 'Assigned to me')}` : ''}</summary>
-    <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" role="group" aria-label={text('问题状态','Issue status')}
-      sx={{ display:{xs:'grid',sm:'flex'}, gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,5.5rem),1fr))',
-        '& button':{overflowWrap:'anywhere'} }}>
-      {['', ...Object.keys(issueStatusLabels)].map(key =>
-        <Button key={key} variant={status === key ? 'contained' : 'outlined'} aria-pressed={status === key}
-          sx={{minHeight:44,minWidth:0,px:1}} onClick={() => {setStatus(key);setPage(0);}}>
-          {key ? statusName(key as QualityIssue['status']) : text('全部','All')}
-        </Button>)}
-    </Stack>
-      {actor.role !== 'admin' && <FormControlLabel control={<Checkbox checked={mine} onChange={event => { setMine(event.target.checked); setPage(0); }} />} label={text('只看分派给我', 'Assigned to me')} />}
-    </Box>
-    <Button sx={{ alignSelf: 'flex-start' }} disabled={loading} onClick={() => setReload(value => value + 1)}>{text('刷新问题列表', 'Refresh issues')}</Button>
+    <Paper variant="outlined" sx={{ p: 2 }}>
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', md: 'center' }} justifyContent="space-between" flexWrap="wrap" useFlexGap>
+        <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" role="group" aria-label={text('问题状态', 'Issue status')}>
+          {['', ...Object.keys(issueStatusLabels)].map(key => (
+            <Button key={key} size="small" variant={status === key ? 'contained' : 'outlined'} aria-pressed={status === key}
+              onClick={() => { setStatus(key); setPage(0); }}>
+              {key ? statusName(key as QualityIssue['status']) : text('全部', 'All')}
+            </Button>
+          ))}
+        </Stack>
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+          {actor.role !== 'admin' && (
+            <FormControlLabel control={<Checkbox size="small" checked={mine} onChange={event => { setMine(event.target.checked); setPage(0); }} />} label={text('只看分派给我', 'Assigned to me')} />
+          )}
+          <Button size="small" variant="outlined" disabled={loading} onClick={() => setReload(value => value + 1)}>{text('刷新', 'Refresh')}</Button>
+        </Stack>
+      </Stack>
+    </Paper>
     {loading && <CircularProgress size={24} aria-label={text('正在加载过程问题', 'Loading issues')} />}{error && <Alert severity="error" action={<Button onClick={() => setReload(value => value + 1)}>{text('重试', 'Retry')}</Button>}>{error}</Alert>}
     {visible && <>
       {visible.items.length === 0 ? <Alert severity="info">{text('当前范围暂无可查看问题，不能据此判定没有历史问题或过程已达标。', 'No issues are available in this scope. This does not establish that there is no history or that the process met its target.')}</Alert> : <TableContainer component={Paper} variant="outlined"><Table sx={[{minWidth:650}, recordTable]} size="small" aria-label={text('人工问题处置列表', 'Issue handling list')}>

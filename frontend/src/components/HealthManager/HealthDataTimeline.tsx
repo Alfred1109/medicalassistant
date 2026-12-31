@@ -602,9 +602,7 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
         <Divider sx={{ mb: 1 }} />
         
         {/* 过滤器区域 */}
-        <Box component="details" sx={{ mb: 2, '& summary': { cursor: 'pointer', minHeight: 44, py: 1, color: 'primary.main', overflowWrap: 'anywhere' } }}>
-          <summary>{text('筛选与分组', 'Filters and grouping')} · {text(timeRangeOptions.find(option => option.value === timeRange)?.label || timeRange, timeRangeEnglish[timeRange] || timeRange)} · {text(groupByOptions.find(option => option.value === groupBy)?.label || groupBy, groupByEnglish[groupBy] || groupBy)} · {selectedTypes.length === availableTypes.length ? text('全部类型', 'All types') : selectedTypes.map(typeLabel).join('、')}{searchTerm ? ` · ${text('搜索', 'Search')}: ${searchTerm}` : ''}</summary>
-        <Box sx={{ mb: 2, mt: 1 }}>
+        <Box sx={{ mb: 2, mt: 1.5, p: 1.5, borderRadius: 'var(--radius-panel)', border: 1, borderColor: 'divider' }}>
           <Grid container spacing={2}>
             <Grid item xs={12} sm={4}>
               <FormControl fullWidth size="small">
@@ -652,10 +650,8 @@ const HealthDataTimeline: React.FC<HealthDataTimelineProps> = ({
               />
             </Grid>
           </Grid>
-        </Box>
-        
         {/* 数据类型选择器 */}
-        <Box mb={3}>
+        <Box mt={2}>
           <Typography variant="subtitle2" gutterBottom>{uiLabel("数据类型:")}</Typography>
           <Stack direction="row" spacing={1} flexWrap="wrap">
             {availableTypes.map(type => (

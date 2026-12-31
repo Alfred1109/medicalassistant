@@ -1,4 +1,5 @@
 import AutoAwesome from '@mui/icons-material/AutoAwesome';
+import SectionDisclosure from '../../components/common/SectionDisclosure';
 import { ReportPeriods } from './ReportPeriods';
 import { CareVisit, VisitLink } from './CareVisit';
 import type { Overview } from './PlanOverview';
@@ -242,12 +243,13 @@ export default function Episode({ planId, patientId, doctor, disabled, onSaved, 
             <Divider />
             <Stack spacing={1}>
               <Typography component="h3" variant="subtitle1">全程协作助手</Typography>
-              {!!data.decisions?.length && <Box component="details">
-                <summary style={{cursor:'pointer'}}>我的近期协作记录</summary>
-                {data.decisions.map((d,i) => <Typography key={i} variant="body2" mt={1}>
-                  {time(d.at)} · {d.source === 'model' ? 'AI 排序' : '规则'} · {d.decision === 'use' ? '采纳为参考' : '不采纳'}：{d.note}
-                </Typography>)}
-              </Box>}
+              {!!data.decisions?.length && <SectionDisclosure title="我的近期协作记录">
+                <Stack spacing={1}>
+                  {data.decisions.map((d, i) => <Typography key={i} variant="body2">
+                    {time(d.at)} · {d.source === 'model' ? 'AI 排序' : '规则'} · {d.decision === 'use' ? '采纳为参考' : '不采纳'}：{d.note}
+                  </Typography>)}
+                </Stack>
+              </SectionDisclosure>}
               {receipt && <Alert ref={analysisResult} tabIndex={-1} severity="success">{receipt.message}{createdVisit && !busy && !dirty && !note.trim() && !outcome && !summary.trim() && <VisitLink patientId={patientId} id={createdVisit} />}</Alert>}
               {receipt?.adopted && onStage && !data.closed &&
                 <Stack direction="row" useFlexGap flexWrap="wrap">

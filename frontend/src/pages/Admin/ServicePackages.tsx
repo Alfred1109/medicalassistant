@@ -1,6 +1,7 @@
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
+import SectionDisclosure from '../../components/common/SectionDisclosure';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Alert, Box, Button, Checkbox, Chip, FormControlLabel, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Button, Checkbox, Chip, FormControlLabel, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -125,13 +126,14 @@ function PatientGrants({ organization, patientId, definitions }: {
         <Typography variant="body2">有效期 {formatAppDate(item.starts_at, 'minute')} 至 {formatAppDate(item.ends_at, 'minute')}</Typography>
         <Typography variant="body2">分配时间 {formatAppDate(item.granted_at, 'minute')}</Typography>
         {item.revoked_at && <Typography variant="body2">撤销时间 {formatAppDate(item.revoked_at, 'minute')} · {item.revoke_reason}</Typography>}
-        {item.previous_grants.length > 0 && <Box component="details">
-          <summary>历史分配（{item.previous_grants.length}）</summary>
-          {item.previous_grants.map(entry => <Typography key={entry.request_id} variant="body2" sx={{ mt: 0.5 }}>
-            {formatAppDate(entry.granted_at, 'minute')} 分配 · 有效期 {formatAppDate(entry.starts_at, 'minute')} 至 {formatAppDate(entry.ends_at, 'minute')}
-            {entry.revoked_at && ` · ${formatAppDate(entry.revoked_at, 'minute')} 撤销 · ${entry.revoke_reason || '未记录原因'}`}
-          </Typography>)}
-        </Box>}
+        {item.previous_grants.length > 0 && <SectionDisclosure title={`历史分配（${item.previous_grants.length}）`}>
+          <Stack spacing={0.75}>
+            {item.previous_grants.map(entry => <Typography key={entry.request_id} variant="body2">
+              {formatAppDate(entry.granted_at, 'minute')} 分配 · 有效期 {formatAppDate(entry.starts_at, 'minute')} 至 {formatAppDate(entry.ends_at, 'minute')}
+              {entry.revoked_at && ` · ${formatAppDate(entry.revoked_at, 'minute')} 撤销 · ${entry.revoke_reason || '未记录原因'}`}
+            </Typography>)}
+          </Stack>
+        </SectionDisclosure>}
         {item.status !== 'revoked' && item.status !== 'expired' && <Button size="small" color="warning" sx={{ alignSelf: 'flex-start' }}
           disabled={busy} onClick={() => { setRevoking(item); setReason(''); }}>
           撤销分配

@@ -45,7 +45,7 @@ const selectExercises = createSelector(
 import { bodyParts, difficultyLevels } from './filters';
 
 const Exercises: React.FC = () => {
-  const { label: uiLabel, text } = useInterface();
+  const { label: uiLabel } = useInterface();
   const dispatch = useDispatch<AppDispatch>();
   const exercises = useSelector(selectExercises);
   const { loading, error } = useReduxSelector((state: RootState) => state.rehab);
@@ -141,10 +141,6 @@ const Exercises: React.FC = () => {
               size="small"
             />
           </Grid>
-          <Grid item xs={12}>
-            <Box component="details" sx={{ '& summary': { cursor: 'pointer', color: 'primary.main', py: 1 }, '& .MuiGrid-container': { mt: 0 } }}>
-              <summary>{text('筛选', 'Filters')}{(bodyPartFilter !== 'all' || difficultyFilter !== 'all') && ` (${(bodyPartFilter !== 'all' ? 1 : 0) + (difficultyFilter !== 'all' ? 1 : 0)})`}</summary>
-              <Grid container spacing={2}>
           <Grid item xs={12} sm={6}>
             <FormControl fullWidth size="small">
               <InputLabel id="body-part-filter-label">{uiLabel("身体部位")}</InputLabel>
@@ -180,9 +176,6 @@ const Exercises: React.FC = () => {
                 ))}
               </Select>
             </FormControl>
-          </Grid>
-              </Grid>
-            </Box>
           </Grid>
         </Grid>
       </Paper>

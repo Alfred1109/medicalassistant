@@ -18,6 +18,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Stack,
   Alert,
   MenuItem,
 } from '@mui/material';
@@ -94,7 +95,7 @@ function Directory() {
   };
   const rows = data?.filter(row => kind === null || (row.type || '') === kind).filter(row => [row.name, row.id, row.address, row.type, types[row.type || ''], row.contact_person, row.contact_phone]
     .some(field => field?.toLowerCase().includes(keyword.trim().toLowerCase())));
-  const field = (key: keyof typeof empty, label: string) => <TextField fullWidth margin="dense" autoFocus={key === 'name'}
+  const field = (key: keyof typeof empty, label: string) => <TextField fullWidth autoFocus={key === 'name'}
     required={key === 'name'} disabled={busy} label={uiLabel(label)} value={draft[key]}
     onChange={e => { setFailure(''); setDraft({ ...draft, [key]: e.target.value }); }} />;
 
@@ -127,20 +128,22 @@ function Directory() {
     <Dialog open={creating || !!target} onClose={exit.requestClose} fullWidth maxWidth="sm" sx={formDialogSx}>
       <DialogTitle>{uiLabel(creating ? '添加机构' : action + '机构')}</DialogTitle>
       <DialogContent dividers>
-        {failure && <Alert severity="error">{failure}</Alert>}
-        {creating && <>
-          {field('name', '机构名称')}
-          <TextField fullWidth select margin="dense" label={uiLabel('机构类型')} disabled={busy} value={draft.type}
-            onChange={e => setDraft({ ...draft, type: e.target.value })}>
-            {Object.entries(types).map(([key, value]) => <MenuItem key={key} value={key}>{uiLabel(value)}</MenuItem>)}
-          </TextField>
-          {field('address', '地址')}{field('person', '联系人')}{field('phone', '联系电话')}
-        </>}
-        {target && <>
-          <Typography variant="subtitle1">{target.name}</Typography>
-          <Typography sx={{ mb: 2 }}>机构 ID：{target.id}</Typography>
-          <Alert severity={active ? 'info' : 'warning'}>{active ? '已停用 → 正常' : '正常 → 已停用'}。仅变更机构状态，不修改成员角色。</Alert>
-        </>}
+        <Stack spacing={2} sx={{ pt: 0.5 }}>
+          {failure && <Alert severity="error">{failure}</Alert>}
+          {creating && <>
+            {field('name', '机构名称')}
+            <TextField fullWidth select label={uiLabel('机构类型')} disabled={busy} value={draft.type}
+              onChange={e => setDraft({ ...draft, type: e.target.value })}>
+              {Object.entries(types).map(([key, value]) => <MenuItem key={key} value={key}>{uiLabel(value)}</MenuItem>)}
+            </TextField>
+            {field('address', '地址')}{field('person', '联系人')}{field('phone', '联系电话')}
+          </>}
+          {target && <>
+            <Typography variant="subtitle1">{target.name}</Typography>
+            <Typography color="text.secondary">机构 ID：{target.id}</Typography>
+            <Alert severity={active ? 'info' : 'warning'}>{active ? '已停用 → 正常' : '正常 → 已停用'}。仅变更机构状态，不修改成员角色。</Alert>
+          </>}
+        </Stack>
       </DialogContent>
       <DialogActions>
         <Button disabled={busy} onClick={exit.requestClose}>{uiLabel('取消')}</Button>
