@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, Dialog, DialogContent, DialogTitle, IconButton, Paper, Stack,
+import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, DialogTitle, IconButton, Paper, Stack,
   Tab, Tabs, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { deviceGateway, DeviceDataItem } from '../../services/deviceService';
 import { useInterface } from '../../interface/InterfaceProvider';
@@ -136,9 +136,20 @@ function recordLabel(row: DeviceDataItem) {
 type Archive = 'ecg' | 'history' | 'capture';
 const pageSize = 12;
 
+const OVERVIEW_SLOTS: { key: string; label: string; tab: Archive; kinds: string[] }[] = [
+  { key: 'daily', label: '日常(心率/步数/血氧)', tab: 'history', kinds: ['daily', 'steps', 'stepActivity'] },
+  { key: 'sleep', label: '睡眠', tab: 'history', kinds: ['sleep'] },
+  { key: 'manual', label: '血压/手动测量', tab: 'history', kinds: ['manual'] },
+  { key: 'temperatureHistory', label: '自动体温', tab: 'history', kinds: ['temperatureHistory'] },
+  { key: 'glucose', label: '血糖估计', tab: 'history', kinds: ['glucose', 'bloodComponents'] },
+  { key: 'ecg', label: '心电波形', tab: 'ecg', kinds: [] },
+];
+
 export default function DeviceCaptureArchive({ deviceId, rangeDays }: { deviceId: string; rangeDays?: number }) {
   const { text } = useInterface();
   const [tab, setTab] = useState<Archive>('ecg');
+  const [kindFilter, setKindFilter] = useState<string>('');
+  const [overviewRows, setOverviewRows] = useState<{ ecg: DeviceDataItem[]; history: DeviceDataItem[] }>({ ecg: [], history: [] });
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
   const [records, setRecords] = useState<DeviceDataItem[]>([]);
@@ -151,6 +162,19 @@ export default function DeviceCaptureArchive({ deviceId, rangeDays }: { deviceId
   const [archiveError, setArchiveError] = useState('');
   const listRequest = useRef(0);
   const detailRequest = useRef(0);
+
+  // 拉取最近元数据用于渲染核心指标总览卡片（不构造任何模拟数据）
+  useEffect(() => {
+    let cancelled = false;
+    const range = rangeDays ? { start: new Date(Date.now() - rangeDays * 86400000).toISOString() } : {};
+    Promise.all([
+      deviceGateway.listArchiveMetadata(deviceId, 'ecg', range, { limit: 20 }).catch(() => [] as DeviceDataItem[]),
+      deviceGateway.listArchiveMetadata(deviceId, 'history', range, { limit: 50 }).catch(() => [] as DeviceDataItem[]),
+    ]).then(([ecg, history]) => {
+      if (!cancelled) setOverviewRows({ ecg, history });
+    });
+    return () => { cancelled = true; };
+  }, [deviceId, rangeDays]);
 
   const load = React.useCallback(async (beforeId?: string) => {
     const generation = ++listRequest.current;
@@ -207,11 +231,61 @@ export default function DeviceCaptureArchive({ deviceId, rangeDays }: { deviceId
     }
   }
 
+  const visibleRecords = tab === 'history' && kindFilter
+    ? records.filter(row => {
+      const slot = OVERVIEW_SLOTS.find(s => s.key === kindFilter);
+      const kind = String(row.metadata?.kind || '');
+      return slot ? slot.kinds.includes(kind) : kind === kindFilter;
+    })
+    : records;
+
   return <Paper variant="outlined" sx={{ p: 2, my: 2 }}>
-    <Typography variant="h6">{text('设备采集记录', 'Device recordings')}</Typography>
-    <Tabs value={tab} onChange={(_, next: Archive) => setTab(next)} variant="scrollable">
+    <Typography variant="h6" mb={1.5}>{text('设备数据总览与采集记录', 'Device overview & recordings')}</Typography>
+    <Box sx={{ display: 'grid', gap: 1, mb: 2, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(3, minmax(0, 1fr))', md: 'repeat(6, minmax(0, 1fr))' } }}>
+      {OVERVIEW_SLOTS.map(slot => {
+        const matched = slot.tab === 'ecg'
+          ? overviewRows.ecg
+          : overviewRows.history.filter(row => slot.kinds.includes(String(row.metadata?.kind || '')));
+        const latest = matched[0];
+        const active = (slot.tab === 'ecg' && tab === 'ecg') || (slot.tab === 'history' && tab === 'history' && kindFilter === slot.key);
+        return (
+          <Paper
+            key={slot.key}
+            variant="outlined"
+            role="button"
+            tabIndex={0}
+            onClick={() => { setTab(slot.tab); setKindFilter(slot.tab === 'history' ? slot.key : ''); }}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setTab(slot.tab); setKindFilter(slot.tab === 'history' ? slot.key : ''); } }}
+            sx={{
+              p: 1.25,
+              cursor: 'pointer',
+              borderColor: active ? 'primary.main' : 'divider',
+              bgcolor: active ? 'action.hover' : 'background.paper',
+              '&:hover': { bgcolor: 'action.hover' },
+            }}
+          >
+            <Typography variant="caption" color="text.secondary" display="block" noWrap>{slot.label}</Typography>
+            <Typography variant="body2" fontWeight={700} color={matched.length > 0 ? 'text.primary' : 'text.disabled'} sx={{ mt: 0.25 }}>
+              {matched.length > 0 ? `${matched.length} 批` : text('暂无同步', 'No sync')}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" display="block" noWrap>
+              {latest ? formatDate(latest.timestamp).slice(0, 10) : '—'}
+            </Typography>
+          </Paper>
+        );
+      })}
+    </Box>
+    <Tabs value={tab} onChange={(_, next: Archive) => { setTab(next); if (next !== 'history') setKindFilter(''); }} variant="scrollable" sx={{ borderBottom: 1, borderColor: 'divider', mb: 1.5 }}>
       <Tab value="ecg" label={text('心电归档', 'ECG archive')} /><Tab value="history" label={text('手表历史', 'Watch history')} /><Tab value="capture" label={text('按采集编号查找', 'Find by capture ID')} />
     </Tabs>
+    {tab === 'history' && (
+      <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
+        <Chip size="small" label={text('全部类型', 'All')} variant={!kindFilter ? 'filled' : 'outlined'} color={!kindFilter ? 'primary' : 'default'} clickable onClick={() => setKindFilter('')} />
+        {OVERVIEW_SLOTS.filter(s => s.tab === 'history').map(s => (
+          <Chip key={s.key} size="small" label={s.label} variant={kindFilter === s.key ? 'filled' : 'outlined'} color={kindFilter === s.key ? 'primary' : 'default'} clickable onClick={() => setKindFilter(s.key)} />
+        ))}
+      </Stack>
+    )}
     {tab === 'capture' && <Stack component="form" direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ my: 2 }}
       onSubmit={event => { event.preventDefault(); const id = input.trim(); if (id === query) void load(); else setQuery(id); }}>
       <TextField size="small" label={text('小程序回执上的采集编号', 'Capture ID on the mini program receipt')} value={input} onChange={event => setInput(event.target.value)} inputProps={{ maxLength: 128 }} />
@@ -219,11 +293,11 @@ export default function DeviceCaptureArchive({ deviceId, rangeDays }: { deviceId
     </Stack>}
     {error && <Alert severity="error" action={<Button onClick={() => load(records.length ? records.at(-1)?.id : undefined)}>{text('重试', 'Retry')}</Button>}>{error}</Alert>}
     {loading && <CircularProgress size={22} aria-label="正在读取采集记录" />}
-    {(!loading && !error && !records.length && (tab !== 'capture' || query)) && <Typography sx={{ my: 2 }} color="text.secondary">
-      {tab === 'capture' ? '该设备未找到这个采集编号。' : (rangeDays ? '近 ' + rangeDays + ' 天没有对应记录。' : '该设备暂无对应记录。')}</Typography>}
-    {records.length > 0 && <TableContainer><Table size="small"><TableHead><TableRow>
+    {(!loading && !error && !visibleRecords.length && (tab !== 'capture' || query)) && <Typography sx={{ my: 2 }} color="text.secondary">
+      {tab === 'capture' ? '该设备未找到这个采集编号。' : kindFilter ? '当前分类暂未同步到记录。' : (rangeDays ? '近 ' + rangeDays + ' 天没有对应记录。' : '该设备暂无对应记录。')}</Typography>}
+    {visibleRecords.length > 0 && <TableContainer><Table size="small"><TableHead><TableRow>
       <TableCell>{text('项目', 'Measurement')}</TableCell><TableCell>{text('手机记录时间', 'Recorded on phone')}</TableCell><TableCell>{text('手表测量时间', 'Measured on watch')}</TableCell><TableCell>{text('采集编号', 'Capture ID')}</TableCell><TableCell>{text('详情', 'Details')}</TableCell>
-    </TableRow></TableHead><TableBody>{records.map(row => <TableRow key={row.id}>
+    </TableRow></TableHead><TableBody>{visibleRecords.map(row => <TableRow key={row.id}>
       <TableCell>{recordLabel(row)}
         {isEcg(row) && row.metadata?.sample_count != null && <Typography variant="caption" display="block">{row.metadata.sample_count} 个采样点</Typography>}
         {row.data_type === 'veepoo_history' && !isWatchEcg(row) && <Typography variant="caption" display="block">{row.metadata?.record_count ?? '—'} 条</Typography>}

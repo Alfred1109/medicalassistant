@@ -53,12 +53,24 @@ const DATA_TYPE_LABELS: Record<string, string> = {
   heartRate: '心率',
   blood_pressure: '血压',
   bloodPressure: '血压',
+  blood_pressure_high: '收缩压',
+  blood_pressure_low: '舒张压',
   steps: '步数',
   sleep: '睡眠',
+  sleepScore: '睡眠评分',
   temperature: '体温',
+  bodyTemperature: '体温',
   blood_oxygen: '血氧',
+  bloodOxygen: '血氧',
   spo2: '血氧',
+  blood_sugar: '血糖',
+  bloodGlucose: '血糖',
+  glucose: '血糖',
+  calories: '热量',
+  distance: '距离',
+  pressure: '压力',
   weight: '体重',
+  ecg_waveform: '心电',
 };
 
 const getDataTypeLabel = (type: string): string => DATA_TYPE_LABELS[type] || type;
@@ -68,7 +80,7 @@ const DeviceDataDisplay: React.FC<DeviceDataDisplayProps> = ({
   showChart = true,
   excludeArchives = false,
   height = 'auto',
-  timeRange = 'day',
+  timeRange = 'week',
   onError
 }) => {
   const { label: uiLabel } = useInterface();
