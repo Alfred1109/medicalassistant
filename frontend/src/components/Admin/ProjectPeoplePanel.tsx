@@ -7,8 +7,9 @@ import CatalogPageState, { type CatalogPageStateProps } from './CatalogPageState
 import PatientLinkPanel from './PatientLinkPanel';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Drawer, Chip, Pagination, Alert, Box, Button, MenuItem, Paper, Dialog, DialogActions, DialogTitle, DialogContent, CircularProgress, TextField, Typography,
+  Drawer, Chip, Pagination, Alert, Box, Button, MenuItem, Paper, Dialog, DialogActions, DialogTitle, DialogContent, CircularProgress, Stack, TextField, Typography,
 } from '@mui/material';
+import DialogSummaryCard from '../common/DialogSummaryCard';
 import { type StaffPreview, formCatalog, formCatalogError } from '../../services/formCatalog';
 import type { CatalogCenter, CatalogProject, ImportedPerson, ImportedRole } from '../../types/formCatalog';
 
@@ -370,43 +371,46 @@ export default function ProjectPeoplePanel({ project, centers, centerState, revi
     </Drawer>
     <Dialog open={!!change} onClose={cancel} fullWidth maxWidth="sm" sx={formDialogSx}>
       <DialogTitle>{uiLabel(action)}</DialogTitle>
-      <DialogContent>
-        {error && <Alert severity="error">{error}</Alert>}
-        <Typography color="text.secondary">{project.name} · 项目 #{projectId}</Typography>
-        {change?.kind === 'import' && <Alert severity="info">本次导入授权项目人员。来源账号已停用的工作人员仅同步名册，不开通登录或授予角色。同名人员不会自动合并，不会发起填报。</Alert>}
-        {change?.kind === 'staff' && <>
-          <Typography sx={{my:1}}>项目工作人员：{change.person.name} · {change.person.source_person_ref}</Typography>
-          <Typography variant="body2">仅关联独立的康复账号，不启用来源登录，不自动改变角色或分配患者。</Typography>
-          {busy && !email && <Typography role="status" sx={{mt:2}}>正在核对项目邮箱与康复账号…</Typography>}
-          <TextField fullWidth required type="email" margin="normal" label="康复账号邮箱" disabled={busy || creating}
-            helperText={sourceEmail && email === sourceEmail ? '已从来源项目带入。如需关联其他账号，可修改。' : '请填写要关联的康复账号邮箱。'}
-            value={email} onChange={e=>{setEmail(e.target.value);setPreview(null);setCanCreate(false);setEvidence('');setError('');}} />
-          {canCreate && !creating && <Alert severity="info">未找到此邮箱的康复账号。可修改邮箱，或
-            <Button size="small" onClick={()=>setCreating(true)}>创建康复账号</Button></Alert>}
-          {creating && <>
-            <Alert severity="warning">创建后账号立即生效，仍需单独确认项目关联。使用 MedVault 登录还需完成接入绑定。</Alert>
-            <TextField fullWidth required margin="dense" label="姓名" value={staffName} disabled={busy} onChange={e=>setStaffName(e.target.value)} />
-            <TextField fullWidth required margin="dense" select label="康复角色" value={staffRole} disabled={busy} onChange={e=>setStaffRole(e.target.value)}>
-              <MenuItem value="doctor">医生</MenuItem><MenuItem value="health_manager">康复治疗师</MenuItem>
-            </TextField>
-            <TextField fullWidth required margin="dense" type="password" autoComplete="new-password" label="初始密码" value={password}
-              disabled={busy} onChange={e=>setPassword(e.target.value)} />
-            <Button disabled={busy} onClick={()=>{setCreating(false);setPassword('');}}>返回核对</Button>
+      <DialogContent dividers>
+        <Stack spacing={2}>
+          {error && <Alert severity="error">{error}</Alert>}
+          <DialogSummaryCard
+            title="项目信息"
+            rows={[
+              { label: '来源项目', value: `${project.name}（#${projectId}）` },
+              ...(change?.kind === 'staff' ? [{ label: '工作人员', value: `${change.person.name} · ${change.person.source_person_ref}` }] : []),
+              ...(change && change.kind !== 'import' && change.kind !== 'staff' ? [{ label: '目标人员', value: `${change.person.name} · ${change.person.id}` }] : []),
+              ...(change?.kind === 'role' ? [{ label: '角色变更', value: `${ROLE_LABELS[change.person.role]} → ${ROLE_LABELS[change.role]}` }] : []),
+              ...(change?.kind === 'care' ? [{ label: '负责医护', value: `${change.clinician.name}（${ROLE_LABELS[change.clinician.role]}）` }] : []),
+            ]}
+          />
+          {change?.kind === 'import' && <Alert severity="info">本次导入授权项目人员。来源账号已停用的工作人员仅同步名册，不开通登录或授予角色。同名人员不会自动合并，不会发起填报。</Alert>}
+          {change?.kind === 'staff' && <>
+            <Typography variant="body2" color="text.secondary">仅关联独立的康复账号，不启用来源登录，不自动改变角色或分配患者。</Typography>
+            {busy && !email && <Typography role="status">正在核对项目邮箱与康复账号…</Typography>}
+            <TextField fullWidth required type="email" label="康复账号邮箱" disabled={busy || creating}
+              helperText={sourceEmail && email === sourceEmail ? '已从来源项目带入。如需关联其他账号，可修改。' : '请填写要关联的康复账号邮箱。'}
+              value={email} onChange={e=>{setEmail(e.target.value);setPreview(null);setCanCreate(false);setEvidence('');setError('');}} />
+            {canCreate && !creating && <Alert severity="info" action={<Button size="small" onClick={()=>setCreating(true)}>创建康复账号</Button>}>未找到此邮箱的康复账号。可修改邮箱或新建。</Alert>}
+            {creating && <>
+              <Alert severity="warning">创建后账号立即生效，仍需单独确认项目关联。使用 MedVault 登录还需完成接入绑定。</Alert>
+              <TextField fullWidth required label="姓名" value={staffName} disabled={busy} onChange={e=>setStaffName(e.target.value)} />
+              <TextField fullWidth required select label="康复角色" value={staffRole} disabled={busy} onChange={e=>setStaffRole(e.target.value)}>
+                <MenuItem value="doctor">医生</MenuItem><MenuItem value="health_manager">康复治疗师</MenuItem>
+              </TextField>
+              <TextField fullWidth required type="password" autoComplete="new-password" label="初始密码" value={password}
+                disabled={busy} onChange={e=>setPassword(e.target.value)} />
+              <Button sx={{ alignSelf: 'start' }} disabled={busy} onClick={()=>{setCreating(false);setPassword('');}}>返回核对</Button>
+            </>}
+            {notice && <Alert severity="success">{notice}</Alert>}
+            {preview && <Alert severity="info" sx={{overflowWrap:'anywhere'}}>请确认是同一人：{preview.name} · {ROLE_LABELS[preview.role]} · 账号尾号 {preview.account_id.slice(-6)}</Alert>}
           </>}
-          {notice && <Alert severity="success">{notice}</Alert>}
-          {preview && <Alert severity="info" sx={{overflowWrap:'anywhere'}}>请确认是同一人：{preview.name} · {ROLE_LABELS[preview.role]} · 账号尾号 {preview.account_id.slice(-6)}</Alert>}
-        </>}
-        {change && change.kind !== 'import' && change.kind !== 'staff' && <>
-          <Typography sx={{ my: 1 }}>{change.person.name} · {change.person.id}</Typography>
-          {change.kind === 'role' ? <>
-            <Typography>{ROLE_LABELS[change.person.role]} → {ROLE_LABELS[change.role]}</Typography>
-            <Alert severity="warning">角色对整个账号生效。更改后将使用新角色的默认权限，清空各项目的原负责关系，已绑定登录需重新确认。</Alert>
-          </> : <Typography>负责人：{change.clinician.name}（{ROLE_LABELS[change.clinician.role]}）· {change.clinician.id}</Typography>}
-        </>}
-        {change && change.kind !== 'import' && !checking && <>
-          <TextField required fullWidth sx={{ mt: 2 }} label={uiLabel('变更核实依据')} disabled={busy} value={evidence}
-            inputProps={{ maxLength: 256 }} onChange={e => { setEvidence(e.target.value); setError(''); }} />
-        </>}
+          {change?.kind === 'role' && <Alert severity="warning">角色对整个账号生效。更改后将使用新角色的默认权限，清空各项目的原负责关系，已绑定登录需重新确认。</Alert>}
+          {change && change.kind !== 'import' && !checking && (
+            <TextField required fullWidth label={uiLabel('变更核实依据')} disabled={busy} value={evidence}
+              inputProps={{ maxLength: 256 }} onChange={e => { setEvidence(e.target.value); setError(''); }} />
+          )}
+        </Stack>
       </DialogContent>
       <DialogActions>
         <Button onClick={cancel} disabled={busy}>{uiLabel('取消')}</Button>

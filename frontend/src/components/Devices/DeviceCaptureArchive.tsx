@@ -237,7 +237,7 @@ export default function DeviceCaptureArchive({ deviceId, rangeDays }: { deviceId
         {selectedArchive ? recordLabel(selectedArchive) : '采集记录'}
         <IconButton aria-label="关闭详情" onClick={closeDetail}>×</IconButton>
       </DialogTitle>
-      <DialogContent>
+      <DialogContent dividers>
         {selectedArchive && <Stack spacing={2}>
           <Typography variant="body2" color="text.secondary">
             {selectedArchive.data_type === 'veepoo_history' ? '手机读取时间' : '手机采集完成时间'}：{formatDate(selectedArchive.timestamp)}

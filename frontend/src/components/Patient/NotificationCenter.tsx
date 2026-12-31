@@ -623,7 +623,7 @@ const NotificationCenter: React.FC<NotificationCenterProps> = ({
       )}
       <Dialog open={confirmClear} onClose={() => setConfirmClear(false)} aria-labelledby="clear-notifications">
         <DialogTitle id="clear-notifications">{text('清空所有通知？', 'Clear all notifications?')}</DialogTitle>
-        <DialogContent>{text('将永久删除所有分页中的已读和未读通知，无法恢复。', 'This permanently deletes read and unread notifications on all pages.')}</DialogContent>
+        <DialogContent dividers>{text('将永久删除所有分页中的已读和未读通知，无法恢复。', 'This permanently deletes read and unread notifications on all pages.')}</DialogContent>
         <DialogActions>
           <Button autoFocus onClick={() => setConfirmClear(false)}>{uiLabel('取消')}</Button>
           <Button variant="contained" color="error" disabled={loading} onClick={handleClearAll}>{text('确认清空', 'Clear all')}</Button>

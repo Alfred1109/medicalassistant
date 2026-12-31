@@ -2,7 +2,7 @@ import { formDialogSx, useFormExit } from "../../hooks/useFormExit";
 import { useAdminId } from "./useAdminScope";
 import { useInterface } from '../../interface/InterfaceProvider';
 import React, { useState } from 'react';
-import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField } from '@mui/material';
+import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField } from '@mui/material';
 import apiClient from '../../services/api';
 
 interface AccountCreateDialogProps {
@@ -58,15 +58,19 @@ function AccountForm({ title, path, role, onClose, onCreated }: AccountCreateDia
   return <>
     <Dialog open onClose={exit.requestClose} fullWidth maxWidth="sm" sx={formDialogSx}>
       <DialogTitle>{title} · {uiLabel('本地账号')}</DialogTitle>
-      <DialogContent>
-        <Alert severity="info" sx={{ mb: 1 }}>{uiLabel('角色')}：{uiLabel(roleName)}。
-          {uiLabel('使用 MedVault 统一登录时，还需在接入申请中关联问卷系统账号。')}</Alert>
-        {error && <Alert severity="error">{error}</Alert>}
-        <form id="local-account" onSubmit={submit} onChange={() => setError('')}>
-          <TextField autoFocus required disabled={busy} fullWidth margin="dense" label={uiLabel('姓名')} value={name} onChange={event => setName(event.target.value)} />
-          <TextField required disabled={busy} type="email" autoComplete="off" fullWidth margin="dense" label={uiLabel('邮箱')} value={email} onChange={event => setEmail(event.target.value)} />
-          <TextField required disabled={busy} autoComplete="new-password" fullWidth margin="dense" label={uiLabel('初始密码')} type="password" value={password} onChange={event => setPassword(event.target.value)} />
-        </form>
+      <DialogContent dividers>
+        <Stack spacing={2}>
+          <Alert severity="info">{uiLabel('角色')}：{uiLabel(roleName)}。
+            {uiLabel('使用 MedVault 统一登录时，还需在「接入与绑定」中关联账号。')}</Alert>
+          {error && <Alert severity="error">{error}</Alert>}
+          <form id="local-account" onSubmit={submit} onChange={() => setError('')}>
+            <Stack spacing={2}>
+              <TextField autoFocus required disabled={busy} fullWidth label={uiLabel('姓名')} value={name} onChange={event => setName(event.target.value)} />
+              <TextField required disabled={busy} type="email" autoComplete="off" fullWidth label={uiLabel('邮箱')} value={email} onChange={event => setEmail(event.target.value)} />
+              <TextField required disabled={busy} autoComplete="new-password" fullWidth label={uiLabel('初始密码')} type="password" value={password} onChange={event => setPassword(event.target.value)} />
+            </Stack>
+          </form>
+        </Stack>
       </DialogContent>
       <DialogActions>
         <Button disabled={busy} onClick={exit.requestClose}>{uiLabel('取消')}</Button>

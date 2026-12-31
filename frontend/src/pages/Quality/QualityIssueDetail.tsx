@@ -42,7 +42,7 @@ export function CreateQualityIssueDialog({ fact, onClose, onCreated }: {
     finally { if (alive.current) setPending(false); }
   };
   return <Dialog open onClose={pending ? undefined : onClose} maxWidth="sm" fullWidth>
-    <DialogTitle>{text('人工登记过程问题', 'Register a process issue')}</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
+    <DialogTitle>{text('人工登记过程问题', 'Register a process issue')}</DialogTitle><DialogContent dividers><Stack spacing={2} sx={{ pt: 1 }}>
       <Typography variant="body2">{text('来源：', 'Source: ')}{fact.source_type === 'followup' ? text('随访记录', 'Follow-up') : text('康复方案', 'Rehabilitation plan')} · {fact.source_id}</Typography>
       <TextField label={text('问题标题', 'Issue title')} required value={title} disabled={pending} inputProps={{ maxLength: 200 }} onChange={event => setTitle(event.target.value)} />
       <TextField label={text('核实情况与问题说明', 'Verified details and issue description')} required multiline minRows={3} value={description} disabled={pending} inputProps={{ maxLength: 5000 }} onChange={event => setDescription(event.target.value)} />
@@ -133,7 +133,7 @@ export default function QualityIssueDetailDialog({ issueId, actor, onClose, onCh
   };
   const actionLabel: Record<string, string> = { create: '登记问题', assign: '分派责任人', confirm: '确认处理', resolve: '提交整改', review: '复核' };
   return <Dialog open onClose={pending ? undefined : onClose} maxWidth="md" fullWidth>
-    <DialogTitle>{text('过程问题处置', 'Process issue')}</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
+    <DialogTitle>{text('过程问题处置', 'Process issue')}</DialogTitle><DialogContent dividers><Stack spacing={2} sx={{ pt: 1 }}>
       <Box><Button disabled={loading || pending} onClick={() => setReload(value => value + 1)}>{text('重新加载问题', 'Reload issue')}</Button></Box>
       {loading && <CircularProgress size={24} aria-label="正在加载问题详情" />}{error && <Alert severity="error">{error}</Alert>}{message && <Alert severity="success">{message}</Alert>}
       {issue && <>

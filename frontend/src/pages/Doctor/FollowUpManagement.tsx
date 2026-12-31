@@ -558,7 +558,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
           {disposition?.kind === 'lost' ? text('认定失访', 'Mark lost to follow-up')
             : disposition?.kind === 'restore' ? text('恢复失访随访', 'Restore lost follow-up') : text('标记逾期', 'Mark overdue')}
         </DialogTitle>
-        <DialogContent>
+        <DialogContent dividers>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             {disposition?.kind === 'lost'
               ? text('只有已经逾期的随访可以认定失访。认定后不能再复评，但可人工恢复。当前也会在计划时间过后 30 天且已提醒至少 3 次时自动认定。', 'Only overdue follow-ups can be marked as lost. They cannot be reassessed after this action, but can be restored manually. The current rule also marks a visit lost 30 days after the scheduled time once 3 reminders have been sent.')
@@ -584,7 +584,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         maxWidth="sm"
       >
         <DialogTitle>{text('新建随访', 'New follow-up')}</DialogTitle>
-        <DialogContent>
+        <DialogContent dividers>
           <Stack spacing={2} sx={{ mt: 1 }}>
             {currentUser && <PatientSelect fullWidth required error={!!createError && !createForm.patient_id}
               role={currentUser.role} actorId={currentUser.id} label={text('患者', 'Patient')} disabled={submitting || !!createSourceAlertId}
@@ -666,7 +666,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         maxWidth="sm"
       >
         <DialogTitle>{text('编辑随访', 'Edit follow-up')}</DialogTitle>
-        <DialogContent>
+        <DialogContent dividers>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <FormControl fullWidth required>
               <InputLabel id="edit-followup-type-label">{text('随访类型', 'Follow-up type')}</InputLabel>
@@ -732,7 +732,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         maxWidth="xs"
       >
         <DialogTitle>{text('取消随访', 'Cancel follow-up')}</DialogTitle>
-        <DialogContent>
+        <DialogContent dividers>
           <TextField
             autoFocus
             fullWidth
@@ -762,7 +762,7 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         maxWidth="xs"
       >
         <DialogTitle>{text('重新安排随访', 'Reschedule follow-up')}</DialogTitle>
-        <DialogContent>
+        <DialogContent dividers>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <AppPickerProvider>
               <DateTimePicker

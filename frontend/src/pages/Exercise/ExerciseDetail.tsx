@@ -369,7 +369,7 @@ const ExerciseDetail: React.FC = () => {
             </IconButton>
           </Box>
         </DialogTitle>
-        <DialogContent>
+        <DialogContent dividers>
           {selectedExercise.video_url && (
             /\.(mp4|webm|mov)(\?.*)?$/i.test(selectedExercise.video_url) ||
             selectedExercise.video_url.startsWith('/api/rehabilitation/exercises/media/')
@@ -406,7 +406,7 @@ const ExerciseDetail: React.FC = () => {
         onClose={handleCloseDeleteDialog}
       >
         <DialogTitle>{uiLabel("确认删除")}</DialogTitle>
-        <DialogContent>
+        <DialogContent dividers>
           <Typography variant="body1">
             {uiLabel("您确定要删除练习\"")}{selectedExercise.name}{uiLabel("\"吗？该操作无法撤销。")}
           </Typography>

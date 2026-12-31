@@ -6,6 +6,7 @@ import {
 } from '@mui/material';
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { formDialogSx, useFormExit } from '../../hooks/useFormExit';
+import DialogSummaryCard, { dialogActionsSx, dialogContentSx } from '../../components/common/DialogSummaryCard';
 import { useAdminId } from '../../components/Admin/useAdminScope';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { formatAppDate } from '../../utils/dateTime';
@@ -281,8 +282,8 @@ function BindingWorkspace({ embedded = false }: { embedded?: boolean }) {
 
       <Dialog sx={formDialogSx} open={creating} onClose={closeCreate} fullWidth maxWidth="sm">
         <DialogTitle>{text('新建患者账号绑定', 'Create account binding')}</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ pt: 1 }}>
+        <DialogContent dividers sx={dialogContentSx}>
+          <Stack spacing={2}>
             {dialogError && <Alert severity="error">{dialogError}</Alert>}
             {optionsLoading && <CircularProgress size={20} />}
             <Autocomplete
@@ -308,7 +309,7 @@ function BindingWorkspace({ embedded = false }: { embedded?: boolean }) {
               helperText={text('填写人工核实单号或对账依据，勿粘贴证件号。', 'Enter a verification reference ID.')} />
           </Stack>
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={dialogActionsSx}>
           <Button onClick={closeCreate} disabled={busy}>{uiLabel('取消')}</Button>
           <Button variant="contained" disabled={busy || !selectedPatient || !selectedAccount || !reviewer.trim() || !evidence.trim()}
             onClick={() => void submitCreate()}>
@@ -319,8 +320,8 @@ function BindingWorkspace({ embedded = false }: { embedded?: boolean }) {
 
       <Dialog sx={formDialogSx} open={autoOpen} onClose={() => { if (!busy) setAutoOpen(false); }} fullWidth maxWidth="md">
         <DialogTitle>{text('自动关联预览', 'Auto-link preview')}</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ pt: 1 }}>
+        <DialogContent dividers sx={dialogContentSx}>
+          <Stack spacing={2}>
             <Typography variant="body2" color="text.secondary">
               {text(
                 '系统仅自动匹配「上游来源 ID 一致」或「双方姓名均唯一」的未绑定患者；重名、冲突与未匹配人员一律跳过，留给你手工处理。',
@@ -384,7 +385,7 @@ function BindingWorkspace({ embedded = false }: { embedded?: boolean }) {
             )}
           </Stack>
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={dialogActionsSx}>
           <Button onClick={() => setAutoOpen(false)} disabled={busy}>{uiLabel('取消')}</Button>
           <Button variant="contained"
             disabled={busy || autoLoading || !autoPreview || autoPreview.matched.length === 0 || !reviewer.trim() || !evidence.trim()}
@@ -396,13 +397,17 @@ function BindingWorkspace({ embedded = false }: { embedded?: boolean }) {
 
       <Dialog sx={formDialogSx} open={Boolean(disabling)} onClose={closeDisable} fullWidth maxWidth="sm">
         <DialogTitle>{text('停用患者账号绑定', 'Disable account binding')}</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ pt: 1 }}>
+        <DialogContent dividers sx={dialogContentSx}>
+          <Stack spacing={2}>
             {dialogError && <Alert severity="error">{dialogError}</Alert>}
             {disabling && (
-              <Typography variant="body2">
-                {text('目标患者', 'Patient')}: <strong>{disabling.patient_name || disabling.patient_id}</strong> ↔ {disabling.account_name || disabling.account_id}
-              </Typography>
+              <DialogSummaryCard
+                title={text('目标绑定关系', 'Target binding')}
+                rows={[
+                  { label: text('临床患者', 'Patient'), value: `${disabling.patient_name || '未命名'}（${disabling.patient_id}）` },
+                  { label: text('登录账号', 'Account'), value: `${disabling.account_name || '未命名'}${disabling.account_email ? ` (${disabling.account_email})` : ''}` },
+                ]}
+              />
             )}
             <Alert severity="warning">
               {text('停用后该账号将无法继续自助访问该临床档案；历史记录保留且不可直接复活。', 'Disabling revokes access and cannot be undone.')}
@@ -413,7 +418,7 @@ function BindingWorkspace({ embedded = false }: { embedded?: boolean }) {
               inputProps={{ maxLength: 1024 }} onChange={e => setEvidence(e.target.value)} />
           </Stack>
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={dialogActionsSx}>
           <Button onClick={closeDisable} disabled={busy}>{uiLabel('取消')}</Button>
           <Button variant="contained" color="error" disabled={busy || !reviewer.trim() || !evidence.trim()}
             onClick={() => void submitDisable()}>

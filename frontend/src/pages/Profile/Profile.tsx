@@ -200,7 +200,7 @@ const Profile = () => {
       <AccountCenter key={user.id} oneid={mode === 'oidc'} patient={user.role === 'patient'} />
       <Dialog open={editing} onClose={() => setEditing(false)} fullWidth>
         <DialogTitle>{uiLabel("编辑资料")}</DialogTitle>
-        <DialogContent>
+        <DialogContent dividers>
           <TextField fullWidth margin="normal" label={uiLabel("姓名")} value={name} onChange={event => setName(event.target.value)} />
           <TextField fullWidth margin="normal" label={uiLabel("电话")} value={phone} onChange={event => setPhone(event.target.value)} />
           <TextField fullWidth margin="normal" label={uiLabel("个人简介")} value={bio} onChange={event => setBio(event.target.value)} multiline rows={4} />
@@ -212,7 +212,7 @@ const Profile = () => {
       </Dialog>
       <Dialog open={canChangePassword && passwordOpen} onClose={() => setPasswordOpen(false)} fullWidth>
         <DialogTitle>{uiLabel("修改密码")}</DialogTitle>
-        <DialogContent>
+        <DialogContent dividers>
           <Alert severity="info" sx={{ mt: 1 }}>修改本地密码后，所有设备都需要重新登录。MedVault 密码不受影响。</Alert>
           <TextField fullWidth margin="normal" type="password" label="当前密码" value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} />
           <TextField fullWidth margin="normal" type="password" label="新密码" value={newPassword} onChange={event => setNewPassword(event.target.value)} />

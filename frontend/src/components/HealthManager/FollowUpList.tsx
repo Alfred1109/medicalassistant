@@ -565,7 +565,7 @@ const FollowUpList: React.FC<FollowUpListProps> = ({
           {actionType === 'cancel' ? text('取消随访', 'Cancel follow-up') :
            actionType === 'reschedule' ? text('重新安排随访', 'Reschedule follow-up') : ''}
         </DialogTitle>
-        <DialogContent>
+        <DialogContent dividers>
           <Typography>
             {actionType === 'cancel' ? text('您确定要取消此随访吗？', 'Are you sure you want to cancel this follow-up?') :
              actionType === 'reschedule' ? text('您确定要重新安排此随访吗？', 'Are you sure you want to reschedule this follow-up?') : ''}

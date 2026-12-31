@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
+import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import { useInterface } from '../interface/InterfaceProvider';
 import { formDialogSx } from './useFormExit';
 
@@ -37,7 +37,9 @@ export function useDecision(scope?: string) {
   const verb = label && text(label[0], label[1]);
   const prompt = <Dialog open={!!choice} onClose={() => finish(false)} sx={formDialogSx} fullWidth maxWidth="xs">
     <DialogTitle>{verb}</DialogTitle>
-    <DialogContent>{choice?.message}</DialogContent>
+    <DialogContent dividers>
+      <Alert severity={choice?.action === 'sign' ? 'info' : 'warning'}>{choice?.message}</Alert>
+    </DialogContent>
     <DialogActions>
       <Button autoFocus onClick={() => finish(false)}>{text('返回','Go back')}</Button>
       <Button variant="contained" color={choice?.action === 'sign' ? 'primary' : 'error'}

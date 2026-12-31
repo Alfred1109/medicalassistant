@@ -1034,7 +1034,7 @@ const CommunicationPage: React.FC<{ view: CommunicationView }> = ({ view }) => {
 
       <Dialog open={createOpen} onClose={closeContacts} fullWidth maxWidth="xs">
         <DialogTitle>{target ? text('确认联系患者', 'Confirm patient') : text('选择已授权患者', 'Choose an authorized patient')}</DialogTitle>
-        <DialogContent>
+        <DialogContent dividers>
           {contactsLoading && <CircularProgress size={24} />}
           {createError && <Alert severity="error" action={
             <Button color="inherit" onClick={() => void openContacts(target)}>{text('重试', 'Retry')}</Button>

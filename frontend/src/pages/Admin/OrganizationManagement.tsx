@@ -126,7 +126,7 @@ function Directory() {
     </Paper>
     <Dialog open={creating || !!target} onClose={exit.requestClose} fullWidth maxWidth="sm" sx={formDialogSx}>
       <DialogTitle>{uiLabel(creating ? '添加机构' : action + '机构')}</DialogTitle>
-      <DialogContent>
+      <DialogContent dividers>
         {failure && <Alert severity="error">{failure}</Alert>}
         {creating && <>
           {field('name', '机构名称')}

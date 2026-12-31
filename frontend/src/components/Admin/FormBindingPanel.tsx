@@ -7,6 +7,7 @@ import {
   TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import { formDialogSx } from '../../hooks/useFormExit';
+import DialogSummaryCard, { dialogActionsSx, dialogContentSx } from '../common/DialogSummaryCard';
 import { type PanelGuard, usePanelGuard } from './useAdminScope';
 import { formCatalog, formCatalogError, isStaleReview } from '../../services/formCatalog';
 import type { CatalogForm, CatalogProject, CreateFormBinding, FormBinding, FormBindingsResult, FormPurpose, SyncedFormItem } from '../../types/formCatalog';
@@ -256,28 +257,35 @@ export default function FormBindingPanel({ requestChange, onGuard, project, sync
 
     <Dialog sx={formDialogSx} open={Boolean(bindTarget) && !review} onClose={closeBindDialog} fullWidth maxWidth="sm">
       <DialogTitle>{text('绑定问卷用途', 'Bind questionnaire purpose')}</DialogTitle>
-      <DialogContent>
-        {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-        {bindTarget && (
-          <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 1 }}>
-            {bindTarget.title}（#{bindTarget.form_id}）
-          </Typography>
-        )}
-        {versionLoading && <CircularProgress size={20} sx={{ my: 1 }} />}
-        {versionError && <Alert severity="error" sx={{ mb: 2 }} action={<Button onClick={() => setVersionRevision(v => v + 1)}>{uiLabel('重试')}</Button>}>{versionError}</Alert>}
-        {verifiedForm && <Alert severity="info" sx={{ mb: 2 }}>{uiLabel('已核实正式版本')} v{verifiedForm.current_version?.version}。</Alert>}
-        <TextField select fullWidth label={uiLabel('业务用途')} value={purpose} disabled={busy}
-          onChange={event => { setPurpose(event.target.value as FormPurpose); setConfirmed(false); clearFeedback(); }}>
-          <MenuItem value="" disabled>{uiLabel('请明确选择用途')}</MenuItem>
-          {(Object.keys(FORM_PURPOSE_LABELS) as FormPurpose[]).map(value => <MenuItem key={value} value={value}>{FORM_PURPOSE_LABELS[value]}</MenuItem>)}
-        </TextField>
-        <TextField fullWidth sx={{ mt: 2 }} label={uiLabel('用途核实依据引用')} value={evidence} inputProps={{ maxLength: 256 }} disabled={busy}
-          onChange={event => { setEvidence(event.target.value); setConfirmed(false); clearFeedback(); }}
-          helperText={uiLabel('填写正式表单选择依据或审批记录编号，不粘贴患者资料。')} />
-        <FormControlLabel sx={{ mt: 1 }} control={<Checkbox checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} />}
-          label={uiLabel('我已核实该问卷版本适用于所选用途')} />
+      <DialogContent dividers sx={dialogContentSx}>
+        <Stack spacing={2}>
+          {error && <Alert severity="error">{error}</Alert>}
+          {bindTarget && (
+            <DialogSummaryCard
+              title={text('目标问卷', 'Target questionnaire')}
+              rows={[
+                { label: text('问卷名称', 'Title'), value: bindTarget.title },
+                { label: text('问卷编号', 'Form ID'), value: `#${bindTarget.form_id}` },
+                { label: text('当前版本', 'Version'), value: bindTarget.current_version ? `v${bindTarget.current_version.version}` : '—' },
+              ]}
+            />
+          )}
+          {versionLoading && <CircularProgress size={20} />}
+          {versionError && <Alert severity="error" action={<Button onClick={() => setVersionRevision(v => v + 1)}>{uiLabel('重试')}</Button>}>{versionError}</Alert>}
+          {verifiedForm && <Alert severity="info">{uiLabel('已核实正式版本')} v{verifiedForm.current_version?.version}。</Alert>}
+          <TextField select fullWidth label={uiLabel('业务用途')} value={purpose} disabled={busy}
+            onChange={event => { setPurpose(event.target.value as FormPurpose); setConfirmed(false); clearFeedback(); }}>
+            <MenuItem value="" disabled>{uiLabel('请明确选择用途')}</MenuItem>
+            {(Object.keys(FORM_PURPOSE_LABELS) as FormPurpose[]).map(value => <MenuItem key={value} value={value}>{FORM_PURPOSE_LABELS[value]}</MenuItem>)}
+          </TextField>
+          <TextField fullWidth label={uiLabel('用途核实依据引用')} value={evidence} inputProps={{ maxLength: 256 }} disabled={busy}
+            onChange={event => { setEvidence(event.target.value); setConfirmed(false); clearFeedback(); }}
+            helperText={uiLabel('填写正式表单选择依据或审批记录编号，不粘贴患者资料。')} />
+          <FormControlLabel control={<Checkbox checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} />}
+            label={uiLabel('我已核实该问卷版本适用于所选用途')} />
+        </Stack>
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={dialogActionsSx}>
         <Button onClick={closeBindDialog} disabled={busy}>{uiLabel('取消')}</Button>
         <Button variant="contained" disabled={busy || !verifiedForm || versionLoading || !purpose || !confirmed || !evidence.trim()} onClick={prepareReview}>
           {uiLabel('下一步：核对确认')}
@@ -287,12 +295,25 @@ export default function FormBindingPanel({ requestChange, onGuard, project, sync
 
     <Dialog sx={formDialogSx} open={Boolean(review)} onClose={() => { if (!busy) setReview(null); }} fullWidth maxWidth="sm">
       <DialogTitle>{uiLabel('确认问卷用途')}</DialogTitle>
-      <DialogContent>
-        {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-        {review && project && verifiedForm && <FormBindingConfirmation project={project} form={verifiedForm} purpose={review.purpose} />}
-        {review && <Typography variant="body2" sx={{ mt: 2, overflowWrap: 'anywhere' }}>{uiLabel('核实依据：')}{review.evidence_reference}</Typography>}
+      <DialogContent dividers sx={dialogContentSx}>
+        <Stack spacing={2}>
+          {error && <Alert severity="error">{error}</Alert>}
+          {review && project && verifiedForm && (
+            <DialogSummaryCard
+              title={text('即将生效的绑定', 'Binding summary')}
+              rows={[
+                { label: text('项目', 'Project'), value: `${project.name}（#${project.project_id}）` },
+                { label: text('问卷', 'Questionnaire'), value: `${verifiedForm.title}（#${verifiedForm.form_id}）` },
+                { label: text('正式版本', 'Version'), value: `v${verifiedForm.current_version?.version}` },
+                { label: text('业务用途', 'Purpose'), value: FORM_PURPOSE_LABELS[review.purpose] },
+                { label: text('核实依据', 'Evidence'), value: review.evidence_reference },
+              ]}
+            />
+          )}
+          <Alert severity="info">{uiLabel('仍需核验中心、患者及操作者授权')}</Alert>
+        </Stack>
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={dialogActionsSx}>
         <Button disabled={busy} onClick={() => setReview(null)}>{uiLabel('返回核对')}</Button>
         <Button variant="contained" disabled={busy} onClick={() => void save()}>{busy ? '保存中…' : '确认用途'}</Button>
       </DialogActions>
@@ -300,18 +321,25 @@ export default function FormBindingPanel({ requestChange, onGuard, project, sync
 
     <Dialog sx={formDialogSx} open={Boolean(revoking)} onClose={cancelRevoke} fullWidth maxWidth="sm">
       <DialogTitle>{uiLabel('撤销问卷用途')}</DialogTitle>
-      <DialogContent>
-        {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-        {revoking && <Box sx={{ mb: 2 }}>
-          <Typography>{revoking.title}</Typography>
-          <Typography>项目 #{revoking.project_id} / 问卷 #{revoking.form_id}</Typography>
-          <Typography>版本 {revoking.version} · {FORM_PURPOSE_LABELS[revoking.purpose] || revoking.purpose}</Typography>
-        </Box>}
-        <Typography sx={{ mb: 2 }}>{uiLabel('撤销后保留历史记录。请填写原因。')}</Typography>
-        <TextField autoFocus fullWidth label={uiLabel('撤销原因')} disabled={busy} value={reason} inputProps={{ maxLength: 256 }} onChange={event => setReason(event.target.value)} />
+      <DialogContent dividers sx={dialogContentSx}>
+        <Stack spacing={2}>
+          {error && <Alert severity="error">{error}</Alert>}
+          {revoking && (
+            <DialogSummaryCard
+              title={text('目标绑定记录', 'Target binding')}
+              rows={[
+                { label: text('问卷', 'Questionnaire'), value: `${revoking.title}（#${revoking.form_id}）` },
+                { label: text('项目', 'Project'), value: `#${revoking.project_id}` },
+                { label: text('版本 / 用途', 'Version / Purpose'), value: `v${revoking.version} · ${FORM_PURPOSE_LABELS[revoking.purpose] || revoking.purpose}` },
+              ]}
+            />
+          )}
+          <Alert severity="warning">{uiLabel('撤销后保留历史记录，但不能再用于新建填报任务。')}</Alert>
+          <TextField autoFocus fullWidth label={uiLabel('撤销原因')} disabled={busy} value={reason} inputProps={{ maxLength: 256 }} onChange={event => setReason(event.target.value)} />
+        </Stack>
       </DialogContent>
-      <DialogActions>
-        <Button variant="contained" disabled={busy} onClick={cancelRevoke}>{uiLabel('取消')}</Button>
+      <DialogActions sx={dialogActionsSx}>
+        <Button onClick={cancelRevoke} disabled={busy}>{uiLabel('取消')}</Button>
         <Button variant="contained" color="error" disabled={busy || !reason.trim()} onClick={() => void revoke()}>{uiLabel('确认撤销')}</Button>
       </DialogActions>
     </Dialog>

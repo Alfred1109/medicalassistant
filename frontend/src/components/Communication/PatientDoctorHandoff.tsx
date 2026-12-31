@@ -100,7 +100,7 @@ export default function PatientDoctorHandoff({ compact = false, followUpReturn, 
 
       <Dialog open={open} onClose={() => !openingConversation && setOpen(false)} fullWidth maxWidth="sm">
         <DialogTitle>{text('选择已授权的联系人', 'Choose an authorized contact')}</DialogTitle>
-        <DialogContent>
+        <DialogContent dividers>
           <Typography variant="body2" color="text.secondary" sx={{mb:1}}>{text('选择后将打开会话，消息需由你自行编辑和发送。', 'Choosing a contact opens a conversation. You can write and send your own message.')}</Typography>
           {error && <Alert severity="error" sx={{ mb: 2 }} action={<Button color="inherit" size="small" onClick={loadContacts}>{text('重试', 'Retry')}</Button>}>{error}</Alert>}
           {loadingContacts ? (

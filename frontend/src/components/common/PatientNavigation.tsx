@@ -113,7 +113,7 @@ export function PatientHeading({
         PaperProps={{ sx: { m: 1.5, width: 'calc(100% - 24px)' } }}
       >
         <DialogTitle id="switch-patient-title">{text('切换患者', 'Switch patient')}</DialogTitle>
-        <DialogContent sx={{ px: 2 }}>
+        <DialogContent dividers sx={{ px: 2 }}>
           <PatientSelect
             showReference
             fullWidth

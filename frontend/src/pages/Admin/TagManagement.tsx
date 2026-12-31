@@ -213,7 +213,7 @@ const TagManagement: React.FC = () => {
       </Paper>
       <Dialog open={createOpen} onClose={() => setCreateOpen(false)}>
         <DialogTitle>{uiLabel("添加标签")}</DialogTitle>
-        <DialogContent>
+        <DialogContent dividers>
           {actionError && <Typography color="error" role="alert" sx={{ mb: 1 }}>{actionError}</Typography>}
           <TextField required autoFocus inputProps={{ maxLength: 40 }} fullWidth margin="dense" label={uiLabel("名称")} value={tagName} onChange={event => setTagName(event.target.value)} />
           <TextField required inputProps={{ maxLength: 40 }} fullWidth margin="dense" label={uiLabel("类别")} value={tagCategory} onChange={event => setTagCategory(event.target.value)} />

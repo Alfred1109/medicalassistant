@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material';
+import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
+import DialogSummaryCard from '../common/DialogSummaryCard';
 import { formDialogSx, useFormExit } from '../../hooks/useFormExit';
 import { useInterface } from '../../interface/InterfaceProvider';
 import apiClient from '../../services/api';
@@ -52,13 +53,21 @@ function StatusDialog({ target, close, onUpdated }: { target: Target; close: () 
   };
   return <Dialog open fullWidth maxWidth="sm" sx={formDialogSx} onClose={exit.requestClose}>
     <DialogTitle>{label(active ? '停用账号' : '恢复账号')}</DialogTitle>
-    <DialogContent>
-      {error && <Alert severity="error">{error}</Alert>}
-      <Typography>{label(roles[role])} · {name}</Typography>
-      <Typography sx={{ mb: 2 }}>账号 ID：{id}</Typography>
-      <Alert severity={active ? 'warning' : 'info'}>{active
-        ? '将停用登录并撤销当前会话，不删除临床记录。'
-        : '将恢复账号登录资格，不修改角色、患者绑定或 MedVault 关联。'}</Alert>
+    <DialogContent dividers>
+      <Stack spacing={2}>
+        {error && <Alert severity="error">{error}</Alert>}
+        <DialogSummaryCard
+          title={label('目标账号')}
+          rows={[
+            { label: label('角色'), value: label(roles[role]) },
+            { label: label('姓名'), value: name },
+            { label: label('账号 ID'), value: id },
+          ]}
+        />
+        <Alert severity={active ? 'warning' : 'info'}>{active
+          ? '将停用登录并撤销当前会话，不删除临床记录。'
+          : '将恢复账号登录资格，不修改角色、患者绑定或 MedVault 关联。'}</Alert>
+      </Stack>
     </DialogContent>
     <DialogActions>
       <Button disabled={busy} onClick={close}>{label('取消')}</Button>

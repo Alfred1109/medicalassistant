@@ -61,7 +61,7 @@ export default function PatientSelfTaskCreateDialog({ open, patientId, planId, o
 
   return <Dialog open={open} onClose={close} fullWidth maxWidth="sm">
     <DialogTitle>{uiLabel("为当前患者新建自填问卷任务")}</DialogTitle>
-    <DialogContent>
+    <DialogContent dividers>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {loading ? <Box display="flex" justifyContent="center"><CircularProgress size={28} /></Box> : <>
         {patient && <>

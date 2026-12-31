@@ -211,13 +211,13 @@ export default function PatientLinkPanel({ requestChange, onGuard, project, cent
         <Box sx={{ mt: 2, display: 'flex', gap: 1, alignItems: 'center' }}><Button disabled={page === 0 || linksLoading} onClick={() => setPage(value => value - 1)}>{uiLabel("上一页")}</Button><Typography variant="body2">第 {page + 1} 页，共 {links.total} 条</Typography><Button disabled={(page + 1) * 20 >= links.total || linksLoading} onClick={() => setPage(value => value + 1)}>{uiLabel("下一页")}</Button></Box></>}
     </Paper>
     <Dialog sx={formDialogSx} open={Boolean(review)} onClose={() => { if (!busy) setReview(null); }} fullWidth maxWidth="sm">
-      <DialogTitle>{uiLabel("确认患者对应关系")}</DialogTitle><DialogContent>
+      <DialogTitle>{uiLabel("确认患者对应关系")}</DialogTitle><DialogContent dividers>
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
         {project && center && subject && reference && review && <PatientLinkConfirmation localPatientId={review.local_patient_id} localName={choices.find(patient => patient.id === review.local_patient_id)?.name || '未命名患者'} project={project} center={center} subject={subject} reference={reference} />}
         {review && <Typography variant="body2" sx={{ mt: 2, overflowWrap: 'anywhere' }}>{uiLabel("核实依据：")}{review.evidence_reference}</Typography>}
       </DialogContent><DialogActions><Button disabled={busy} onClick={() => setReview(null)}>{uiLabel("返回核对")}</Button><Button variant="contained" disabled={busy} onClick={() => void save()}>{busy ? '保存中…' : '确认关联'}</Button></DialogActions>
     </Dialog>
-    <Dialog sx={formDialogSx} open={Boolean(revoking)} onClose={cancelRevoke} fullWidth maxWidth="sm"><DialogTitle>{uiLabel("撤销患者关联")}</DialogTitle><DialogContent>{error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}{revoking && <Box sx={{ mb: 2 }}>
+    <Dialog sx={formDialogSx} open={Boolean(revoking)} onClose={cancelRevoke} fullWidth maxWidth="sm"><DialogTitle>{uiLabel("撤销患者关联")}</DialogTitle><DialogContent dividers>{error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}{revoking && <Box sx={{ mb: 2 }}>
         <Typography>康复患者：{revoking.local_patient_name || '姓名待核实'} · {revoking.local_patient_id}</Typography>
         <Typography>来源患者：#{revoking.reference.patient_id} · {revoking.reference.source.environment}</Typography>
         <Typography color="error">将撤销整条关联，涉及以下所有项目引用：</Typography>
@@ -227,7 +227,7 @@ export default function PatientLinkPanel({ requestChange, onGuard, project, cent
           </Typography>)}
       </Box>}
       <Typography sx={{ mb: 2 }}>{uiLabel("撤销后保留历史记录。请填写具体原因，账号及医护分配不会因此改变。")}</Typography><TextField autoFocus fullWidth label={uiLabel("撤销原因")} disabled={busy} value={reason} inputProps={{ maxLength: 256 }} onChange={event => setReason(event.target.value)} /></DialogContent><DialogActions><Button variant="contained" disabled={busy} onClick={cancelRevoke}>{uiLabel("取消")}</Button><Button variant="contained" color="error" disabled={busy || !reason.trim()} onClick={() => void revoke()}>{uiLabel("确认撤销")}</Button></DialogActions></Dialog>
-    <Dialog sx={formDialogSx} open={Boolean(contextLink)} onClose={cancelContext} fullWidth maxWidth="sm"><DialogTitle>{uiLabel("核实并追加项目引用")}</DialogTitle><DialogContent>
+    <Dialog sx={formDialogSx} open={Boolean(contextLink)} onClose={cancelContext} fullWidth maxWidth="sm"><DialogTitle>{uiLabel("核实并追加项目引用")}</DialogTitle><DialogContent dividers>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {contextLink && project && center && subject && reference && <PatientLinkConfirmation localPatientId={contextLink.local_patient_id} localName={contextLink.local_patient_name || '已关联患者'} project={project} center={center} subject={subject} reference={reference} />}
       <TextField fullWidth sx={{ mt: 2 }} label={uiLabel("追加引用的核实依据")} disabled={busy} value={contextEvidence} inputProps={{ maxLength: 256 }} onChange={event => { setContextEvidence(event.target.value); setContextVerified(false); }} helperText={uiLabel("仅填写核验记录编号，不粘贴个人敏感资料。")} />

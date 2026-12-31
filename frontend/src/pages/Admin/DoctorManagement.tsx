@@ -373,7 +373,7 @@ const DoctorManagement: React.FC = () => {
             </Box>
           </Box>
         </DialogTitle>
-        <DialogContent>
+        <DialogContent dividers>
           {selectedDoctor && <Typography>{uiLabel("人事状态")}：{selectedDoctor.status || "—"} · {loginLabel(selectedDoctor)}</Typography>}
           <Grid container spacing={3}>
             <Grid item xs={12} md={6}>

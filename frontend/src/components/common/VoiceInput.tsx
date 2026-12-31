@@ -144,7 +144,7 @@ export default function VoiceInput({ value, onChange, disabled, limit, compact }
     <Dialog open={stage !== 'closed'} onClose={close} aria-labelledby={title} fullWidth maxWidth="xs"
       PaperProps={{ sx: { m: 2, width: 'calc(100% - 32px)' } }}>
       <DialogTitle id={title}>{label}</DialogTitle>
-      <DialogContent>
+      <DialogContent dividers>
         <Stack spacing={2}>
           {busy && <Stack direction="row" gap={1} alignItems="center" role="status"><CircularProgress size={20} />
             {stage === 'asking' ? text('请允许使用麦克风', 'Allow microphone access') :

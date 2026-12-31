@@ -320,7 +320,7 @@ const RehabPlanDetail: React.FC = () => {
         onClose={deleting ? undefined : handleDeleteCancel}
       >
         <DialogTitle>{uiLabel("删除康复方案")}</DialogTitle>
-        <DialogContent>
+        <DialogContent dividers>
           <DialogContentText>
             {uiLabel("确定要删除\"")}{selectedPlan.name}{uiLabel("\"康复方案吗？此操作无法撤销。")}
           </DialogContentText>

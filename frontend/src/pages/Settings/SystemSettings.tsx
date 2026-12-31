@@ -490,7 +490,7 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
         onClose={() => setClearDataDialog(false)}
       >
         <DialogTitle>{uiLabel("确认清理缓存数据")}</DialogTitle>
-        <DialogContent>
+        <DialogContent dividers>
           <DialogContentText>
             此操作仅清理本机的最近访问和菜单记录。
             您的登录状态和个人设置不会受到影响。

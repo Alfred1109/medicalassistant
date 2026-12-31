@@ -236,7 +236,7 @@ const DeviceIngestionPanel: React.FC<{
           {uiLabel("协议适配器:")}{' '}{adapterId ?? '未登记（该型号未接入协议适配器）'}
         </Typography>
       </DialogTitle>
-      <DialogContent>
+      <DialogContent dividers>
         {loading && (
           <Box display="flex" justifyContent="center" py={4}>
             <CircularProgress />

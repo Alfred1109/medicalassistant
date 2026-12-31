@@ -54,7 +54,7 @@ function ScheduleEditor({ form, catalog, saving, error, onChange, onSave, onClos
   const catalogItem = catalog.find(item => item.id === form.reportId);
   return <Dialog open onClose={() => { if (!saving) onClose(); }} fullWidth maxWidth="sm">
     <DialogTitle>{form.id ? '编辑报表计划' : '新建报表计划'}</DialogTitle>
-    <DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
+    <DialogContent dividers><Stack spacing={2} sx={{ pt: 1 }}>
       {error && <Alert severity="error">{error}</Alert>}
       <TextField label={uiLabel("计划名称")} value={form.name} required inputProps={{ maxLength: 120 }}
         onChange={event => onChange({ ...form, name: event.target.value })} />

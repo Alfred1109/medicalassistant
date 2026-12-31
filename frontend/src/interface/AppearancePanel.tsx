@@ -163,7 +163,7 @@ export default function AppearancePanel({ admin = false, platformEntry = false, 
     </Stack>
     <Dialog open={confirm} onClose={() => setConfirm(false)} sx={formDialogSx}>
       <DialogTitle>{text('更改平台默认外观？','Change platform defaults?')}</DialogTitle>
-      <DialogContent>
+      <DialogContent dividers>
         <Typography>{text('所有使用平台默认值的账号都会受到影响，个人选择不变。','Affects all accounts using defaults. Personal choices are unchanged.')}</Typography>
         <Typography sx={{ mt: 2 }}>{[paletteNames[proposed.palette], modes[proposed.theme], readings[proposed.reading], languages[proposed.language],
           text('紧凑','Compact') + ' ' + flag[String(proposed.compactMode)],

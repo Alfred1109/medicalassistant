@@ -66,7 +66,7 @@ export default function FollowUpHandoffDialog({ record, onSaved, onRefresh }: {
     <Button size="small" onClick={() => { setOpen(true); setReason(''); setStale(false); }}>{text('移交随访', 'Hand off follow-up')}</Button>
     <Dialog open={open} onClose={close} fullWidth maxWidth="sm">
       <DialogTitle>{text('移交随访', 'Hand off follow-up')}</DialogTitle>
-      <DialogContent><Stack spacing={2} sx={{ mt: 1 }}>
+      <DialogContent dividers><Stack spacing={2} sx={{ mt: 1 }}>
         <Alert severity="info">{text('接手人须已获该患者的管理权限。移交原因会进入审计记录。', 'The recipient must already be assigned to this patient. The reason is recorded in the audit log.')}</Alert>
         {loading && <CircularProgress size={20} />}
         {!loading && !error && candidates.length === 0 && <Alert severity="info">{text('暂无可接手的医护。', 'No eligible clinician is available.')}</Alert>}

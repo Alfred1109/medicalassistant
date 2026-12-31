@@ -237,7 +237,7 @@ function AuthorizedResearchTasks({ onForbidden }: { onForbidden: (failure: unkno
     </Stack>
     <Dialog open={stopping && !!current} onClose={() => { if (!busy) setStopping(false); }}>
       <DialogTitle>停止研究任务</DialogTitle>
-      <DialogContent><Stack spacing={2} sx={{pt:1}}>
+      <DialogContent dividers><Stack spacing={2} sx={{pt:1}}>
         <Typography>停止「{current?.name}」后将结束本次研究任务。</Typography>
         <TextField autoFocus label="停止原因" value={stopReason} multiline inputProps={{maxLength:600}}
           onChange={event => setStopReason(event.target.value)} />
