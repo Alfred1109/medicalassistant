@@ -33,6 +33,8 @@ export { ClinicalContentFields } from './ClinicalContentFields';
 import { FeedbackAttachments } from './PatientPlans';
 import { PoseAnalysisCard } from '../../components/Rehab/PoseAnalysisCard';
 import { DietDiaryDetails } from './DietDiaryFields';
+import ExerciseRecommendation from '../../components/Rehabilitation/ExerciseRecommendation';
+import type { Exercise } from '../../types/rehab';
 import { doseTimes, MedicationDoseDetails, MedicationDoseTimesEditor } from './MedicationDose';
 import PlanVersionHistoryDialog from '../../components/Rehabilitation/PlanVersionHistoryDialog';
 import PatientSelfTaskCreateDialog from './PatientSelfTaskCreateDialog';
@@ -1098,6 +1100,28 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
     return () => controller.abort();
   }, [generationOpen, plan._id, reload]);
   const changed = () => { setDirty(true); setReplaceTraining(false); setConfirmed(false); setMedicationReconciled(false); setMessage(''); setError(''); };
+  const [recommendOpen, setRecommendOpen] = useState(false);
+  const addRecommendedExercises = (selected: Exercise[]) => {
+    if (!selected.length) return;
+    const additions: DraftItem[] = selected.map(exercise => {
+      const exerciseId = exercise.id || exercise._id || '';
+      return {
+        intervention_type: 'exercise',
+        exercise_id: exerciseId || undefined,
+        name: exercise.name || '推荐训练动作',
+        instructions: exercise.description || undefined,
+      };
+    });
+    setItems(value => {
+      const room = Math.max(0, 200 - value.length);
+      const next = [...value, ...additions.slice(0, room)];
+      setSelectedItem(Math.max(0, next.length - 1));
+      return next;
+    });
+    changed();
+    setRecommendOpen(false);
+    setMessage(uiLabel(`已将 ${selected.length} 个推荐动作加入草稿，请核对强度与频次后保存。`));
+  };
   const addItem = (type: DraftItem['intervention_type']) => {
     setSelectedItem(items.length);
     setItems(value => [...value, type === 'questionnaire'
@@ -1473,8 +1497,21 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
                   disabled={pending || needsReload || items.length >= 200} onClick={() => addItem(type as DraftItem['intervention_type'])}>
                   {type === 'questionnaire' ? uiLabel('添加问卷练习') : `${uiLabel('添加')}${uiLabel(label)}${uiLabel('干预')}`}
                 </Button>)}
+                <Button size="small" variant="outlined" disabled={pending || needsReload || items.length >= 200}
+                  onClick={() => setRecommendOpen(true)}>
+                  {uiLabel('智能推荐动作')}
+                </Button>
               </Stack>
             </Paper>
+            <Dialog open={recommendOpen} onClose={() => setRecommendOpen(false)} maxWidth="md" fullWidth>
+              <DialogTitle>{uiLabel('智能推荐训练动作')}</DialogTitle>
+              <DialogContent dividers>
+                <ExerciseRecommendation patientId={plan.patient_id} onAddExercises={addRecommendedExercises} />
+              </DialogContent>
+              <DialogActions>
+                <Button onClick={() => setRecommendOpen(false)}>{uiLabel('关闭')}</Button>
+              </DialogActions>
+            </Dialog>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(220px, 260px) minmax(0, 1fr)' }, gap: 2, alignItems: 'start' }}>
               <Paper component="section" aria-label={uiLabel('方案干预顺序')} variant="outlined" sx={editorSidebar}>
                 <Typography variant="subtitle1" fontWeight="medium" gutterBottom>{uiLabel('方案内容')} · {items.length}</Typography>

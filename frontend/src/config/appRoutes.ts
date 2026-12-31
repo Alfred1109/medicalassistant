@@ -359,8 +359,7 @@ export const NAV_SECTIONS: NavGroup[] = [
   group('patient-library', '发现', PATIENT_ROLES, ['exercises']),
   group('patient-file', '健康档案', PATIENT_ROLES, ['patient.clinical']),
   group('patient-messages', '咨询与帮助', PATIENT_ROLES, [
-    'patient.communications', 'patient.assistant', { routeId: 'exercise-recommendations', name: '训练咨询' },
-    'patient.contact-doctor',
+    'patient.communications', 'patient.assistant', 'patient.contact-doctor',
   ]),
   ...Object.values(CLINICAL_SECTIONS).flatMap(tabs => Object.values(tabs).flat()),
   group('admin-org-access', '机构与接入', ADMIN_ROLES, [
