@@ -1,7 +1,7 @@
 import Discover from '../../pages/Patient/Discover';
 import { FeatureIcon } from '../common/FeatureIcon';
 import React, { useState } from 'react';
-import { Link, useOutletContext } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Box, Button, ButtonBase, Chip, InputAdornment, Paper, TextField, Typography } from '@mui/material';
 import {
   SupportAgentOutlined, SearchOffOutlined,
@@ -127,15 +127,13 @@ function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
   const staff = role === 'doctor' || role === 'health_manager';
   const { shortcuts } = useToolJourney(role);
   const { label, text } = useInterface();
-  const { common, groups, navigationLinks } = React.useMemo(() => roleMenu(role), [role]);
-  const { recentPaths = [] } = useOutletContext<{ recentPaths?: string[] } | null>() ?? {};
+  const { common, groups } = React.useMemo(() => roleMenu(role), [role]);
   const visit = React.useContext(WorkspaceHistory)?.current;
   const [search, setSearch] = useState(visit?.toolSearch ?? '');
   React.useLayoutEffect(() => {
     if (visit) visit.toolSearch = search;
   }, [search, visit]);
   const query = search.trim().toLowerCase();
-  const recent = recentPaths.flatMap(path => navigationLinks.filter(item => item.path === path && !common.includes(item)));
   const aliases: Record<string, string> = {
     '健康档案':staff ? '档案' : '我的健康 档案 康复历程 时间线', '入组资料':staff ? '入组 填写资料' : '病历 入组 填写资料', '健康教育':'宣教材料 健康课堂 课程', '我的设备':'设备绑定', '患者工作区':'患者操作台', '康复计划':'康复方案', '康复方案':'康复计划', '智能问答':'AI 助手',
     '康复助手':'智能助手', '待办中心':'全部待办 补交 补充材料', '医患沟通':'消息 联系医护', '任务中心':'全部任务 待办', '训练核验':'训练审核 待核验 核验训练', '首页':staff ? '工作台' : '',
@@ -206,11 +204,6 @@ function ToolDirectory({actor}:{actor:{id:string; role:string}}) {
         </Box>
       ))}
       </Box>
-      {!staff && recent.length > 0 && <Box sx={{ display:'flex', alignItems:'center', gap:1, flexWrap:'wrap', mt:1.5 }}>
-        <Typography variant="body2" color="text.secondary">{text('最近访问','Recent')}</Typography>
-        {recent.map(item => <Chip key={item.path} component={Link} to={item.path} clickable
-          icon={iconFor(item)} label={label(item.name)} />)}
-      </Box>}
     </>}
   </Paper>;
 }
