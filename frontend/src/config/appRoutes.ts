@@ -253,6 +253,7 @@ export const APP_ROUTES: AppRouteNode[] = [
       { id: 'admin.workspace', path: 'workspace', hidden: true },
       { id: 'admin.doctors', path: 'doctors', menu: { name: '医生管理', icon: 'doctor' } },
       { id: 'admin.patients', path: 'patients', menu: { name: '患者管理', icon: 'patient' } },
+      { id: 'admin.project-sync', path: 'project-sync', menu: { name: '项目同步配置', icon: 'link' } },
       { id: 'admin.patient-links', path: 'patient-links', menu: { name: '患者与问卷来源', icon: 'assignment' } },
       { id: 'admin.form-fill', path: 'form-fill', menu: { name: '问卷填报', icon: 'assignment' } },
       { id: 'admin.form-fill.detail', path: 'form-fill/:taskId', hidden: true },
@@ -364,7 +365,7 @@ export const NAV_SECTIONS: NavGroup[] = [
   group('admin-people', '机构与人员', ADMIN_ROLES, [
     'admin.organizations', 'admin.patients', 'admin.doctors', 'admin.health-managers',
   ], 'admin'),
-  group('admin-sources', '数据接入与人员导入', ADMIN_ROLES, ['admin.patient-links', 'admin.integration-runs']),
+  group('admin-sources', '数据接入与人员导入', ADMIN_ROLES, ['admin.project-sync', 'admin.patient-links', 'admin.integration-runs']),
   group('admin-accounts', '账号与权限', ADMIN_ROLES, [
     'admin.access-applications', 'admin.account-bindings', { routeId: 'admin.permission-audit', name: '权限审计', icon: 'admin' },
   ]),

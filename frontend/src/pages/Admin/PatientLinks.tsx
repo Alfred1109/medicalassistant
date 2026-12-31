@@ -202,7 +202,7 @@ function SourceWorkspace() {
                 'Configure and sync projects in Sync history first, then select a project below to manage mappings.')}
             </Typography>
           </Box>
-          <Button size="small" variant="outlined" component={Link} to="/app/admin/integration-runs">
+          <Button size="small" variant="outlined" component={Link} to="/app/admin/project-sync">
             {text('前往项目同步配置', 'Open sync configuration')}
           </Button>
         </Stack>

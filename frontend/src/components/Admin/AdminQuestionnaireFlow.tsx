@@ -5,6 +5,7 @@ import { useInterface } from '../../interface/InterfaceProvider';
 import type { RootState } from '../../store';
 
 const steps = [
+  { path: '/app/admin/project-sync', zh: '项目同步配置', en: 'Project sync settings' },
   { path: '/app/admin/patient-links', zh: '患者与问卷来源', en: 'Patient & questionnaire sources' },
   { path: '/app/admin/form-fill', zh: '问卷填报任务', en: 'Fill tasks' },
   { path: '/app/admin/integration-runs', zh: '同步记录', en: 'Sync history' },
