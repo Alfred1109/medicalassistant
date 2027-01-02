@@ -56,6 +56,8 @@ echo "==> 4/5 Syncing frontend assets and index.html"
 SYNC_STARTED=1
 rsync -az frontend/dist/assets/ "${HOST}:${WEB_ROOT}/assets/"
 rsync -az frontend/dist/vite.svg frontend/dist/index.html "${HOST}:${WEB_ROOT}/"
+# Self-hosted pose model + WASM runtime (must ship before the new entry bundle is used).
+[ -d frontend/dist/mediapipe ] && rsync -az frontend/dist/mediapipe/ "${HOST}:${WEB_ROOT}/mediapipe/"
 
 if [ "$WITH_MEDIA" -eq 1 ]; then
   echo "==> Syncing backend/data/exercise-media/"
@@ -69,5 +71,9 @@ if [ "$LIVE_JS" != "$ENTRY_JS" ]; then
   exit 1
 fi
 BACKEND_HTTP="$(ssh -o ConnectTimeout=10 "$HOST" "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:15512/docs")"
+if [ -d frontend/dist/mediapipe ]; then
+  MODEL_TYPE="$(curl -sk -o /dev/null -w '%{content_type}' "https://${HOST}${API_PREFIX}/mediapipe/pose_landmarker_lite.task")"
+  case "$MODEL_TYPE" in text/html*) echo "ERROR: pose model not served (got ${MODEL_TYPE})" >&2; exit 1;; esac
+fi
 SYNC_STARTED=0
 echo "Release verified: live=${LIVE_JS}, backend_docs_http=${BACKEND_HTTP}"
