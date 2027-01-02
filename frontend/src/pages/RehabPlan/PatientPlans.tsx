@@ -449,9 +449,8 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
           </Typography>
         </Stack>
       </Stack>
-      <Paper elevation={0} sx={{
-        p: { xs: 1.5, sm: 2.5 }, overflowWrap: 'anywhere', bgcolor: 'background.paper',
-        border: '1px solid', borderColor: 'divider',
+      <Box sx={{
+        pt: 0.5, overflowWrap: 'anywhere',
       }} id={isExercise ? exerciseAnchorId(plan, item.item_id) : undefined} tabIndex={isExercise ? -1 : undefined}>
         <Stack spacing={1.5} id={panel}>
           <Box>
@@ -502,13 +501,13 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
             </>}
             {record && <PreviousFeedback planId={plan.id} record={record} isExercise={isExercise} />}
           </>}
-          {activeNext && <Box sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
+          {activeNext && <Box sx={{ pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
             <Button fullWidth variant="outlined" endIcon={<ChevronRight />} onClick={() => openItem(activeNext.item_id)}>
               {uiLabel('下一项')} · {activeNext.name}
             </Button>
           </Box>}
         </Stack>
-      </Paper>
+      </Box>
     </Stack>;
   }
 
@@ -570,8 +569,7 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
         </Stack>
         <Box sx={{
           display: 'grid',
-          gridTemplateColumns: { xs: '1fr', md: items.length > 1 ? 'repeat(2, minmax(0, 1fr))' : '1fr' },
-          gap: 1.5,
+          gridTemplateColumns: '1fr',
         }}>{items.map((item, index) => {
             const nextItem = items[index + 1] ?? groups[groupIndex + 1]?.items[0];
             const panel = 'panel-' + exerciseAnchorId(plan, item.item_id);
@@ -588,24 +586,18 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
             const statusColor = !record ? 'default'
               : record.execution_status === 'completed' ? 'success'
               : record.execution_status === 'partial' ? 'warning' : 'default';
-            return <Paper elevation={0} key={item.item_id}
+            const isLast = index === items.length - 1;
+            const metaParts = [
+              dose,
+              hasVideo ? uiLabel('含视频') : hasImages ? uiLabel('含图解') : '',
+              record ? dateText(record.performed_at) : '',
+            ].filter(Boolean);
+            return <Box key={item.item_id}
               id={isExercise ? exerciseAnchorId(plan, item.item_id) : undefined} tabIndex={isExercise ? -1 : undefined}
               sx={{
-                borderRadius: 2.5,
-                overflow: 'hidden',
-                bgcolor: 'background.paper',
-                border: '1px solid',
-                borderColor: 'divider',
                 scrollMarginTop: 96,
-                transition: 'border-color 160ms ease, background-color 160ms ease, transform 160ms ease',
-                '&:hover': {
-                  borderColor: 'primary.main',
-                  bgcolor: 'action.hover',
-                },
-                '&:hover .plan-row-arrow': {
-                  transform: 'translateX(3px)',
-                  color: 'primary.main',
-                },
+                borderBottom: isLast ? 'none' : '1px solid',
+                borderColor: 'divider',
               }}>
               <ButtonBase id={panel + '-toggle'} onClick={() => openItem(item.item_id)}
                 sx={{
@@ -615,60 +607,53 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
                   justifyContent: 'space-between',
                   textAlign: 'left',
                   gap: 1.5,
-                  px: { xs: 1.75, sm: 2.25 },
-                  py: 1.75,
-                  minHeight: 68,
+                  px: 1,
+                  mx: -1,
+                  py: 1.5,
+                  minHeight: 62,
+                  borderRadius: 1.5,
+                  transition: 'background-color 140ms ease',
+                  '&:hover': { bgcolor: 'action.hover' },
+                  '&:hover .plan-row-arrow': { transform: 'translateX(3px)', color: 'primary.main' },
                 }}>
                 <Box component="span" aria-hidden sx={{
                   flexShrink: 0,
                   display: 'grid',
                   placeItems: 'center',
-                  width: 34,
-                  height: 34,
-                  borderRadius: 1.75,
+                  width: 30,
+                  height: 30,
+                  borderRadius: '50%',
                   fontWeight: 700,
-                  fontSize: 14,
+                  fontSize: 13,
                   bgcolor: record?.execution_status === 'completed' ? 'success.main' : 'action.selected',
                   color: record?.execution_status === 'completed' ? 'success.contrastText' : 'primary.main',
                 }}>{index + 1}</Box>
                 <Box component="span" sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
-                  <Typography component="span" variant="subtitle1" fontWeight={700}
-                    sx={{ display: 'block', lineHeight: 1.35, color: 'text.primary' }}>
+                  <Typography component="span" variant="subtitle2" fontWeight={700}
+                    sx={{ display: 'block', fontSize: 15, lineHeight: 1.35, color: 'text.primary' }}>
                     {item.name}
                   </Typography>
-                  <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
-                    {dose && <Chip size="small" variant="outlined" label={dose}
-                      sx={{ height: 22, fontSize: 12, borderColor: 'divider', color: 'text.secondary' }} />}
-                    {hasVideo && <Chip size="small" label={uiLabel('含视频')}
-                      sx={{ height: 22, fontSize: 12, bgcolor: 'action.selected', color: 'primary.main' }} />}
-                    {!hasVideo && hasImages && <Chip size="small" label={uiLabel('含图解')}
-                      sx={{ height: 22, fontSize: 12, bgcolor: 'action.selected', color: 'primary.main' }} />}
-                    {statusLabel && <Chip size="small" color={statusColor} variant="outlined" label={statusLabel}
-                      sx={{ height: 22, fontSize: 12 }} />}
-                    {record && <Typography component="span" variant="caption" color="text.secondary">
-                      {dateText(record.performed_at)}
-                    </Typography>}
-                    {!dose && !hasVideo && !hasImages && !record && (
-                      <Typography component="span" variant="caption" color="text.secondary">
-                        {uiLabel('点击查看详情与记录')}
-                      </Typography>
-                    )}
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 0.25 }}>
+                    {statusLabel && <Chip size="small" color={statusColor} variant="filled" label={statusLabel}
+                      sx={{ height: 20, fontSize: 11 }} />}
+                    <Typography component="span" variant="body2" color="text.secondary" sx={{ fontSize: 13 }}>
+                      {metaParts.length ? metaParts.join(' · ') : uiLabel('点击查看详情与记录')}
+                    </Typography>
                   </Stack>
                 </Box>
-                <Stack direction="row" spacing={0.5} alignItems="center" sx={{ flexShrink: 0, color: 'text.secondary' }}>
-                  <Typography component="span" variant="body2" fontWeight={600}
-                    sx={{ display: { xs: 'none', sm: 'inline' } }}>
+                <Stack direction="row" spacing={0.25} alignItems="center" sx={{ flexShrink: 0, color: 'text.secondary' }}>
+                  <Typography component="span" variant="body2" sx={{ display: { xs: 'none', sm: 'inline' }, fontSize: 13 }}>
                     {uiLabel('查看')}
                   </Typography>
-                  <ChevronRight className="plan-row-arrow" sx={{ fontSize: 20, transition: 'transform 160ms ease, color 160ms ease' }} />
+                  <ChevronRight className="plan-row-arrow" sx={{ fontSize: 20, transition: 'transform 140ms ease, color 140ms ease' }} />
                 </Stack>
               </ButtonBase>
-              {receipt?.id === item.item_id && <Alert severity="success" sx={{ m: 1.5, mt: 0 }}>
+              {receipt?.id === item.item_id && <Alert severity="success" sx={{ mb: 1.5 }}>
                 {receipt.notice}
                 {nextItem && <Box><Button onClick={() => openItem(nextItem.item_id)}>{uiLabel('下一项')} · {nextItem.name}</Button></Box>}
                 {!nextItem && <Box><Button component={RouterLink} to="#execution-history" state={{...state, fromPlan:true}}>{uiLabel('查看执行记录')}</Button></Box>}
               </Alert>}
-            </Paper>;
+            </Box>;
           })}</Box>
       </Box>;
     })}
