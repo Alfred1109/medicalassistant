@@ -134,26 +134,22 @@ export default function FollowAlongStudio({
     }
     setPoseState('loading');
     try {
-      const cdnBase = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18';
-      const mod = await import(/* @vite-ignore */ `${cdnBase}/vision_bundle.mjs`) as {
-        FilesetResolver: { forVisionTasks: (base: string) => Promise<unknown> };
-        PoseLandmarker: {
-          createFromOptions: (vision: unknown, opts: Record<string, unknown>) => Promise<{
-            detectForVideo: (video: HTMLVideoElement, timestampMs: number) => { landmarks?: Landmark[][] };
-            close?: () => void;
-          }>;
-        };
-      };
-      const vision = await mod.FilesetResolver.forVisionTasks(`${cdnBase}/wasm`);
-      const landmarker = await mod.PoseLandmarker.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
-          delegate: 'GPU',
-        },
-        runningMode: 'VIDEO',
+      // Self-hosted: wasm + model live under public/mediapipe and ship with the frontend build.
+      const { FilesetResolver, PoseLandmarker } = await import('@mediapipe/tasks-vision');
+      const assets = `${import.meta.env.BASE_URL}mediapipe`;
+      const vision = await FilesetResolver.forVisionTasks(assets);
+      const options = (delegate: 'GPU' | 'CPU') => ({
+        baseOptions: { modelAssetPath: `${assets}/pose_landmarker_lite.task`, delegate },
+        runningMode: 'VIDEO' as const,
         numPoses: 1,
       });
-      landmarkerRef.current = landmarker;
+      let landmarker;
+      try {
+        landmarker = await PoseLandmarker.createFromOptions(vision, options('GPU'));
+      } catch {
+        landmarker = await PoseLandmarker.createFromOptions(vision, options('CPU'));
+      }
+      landmarkerRef.current = landmarker as unknown as NonNullable<typeof landmarkerRef.current>;
       setPoseState('ready');
       return landmarker;
     } catch {

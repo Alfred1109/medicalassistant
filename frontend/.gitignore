@@ -1,0 +1,3 @@
+
+# MediaPipe WASM is copied from node_modules by scripts/copy_mediapipe.mjs
+public/mediapipe/vision_wasm_*
