@@ -28,7 +28,14 @@ async def _complete(*, messages, model, key, base_url, **parameters):
         from openai import OpenAI
         client = OpenAI(base_url=base_url, api_key=key)
         try:
-            return client.chat.completions.create(model=model, messages=messages, **parameters)
+            call_params = dict(parameters)
+            if "reasoning_effort" in call_params:
+                effort = call_params.pop("reasoning_effort")
+                if effort is not None:
+                    extra_body = dict(call_params.get("extra_body") or {})
+                    extra_body.setdefault("reasoning_effort", effort)
+                    call_params["extra_body"] = extra_body
+            return client.chat.completions.create(model=model, messages=messages, **call_params)
         finally:
             client.close()
 
