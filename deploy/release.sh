@@ -38,9 +38,22 @@ test -n "$ENTRY_JS"
 
 echo "==> 3/5 Backing up remote frontend on ${HOST}"
 STAMP="$(date +%Y%m%d%H%M%S)"
-ssh -o ConnectTimeout=10 "$HOST" "mkdir -p '${BACKUP_DIR}' && cp -a '${WEB_ROOT}' '${BACKUP_DIR}/medical-before-${STAMP}'"
+BACKUP_PATH="${BACKUP_DIR}/medical-before-${STAMP}"
+ssh -o ConnectTimeout=10 "$HOST" "mkdir -p '${BACKUP_DIR}' && cp -a '${WEB_ROOT}' '${BACKUP_PATH}'"
+
+SYNC_STARTED=0
+rollback() {
+  local rc=$?
+  if [ "$rc" -ne 0 ] && [ "$SYNC_STARTED" -eq 1 ]; then
+    echo "ERROR: Release failed (exit ${rc}), rolling back ${WEB_ROOT} from ${BACKUP_PATH}" >&2
+    ssh -o ConnectTimeout=10 "$HOST" "cp -a '${BACKUP_PATH}/.' '${WEB_ROOT}/'" || true
+  fi
+  exit "$rc"
+}
+trap rollback EXIT
 
 echo "==> 4/5 Syncing frontend assets and index.html"
+SYNC_STARTED=1
 rsync -az frontend/dist/assets/ "${HOST}:${WEB_ROOT}/assets/"
 rsync -az frontend/dist/vite.svg frontend/dist/index.html "${HOST}:${WEB_ROOT}/"
 
@@ -56,4 +69,5 @@ if [ "$LIVE_JS" != "$ENTRY_JS" ]; then
   exit 1
 fi
 BACKEND_HTTP="$(ssh -o ConnectTimeout=10 "$HOST" "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:15512/docs")"
+SYNC_STARTED=0
 echo "Release verified: live=${LIVE_JS}, backend_docs_http=${BACKEND_HTTP}"

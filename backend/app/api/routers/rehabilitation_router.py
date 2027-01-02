@@ -33,9 +33,11 @@ from app.api.dependencies import (
 )
 from app.core.patient_access import ensure_patient_access, load_patient_doc
 from app.core.auth import get_current_active_user
+from app.core.storage import get_storage_backend
 from app.services.pose_analysis_service import PoseAnalysisService
 
 router = APIRouter()
+EXERCISE_MEDIA_STORAGE = get_storage_backend("exercise-media")
 EXERCISE_MEDIA = FilePath(__file__).resolve().parents[3] / "data" / "exercise-media"
 EXERCISE_MEDIA_TYPES = {
     "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "video/mp4": ".mp4", "video/webm": ".webm",
@@ -56,10 +58,9 @@ async def upload_exercise_media(
     content = await file.read()
     if suffix is None or not content or len(content) > 20 * 1024 * 1024:
         raise HTTPException(status_code=422, detail={"code": "INVALID_MEDIA"})
-    EXERCISE_MEDIA.mkdir(parents=True, exist_ok=True)
     name = f"{uuid.uuid4().hex}{suffix}"
-    target = EXERCISE_MEDIA / name
-    target.write_bytes(content)
+    EXERCISE_MEDIA_STORAGE.write_bytes(name, content)
+    target = EXERCISE_MEDIA_STORAGE.resolve_path(name)
     if content_type.startswith("video/"):
         await PoseAnalysisService(db).enqueue_reference_extraction(name, str(target))
     return {"url": f"/api/rehabilitation/exercises/media/{name}", "content_type": content_type}
@@ -67,9 +68,13 @@ async def upload_exercise_media(
 
 @router.get("/exercises/media/{name}")
 async def read_exercise_media(name: str):
-    if "/" in name or ".." in name or not (EXERCISE_MEDIA / name).is_file():
+    try:
+        target = EXERCISE_MEDIA_STORAGE.resolve_path(name)
+    except ValueError:
         raise HTTPException(status_code=404, detail="文件不存在")
-    return FileResponse(EXERCISE_MEDIA / name)
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="文件不存在")
+    return FileResponse(target)
 
 # AUTH01 对象级授权第一层：带患者标识的端点校验操作者与患者的归属关系
 # （操作者须在患者档案 practitioners 列表中，admin 豁免，否则 403 PATIENT_NOT_ASSIGNED）
