@@ -5,7 +5,7 @@ import VideoRecorder from '../../components/common/VideoRecorder';
 import ProgressOverview, { trainingReview } from './ProgressOverview';
 import WorkspaceLead from '../../components/common/WorkspaceLead';
 import { Chip, LinearProgress } from '@mui/material';
-import { FitnessCenter, Restaurant, Medication, Psychology, Assignment, MonitorHeart, School, Healing, AutoAwesome, ArrowBack, Refresh, History, ExpandMore, ChevronRight } from '@mui/icons-material';
+import { FitnessCenter, Restaurant, Medication, Psychology, Assignment, MonitorHeart, School, Healing, AutoAwesome, ArrowBack, Refresh, History, ChevronRight } from '@mui/icons-material';
 import PatientDoctorHandoff from '../../components/Communication/PatientDoctorHandoff';
 import { WorkspaceHistory, usePageBack } from '../../components/Layout/useWorkspaceHistory';
 import { useInterface } from '../../interface/InterfaceProvider';
@@ -378,14 +378,140 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
   const groups = (Object.keys(categories) as RehabInterventionType[])
     .map(type => ({ type, items: plan.items.filter(item => item.intervention_type === type) }))
     .filter(group => group.items.length);
-  const [visited, setVisited] = useState<string[]>([]);
   const [receipt, setReceipt] = useState<{id: string; notice: string}>();
+  const detailHeadingRef = useRef<HTMLDivElement | null>(null);
+  const openItem = (itemId: string) => {
+    setReceipt(undefined);
+    setOpen(itemId);
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      detailHeadingRef.current?.focus({ preventScroll: true });
+    });
+  };
   useEffect(() => {
     if (target) setOpen(target.item_id);
   }, [key, target]);
-  useEffect(() => {
-    if (open) setVisited(ids => ids.includes(open) ? ids : [...ids, open]);
-  }, [open]);
+
+  const flatItems = groups.flatMap(({ type, items }) => items.map((item, idx) => ({ type, item, idx, count: items.length })));
+  const activeEntry = open ? flatItems.find(entry => entry.item.item_id === open) : undefined;
+  const activeIndex = activeEntry ? flatItems.findIndex(entry => entry.item.item_id === activeEntry.item.item_id) : -1;
+  const activeNext = activeIndex >= 0 ? flatItems[activeIndex + 1]?.item : undefined;
+
+  if (activeEntry) {
+    const { type, item, idx, count } = activeEntry;
+    const record = history.find(row => row.version_id === plan.version_id && row.prescription_item_id === item.item_id);
+    const panel = 'panel-' + exerciseAnchorId(plan, item.item_id);
+    const saved = (notice = uiLabel('执行反馈已保存，待医护核验。')) => {
+      setReceipt({ id: item.item_id, notice });
+      setOpen(current => current === item.item_id ? undefined : current);
+      onFeedbackSaved();
+    };
+    const dose = [['sets', '组'], ['reps', '次'], ['duration_minutes', '分钟']]
+      .filter(([field]) => Number(item.schedule?.[field]) > 0)
+      .map(([field, unit]) => String(item.schedule?.[field]) + ' ' + uiLabel(unit)).join(' · ');
+    const guidance = item.guidance_video_url || '';
+    const videoUrl = /^https?:\/\/\S+$/i.test(guidance) ? guidance
+      : /^\/api\/rehabilitation\/exercises\/media\/[a-f\d]{32}\.(mp4|webm)$/i.test(guidance)
+        ? API_BASE_URL + guidance.slice('/api'.length) : undefined;
+    const imageUrls = (item.guidance_image_urls || []).map(raw => {
+      const value = (raw || '').trim();
+      if (/^https?:\/\/\S+$/i.test(value)) return value;
+      if (/^\/api\/rehabilitation\/exercises\/media\/[a-f\d]{32}\.(jpg|jpeg|png|webp)$/i.test(value)) {
+        return API_BASE_URL + value.slice('/api'.length);
+      }
+      return '';
+    }).filter(Boolean);
+    const versionedItem = `${plan.version_id}:${item.item_id}`;
+    const isExercise = item.intervention_type === 'exercise';
+    const times = doseTimes(item.medication_fields?.daily_dose_times);
+    const feedback = plan.completion ? undefined : times.length > 0
+      ? <MedicationDoseForm key={versionedItem} plan={plan} itemId={item.item_id} times={times} newRequestId={newRequestId}
+          onSaved={ok => ok ? saved(uiLabel('该次用药记录已保存。')) : onFeedbackSaved()} onUnavailable={onUnavailable} />
+      : item.training_slots ? <ScheduledFeedback key={versionedItem} plan={plan} itemId={item.item_id} isExercise
+          chosen={chosen[item.item_id]} choose={slot => choose(item.item_id, slot)} onSaved={saved} onUnavailable={onUnavailable} />
+      : <FeedbackForm key={versionedItem} plan={plan} itemId={item.item_id}
+          isExercise={isExercise} onSaved={saved} onUnavailable={onUnavailable} />;
+    const arrangement = ([['训练时间（北京时间）', item.training_slots?.map(t => t.replace('T', ' '))], ['安排', item.schedule], ['疗程', item.course], ['执行要求', item.execution_requirements], ['饮食内容', item.diet_fields], ['用药内容', item.medication_fields], ['心理内容', item.psychology_fields], ['医护提示', item.patient_instructions], ['注意事项', item.contraindications]] as const).map(([label, value]) => {
+      const formatted = displayValue(value);
+      if (!formatted) return null;
+      return <Typography key={label} variant="body2" sx={{ overflowWrap: 'anywhere' }}>{uiLabel(label)} · {formatted}</Typography>;
+    });
+    const Icon = categoryIcons[type];
+    return <Stack spacing={2} ref={detailHeadingRef} tabIndex={-1} sx={{ outline: 'none' }}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
+        <Button startIcon={<ArrowBack />} variant="text" onClick={() => setOpen(undefined)} sx={{ minHeight: 44, px: 1 }}>
+          {uiLabel('返回方案列表')}
+        </Button>
+        <Stack direction="row" spacing={0.75} alignItems="center">
+          <Icon color="primary" fontSize="small" />
+          <Typography variant="body2" color="text.secondary">
+            {uiLabel(categories[type])} · {idx + 1} / {count}
+          </Typography>
+        </Stack>
+      </Stack>
+      <Paper elevation={0} sx={{
+        p: { xs: 1.5, sm: 2.5 }, overflowWrap: 'anywhere', bgcolor: 'background.paper',
+        border: '1px solid', borderColor: 'divider',
+      }} id={isExercise ? exerciseAnchorId(plan, item.item_id) : undefined} tabIndex={isExercise ? -1 : undefined}>
+        <Stack spacing={1.5} id={panel}>
+          <Box>
+            <WorkspaceHeading mb={0} title={item.name} />
+            {dose && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{dose}</Typography>}
+          </Box>
+          {isExercise && <Stack direction="row" flexWrap="wrap" gap={1} sx={{ '& > a, & > button': { minHeight: 44 } }}>
+            <Button component={RouterLink} to={assistantUrl} startIcon={<AutoAwesome />}
+              onClick={() => { if (visit) visit.exerciseReturn = { anchor: exerciseAnchorId(plan, item.item_id) }; }}
+              state={{ actorId, version: plan.version_id, actionName: item.name }}>{uiLabel('问康复助手')}</Button>
+            <PatientDoctorHandoff compact onConversation={conversationId => {
+              if (visit) visit.exerciseReturn = {
+                anchor: exerciseAnchorId(plan, item.item_id),
+                question: { conversationId, name: item.name },
+              };
+            }} />
+          </Stack>}
+          {item.intervention_type === 'questionnaire' ? <QuestionnairePlanItem item={item} /> : <>
+            {item.description && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.description}</Typography>}
+            {isExercise ? <Box sx={{ mt: 1 }}><PatientTrainingGuide key={versionedItem} arrangement={arrangement}
+              feedbackRequest={!plan.completion && ((firstExercise === item && hash === '#patient-feedback')
+                || (chosen[item.item_id] && hash === '#' + exerciseAnchorId(plan, item.item_id))) ? key : undefined}
+              videoUrl={videoUrl} imageUrls={imageUrls} feedback={feedback} /></Box> : <>
+              {imageUrls.length > 0 && <Box sx={{ my: 1 }}>
+                <Typography variant="body2" gutterBottom>{uiLabel("本项指导图片")}</Typography>
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                  {imageUrls.map((imgUrl, i) => (
+                    <img key={`${imgUrl}-${i}`} src={imgUrl} alt={uiLabel(`指导图片 ${i + 1}`)}
+                      style={{ maxWidth: '100%', maxHeight: 280, borderRadius: 8, objectFit: 'contain' }} />
+                  ))}
+                </Stack>
+              </Box>}
+              {videoUrl && <Box><Typography variant="body2">{uiLabel("本项指导动作")}</Typography>
+                <video src={videoUrl} controls style={{ width: '100%', maxHeight: 320 }} /></Box>}
+              {item.intervention_type === 'monitoring' && (
+                <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ my: 1 }}>
+                  <Button size="small" variant="outlined" component={RouterLink} to="/app/patient/daily-records">{uiLabel('去日常记录')}</Button>
+                  <Button size="small" variant="outlined" component={RouterLink} to="/app/patient/devices">{uiLabel('设备采集')}</Button>
+                </Stack>
+              )}
+              {item.intervention_type === 'education' && (
+                <Box sx={{ my: 1 }}>
+                  <Button size="small" variant="outlined" component={RouterLink} to="/app/patient/education">{uiLabel('前往健康课堂')}</Button>
+                </Box>
+              )}
+              {arrangement}
+              {feedback}
+            </>}
+            {record && <PreviousFeedback planId={plan.id} record={record} isExercise={isExercise} />}
+          </>}
+          {activeNext && <Box sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}>
+            <Button fullWidth variant="outlined" endIcon={<ChevronRight />} onClick={() => openItem(activeNext.item_id)}>
+              {uiLabel('下一项')} · {activeNext.name}
+            </Button>
+          </Box>}
+        </Stack>
+      </Paper>
+    </Stack>;
+  }
+
   return <Stack spacing={2}>
     <WorkspaceHeading mb={0} title={plan.content.name || uiLabel("康复方案")} />
     {!!plan.training_today?.total && <Paper variant="outlined" sx={{ p: 2 }}>
@@ -432,61 +558,22 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
         </Stack>
           <Stack spacing={1.5}>{items.map((item, index) => {
             const nextItem = items[index + 1] ?? groups[groupIndex + 1]?.items[0];
-            const expanded = open === item.item_id;
             const panel = 'panel-' + exerciseAnchorId(plan, item.item_id);
             const record = history.find(row => row.version_id === plan.version_id && row.prescription_item_id === item.item_id);
-            const saved = (notice: string) => {
-              setReceipt({id:item.item_id, notice});
-              setOpen(current => current === item.item_id ? undefined : current);
-              const header = document.getElementById(panel + '-toggle');
-              if (document.getElementById(panel)?.contains(document.activeElement)) header?.focus();
-              onFeedbackSaved();
-            };
             const dose = [['sets','组'],['reps','次'],['duration_minutes','分钟']]
               .filter(([field]) => Number(item.schedule?.[field]) > 0)
               .map(([field, unit]) => String(item.schedule?.[field]) + ' ' + uiLabel(unit)).join(' · ');
-            const guidance = item.guidance_video_url || '';
-            const videoUrl = /^https?:\/\/\S+$/i.test(guidance) ? guidance
-              : /^\/api\/rehabilitation\/exercises\/media\/[a-f\d]{32}\.(mp4|webm)$/i.test(guidance)
-                ? API_BASE_URL + guidance.slice('/api'.length) : undefined;
-            const imageUrls = (item.guidance_image_urls || []).map(raw => {
-              const value = (raw || '').trim();
-              if (/^https?:\/\/\S+$/i.test(value)) return value;
-              if (/^\/api\/rehabilitation\/exercises\/media\/[a-f\d]{32}\.(jpg|jpeg|png|webp)$/i.test(value)) {
-                return API_BASE_URL + value.slice('/api'.length);
-              }
-              return '';
-            }).filter(Boolean);
-            const versionedItem = `${plan.version_id}:${item.item_id}`;
             const isExercise = item.intervention_type === 'exercise';
-            const times = doseTimes(item.medication_fields?.daily_dose_times);
-            const feedback = plan.completion ? undefined : times.length > 0
-              ? <MedicationDoseForm key={versionedItem} plan={plan} itemId={item.item_id} times={times} newRequestId={newRequestId}
-                  onSaved={ok => ok ? saved(uiLabel('该次用药记录已保存。')) : onFeedbackSaved()} onUnavailable={onUnavailable} />
-              : item.training_slots ? <ScheduledFeedback key={versionedItem} plan={plan} itemId={item.item_id} isExercise
-                  chosen={chosen[item.item_id]} choose={slot => choose(item.item_id, slot)} onSaved={saved} onUnavailable={onUnavailable} />
-              : <FeedbackForm key={versionedItem} plan={plan} itemId={item.item_id}
-                  isExercise={isExercise} onSaved={saved} onUnavailable={onUnavailable} />;
-            const arrangement = ([['训练时间（北京时间）', item.training_slots?.map(t => t.replace('T', ' '))], ['安排', item.schedule], ['疗程', item.course], ['执行要求', item.execution_requirements], ['饮食内容', item.diet_fields], ['用药内容', item.medication_fields], ['心理内容', item.psychology_fields], ['医护提示', item.patient_instructions], ['注意事项', item.contraindications]] as const).map(([label, value]) => {
-              const formatted = displayValue(value);
-              if (!formatted) return null;
-              return <Typography key={label} variant="body2" sx={{ overflowWrap: 'anywhere' }}>{uiLabel(label)} · {formatted}</Typography>;
-            });
             return <Paper elevation={0} sx={{
-              px: { xs: 1.5, sm: 2 }, py: expanded ? 1.5 : 0.75, scrollMarginTop: 96,
+              px: { xs: 1.5, sm: 2 }, py: 0.75, scrollMarginTop: 96,
               overflowWrap: 'anywhere', bgcolor: 'background.paper',
-              border: '1px solid', borderColor: expanded ? 'primary.main' : 'divider',
+              border: '1px solid', borderColor: 'divider',
             }} key={item.item_id}
               id={isExercise ? exerciseAnchorId(plan, item.item_id) : undefined} tabIndex={isExercise ? -1 : undefined}>
-              <Button variant="outlined" id={panel + '-toggle'} aria-expanded={expanded} aria-controls={panel}
-                fullWidth onClick={event => {
-                  const button = event.currentTarget;
-                  setReceipt(undefined);
-                  setOpen(expanded ? undefined : item.item_id);
-                  if (!expanded) requestAnimationFrame(() => button.scrollIntoView({block:'nearest'}));
-                }}
-                sx={{ textAlign:'left', gap:1, px:1, borderColor:'transparent', bgcolor:expanded ? 'action.selected' : 'transparent', color:'text.primary', justifyContent:'space-between', minHeight:52, scrollMarginTop:96 }}>
-                <Box component="span" aria-hidden sx={{ flexShrink:0, display:'grid', placeItems:'center', width:30, height:30, borderRadius:'var(--radius-inset)', bgcolor: expanded ? 'primary.main' : 'action.selected', color: expanded ? 'primary.contrastText' : 'primary.main' }}>{index + 1}</Box>
+              <Button variant="outlined" id={panel + '-toggle'}
+                fullWidth onClick={() => openItem(item.item_id)}
+                sx={{ textAlign:'left', gap:1, px:1, borderColor:'transparent', bgcolor:'transparent', color:'text.primary', justifyContent:'space-between', minHeight:52, scrollMarginTop:96 }}>
+                <Box component="span" aria-hidden sx={{ flexShrink:0, display:'grid', placeItems:'center', width:30, height:30, borderRadius:'var(--radius-inset)', bgcolor: 'action.selected', color: 'primary.main' }}>{index + 1}</Box>
                 <Box component="span" sx={{minWidth:0, flex:1, overflowWrap:'anywhere'}}>
                   <Box component="span" sx={{display:'flex', alignItems:'baseline', flexWrap:'wrap', columnGap:1}}>
                     <Typography component="span" fontWeight={700}>{item.name}</Typography>
@@ -499,69 +586,13 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
                     <span>{uiLabel('执行于')} {dateText(record.performed_at)}</span>
                   </Typography>}
                 </Box>
-                <ExpandMore sx={{transform: expanded ? 'rotate(180deg)' : 'none'}}/>
+                <ChevronRight color="action" />
               </Button>
-              {!expanded && receipt?.id === item.item_id && <Alert severity="success">
+              {receipt?.id === item.item_id && <Alert severity="success" sx={{ mt: 1 }}>
                 {receipt.notice}
-                {nextItem && <Box><Button onClick={() => {
-                  setReceipt(undefined);
-                  setOpen(nextItem.item_id);
-                  requestAnimationFrame(() => {
-                    const header = document.getElementById('panel-' + exerciseAnchorId(plan, nextItem.item_id) + '-toggle');
-                    header?.focus({preventScroll:true});
-                    header?.scrollIntoView({block:'start'});
-                  });
-                }}>{uiLabel('下一项')} · {nextItem.name}</Button></Box>}
+                {nextItem && <Box><Button onClick={() => openItem(nextItem.item_id)}>{uiLabel('下一项')} · {nextItem.name}</Button></Box>}
                 {!nextItem && <Box><Button component={RouterLink} to="#execution-history" state={{...state, fromPlan:true}}>{uiLabel('查看执行记录')}</Button></Box>}
               </Alert>}
-              <div id={panel} hidden={!expanded} ref={node => {
-                if (!expanded) node?.querySelectorAll('video').forEach(video => video.pause());
-              }}>
-              {(expanded || visited.includes(item.item_id)) && <>
-              {isExercise && <Stack direction="row" flexWrap="wrap" gap={1} mb={1} sx={{'& > a, & > button':{minHeight:44}}}>
-                <Button component={RouterLink} to={assistantUrl} startIcon={<AutoAwesome />}
-                  onClick={() => { if (visit) visit.exerciseReturn = {anchor:exerciseAnchorId(plan,item.item_id)}; }}
-                  state={{actorId, version:plan.version_id, actionName:item.name}}>{uiLabel('问康复助手')}</Button>
-                <PatientDoctorHandoff compact onConversation={conversationId => {
-                  if (visit) visit.exerciseReturn = {anchor:exerciseAnchorId(plan,item.item_id),
-                    question:{conversationId,name:item.name}};
-                }} />
-              </Stack>}
-              {item.intervention_type === 'questionnaire' ? <QuestionnairePlanItem item={item} /> : <>
-              {item.description && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.description}</Typography>}
-              {isExercise ? <Box sx={{ mt: 1 }}><PatientTrainingGuide key={versionedItem} arrangement={arrangement}
-                feedbackRequest={!plan.completion && ((firstExercise === item && hash === '#patient-feedback')
-                  || (chosen[item.item_id] && hash === '#' + exerciseAnchorId(plan, item.item_id))) ? key : undefined}
-                videoUrl={videoUrl} imageUrls={imageUrls} feedback={feedback} /></Box> : <>
-                {imageUrls.length > 0 && <Box sx={{ my: 1 }}>
-                  <Typography variant="body2" gutterBottom>{uiLabel("本项指导图片")}</Typography>
-                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                    {imageUrls.map((imgUrl, idx) => (
-                      <img key={`${imgUrl}-${idx}`} src={imgUrl} alt={uiLabel(`指导图片 ${idx + 1}`)}
-                        style={{ maxWidth: '100%', maxHeight: 280, borderRadius: 8, objectFit: 'contain' }} />
-                    ))}
-                  </Stack>
-                </Box>}
-                {videoUrl && <Box><Typography variant="body2">{uiLabel("本项指导动作")}</Typography>
-                  <video src={videoUrl} controls style={{ width: '100%', maxHeight: 320 }} /></Box>}
-                {item.intervention_type === 'monitoring' && (
-                  <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ my: 1 }}>
-                    <Button size="small" variant="outlined" component={RouterLink} to="/app/patient/daily-records">{uiLabel('去日常记录')}</Button>
-                    <Button size="small" variant="outlined" component={RouterLink} to="/app/patient/devices">{uiLabel('设备采集')}</Button>
-                  </Stack>
-                )}
-                {item.intervention_type === 'education' && (
-                  <Box sx={{ my: 1 }}>
-                    <Button size="small" variant="outlined" component={RouterLink} to="/app/patient/education">{uiLabel('前往健康课堂')}</Button>
-                  </Box>
-                )}
-                {arrangement}
-                {feedback}
-              </>}
-              {record && <PreviousFeedback planId={plan.id} record={record} isExercise={isExercise} />}
-              </>}
-              </>}
-              </div>
             </Paper>;
           })}</Stack>
       </Box>;
