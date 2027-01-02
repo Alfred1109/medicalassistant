@@ -436,11 +436,12 @@ const ExerciseForm: React.FC = () => {
         </Box>
       ) : (
         <Box component="form" onSubmit={handleSubmit} noValidate>
-          <Box component="nav" aria-label={text('表单分段', 'Form sections')} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
-            <Button href="#exercise-basic" variant="text">{text('基本信息', 'Basic information')}</Button>
-            <Button href="#exercise-steps" variant="text">{text('执行步骤', 'Instructions')}</Button>
-            <Button href="#exercise-contraindications" variant="text">{text('禁忌症', 'Contraindications')}</Button>
-            <Button href="#exercise-media" variant="text" onClick={() => setMediaOpen(true)}>{text('图片与视频', 'Images and video')}</Button>
+          <Box component="nav" aria-label={text('表单分段', 'Form sections')}
+            sx={{ position: 'sticky', top: 0, zIndex: 2, py: 1, mb: 2, bgcolor: 'background.default', borderBottom: 1, borderColor: 'divider', display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+            <Button size="small" href="#exercise-basic" variant="text">{text('基本信息', 'Basic information')}</Button>
+            <Button size="small" href="#exercise-steps" variant="text">{text('执行步骤', 'Instructions')}</Button>
+            <Button size="small" href="#exercise-contraindications" variant="text">{text('禁忌症', 'Contraindications')}</Button>
+            <Button size="small" href="#exercise-media" variant="text" onClick={() => setMediaOpen(true)}>{text('图片与视频', 'Images and video')}</Button>
           </Box>
           <Paper id="exercise-basic" variant="outlined" sx={{ p: { xs: 2, sm: 3 }, mb: 3, scrollMarginTop: 90 }}>
             <Typography variant="h6" gutterBottom>

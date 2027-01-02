@@ -1277,7 +1277,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
   return <Paper component="section" variant="outlined" sx={{ p: {xs: 1.5, md: 3} }}>
     {prompt}
     <Stack spacing={2}>
-      <Box sx={{ bgcolor: 'background.paper', py: 1 }}>
+      <Box sx={{ position: 'sticky', top: 0, zIndex: 2, bgcolor: 'background.paper', py: 1, borderBottom: 1, borderColor: 'divider' }}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
         <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{patientName}</Typography>
         <Button data-navigation="" variant="text" sx={{flexShrink:0}} disabled={pending} onClick={onClose}>{uiLabel('返回方案列表')}</Button>

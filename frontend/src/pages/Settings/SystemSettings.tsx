@@ -262,10 +262,10 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
   };
 
   return (
-    <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
+    <Container maxWidth="md" sx={{ mt: { xs: 2, sm: 3 }, mb: 4 }}>
       <WorkspaceHeading title={uiLabel(platformEntry ? "平台设置" : "个人设置")} />
       
-      <Card sx={{maxWidth:'58rem'}}>
+      <Card sx={{ width: '100%' }}>
         <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
           <Tabs
             value={tabValue}
