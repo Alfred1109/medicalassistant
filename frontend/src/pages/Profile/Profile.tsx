@@ -118,7 +118,7 @@ const Profile = () => {
   };
 
   if (!user) {
-    return <Container maxWidth="lg" sx={{ mt: 4 }}><Alert severity="warning">当前没有已验证的账号资料，请重新登录后查看。</Alert></Container>;
+    return <Container maxWidth="md" sx={{ mt: 4 }}><Alert severity="warning">当前没有已验证的账号资料，请重新登录后查看。</Alert></Container>;
   }
 
   if (params.get('view') === 'help') return <HelpPage onBack={profileHeader ? undefined : () => returnTo('/app/profile')} />;
@@ -157,7 +157,7 @@ const Profile = () => {
   );
 
   return (
-    <Container maxWidth="lg" disableGutters sx={{ mb: 4 }}>
+    <Container maxWidth="md" disableGutters sx={{ mb: 4 }}>
       {!profileHeader && <>
         <Button startIcon={<ArrowBackOutlined />} onClick={() => returnTo('/app/profile')}>{uiLabel('我的')}</Button>
         <Typography variant="h4" component="h1" id="profile-details" tabIndex={-1} sx={{ scrollMarginTop:"calc(var(--top-bar, 64px) + 16px)" }} gutterBottom>{uiLabel("个人资料")}</Typography>

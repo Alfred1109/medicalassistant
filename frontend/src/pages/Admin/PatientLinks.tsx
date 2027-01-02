@@ -400,7 +400,7 @@ function SourceWorkspace({ embedded = false }: { embedded?: boolean }) {
         setGuard({ dirty: false, busy: false });
         setTab(next);
         updateUrl(projectId, next);
-      })} sx={{ mb: 1.5, '& .MuiTab-root': { minWidth: { xs: '25%', sm: 96 }, px: { xs: 0.2, sm: 1 } } }} variant="scrollable">
+      })} sx={{ mb: 1.5, '& .MuiTab-root': { minWidth: { xs: 'auto', sm: 96 }, px: { xs: 1.25, sm: 1.5 } } }} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile>
         <Tab label={uiLabel('项目人员')} />
         <Tab label={uiLabel('患者关联')} />
         <Tab label={uiLabel('问卷用途')} />

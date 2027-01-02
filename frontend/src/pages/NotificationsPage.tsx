@@ -134,7 +134,7 @@ const NotificationWorkspace: React.FC<{ role?: string }> = ({ role }) => {
   };
 
   return (
-    <Container maxWidth="lg" disableGutters>
+    <Container maxWidth="md" disableGutters>
         {error && (
           <Alert severity="error" sx={{ mb: 2 }} action={<Button onClick={fetchNotifications}>{uiLabel("重试")}</Button>}>
             {error}
