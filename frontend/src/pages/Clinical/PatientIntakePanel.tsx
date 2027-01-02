@@ -2,8 +2,9 @@ import ReportUpload from './ReportUpload';
 import SectionDisclosure from '../../components/common/SectionDisclosure';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { Alert, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel,
+import { Alert, Box, Button, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel,
   MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import AssignmentIndOutlined from '@mui/icons-material/AssignmentIndOutlined';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { useInterface } from '../../interface/InterfaceProvider';
 import httpClient from '../../services/httpClient';
@@ -99,13 +100,28 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
   const typeLabel = (value: Proposal['kidney_type']) => value ? text(KIDNEY_TYPES[value][0], KIDNEY_TYPES[value][1]) : '';
   const change = (key: 'treatment' | 'access' | 'concerns' | 'goal') => (event: React.ChangeEvent<HTMLInputElement>) =>
     setDraft(current => ({ ...current, [key]: event.target.value }));
-  const showProposal = (proposal: Proposal) => <>
-    <Typography variant="body2">{text('肾病情况', 'Kidney condition')} · {typeLabel(proposal.kidney_type)}</Typography>
-    {proposal.treatment && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{text('治疗情况', 'Treatment')} · {proposal.treatment}</Typography>}
-    {proposal.access && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{text('治疗通路', 'Access')} · {proposal.access}</Typography>}
-    <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{text('当前问题', 'Current concerns')} · {proposal.concerns}</Typography>
-    <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{text('康复目标', 'Rehabilitation goal')} · {proposal.goal}</Typography>
-  </>;
+  const showProposal = (proposal: Proposal) => {
+    const items = [
+      [text('肾病情况', 'Kidney condition'), typeLabel(proposal.kidney_type)],
+      proposal.treatment ? [text('治疗情况', 'Treatment'), proposal.treatment] : null,
+      proposal.access ? [text('治疗通路', 'Access'), proposal.access] : null,
+      [text('当前问题', 'Current concerns'), proposal.concerns],
+      [text('康复目标', 'Rehabilitation goal'), proposal.goal],
+    ].filter((entry): entry is [string, string] => Boolean(entry));
+    return (
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 1.25 }}>
+        {items.map(([label, value], idx) => (
+          <Box key={label} sx={{
+            p: 1.5, borderRadius: 'var(--radius-inset)', bgcolor: 'action.hover',
+            gridColumn: idx >= items.length - 2 ? { sm: '1 / -1' } : undefined,
+          }}>
+            <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.25 }}>{label}</Typography>
+            <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.6 }}>{value}</Typography>
+          </Box>
+        ))}
+      </Box>
+    );
+  };
   const send = async (decision?: Decision) => {
     setSaving(true);
     setError('');
@@ -131,22 +147,62 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
     }
   };
 
-  return <Paper ref={panel} id="patient-intake" tabIndex={-1} component="section" aria-label={text('肾病入组资料', 'Kidney care intake')} variant="outlined" sx={{ p: { xs: 1.5, sm: 2.25 }, borderRadius: 'var(--radius-panel)' }}>
-    <Stack spacing={1}>
-      <Typography component="h2" variant="h6">{text('肾病入组资料', 'Kidney care intake')}</Typography>
-      {loading && <Typography role="status">{text('正在读取入组资料…', 'Loading intake…')}</Typography>}
+  const statusColor = (status: Intake['status']) => status === 'approved' ? 'success' : status === 'returned' ? 'error' : 'warning';
+  const intakeSteps = [
+    text('已提交', 'Submitted'),
+    text('医生核对', 'Doctor review'),
+    text('已确认', 'Confirmed'),
+  ];
+  const activeStep = !record ? -1 : record.status === 'approved' ? 2 : 1;
+
+  return <Paper ref={panel} id="patient-intake" tabIndex={-1} component="section" aria-label={text('肾病入组资料', 'Kidney care intake')} elevation={0} sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 'var(--radius-panel)', bgcolor: 'background.paper', border: 1, borderColor: 'divider' }}>
+    <Stack spacing={2}>
+      <Stack direction="row" spacing={1.25} alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
+        <Stack direction="row" spacing={1.25} alignItems="center">
+          <Box sx={{ width: 38, height: 38, borderRadius: 2, display: 'grid', placeItems: 'center', bgcolor: 'rgba(56, 189, 248, 0.14)', color: '#38bdf8', flexShrink: 0 }}>
+            <AssignmentIndOutlined fontSize="small" />
+          </Box>
+          <Box>
+            <Typography component="h2" variant="subtitle1" fontWeight={700} sx={{ lineHeight: 1.25 }}>{text('肾病入组资料', 'Kidney care intake')}</Typography>
+            {record && (
+              <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                {formatAppDate(record.submitted_at, 'minute', { assumeUtc: true })}
+              </Typography>
+            )}
+          </Box>
+        </Stack>
+        {record && <Chip size="small" color={statusColor(record.status)} label={statusLabel(record.status)} sx={{ fontWeight: 700 }} />}
+      </Stack>
+      {record && record.status !== 'returned' && (
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1 }}>
+          {intakeSteps.map((label, idx) => {
+            const done = idx <= activeStep;
+            return (
+              <Stack key={label} spacing={0.5} alignItems="center">
+                <Box sx={{ width: '100%', height: 4, borderRadius: 2, bgcolor: done ? (record.status === 'approved' ? 'success.main' : 'primary.main') : 'divider' }} />
+                <Typography variant="caption" fontWeight={done ? 700 : 400} color={done ? 'text.primary' : 'text.secondary'}>{label}</Typography>
+              </Stack>
+            );
+          })}
+        </Box>
+      )}
+      {loading && <Typography role="status" variant="body2" color="text.secondary">{text('正在读取入组资料…', 'Loading intake…')}</Typography>}
       {Boolean(loadError) && <Alert severity="warning" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>
         {patientDomainErrorCopy(loadError) || text('暂时无法读取入组资料。', 'Could not load intake.')}
       </Alert>}
       {receipt && <Alert severity="success">{receipt}</Alert>}
-      {!loading && !loadError && !record && <Typography variant="body2">{text('尚未提交入组资料。', 'No intake on record.')}</Typography>}
+      {!loading && !loadError && !record && <Typography variant="body2" color="text.secondary">{text('尚未提交入组资料。', 'No intake on record.')}</Typography>}
       {record && <>
-        <Typography fontWeight={600}>{statusLabel(record.status)} · {formatAppDate(record.submitted_at, 'minute', { assumeUtc: true })}</Typography>
         {showProposal(record.proposal)}
         {!!record.proposal.report_ids.length && <Stack direction="row" alignItems="center" flexWrap="wrap" spacing={1}>
-          <Typography variant="body2">{text('关联报告', 'Linked reports')}</Typography>{record.proposal.report_ids.map(reportLink)}
+          <Typography variant="body2" color="text.secondary">{text('关联报告', 'Linked reports')}</Typography>{record.proposal.report_ids.map(reportLink)}
         </Stack>}
-        {record.review && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{text('医生意见', 'Doctor note')} · {record.review.note}</Typography>}
+        {record.review && (
+          <Box sx={{ p: 1.5, borderRadius: 'var(--radius-inset)', borderLeft: 3, borderColor: record.status === 'approved' ? 'success.main' : 'warning.main', bgcolor: 'action.hover' }}>
+            <Typography variant="caption" color="text.secondary" display="block">{text('医生意见', 'Doctor note')}</Typography>
+            <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', mt: 0.25 }}>{record.review.note}</Typography>
+          </Box>
+        )}
         {!!record.history.length && <SectionDisclosure title={text('查看历次提交', 'View prior submissions')}>
           {record.history.map(version => <Stack spacing={0.5} key={version.revision} sx={{ '& + &': { mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider' } }}>
             <Typography fontWeight={600}>{formatAppDate(version.submitted_at, 'minute', { assumeUtc: true })}</Typography>
