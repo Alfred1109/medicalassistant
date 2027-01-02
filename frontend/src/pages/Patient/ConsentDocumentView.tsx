@@ -1,6 +1,6 @@
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { useCallback, useRef, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, Container, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, CircularProgress, Container, Stack, TextField, Typography } from '@mui/material';
 import { useSelector } from 'react-redux';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -108,20 +108,30 @@ function DocumentView({ id, role }: { id: string; role: 'doctor' | 'patient' }) 
       <ProjectLabel row={row}/>
       {role === 'patient' && row.sync_status === 'pending' &&
         <Button disabled={busy} onClick={()=>void retrySync()}>{text('重试同步','Retry sync')}</Button>}
-      <Box component="section" aria-label={text('文档正文', 'Document text')}>
-        <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.body}</Typography>
-        <Button onClick={() => void downloadText()}>{text('下载文本', 'Download text')}</Button>
+      <Box component="section" aria-label={text('文档正文', 'Document text')}
+        sx={{ p: { xs: 2, sm: 3 }, borderRadius: 'var(--radius-panel)', bgcolor: 'background.paper', border: 1, borderColor: 'divider' }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 1.5 }}>
+          <Chip size="small"
+            color={row.status === 'signed' ? 'success' : row.status === 'declined' ? 'error' : 'warning'}
+            label={row.status === 'signed' ? text('已签署', 'Signed') : row.status === 'declined' ? text('已拒绝', 'Declined') : row.status === 'pending' ? text('待签署', 'Pending signature') : row.status} />
+          <Button size="small" onClick={() => void downloadText()}>{text('下载文本', 'Download text')}</Button>
+        </Stack>
+        <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.75 }}>{row.body}</Typography>
+        {row.signed_name && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+            {text('签署人：', 'Signed by: ')}{row.signed_name}
+          </Typography>
+        )}
       </Box>
-      <Typography>{text('状态：', 'Status: ')}{row.status === 'signed' ? text('已签署', 'Signed') : row.status === 'declined' ? text('已拒绝', 'Declined') : row.status === 'pending' ? text('待签署', 'Pending signature') : row.status}{row.signed_name ? ` · ${row.signed_name}` : ''}</Typography>
-      {role === 'patient' && row.status === 'pending' && <Stack component="section" aria-label={text('签署决定', 'Signature decision')} spacing={2} alignItems="flex-start">
+      {role === 'patient' && row.status === 'pending' && <Stack component="section" aria-label={text('签署决定', 'Signature decision')} spacing={2}
+        sx={{ p: { xs: 2, sm: 3 }, borderRadius: 'var(--radius-panel)', bgcolor: 'action.hover' }}>
         <TextField size="small" label={text('签署姓名', 'Name for signature')} value={name} disabled={busy} inputProps={{maxLength:120}}
           onChange={event => setName(event.target.value)} sx={{ maxWidth: 360 }} />
         {row.version && <SignaturePad key={row.version} disabled={busy} onChange={setInk} />}
-        <Stack direction="row" spacing={2} useFlexGap sx={{ width: '100%', flexWrap: 'wrap',
-          '@container workspace (max-width: 28rem)': { flexDirection: 'column', alignItems: 'stretch' },
-        }}>
-          <Button variant="outlined" disabled={busy || !name.trim() || (!!row.version && !ink)} onClick={() => void respond(true)}>{text('签署', 'Sign')}</Button>
-          <Button variant="outlined" disabled={busy} onClick={() => void respond(false)}>{text('拒绝', 'Decline')}</Button>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} useFlexGap
+          sx={{ position: { xs: 'sticky', sm: 'static' }, bottom: 0, zIndex: 2, pt: 1, pb: { xs: 'max(10px, env(safe-area-inset-bottom))', sm: 0 }, bgcolor: { xs: 'background.default', sm: 'transparent' } }}>
+          <Button variant="contained" sx={{ minHeight: 44 }} disabled={busy || !name.trim() || (!!row.version && !ink)} onClick={() => void respond(true)}>{text('签署', 'Sign')}</Button>
+          <Button variant="outlined" sx={{ minHeight: 44 }} disabled={busy} onClick={() => void respond(false)}>{text('拒绝', 'Decline')}</Button>
         </Stack>
       </Stack>}
     </>}

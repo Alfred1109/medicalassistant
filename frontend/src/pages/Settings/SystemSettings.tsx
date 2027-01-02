@@ -52,6 +52,7 @@ import NotificationSettings from '../../components/common/NotificationSettings';
 import httpClient from '../../services/httpClient';
 import AppearancePanel, { useAppearanceGuard } from '../../interface/AppearancePanel';
 import { useInterface } from '../../interface/InterfaceProvider';
+import { useDecision } from '../../hooks/useDecision';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -87,6 +88,7 @@ function a11yProps(index: number) {
 }
 
 const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry = false }) => {
+  const { ask, prompt } = useDecision('system-settings');
   const [tabValue, setTabValue] = useState(platformEntry ? 1 : 0);
   const [loading, setLoading] = useState(false);
   const [notification, setNotification] = useState({
@@ -192,10 +194,10 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
   const saveOperations = async (scope: 'security' | 'system') => {
     if (!saved || !canSave(scope)) return;
     if (scope === 'system') {
-      if (system.maintenance_mode !== saved.system.maintenance_mode && !window.confirm(system.maintenance_mode
+      if (system.maintenance_mode !== saved.system.maintenance_mode && !await ask('replace', system.maintenance_mode
         ? text('开启维护模式？其他用户将无法访问系统。', 'Enable maintenance and block other users?')
         : text('关闭维护模式，恢复访问？', 'End maintenance and restore access?'))) return;
-      if (system.data_retention_days < saved.system.data_retention_days && !window.confirm(text(
+      if (system.data_retention_days < saved.system.data_retention_days && !await ask('remove', text(
         `将永久删除早于 ${system.data_retention_days} 天的审计日志和通知。确认缩短保留期限？`,
         `Permanently delete audit logs and notifications older than ${system.data_retention_days} days?`))) return;
     }
@@ -513,6 +515,7 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
         </DialogActions>
       </Dialog>
 
+      {prompt}
       {/* 通知消息 */}
       <Snackbar
         open={notification.open}

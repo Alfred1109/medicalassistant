@@ -75,18 +75,25 @@ export function WeeklyHealthSummary({ summary, onTimeline }: {
       `本次最多读取 ${weeklyTimelineLimit} 条记录，下方只统计已读取的条目。`,
       `This view reads up to ${weeklyTimelineLimit} records. The counts below cover the retrieved entries.`,
     )}</Alert>}
-    <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)' }, gap: 1, m: 0 }}>
+    <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' }, gap: 1.25, m: 0 }}>
       {summary.groups.map(({ category, count, days, latest }) => <Box key={category.en}
-        sx={{ border: 1, borderColor: 'divider', borderRadius: 'var(--radius-control)', p: 1.5 }}>
-        <Typography component="dt" variant="subtitle2">{text(category.zh, category.en)}</Typography>
-        <Typography component="dd" variant="body2" sx={{ m: 0, mt: 0.5 }}>
-          {count ? text(`${count} 条记录，涉及 ${days} 天`, `${count} ${count === 1 ? 'entry' : 'entries'} across ${days} ${days === 1 ? 'day' : 'days'}`)
-            : summary.limited ? text('已读取的条目中暂无记录', 'No entries in the retrieved records')
-              : text('本时段暂无记录', 'No records in this period')}
+        sx={{ bgcolor: 'action.hover', borderRadius: 'var(--radius-inset)', p: 1.75 }}>
+        <Typography component="dt" variant="caption" color="text.secondary" fontWeight={600}>
+          {text(category.zh, category.en)}
         </Typography>
-        {latest && <Typography component="dd" variant="caption" color="text.secondary" sx={{ m: 0 }}>
-          {text('最近记录日', 'Latest recorded day')} {latest}
-        </Typography>}
+        <Typography component="dd" variant="h6" fontWeight={700}
+          sx={{ m: 0, mt: 0.5, fontVariantNumeric: 'tabular-nums', color: count ? 'text.primary' : 'text.secondary' }}>
+          {count}
+          <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 0.5 }}>
+            {text('条', count === 1 ? 'entry' : 'entries')}
+          </Typography>
+        </Typography>
+        <Typography component="dd" variant="caption" color="text.secondary" sx={{ m: 0, display: 'block', mt: 0.25 }}>
+          {count
+            ? text(`涉及 ${days} 天${latest ? ` · ${latest}` : ''}`, `${days} ${days === 1 ? 'day' : 'days'}${latest ? ` · ${latest}` : ''}`)
+            : summary.limited ? text('已读取条目中暂无', 'None in retrieved')
+              : text('本时段暂无记录', 'No records')}
+        </Typography>
       </Box>)}
     </Box>
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} gap={1}>
