@@ -1,13 +1,20 @@
-// Shared semantic roles. Status is independent of brand; chart series are not risk levels.
+// Shared semantic roles (Material Design 3 tonal surface ladder + containers).
+// Status is independent of brand; chart series are not risk levels.
 const light = {
-  nav:'#FFFFFF', surface:'#FFFFFF', lavender:'#7042AB', 'lavender-soft':'#F2EAFF', muted:'#60616A', line:'#E3E4E9', disabled:'#60616A', 'disabled-bg':'#ECECF0',
-  sage:'#196343', 'sage-soft':'#E2F5EA', butter:'#805408', 'butter-soft':'#FFF2CF',
-  mist:'#235987', 'mist-soft':'#E4F1FF', danger:'#A6343E', 'danger-soft':'#FCE8EA',
+  nav:'#FFFFFF', surface:'#FFFFFF',
+  'surface-lowest':'#FFFFFF', 'surface-low':'#F7F8FC', 'surface-container':'#F1F3F8',
+  'surface-high':'#EBEFF6', 'surface-highest':'#E4E8F1',
+  lavender:'#7042AB', 'lavender-soft':'#F2EAFF', muted:'#5A5D68', line:'#E2E5EE', disabled:'#60616A', 'disabled-bg':'#ECECF0',
+  sage:'#196343', 'sage-soft':'#DFF4E8', butter:'#805408', 'butter-soft':'#FFF1CC',
+  mist:'#235987', 'mist-soft':'#E1F0FF', danger:'#A6343E', 'danger-soft':'#FDE7EA',
   chart:'#0965CE', 'chart-alt':'#087967', 'chart-third':'#AC5500', 'on-accent':'#FFFFFF',
 };
 const dark = {
-  nav:'#1C1C1E', surface:'#1C1C1E', lavender:'#D6BBFF', 'lavender-soft':'#392653', canvas:'#101114', ink:'#F3F4F6', muted:'#C4CBD6', line:'#455268',
-  disabled:'#ADB8C8', 'disabled-bg':'#344154',
+  nav:'#1A1D24', surface:'#1A1D24',
+  'surface-lowest':'#0E1015', 'surface-low':'#161920', 'surface-container':'#1E222B',
+  'surface-high':'#252A35', 'surface-highest':'#2D3340',
+  lavender:'#D6BBFF', 'lavender-soft':'#392653', canvas:'#101218', ink:'#F3F5F8', muted:'#C2C9D6', line:'#343B4A',
+  disabled:'#ADB8C8', 'disabled-bg':'#2D3545',
   sage:'#91DBB4', 'sage-soft':'#153E33', butter:'#FFCE79', 'butter-soft':'#46341B',
   mist:'#A4D1FF', 'mist-soft':'#1B3855', danger:'#FFACB0', 'danger-soft':'#50262F',
   chart:'#90CAFF', 'chart-alt':'#91DBB4', 'chart-third':'#FFCA91',
@@ -17,28 +24,64 @@ export const palettes = {
   // use accent for labels and for controls with white text.
   peach: {
     light: {
-      ...light, canvas:'#FFF8FA', ink:'#1D1D1F', muted:'#665963', line:'#EFDEE6',
-      blossom:'#FF6B9D', petal:'#FFB3C7', nav:'#FFF6FA',
-      accent:'#CD2164', 'accent-soft':'#FFF0F5', hover:'#AE174F',
+      ...light,
+      canvas:'#FCF4F7', nav:'#FCF4F7', surface:'#FFFFFF',
+      'surface-lowest':'#FFFFFF', 'surface-low':'#FDF7F9', 'surface-container':'#F8EEF2',
+      'surface-high':'#F3E5EB', 'surface-highest':'#ECDAE2',
+      ink:'#1D1B1E', muted:'#635560', line:'#ECD9E2',
+      blossom:'#FF6B9D', petal:'#FFB3C7',
+      accent:'#C41E5E', 'accent-soft':'#FCE8F0', hover:'#A3164D',
       danger:'#AC2819', 'danger-soft':'#FFEDE7',
-      sage:'#26664E', 'sage-soft':'#E5F5ED', butter:'#934711', 'butter-soft':'#FFF0DF',
+      sage:'#20634A', 'sage-soft':'#E1F4EA', butter:'#934711', 'butter-soft':'#FFEED9',
       chart:'#7848B6', 'chart-alt':'#087F83', 'chart-third':'#36744F',
     },
     dark: {
-      ...dark, surface:'#241F25', canvas:'#151217', line:'#483740', ink:'#FFF6FA', muted:'#D5C4CE',
-      blossom:'#FF86AC', petal:'#78324D', nav:'#261C24',
-      accent:'#FF98BE', 'accent-soft':'#51223A', hover:'#FFB2CE', 'on-accent':'#30121F',
+      ...dark,
+      canvas:'#141016', nav:'#1C161E', surface:'#211A23',
+      'surface-lowest':'#0F0C11', 'surface-low':'#1A141C', 'surface-container':'#231C26',
+      'surface-high':'#2C2330', 'surface-highest':'#352A39',
+      line:'#42323D', ink:'#FFF5F9', muted:'#D4C1CD',
+      blossom:'#FF86AC', petal:'#78324D',
+      accent:'#FF98BE', 'accent-soft':'#4F2038', hover:'#FFB2CE', 'on-accent':'#30121F',
       danger:'#FFA58D', 'danger-soft':'#50241D',
       chart:'#D0ABFF', 'chart-alt':'#6BDCE2', 'chart-third':'#90E4AF',
     },
   },
   candy: {
-    light:{...light, canvas:'#F8F7FA', ink:'#231E2E', muted:'#574F66', accent:'#9E2B5B', 'accent-soft':'#FFE8F1', hover:'#802149'},
-    dark:{...dark, accent:'#FF9FCD', 'accent-soft':'#4E253D', hover:'#EF8DBF', 'on-accent':'#2D1526'},
+    light: {
+      ...light,
+      canvas:'#F6F3FA', nav:'#F6F3FA',
+      'surface-lowest':'#FFFFFF', 'surface-low':'#FAF7FC', 'surface-container':'#F2EDF7',
+      'surface-high':'#EAE3F2', 'surface-highest':'#E2D8EC',
+      ink:'#211C2B', muted:'#574F66', line:'#E2DCEB',
+      accent:'#9E2B5B', 'accent-soft':'#FDE7F0', hover:'#802149',
+    },
+    dark: {
+      ...dark,
+      canvas:'#131018', nav:'#1B1722', surface:'#201B28',
+      'surface-lowest':'#0E0B12', 'surface-low':'#18141F', 'surface-container':'#211C2A',
+      'surface-high':'#2A2435', 'surface-highest':'#332C40',
+      line:'#3E364D',
+      accent:'#FF9FCD', 'accent-soft':'#4E253D', hover:'#EF8DBF', 'on-accent':'#2D1526',
+    },
   },
   professional: {
-    light:{...light, canvas:'#F3F5F9', ink:'#101114', muted:'#545C6B', accent:'#095EC4', 'accent-soft':'#E8F2FF', hover:'#064999'},
-    dark:{...dark, accent:'#81BEFF', 'accent-soft':'#183654', hover:'#A2CFFF', 'on-accent':'#07192D'},
+    light: {
+      ...light,
+      canvas:'#F2F5FB', nav:'#F2F5FB',
+      'surface-lowest':'#FFFFFF', 'surface-low':'#F7F9FD', 'surface-container':'#EEF2F9',
+      'surface-high':'#E6ECF6', 'surface-highest':'#DDE5F2',
+      ink:'#10141B', muted:'#505A6B', line:'#DCE2EE',
+      accent:'#0A58BE', 'accent-soft':'#E4EFFF', hover:'#074699',
+    },
+    dark: {
+      ...dark,
+      canvas:'#0F1218', nav:'#161A22', surface:'#1B202A',
+      'surface-lowest':'#0A0D12', 'surface-low':'#141820', 'surface-container':'#1C212B',
+      'surface-high':'#242A36', 'surface-highest':'#2D3443',
+      line:'#323A4A',
+      accent:'#85C1FF', 'accent-soft':'#173554', hover:'#A6D2FF', 'on-accent':'#07192D',
+    },
   },
 };
 
@@ -55,6 +98,6 @@ export const typography = {
   scales: {system: 1, standard: 1, comfortable: 1.125, large: 1.25},
 };
 
-// CSS pixels at the reference viewport. Only surfaces share geometry; semantic
-// pills, charts and native controls retain their own shapes.
-export const radii = { panel: 20, control: 12, inset: 14, icon: 15, dialog: 22, bubble: 18, tail: 4 };
+// Material Design 3 shape scale (CSS pixels at the reference viewport).
+// Small(8) < Medium(12) < Large(16) < ExtraLarge(28), plus Full(9999) for pills.
+export const radii = { panel: 16, control: 12, inset: 8, icon: 12, dialog: 28, bubble: 20, tail: 4, pill: 9999 };

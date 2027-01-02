@@ -76,10 +76,13 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
   const isSoftLight = !dark && (patientPalette === 'peach' || patientPalette === 'candy');
   const family = palettes[patientPalette || 'professional'];
   const tokens = family[dark ? 'dark' : 'light'];
-  const edge = 'inset 0 0 0 1px ' + alpha(tokens.ink, dark ? .11 : .055);
-  const surfaceShadow = dark ? edge : [
-    edge, '0 1px 3px ' + alpha(tokens.ink, .025), '0 5px 16px ' + alpha(tokens.ink, .035),
-  ].join(', ');
+  // Material Design 3 uses tonal surface contrast + ultra-soft ambient lift instead of wireframe strokes.
+  const surfaceShadow = dark
+    ? '0 1px 2px ' + alpha('#000000', .36)
+    : '0 1px 2px ' + alpha(tokens.ink, .04) + ', 0 4px 12px ' + alpha(tokens.ink, .035);
+  const elevatedShadow = dark
+    ? '0 2px 6px ' + alpha('#000000', .45)
+    : '0 2px 6px ' + alpha(tokens.ink, .05) + ', 0 8px 24px ' + alpha(tokens.ink, .055);
   const navSurface = tokens.nav;
   const primaryPalette = {
     main: tokens.accent, light: tokens['accent-soft'], dark: tokens.hover, contrastText: tokens['on-accent'],
@@ -150,15 +153,15 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       button: { ...responsive('action'), fontWeight:weights.medium, lineHeight:leading.action, textTransform:'none' },
     },
     shape: {
-      borderRadius: isSoftLight ? 14 : 10,
+      borderRadius: radii.control,
     },
     status: {
       danger: tokens.danger,
     },
     customShadows: {
       card: surfaceShadow,
-      dialog: '0px 8px 24px rgba(0, 0, 0, 0.12)',
-      buttonHover: '0 3px 10px ' + alpha(primaryPalette.main, .15),
+      dialog: elevatedShadow,
+      buttonHover: '0 2px 8px ' + alpha(primaryPalette.main, .22),
     },
     components: {
       // Margins on siblings indent the first item after a wrap and leave no row gap.
@@ -190,7 +193,7 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       } } },
       MuiAlert: {
         styleOverrides: {
-          root: { flexWrap:'wrap', alignItems:'flex-start', columnGap:'min(0.7em, 10px)', borderRadius:radii.control },
+          root: { flexWrap:'wrap', alignItems:'flex-start', columnGap:'min(0.7em, 10px)', borderRadius:radii.panel },
           // Give the icon the same first line box as the message, even with larger text.
           icon: {
             marginRight:0, paddingBlock:8, fontSize:'inherit', alignItems:'center',
@@ -223,35 +226,35 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
             '&.Mui-disabled': { color: tokens.disabled, backgroundColor: tokens['disabled-bg'], borderColor: tokens.line },
             '&:focus-visible': { outline: '2px solid ' + tokens.accent, outlineOffset: 3 },
             textTransform: 'none',
-            borderRadius: radii.control,
-            minHeight: !workspace || isSoftLight ? 44 : 36,
+            borderRadius: radii.pill,
+            minHeight: !workspace || isSoftLight ? 44 : 40,
             '@media (pointer: coarse)': { minHeight: 44 },
-            transition: animate ? 'background-color 160ms, filter 120ms, transform 160ms ease-out' : 'none',
+            transition: animate ? 'background-color 180ms, box-shadow 180ms, filter 120ms, transform 180ms cubic-bezier(.2, 0, 0, 1)' : 'none',
             '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
-            '&:active': { boxShadow: 'none', filter: 'brightness(0.93)' },
+            '&:active': { boxShadow: 'none', filter: 'brightness(0.94)' },
             ...(animate && { '@media (prefers-reduced-motion: no-preference)': {
-              '&:active:not([data-navigation])': { transform: 'scale(.98)' },
+              '&:active:not([data-navigation])': { transform: 'scale(.97)' },
             } }),
             boxShadow: 'none',
-            fontWeight: 500,
+            fontWeight: 600,
             ':hover': { boxShadow: 'none' },
           },
           text: {
             '&:hover:not(.Mui-disabled):not([data-navigation]), &:focus-visible': { textDecoration: 'underline', textUnderlineOffset: '0.24em' },
           },
           outlined: {
-            paddingInline: '0.75em',
-            '&.MuiButton-sizeSmall': { paddingInline: '0.55em' },
+            paddingInline: '1em',
+            '&.MuiButton-sizeSmall': { paddingInline: '0.75em' },
             '&.MuiButton-colorInherit': { borderColor:'currentColor' },
           },
           contained: {
-            fontWeight: weights.medium, paddingInline: '1.125em',
-            ...(workspace && { borderRadius:radii.inset }),
-            ':hover': { boxShadow: 'none' },
+            fontWeight: weights.medium, paddingInline: '1.35em',
+            borderRadius: radii.pill,
+            ':hover': { boxShadow: '0 2px 8px ' + alpha(primaryPalette.main, .22) },
           },
           outlinedPrimary: {
-            backgroundColor: alpha(tokens.accent, dark ? .10 : .045),
-            borderColor: alpha(tokens.accent, dark ? .32 : .18),
+            backgroundColor: alpha(tokens.accent, dark ? .10 : .04),
+            borderColor: alpha(tokens.accent, dark ? .36 : .24),
             ':hover': { backgroundColor: tokens['accent-soft'] },
           },
         },
@@ -269,16 +272,18 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       MuiPaper: {
         styleOverrides: {
           rounded: { borderRadius: radii.panel },
-          elevation1: { boxShadow: surfaceShadow, backgroundImage: 'none' },
-          elevation2: { boxShadow: surfaceShadow, backgroundImage: 'none' },
-          elevation3: { boxShadow: surfaceShadow, backgroundImage: 'none' },
-          outlined: { borderColor: tokens.line },
+          elevation1: { backgroundColor: tokens['surface-lowest'], boxShadow: surfaceShadow, backgroundImage: 'none' },
+          elevation2: { backgroundColor: tokens['surface-container'], boxShadow: surfaceShadow, backgroundImage: 'none' },
+          elevation3: { backgroundColor: tokens['surface-high'], boxShadow: elevatedShadow, backgroundImage: 'none' },
+          outlined: { borderColor: tokens.line, backgroundColor: tokens['surface-lowest'] },
         },
       },
       MuiDialog: {
         styleOverrides: {
           paper: ({ ownerState }) => ownerState.fullScreen ? {} : {
             borderRadius: radii.dialog,
+            backgroundColor: tokens['surface-high'],
+            boxShadow: elevatedShadow,
             '@media (max-width: 599.95px)': {
               margin: 12,
               width: 'calc(100% - 24px)',
@@ -307,10 +312,10 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       },
       MuiToggleButtonGroup: {
         styleOverrides: { root: {
-          padding: 3, gap: 2, borderRadius: radii.inset, backgroundColor: alpha(tokens.muted, .1),
+          padding: 4, gap: 2, borderRadius: radii.pill, backgroundColor: tokens['surface-container'],
           '& .MuiToggleButtonGroup-grouped': {
-            border: 0, borderRadius: radii.control, margin: 0, textTransform: 'none',
-            '&.Mui-selected': { backgroundColor: tokens.surface, color: tokens.accent, boxShadow: surfaceShadow },
+            border: 0, borderRadius: radii.pill, margin: 0, textTransform: 'none', paddingInline: 14,
+            '&.Mui-selected': { backgroundColor: tokens['accent-soft'], color: tokens.accent, fontWeight: 600, boxShadow: 'none' },
           },
         } },
       },
@@ -346,11 +351,11 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       MuiChip: {
         styleOverrides: {
           root: {
-            fontSize:rem(sizes.status), lineHeight:leading.action, height:'auto', minHeight:'1.75em',
-            '&.MuiChip-clickable': { border:'1px solid currentColor', minHeight:36, borderRadius:radii.control,
+            fontSize:rem(sizes.status), lineHeight:leading.action, height:'auto', minHeight:'1.85em',
+            '&.MuiChip-clickable': { border:'1px solid currentColor', minHeight:36, borderRadius:radii.pill,
               '@media (pointer: coarse)': { minHeight:44 } },
-            '& .MuiChip-label': { whiteSpace:'normal', overflowWrap:'anywhere', py:'0.15em' },
-            borderRadius: radii.inset,
+            '& .MuiChip-label': { whiteSpace:'normal', overflowWrap:'anywhere', py:'0.15em', paddingInline:'0.75em' },
+            borderRadius: radii.pill,
           },
           filled: {
             '&.MuiChip-colorDefault': {
@@ -488,12 +493,13 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       },
       MuiOutlinedInput: { styleOverrides: { root: {
         borderRadius: radii.control,
-        backgroundColor: alpha(tokens.muted, dark ? .12 : .045),
+        backgroundColor: tokens['surface-low'],
         '&.Mui-focused:not(.Mui-error, .Mui-disabled)': {
-          boxShadow: '0 0 0 3px ' + alpha(tokens.accent, .13),
+          backgroundColor: tokens['surface-lowest'],
+          boxShadow: '0 0 0 3px ' + alpha(tokens.accent, .14),
         },
         '&:not(.Mui-error, .Mui-focused, .Mui-disabled, :hover) .MuiOutlinedInput-notchedOutline': {
-          borderColor: alpha(tokens.muted, .55),
+          borderColor: tokens.line,
         },
       } } },
       MuiTextField: {

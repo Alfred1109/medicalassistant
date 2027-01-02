@@ -82,16 +82,15 @@ function PatientHome() {
 
   const panelStyle = {
     px: { xs: 2, sm: 2.5 },
-    py: { xs: 1.5, sm: 2 },
-    border: 1,
-    borderColor: 'divider',
+    py: { xs: 1.75, sm: 2.25 },
     borderRadius: 'var(--radius-panel)',
-    bgcolor: 'background.paper',
+    bgcolor: 'var(--rehab-surface-lowest)',
+    boxShadow: '0 1px 2px color-mix(in srgb, var(--rehab-ink) 4%, transparent), 0 4px 14px color-mix(in srgb, var(--rehab-ink) 3%, transparent)',
     minWidth: 0,
   };
   const focusStyle = {
-    borderColor: 'color-mix(in srgb, var(--rehab-accent) 34%, var(--rehab-line))',
-    boxShadow: '0 4px 18px color-mix(in srgb, var(--rehab-accent) 8%, transparent)',
+    bgcolor: 'color-mix(in srgb, var(--rehab-accent-soft) 52%, var(--rehab-surface-lowest))',
+    boxShadow: '0 2px 10px color-mix(in srgb, var(--rehab-accent) 10%, transparent)',
   };
 
   const hasTraining = (plan: typeof rehabPlans[number]) =>
@@ -219,7 +218,7 @@ function PatientHome() {
                   <Box sx={{ flexShrink: 0 }}>
                     {training &&
                       <Button component={Link} to={'/app/rehab-plans/' + encodeURIComponent(plan.id) + '#patient-feedback'}
-                        sx={{ width: { xs: '100%', sm: 'auto' }, minHeight: 44, borderRadius: 'var(--radius-control)' }}
+                        sx={{ width: { xs: '100%', sm: 'auto' }, minHeight: 44 }}
                         state={homeReturn} variant={highlightPlan ? 'contained' : 'outlined'}
                         aria-label={visiblePlans.length > 1 ? text('查看训练：', 'Training: ') + plan.content.name : undefined}>
                         {text('开始训练', 'Start training')}
@@ -301,12 +300,13 @@ function PatientHome() {
               sx={{
                 display: 'flex', alignItems: 'center', gap: 1.25,
                 p: 1.5, borderRadius: 'var(--radius-panel)',
-                bgcolor: 'background.paper', border: 1, borderColor: 'divider',
+                bgcolor: 'var(--rehab-surface-lowest)',
+                boxShadow: '0 1px 2px color-mix(in srgb, var(--rehab-ink) 4%, transparent), 0 4px 12px color-mix(in srgb, var(--rehab-ink) 3%, transparent)',
                 color: 'text.primary', textDecoration: 'none',
-                transition: 'border-color 160ms ease, transform 160ms ease',
-                '&:hover': { borderColor: color, transform: 'translateY(-1px)' },
+                transition: 'background-color 180ms cubic-bezier(.2, 0, 0, 1), transform 180ms cubic-bezier(.2, 0, 0, 1), box-shadow 180ms ease',
+                '&:hover': { bgcolor: 'var(--rehab-surface-container)', transform: 'translateY(-1px)', boxShadow: '0 4px 16px color-mix(in srgb, var(--rehab-ink) 7%, transparent)' },
               }}>
-              <Box sx={{ width: 36, height: 36, borderRadius: 1.75, bgcolor: bg, color, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+              <Box sx={{ width: 38, height: 38, borderRadius: 'var(--radius-control)', bgcolor: bg, color, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
                 <Icon fontSize="small" />
               </Box>
               <Typography variant="body2" fontWeight={700} noWrap>{label}</Typography>

@@ -519,17 +519,31 @@ const Layout: React.FC = () => {
           '& > .MuiContainer-root, & > [data-role-outlet] > .MuiContainer-root': {
             padding: 0, marginBlock: 0, maxWidth: '100%',
           },
-          backgroundImage: `url("${contours}"), linear-gradient(to bottom, ${alpha(theme.palette.primary.main, .018)}, transparent)`,
-          backgroundPosition:'right var(--top-bar, 64px), top left',
-          backgroundSize:'min(38%, 440px) auto, 100% 12rem',
-          backgroundRepeat:'no-repeat',
-          '&:has([data-workspace-lead="patient"])': {
-            backgroundImage: `radial-gradient(ellipse closest-side, ${alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? .11 : .075)}, transparent)`,
-            backgroundSize:'min(112%, 880px) 320px',
-            backgroundPosition:'calc(50% + min(19vw, 180px)) calc(var(--top-bar, 64px) - 76px)',
-            '@media print, (forced-colors: active)': { backgroundImage:'none' },
+          position: 'relative',
+          backgroundImage: `radial-gradient(ellipse 90% 340px at 82% var(--top-bar, 64px), ${alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? .14 : .085)}, transparent 72%), linear-gradient(to bottom, ${alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? .07 : .045)}, transparent 240px)`,
+          backgroundRepeat: 'no-repeat',
+          '&::before': {
+            content: '""',
+            position: 'fixed',
+            top: 'var(--top-bar, 64px)',
+            right: 0,
+            width: 'min(42vw, 480px)',
+            height: 200,
+            pointerEvents: 'none',
+            zIndex: 0,
+            backgroundColor: theme.palette.primary.main,
+            opacity: theme.palette.mode === 'dark' ? 0.16 : 0.11,
+            WebkitMaskImage: `url("${contours}")`,
+            maskImage: `url("${contours}")`,
+            WebkitMaskSize: 'contain',
+            maskSize: 'contain',
+            WebkitMaskRepeat: 'no-repeat',
+            maskRepeat: 'no-repeat',
+            WebkitMaskPosition: 'right top',
+            maskPosition: 'right top',
           },
-          '@media print, (forced-colors: active)': { backgroundImage:'none' },
+          '& > *': { position: 'relative', zIndex: 1 },
+          '@media print, (forced-colors: active)': { backgroundImage: 'none', '&::before': { display: 'none' } },
           pt:'calc(var(--top-bar, 64px) + 16px)',
           // Keep the last control above the fixed workspace tabs at every mobile width.
           pb: 'calc(var(--bottom-bar, 0px) + 24px)',
@@ -569,7 +583,7 @@ const Layout: React.FC = () => {
             {desktopBack && <Box aria-hidden sx={{ width: '1px', height: '1em', bgcolor: 'divider', flexShrink: 0 }} />}
             <Box sx={{
               display:'flex', gap:0.5, p:0.5, flexWrap:'wrap', width:'fit-content', maxWidth:'100%',
-              borderRadius:'var(--radius-inset)', bgcolor:'action.hover',
+              borderRadius:'var(--radius-pill)', bgcolor:'var(--rehab-surface-container)',
               '@container workspace (max-width: 34rem)': { width:'100%' },
             }}>
             {[
@@ -583,8 +597,9 @@ const Layout: React.FC = () => {
                 startIcon={key === 'patients' ? <PeopleOutline /> : key === 'communications' ? <ChatBubbleOutline /> : <MedicalInformationOutlined />}
                 aria-current={activePatientNav === key ? 'page' : undefined}
                 variant="text"
-                sx={{ minHeight:40, minWidth:0, px:1.25, color:'text.secondary', textWrap:'balance',
-                  '&[aria-current]': { bgcolor:'background.paper', boxShadow:t=>t.customShadows.card,
+                sx={{ minHeight:40, minWidth:0, px:1.5, color:'text.secondary', textWrap:'balance',
+                  borderRadius:'var(--radius-pill)',
+                  '&[aria-current]': { bgcolor:'var(--rehab-accent-soft)',
                     color:'primary.main', fontWeight:600 },
                   '@container workspace (max-width: 34rem)': { flex:'1 1 0', px:0.25, fontSize:'0.875rem',
                     '& .MuiButton-startIcon':{display:'none'} },

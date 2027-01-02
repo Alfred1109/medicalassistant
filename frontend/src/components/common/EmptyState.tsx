@@ -19,8 +19,8 @@ export default function EmptyState({ icon, image, imageAlt = '', title, descript
         px: 2.5,
         textAlign: 'center',
         borderRadius: 'var(--radius-panel)',
-        background: 'radial-gradient(circle at top, color-mix(in srgb, var(--rehab-accent) 8%, transparent), transparent 68%)',
-        bgcolor: 'action.hover',
+        background: 'radial-gradient(circle at top, color-mix(in srgb, var(--rehab-accent) 10%, transparent), transparent 68%)',
+        bgcolor: 'var(--rehab-surface-container)',
       }}
     >
       <Stack spacing={1.5} alignItems="center">

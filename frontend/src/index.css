@@ -13,8 +13,8 @@ body {
   font-family: var(--rehab-font, system-ui, sans-serif);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background-color: #f5f5f5;
-  color: #333;
+  background-color: var(--rehab-canvas, #F2F5FB);
+  color: var(--rehab-ink, #10141B);
 }
 
 a {
