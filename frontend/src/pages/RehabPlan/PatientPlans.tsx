@@ -148,7 +148,7 @@ export function FeedbackAttachments({ planId, items, onVideo }: { planId: string
   return <Stack spacing={1}>{items.map(item => <FeedbackFile key={planId + item.id} onVideo={onVideo} planId={planId} item={item} />)}</Stack>;
 }
 
-function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable, slot }: { slot?: string; plan: PublishedRehabPlan; itemId: string; isExercise: boolean; onSaved: (notice: string) => void; onUnavailable: () => void }) {
+function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable, slot, incomingVideo }: { slot?: string; plan: PublishedRehabPlan; itemId: string; isExercise: boolean; onSaved: (notice: string) => void; onUnavailable: () => void; incomingVideo?: File | null }) {
   const { label: uiLabel, text } = useInterface();
   const isDiet = plan.items.some(item => item.item_id === itemId && item.intervention_type === 'diet');
   const [mealType, setMealType] = useState<DietDiaryEntry['meal_type'] | ''>('');
@@ -168,6 +168,10 @@ function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable, slot }
   const [error, setError] = useState('');
   const [uploadProgress, setUploadProgress] = useState<number>();
   const [files, setFiles] = useState<File[]>([]);
+  useEffect(() => {
+    if (!incomingVideo) return;
+    setFiles(current => current.some(f => f === incomingVideo) ? current : [incomingVideo, ...current].slice(0, 4));
+  }, [incomingVideo]);
   const attempt = useRef<string | null>(null);
   const uploaded = useRef<{ key: string; id: string }[]>([]);
   const changed = () => {
@@ -377,6 +381,7 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
   const actorId = useSelector((s: RootState) => s.auth.user?.id);
   const assistantUrl = '/app/patient/assistant?version=' + plan.version_id;
   const [chosen, setChosen] = useState<Record<string, string>>({});
+  const [recordedVideos, setRecordedVideos] = useState<Record<string, File>>({});
   const choose = (id: string, slot: string) => setChosen(values => ({ ...values, [id]: slot }));
   const next = plan.training_today?.items.find(row => row.status === 'pending');
   const firstExercise = plan.items.find(item => item.item_id === next?.item_id) ?? plan.items.find(item => item.intervention_type === 'exercise');
@@ -441,7 +446,7 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
       : item.training_slots ? <ScheduledFeedback key={versionedItem} plan={plan} itemId={item.item_id} isExercise
           chosen={chosen[item.item_id]} choose={slot => choose(item.item_id, slot)} onSaved={saved} onUnavailable={onUnavailable} />
       : <FeedbackForm key={versionedItem} plan={plan} itemId={item.item_id}
-          isExercise={isExercise} onSaved={saved} onUnavailable={onUnavailable} />;
+          isExercise={isExercise} incomingVideo={recordedVideos[versionedItem]} onSaved={saved} onUnavailable={onUnavailable} />;
     const arrangement = ([['训练时间（北京时间）', item.training_slots?.map(t => t.replace('T', ' '))], ['安排', item.schedule], ['疗程', item.course], ['执行要求', item.execution_requirements], ['饮食内容', item.diet_fields], ['用药内容', item.medication_fields], ['心理内容', item.psychology_fields], ['医护提示', item.patient_instructions], ['注意事项', item.contraindications]] as const).map(([label, value]) => {
       const formatted = displayValue(value);
       if (!formatted) return null;
@@ -485,6 +490,7 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
             {isExercise ? <Box sx={{ mt: 1 }}><PatientTrainingGuide key={versionedItem} arrangement={arrangement}
               feedbackRequest={!plan.completion && ((firstExercise === item && hash === '#patient-feedback')
                 || (chosen[item.item_id] && hash === '#' + exerciseAnchorId(plan, item.item_id))) ? key : undefined}
+              onVideoRecorded={file => setRecordedVideos(prev => ({ ...prev, [versionedItem]: file }))}
               videoUrl={videoUrl} imageUrls={imageUrls} feedback={feedback} /></Box> : <>
               {imageUrls.length > 0 && <Box sx={{ my: 1 }}>
                 <Typography variant="body2" gutterBottom>{uiLabel("本项指导图片")}</Typography>
