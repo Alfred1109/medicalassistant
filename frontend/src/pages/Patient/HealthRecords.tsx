@@ -211,15 +211,17 @@ function PatientHealth({ accountId }: { accountId: string }) {
       <Stack component="nav" aria-label={text('个人资料与报告','My files and reports')} direction="row" flexWrap="wrap" useFlexGap gap={1} mt={1.5}>
         {fileSections.filter(item => ['intake','reports','voice'].includes(item.tab)).map(item => <Button key={item.tab} component={Link} variant="outlined"
           to={patientFile(item.tab)} sx={{ minHeight:44 }}>{text(item.zh,item.en)}</Button>)}
+        <Button component={Link} variant="outlined" to="/app/patient/follow-ups" sx={{ minHeight: 44 }}>
+          {text('我的随访', 'My follow-ups')}
+        </Button>
       </Stack>
       {section === 'records' && <Button component={Link} to={patientFile('portrait')}>{text('查看病例记录','View case records')}</Button>}
       <Paper sx={{ width: '100%', mt: 2 }}>
-        <Tabs value={section} onChange={(_, value: string) => updateSearch('section', value)}
+        <Tabs value={section === 'follow-ups' ? false : section} onChange={(_, value: string) => updateSearch('section', value)}
           variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile aria-label={text('健康内容', 'Health sections')}>
           <Tab value="timeline" label={text('健康时间线', 'Health timeline')} />
           <Tab value="weekly" label={text('近 7 天概览', '7-day overview')} />
           <Tab value="records" label={text('医护档案', 'Clinical records')} />
-          <Tab value="follow-ups" label={text('随访安排', 'Follow-up schedule')} />
         </Tabs>
         <Box sx={{ p: { xs: 1.5, sm: 3 } }}>
             {section === 'timeline' && <Accordion disableGutters elevation={0} sx={{ mb: 1, bgcolor: 'action.hover', '&:before': { display: 'none' } }}>
@@ -231,12 +233,12 @@ function PatientHealth({ accountId }: { accountId: string }) {
               </AccordionSummary>
               <AccordionDetails>
                 <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5} mb={1}>
-                  <TextField select size="small" label={text('记录视图', 'Record view')} value={timelineView}
+                  <TextField select size="small" label={text('查看内容', 'View')} value={timelineView}
                     onChange={event => updateSearch('view', event.target.value)} sx={{ minWidth: 0, flex: 1 }}>
                     <MenuItem value="current">{text('当前记录', 'Current records')}</MenuItem>
-                    <MenuItem value="history">{text('只读历史快照', 'Read-only history snapshots')}</MenuItem>
+                    <MenuItem value="history">{text('历史记录', 'History snapshots')}</MenuItem>
                   </TextField>
-                  <TextField select size="small" label={text('记录来源', 'Record source')} value={sourceFilter}
+                  <TextField select size="small" label={text('来源分类', 'Source')} value={sourceFilter}
                     onChange={event => updateSearch('source', event.target.value)} sx={{ minWidth: 0, flex: 1 }}>
                     {Object.entries(sourceFilters).map(([value, source]) => <MenuItem key={value} value={value}>{text(source.zh, source.en)}</MenuItem>)}
                   </TextField>
@@ -245,7 +247,7 @@ function PatientHealth({ accountId }: { accountId: string }) {
             </Accordion>}
             {section === 'timeline' && <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
               {timelineView === 'history'
-                ? text('历史快照保留当时记录，可能与当前事实不同；包含已删除来源的原快照。', 'History snapshots preserve records as they were and may differ from current records. They include original snapshots from deleted sources.')
+                ? text('只读历史快照，可能与当前记录不同。', 'Read-only snapshots; may differ from current records.')
                 : text('按最近更新排序', 'By last update')}
             </Typography>}
             {loading ? (
