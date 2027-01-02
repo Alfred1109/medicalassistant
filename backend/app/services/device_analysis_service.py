@@ -135,70 +135,24 @@ class DeviceAnalysisService:
         return anomalies
     
     def _z_score_detection(self, values: List[float], threshold: float = 3.0) -> List[int]:
-        """
-        使用Z分数检测异常
-        Z分数 = (x - 平均值) / 标准差
-        """
-        if len(values) < 2:
-            return []
-            
-        mean = statistics.mean(values)
-        std = statistics.stdev(values)
-        
-        if std == 0:  # 防止除以零
-            return []
-            
-        anomalies = []
-        for i, value in enumerate(values):
-            z_score = abs((value - mean) / std)
-            if z_score > threshold:
-                anomalies.append(i)
-                
-        return anomalies
-    
+        """使用Z分数检测异常（实现已抽离至 app.devices.rules）。"""
+        from app.devices.rules import z_score_indices
+        return z_score_indices(values, threshold)
+
     def _iqr_detection(self, values: List[float], factor: float = 1.5) -> List[int]:
-        """
-        使用四分位距(IQR)检测异常
-        IQR = Q3 - Q1
-        异常值 = x < Q1 - factor * IQR 或 x > Q3 + factor * IQR
-        """
-        if len(values) < 4:  # 需要足够的数据来计算四分位数
-            return []
-            
-        sorted_values = sorted(values)
-        q1_idx = int(len(sorted_values) * 0.25)
-        q3_idx = int(len(sorted_values) * 0.75)
-        
-        q1 = sorted_values[q1_idx]
-        q3 = sorted_values[q3_idx]
-        iqr = q3 - q1
-        
-        lower_bound = q1 - factor * iqr
-        upper_bound = q3 + factor * iqr
-        
-        anomalies = []
-        for i, value in enumerate(values):
-            if value < lower_bound or value > upper_bound:
-                anomalies.append(i)
-                
-        return anomalies
-    
+        """使用四分位距(IQR)检测异常（实现已抽离至 app.devices.rules）。"""
+        from app.devices.rules import iqr_indices
+        return iqr_indices(values, factor)
+
     def _range_detection(
-        self, 
-        values: List[float], 
-        min_val: Optional[float] = None, 
-        max_val: Optional[float] = None
+        self,
+        values: List[float],
+        min_val: Optional[float] = None,
+        max_val: Optional[float] = None,
     ) -> List[int]:
-        """
-        使用范围检测异常
-        如果值超出指定范围，则视为异常
-        """
-        anomalies = []
-        for i, value in enumerate(values):
-            if (min_val is not None and value < min_val) or (max_val is not None and value > max_val):
-                anomalies.append(i)
-                
-        return anomalies
+        """使用范围检测异常（实现已抽离至 app.devices.rules）。"""
+        from app.devices.rules import range_indices
+        return range_indices(values, min_val, max_val)
     
     def _calculate_anomaly_score(
         self, 
