@@ -1,6 +1,7 @@
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
 import { readTrainingCycles } from '../../services/trainingCycles';
 import VoiceInput from '../../components/common/VoiceInput';
+import VideoRecorder from '../../components/common/VideoRecorder';
 import ProgressOverview, { trainingReview } from './ProgressOverview';
 import WorkspaceLead from '../../components/common/WorkspaceLead';
 import { Chip, LinearProgress } from '@mui/material';
@@ -240,18 +241,26 @@ function FeedbackForm({ plan, itemId, isExercise, onSaved, onUnavailable, slot }
     <TextField label={isDiet ? text('感受或备注（选填）', 'How you felt or notes (optional)') : uiLabel("您的感受或遇到的问题")} multiline minRows={2} value={feelings} disabled={pending} inputProps={{ maxLength: 2000 }} onChange={event => { changed(); setFeelings(event.target.value); }} />
     <VoiceInput value={feelings} disabled={pending} limit={2000} onChange={value => { changed(); setFeelings(value); }} />
     {isExercise && <Typography variant="body2" color="text.secondary">{uiLabel("已执行或部分执行时，请上传训练视频供医护核验；未执行可不上传。")}</Typography>}
-    <Button component="label" disabled={pending || recognizing}>{isDiet ? text('上传餐食照片（选填）', 'Add meal photos (optional)') : uiLabel("上传图片或视频")}{' '}
-      <input hidden type="file" accept={isDiet ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime,.mov'} multiple onChange={event => {
+    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+      {isExercise && <VideoRecorder disabled={pending || recognizing} onRecorded={file => {
         changed();
-        const selected = Array.from(event.target.files || []);
-        event.target.value = '';
-        if (isDiet && (selected.length > 4 || selected.some(file => !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024))) {
-          setError(text('最多选择 4 张 JPG、PNG 或 WebP 照片，每张不超过 8 MB。', 'Select up to four JPG, PNG or WebP photos of up to 8 MB each.'));
-          return;
-        }
-        clearEstimate(); uploaded.current = []; setFiles(selected.slice(0, 4));
-      }} />
-    </Button>
+        clearEstimate();
+        uploaded.current = [];
+        setFiles(current => [...current, file].slice(0, 4));
+      }} />}
+      <Button component="label" disabled={pending || recognizing}>{isDiet ? text('上传餐食照片（选填）', 'Add meal photos (optional)') : uiLabel("上传图片或视频")}{' '}
+        <input hidden type="file" accept={isDiet ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime,.mov'} multiple onChange={event => {
+          changed();
+          const selected = Array.from(event.target.files || []);
+          event.target.value = '';
+          if (isDiet && (selected.length > 4 || selected.some(file => !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024))) {
+            setError(text('最多选择 4 张 JPG、PNG 或 WebP 照片，每张不超过 8 MB。', 'Select up to four JPG, PNG or WebP photos of up to 8 MB each.'));
+            return;
+          }
+          clearEstimate(); uploaded.current = []; setFiles(selected.slice(0, 4));
+        }} />
+      </Button>
+    </Stack>
     {files.map(file => <Typography key={`${file.name}:${file.size}:${file.lastModified}`} variant="body2">{file.name}</Typography>)}
     {isDiet && files.length > 0 && <Paper variant="outlined" sx={{ p: 2 }}>
       <Stack spacing={1.25}>

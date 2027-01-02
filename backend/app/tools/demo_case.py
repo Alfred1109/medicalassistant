@@ -1,8 +1,19 @@
 """Synthetic history for the new, isolated database claimed by seed_demo."""
 from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
 import subprocess
 from uuid import uuid4
 from zoneinfo import ZoneInfo
+
+_DEMO_MANIFEST = Path(__file__).resolve().parents[2] / "data" / "exercise-media" / "demo-manifest.json"
+
+
+def _demo_image(key: str) -> list[str] | None:
+    if not _DEMO_MANIFEST.is_file():
+        return None
+    entry = json.loads(_DEMO_MANIFEST.read_text(encoding="utf-8")).get(key)
+    return [entry["url"]] if entry and entry.get("url") else None
 
 from app.episodes.domain import Assignment
 from app.episodes.service import Episodes
@@ -46,8 +57,10 @@ async def create_case(db, doctor, therapist, patient):
     publications = RehabPublicationService(db)
     saved = await publications.save_draft(plan_id, doctor, SavePublicationDraft(
         request_id=uuid4().hex, content=content, items=[
-            {"intervention_type": "exercise", "name": "室内步行记录", "schedule": {"sets": 1}},
-            {"intervention_type": "exercise", "name": "起坐活动记录", "schedule": {"sets": 1}},
+            {"intervention_type": "exercise", "name": "室内步行记录", "schedule": {"sets": 1},
+             "guidance_image_urls": _demo_image("walk")},
+            {"intervention_type": "exercise", "name": "起坐活动记录", "schedule": {"sets": 1},
+             "guidance_image_urls": _demo_image("heel")},
         ]))
     draft = saved["draft"]
     version = await publications.publish(plan_id, doctor, PublishDraft(

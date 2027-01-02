@@ -110,11 +110,28 @@ async def prepare(db, doctor, patient, stage, start):
 
 
 async def prescribe(db, doctor, plan_id, content, *, draft=False, previous=None):
+    import json
+    from pathlib import Path
     from app.services.rehab_publication_service import RehabPublicationService
     from app.schemas.rehab_publication import SavePublicationDraft, PublishDraft
+    manifest_path = Path(__file__).resolve().parents[2] / "data" / "exercise-media" / "demo-manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
+    demo_media_map = {
+        "步行": "walk",
+        "起坐": "heel",
+        "伸展": "calf",
+        "抬臂": "wall",
+        "转身": "twist",
+        "踏步": "march",
+    }
     svc = RehabPublicationService(db)
-    items = [dict(intervention_type="exercise", name=name + "记录", schedule={"sets": 1})
-             for name in ("步行", "起坐", "伸展", "抬臂", "转身", "踏步")]
+    items = []
+    for name in ("步行", "起坐", "伸展", "抬臂", "转身", "踏步"):
+        entry = manifest.get(demo_media_map[name])
+        item = dict(intervention_type="exercise", name=name + "记录", schedule={"sets": 1})
+        if entry and entry.get("url"):
+            item["guidance_image_urls"] = [entry["url"]]
+        items.append(item)
     items.append(dict(intervention_type="diet", name="日常餐食记录"))
     if previous:
         content = {**content, "goal": "复核活动记录和自述变化"}
