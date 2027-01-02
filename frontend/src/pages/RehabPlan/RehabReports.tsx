@@ -1,12 +1,12 @@
 import { Link } from 'react-router-dom';
 import { careDestinations, planReturn } from '../../utils/clinicalNavigation';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
-import { AutoAwesome } from '@mui/icons-material';
+import { ArrowBack, AutoAwesome } from '@mui/icons-material';
 import { useDecision } from '../../hooks/useDecision';
 import { useCallback, useEffect, useState } from 'react';
 import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
-  MenuItem, Paper, Stack, TextField, Typography,
+  IconButton, MenuItem, Paper, Stack, TextField, Typography,
 } from '@mui/material';
 import { rehabReports, type RehabReport, type RehabReportSummary } from '../../services/rehabReports';
 import { formatAppDate } from '../../utils/dateTime';
@@ -311,7 +311,12 @@ function ReportDialog({ context, reportId, onClose, onChanged }: {
     height:{xs:'100dvh',sm:'auto'},maxHeight:{xs:'100dvh',sm:'calc(100dvh - 64px)'},
     '& .MuiDialogActions-root':{pb:'max(12px,env(safe-area-inset-bottom))'}}}} fullWidth maxWidth="sm" aria-labelledby="rehab-report-title">
     {prompt}
-    <DialogTitle id="rehab-report-title" sx={{fontSize:'1.3rem',letterSpacing:'-.025em'}}>{outcome ? '康复效果评估报告' : row ? '康复报告' : '生成阶段报告'}</DialogTitle>
+    <DialogTitle id="rehab-report-title" sx={{ display: 'flex', alignItems: 'center', gap: 1, fontSize: '1.2rem', letterSpacing: '-.02em', py: { xs: 1.25, sm: 2 }, px: { xs: 1.25, sm: 3 }, borderBottom: 1, borderColor: 'divider' }}>
+      <IconButton aria-label="返回" onClick={close} size="small" sx={{ display: { xs: 'inline-flex', sm: 'none' }, width: 36, height: 36 }}>
+        <ArrowBack fontSize="small" />
+      </IconButton>
+      <Box component="span">{outcome ? '康复效果评估报告' : row ? '康复报告' : '生成阶段报告'}</Box>
+    </DialogTitle>
     <DialogContent dividers sx={{px:{xs:1.75,sm:3}}}><Stack spacing={2}>
       {loading && <CircularProgress size={22} aria-label="正在读取报告资料" />}
       {error && <Alert severity="error" action={!row && (reportId || !initialPlan) ?

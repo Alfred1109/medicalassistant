@@ -46,7 +46,9 @@ export default function PatientTrainingGuide({ arrangement, videoUrl, imageUrls 
     <Box id={`${guideId}-arrangement`} hidden={current === 'feedback'}>
       <Stack spacing={1}>
         {arrangement}
-        {current === 'arrangement' && <Box><Button size="small" onClick={() => selectStage('demonstration')}>
+        {current === 'arrangement' && <Box><Button variant="contained" size="medium"
+          sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
+          onClick={() => selectStage('demonstration')}>
           {uiLabel('去看跟练示范')}
         </Button></Box>}
       </Stack>
@@ -65,7 +67,9 @@ export default function PatientTrainingGuide({ arrangement, videoUrl, imageUrls 
               onError={() => setVideoError(true)} style={{ width: '100%', maxHeight: 320 }} />
           : imageUrls.length === 0 && <Typography variant="body2" color="text.secondary">{uiLabel('本项没有发布指导视频或图片。')}</Typography>}
         {videoError && <Alert severity="warning">{uiLabel('指导视频暂时无法播放，可回看医护发布的文字安排。')}</Alert>}
-        {feedback && <Box><Button size="small" onClick={() => selectStage('feedback')}>{uiLabel('记录本次执行')}</Button></Box>}
+        {feedback && <Box><Button variant="contained" size="medium"
+          sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}
+          onClick={() => selectStage('feedback')}>{uiLabel('记录本次执行')}</Button></Box>}
       </Stack>}
     </Box>
 

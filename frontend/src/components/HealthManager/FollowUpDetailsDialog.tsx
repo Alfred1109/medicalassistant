@@ -52,27 +52,30 @@ function FollowUpSummaryEditor({ record, actor, onSaved }: {
       setError(followUpError(err, '随访小结保存失败，请重试。'));
     } finally { setSaving(false); }
   };
-  return <>
-    <Button size="small" onClick={() => setOpen(true)}>{summary ? '修改随访小结' : '填写随访小结'}</Button>
-    <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm">
-      <DialogTitle>{uiLabel("随访小结")}</DialogTitle>
-      <DialogContent>
-        <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField fullWidth required multiline rows={3} label={uiLabel("结论")}
-            value={conclusion} onChange={event => setConclusion(event.target.value)} />
-          <TextField fullWidth multiline rows={2} label={uiLabel("下次计划建议（可选）")}
-            value={nextPlan} onChange={event => setNextPlan(event.target.value)} />
-          <TextField fullWidth multiline rows={2} label={uiLabel("异常记录（可选）")}
-            value={abnormal} onChange={event => setAbnormal(event.target.value)} />
-          {error && <Alert severity="error">{error}</Alert>}
+  return open ? (
+    <Box sx={{ p: 2, borderRadius: 'var(--radius-inset)', bgcolor: 'action.hover' }}>
+      <Stack spacing={1.5}>
+        <Typography variant="subtitle2" fontWeight={700}>{uiLabel("随访小结")}</Typography>
+        <TextField fullWidth required multiline rows={3} label={uiLabel("结论")}
+          value={conclusion} onChange={event => setConclusion(event.target.value)} />
+        <TextField fullWidth multiline rows={2} label={uiLabel("下次计划建议（可选）")}
+          value={nextPlan} onChange={event => setNextPlan(event.target.value)} />
+        <TextField fullWidth multiline rows={2} label={uiLabel("异常记录（可选）")}
+          value={abnormal} onChange={event => setAbnormal(event.target.value)} />
+        {error && <Alert severity="error">{error}</Alert>}
+        <Stack direction="row" spacing={1} justifyContent="flex-end">
+          <Button onClick={() => setOpen(false)}>{uiLabel("取消")}</Button>
+          <Button variant="contained" disabled={saving} onClick={save}>{uiLabel("保存")}</Button>
         </Stack>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={() => setOpen(false)}>{uiLabel("取消")}</Button>
-        <Button variant="contained" disabled={saving} onClick={save}>{uiLabel("保存")}</Button>
-      </DialogActions>
-    </Dialog>
-  </>;
+      </Stack>
+    </Box>
+  ) : (
+    <Box>
+      <Button size="small" variant="outlined" onClick={() => setOpen(true)}>
+        {summary ? '修改随访小结' : '填写随访小结'}
+      </Button>
+    </Box>
+  );
 }
 
 function FollowUpDetailsContent({ expectedPatientId, followUpId, actor, onClose, onOpen, onReEvaluate, onHandoff }: Props) {
@@ -105,9 +108,14 @@ function FollowUpDetailsContent({ expectedPatientId, followUpId, actor, onClose,
       {loading && <CircularProgress size={24} />}
       {error && <Alert severity="error">{error}</Alert>}
       {record && <>
-        <Typography>{uiLabel("患者：")}{record.patient_name || record.patient_id}</Typography>
-        <Typography>{uiLabel("类型：")}{getFollowUpTypeLabel(record.follow_up_type)} {uiLabel("· 状态：")}{getFollowUpStatusBadge(record).label}</Typography>
-        <Typography variant="body2">{text('责任医护', 'Responsible clinician')} · {record.provider_name || text('姓名不可用', 'Name unavailable')}</Typography>
+        <Box sx={{ p: 2, borderRadius: 'var(--radius-inset)', bgcolor: 'action.hover', display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 1 }}>
+          <Typography variant="body2"><strong>{uiLabel("患者：")}</strong>{record.patient_name || record.patient_id}</Typography>
+          <Typography variant="body2"><strong>{uiLabel("状态：")}</strong>{getFollowUpStatusBadge(record).label}</Typography>
+          <Typography variant="body2"><strong>{uiLabel("类型：")}</strong>{getFollowUpTypeLabel(record.follow_up_type)}</Typography>
+          <Typography variant="body2"><strong>{text('责任医护', 'Responsible clinician')}：</strong>{record.provider_name || text('姓名不可用', 'Name unavailable')}</Typography>
+          <Typography variant="body2" sx={{ gridColumn: { sm: '1 / -1' } }}><strong>{uiLabel("计划日期：")}</strong>{formatAppDate(record.scheduled_date, 'minuteZh', { assumeUtc: true, invalid: '时间不可用' })}</Typography>
+          <Typography variant="body2" sx={{ gridColumn: { sm: '1 / -1' }, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><strong>{uiLabel("说明：")}</strong>{record.description || uiLabel("未提供")}</Typography>
+        </Box>
         {handoffNotice && <Alert severity="success">{handoffNotice}</Alert>}
         {record.source_alert_id && <Typography variant="body2" color="text.secondary">
           {uiLabel("来源预警")} · {record.source_alert_id}
@@ -123,8 +131,6 @@ function FollowUpDetailsContent({ expectedPatientId, followUpId, actor, onClose,
           if (marker?.restored_at) return <Typography variant="body2" color="text.secondary">{uiLabel("该随访曾被人工恢复（恢复人")}{' '}{marker.restored_by ?? uiLabel("未知")}）</Typography>;
           return null;
         })()}
-        <Typography>{uiLabel("计划日期：")}{formatAppDate(record.scheduled_date, 'minuteZh', { assumeUtc: true, invalid: '时间不可用' })}</Typography>
-        <Typography sx={{ whiteSpace: 'pre-wrap' }}>{uiLabel("说明：")}{record.description || uiLabel("未提供")}</Typography>
         {summaryRows.length > 0 && (
           <Box>
             <Typography variant="subtitle2" sx={{ mb: 0.5 }}>{uiLabel("随访小结")}</Typography>

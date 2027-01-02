@@ -88,7 +88,8 @@ function FollowUpDetail({ actor, followUpId }: {
       {record && <FollowUpReadOnlySummary record={record} />}
       {record && actor?.role === 'patient' && followUpId && <PatientDoctorHandoff compact
         followUpReturn={{ path: '/app/follow-ups/' + followUpId, returnTo: returnToValue }} />}
-      <Stack useFlexGap flexWrap="wrap" direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+      <Stack useFlexGap flexWrap="wrap" direction={{ xs: 'column', sm: 'row' }} spacing={1}
+        sx={{ position: { xs: 'sticky', sm: 'static' }, bottom: 0, zIndex: 2, pt: 1.5, pb: { xs: 'max(12px, env(safe-area-inset-bottom))', sm: 0 }, bgcolor: 'background.paper', borderTop: { xs: 1, sm: 0 }, borderColor: 'divider' }}>
         {resume && <Button onClick={() => navigate(resume, {state:{
           returnTo:location.state?.returnTo, patientDirectory:location.state?.patientDirectory,
         }})}>{text('返回康复方案','Return to plan')}</Button>}
