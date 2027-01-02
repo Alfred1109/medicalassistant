@@ -550,6 +550,25 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
         <Button variant="outlined" startIcon={<AutoAwesome />} component={RouterLink} to={assistantUrl}>{uiLabel('问问助手')}</Button>
       </Stack>
     </Box>
+    {flatItems.length > 0 && (() => {
+      const recordedCount = flatItems.filter(({ item }) =>
+        history.some(row => row.version_id === plan.version_id && row.prescription_item_id === item.item_id),
+      ).length;
+      const pct = Math.round((recordedCount / flatItems.length) * 100);
+      return (
+        <Box sx={{ p: 1.5, borderRadius: 'var(--radius-inset)', bgcolor: 'action.hover' }}>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" mb={0.75}>
+            <Typography variant="body2" fontWeight={600}>
+              {uiLabel('本方案已记录')} {recordedCount} / {flatItems.length} {uiLabel('项')}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+              {pct}%
+            </Typography>
+          </Stack>
+          <LinearProgress variant="determinate" value={pct} sx={{ height: 6, borderRadius: 3 }} />
+        </Box>
+      );
+    })()}
     {groups.map(({type, items}, groupIndex) => {
       const Icon = categoryIcons[type];
       return <Box key={type} id={type === 'exercise' ? 'patient-feedback' : type === 'diet' ? 'diet-feedback' : undefined}

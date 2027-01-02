@@ -1,12 +1,13 @@
 import WorkspaceHeading from '../../components/common/WorkspaceHeading';
+import EmptyState from '../../components/common/EmptyState';
 import React from 'react';
 import {
   Alert,
   Box,
   Button,
   Chip,
-  CircularProgress,
   Paper,
+  Skeleton,
   Stack,
   Tab,
   Tabs,
@@ -86,17 +87,27 @@ function FollowUpHistory({ accountId }: { accountId: string }) {
           <Tab value="pending" label={text('待随访', 'Pending')} />
           <Tab value="completed" label={text('已完成', 'Completed')} />
         </Tabs>
-        {loading && <Box role="status"><CircularProgress size={24} aria-label={text('正在加载随访记录', 'Loading follow-ups')} /></Box>}
+        {loading && (
+          <Stack spacing={1.25} role="status" aria-label={text('正在加载随访记录', 'Loading follow-ups')}>
+            <Skeleton variant="rounded" height={72} sx={{ borderRadius: 'var(--radius-inset)' }} />
+            <Skeleton variant="rounded" height={72} sx={{ borderRadius: 'var(--radius-inset)' }} />
+            <Skeleton variant="rounded" height={72} sx={{ borderRadius: 'var(--radius-inset)' }} />
+          </Stack>
+        )}
         {!!error && <Alert severity="error" action={<Button onClick={reload}>{text('重试', 'Retry')}</Button>}>{apiErrorMessage(error, text('随访记录加载失败', 'Could not load follow-ups'))}</Alert>}
         {data && visibleRecords.length === 0 && (
-          <Alert severity="info">{page > 0 ? text('本页没有符合条件的随访记录。', 'No matching follow-ups on this page.') : text('目前没有符合条件的随访记录。', 'No matching follow-up records yet.')}</Alert>
+          <EmptyState
+            icon={<EventNoteIcon />}
+            title={page > 0 ? text('本页暂无随访记录', 'No follow-ups on this page') : text('暂无随访安排', 'No follow-up records yet')}
+            description={text('医护为您安排随访后，时间与提醒会显示在这里。', 'Scheduled follow-ups from your care team will appear here.')}
+          />
         )}
         {visibleRecords.map(record => {
           const status = getFollowUpStatusInfo(record.status);
           const statusEnglish: Record<string, string> = { '待安排': 'Pending scheduling', '已计划': 'Scheduled', '待填写': 'Awaiting completion', '待医护审阅': 'Awaiting care-team review', '已完成': 'Completed', '已取消': 'Cancelled', '已错过': 'Missed', '已逾期': 'Overdue', '已失访': 'Lost to follow-up', '已重新安排': 'Rescheduled' };
           const typeEnglish: Record<string, string> = { '电话随访': 'Phone', '线上随访': 'Online', '门诊随访': 'In person', '家庭访视': 'Home visit', '远程监测': 'Remote monitoring', '小组随访': 'Group', '其他': 'Other' };
           return (
-            <Box key={record.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 'var(--radius-inset)', p: 2 }}>
+            <Box key={record.id} sx={{ bgcolor: 'action.hover', borderRadius: 'var(--radius-inset)', p: 2 }}>
               <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap' }}>
                 <Chip size="small" color={status.color} label={text(status.label, statusEnglish[status.label] || status.label)} />
                 <Typography sx={{ flexGrow: 1 }}>{text(getFollowUpTypeLabel(record.follow_up_type), typeEnglish[getFollowUpTypeLabel(record.follow_up_type)] || getFollowUpTypeLabel(record.follow_up_type))}</Typography>
