@@ -438,7 +438,8 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
     });
     const Icon = categoryIcons[type];
     return <Stack spacing={2} ref={detailHeadingRef} tabIndex={-1} sx={{ outline: 'none' }}>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}
+        sx={{ position: 'sticky', top: 0, zIndex: 2, py: 0.5, bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider' }}>
         <Button startIcon={<ArrowBack />} variant="text" onClick={() => setOpen(undefined)} sx={{ minHeight: 44, px: 1 }}>
           {uiLabel('返回方案列表')}
         </Button>

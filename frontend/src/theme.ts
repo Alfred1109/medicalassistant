@@ -277,7 +277,15 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       },
       MuiDialog: {
         styleOverrides: {
-          paper: ({ ownerState }) => ownerState.fullScreen ? {} : { borderRadius: radii.dialog },
+          paper: ({ ownerState }) => ownerState.fullScreen ? {} : {
+            borderRadius: radii.dialog,
+            '@media (max-width: 599.95px)': {
+              margin: 12,
+              width: 'calc(100% - 24px)',
+              maxWidth: 'calc(100% - 24px)',
+              maxHeight: 'calc(100dvh - 24px)',
+            },
+          },
         },
       },
       MuiCardActions: {
@@ -286,7 +294,7 @@ export function createMedicalTheme({ dark = false, compactMode = false, animate 
       },
       MuiDialogActions: {
         styleOverrides: {
-          root: { borderTop:'1px solid ' + tokens.line, padding:12, flexWrap:'wrap', gap:8, '& > :not(:first-of-type)': { marginLeft:0 }, '& .MuiButton-root': { minHeight: 44 } },
+          root: { borderTop:'1px solid ' + tokens.line, padding:12, paddingBottom:'max(12px, env(safe-area-inset-bottom))', flexWrap:'wrap', gap:8, '& > :not(:first-of-type)': { marginLeft:0 }, '& .MuiButton-root': { minHeight: 44 } },
         },
       },
       MuiListItemButton: {

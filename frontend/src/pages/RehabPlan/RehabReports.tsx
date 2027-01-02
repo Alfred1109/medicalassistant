@@ -53,7 +53,7 @@ function comparisonPeriod(from: string, to: string) {
 function ReportContent({ row }: { row: RehabReport }) {
   const facts = row.snapshot;
   return <Stack spacing={2}>
-    <Paper variant="outlined" sx={{ py: 1, border: 0, borderBottom:1, borderColor:'divider',borderRadius:0, overflowWrap: 'anywhere' }}>
+    <Box sx={{ pb: 1.5, borderBottom: 1, borderColor: 'divider', overflowWrap: 'anywhere' }}>
       <Stack direction="row" justifyContent="space-between" alignItems="flex-start" flexWrap="wrap" gap={1}>
         <Box sx={{ minWidth: 0 }}>
           <Typography variant="h6" fontWeight={700}>{facts.patient_name} · {facts.plan_name}</Typography>
@@ -61,10 +61,26 @@ function ReportContent({ row }: { row: RehabReport }) {
         </Box>
         <Chip size="small" color="primary" variant="outlined" label={(row.kind === 'outcome' ? '效果报告' : '阶段报告') + (row.status === 'published' ? ' · 已发布' : ' · 草稿')} />
       </Stack>
-    </Paper>
+    </Box>
 
-    {row.kind === 'outcome' && <Stack spacing={1.25} sx={{overflowWrap:'anywhere'}}>
-      {facts.training_count != null && <Typography variant="body2">已执行或部分执行 {facts.training_count} 条 · 未执行 {facts.missed_count} 条 · 饮食 {facts.diet_count} 条 · 同期日记 {facts.diary_days} 天</Typography>}
+    {row.kind === 'outcome' && <Stack spacing={1.5} sx={{overflowWrap:'anywhere'}}>
+      {facts.training_count != null && (
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(4, minmax(0, 1fr))' }, gap: 1.25 }}>
+          {[
+            { label: '已执行/部分', value: facts.training_count, unit: '条' },
+            { label: '未执行', value: facts.missed_count, unit: '条' },
+            { label: '饮食记录', value: facts.diet_count, unit: '条' },
+            { label: '同期日记', value: facts.diary_days, unit: '天' },
+          ].map(stat => (
+            <Box key={stat.label} sx={{ p: 1.5, borderRadius: 'var(--radius-inset)', bgcolor: 'action.hover' }}>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{stat.label}</Typography>
+              <Typography variant="h6" fontWeight={700} sx={{ mt: 0.25, fontVariantNumeric: 'tabular-nums' }}>
+                {stat.value ?? 0} <Typography component="span" variant="caption" color="text.secondary">{stat.unit}</Typography>
+              </Typography>
+            </Box>
+          ))}
+        </Box>
+      )}
       <Typography variant="h6" component="h3">本期前后对照</Typography>
       <Typography variant="body2" color="text.secondary">前后变化不能单独证明训练效果。</Typography>
       {!facts.comparisons?.length && <Alert severity="warning">暂无可比记录，请补充复评或调整日期。</Alert>}
@@ -291,7 +307,7 @@ function ReportDialog({ context, reportId, onClose, onChanged }: {
     onClose();
   };
 
-  return <Dialog open onClose={close} PaperProps={{sx:{borderRadius:{xs:0,sm:'22px'},m:{xs:0,sm:4},width:{xs:'100%',sm:'calc(100% - 64px)'},
+  return <Dialog open onClose={close} PaperProps={{sx:{borderRadius:{xs:0,sm:'var(--radius-panel)'},m:{xs:0,sm:4},width:{xs:'100%',sm:'calc(100% - 64px)'},
     height:{xs:'100dvh',sm:'auto'},maxHeight:{xs:'100dvh',sm:'calc(100dvh - 64px)'},
     '& .MuiDialogActions-root':{pb:'max(12px,env(safe-area-inset-bottom))'}}}} fullWidth maxWidth="sm" aria-labelledby="rehab-report-title">
     {prompt}

@@ -1,7 +1,8 @@
 import { matchesFollowupReview } from '../../shared/contracts';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { useEffect, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Stack, TextField, Typography } from '@mui/material';
+import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
+import { ExpandMore } from '@mui/icons-material';
 import { apiService } from '../../services/api';
 import httpClient from '../../services/httpClient';
 import { formIntegrationService, type FillTask } from '../../services/formIntegrationService';
@@ -19,10 +20,14 @@ export function FollowUpReviewEvidence({ record, task }: { record: FollowUpRecor
   const answers = record.answers ?? [];
   const questions = new Map((record.questions ?? []).map(question => [question.question_id, question.question_text]));
   return <Stack spacing={1.5}>
-    <Typography>{uiLabel("患者：")}{record.patient_name || record.patient_id}</Typography>
-    <Typography>{uiLabel("状态：")}{getFollowUpStatusInfo(record.status).label}</Typography>
-    <Typography>{uiLabel("随访说明：")}{valueText(record.description)}</Typography>
-    <Typography>{uiLabel("当前提交：")}{valueText(record.current_evidence?.submission_id)} {uiLabel("· 版本：")}{valueText(record.current_evidence?.submitted_version)}</Typography>
+    <Box sx={{ p: 2, borderRadius: 'var(--radius-inset)', bgcolor: 'action.hover', display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 1 }}>
+      <Typography variant="body2"><strong>{uiLabel("患者：")}</strong>{record.patient_name || record.patient_id}</Typography>
+      <Typography variant="body2"><strong>{uiLabel("状态：")}</strong>{getFollowUpStatusInfo(record.status).label}</Typography>
+      <Typography variant="body2" sx={{ gridColumn: { sm: '1 / -1' }, overflowWrap: 'anywhere' }}><strong>{uiLabel("随访说明：")}</strong>{valueText(record.description)}</Typography>
+      <Typography variant="caption" color="text.secondary" sx={{ gridColumn: { sm: '1 / -1' }, overflowWrap: 'anywhere' }}>
+        {uiLabel("当前提交：")}{valueText(record.current_evidence?.submission_id)} {uiLabel("· 版本：")}{valueText(record.current_evidence?.submitted_version)}
+      </Typography>
+    </Box>
     {record.current_evidence?.legacy && <Alert severity="info">{uiLabel("这是服务端从历史记录核实的来源，原记录没有提交编号。")}</Alert>}
     {source === 'ambiguous' || source === 'unknown' ? <Alert severity="warning">{uiLabel("当前证据来源")}{source === 'ambiguous' ? '存在冲突' : '尚未确定'}{uiLabel("，请先核查，当前不能批准。")}</Alert> : manual ? <>
       <Alert severity="info">{uiLabel("来源：手工录入。以下为已保存的录入内容。")}</Alert>
@@ -48,26 +53,36 @@ export function FollowUpReviewEvidence({ record, task }: { record: FollowUpRecor
         </Box>)}
       </>}
     </>}
-    <Divider />
-    <Typography variant="subtitle2">{uiLabel("提交历史")}</Typography>
-    {record.submission_history?.length ? record.submission_history.map((entry, index) => {
-      const snapshot = entry.snapshot && typeof entry.snapshot === 'object' ? entry.snapshot as Record<string, unknown> : {};
-      const ref = snapshot.effective_response && typeof snapshot.effective_response === 'object' ? snapshot.effective_response as Record<string, unknown> : {};
-      return <Box key={String(entry.submission_id ?? index)} sx={{ borderLeft: 2, borderColor: 'divider', pl: 1.5 }}>
-        <Typography>{entry.source === 'manual_entry' ? '手工录入' : entry.source === 'external_form' ? '外部表单' : '历史证据快照'} · {valueText(entry.submitted_at)}</Typography>
-        <Typography variant="body2">{uiLabel("提交编号：")}{valueText(entry.submission_id)} {uiLabel("· 版本：")}{valueText(entry.submitted_version ?? entry.observed_version)}</Typography>
-        {snapshot.follow_up_result != null && <Typography sx={{ whiteSpace: 'pre-wrap' }}>{uiLabel("结果：")}{valueText(snapshot.follow_up_result)}</Typography>}
-        {snapshot.notes != null && <Typography sx={{ whiteSpace: 'pre-wrap' }}>{uiLabel("备注：")}{valueText(snapshot.notes)}</Typography>}
-        {ref.response_id != null && <Typography>{uiLabel("历史答卷引用：")}{valueText(ref.response_id)}</Typography>}
-      </Box>;
-    }) : <Typography color="text.secondary">{uiLabel("暂无提交历史快照。")}</Typography>}
-    <Divider />
-    <Typography variant="subtitle2">{uiLabel("审阅历史")}</Typography>
-    {Array.isArray(record.review?.history) && record.review.history.length ? record.review.history.map((entry: Record<string, unknown>, index: number) =>
-      <Box key={String(entry.review_id ?? index)}>
-        <Typography>{entry.decision === 'approved' ? uiLabel("通过") : entry.decision === 'returned' ? uiLabel("退回") : valueText(entry.decision)} · {valueText(entry.reviewed_at)} · {valueText(entry.reviewer_id)}</Typography>
-        <Typography sx={{ whiteSpace: 'pre-wrap' }}>{valueText(entry.comment)}</Typography>
-      </Box>) : <Typography color="text.secondary">{uiLabel("暂无审阅记录。")}</Typography>}
+    <Accordion disableGutters elevation={0} sx={{ bgcolor: 'action.hover', borderRadius: 'var(--radius-inset)', '&:before': { display: 'none' } }}>
+      <AccordionSummary expandIcon={<ExpandMore />}>
+        <Typography variant="subtitle2">{uiLabel("提交历史")}{record.submission_history?.length ? ` (${record.submission_history.length})` : ''}</Typography>
+      </AccordionSummary>
+      <AccordionDetails><Stack spacing={1.25}>
+        {record.submission_history?.length ? record.submission_history.map((entry, index) => {
+          const snapshot = entry.snapshot && typeof entry.snapshot === 'object' ? entry.snapshot as Record<string, unknown> : {};
+          const ref = snapshot.effective_response && typeof snapshot.effective_response === 'object' ? snapshot.effective_response as Record<string, unknown> : {};
+          return <Box key={String(entry.submission_id ?? index)} sx={{ borderLeft: 2, borderColor: 'divider', pl: 1.5 }}>
+            <Typography variant="body2" fontWeight={600}>{entry.source === 'manual_entry' ? '手工录入' : entry.source === 'external_form' ? '外部表单' : '历史证据快照'} · {valueText(entry.submitted_at)}</Typography>
+            <Typography variant="caption" color="text.secondary">{uiLabel("提交编号：")}{valueText(entry.submission_id)} {uiLabel("· 版本：")}{valueText(entry.submitted_version ?? entry.observed_version)}</Typography>
+            {snapshot.follow_up_result != null && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{uiLabel("结果：")}{valueText(snapshot.follow_up_result)}</Typography>}
+            {snapshot.notes != null && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{uiLabel("备注：")}{valueText(snapshot.notes)}</Typography>}
+            {ref.response_id != null && <Typography variant="caption" color="text.secondary">{uiLabel("历史答卷引用：")}{valueText(ref.response_id)}</Typography>}
+          </Box>;
+        }) : <Typography variant="body2" color="text.secondary">{uiLabel("暂无提交历史快照。")}</Typography>}
+      </Stack></AccordionDetails>
+    </Accordion>
+    <Accordion disableGutters elevation={0} sx={{ bgcolor: 'action.hover', borderRadius: 'var(--radius-inset)', '&:before': { display: 'none' } }}>
+      <AccordionSummary expandIcon={<ExpandMore />}>
+        <Typography variant="subtitle2">{uiLabel("审阅历史")}{Array.isArray(record.review?.history) && record.review.history.length ? ` (${record.review.history.length})` : ''}</Typography>
+      </AccordionSummary>
+      <AccordionDetails><Stack spacing={1.25}>
+        {Array.isArray(record.review?.history) && record.review.history.length ? record.review.history.map((entry: Record<string, unknown>, index: number) =>
+          <Box key={String(entry.review_id ?? index)} sx={{ borderLeft: 2, borderColor: 'divider', pl: 1.5 }}>
+            <Typography variant="body2" fontWeight={600}>{entry.decision === 'approved' ? uiLabel("通过") : entry.decision === 'returned' ? uiLabel("退回") : valueText(entry.decision)} · {valueText(entry.reviewed_at)}</Typography>
+            <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{valueText(entry.comment)}</Typography>
+          </Box>) : <Typography variant="body2" color="text.secondary">{uiLabel("暂无审阅记录。")}</Typography>}
+      </Stack></AccordionDetails>
+    </Accordion>
   </Stack>;
 }
 
