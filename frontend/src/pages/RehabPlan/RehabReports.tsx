@@ -118,12 +118,12 @@ function ReportBackground({row}: {row:RehabReport}) {
       ))}
     </Box>
 
-    <Paper elevation={0} sx={{ p: 2, borderTop: 1, borderColor: "divider", borderRadius: 0 }}>
+    <Box sx={{ p: 2, borderTop: 1, borderColor: "divider" }}>
       <Typography component="h3" variant="subtitle2" fontWeight={700} color="text.secondary" gutterBottom>本期康复目标</Typography>
       <Typography sx={{ overflowWrap: 'anywhere', lineHeight: 1.65 }}>{facts.goal || '未记录康复目标'}</Typography>
-    </Paper>
+    </Box>
 
-    <Paper elevation={0} sx={{ p: 2, borderTop: 1, borderColor: "divider", borderRadius: 0 }}>
+    <Box sx={{ p: 2, borderTop: 1, borderColor: "divider" }}>
       <Typography component="h3" variant="subtitle2" fontWeight={700} color="text.secondary" gutterBottom>生命体征汇总</Typography>
       {facts.measurements.length === 0 ? (
         <Typography color="text.secondary">暂无体征记录。</Typography>
@@ -144,7 +144,7 @@ function ReportBackground({row}: {row:RehabReport}) {
           ))}
         </Box>
       )}
-    </Paper>
+    </Box>
   </Stack>;
 }
 

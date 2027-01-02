@@ -428,9 +428,9 @@ function PatientGrants({
         <Alert severity="info">本机构暂无已批准的服务包，请先在「服务包目录」中批准服务包。</Alert>
       )}
       {grants.data && !grants.data.items.length && (
-        <Paper variant="outlined" sx={{ p: 3, textAlign: 'center' }}>
+        <Box sx={{ p: 3, textAlign: 'center', borderRadius: 'var(--radius-inset)', bgcolor: 'action.hover' }}>
           <Typography color="text.secondary">本机构暂无该患者的分配记录。</Typography>
-        </Paper>
+        </Box>
       )}
 
       {grants.data?.items.map(item => (
@@ -560,9 +560,9 @@ function InstitutionWorkspace({
             <Alert severity="error" action={<Button onClick={definitions.reload}>重试</Button>}>无法读取服务包目录。</Alert>
           )}
           {definitions.data?.length === 0 && (
-            <Paper variant="outlined" sx={{ p: 3, textAlign: 'center' }}>
+            <Box sx={{ p: 3, textAlign: 'center', borderRadius: 'var(--radius-inset)', bgcolor: 'action.hover' }}>
               <Typography color="text.secondary">该机构暂无已批准的服务包。</Typography>
-            </Paper>
+            </Box>
           )}
 
           <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' } }}>
@@ -697,7 +697,7 @@ function ServicePackageWorkspace({ actorId }: { actorId: string }) {
       )}
 
       {!!organizations.data?.length && (
-        <Paper variant="outlined" sx={{ p: 1.5 }}>
+        <Box sx={{ p: 1.5, borderRadius: 'var(--radius-panel)', bgcolor: 'background.paper' }}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', sm: 'center' }}>
             <TextField
               select
@@ -722,7 +722,7 @@ function ServicePackageWorkspace({ actorId }: { actorId: string }) {
               />
             )}
           </Stack>
-        </Paper>
+        </Box>
       )}
 
       {organization && (

@@ -669,7 +669,7 @@ function TrainingCycles({ compact, planId, patientId, role, refreshToken, onRevi
       const periodLabel = ended ? '周期已结束' : upcoming ? '尚未开始' : '进行中';
       const pendingReviews = cycle.pending_reviews_count;
       const mayAccept = !loading && !error && cycle.status === 'open' && ended && pendingReviews === 0;
-      return <Paper variant="outlined" key={cycle.id} sx={{ p: 1.5 }}><Stack spacing={1}>
+      return <Box key={cycle.id} sx={{ p: 1.5, borderRadius: 'var(--radius-inset)', bgcolor: 'action.hover' }}><Stack spacing={1}>
         <Stack direction="row" spacing={1} alignItems="center"><Typography fontWeight="medium">{cycle.title}</Typography>
           <Chip size="small" label={cycle.status === 'accepted' ? '已验收' : uiLabel(periodLabel)} color={cycle.status === 'accepted' ? 'success' : 'default'} /></Stack>
         <Typography variant="body2">{uiLabel("周期：")}{cycle.start_date} 至 {cycle.end_date}</Typography>
@@ -686,7 +686,7 @@ function TrainingCycles({ compact, planId, patientId, role, refreshToken, onRevi
           {!ended && <Typography variant="caption" color="text.secondary">{uiLabel("周期结束后可验收（北京时间）")}</Typography>}
           {pendingReviews !== undefined && pendingReviews > 0 && <Alert severity="info">{uiLabel("还有")}{' '}{pendingReviews} {uiLabel("条训练反馈待核验")}</Alert>}
           <Box><Button variant="contained" disabled={pending || !mayAccept || !(note[cycleNoteKey(cycle)] || '').trim()} onClick={() => accept(cycle)}>{uiLabel("完成本周期验收")}</Button></Box></>}
-      </Stack></Paper>;
+      </Stack></Box>;
     })}
     {!readOnly && !compact && <><Divider /><Typography variant="subtitle1">{editingCycle ? '调整训练周期' : '设置训练周期'}</Typography>
     {form}</>}
@@ -788,7 +788,7 @@ function FeedbackList({ isDoctor, panels, planId, feedbackId, publication, refre
   const recordName = (row: ClinicalFeedback) => publication?.version_id === row.version_id
     ? publication.items.find(item => item.item_id === row.prescription_item_id)?.name || '当前方案干预反馈'
     : '历史方案干预反馈';
-  const details = (row: ClinicalFeedback) => <Paper variant="outlined" sx={{ p: 2 }} key={row.id}>
+  const details = (row: ClinicalFeedback) => <Box sx={{ p: 2, borderRadius: 'var(--radius-inset)', bgcolor: 'action.hover' }} key={row.id}>
       <Typography fontWeight="medium">{recordName(row)}</Typography>
       {!row.medication_log && <Typography>{labels[row.execution_status] || '执行情况未识别'} · {dateText(row.performed_at)}</Typography>}
       <DietDiaryDetails meal={row.diet_log} />
@@ -822,7 +822,7 @@ function FeedbackList({ isDoctor, panels, planId, feedbackId, publication, refre
           <Stack direction="row" spacing={1}><Button disabled={reviewing || !canVerify(row) || (!!row.training_slot && !reviewNotes[reviewKey(row)]?.trim())} onClick={() => review(row, 'verified')}>{uiLabel("核验通过")}</Button>
             <Button color="warning" disabled={reviewing || !(reviewNotes[reviewKey(row)] || '').trim()} onClick={() => review(row, 'return_for_supplement')}>{uiLabel("退回补充")}</Button></Stack></>}
       </Stack>}
-    </Paper>;
+    </Box>;
   return <Stack spacing={1.5}>
     {panels && <>
       {!loading && !error && <ProgressOverview rows={rows} total={total} page={page} overview={overview} />}
@@ -1645,10 +1645,10 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
               <FormControlLabel control={<Checkbox checked={confirmed} disabled={pending || dirty || !snapshot.draft || needsReload}
                 onChange={event => setConfirmed(event.target.checked)} />} label={uiLabel("我已核对以上完整方案和干预内容，确认发布给患者")} />
               <TextField label={uiLabel("确认说明")} multiline minRows={2} value={note} disabled={pending || needsReload} inputProps={{ maxLength: 2000 }} onChange={event => setNote(event.target.value)} />
-              {declaration?.declaration && <Paper variant="outlined" sx={{ p: 2, bgcolor: 'background.default' }}>
+              {declaration?.declaration && <Box sx={{ p: 2, borderRadius: 'var(--radius-inset)', bgcolor: 'background.default' }}>
                 <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                   {uiLabel("签署声明")}{declaration.status ? `（${declaration.status}）` : ''}：{declaration.declaration}</Typography>
-              </Paper>}
+              </Box>}
               <FormControlLabel control={<Checkbox checked={declarationAcknowledged} disabled={pending || dirty || !snapshot.draft || needsReload}
                 onChange={event => setDeclarationAcknowledged(event.target.checked)} />}
                 label={declaration?.declaration ? '我已阅读并同意以上签署声明' : '我确认本次发布并同意随版本保存签署声明'} />

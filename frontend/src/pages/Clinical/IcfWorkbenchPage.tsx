@@ -248,7 +248,7 @@ function AssessmentTab({ patientId, medical, run, write, onMessage, onDirty }: T
       )}
       <Typography variant="subtitle2">{text('评估记录', 'Assessment records')}{loadedPatient ? '' : text('（请先选择患者）', '(select a patient first)')}</Typography>
       {assessments.map(assessment => (
-        <Paper key={assessment.id} variant="outlined" sx={{ p: 2 }}>
+        <Box key={assessment.id} sx={{ p: 2, borderRadius: 'var(--radius-inset)', bgcolor: 'action.hover' }}>
           <Stack direction="row" spacing={1} alignItems="center">
             <Chip size="small" label={
               assessment.review_status === 'reviewed' ? text('已审核', 'Reviewed')
@@ -277,7 +277,7 @@ function AssessmentTab({ patientId, medical, run, write, onMessage, onDirty }: T
                 onClick={() => review(assessment, false)}>{text('驳回', 'Reject')}</Button>
             </Stack>
           )}
-        </Paper>
+        </Box>
       ))}
     </Stack>
   );
@@ -336,7 +336,7 @@ function MetricsTab({ patientId, medical, run, write, onMessage, onDirty }: TabP
       )}
       {patientId && <Typography variant="body2" color="text.secondary">{text("阈值待确认 · 随访样本取计划时间前 500 条，作废不计，未知按未完成计", "Unconfirmed thresholds · First 500 by scheduled date; voided excluded, unknown counted as incomplete")}</Typography>}
       {metrics?.metrics.map(metric => (
-        <Paper key={metric.metric_key} variant="outlined" sx={{ p: 2 }}>
+        <Box key={metric.metric_key} sx={{ p: 2, borderRadius: 'var(--radius-inset)', bgcolor: 'action.hover' }}>
           <Stack direction="row" spacing={1} alignItems="center">
             <Chip size="small" color={metric.state === 'alert' ? 'warning' : metric.state === 'ok' ? 'success' : 'default'}
               label={metric.state === 'alert' ? '试算超阈值' : icfMetricStateLabel(metric.state)} />
@@ -344,14 +344,14 @@ function MetricsTab({ patientId, medical, run, write, onMessage, onDirty }: TabP
             <Typography variant="body2" color="text.secondary">{icfMetricValueText(metric)}</Typography>
           </Stack>
           <Typography variant="body2" sx={{ mt: 0.5 }}>{metric.message}</Typography>
-        </Paper>
+        </Box>
       ))}
       <Divider />
       <FormControlLabel
         control={<Switch checked={includeDisabled} onChange={event => setIncludeDisabled(event.target.checked)} />}
         label="显示已停用指标" />
       {configs.filter(config => includeDisabled || config.enabled).map(config => (
-        <Paper key={config.id} variant="outlined" sx={{ p: 2 }}>
+        <Box key={config.id} sx={{ p: 2, borderRadius: 'var(--radius-inset)', bgcolor: 'action.hover' }}>
           <Stack direction="row" spacing={1} alignItems="center">
             <Typography variant="subtitle2">{config.name}</Typography>
             <Chip size="small" label={config.enabled ? '已启用' : '已停用'}
@@ -373,7 +373,7 @@ function MetricsTab({ patientId, medical, run, write, onMessage, onDirty }: TabP
               </Button>
             </Stack>
           )}
-        </Paper>
+        </Box>
       ))}
     </Stack>
   );
@@ -435,7 +435,7 @@ function ReportTab({ patientId, medical, run, write, onMessage, onDirty }: TabPr
         <Typography variant="body2">{loadedPatient ? '暂无患者评估报告。' : '请先选择患者。'}</Typography>
       )}
       {reports.map(report => (
-        <Paper key={report.id} variant="outlined" sx={{ p: 2 }}>
+        <Box key={report.id} sx={{ p: 2, borderRadius: 'var(--radius-inset)', bgcolor: 'action.hover' }}>
           <Stack direction="row" spacing={1} alignItems="center">
             <Chip size="small" label={
               report.review_status === 'reviewed' ? '已审核' : report.review_status === 'rejected' ? '已驳回' : '待审核'} />
@@ -460,7 +460,7 @@ function ReportTab({ patientId, medical, run, write, onMessage, onDirty }: TabPr
               <Button size="small" variant="outlined" onClick={() => openHtml(report)}>{text('打印 / HTML', 'Print / HTML')}</Button>
             </Stack>
           )}
-        </Paper>
+        </Box>
       ))}
     </Stack>
   );
