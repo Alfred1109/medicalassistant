@@ -5,7 +5,7 @@ import VideoRecorder from '../../components/common/VideoRecorder';
 import ProgressOverview, { trainingReview } from './ProgressOverview';
 import WorkspaceLead from '../../components/common/WorkspaceLead';
 import { Chip, LinearProgress } from '@mui/material';
-import { FitnessCenter, Restaurant, Medication, Psychology, Assignment, MonitorHeart, School, Healing, AutoAwesome, ArrowBack, Refresh, History, ChevronRight } from '@mui/icons-material';
+import { FitnessCenter, Restaurant, Medication, Psychology, Assignment, MonitorHeart, School, Healing, AutoAwesome, ArrowBack, Refresh, History, ChevronRight, PlayCircleOutline } from '@mui/icons-material';
 import PatientDoctorHandoff from '../../components/Communication/PatientDoctorHandoff';
 import { WorkspaceHistory, usePageBack } from '../../components/Layout/useWorkspaceHistory';
 import { useInterface } from '../../interface/InterfaceProvider';
@@ -32,6 +32,17 @@ export { validPatientFeedback, validPatientPlan } from '../../utils/patientRehab
 const categoryIcons = {
   exercise: FitnessCenter, diet: Restaurant, medication: Medication, psychology: Psychology,
   questionnaire: Assignment, monitoring: MonitorHeart, education: School, physiotherapy: Healing,
+};
+
+const categoryTone: Record<RehabInterventionType, { color: string; bg: string }> = {
+  exercise: { color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.14)' },
+  diet: { color: '#34d399', bg: 'rgba(52, 211, 153, 0.14)' },
+  medication: { color: '#fbbf24', bg: 'rgba(251, 191, 36, 0.16)' },
+  psychology: { color: '#a78bfa', bg: 'rgba(167, 139, 250, 0.15)' },
+  questionnaire: { color: '#2dd4bf', bg: 'rgba(45, 212, 191, 0.14)' },
+  monitoring: { color: '#2dd4bf', bg: 'rgba(45, 212, 191, 0.14)' },
+  education: { color: '#60a5fa', bg: 'rgba(96, 165, 250, 0.14)' },
+  physiotherapy: { color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.14)' },
 };
 
 const labels: Record<string, string> = {
@@ -601,7 +612,7 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
           <Box sx={{
             width: 32, height: 32, borderRadius: 'var(--radius-inset)',
             display: 'grid', placeItems: 'center',
-            bgcolor: 'action.selected', color: 'primary.main', flexShrink: 0,
+            bgcolor: categoryTone[type].bg, color: categoryTone[type].color, flexShrink: 0,
           }}>
             <Icon fontSize="small" />
           </Box>
@@ -623,7 +634,11 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
               .map(([field, unit]) => String(item.schedule?.[field]) + ' ' + uiLabel(unit)).join(' · ');
             const isExercise = item.intervention_type === 'exercise';
             const hasVideo = Boolean(item.guidance_video_url?.trim());
-            const hasImages = Boolean(item.guidance_image_urls?.some(url => url?.trim()));
+            const firstImageRaw = (item.guidance_image_urls || []).map(url => (url || '').trim()).find(Boolean) || '';
+            const thumbUrl = /^https?:\/\/\S+$/i.test(firstImageRaw) ? firstImageRaw
+              : /^\/api\/rehabilitation\/exercises\/media\/[a-f\d]{32}\.(jpg|jpeg|png|webp)$/i.test(firstImageRaw)
+                ? API_BASE_URL + firstImageRaw.slice('/api'.length) : '';
+            const hasImages = Boolean(thumbUrl || item.guidance_image_urls?.some(url => url?.trim()));
             const statusLabel = record
               ? uiLabel(record.execution_status === 'not_done' ? '未执行' : record.execution_status === 'partial' ? '部分执行' : '已执行')
               : undefined;
@@ -660,18 +675,48 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
                   '&:hover': { bgcolor: 'action.hover' },
                   '&:hover .plan-row-arrow': { transform: 'translateX(3px)', color: 'primary.main' },
                 }}>
-                <Box component="span" aria-hidden sx={{
-                  flexShrink: 0,
-                  display: 'grid',
-                  placeItems: 'center',
-                  width: 30,
-                  height: 30,
-                  borderRadius: '50%',
-                  fontWeight: 700,
-                  fontSize: 13,
-                  bgcolor: record?.execution_status === 'completed' ? 'success.main' : 'action.selected',
-                  color: record?.execution_status === 'completed' ? 'success.contrastText' : 'primary.main',
-                }}>{index + 1}</Box>
+                {thumbUrl ? (
+                  <Box
+                    component="img"
+                    src={thumbUrl}
+                    alt=""
+                    aria-hidden
+                    sx={{
+                      flexShrink: 0,
+                      width: 60,
+                      height: 44,
+                      borderRadius: 1.5,
+                      objectFit: 'cover',
+                      bgcolor: 'background.default',
+                    }}
+                  />
+                ) : hasVideo ? (
+                  <Box component="span" aria-hidden sx={{
+                    flexShrink: 0,
+                    display: 'grid',
+                    placeItems: 'center',
+                    width: 44,
+                    height: 44,
+                    borderRadius: 1.5,
+                    bgcolor: categoryTone[type].bg,
+                    color: categoryTone[type].color,
+                  }}>
+                    <PlayCircleOutline fontSize="small" />
+                  </Box>
+                ) : (
+                  <Box component="span" aria-hidden sx={{
+                    flexShrink: 0,
+                    display: 'grid',
+                    placeItems: 'center',
+                    width: 34,
+                    height: 34,
+                    borderRadius: '50%',
+                    fontWeight: 700,
+                    fontSize: 13,
+                    bgcolor: record?.execution_status === 'completed' ? 'success.main' : categoryTone[type].bg,
+                    color: record?.execution_status === 'completed' ? 'success.contrastText' : categoryTone[type].color,
+                  }}>{index + 1}</Box>
+                )}
                 <Box component="span" sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
                   <Typography component="span" variant="subtitle2" fontWeight={700}
                     sx={{ display: 'block', fontSize: 15, lineHeight: 1.35, color: 'text.primary' }}>

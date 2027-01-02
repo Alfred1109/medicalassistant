@@ -1,4 +1,4 @@
-import { ChevronRight } from '@mui/icons-material';
+import { AutoAwesome, ChevronRight, EditNote, EventNote, FitnessCenter } from '@mui/icons-material';
 import {
   Tasks as FactCheckOutlined, Rehab as FitnessCenterOutlined,
 } from '../../components/common/LineIcons';
@@ -289,20 +289,36 @@ function PatientHome() {
       </WorkspaceLead>
 
       <Stack spacing={1.5} mt={1}>
+        <Box component="nav" aria-label={text('快捷入口', 'Quick actions')}
+          sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(4, minmax(0, 1fr))' }, gap: 1.25 }}>
+          {[
+            { label: text('我的方案', 'Plans'), to: '/app/rehab-plans', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.14)', Icon: FitnessCenter },
+            { label: text('日常记录', 'Daily log'), to: menuPathFor('patient.daily-records') + '?action=today', color: '#34d399', bg: 'rgba(52, 211, 153, 0.14)', Icon: EditNote },
+            { label: text('康复助手', 'Assistant'), to: '/app/patient/assistant', color: '#a78bfa', bg: 'rgba(167, 139, 250, 0.15)', Icon: AutoAwesome },
+            { label: text('我的随访', 'Follow-ups'), to: '/app/patient/follow-ups', color: '#2dd4bf', bg: 'rgba(45, 212, 191, 0.14)', Icon: EventNote },
+          ].map(({ label, to, color, bg, Icon }) => (
+            <Paper key={to} elevation={0} component={Link} to={to} state={homeReturn}
+              sx={{
+                display: 'flex', alignItems: 'center', gap: 1.25,
+                p: 1.5, borderRadius: 'var(--radius-panel)',
+                bgcolor: 'background.paper', border: 1, borderColor: 'divider',
+                color: 'text.primary', textDecoration: 'none',
+                transition: 'border-color 160ms ease, transform 160ms ease',
+                '&:hover': { borderColor: color, transform: 'translateY(-1px)' },
+              }}>
+              <Box sx={{ width: 36, height: 36, borderRadius: 1.75, bgcolor: bg, color, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                <Icon fontSize="small" />
+              </Box>
+              <Typography variant="body2" fontWeight={700} noWrap>{label}</Typography>
+            </Paper>
+          ))}
+        </Box>
         {!highlightPlan && todosPanel}
         {(loading || rehabPlansError || waiting || visiblePlans.length > 0 || activePlanCount > 0) && plansPanel}
         {highlightPlan && todosPanel}
         <Box sx={{ ...panelStyle, '&:empty': { display: 'none' } }}>
           <UpcomingFollowUp returnTo={homeReturn.returnTo} hideEmpty />
         </Box>
-        <Stack component="nav" aria-label={text('个人记录', 'My records')} direction="row"
-          flexWrap="wrap" gap={1} sx={{ '& a': { minHeight: 44 } }}>
-          <Button component={Link} to={menuPathFor('patient.daily-records') + '?action=today'} state={homeReturn}>
-            {text('日常记录', 'Daily log')}
-          </Button>
-          {!visiblePlans.length && !waiting && !activePlanCount && !loading && !rehabPlansError &&
-            <Button component={Link} to="/app/rehab-plans" state={homeReturn}>{text('查看全部方案', 'All plans')}</Button>}
-        </Stack>
       </Stack>
     </Box>
   );
