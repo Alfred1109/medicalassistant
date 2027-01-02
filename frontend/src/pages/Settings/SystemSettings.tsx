@@ -51,6 +51,7 @@ import {
 import NotificationSettings from '../../components/common/NotificationSettings';
 import httpClient from '../../services/httpClient';
 import AppearancePanel, { useAppearanceGuard } from '../../interface/AppearancePanel';
+import AgentScopePanel from '../../components/Admin/AgentScopePanel';
 import { useInterface } from '../../interface/InterfaceProvider';
 import { useDecision } from '../../hooks/useDecision';
 
@@ -481,6 +482,7 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
                 <Button variant="contained" startIcon={<SaveIcon />} disabled={!canSave('system')} onClick={() => saveOperations('system')}>{uiLabel("保存系统设置")}</Button>
                 <Button variant="outlined" startIcon={<BackupIcon />} color="info" onClick={downloadBackup}>{uiLabel("导出业务数据")}</Button>
               </Box>
+              <AgentScopePanel />
             </Box>
           </TabPanel>
         )}

@@ -11,6 +11,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.core.agent_runtime import PATIENT_REPLY
+from app.core.agent_scope import load_agent_scope
 from app.core.exceptions import AppBaseException
 from app.core.llm_transport import complete_text
 from app.core.patient_access import resolve_self_patient_entity
@@ -215,117 +216,141 @@ class PatientAssistant:
             raise _error("PATIENT_ASSISTANT_BUSY", "上一条消息仍在处理，请稍后用同一请求重试") from None
 
     async def _patient_context(self, patient_id):
-        """Build a compact, de-identified snapshot of the patient's own records."""
+        """Build a compact, de-identified snapshot gated by platform scope & doctor review."""
+        scope_cfg = (await load_agent_scope(self.db))["scope"]
         context = {}
-        try:
-            plans = await self.db.rehab_plans.find(
-                {"patient_id": patient_id, "published_version_id": {"$exists": True, "$ne": None}},
-                {"_id": 1, "name": 1, "goal": 1, "published_version_id": 1, "status": 1, "start_date": 1, "end_date": 1},
-            ).sort("updated_at", -1).limit(3).to_list(length=3)
-            plan_facts = []
-            for plan in plans:
-                version_id = plan.get("published_version_id")
-                items = []
-                if version_id:
-                    rows = await self.db.rehab_prescription_items.find(
-                        {"version_id": version_id, "patient_id": patient_id},
-                        {"name": 1, "intervention_type": 1, "schedule": 1, "patient_instructions": 1},
-                    ).sort("position", 1).limit(12).to_list(length=12)
-                    for row in rows:
-                        sched = row.get("schedule") or {}
-                        compact_sched = {
-                            k: sched[k] for k in ("sets", "reps", "duration_minutes", "days_per_week")
-                            if sched.get(k) not in (None, "", 0)
-                        }
-                        entry = {"name": str(row.get("name") or "")[:60], "type": row.get("intervention_type")}
-                        if compact_sched:
-                            entry["schedule"] = compact_sched
-                        if row.get("patient_instructions"):
-                            entry["note"] = str(row["patient_instructions"])[:80]
-                        items.append(entry)
-                plan_facts.append({
-                    "name": str(plan.get("name") or "")[:80],
-                    "status": plan.get("status"),
-                    "goal": str(plan.get("goal") or "")[:120],
-                    "items": items,
-                })
-            if plan_facts:
-                context["active_plans"] = plan_facts
-        except Exception:
-            pass
+        plans = []
+        if scope_cfg.get("published_plans", True):
+            try:
+                plans = await self.db.rehab_plans.find(
+                    {"patient_id": patient_id, "published_version_id": {"$exists": True, "$ne": None}},
+                    {"_id": 1, "name": 1, "goal": 1, "published_version_id": 1, "status": 1, "start_date": 1, "end_date": 1},
+                ).sort("updated_at", -1).limit(3).to_list(length=3)
+                plan_facts = []
+                for plan in plans:
+                    version_id = plan.get("published_version_id")
+                    items = []
+                    if version_id:
+                        rows = await self.db.rehab_prescription_items.find(
+                            {"version_id": version_id, "patient_id": patient_id},
+                            {"name": 1, "intervention_type": 1, "schedule": 1, "patient_instructions": 1},
+                        ).sort("position", 1).limit(12).to_list(length=12)
+                        for row in rows:
+                            sched = row.get("schedule") or {}
+                            compact_sched = {
+                                k: sched[k] for k in ("sets", "reps", "duration_minutes", "days_per_week")
+                                if sched.get(k) not in (None, "", 0)
+                            }
+                            entry = {"name": str(row.get("name") or "")[:60], "type": row.get("intervention_type")}
+                            if compact_sched:
+                                entry["schedule"] = compact_sched
+                            if row.get("patient_instructions"):
+                                entry["note"] = str(row["patient_instructions"])[:80]
+                            items.append(entry)
+                    plan_facts.append({
+                        "name": str(plan.get("name") or "")[:80],
+                        "status": plan.get("status"),
+                        "goal": str(plan.get("goal") or "")[:120],
+                        "items": items,
+                    })
+                if plan_facts:
+                    context["active_plans"] = plan_facts
+            except Exception:
+                pass
 
-        try:
-            followups = await self.db.followup_records.find(
-                {"patient_id": patient_id},
-                {"follow_up_type": 1, "status": 1, "scheduled_date": 1},
-            ).sort("scheduled_date", -1).limit(5).to_list(length=5)
-            if followups:
-                context["recent_followups"] = [
-                    {
-                        "type": f.get("follow_up_type"),
-                        "status": f.get("status"),
-                        "scheduled_date": f["scheduled_date"].isoformat()[:16] if isinstance(f.get("scheduled_date"), datetime) else str(f.get("scheduled_date") or "")[:16],
+        if scope_cfg.get("approved_intake", True):
+            try:
+                intake = await self.db.patient_intake.find_one(
+                    {"patient_id": patient_id, "status": "approved"},
+                    {"proposal": 1, "submitted_at": 1},
+                    sort=[("revision", -1)],
+                )
+                if intake and isinstance(intake.get("proposal"), dict):
+                    p = intake["proposal"]
+                    context["approved_intake"] = {
+                        "kidney_type": p.get("kidney_type"),
+                        "concerns": str(p.get("concerns") or "")[:120],
+                        "goal": str(p.get("goal") or "")[:120],
                     }
-                    for f in followups
-                ]
-        except Exception:
-            pass
+            except Exception:
+                pass
 
-        try:
-            records = await self.db["patientmanager.daily_records"].find(
-                {"patient_id": patient_id},
-                {"date": 1, "pain_level": 1, "mood": 1, "sleep": 1, "exercise_completed": 1},
-            ).sort("date", -1).limit(5).to_list(length=5)
-            if records:
-                context["recent_daily_records"] = [
-                    {
-                        "date": str(r.get("date") or "")[:10],
-                        "pain_level": r.get("pain_level"),
-                        "mood": str(r.get("mood") or "")[:20],
-                        "sleep": str(r.get("sleep") or "")[:20],
-                        "exercise_completed": r.get("exercise_completed"),
-                    }
-                    for r in records
-                ]
-        except Exception:
-            pass
-
-        try:
-            feedbacks = await self.db.rehab_execution_events.find(
-                {"patient_id": patient_id, "event_source": "patient_report"},
-                {"execution_status": 1, "performed_at": 1, "intervention_type": 1},
-            ).sort("performed_at", -1).limit(6).to_list(length=6)
-            if feedbacks:
-                context["recent_execution_feedback"] = [
-                    {
-                        "type": fb.get("intervention_type"),
-                        "status": fb.get("execution_status"),
-                        "performed_at": fb["performed_at"].isoformat()[:16] if isinstance(fb.get("performed_at"), datetime) else str(fb.get("performed_at") or "")[:16],
-                    }
-                    for fb in feedbacks
-                ]
-        except Exception:
-            pass
-
-        try:
-            plan_ids = [str(p["_id"]) for p in (plans if "plans" in locals() else []) if p.get("_id") is not None]
-            if plan_ids:
-                poses = await self.db.rehab_pose_analyses.find(
-                    {"plan_id": {"$in": plan_ids}, "status": "completed"},
-                    {"exercise_name": 1, "body_part": 1, "evaluation": 1, "updated_at": 1},
-                ).sort("updated_at", -1).limit(4).to_list(length=4)
-                if poses:
-                    context["recent_pose_analyses"] = [
+        if scope_cfg.get("approved_followups", True):
+            try:
+                followups = await self.db.followup_records.find(
+                    {"patient_id": patient_id, "status": "completed", "review.decision": "approved"},
+                    {"follow_up_type": 1, "status": 1, "scheduled_date": 1},
+                ).sort("scheduled_date", -1).limit(5).to_list(length=5)
+                if followups:
+                    context["recent_followups"] = [
                         {
-                            "exercise": str(ps.get("exercise_name") or "")[:40],
-                            "body_part": str(ps.get("body_part") or "")[:20],
-                            "assessment": (ps.get("evaluation") or {}).get("assessment"),
-                            "note": str((ps.get("evaluation") or {}).get("summary") or "")[:80],
+                            "type": f.get("follow_up_type"),
+                            "status": f.get("status"),
+                            "scheduled_date": f["scheduled_date"].isoformat()[:16] if isinstance(f.get("scheduled_date"), datetime) else str(f.get("scheduled_date") or "")[:16],
                         }
-                        for ps in poses
+                        for f in followups
                     ]
-        except Exception:
-            pass
+            except Exception:
+                pass
+
+        if scope_cfg.get("daily_records", True):
+            try:
+                records = await self.db["patientmanager.daily_records"].find(
+                    {"patient_id": patient_id},
+                    {"date": 1, "pain_level": 1, "mood": 1, "sleep": 1, "exercise_completed": 1},
+                ).sort("date", -1).limit(5).to_list(length=5)
+                if records:
+                    context["recent_daily_records"] = [
+                        {
+                            "date": str(r.get("date") or "")[:10],
+                            "pain_level": r.get("pain_level"),
+                            "mood": str(r.get("mood") or "")[:20],
+                            "sleep": str(r.get("sleep") or "")[:20],
+                            "exercise_completed": r.get("exercise_completed"),
+                        }
+                        for r in records
+                    ]
+            except Exception:
+                pass
+
+        if scope_cfg.get("published_plans", True):
+            try:
+                feedbacks = await self.db.rehab_execution_events.find(
+                    {"patient_id": patient_id, "event_source": "patient_report"},
+                    {"execution_status": 1, "performed_at": 1, "intervention_type": 1},
+                ).sort("performed_at", -1).limit(6).to_list(length=6)
+                if feedbacks:
+                    context["recent_execution_feedback"] = [
+                        {
+                            "type": fb.get("intervention_type"),
+                            "status": fb.get("execution_status"),
+                            "performed_at": fb["performed_at"].isoformat()[:16] if isinstance(fb.get("performed_at"), datetime) else str(fb.get("performed_at") or "")[:16],
+                        }
+                        for fb in feedbacks
+                    ]
+            except Exception:
+                pass
+
+        if scope_cfg.get("pose_analyses", True):
+            try:
+                plan_ids = [str(p["_id"]) for p in plans if p.get("_id") is not None]
+                if plan_ids:
+                    poses = await self.db.rehab_pose_analyses.find(
+                        {"plan_id": {"$in": plan_ids}, "status": "completed"},
+                        {"exercise_name": 1, "body_part": 1, "evaluation": 1, "updated_at": 1},
+                    ).sort("updated_at", -1).limit(4).to_list(length=4)
+                    if poses:
+                        context["recent_pose_analyses"] = [
+                            {
+                                "exercise": str(ps.get("exercise_name") or "")[:40],
+                                "body_part": str(ps.get("body_part") or "")[:20],
+                                "assessment": (ps.get("evaluation") or {}).get("assessment"),
+                                "note": str((ps.get("evaluation") or {}).get("summary") or "")[:80],
+                            }
+                            for ps in poses
+                        ]
+            except Exception:
+                pass
 
         return context or None
 
