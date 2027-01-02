@@ -2,7 +2,7 @@ import VoiceInput from '../../components/common/VoiceInput';
 import ReactMarkdown from 'react-markdown';
 import { messageBubble } from '../../components/common/messageBubble';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Chip, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Button, Chip, CircularProgress, Paper, Stack, TextField, Typography } from '@mui/material';
 import { Contact } from '../../components/common/LineIcons';
 import { Link as RouterLink, useLocation, useMatch, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -23,7 +23,8 @@ function quickActionsFor(content: string) {
 }
 
 const path = '/patient-assistant/conversation';
-interface Message { id: string; role: 'user' | 'assistant'; content: string; plan_version_id?: string }
+interface MessageAction { label: string; to: string }
+interface Message { id: string; role: 'user' | 'assistant'; content: string; plan_version_id?: string; actions?: MessageAction[] }
 interface History { messages: Message[]; next_before: string | null }
 function Conversation({ version, initialQuestion, onBack }: { initialQuestion:string; version: string; onBack: () => void }) {
   const { text } = useInterface();
@@ -176,7 +177,9 @@ function Conversation({ version, initialQuestion, onBack }: { initialQuestion:st
           )}
         </Typography>
         {m.role === 'assistant' && (() => {
-          const actions = quickActionsFor(m.content);
+          const actions = m.actions?.length
+            ? m.actions.filter(a => a?.to?.startsWith('/app/')).map(a => ({ label: a.label, to: a.to }))
+            : quickActionsFor(m.content).map(a => ({ label: text(a.labelZh, a.labelEn), to: a.to }));
           if (!actions.length) return null;
           return (
             <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mt: 1.25, pt: 1, borderTop: 1, borderColor: 'divider' }}>
@@ -189,7 +192,7 @@ function Conversation({ version, initialQuestion, onBack }: { initialQuestion:st
                   size="small"
                   variant="outlined"
                   color="primary"
-                  label={text(action.labelZh, action.labelEn)}
+                  label={action.label}
                   sx={{ textDecoration: 'none', height: 28 }}
                 />
               ))}
@@ -197,6 +200,16 @@ function Conversation({ version, initialQuestion, onBack }: { initialQuestion:st
           );
         })()}
       </Paper>)}
+      {busy && (
+        <Paper elevation={0} role="status" sx={{ ...messageBubble(false), alignSelf: 'start', py: 1.25, px: 1.75 }}>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <CircularProgress size={14} />
+            <Typography variant="body2" color="text.secondary">
+              {text('正在查看你的方案与记录…', 'Checking your plan and records…')}
+            </Typography>
+          </Stack>
+        </Paper>
+      )}
     </Stack>
     {attach && <Typography variant="body2">{text('仅引用方案日期、项目类别与日程，不含完整病历。', 'Only plan dates, categories and schedules are shared, not the full medical record.')}</Typography>}
     {error && <Alert severity="error">{error}</Alert>}

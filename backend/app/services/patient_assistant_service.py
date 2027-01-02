@@ -49,12 +49,74 @@ def _scope(actor, patient_id):
 
 def _messages(turn):
     stamp = turn["created_at"].isoformat(timespec="milliseconds") + "Z"
+    assistant = {
+        "id": f'{turn["sequence"]}:assistant', "role": "assistant", "content": turn["reply"],
+        "created_at": stamp, "plan_version_id": turn.get("plan_version_id"),
+    }
+    if turn.get("actions"):
+        assistant["actions"] = turn["actions"]
     return [
         {"id": f'{turn["sequence"]}:user', "role": "user", "content": turn["content"],
          "created_at": stamp, "plan_version_id": turn.get("plan_version_id")},
-        {"id": f'{turn["sequence"]}:assistant', "role": "assistant", "content": turn["reply"],
-         "created_at": stamp, "plan_version_id": turn.get("plan_version_id")},
+        assistant,
     ]
+
+
+ASSISTANT_TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "get_plan_items",
+            "description": "查询当前患者已发布康复方案的完整训练/干预项目与日程安排。",
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_followup_records",
+            "description": "查询当前患者最近的随访安排与状态。",
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_daily_records",
+            "description": "查询当前患者最近的日常康复记录（疼痛、情绪、睡眠、是否运动）。",
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_pose_analysis_results",
+            "description": "查询当前患者最近的训练视频姿态识别评估摘要。",
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        },
+    },
+]
+
+
+def _build_actions(patient_context, reply):
+    actions = []
+    seen = set()
+
+    def add(label, to):
+        if to not in seen and len(actions) < 3:
+            seen.add(to)
+            actions.append({"label": label, "to": to})
+
+    ctx = patient_context or {}
+    if ctx.get("active_plans") or any(k in reply for k in ("方案", "训练", "计划", "动作")):
+        add("查看我的方案", "/app/rehab-plans")
+    if any(k in reply for k in ("医护", "医生", "治疗师", "健康管理师", "联系", "确认", "急")):
+        add("联系医护", "/app/patient/doctor-contact")
+    if ctx.get("recent_followups") or any(k in reply for k in ("随访", "复诊")):
+        add("我的随访", "/app/patient/follow-ups")
+    if ctx.get("recent_daily_records") or any(k in reply for k in ("记录", "饮食", "疼痛", "睡眠", "打卡")):
+        add("日常记录", "/app/patient/daily-records")
+    return actions
 
 
 def _publication_facts(version):
@@ -245,7 +307,39 @@ class PatientAssistant:
         except Exception:
             pass
 
+        try:
+            plan_ids = [str(p["_id"]) for p in (plans if "plans" in locals() else []) if p.get("_id") is not None]
+            if plan_ids:
+                poses = await self.db.rehab_pose_analyses.find(
+                    {"plan_id": {"$in": plan_ids}, "status": "completed"},
+                    {"exercise_name": 1, "body_part": 1, "evaluation": 1, "updated_at": 1},
+                ).sort("updated_at", -1).limit(4).to_list(length=4)
+                if poses:
+                    context["recent_pose_analyses"] = [
+                        {
+                            "exercise": str(ps.get("exercise_name") or "")[:40],
+                            "body_part": str(ps.get("body_part") or "")[:20],
+                            "assessment": (ps.get("evaluation") or {}).get("assessment"),
+                            "note": str((ps.get("evaluation") or {}).get("summary") or "")[:80],
+                        }
+                        for ps in poses
+                    ]
+        except Exception:
+            pass
+
         return context or None
+
+    def _run_tool(self, name, patient_context):
+        ctx = patient_context or {}
+        if name == "get_plan_items":
+            return {"active_plans": ctx.get("active_plans") or []}
+        if name == "get_followup_records":
+            return {"recent_followups": ctx.get("recent_followups") or []}
+        if name == "get_daily_records":
+            return {"recent_daily_records": ctx.get("recent_daily_records") or []}
+        if name == "get_pose_analysis_results":
+            return {"recent_pose_analyses": ctx.get("recent_pose_analyses") or []}
+        return {"error": "unknown_tool"}
 
     async def _complete(self, scope, content, version_id, publication_facts, patient_context=None):
         rows = await self.turns.find({"_id": {"$gt": scope + ":", "$lt": scope + ";"},
@@ -271,7 +365,39 @@ class PatientAssistant:
             history = candidate
         messages = [system, *history, question]
         try:
-            result = await PATIENT_REPLY.invoke(complete_text, messages)
+            # Up to 2 lightweight read-only tool rounds; gracefully fallback if provider lacks tools support.
+            try:
+                convo = list(messages)
+                result = None
+                for _ in range(2):
+                    result = await PATIENT_REPLY.invoke(complete_text, convo, tools=ASSISTANT_TOOLS)
+                    msg = result.choices[0].message
+                    tool_calls = getattr(msg, "tool_calls", None) or []
+                    if not tool_calls:
+                        break
+                    convo.append({
+                        "role": "assistant",
+                        "content": msg.content or "",
+                        "tool_calls": [
+                            {
+                                "id": tc.id,
+                                "type": "function",
+                                "function": {"name": tc.function.name, "arguments": tc.function.arguments or "{}"},
+                            }
+                            for tc in tool_calls
+                        ],
+                    })
+                    for tc in tool_calls:
+                        tool_out = self._run_tool(tc.function.name, patient_context)
+                        convo.append({
+                            "role": "tool",
+                            "tool_call_id": tc.id,
+                            "content": json.dumps(tool_out, ensure_ascii=False, separators=(",", ":"))[:2500],
+                        })
+                else:
+                    result = await PATIENT_REPLY.invoke(complete_text, convo)
+            except Exception:
+                result = await PATIENT_REPLY.invoke(complete_text, messages)
             reply = result.choices[0].message.content
             if not isinstance(reply, str) or not reply.strip() or len(reply) > 6000:
                 raise ValueError("Invalid reply")
@@ -296,10 +422,12 @@ class PatientAssistant:
             publication_facts = await self._visible_version(version_id, patient_id, actor)
             patient_context = await self._patient_context(patient_id)
             reply = await self._complete(scope, content, version_id, publication_facts, patient_context)
+            actions = _build_actions(patient_context, reply)
             sequence = conversation["sequence"] + 1
             turn = {
                 "_id": f"{scope}:{sequence:020d}", "sequence": sequence,
                 "content": content, "reply": reply, "plan_version_id": version_id,
+                "actions": actions,
                 "created_at": datetime.utcnow(),
             }
 
