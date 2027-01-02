@@ -546,7 +546,7 @@ function InstitutionWorkspace({
         <Stack spacing={1.5}>
           <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} flexWrap="wrap" useFlexGap>
             <Typography variant="body2" color="text.secondary">
-              用于定义本机构向患者开通的服务范围与权益说明（当前仅作台账与患者端展示，不强制拦截临床功能）。
+              仅作权益展示，不拦截临床功能。
             </Typography>
             {organization.active && (
               <Button size="small" variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)}>

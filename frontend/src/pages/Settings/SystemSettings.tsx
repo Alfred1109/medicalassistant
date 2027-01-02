@@ -474,7 +474,7 @@ const SystemSettings: React.FC<{ platformEntry?: boolean }> = ({ platformEntry =
               </Grid>
 
               <Alert severity="info" sx={{ mt: 3, mb: 2 }}>
-                {text('业务导出仍含患者可识别信息，请按患者资料保管。每个指定集合最多 2000 条。导出仅供查看，数据库恢复需使用完整备份。', 'Business exports contain identifiable patient information. Store them as patient records. Each selected collection has up to 2,000 entries. Use a full backup for database recovery.')}
+                {text('含患者信息，请妥善保管；每表最多 2000 条，仅供查看。', 'Contains patient info; max 2,000 rows per collection, view only.')}
               {' '}{text('上次定时导出', 'Last scheduled export')}{' · '}{lastBackup || text('还没有', 'None yet')}
               </Alert>
               <Box sx={{ display: 'flex', gap: 2 }}>

@@ -40,7 +40,7 @@ export function FollowUpReviewEvidence({ record, task }: { record: FollowUpRecor
         <Typography sx={{ whiteSpace: 'pre-wrap' }}>{valueText(answer.answer_text ?? answer.answer_value)}</Typography>
       </Box>)}
     </> : <>
-      <Alert severity="info">{uiLabel("来源：")}{task && 'evidenceSource' in task && task.evidenceSource === 'patient_self' ? '患者本人填写' : '外部表单'}{uiLabel("。答卷引用用于追溯，只有下方成功加载的确认证据快照属于本次可见内容；当前源答卷状态仍以表单平台为准。")}</Alert>
+      <Alert severity="info">{uiLabel("来源：")}{task && 'evidenceSource' in task && task.evidenceSource === 'patient_self' ? '患者本人填写' : '外部表单'}{uiLabel(" · 仅下方确认快照可核验。")}</Alert>
       <Typography>{uiLabel("任务：")}{valueText(record.effective_response?.task_id)}</Typography>
       <Typography>{uiLabel("答卷：")}{valueText(record.effective_response?.response_id)}</Typography>
       <Typography>{uiLabel("提交时间：")}{valueText(record.effective_response?.submitted_at)}</Typography>

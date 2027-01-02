@@ -561,10 +561,10 @@ const FollowUpWorkspace: React.FC<{ currentUser: RootState['auth']['user'] }> = 
         <DialogContent dividers>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             {disposition?.kind === 'lost'
-              ? text('只有已经逾期的随访可以认定失访。认定后不能再复评，但可人工恢复。当前也会在计划时间过后 30 天且已提醒至少 3 次时自动认定。', 'Only overdue follow-ups can be marked as lost. They cannot be reassessed after this action, but can be restored manually. The current rule also marks a visit lost 30 days after the scheduled time once 3 reminders have been sent.')
+              ? text('仅逾期随访可认定失访（逾期 30 天且提醒 ≥3 次自动认定，可恢复）。', 'Only overdue visits can be marked lost (auto after 30 days & 3 reminders).')
               : disposition?.kind === 'restore'
-                ? text('恢复后随访回到待填写状态，可继续补填或催办；若患者继续无响应，将按后台规则再次进入逾期/失访流转。', 'Restored follow-ups return to awaiting completion and can be completed or reminded. If the patient remains unresponsive, backend rules may mark them overdue or lost again.')
-                : text('用于仍待填写、且医护确认已经超过应访时间的随访。当前也会在计划时间过后 1 天自动标记逾期。', 'Use for follow-ups awaiting completion that clinicians confirm are past due. The current rule also marks a visit overdue one day after the scheduled time.')}
+                ? text('恢复后回到待填写状态。', 'Returns the visit to awaiting completion.')
+                : text('标记超过应访时间的待填随访（超期 1 天自动标记）。', 'Mark awaiting visits past due (auto after 1 day).')}
           </Typography>
           <TextField fullWidth required label={text('原因（入审计）', 'Reason (recorded in audit log)')} value={dispositionReason} onChange={event => setDispositionReason(event.target.value)} />
         </DialogContent>

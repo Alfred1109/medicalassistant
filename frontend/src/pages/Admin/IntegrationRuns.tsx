@@ -224,8 +224,8 @@ function AnswerChanges({ onHealthChange }: { onHealthChange: (health: 'ok' | 'pe
       <AccordionDetails id="ops-change-sync-content">
         <Stack spacing={1.5}>
           <Typography variant="body2" color="text.secondary">
-            {text('用于监听患者提交后答卷的状态变化（修改、评分、退回、作废等），并在事件游标过期时执行历史对账。',
-              'Monitors post-submission response state changes and reconciles history if the event cursor expires.')}
+            {text('监听答卷状态变更并在游标过期时对账。',
+              'Monitors response state changes and reconciles expired cursors.')}
           </Typography>
           {status && <Typography variant="body2" color="text.secondary">
             {status.initialized

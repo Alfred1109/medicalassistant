@@ -687,8 +687,8 @@ const DeviceBinding: React.FC<DeviceBindingProps> = ({ patientId, patientName, o
                   </Typography>
                   <Alert severity="info" sx={{ textAlign: 'left', mb: 2 }}>
                     {isVeepooWatch(selectedDevice)
-                      ? text('请在小程序中连接这块 Veepoo 手表并上传读数，然后在这里查看。也可以手工登记实际看到的读数。', 'Connect this Veepoo watch in the mini program and upload readings to view them here. You can also enter a reading you observed manually.')
-                      : text('设备采集需先完成对应厂商接入。下面可以登记实际看到的读数，记录会标明“手工登记”。', 'Device collection requires an integration with its manufacturer. You can enter an observed reading below; it will be marked as manually recorded.')}
+                      ? text('请在小程序连接手表上传，或在此手工登记。', 'Connect in the mini program to upload, or enter readings below.')
+                      : text('暂未接入厂商采集，可在此手工登记读数。', 'Manufacturer sync unavailable. Enter readings below.')}
                   </Alert>
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="center" flexWrap="wrap" sx={{ mb: 2 }}>
                     <TextField size="small" label={text('类型', 'Type')} value={readingType} onChange={event => setReadingType(event.target.value)} />

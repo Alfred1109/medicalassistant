@@ -85,7 +85,7 @@ export function SignaturePad({ disabled, onChange }: {disabled:boolean; onChange
       }} />
     {full && <Typography role="alert">{text('已达到笔画上限，请清除重签。','Stroke limit reached. Clear and try again.')}</Typography>}
     <Typography variant="body2" color="text.secondary">
-      {text('请阅读全文，用手指或鼠标签名。提交后，姓名和笔迹将与文件一起保存，项目开通回传后同步至 MedVault。退出将清除未提交的笔迹。','Read the document and sign by touch or mouse. Your name and handwriting will be saved with the document and sent to MedVault when enabled. Leaving discards unsaved strokes.')}
+      {text('签名后提交保存，退出将清除未提交笔迹。', 'Leaving discards unsaved strokes.')}
     </Typography>
   </Stack>;
 }
