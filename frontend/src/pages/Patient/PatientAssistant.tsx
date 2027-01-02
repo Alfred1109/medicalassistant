@@ -2,14 +2,25 @@ import VoiceInput from '../../components/common/VoiceInput';
 import ReactMarkdown from 'react-markdown';
 import { messageBubble } from '../../components/common/messageBubble';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Button, Chip, Paper, Stack, TextField, Typography } from '@mui/material';
 import { Contact } from '../../components/common/LineIcons';
-import { useLocation, useMatch, useSearchParams } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useMatch, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../store';
 import httpClient from '../../services/httpClient';
 import { useInterface } from '../../interface/InterfaceProvider';
 import PatientDoctorHandoff from '../../components/Communication/PatientDoctorHandoff';
+
+const QUICK_ACTION_RULES = [
+  { pattern: /方案|训练|计划|动作/, labelZh: '查看我的方案', labelEn: 'View plans', to: '/app/rehab-plans' },
+  { pattern: /医护|医生|治疗师|健康管理师|联系/, labelZh: '联系医护', labelEn: 'Contact care team', to: '/app/patient/doctor-contact' },
+  { pattern: /随访|复诊/, labelZh: '我的随访', labelEn: 'My follow-ups', to: '/app/patient/follow-ups' },
+  { pattern: /日常记录|饮食|症状|打卡/, labelZh: '日常记录', labelEn: 'Daily records', to: '/app/patient/daily-records' },
+];
+
+function quickActionsFor(content: string) {
+  return QUICK_ACTION_RULES.filter(rule => rule.pattern.test(content)).slice(0, 3);
+}
 
 const path = '/patient-assistant/conversation';
 interface Message { id: string; role: 'user' | 'assistant'; content: string; plan_version_id?: string }
@@ -145,15 +156,46 @@ function Conversation({ version, initialQuestion, onBack }: { initialQuestion:st
       }}>
         <Typography variant="caption" color={m.role === 'user' ? 'primary' : 'text.secondary'} fontWeight={500}>{m.role === 'user' ? text('我','Me') : text('康复助手','Assistant')}</Typography>
         <Typography component="div" sx={{
-          whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
-          '& p, & ol, & ul': { my: 0 }, '& ul, & ol': { pl: 2.5 },
+          whiteSpace: m.role === 'user' ? 'pre-wrap' : 'normal',
+          overflowWrap: 'anywhere',
+          lineHeight: 1.65,
+          fontSize: '0.95rem',
+          '& p': { my: 0.75 },
+          '& p:first-of-type': { mt: 0.25 },
+          '& p:last-of-type': { mb: 0 },
+          '& h3, & h4': { fontSize: '0.95rem', fontWeight: 700, mt: 1.25, mb: 0.5 },
+          '& ul, & ol': { my: 0.5, pl: 2.25 },
+          '& li': { my: 0.25, lineHeight: 1.6 },
+          '& strong': { fontWeight: 700 },
+          '& code': { px: 0.5, py: 0.125, borderRadius: 0.75, bgcolor: 'action.hover', fontSize: '0.88em' },
         }}>
           {m.role === 'user' ? m.content : (
-            <ReactMarkdown allowedElements={['p', 'strong', 'em', 'br', 'ul', 'ol', 'li', 'code']} unwrapDisallowed>
+            <ReactMarkdown allowedElements={['p', 'strong', 'em', 'br', 'ul', 'ol', 'li', 'code', 'h3', 'h4']} unwrapDisallowed>
               {m.content}
             </ReactMarkdown>
           )}
         </Typography>
+        {m.role === 'assistant' && (() => {
+          const actions = quickActionsFor(m.content);
+          if (!actions.length) return null;
+          return (
+            <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mt: 1.25, pt: 1, borderTop: 1, borderColor: 'divider' }}>
+              {actions.map(action => (
+                <Chip
+                  key={action.to}
+                  component={RouterLink}
+                  to={action.to}
+                  clickable
+                  size="small"
+                  variant="outlined"
+                  color="primary"
+                  label={text(action.labelZh, action.labelEn)}
+                  sx={{ textDecoration: 'none', height: 28 }}
+                />
+              ))}
+            </Stack>
+          );
+        })()}
       </Paper>)}
     </Stack>
     {attach && <Typography variant="body2">{text('仅引用方案日期、项目类别与日程，不含完整病历。', 'Only plan dates, categories and schedules are shared, not the full medical record.')}</Typography>}
