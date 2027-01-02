@@ -20,14 +20,14 @@ import {
   Paper,
   Button,
   Chip,
+  Skeleton,
   Stack,
-  CircularProgress,
 } from '@mui/material';
 
 const PanelLoading: React.FC<{ label: string }> = ({ label }) => (
-  <Stack direction="row" spacing={1} alignItems="center" sx={{ py: 1.5 }}>
-    <CircularProgress size={16} />
-    <Typography variant="body2" color="text.secondary">{label}</Typography>
+  <Stack spacing={1} role="status" aria-label={label} sx={{ py: 1 }}>
+    <Skeleton variant="rounded" height={44} sx={{ borderRadius: 'var(--radius-inset)' }} />
+    <Skeleton variant="rounded" height={44} width="82%" sx={{ borderRadius: 'var(--radius-inset)' }} />
   </Stack>
 );
 

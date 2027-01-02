@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   Alert, Box, Button, CircularProgress, Dialog, DialogActions,
-  DialogContent, DialogTitle, Stack, Typography,
+  DialogContent, DialogTitle, IconButton, Stack, Typography, useMediaQuery, useTheme,
 } from '@mui/material';
-import { Videocam } from '@mui/icons-material';
+import { Close, Videocam } from '@mui/icons-material';
 import { useInterface } from '../../interface/InterfaceProvider';
 
 type Props = {
@@ -30,6 +30,8 @@ function pickMimeType(): string | undefined {
 
 export default function VideoRecorder({ disabled = false, maxSeconds = 60, onRecorded }: Props) {
   const { text } = useInterface();
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const titleId = useId();
   const [stage, setStage] = useState<Stage>('closed');
   const [seconds, setSeconds] = useState(0);
@@ -215,13 +217,19 @@ export default function VideoRecorder({ disabled = false, maxSeconds = 60, onRec
       open={stage !== 'closed'}
       onClose={close}
       aria-labelledby={titleId}
+      fullScreen={isMobile}
       fullWidth
       maxWidth="sm"
-      PaperProps={{ sx: { m: 2, width: 'calc(100% - 32px)' } }}
+      PaperProps={{ sx: isMobile ? { bgcolor: 'background.default' } : { m: 2, width: 'calc(100% - 32px)' } }}
     >
-      <DialogTitle id={titleId}>{label}</DialogTitle>
-      <DialogContent dividers>
-        <Stack spacing={2}>
+      <DialogTitle id={titleId} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', py: isMobile ? 1.25 : 2, borderBottom: 1, borderColor: 'divider' }}>
+        <Box component="span">{label}</Box>
+        <IconButton aria-label={text('关闭', 'Close')} onClick={close} size="small" sx={{ width: 36, height: 36 }}>
+          <Close fontSize="small" />
+        </IconButton>
+      </DialogTitle>
+      <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', px: isMobile ? 1.5 : 3 }}>
+        <Stack spacing={2} sx={{ width: '100%' }}>
           {busy && (
             <Stack direction="row" gap={1} alignItems="center" role="status">
               <CircularProgress size={20} />
@@ -238,9 +246,9 @@ export default function VideoRecorder({ disabled = false, maxSeconds = 60, onRec
                 muted
                 playsInline
                 autoPlay
-                sx={{ width: '100%', maxHeight: 360, borderRadius: 1, bgcolor: 'black', objectFit: 'contain' }}
+                sx={{ width: '100%', maxHeight: isMobile ? '62dvh' : 360, borderRadius: 2, bgcolor: 'black', objectFit: 'contain' }}
               />
-              <Typography sx={{ fontVariantNumeric: 'tabular-nums' }} role="status">
+              <Typography sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }} role="status">
                 {mm}:{ss} / {maxMm}:{maxSs}
               </Typography>
             </Stack>
@@ -251,7 +259,7 @@ export default function VideoRecorder({ disabled = false, maxSeconds = 60, onRec
               src={previewUrl}
               controls
               playsInline
-              sx={{ width: '100%', maxHeight: 360, borderRadius: 1, bgcolor: 'black', objectFit: 'contain' }}
+              sx={{ width: '100%', maxHeight: isMobile ? '62dvh' : 360, borderRadius: 2, bgcolor: 'black', objectFit: 'contain' }}
             />
           )}
           {(stage === 'recording' || stage === 'ready') && (
