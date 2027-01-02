@@ -1876,7 +1876,7 @@ function PatientWorkspace({ actor, patient, progress, initialPlanId, startCreati
         <Typography variant="h6" sx={{overflowWrap:'anywhere'}}>{plan.name}</Typography>
         <PlanStatus plan={plan} />
       </Stack>
-      {plan.goal && <Typography>{uiLabel("目标：")}{plan.goal}</Typography>}
+      {plan.goal && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{plan.goal}</Typography>}
       {plan.description && <Typography color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{plan.description}</Typography>}
       <Stack direction="row" gap={1} flexWrap="wrap"><Button variant="contained" startIcon={<FactCheck />} onClick={() => selectPlan(plan)}>{progress ? uiLabel("查看训练反馈与周期") : uiLabel("管理方案")}</Button>
         {!progress && <Button startIcon={<History />} onClick={() => setVersionHistoryPlan(plan)}>{uiLabel("版本历史")}</Button>}</Stack>

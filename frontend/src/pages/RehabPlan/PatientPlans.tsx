@@ -533,11 +533,35 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
         {uiLabel('查看本方案进展与报告')}
       </Button>
     </Alert>}
-    <Typography variant="body2" color="text.secondary">{uiLabel("医护确认发布时间：")}{dateText(plan.published_at)}</Typography>
-    {plan.content.goal && <Typography>{uiLabel("目标：")}{plan.content.goal}</Typography>}
-    {plan.content.description && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{uiLabel("方案说明：")}{plan.content.description}</Typography>}
-    {plan.content.start_date && <Typography>{uiLabel("起止时间：")}{dateText(plan.content.start_date)}{plan.content.end_date && " – " + dateText(plan.content.end_date)}</Typography>}
-    {plan.content.patient_instructions && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{uiLabel("注意事项：")}{plan.content.patient_instructions}</Typography>}
+    {(plan.published_at || plan.content.goal || plan.content.description || plan.content.start_date || plan.content.patient_instructions) && (
+      <Stack spacing={1} sx={{ p: 1.75, borderRadius: 'var(--radius-inset)', bgcolor: 'action.hover' }}>
+        {plan.content.goal && (
+          <Typography variant="body2" sx={{ overflowWrap: 'anywhere', fontWeight: 500 }}>
+            {plan.content.goal}
+          </Typography>
+        )}
+        {plan.content.description && (
+          <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            {plan.content.description}
+          </Typography>
+        )}
+        {plan.content.patient_instructions && (
+          <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            {plan.content.patient_instructions}
+          </Typography>
+        )}
+        <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
+          {plan.content.start_date && (
+            <Typography variant="caption" color="text.secondary">
+              {dateText(plan.content.start_date)}{plan.content.end_date ? ` – ${dateText(plan.content.end_date)}` : ''}
+            </Typography>
+          )}
+          <Typography variant="caption" color="text.secondary">
+            {uiLabel('发布于')} {dateText(plan.published_at)}
+          </Typography>
+        </Stack>
+      </Stack>
+    )}
     <Box component="nav" aria-label={uiLabel('方案导航')} sx={{pt:1.5,borderTop:1,borderColor:'divider'}}>
       <Stack direction="row" flexWrap="wrap" useFlexGap spacing={1} sx={{
         '& a': { minHeight: 44, flex: { xs: '1 1 7rem', sm: '0 1 auto' }, px: 1 },
@@ -898,7 +922,11 @@ function PatientPlanListForActor({ progress, accountId }: { progress: boolean; a
               <Chip sx={{flexShrink:0}} size="small" color={history ? 'default' : 'success'} label={uiLabel(history ? '已结案' : '已发布')} />
             </Stack>
             <Typography variant="body2" color="text.secondary">{uiLabel("发布时间：")}{dateText(plan.published_at)}</Typography>
-            {!progress && plan.content.goal && <Typography>{uiLabel("目标：")}{plan.content.goal}</Typography>}
+            {!progress && plan.content.goal && (
+              <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                {plan.content.goal}
+              </Typography>
+            )}
             {!progress && <Stack direction="row" gap={1} flexWrap="wrap">
               {(Object.keys(categories) as RehabInterventionType[]).map(type => {
                 const count = plan.items.filter(item => item.intervention_type === type).length;
