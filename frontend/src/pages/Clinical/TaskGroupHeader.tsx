@@ -50,7 +50,7 @@ export default function TaskGroupHeader({ kind, title, count, children }: {
         <span>{title}</span>
         {count != null && <Box component="span" sx={{
           bgcolor: 'background.paper', color: 'var(--rehab-' + tone + ')', fontSize: '0.875rem',
-          fontVariantNumeric: 'tabular-nums', fontWeight: 700, borderRadius: '1em',
+          fontVariantNumeric: 'tabular-nums', fontWeight: 700, borderRadius: 'var(--radius-pill)',
           minWidth: '1.7em', px: 0.65, textAlign: 'center', lineHeight: 1.7,
         }}>{count}</Box>}
       </Typography>

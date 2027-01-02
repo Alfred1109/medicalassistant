@@ -113,7 +113,7 @@ export function FollowUpReadOnlySummary({ record }: { record: FollowUpRecord }) 
               <Box sx={{
                 width: '100%',
                 height: 5,
-                borderRadius: 3,
+                borderRadius: 'var(--radius-pill)',
                 bgcolor: active ? (isCompleted ? 'success.main' : 'primary.main') : 'divider',
               }} />
               <Typography variant="caption" fontWeight={active ? 700 : 400} color={active ? 'text.primary' : 'text.secondary'}>

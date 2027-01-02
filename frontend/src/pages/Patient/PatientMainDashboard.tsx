@@ -44,7 +44,7 @@ const sectionBadge = (tone: 'accent' | 'sage') => ({
   width: 30,
   height: 30,
   flexShrink: 0,
-  borderRadius: '10px',
+  borderRadius: 'var(--radius-control)',
   color: 'var(--rehab-' + tone + ')',
   bgcolor: 'color-mix(in srgb, var(--rehab-' + tone + ') 10%, var(--rehab-surface))',
   '& svg': { fontSize: 18 },

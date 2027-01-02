@@ -31,7 +31,11 @@ import PreparationQueue from './PreparationQueue';
 import TaskGroupHeader, { TaskGroupLink, taskIcons } from './TaskGroupHeader';
 import TaskCategoryTabs, { useTaskTabItems } from './TaskCategoryTabs';
 
-const card = { border: 1, borderColor: 'divider', boxShadow: 'none', borderRadius: 'var(--radius-panel)', bgcolor: 'background.paper' };
+const card = {
+  boxShadow: '0 1px 2px color-mix(in srgb, var(--rehab-ink) 4%, transparent), 0 4px 14px color-mix(in srgb, var(--rehab-ink) 3%, transparent)',
+  borderRadius: 'var(--radius-panel)',
+  bgcolor: 'var(--rehab-surface-lowest)',
+};
 const REVIEW = { status: 'in_review' } as const;
 const OVERDUE = { status: 'overdue' } as const;
 
@@ -77,7 +81,7 @@ function WorkbenchGrid({ basePath, therapist, training }: {
             <Badge color="primary" overlap="circular" badgeContent={count} sx={{
               // Keep the badge above the glyph as text scales, including the 99+ label.
               '& .MuiBadge-badge': {
-                whiteSpace: 'nowrap', minWidth: '1.6em', height: '1.6em', borderRadius: '1em',
+                whiteSpace: 'nowrap', minWidth: '1.6em', height: '1.6em', borderRadius: 'var(--radius-pill)',
                 top: 'calc(15px - 0.8em)', right: count && count > 99 ? '22%' : '14%',
               },
             }}>

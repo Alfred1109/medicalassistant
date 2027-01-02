@@ -166,9 +166,7 @@ export default function CareJourney({ priorityVisit, patientId, planId, role, st
                 sx={{
                   p: 1,
                   borderRadius: 'var(--radius-control)',
-                  border: 1,
-                  borderColor: current ? 'primary.main' : 'transparent',
-                  bgcolor: current ? 'action.selected' : 'action.hover',
+                  bgcolor: current ? 'var(--rehab-accent-soft)' : 'var(--rehab-surface-container)',
                 }}
               >
                 <Typography variant="body2" component="dt" fontWeight={600}>

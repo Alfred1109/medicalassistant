@@ -147,7 +147,7 @@ const AgentDetail = () => {
       </WorkspaceHeading>
       {deleteError && <Alert severity="error" sx={{ mb: 2 }}>{deleteError}</Alert>}
       
-      <Paper elevation={0} sx={{ p: { xs: 1.5, sm: 2, md: 3 }, border: 1, borderColor: 'divider', borderRadius: 'var(--radius-panel)' }}>
+      <Paper elevation={0} sx={{ p: { xs: 1.5, sm: 2, md: 3 }, bgcolor: 'var(--rehab-surface-lowest)', boxShadow: '0 1px 2px color-mix(in srgb, var(--rehab-ink) 4%, transparent), 0 4px 14px color-mix(in srgb, var(--rehab-ink) 3%, transparent)', borderRadius: 'var(--radius-panel)' }}>
         <ClinicalConversation key={scope} id={selectedAgent._id} task={selectedAgent.builtin ? selectedAgent.description : undefined} />
       </Paper>
       <Box key={scope} sx={{ overflowWrap: 'anywhere', mt: 2 }}>

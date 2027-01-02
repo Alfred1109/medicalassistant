@@ -59,7 +59,7 @@ export default function PatientTrainingGuide({ arrangement, videoUrl, imageUrls 
         {imageUrls.length > 0 && <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
           {imageUrls.map((imgUrl, idx) => (
             <img key={`${imgUrl}-${idx}`} src={imgUrl} alt={uiLabel(`指导图片 ${idx + 1}`)}
-              style={{ maxWidth: '100%', maxHeight: 280, borderRadius: 8, objectFit: 'contain' }} />
+              style={{ maxWidth: '100%', maxHeight: 280, borderRadius: 12, objectFit: 'contain' }} />
           ))}
         </Stack>}
         {videoUrl

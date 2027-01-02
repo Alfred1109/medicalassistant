@@ -491,7 +491,7 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
                 <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                   {imageUrls.map((imgUrl, i) => (
                     <img key={`${imgUrl}-${i}`} src={imgUrl} alt={uiLabel(`指导图片 ${i + 1}`)}
-                      style={{ maxWidth: '100%', maxHeight: 280, borderRadius: 8, objectFit: 'contain' }} />
+                      style={{ maxWidth: '100%', maxHeight: 280, borderRadius: 12, objectFit: 'contain' }} />
                   ))}
                 </Stack>
               </Box>}
@@ -600,7 +600,7 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
               {pct}%
             </Typography>
           </Stack>
-          <LinearProgress variant="determinate" value={pct} sx={{ height: 6, borderRadius: 3 }} />
+          <LinearProgress variant="determinate" value={pct} sx={{ height: 6, borderRadius: 'var(--radius-pill)' }} />
         </Box>
       );
     })()}
@@ -670,7 +670,7 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
                   mx: -1,
                   py: 1.5,
                   minHeight: 62,
-                  borderRadius: 1.5,
+                  borderRadius: 'var(--radius-inset)',
                   transition: 'background-color 140ms ease',
                   '&:hover': { bgcolor: 'action.hover' },
                   '&:hover .plan-row-arrow': { transform: 'translateX(3px)', color: 'primary.main' },
@@ -685,7 +685,7 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
                       flexShrink: 0,
                       width: 60,
                       height: 44,
-                      borderRadius: 1.5,
+                      borderRadius: 'var(--radius-inset)',
                       objectFit: 'cover',
                       bgcolor: 'background.default',
                     }}
@@ -697,7 +697,7 @@ function PlanSummary({ plan, history, onFeedbackSaved, onUnavailable }: { plan: 
                     placeItems: 'center',
                     width: 44,
                     height: 44,
-                    borderRadius: 1.5,
+                    borderRadius: 'var(--radius-inset)',
                     bgcolor: categoryTone[type].bg,
                     color: categoryTone[type].color,
                   }}>

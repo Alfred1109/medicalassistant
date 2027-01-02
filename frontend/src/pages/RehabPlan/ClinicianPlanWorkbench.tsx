@@ -489,7 +489,7 @@ function InterventionEditor({ item, index, disabled, isDoctor, change, remove, l
       {images.length > 0 && <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
         {images.map((imgUrl, imgIndex) => (
           <Box key={`${imgUrl}-${imgIndex}`} sx={{ position: 'relative', width: 112 }}>
-            <img src={imgUrl} alt={`指导图 ${imgIndex + 1}`} style={{ width: '100%', height: 84, objectFit: 'cover', borderRadius: 8, display: 'block' }} />
+            <img src={imgUrl} alt={`指导图 ${imgIndex + 1}`} style={{ width: '100%', height: 84, objectFit: 'cover', borderRadius: 12, display: 'block' }} />
             <Button size="small" color="error" disabled={disabled} sx={{ mt: 0.25, px: 0.5, minWidth: 0 }}
               onClick={() => {
                 const next = images.filter((_, idx) => idx !== imgIndex);
@@ -1526,7 +1526,7 @@ function PlanEditor({ actor, plan, patientName, onClose, onChanged, progress = f
                   </Typography>
                 )}
                 <Stack spacing={1}>
-                  {items.map((item, index) => <Box key={item.item_id || `new-${index}`} sx={{ border: 1, borderColor: !isMobile && selectedItem === index ? 'primary.main' : 'divider', borderRadius: 'var(--radius-control)', p: 0.75 }}>
+                  {items.map((item, index) => <Box key={item.item_id || `new-${index}`} sx={{ bgcolor: !isMobile && selectedItem === index ? 'var(--rehab-accent-soft)' : 'var(--rehab-surface-container)', borderRadius: 'var(--radius-control)', p: 0.75 }}>
                     <Button fullWidth disabled={pending || needsReload} aria-pressed={!isMobile && selectedItem === index}
                       onClick={() => { setSelectedItem(index); if (isMobile) setMobileEditorOpen(true); }}
                       sx={{ textAlign: 'left', justifyContent: 'space-between', gap: 1, overflowWrap: 'anywhere' }}>

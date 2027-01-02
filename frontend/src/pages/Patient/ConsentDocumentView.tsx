@@ -109,7 +109,7 @@ function DocumentView({ id, role }: { id: string; role: 'doctor' | 'patient' }) 
       {role === 'patient' && row.sync_status === 'pending' &&
         <Button disabled={busy} onClick={()=>void retrySync()}>{text('重试同步','Retry sync')}</Button>}
       <Box component="section" aria-label={text('文档正文', 'Document text')}
-        sx={{ p: { xs: 2, sm: 3 }, borderRadius: 'var(--radius-panel)', bgcolor: 'background.paper', border: 1, borderColor: 'divider' }}>
+        sx={{ p: { xs: 2, sm: 3 }, borderRadius: 'var(--radius-panel)', bgcolor: 'var(--rehab-surface-lowest)', boxShadow: '0 1px 2px color-mix(in srgb, var(--rehab-ink) 4%, transparent), 0 4px 14px color-mix(in srgb, var(--rehab-ink) 3%, transparent)' }}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 1.5 }}>
           <Chip size="small"
             color={row.status === 'signed' ? 'success' : row.status === 'declined' ? 'error' : 'warning'}

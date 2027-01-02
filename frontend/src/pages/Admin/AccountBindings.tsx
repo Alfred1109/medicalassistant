@@ -341,7 +341,7 @@ function BindingWorkspace({ embedded = false }: { embedded?: boolean }) {
                 </Stack>
 
                 {autoPreview.matched.length > 0 ? (
-                  <TableContainer sx={{ maxHeight: 240, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+                  <TableContainer sx={{ maxHeight: 240, bgcolor: 'var(--rehab-surface-container)', borderRadius: 'var(--radius-control)' }}>
                     <Table size="small" stickyHeader>
                       <TableHead><TableRow>
                         <TableCell>{text('临床患者', 'Patient')}</TableCell>

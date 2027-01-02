@@ -626,8 +626,7 @@ export default function PatientPanorama({
                   <Stack
                     spacing={0}
                     sx={{
-                      border: 1,
-                      borderColor: 'divider',
+                      bgcolor: 'var(--rehab-surface-container)',
                       borderRadius: 'var(--radius-control)',
                       overflow: 'hidden',
                     }}

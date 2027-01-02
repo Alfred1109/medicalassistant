@@ -155,11 +155,11 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
   ];
   const activeStep = !record ? -1 : record.status === 'approved' ? 2 : 1;
 
-  return <Paper ref={panel} id="patient-intake" tabIndex={-1} component="section" aria-label={text('肾病入组资料', 'Kidney care intake')} elevation={0} sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 'var(--radius-panel)', bgcolor: 'background.paper', border: 1, borderColor: 'divider' }}>
+  return <Paper ref={panel} id="patient-intake" tabIndex={-1} component="section" aria-label={text('肾病入组资料', 'Kidney care intake')} elevation={0} sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 'var(--radius-panel)', bgcolor: 'var(--rehab-surface-lowest)', boxShadow: '0 1px 2px color-mix(in srgb, var(--rehab-ink) 4%, transparent), 0 4px 14px color-mix(in srgb, var(--rehab-ink) 3%, transparent)' }}>
     <Stack spacing={2}>
       <Stack direction="row" spacing={1.25} alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
         <Stack direction="row" spacing={1.25} alignItems="center">
-          <Box sx={{ width: 38, height: 38, borderRadius: 2, display: 'grid', placeItems: 'center', bgcolor: 'rgba(56, 189, 248, 0.14)', color: '#38bdf8', flexShrink: 0 }}>
+          <Box sx={{ width: 38, height: 38, borderRadius: 'var(--radius-control)', display: 'grid', placeItems: 'center', bgcolor: 'rgba(56, 189, 248, 0.14)', color: '#38bdf8', flexShrink: 0 }}>
             <AssignmentIndOutlined fontSize="small" />
           </Box>
           <Box>
@@ -179,7 +179,7 @@ export default function PatientIntakePanel({ patientId, role }: { patientId: str
             const done = idx <= activeStep;
             return (
               <Stack key={label} spacing={0.5} alignItems="center">
-                <Box sx={{ width: '100%', height: 4, borderRadius: 2, bgcolor: done ? (record.status === 'approved' ? 'success.main' : 'primary.main') : 'divider' }} />
+                <Box sx={{ width: '100%', height: 4, borderRadius: 'var(--radius-pill)', bgcolor: done ? (record.status === 'approved' ? 'success.main' : 'primary.main') : 'var(--rehab-surface-highest)' }} />
                 <Typography variant="caption" fontWeight={done ? 700 : 400} color={done ? 'text.primary' : 'text.secondary'}>{label}</Typography>
               </Stack>
             );

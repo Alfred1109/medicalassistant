@@ -350,12 +350,9 @@ function ClinicalWorkspace({ actor }: { actor: NonNullable<RootState['auth']['us
         alignItems="center" flexWrap="wrap" gap={1.25} sx={{
           mb: 1.5, px: { xs: 1.5, sm: 2.25 }, py: 1.25,
           bgcolor: priorityVisit
-            ? 'color-mix(in srgb, var(--rehab-butter) 7%, var(--rehab-surface))'
-            : 'background.paper',
-          border: 1,
-          borderColor: priorityVisit
-            ? 'color-mix(in srgb, var(--rehab-butter) 28%, var(--rehab-line))'
-            : 'divider',
+            ? 'var(--rehab-butter-soft)'
+            : 'var(--rehab-surface-lowest)',
+          boxShadow: '0 1px 2px color-mix(in srgb, var(--rehab-ink) 4%, transparent), 0 4px 12px color-mix(in srgb, var(--rehab-ink) 3%, transparent)',
           borderRadius: 'var(--radius-panel)',
         }}>
         <Stack direction="row" alignItems="center" columnGap={1.5} rowGap={0.5} flexWrap="wrap"

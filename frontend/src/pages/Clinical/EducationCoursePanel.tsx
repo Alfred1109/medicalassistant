@@ -106,7 +106,7 @@ function LessonMedia({ item }: { item: CourseMedia }) {
   }, [item.id]);
   if (!url) return <Typography variant="body2" color="text.secondary">{item.filename}</Typography>;
   if (item.kind === 'video') return <video src={url} controls style={{ width: '100%', maxHeight: 360 }} />;
-  return <img src={url} alt={item.filename} style={{ maxWidth: '100%', borderRadius: 8 }} />;
+  return <img src={url} alt={item.filename} style={{ maxWidth: '100%', borderRadius: 12 }} />;
 }
 
 export function CourseCards({ courses, patient, onComplete }: {
@@ -118,7 +118,7 @@ export function CourseCards({ courses, patient, onComplete }: {
   return <Stack spacing={2}>
     {courses.map(course => {
       const { done, total } = courseProgress(course);
-      return <Box key={course.assignment_id || course.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 'var(--radius-inset)', p: 2 }}>
+      return <Box key={course.assignment_id || course.id} sx={{ bgcolor: 'var(--rehab-surface-container)', borderRadius: 'var(--radius-panel)', p: 2 }}>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap' }}>
           {course.status && <Chip size="small" color={course.status === 'completed' ? 'success' : 'warning'} label={statusLabel[course.status] || course.status} />}
           <Typography sx={{ fontWeight: 600 }}>{course.title}</Typography>
@@ -279,7 +279,7 @@ export default function EducationCoursePanel({ patientId, onMaterialsChange }: {
           } else if (receipt) {
             status = receipt.status === 'read' ? '患者已阅读' : receipt.status === 'assigned' ? '患者尚未阅读' : '阅读状态待确认';
           }
-          return <Box key={key} sx={{ border: 1, borderColor: 'divider', borderRadius: 'var(--radius-control)', p: 1.5 }}>
+          return <Box key={key} sx={{ bgcolor: 'var(--rehab-surface-container)', borderRadius: 'var(--radius-control)', p: 1.5 }}>
             <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
               <Typography fontWeight={600}>{entry.title}</Typography>
               <Chip size="small" variant="outlined" label={kind === 'course' ? '课程' : '材料'} />
@@ -313,7 +313,7 @@ export default function EducationCoursePanel({ patientId, onMaterialsChange }: {
     {message?.target === 'editor' && <Alert severity={message.severity}>{message.text}</Alert>}
     <TextField size="small" label="课程标题" value={title} onChange={event => setTitle(event.target.value)} />
     <TextField size="small" label="课程简介" value={summary} onChange={event => setSummary(event.target.value)} />
-    {lessons.map((lesson, index) => <Box key={lesson.key} sx={{ border: 1, borderColor: 'divider', borderRadius: 'var(--radius-control)', p: 1.5 }}>
+    {lessons.map((lesson, index) => <Box key={lesson.key} sx={{ bgcolor: 'var(--rehab-surface-container)', borderRadius: 'var(--radius-control)', p: 1.5 }}>
       <Typography variant="body2" sx={{ mb: 1 }}>第 {index + 1} 节</Typography>
       <Stack spacing={1}>
         <TextField size="small" label="课时标题" value={lesson.title} onChange={event => updateLesson(lesson.key, { title: event.target.value })} />

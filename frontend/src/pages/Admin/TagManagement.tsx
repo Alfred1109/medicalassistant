@@ -198,9 +198,8 @@ const TagManagement: React.FC = () => {
                   sx={{
                     display: 'flex',
                     alignItems: 'center',
-                    bgcolor: 'background.paper',
-                    border: 1,
-                    borderColor: 'divider',
+                    bgcolor: 'var(--rehab-surface-lowest)',
+                    boxShadow: '0 1px 2px color-mix(in srgb, var(--rehab-ink) 4%, transparent)',
                     borderRadius: 'var(--radius-control)',
                     p: 1,
                     '&:hover': {

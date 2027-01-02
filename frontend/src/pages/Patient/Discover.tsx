@@ -114,7 +114,7 @@ export default function Discover({ search, change, results }: {
     if (visit) Object.assign(visit, { bodyPart:'all', difficulty:'all', exerciseType:'all', videoOnly:false });
   };
   const clear = () => change('');
-  const pill = { minHeight:44, minWidth:44, px:{xs:1,sm:1.5}, borderRadius:6 };
+  const pill = { minHeight:44, minWidth:44, px:{xs:1,sm:1.5}, borderRadius:'var(--radius-pill)' };
   return <Stack spacing={1.5} component="nav" aria-label={query ? text('菜单搜索结果','Menu search results') : text('发现','Discover')}>
     <Box>
       <WorkspaceHeading mb={0.5} title={text('康复练习库','Exercise library')} />

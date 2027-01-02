@@ -26,7 +26,7 @@ const sectionBadge = {
   width: 30,
   height: 30,
   flexShrink: 0,
-  borderRadius: '10px',
+  borderRadius: 'var(--radius-control)',
   color: 'var(--rehab-accent)',
   bgcolor: 'color-mix(in srgb, var(--rehab-accent) 10%, var(--rehab-surface))',
   '& svg': { fontSize: 18 },
@@ -56,11 +56,9 @@ export default function UpcomingFollowUp({ returnTo, hideEmpty = false }: { retu
           aria-label={text('查看随访详情', 'View appointment') + ' · ' + formatAppDate(data.scheduled_date, 'minute', { assumeUtc: true })}
           sx={{
             px: 1.5, py: 1.25, justifyContent: 'space-between', color: 'text.primary', textAlign: 'left',
-            bgcolor: 'color-mix(in srgb, var(--rehab-accent) 6%, var(--rehab-surface))',
-            border: 1,
-            borderColor: 'color-mix(in srgb, var(--rehab-accent) 18%, var(--rehab-line))',
+            bgcolor: 'var(--rehab-accent-soft)',
             borderRadius: 'var(--radius-control)',
-            '&:hover': { bgcolor: 'color-mix(in srgb, var(--rehab-accent) 11%, var(--rehab-surface))' },
+            '&:hover': { bgcolor: 'color-mix(in srgb, var(--rehab-accent) 14%, var(--rehab-surface))' },
           }}>
           <Box component="span" sx={{ minWidth: 0 }}>
             <Box component="span" sx={{ display: 'block', fontWeight: 600 }}>
